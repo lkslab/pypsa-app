@@ -12,13 +12,14 @@ unreachable listener must not turn a finished run into a failed one.
 
 import logging
 import uuid
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 from urllib.parse import urlparse
 
 import httpx
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -83,25 +84,50 @@ def pending_callback(
     )
 
 
+class CallbackSender(Protocol):
+    """Delivers a captured callback, best effort."""
+
+    def send_pending(self, pending: PendingCallback | None) -> None:
+        """Send blocking, a no-op for None."""
+        ...
+
+    async def send_async(self, pending: PendingCallback) -> None:
+        """Send from async code."""
+        ...
+
+
+class HttpCallbackSender:
+    """POSTs the callback to its url. Never raises."""
+
+    def send_pending(self, pending: PendingCallback | None) -> None:
+        if pending is not None:
+            _post(pending.url, pending.payload)
+
+    async def send_async(self, pending: PendingCallback) -> None:
+        try:
+            async with httpx.AsyncClient() as client:
+                await client.post(
+                    pending.url,
+                    json=pending.payload,
+                    timeout=_TIMEOUT,
+                    follow_redirects=False,
+                )
+        except Exception as exc:  # noqa: BLE001 best-effort delivery, never raises
+            _log_failure(pending.url, pending.payload, exc)
+
+
+sender: Holder[CallbackSender] = Holder(HttpCallbackSender)
+
+
 def send_pending(pending: PendingCallback | None) -> None:
     """Send an already-captured callback, blocking until it completes, a no-op for None.
 
     For sync callers that captured it while their session was open and send it after
     closing it.
     """
-    if pending is not None:
-        _post(pending.url, pending.payload)
+    sender.current().send_pending(pending)
 
 
 async def send_async(pending: PendingCallback) -> None:
     """Send a captured callback from async code. Never raises."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                pending.url,
-                json=pending.payload,
-                timeout=_TIMEOUT,
-                follow_redirects=False,
-            )
-    except Exception as exc:  # noqa: BLE001 best-effort delivery, never raises
-        _log_failure(pending.url, pending.payload, exc)
+    await sender.current().send_async(pending)

@@ -11,8 +11,10 @@ import asyncio
 import contextlib
 import itertools
 import sys
+import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -33,6 +35,9 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import JobSignals, Worker
+from pypsa_app.worker.tick import REAL_PHASES, TickPhases
+from pypsa_app.worker.timing import REAL, Timing
+from tests.helpers.timing import FakeClock, fast_timing
 from tests.helpers.waiting import async_wait_for
 
 if TYPE_CHECKING:
@@ -41,6 +46,8 @@ if TYPE_CHECKING:
     from pypsa_app.backend.settings import JobKind
 
 INTERVAL = 0.05
+# The wall clock with every renewal every INTERVAL, tests override single fields.
+TIMING = replace(REAL, heartbeat_interval=INTERVAL, inloop_heartbeat_interval=INTERVAL)
 
 
 class FakeChild:
@@ -90,6 +97,23 @@ class FakeSpawner:
         return [c for c in self.children if c.returncode is None]
 
 
+def _reap_only(reap: Callable[[], None]) -> TickPhases:
+    """Phases whose ``reap`` is ``reap`` and whose other phases do nothing."""
+
+    async def sweep() -> list:
+        return []
+
+    async def announce(log: object, session_id: uuid.UUID) -> None:
+        del log, session_id
+
+    return TickPhases(
+        reap=reap,
+        sweep_stuck_runs=sweep,
+        evaluate_armed=set,
+        announce_monitors=announce,
+    )
+
+
 def _worker(
     spawner: FakeSpawner,
     *,
@@ -98,6 +122,8 @@ def _worker(
     tick_interval: float = 1000.0,
     runners: dict[JobKind, loop.InLoopRunner] | None = None,
     claim_interval: float = INTERVAL,
+    timing: Timing = TIMING,
+    phases: TickPhases = REAL_PHASES,
 ) -> Worker:
     return Worker(
         kinds=kinds,
@@ -108,6 +134,8 @@ def _worker(
         runners=runners,
         spawner=spawner,
         claim_interval=claim_interval,
+        timing=timing,
+        phases=phases,
     )
 
 
@@ -124,12 +152,6 @@ async def _running(
     finally:
         worker.request_stop()
         await asyncio.wait_for(task, timeout=10)
-
-
-@pytest.fixture(autouse=True)
-def _fast_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(loop, "HEARTBEAT_INTERVAL", INTERVAL)
-    monkeypatch.setattr(loop, "INLOOP_HEARTBEAT_INTERVAL", INTERVAL)
 
 
 _ORDER = itertools.count()
@@ -274,6 +296,7 @@ async def test_a_raising_nudge_ends_the_loop_and_still_stops_the_children(
         log=MemorySessionLog(),
         spawner=spawner,
         nudge=_BrokenNudge(),
+        timing=TIMING,
     )
 
     with pytest.raises(RuntimeError, match="nudge broke"):
@@ -402,12 +425,15 @@ async def test_a_lapsed_lease_still_ours_is_reacquired_and_the_child_kept(
 
 
 async def test_a_lapsed_own_job_is_not_claimed_again_with_free_capacity(
-    engine_db, monkeypatch: pytest.MonkeyPatch
+    engine_db,
 ) -> None:
-    monkeypatch.setattr(loop, "HEARTBEAT_INTERVAL", INTERVAL * 12)
     ref = _enqueue("run")
     spawner = FakeSpawner()
-    worker = _worker(spawner, caps={"run": 2, "task": 0})
+    worker = _worker(
+        spawner,
+        caps={"run": 2, "task": 0},
+        timing=replace(TIMING, heartbeat_interval=INTERVAL * 12),
+    )
     me = uuid.uuid4()
 
     async with _running(worker, me):
@@ -440,12 +466,15 @@ async def test_a_lapsed_lease_with_a_done_job_leaves_the_child(engine_db) -> Non
 
 
 async def test_a_done_jobs_grace_is_not_pushed_back_by_later_renewals(
-    engine_db, monkeypatch: pytest.MonkeyPatch
+    engine_db,
 ) -> None:
     ref = _enqueue("run")
-    monkeypatch.setattr(loop, "DONE_GRACE", INTERVAL * 4)
     spawner = FakeSpawner()
-    worker = _worker(spawner, caps={"run": 1, "task": 0})
+    worker = _worker(
+        spawner,
+        caps={"run": 1, "task": 0},
+        timing=replace(TIMING, done_grace=INTERVAL * 4),
+    )
 
     async with _running(worker):
         await _until(lambda: len(spawner.children) == 1, "claimed")
@@ -483,14 +512,14 @@ async def test_a_slow_tick_does_not_delay_renewals(
         return real(db, job_id, claimed_by, *args, **kwargs)
 
     monkeypatch.setattr(jobs, "renew", spy)
-    release = asyncio.Event()
-
-    async def blocked_tick(*args: object, **kwargs: object) -> None:
-        await release.wait()
-
-    monkeypatch.setattr(loop, "tick_once", blocked_tick)
+    release = threading.Event()
     spawner = FakeSpawner()
-    worker = _worker(spawner, caps={"run": 1, "task": 0}, tick_interval=INTERVAL)
+    worker = _worker(
+        spawner,
+        caps={"run": 1, "task": 0},
+        tick_interval=INTERVAL,
+        phases=_reap_only(lambda: release.wait(10)),
+    )
 
     async with _running(worker):
         await _until(lambda: len(spawner.children) == 1, "claimed")
@@ -500,23 +529,69 @@ async def test_a_slow_tick_does_not_delay_renewals(
     assert max(gaps) < INTERVAL * 6
 
 
+async def test_a_worker_on_a_fake_clock_renews_as_the_clock_advances(
+    engine_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enqueue("run")
+    renewals: list[float] = []
+    real = jobs.renew
+
+    sleeps_at_renewal: list[int] = []
+
+    def spy(db, job_id, claimed_by, *args, **kwargs):
+        renewals.append(clock.now)
+        sleeps_at_renewal.append(len(sleeps))
+        return real(db, job_id, claimed_by, *args, **kwargs)
+
+    monkeypatch.setattr(jobs, "renew", spy)
+    clock = FakeClock()
+    timing = fast_timing(clock, heartbeat_interval=10.0, inloop_heartbeat_interval=10.0)
+    spawner = FakeSpawner()
+    worker = _worker(spawner, caps={"run": 1, "task": 0}, timing=timing)
+    # The loop schedules the next heartbeat after the renewal returns, so the
+    # clock may only move once that iteration has reached its sleep.
+    sleeps: list[None] = []
+    real_sleep = worker._sleep
+
+    async def counting_sleep() -> None:
+        sleeps.append(None)
+        await real_sleep()
+
+    monkeypatch.setattr(worker, "_sleep", counting_sleep)
+
+    async with _running(worker):
+        await _until(lambda: len(spawner.children) == 1, "claimed")
+        assert renewals == []
+        clock.advance(10.0)
+        await _until(lambda: len(renewals) == 1, "the heartbeat is due")
+        assert renewals == [10.0]
+        await _until(
+            lambda: len(sleeps) > sleeps_at_renewal[0], "the loop scheduled the next"
+        )
+        clock.advance(10.0)
+        await _until(lambda: len(renewals) == 2, "the next heartbeat is due")
+
+
 async def test_stop_is_prompt_with_a_tick_in_flight(
     engine_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started = asyncio.Event()
-    release = asyncio.Event()  # never set
+    started = threading.Event()
+    release = threading.Event()  # set only after the stop
 
-    async def blocked_tick(*args: object, **kwargs: object) -> None:
+    def blocked_reap() -> None:
         started.set()
-        await release.wait()
+        release.wait(10)
 
-    monkeypatch.setattr(loop, "tick_once", blocked_tick)
-    worker = _worker(FakeSpawner(), tick_interval=INTERVAL)
+    worker = _worker(
+        FakeSpawner(), tick_interval=INTERVAL, phases=_reap_only(blocked_reap)
+    )
     task = asyncio.create_task(worker.run())
-    await asyncio.wait_for(started.wait(), timeout=5)
-
-    worker.request_stop()
-    await asyncio.wait_for(task, timeout=2)
+    try:
+        await _until(started.is_set, "tick started")
+        worker.request_stop()
+        await asyncio.wait_for(task, timeout=2)
+    finally:
+        release.set()
 
 
 async def test_a_job_finishing_between_the_owner_read_and_reclaim_is_left(
@@ -643,12 +718,11 @@ async def test_stop_refunds_only_the_attempt_of_a_live_child(engine_db) -> None:
 
 
 async def test_stop_kills_a_child_that_ignores_terminate(
-    engine_db, monkeypatch: pytest.MonkeyPatch
+    engine_db,
 ) -> None:
     _enqueue("run")
-    monkeypatch.setattr(loop, "STOP_GRACE", 0.2)
     spawner = FakeSpawner(exit_on_terminate=False)
-    worker = _worker(spawner)
+    worker = _worker(spawner, timing=replace(TIMING, stop_grace=0.2))
     task = asyncio.create_task(worker.run())
     await _until(lambda: len(spawner.children) == 1, "claimed")
 
@@ -724,13 +798,12 @@ async def test_the_tick_runs_at_its_own_interval(
 ) -> None:
     ticks: list[float] = []
 
-    async def fake_tick(health, track, *, log, reconcile) -> None:
-        del health, track, log, reconcile
-        ticks.append(asyncio.get_running_loop().time())
-
-    monkeypatch.setattr(loop, "tick_once", fake_tick)
     spawner = FakeSpawner()
-    worker = _worker(spawner, tick_interval=0.2)
+    worker = _worker(
+        spawner,
+        tick_interval=0.2,
+        phases=_reap_only(lambda: ticks.append(time.monotonic())),
+    )
 
     async with _running(worker):
         await _until(lambda: len(ticks) >= 3, "three ticks", timeout=5)
@@ -741,16 +814,34 @@ async def test_the_tick_runs_at_its_own_interval(
     assert all(gap >= 0.15 for gap in gaps)
 
 
+async def test_a_raising_reap_fails_the_tick_but_the_worker_keeps_ticking(
+    engine_db,
+) -> None:
+    calls: list[None] = []
+
+    def failing_reap() -> None:
+        calls.append(None)
+        msg = "boom-reap"
+        raise RuntimeError(msg)
+
+    worker = _worker(FakeSpawner(), tick_interval=0.05, phases=_reap_only(failing_reap))
+
+    async with _running(worker):
+        await _until(lambda: len(calls) >= 3, "three ticks")
+
+    assert worker.tick_health.consecutive_failures >= 2
+    assert worker.tick_health.passes == 0
+
+
 async def test_no_tick_before_its_interval(
     engine_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ticks: list[None] = []
-
-    async def fake_tick(*args: object, **kwargs: object) -> None:
-        ticks.append(None)
-
-    monkeypatch.setattr(loop, "tick_once", fake_tick)
-    worker = _worker(FakeSpawner(), tick_interval=1000.0)
+    worker = _worker(
+        FakeSpawner(),
+        tick_interval=1000.0,
+        phases=_reap_only(lambda: ticks.append(None)),
+    )
 
     async with _running(worker):
         await asyncio.sleep(INTERVAL * 6)
@@ -829,12 +920,14 @@ def _inloop_worker(
     kinds: frozenset[JobKind] = ALL_KINDS,
     caps: dict[JobKind, int] | None = None,
     kind: JobKind = "turn",
+    timing: Timing = TIMING,
 ) -> Worker:
     return _worker(
         spawner or FakeSpawner(),
         kinds=kinds,
         caps=caps or ALL_CAPS,
         runners={kind: runner},
+        timing=timing,
     )
 
 
@@ -944,14 +1037,18 @@ async def test_stop_signals_first_and_awaits_a_runner_inside_the_grace(
 
 
 async def test_stop_cancels_a_runner_after_the_grace_while_a_child_is_terminated(
-    engine_db, monkeypatch: pytest.MonkeyPatch
+    engine_db,
 ) -> None:
-    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.3)
     _enqueue("turn")
     _enqueue("run")
     runner = FakeRunner(ignore_stop=True)
     spawner = FakeSpawner(exit_on_terminate=False)
-    worker = _inloop_worker(runner, spawner, caps={**ALL_CAPS, "turn": 1, "run": 1})
+    worker = _inloop_worker(
+        runner,
+        spawner,
+        caps={**ALL_CAPS, "turn": 1, "run": 1},
+        timing=replace(TIMING, turn_stop_grace=0.3),
+    )
     task = asyncio.create_task(worker.run())
     await _until(lambda: len(runner.calls) == 1 and len(spawner.children) == 1, "both")
     signals = runner.calls[0][1]
@@ -971,12 +1068,11 @@ async def test_stop_cancels_a_runner_after_the_grace_while_a_child_is_terminated
 
 
 async def test_a_cancel_during_the_drain_grace_reaches_the_runner(
-    engine_db, monkeypatch: pytest.MonkeyPatch
+    engine_db,
 ) -> None:
-    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 5.0)
     ref = _enqueue("turn")
     runner = FakeRunner(ignore_stop=True)
-    worker = _inloop_worker(runner)
+    worker = _inloop_worker(runner, timing=replace(TIMING, turn_stop_grace=5.0))
     task = asyncio.create_task(worker.run())
     await _until(lambda: len(runner.calls) == 1, "claimed")
     signals = runner.calls[0][1]

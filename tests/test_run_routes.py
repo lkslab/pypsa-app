@@ -42,15 +42,14 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.runs import control, dispatch, logs, storage
+from pypsa_app.backend.services.runs import compute, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
-from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.settings import settings_override
 from tests.helpers.study import study_of
 from tests.helpers.users import (
     add_member,
@@ -494,8 +493,7 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
         msg = "get_run must not touch the backend for an HPC run"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(control, "compute_backend_for", _boom)
-    monkeypatch.setattr(dispatch, "compute_backend_for", _boom)
+    compute.resolver.install(_boom)
 
     res = TestClient(app).get(f"/runs/{run.id}")
 
@@ -836,9 +834,9 @@ def test_create_stores_and_echoes_pull(
 
 
 def test_create_with_a_callback_host_outside_the_allowed_domains_is_422(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(settings, "callback_url_allowed_domains", "example.com")
+    settings_override(mode="server", callback_url_allowed_domains="example.com")
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
     add_local_backend(app, db)
@@ -857,9 +855,9 @@ def test_create_with_a_callback_host_outside_the_allowed_domains_is_422(
 
 
 def test_create_with_a_callback_while_callbacks_are_disabled_is_422(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(settings, "callback_url_allowed_domains", "")
+    settings_override(mode="server", callback_url_allowed_domains="")
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
     add_local_backend(app, db)
@@ -994,7 +992,6 @@ def test_refused_snakemake_arg_is_422_and_leaves_no_run_behind(
     app: FastAPI,
     db: Session,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     args: list[str],
     named: list[str],
 ) -> None:
@@ -1116,8 +1113,7 @@ def test_create_on_a_backend_it_cannot_build_is_503(
 
 
 def add_hpc_backend(app: FastAPI, db: Session, name: str = "hpc") -> ComputeBackendRow:
-    """Inserts the row only: `dispatch.compute_backend_for` must already be
-    patched, since no backends file declares it."""
+    """Inserts the row only, a fake resolver must already be installed."""
     b = ComputeBackendRow(name=name, type=BackendType.SLURM_SSH, is_active=True)
     db.add(b)
     db.commit()
@@ -1139,9 +1135,7 @@ def test_hpc_run_creation_returns_queued_and_a_worker_launches_it(
         ],
         health_response=None,
     )
-    monkeypatch.setattr(run_job, "compute_backend_for", lambda _b: fake)
-    # Not the local sentinel, so creation resolves it through the patched `dispatch`.
-    monkeypatch.setattr(dispatch, "compute_backend_for", lambda _b: fake)
+    install_fake_backend(fake)
     backend = add_hpc_backend(app, db)
 
     res = TestClient(app).post(
@@ -1416,7 +1410,6 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
     project = add_project(db, admin_user(db))
     b = _add_hpc_backend(db)
     fake = install_fake_backend(
-        monkeypatch,
         FakeComputeBackend(statuses=[JobStatusResponse(job_id="x", state="running")]),
     )
     run = Run(
@@ -1447,7 +1440,6 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
     project = add_project(db, admin_user(db))
     b = _add_hpc_backend(db)
     fake = install_fake_backend(
-        monkeypatch,
         FakeComputeBackend(
             statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)]
         ),
@@ -1502,9 +1494,7 @@ def registered_project(db: Session, owner: User, path: Path) -> Project:
 
 
 def remote_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
-    """Inserts the row only: a caller must already have patched
-    `dispatch.compute_backend_for` (this row is not the local sentinel, and no
-    backends file declares it)."""
+    """Inserts the row only, a caller must already have installed a fake resolver."""
     b = ComputeBackendRow(name="cluster", type=BackendType.SLURM_SSH)
     db.add(b)
     db.commit()
@@ -1588,11 +1578,7 @@ def test_registered_project_runs_on_a_remote_backend(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The checkout is pushed to the cluster and results pulled back into it."""
-    monkeypatch.setattr(
-        dispatch,
-        "compute_backend_for",
-        lambda _row: FakeComputeBackend(),
-    )
+    install_fake_backend(FakeComputeBackend())
     backend = remote_backend(app, db)
     repo = tmp_path / "study"
     project = registered_project(db, admin_user(db), repo)
@@ -1613,11 +1599,7 @@ def test_registered_project_runs_on_a_remote_backend(
 def test_registered_project_still_honours_the_backend_allowlist(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        dispatch,
-        "compute_backend_for",
-        lambda _row: FakeComputeBackend(),
-    )
+    install_fake_backend(FakeComputeBackend())
     add_local_backend(app, db)
     backend = remote_backend(app, db)
     project = registered_project(db, admin_user(db), tmp_path / "study")

@@ -13,6 +13,7 @@ import sys
 
 from pypsa_app.backend import jobs_nudge, liveness
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.infrastructure import check_server_infrastructure
 from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
@@ -90,6 +91,7 @@ async def serve() -> None:
 
 
 def main() -> int:
+    check_server_infrastructure(settings)
     bootstrap(settings)
     if "database_url" not in settings.model_fields_set:
         logger.error("DATABASE_URL is required, the worker has no api to ask")

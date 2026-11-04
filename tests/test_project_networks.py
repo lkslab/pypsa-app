@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -966,8 +965,6 @@ def test_export_response_leaves_no_temp_file_when_the_write_fails(
     _app, project, _root = env
     add_record_network(project, "results/grid.record", sited_network())
     scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
 
     def boom(self: pypsa.Network, *_args: object, **_kwargs: object) -> None:
         msg = "disk full"
@@ -977,7 +974,9 @@ def test_export_response_leaves_no_temp_file_when_the_write_fails(
 
     with pytest.raises(RuntimeError, match="disk full"):
         export.export_response(
-            require_network(project, "results/grid.record"), "results/grid.record"
+            require_network(project, "results/grid.record"),
+            "results/grid.record",
+            scratch_dir=scratch,
         )
 
     assert not list(scratch.iterdir())
@@ -989,8 +988,6 @@ def test_export_response_leaves_no_temp_file_when_the_response_fails(
     _app, project, _root = env
     add_record_network(project, "results/grid.record", sited_network())
     scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
 
     def boom(*_args: object, **_kwargs: object) -> None:
         msg = "no response"
@@ -1000,7 +997,9 @@ def test_export_response_leaves_no_temp_file_when_the_response_fails(
 
     with pytest.raises(RuntimeError, match="no response"):
         export.export_response(
-            require_network(project, "results/grid.record"), "results/grid.record"
+            require_network(project, "results/grid.record"),
+            "results/grid.record",
+            scratch_dir=scratch,
         )
 
     assert not list(scratch.iterdir())

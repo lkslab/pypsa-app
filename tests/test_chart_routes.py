@@ -18,6 +18,7 @@ from pypsa_app.backend.schemas.directive import (
     parse_chart_directives,
 )
 from tests.helpers.networks import add_record_network, dispatch_network, solved
+from tests.helpers.settings import settings_override
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -172,10 +173,8 @@ def test_an_invalid_query_is_422(app: FastAPI, db: Session) -> None:
     assert res.status_code == 422, res.text
 
 
-def test_a_rate_limited_render_is_429(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "ratelimit_expensive", "2/minute")
+def test_a_rate_limited_render_is_429(app: FastAPI, db: Session) -> None:
+    settings_override(mode="server", ratelimit_expensive="2/minute")
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=MemoryStorage()
     )

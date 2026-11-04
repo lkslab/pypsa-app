@@ -18,6 +18,7 @@ from pypsa_app.backend import boot, liveness
 from pypsa_app.backend.boot import WorkerProbe
 from pypsa_app.backend.cache import CacheProbe
 from pypsa_app.backend.database import DatabaseProbe, new_session
+from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Instance
 from pypsa_app.backend.observability import health as health_module
 from pypsa_app.backend.observability.health import (
@@ -29,6 +30,8 @@ from pypsa_app.backend.observability.health import (
 )
 from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
 from pypsa_app.worker.tick import ReconcileProbe
+from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 from tests.test_app_wiring import build
 from tests.test_app_wiring import build_authenticated as _build_authenticated
 
@@ -43,20 +46,15 @@ PROBE_NAMES = [
 
 
 @pytest.fixture(autouse=True)
-def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _isolated_database(tmp_path: Path) -> None:
     """Point the database probe at a private sqlite file."""
-    monkeypatch.setattr(
-        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/health.db"
-    )
+    settings_override(data_dir=str(tmp_path))
 
 
 def build_authenticated(**overrides: object) -> Any:
-    """The app's settings are the process-global ones, so the server-mode
-    postgres URL the build installs must give way to the private sqlite file."""
-    sqlite_url = settings_module.settings.database_url
-    app = _build_authenticated(**overrides)
-    settings_module.settings.database_url = sqlite_url
-    return app
+    """The server-mode build keeps the private sqlite file, not the postgres URL."""
+    sqlite_url = settings_module.current().database_url
+    return _build_authenticated(**({"database_url": sqlite_url} | overrides))
 
 
 def _with_backend(tmp_path: Path, **overrides: object) -> Any:
@@ -284,7 +282,7 @@ def test_a_kind_outside_worker_kinds_is_not_demanded() -> None:
 
 def test_local_health_over_real_probes(app_factory) -> None:
     app_factory()  # migrated sqlite under tmp_path for the lifespan
-    app = build()
+    app = create_app(worker_factory=IdleWorker)
 
     with TestClient(app) as client:
         response = client.get("/health")

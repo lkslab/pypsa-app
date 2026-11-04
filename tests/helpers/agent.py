@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, overload
 
+import pytest
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -16,6 +17,7 @@ from pydantic_ai.usage import RunUsage
 from sqlalchemy import select
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend.agent import model as model_module
 from pypsa_app.backend.agent import primary
 from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
@@ -52,20 +54,25 @@ from pypsa_app.backend.services.agent.turn_sink import NewPart, TurnSignal
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.networks.scan import ready_networks
 from pypsa_app.backend.workdir.paths import create_session_dir
-from pypsa_app.worker.tick import _evaluate_phase
+from pypsa_app.worker.tick import REAL_PHASES, _evaluate_phase
 from runner.calls.executor import Executor, LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs, EnvRef
+from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
-    import pytest
+    from pydantic_ai.models import Model
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
     from runner.envstore import EnvSurface
+
+
+# The connection a helper-built `TurnDeps` and `TurnInput` carry, never dialled.
+PROBE_MODEL = ModelConfig(model="test", base_url="http://llm")
 
 
 def make_turn(**fields: Any) -> TurnInput:
@@ -81,7 +88,7 @@ def make_turn(**fields: Any) -> TurnInput:
         "skills": (),
         "invoked_skills": (),
         "monitors": MonitorContext(),
-        "model": ModelConfig(model="test", base_url="http://llm"),
+        "model": PROBE_MODEL,
         "exec": None,
         "project": ProjectDirInfo(project_id=str(project_id), workdir=""),
         "knowledge": None,
@@ -170,7 +177,7 @@ def bare_deps(**fields: Any) -> TurnDeps:
     """`TurnDeps` over made-up ids, for a tool or prompt that reaches no service."""
     project_id = fields.pop("project_id", uuid.uuid4())
     fields.setdefault("project", ProjectDirInfo(project_id=str(project_id), workdir=""))
-    fields.setdefault("model", ModelConfig(model="test", base_url="http://llm"))
+    fields.setdefault("model", PROBE_MODEL)
     return TurnDeps(
         user_id=uuid.uuid4(),
         project_id=project_id,
@@ -196,7 +203,7 @@ def deps_for(
     fields.setdefault(
         "project", ProjectDirInfo(project_id=str(project_row.id), workdir="")
     )
-    fields.setdefault("model", ModelConfig(model="test", base_url="http://llm"))
+    fields.setdefault("model", PROBE_MODEL)
     return TurnDeps(
         user_id=user.id,
         project_id=project_row.id,
@@ -215,17 +222,27 @@ def backticked_tool_mentions(text: str) -> set[str]:
     return set(_TOOL_MENTION_RE.findall(text))
 
 
+def _through_the_seam(deps: TurnDeps, model: Model) -> Model:
+    """``model`` as `build_model(deps.model)` returns it, so a helper hands
+    `agent.run` the model the one seam builds."""
+    with pytest.MonkeyPatch.context() as mp:
+        patch_build_model(mp, model)
+        return model_module.build_model(deps.model)
+
+
 async def tool_names(deps: TurnDeps) -> set[str]:
     """The names of the tools the model saw for this turn's dependencies."""
     model = TestModel(call_tools=[], custom_output_text="ok")
-    await primary.agent.run("hi", deps=deps, model=model)
+    built = _through_the_seam(deps, model)
+    await primary.agent.run("hi", deps=deps, model=built)
     return {t.name for t in model.last_model_request_parameters.function_tools}
 
 
 async def tool_description(deps: TurnDeps, name: str) -> str:
     """The description the model saw for tool `name` on this turn."""
     model = TestModel(call_tools=[], custom_output_text="ok")
-    await primary.agent.run("hi", deps=deps, model=model)
+    built = _through_the_seam(deps, model)
+    await primary.agent.run("hi", deps=deps, model=built)
     (tool,) = [
         t for t in model.last_model_request_parameters.function_tools if t.name == name
     ]
@@ -242,13 +259,15 @@ async def instructions_text(deps: TurnDeps) -> str:
         seen.append(request.instructions or "")
         return ModelResponse(parts=[TextPart("ok")])
 
-    await primary.agent.run("hi", deps=deps, model=FunctionModel(capture))
+    built = _through_the_seam(deps, FunctionModel(capture))
+    await primary.agent.run("hi", deps=deps, model=built)
     return seen[-1]
 
 
 def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
     """The one factory for a `RunContext` to await a tool or instruction through."""
-    return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+    model = _through_the_seam(deps, TestModel())
+    return RunContext(deps=deps, model=model, usage=RunUsage())
 
 
 def mint_turn(db: Session, user: User, project: Project) -> AgentSession:
@@ -515,6 +534,6 @@ class FakeEnvs:
 async def evaluate_monitors(log: SessionLog) -> None:
     """One tick's evaluate phase (monitor transitions, then the session announces);
     a failure raises instead of being folded into the tick's health."""
-    exc = await _evaluate_phase(log)
+    exc = await _evaluate_phase(REAL_PHASES, log)
     if exc is not None:
         raise exc

@@ -531,7 +531,7 @@ def test_backend_layer_contracts_are_declared() -> None:
             "pypsa_app.backend.observability : pypsa_app.backend.process"
             " : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge"
         ),
-        "pypsa_app.backend.errors",
+        "pypsa_app.backend.errors : pypsa_app.backend.process_state",
     ]
     assert contracts["backend-layers"]["ignore_imports"] == [
         "pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"

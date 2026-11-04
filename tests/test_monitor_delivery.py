@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import func, select, update
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs as jobs_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.inloop import JobSignals
@@ -59,6 +58,7 @@ from tests.helpers.agent import (
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.agent_monitors import add_run, add_session, arm_run, fail_job
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.settings import settings_override
 from tests.helpers.study import local_git_repo, registered_project, study_for, study_run
 from tests.helpers.users import add_project, add_user
 
@@ -664,7 +664,7 @@ async def test_a_bundle_run_swept_failed_gets_a_status_row_and_one_delivery(
     run, sessions, _ = _bundle_sessions(db, tmp_path, RunStatus.RUNNING, watchers=1)
     run.started_at = utcnow() - timedelta(hours=2)
     db.commit()
-    monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
+    settings_override(mode="server", run_max_duration=60)
 
     async def _stop(_run_id: uuid.UUID) -> None:
         return None

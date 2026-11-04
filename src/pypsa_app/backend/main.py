@@ -3,6 +3,8 @@
 `create_app` builds a fresh app per call, so tests construct the real wiring.
 """
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -122,8 +124,15 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
         return JSONResponse(report, status_code=status_code)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Assemble the application, installing the given settings if any."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    worker_factory: Callable[..., object] | None = None,
+) -> FastAPI:
+    """Assemble the application, installing the given settings if any.
+
+    ``worker_factory`` builds the local in-process worker, `Worker` when None.
+    """
     if settings is not None:
         install(settings)
     settings = current()
@@ -144,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.session_log = build_session_log(settings)
     # The lifespan builds and starts the worker, local mode only.
+    app.state.worker_factory = worker_factory
     app.state.worker = None
     app.state.worker_task = None
     app.state.job_nudge = None

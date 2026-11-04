@@ -2,7 +2,8 @@
 
 Reports ``path:line: rule`` for ``is-local-read`` (any ``.is_local`` attribute)
 and ``mode-compare`` (``==``/``!=`` against ``settings.mode``). ``settings.py``,
-``boot.py`` and ``main.py`` at the backend root are exempt.
+``boot.py``, ``infrastructure.py`` and ``main.py`` at the backend root are
+exempt.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from pathlib import Path
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src" / "pypsa_app"
 KNOWLEDGE_DIR = SRC_DIR / "knowledge"
-EXEMPT = {"settings.py", "boot.py", "main.py"}
+EXEMPT = {"settings.py", "boot.py", "infrastructure.py", "main.py"}
 
 
 def _is_settings_mode(node: ast.expr) -> bool:

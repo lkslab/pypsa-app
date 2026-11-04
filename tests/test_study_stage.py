@@ -24,7 +24,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import turn_input
 from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.edit import check_study
 from pypsa_app.backend.services.study.stage import session_stage, study_stage
@@ -38,6 +37,7 @@ from tests.helpers.agent import (
     turn_input_for,
 )
 from tests.helpers.agent_llm import seed_agent_models
+from tests.helpers.settings import settings_override
 from tests.helpers.study import (
     CORE_SPECS,
     EUR_URL,
@@ -323,10 +323,8 @@ async def test_an_unprofiled_project_turn_has_no_knowledge_model(db: Session) ->
     assert TREE.render("unprofiled", model="workflow") in text
 
 
-def test_a_project_without_a_workflow_takes_the_default_profile(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(turn_input.settings, "default_workflow", "pypsa-eur")
+def test_a_project_without_a_workflow_takes_the_default_profile(db: Session) -> None:
+    settings_override(default_workflow="pypsa-eur")
     request = _turn_for(db, None)
 
     assert request.knowledge is not None

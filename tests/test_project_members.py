@@ -22,7 +22,7 @@ from pypsa_app.backend.models import Project, ProjectRole, UserStatus
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.access.policy import Access
 from pypsa_app.backend.services.projects.members import lookup_users
-from pypsa_app.backend.settings import settings
+from tests.helpers.settings import settings_override
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -283,10 +283,8 @@ def test_lookup_route_is_403_for_a_non_owner(app: FastAPI, db: Session) -> None:
     assert res.status_code == 403
 
 
-def test_lookup_service_autocomplete_substring_capped_active_only(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", True)
+def test_lookup_service_autocomplete_substring_capped_active_only(db: Session) -> None:
+    settings_override(mode="server", sharing_member_lookup_enabled=True)
     for i in range(12):
         add_user(db, email=f"finder-{i}@example.com")
     disabled = add_user(
@@ -303,9 +301,9 @@ def test_lookup_service_autocomplete_substring_capped_active_only(
 
 
 def test_lookup_service_autocomplete_off_returns_only_an_exact_match(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session,
 ) -> None:
-    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", False)
+    settings_override(mode="server", sharing_member_lookup_enabled=False)
     target = add_user(db, email="onlysubstring@example.com")
 
     with new_session() as session:
@@ -317,13 +315,13 @@ def test_lookup_service_autocomplete_off_returns_only_an_exact_match(
 
 
 def test_lookup_route_substring_is_empty_when_disabled_exact_email_still_returns(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
     target = add_user(db, email="findme@example.com")
     authenticate_as(app, owner)
-    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", False)
+    settings_override(mode="server", sharing_member_lookup_enabled=False)
     client = TestClient(app)
 
     substring = client.get(

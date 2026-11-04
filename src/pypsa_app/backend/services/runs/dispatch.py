@@ -23,7 +23,7 @@ from pypsa_app.backend.services.runs.access import (
     select_backend,
 )
 from pypsa_app.backend.services.runs.callback import check_callback_domain
-from pypsa_app.backend.services.runs.compute import compute_backend_for
+from pypsa_app.backend.services.runs.compute import resolve_backend
 from pypsa_app.backend.services.runs.config_snapshot import capture_config_snapshot
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, has_workflow
 from pypsa_app.backend.workdir.tree import read_workflow_layout
@@ -80,7 +80,7 @@ def resolve_run_target(
     )
 
     # An inactive or unbuildable row still selects, so refuse it before any row insert.
-    compute_backend_for(backend)
+    resolve_backend(backend)
 
     if project.path is not None:
         if not has_workflow(project):

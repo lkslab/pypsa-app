@@ -65,7 +65,7 @@ def test_project_dir_is_the_registered_path_when_set(app_factory, tmp_path) -> N
 
 
 def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"))
+    app_factory(projects_root=str(tmp_path / "proot"), mode="server")
 
     assert settings.projects_path == tmp_path / "proot"
 
@@ -82,7 +82,7 @@ def test_snakemake_cache_dir_is_under_projects_path(app_factory) -> None:
 def test_snakemake_cache_dir_follows_an_explicit_projects_root(
     app_factory, tmp_path: Path
 ) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"))
+    app_factory(projects_root=str(tmp_path / "proot"), mode="server")
 
     assert snakemake_cache_dir() == tmp_path / "proot" / SNAKEMAKE_CACHE_DIRNAME
 

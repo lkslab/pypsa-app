@@ -10,7 +10,6 @@ import pytest
 import respx
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.federation import (
     EmailConflictError,
     ProvisioningDisabledError,
@@ -40,6 +39,7 @@ from tests.helpers.oidc import mock_discovery as _mock_discovery
 from tests.helpers.oidc import mock_jwks as _mock_jwks
 from tests.helpers.oidc import mock_token as _mock_token
 from tests.helpers.oidc import sign as _sign
+from tests.helpers.settings import settings_override
 
 SUBJECT = "user-123"
 EMAIL = "user@example.com"
@@ -51,15 +51,16 @@ def rsa_key() -> Any:
 
 
 @pytest.fixture
-def db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
-    s = settings_module.settings
-    monkeypatch.setattr(s, "database_url", f"sqlite:///{tmp_path}/test.db")
-    monkeypatch.setattr(s, "data_dir", str(tmp_path))
-    monkeypatch.setattr(s, "base_url", "http://localhost/")
-    monkeypatch.setattr(s, "mode", "server")
-    monkeypatch.setattr(s, "oidc_issuer_url", ISSUER)
-    monkeypatch.setattr(s, "oidc_client_id", CLIENT_ID)
-    monkeypatch.setattr(s, "oidc_client_secret", CLIENT_SECRET)
+def db(tmp_path) -> Iterator[Session]:
+    settings_override(
+        mode="server",
+        database_url=f"sqlite:///{tmp_path}/test.db",
+        data_dir=str(tmp_path),
+        base_url="http://localhost/",
+        oidc_issuer_url=ISSUER,
+        oidc_client_id=CLIENT_ID,
+        oidc_client_secret=CLIENT_SECRET,
+    )
     run_migrations()
     with new_session() as session:
         yield session
@@ -94,10 +95,8 @@ def _arm_idp(store: FakeSessionStore, state: str, rsa_key: Any, **claims: Any) -
     _mock_token(_sign(rsa_key, _id_token_claims(nonce=nonce, **claims)))
 
 
-def test_callback_redirect_uri_is_absolute_without_double_slash(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "base_url", "https://app.example/")
+def test_callback_redirect_uri_is_absolute_without_double_slash() -> None:
+    settings_override(mode="server", base_url="https://app.example/")
     assert (
         oidc_login.callback_redirect_uri()
         == "https://app.example/api/v1/auth/oidc/callback"
@@ -161,14 +160,13 @@ def test_complete_login_refuses_with_a_coded_error_and_opens_no_session(
     db: Session,
     fake_session_store: FakeSessionStore,
     rsa_key: Any,
-    monkeypatch: pytest.MonkeyPatch,
     setup: str,
     error: type[Exception],
 ) -> None:
     _mock_discovery()
     claims: dict[str, Any] = {}
     if setup == "jit_off":
-        monkeypatch.setattr(settings_module.settings, "oidc_jit_enabled", False)
+        settings_override(oidc_jit_enabled=False)
     elif setup == "conflict":
         _seed_user(db)
         claims["sub"] = "someone-else"

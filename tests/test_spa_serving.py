@@ -11,9 +11,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import spa
 from pypsa_app.backend.main import create_app
+from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 
 BUILD_COMMAND = "npm run build"
 
@@ -29,12 +30,8 @@ def spa_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(spa, "SPA_DIR", spa_dir)
     monkeypatch.setattr(spa, "SPA_INDEX", spa_dir / "index.html")
 
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
-    monkeypatch.setattr(
-        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
-    )
-    with TestClient(create_app()) as client:
+    settings_override(mode="local", data_dir=str(tmp_path / "data"))
+    with TestClient(create_app(worker_factory=IdleWorker)) as client:
         yield client, spa_dir
 
 
@@ -66,15 +63,11 @@ def test_missing_build_warns_at_startup(
     monkeypatch.setattr(spa, "SPA_DIR", spa_dir)
     monkeypatch.setattr(spa, "SPA_INDEX", spa_dir / "index.html")
 
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
-    monkeypatch.setattr(
-        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
-    )
+    settings_override(mode="local", data_dir=str(tmp_path / "data"))
 
     with (
         caplog.at_level(logging.WARNING, logger="pypsa_app.backend.boot"),
-        TestClient(create_app()),
+        TestClient(create_app(worker_factory=IdleWorker)),
     ):
         pass
 

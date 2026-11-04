@@ -15,14 +15,15 @@ import pytest
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.services.runs import storage
+from tests.helpers.settings import settings_override
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
-def _data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+def _data_dir(tmp_path: Path) -> None:
+    settings_override(data_dir=str(tmp_path))
 
 
 def _run_id() -> uuid.UUID:

@@ -14,7 +14,6 @@ import httpx
 import pytest
 import respx
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.oidc import OIDCClient, OIDCError, get_oidc_client
 from tests.conftest import FakeSessionStore
 from tests.helpers.oidc import (
@@ -31,6 +30,7 @@ from tests.helpers.oidc import mock_discovery as _mock_discovery
 from tests.helpers.oidc import mock_jwks as _mock_jwks
 from tests.helpers.oidc import mock_token as _mock_token
 from tests.helpers.oidc import sign as _sign
+from tests.helpers.settings import settings_override
 
 REDIRECT_URI = "https://app.example.com/api/v1/auth/oidc/callback"
 
@@ -56,16 +56,24 @@ def _start_login(
 
 
 @pytest.fixture(autouse=True)
-def _oidc_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def _oidc_settings() -> None:
     # get_oidc_client itself is cleared by tests/conftest.py's autouse
-    # _fresh_oidc_client fixture, alongside the other lru_cache accessors.
-    monkeypatch.setattr(settings_module.settings, "oidc_issuer_url", ISSUER)
-    monkeypatch.setattr(settings_module.settings, "oidc_client_id", CLIENT_ID)
-    monkeypatch.setattr(settings_module.settings, "oidc_client_secret", CLIENT_SECRET)
+    # _process_state fixture, alongside the other holders.
+    settings_override(
+        mode="server",
+        oidc_issuer_url=ISSUER,
+        oidc_client_id=CLIENT_ID,
+        oidc_client_secret=CLIENT_SECRET,
+    )
 
 
-def test_construction_requires_oidc_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings_module.settings, "oidc_client_secret", None)
+def test_construction_requires_oidc_enabled() -> None:
+    settings_override(
+        mode="server",
+        oidc_issuer_url=None,
+        oidc_client_id=None,
+        oidc_client_secret=None,
+    )
     with pytest.raises(RuntimeError):
         OIDCClient()
 

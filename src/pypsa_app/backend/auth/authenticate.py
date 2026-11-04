@@ -1,7 +1,6 @@
 """Identity resolution: session cookie and auth-disabled mode."""
 
 import logging
-from functools import lru_cache
 from uuid import UUID
 
 from sqlalchemy import select
@@ -11,13 +10,13 @@ from pypsa_app.backend.auth.session import STORE_TRANSIENT_ERRORS, get_session_s
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
 
 
-@lru_cache(maxsize=1)
-def _auth_disabled_user_id() -> UUID | None:
+def _lookup_auth_disabled_user_id() -> UUID | None:
     """The system user's id when auth is off, looked up once.
 
     Returns None when auth is enabled. The system user itself is created at boot
@@ -34,13 +33,16 @@ def _auth_disabled_user_id() -> UUID | None:
         db.close()
 
 
+auth_disabled_user_id: Holder[UUID | None] = Holder(_lookup_auth_disabled_user_id)
+
+
 def get_auth_disabled_user() -> User | None:
     """The implicit caller when authentication is disabled.
 
     Only the id is cached; the row is re-read each call so a role change is
     never masked by a stale ORM object held across requests.
     """
-    user_id = _auth_disabled_user_id()
+    user_id = auth_disabled_user_id.current()
     if user_id is None:
         return None
     db = new_session()

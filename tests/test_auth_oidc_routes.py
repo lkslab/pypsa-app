@@ -19,8 +19,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-import pypsa_app.backend.auth.authenticate as authenticate_module
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.cookies import STATE_COOKIE_NAME
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.auth import router as auth_router
@@ -51,6 +49,7 @@ from tests.helpers.oidc import mock_discovery as _mock_discovery
 from tests.helpers.oidc import mock_jwks as _mock_jwks
 from tests.helpers.oidc import mock_token as _mock_token
 from tests.helpers.oidc import sign as _sign
+from tests.helpers.settings import settings_override
 
 DEFAULT_SUBJECT = "user-123"
 DEFAULT_EMAIL = "user@example.com"
@@ -69,26 +68,24 @@ def jwks(rsa_key: Any) -> dict[str, Any]:
 @pytest.fixture
 def build_app(
     tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
     fake_session_store: FakeSessionStore,
 ) -> Callable[..., FastAPI]:
     """A bare app carrying the real auth + OIDC routers on an isolated sqlite DB."""
 
     def _make(**overrides: object) -> FastAPI:
-        url = f"sqlite:///{tmp_path}/test.db"
-        monkeypatch.setattr(settings_module.settings, "database_url", url)
-        monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-        monkeypatch.setattr(settings_module.settings, "base_url", "http://localhost")
-        monkeypatch.setattr(settings_module.settings, "mode", "server")
-        monkeypatch.setattr(settings_module.settings, "oidc_issuer_url", ISSUER)
-        monkeypatch.setattr(settings_module.settings, "oidc_client_id", CLIENT_ID)
-        monkeypatch.setattr(
-            settings_module.settings, "oidc_client_secret", CLIENT_SECRET
+        settings_override(
+            **{
+                "mode": "server",
+                "database_url": f"sqlite:///{tmp_path}/test.db",
+                "data_dir": str(tmp_path),
+                "base_url": "http://localhost",
+                "oidc_issuer_url": ISSUER,
+                "oidc_client_id": CLIENT_ID,
+                "oidc_client_secret": CLIENT_SECRET,
+                **overrides,
+            }
         )
-        for name, value in overrides.items():
-            monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()
-        monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
 
         app = FastAPI()
         install_exception_handlers(app)

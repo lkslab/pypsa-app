@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from dataclasses import replace
 from typing import TYPE_CHECKING
-from unittest import mock
 
-from pypsa_app.worker import loop
 from pypsa_app.worker.jobs import Runtime, runners
 from pypsa_app.worker.loop import Worker
+from pypsa_app.worker.timing import REAL, Timing
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping
@@ -33,6 +33,13 @@ def inloop_runners(
     return runners(Runtime(log, exec))
 
 
+class IdleWorker(Worker):
+    """A worker whose loop claims and ticks nothing, it only waits to be stopped."""
+
+    async def run(self) -> None:
+        await self._stopping.wait()
+
+
 @contextlib.asynccontextmanager
 async def serving_worker(
     *,
@@ -41,12 +48,16 @@ async def serving_worker(
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
     caps: Mapping[JobKind, int] | None = None,
     claim_interval: float = CLAIM_INTERVAL,
+    timing: Timing | None = None,
+    turn_stop_grace: float | None = None,
 ) -> AsyncIterator[Worker]:
     """Run a `Worker` of ``kinds`` with the agent's runners until the block ends.
 
-    Claims every ``claim_interval`` (50 ms by default) and renews in-loop leases
-    every 100 ms, so a cancel flag reaches a runner quickly.
+    In-loop leases renew every 100 ms by default, so a cancel reaches a runner quickly.
     """
+    timing = timing or replace(REAL, inloop_heartbeat_interval=INLOOP_HEARTBEAT)
+    if turn_stop_grace is not None:
+        timing = replace(timing, turn_stop_grace=turn_stop_grace)
     worker = Worker(
         kinds=kinds,
         caps=caps or dict.fromkeys(kinds, 2),
@@ -55,11 +66,11 @@ async def serving_worker(
         log=log,
         runners=inloop_runners(log=log, exec=exec),
         claim_interval=claim_interval,
+        timing=timing,
     )
-    with mock.patch.object(loop, "INLOOP_HEARTBEAT_INTERVAL", INLOOP_HEARTBEAT):
-        task = asyncio.create_task(worker.run())
-        try:
-            yield worker
-        finally:
-            worker.request_stop()
-            await asyncio.wait_for(task, timeout=STOP_WAIT)
+    task = asyncio.create_task(worker.run())
+    try:
+        yield worker
+    finally:
+        worker.request_stop()
+        await asyncio.wait_for(task, timeout=STOP_WAIT)

@@ -240,7 +240,7 @@ layers = [
     "pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop",
     "pypsa_app.backend.database | pypsa_app.backend.models",
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge",
-    "pypsa_app.backend.errors",
+    "pypsa_app.backend.errors : pypsa_app.backend.process_state",
 ]
 # `settings` imports the profile model, so without this every lower layer reaches `workflows` through it.
 ignore_imports = ["pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"]

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -19,7 +20,7 @@ from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot, jobs_nudge, liveness
-from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
+from pypsa_app.backend import cache as cache_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.main import create_app
@@ -27,14 +28,20 @@ from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Instance, User, UserRole, UserStatus
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.worker.loop import Worker
-from tests.helpers.agent_llm import forbid_http, seed_agent_models, stub_llm_endpoint
+from tests.helpers.agent_llm import forbid_http, seed_agent_models
+from tests.helpers.fakellm_server import FakeEndpoint
 from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 
 
 @pytest.fixture(autouse=True)
-def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test here reaches a provider, any `httpx.Client` raises."""
-    forbid_http(monkeypatch)
+def _no_network(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No test here reaches a provider, any `httpx.Client` raises, except the
+    tests that ask for the in-process `fakellm_endpoint`."""
+    if "fakellm_endpoint" not in request.fixturenames:
+        forbid_http(monkeypatch)
 
 
 # Server mode wants postgres plus redis. Nothing connects: create_app only
@@ -53,11 +60,13 @@ def build(**overrides: object) -> FastAPI:
 def build_authenticated(**overrides: object) -> FastAPI:
     # Limiter off, or every request over the app would count against Redis.
     return build(
-        mode="server",
-        database_url=POSTGRES_URL,
-        redis_url=REDIS_URL,
-        ratelimit_enabled=False,
-        **overrides,
+        **{
+            "mode": "server",
+            "database_url": POSTGRES_URL,
+            "redis_url": REDIS_URL,
+            "ratelimit_enabled": False,
+        }
+        | overrides
     )
 
 
@@ -173,22 +182,21 @@ VERSION_PATH = f"{API_V1_PREFIX}/version/"
 AGENT_LLM_PATH = f"{API_V1_PREFIX}/settings/agent-llm"
 
 
-def _migrate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Point the global settings at a fresh sqlite file and migrate it.
+def _migrate(tmp_path: Path, mode: str = "local", **overrides: object) -> None:
+    """Point the installed settings at a fresh sqlite file and migrate it.
 
-    The version route reads the module-global settings and session, so tests
-    that hit it must prepare that database rather than the app's own settings.
+    The version route reads the module-global settings and session.
     """
-    url = f"sqlite:///{tmp_path}/test.db"
-    monkeypatch.setattr(settings_module.settings, "database_url", url)
+    if mode == "server":
+        overrides["database_url"] = f"sqlite:///{tmp_path}/test.db"
+    settings_override(mode=mode, data_dir=str(tmp_path), **overrides)
     run_migrations()
 
 
 def test_version_reports_local_mode_without_auth(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    _migrate(monkeypatch, tmp_path)
+    _migrate(tmp_path)
 
     body = TestClient(build()).get(VERSION_PATH).json()
 
@@ -197,11 +205,10 @@ def test_version_reports_local_mode_without_auth(
 
 
 def test_version_reports_runs_enabled_in_local_mode(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     """A plain local install always carries runs, no extra gates it."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    _migrate(monkeypatch, tmp_path)
+    _migrate(tmp_path)
 
     body = TestClient(build()).get(VERSION_PATH).json()
 
@@ -209,10 +216,9 @@ def test_version_reports_runs_enabled_in_local_mode(
 
 
 def test_version_reports_server_mode_with_auth(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "server")
-    _migrate(monkeypatch, tmp_path)
+    _migrate(tmp_path, mode="server")
 
     body = TestClient(build_authenticated()).get(VERSION_PATH).json()
 
@@ -221,17 +227,15 @@ def test_version_reports_server_mode_with_auth(
 
 
 def test_version_agent_flags_flip_after_a_settings_put(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    fakellm_endpoint: FakeEndpoint, tmp_path: Path
 ) -> None:
     """Local capability is per-request, so a saved LLM config takes immediately."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    _migrate(monkeypatch, tmp_path)
-    stub_llm_endpoint(monkeypatch, {"data": [{"id": "gpt-4o"}]})
+    _migrate(tmp_path)
+    fakellm_endpoint.models = [{"id": "gpt-4o"}]
     # The PUT below needs SYSTEM_MANAGE, resolved from the auth-disabled
     # synthetic admin normally provisioned by ensure_system_user, which this
     # build() never runs (no lifespan) and which would need the real
     # data_dir anyway, so seed the admin row directly instead.
-    _auth_disabled_user_id.cache_clear()
     with new_session() as db:
         db.add(User(username="system", role=UserRole.ADMIN, status=UserStatus.ACTIVE))
         db.commit()
@@ -241,7 +245,9 @@ def test_version_agent_flags_flip_after_a_settings_put(
     assert before["agent"] == "unconfigured"
     assert before["agent_models"] == []
 
-    put_res = client.put(AGENT_LLM_PATH, json={"api_key": "sk-test", "base_url": None})
+    put_res = client.put(
+        AGENT_LLM_PATH, json={"api_key": "sk-test", "base_url": fakellm_endpoint.url}
+    )
     assert put_res.status_code == 200, put_res.text
 
     after = client.get(VERSION_PATH).json()
@@ -250,11 +256,10 @@ def test_version_agent_flags_flip_after_a_settings_put(
 
 
 def test_version_reports_agent_state_in_server_mode(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     """No enabled model is unconfigured, an enabled row makes it ready."""
-    monkeypatch.setattr(settings_module.settings, "mode", "server")
-    _migrate(monkeypatch, tmp_path)
+    _migrate(tmp_path, mode="server")
     client = TestClient(build_authenticated())
 
     assert client.get(VERSION_PATH).json()["agent"] == "unconfigured"
@@ -265,17 +270,15 @@ def test_version_reports_agent_state_in_server_mode(
 
 
 def test_version_lists_enabled_models_default_first_without_the_endpoint(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     """`agent_models` mirrors `allowed_models` from curated rows alone, so an
     unreachable endpoint cannot empty the allowlist."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    _migrate(monkeypatch, tmp_path)
-    monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
+    _migrate(tmp_path, mode="server", agent_llm_api_key="sk-test")
     with new_session() as db:
         seed_agent_models(db, "a", "b", "c", default="b")
 
-    body = TestClient(build()).get(VERSION_PATH).json()
+    body = TestClient(build_authenticated()).get(VERSION_PATH).json()
 
     assert body["agent"] == "ready"
     assert body["agent_models"] == ["b", "a", "c"]
@@ -363,19 +366,16 @@ def test_create_app_installs_the_settings_it_was_given() -> None:
 
 
 def test_version_in_local_mode_reports_both_sharing_flags_false(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    _migrate(monkeypatch, tmp_path)
+    _migrate(tmp_path)
 
     body = TestClient(build()).get(VERSION_PATH).json()
 
     assert body["sharing"] == {"instance_visible": False, "member_lookup": False}
 
 
-def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
-    app_factory, real_worker: None
-) -> None:
+def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(app_factory) -> None:
     """The real loop serves under the lifespan, `/health` reads it, stop ends it."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
     app = create_app()
@@ -404,22 +404,32 @@ def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
 
 
 def test_lifespan_seeds_the_catalogue_from_an_env_connection(
-    app_factory, monkeypatch: pytest.MonkeyPatch
+    app_factory,
+    fake_session_store,
+    fakellm_endpoint: FakeEndpoint,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An env-only connection is ready after boot, no admin visit to the models page."""
-    app_factory(agent_llm_api_key="sk-test")
-    calls = stub_llm_endpoint(monkeypatch, {"data": [{"id": "gpt-4o"}]})
+    monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
+    cache_module.service.install(SimpleNamespace(ping=lambda: True))
+    fakellm_endpoint.models = [{"id": "gpt-4o"}]
+    app_factory(
+        agent_llm_api_key="sk-test",
+        agent_llm_base_url=fakellm_endpoint.url,
+        mode="server",
+        ratelimit_enabled=False,
+    )
 
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(worker_factory=IdleWorker)) as client:
         body = client.get(VERSION_PATH).json()
 
     assert body["agent"] == "ready"
     assert body["agent_models"] == ["gpt-4o"]
-    assert calls["n"] == 1
+    assert fakellm_endpoint.calls["n"] == 1
 
 
 def test_local_lifespan_installs_a_memory_nudge_and_hands_it_to_the_worker(
-    app_factory, real_worker: None
+    app_factory,
 ) -> None:
     app_factory()
     app = create_app()
@@ -462,9 +472,7 @@ def test_server_mode_api_import_leaves_agent_and_worker_loop_unloaded(
     assert result.returncode == 0, result.stderr
 
 
-def test_local_lifespan_registers_the_worker_kinds(
-    app_factory, real_worker: None
-) -> None:
+def test_local_lifespan_registers_the_worker_kinds(app_factory) -> None:
     """The in-process worker claims as this instance, so its row must carry the kinds or
     the sweep reads no live run worker.
     """
@@ -484,7 +492,7 @@ def test_local_lifespan_registers_the_worker_kinds(
 
 def test_local_lifespan_builds_a_fresh_worker_per_entry(app_factory) -> None:
     app_factory()
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
 
     with TestClient(app):
         first = app.state.worker
@@ -502,9 +510,8 @@ def test_a_crashed_worker_loop_is_logged_and_unhealthy(
             msg = "loop broke"
             raise RuntimeError(msg)
 
-    monkeypatch.setattr("pypsa_app.worker.loop.Worker", _CrashingWorker)
     app_factory()
-    app = create_app()
+    app = create_app(worker_factory=_CrashingWorker)
 
     with (
         caplog.at_level(logging.ERROR, logger=boot.__name__),
@@ -540,3 +547,46 @@ def test_the_map_values_route_references_step_and_target_components() -> None:
     by_name = {p["name"]: p["schema"] for p in params}
     assert by_name["target"] == {"$ref": "#/components/schemas/MapTarget"}
     assert {"$ref": "#/components/schemas/Step"} in by_name["step"]["anyOf"]
+
+
+def test_server_app_factory_takes_runs_enabled_from_the_validator(
+    app_factory,
+) -> None:
+    """The validator decides runs_enabled, no attribute repatch."""
+    app_factory(mode="server", exec_runtime="unsafe-process")
+    assert settings_module.settings.runs_enabled is True
+
+
+def test_lifespan_checks_server_infrastructure_before_preparing_the_database(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_factory(mode="server", ratelimit_enabled=False)
+
+    def _prepare() -> None:
+        pytest.fail("the database was prepared before the infrastructure check")
+
+    monkeypatch.setattr(boot, "_prepare_database", _prepare)
+
+    with (
+        pytest.raises(RuntimeError, match="postgresql"),
+        TestClient(create_app(worker_factory=IdleWorker)),
+    ):
+        pass
+
+
+def test_the_lifespan_builds_its_worker_through_the_app_worker_factory(
+    app_factory,
+) -> None:
+    built: list[dict[str, object]] = []
+
+    def factory(**kwargs: object) -> IdleWorker:
+        built.append(kwargs)
+        return IdleWorker(**kwargs)
+
+    app_factory()
+    app = create_app(worker_factory=factory)
+
+    assert app.state.worker_factory is factory
+    with TestClient(app):
+        assert isinstance(app.state.worker, IdleWorker)
+    assert len(built) == 1

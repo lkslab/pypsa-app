@@ -15,6 +15,7 @@ the transport underneath the shell. `compute_backend_for` is the one place a
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Protocol
 
@@ -23,6 +24,7 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
 )
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.git import ls_files, origin_url
 from pypsa_app.backend.workdir.layout import escape_pattern
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BackendBusyError",
+    "BackendResolver",
     "CollectResult",
     "ComputeBackend",
     "Mirror",
@@ -55,7 +58,9 @@ __all__ = [
     "mirror_rules",
     "require_valid_job_id",
     "require_valid_workdir",
+    "resolve_backend",
     "resolve_profile",
+    "resolver",
     "retrieved_roots",
     "slurm_transport",
     "validate_workdir",
@@ -258,3 +263,13 @@ def compute_backend_for(row: ComputeBackendRow) -> ComputeBackend:
 
     msg = f"backend type {row.type} is not available yet"
     raise UnavailableError(msg)
+
+
+type BackendResolver = Callable[[ComputeBackendRow], ComputeBackend]
+
+resolver: Holder[BackendResolver] = Holder(lambda: compute_backend_for)
+
+
+def resolve_backend(row: ComputeBackendRow) -> ComputeBackend:
+    """The `ComputeBackend` for a row through the installed resolver."""
+    return resolver.current()(row)

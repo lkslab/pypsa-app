@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.database import db_now
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
@@ -30,8 +29,11 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.reports import document
+from pypsa_app.backend.services.runs import callback
 from pypsa_app.backend.services.study.submit import Submitted
 from tests.helpers.agent_monitors import add_run, add_session
+from tests.helpers.callbacks import RecordingSender
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_project, add_user, editor_access
 
 if TYPE_CHECKING:
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.services.access.policy import Access
+    from pypsa_app.backend.services.runs.callback import PendingCallback
 
 
 class _Turn:
@@ -59,8 +62,8 @@ def turn(engine_db: Session) -> _Turn:
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+def data_dir(tmp_path: Path) -> None:
+    settings_override(mode="server", data_dir=str(tmp_path))
 
 
 def _monitors(db: Session, turn: _Turn) -> list[AgentMonitor]:
@@ -160,11 +163,13 @@ def followups(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     async def _stop(run_id: uuid.UUID) -> None:
         calls.append(f"stop {run_id}")
 
-    async def _send(pending: object) -> None:
-        calls.append("callback")
+    class _OrderedSender(RecordingSender):
+        async def send_async(self, pending: PendingCallback) -> None:
+            calls.append("callback")
+            await super().send_async(pending)
 
+    callback.sender.install(_OrderedSender())
     monkeypatch.setattr(turn_actions.control, "stop_job", _stop)
-    monkeypatch.setattr(turn_actions, "send_async", _send)
     return calls
 
 

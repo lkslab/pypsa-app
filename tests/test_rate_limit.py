@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from limits.aio.storage import MemoryStorage
 from limits.errors import StorageError
 
-import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot
+from pypsa_app.backend import cache as cache_module
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.ratelimit import (
@@ -27,7 +27,8 @@ from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
-from tests.helpers.settings import repatch_runs_enabled
+from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 
 _SERVER_ENV = {
     "MODE": "server",
@@ -79,14 +80,13 @@ def _fake_request(
     ids=["cf-trusted", "cf-trusted-missing", "cf-untrusted", "no-client"],
 )
 def test_get_client_ip(
-    monkeypatch: pytest.MonkeyPatch,
     cf_ip: str | None,
     client_host: str | None,
     expected: str,
     *,
     trust_cf: bool,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", trust_cf)
+    settings_override(mode="server", trust_cloudflare_ip=trust_cf)
     req = _fake_request(client_host=client_host, cf_ip=cf_ip)
     assert get_client_ip(req) == expected
 
@@ -103,7 +103,6 @@ _ALICE = SimpleNamespace(id="user-uuid", username="alice")
     ids=["user", "anon"],
 )
 def test_rate_limit_key(
-    monkeypatch: pytest.MonkeyPatch,
     user: object | None,
     cf_ip: str | None,
     client_host: str | None,
@@ -111,7 +110,7 @@ def test_rate_limit_key(
     *,
     trust_cf: bool,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", trust_cf)
+    settings_override(mode="server", trust_cloudflare_ip=trust_cf)
     req = _fake_request(user=user, client_host=client_host, cf_ip=cf_ip)
     assert rate_limit_key(req, user) == expected
 
@@ -199,11 +198,9 @@ def test_limits_per_user_isolation() -> None:
     assert code_b == 200
 
 
-def test_limits_per_ip_isolation_via_trusted_cf_header(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_limits_per_ip_isolation_via_trusted_cf_header() -> None:
     """Trusted CF-Connecting-IP values are separate buckets."""
-    monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", True)
+    settings_override(mode="server", trust_cloudflare_ip=True)
     app = _limits_app(_limits_settings(ratelimit_default="2/minute"), _Identity())
     with TestClient(app) as client:
         codes_a = [
@@ -219,11 +216,9 @@ def test_limits_per_ip_isolation_via_trusted_cf_header(
     assert code_b == 200
 
 
-def test_limits_untrusted_cf_header_shares_the_transport_bucket(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_limits_untrusted_cf_header_shares_the_transport_bucket() -> None:
     """With trust off, different CF headers still land in one client-IP bucket."""
-    monkeypatch.setattr(settings_module.settings, "trust_cloudflare_ip", False)
+    settings_override(mode="server", trust_cloudflare_ip=False)
     app = _limits_app(_limits_settings(ratelimit_default="2/minute"), _Identity())
     with TestClient(app) as client:
         codes = [
@@ -294,7 +289,7 @@ def test_limits_missing_app_state_disables_the_dependency() -> None:
 
 
 @pytest.fixture
-def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
+def real_app(tmp_path):
     """create_app on an isolated sqlite DB, limiter off so no Redis is built.
 
     Tests that want enforcement set app.state.rate_limiter themselves. The
@@ -302,16 +297,12 @@ def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
     """
 
     def _make(**overrides: object) -> FastAPI:
-        url = f"sqlite:///{tmp_path}/test.db"
-        monkeypatch.setattr(settings_module.settings, "database_url", url)
-        monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-        monkeypatch.setattr(settings_module.settings, "ratelimit_enabled", False)
-        for name, value in overrides.items():
-            monkeypatch.setattr(settings_module.settings, name, value)
-        repatch_runs_enabled(monkeypatch, settings_module.current())
+        if overrides.get("mode", settings_module.current().mode) == "server":
+            overrides.setdefault("ratelimit_enabled", False)
+            overrides.setdefault("database_url", f"sqlite:///{tmp_path}/test.db")
+        settings_override(data_dir=str(tmp_path), **overrides)
         run_migrations()
-        monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
-        return create_app()
+        return create_app(worker_factory=IdleWorker)
 
     return _make
 
@@ -331,19 +322,16 @@ def test_default_tier_covers_routes_mounted_by_create_app(real_app) -> None:
     assert codes == [200] * 3 + [429], codes
 
 
-def test_expensive_route_enforces_the_configured_tier(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_expensive_route_enforces_the_configured_tier(app_factory) -> None:
     """The chart render route answers 429 once settings.ratelimit_expensive is spent.
 
     Requests under the limit are 404s because the project id is invented, which
     proves the limiter ran before the handler body did.
     """
     limit = 3
-    monkeypatch.setattr(
-        settings_module.settings, "ratelimit_expensive", f"{limit}/minute"
+    app = app_factory(
+        (charts_router, ""), mode="server", ratelimit_expensive=f"{limit}/minute"
     )
-    app = app_factory((charts_router, ""))
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=MemoryStorage()
     )
@@ -377,11 +365,9 @@ def test_startup_refuses_an_unreachable_storage(
             return False
 
     # Server-mode lifespan checks the session store's Redis before the limiter.
-    monkeypatch.setattr(
-        boot,
-        "get_cache_service",
-        lambda: SimpleNamespace(ping=lambda: True),
-    )
+    cache_module.service.install(SimpleNamespace(ping=lambda: True))
+    # The sqlite harness has no postgres or exec host for the infrastructure check.
+    monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     app = real_app(redis_url="redis://localhost:6379/0", mode="server")
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=_DeadStorage()
@@ -395,7 +381,7 @@ def test_startup_refuses_an_unreachable_storage(
 
 def test_disabled_settings_leave_the_limiter_unset(real_app) -> None:
     """ratelimit_active False leaves no limiter on app.state and requests unlimited."""
-    app = real_app(mode="local", ratelimit_default="1/minute")
+    app = real_app(mode="server", ratelimit_default="1/minute")
     assert app.state.rate_limiter is None
     client = TestClient(app)
     codes = [client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(5)]

@@ -10,7 +10,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.version import router as version_router
-from pypsa_app.backend.settings import Settings, settings
+from pypsa_app.backend.settings import Settings
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture
@@ -42,12 +43,12 @@ def test_sharing_is_both_false_in_local_mode(app: FastAPI) -> None:
     assert body["sharing"] == {"instance_visible": False, "member_lookup": False}
 
 
-def test_sharing_mirrors_the_settings_in_server_mode(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "mode", "server")
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
-    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", True)
+def test_sharing_mirrors_the_settings_in_server_mode(app: FastAPI) -> None:
+    settings_override(
+        mode="server",
+        sharing_instance_visible_enabled=False,
+        sharing_member_lookup_enabled=True,
+    )
     client = TestClient(app)
 
     body = client.get("/version/").json()

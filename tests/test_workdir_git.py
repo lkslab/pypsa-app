@@ -13,7 +13,6 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import run_git
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.git import (
     ChangedFile,
     anchor_ref,
@@ -30,12 +29,13 @@ from pypsa_app.backend.workdir.git import (
 from pypsa_app.backend.workdir.paths import app_dir, has_workflow, project_dir
 from runner.control import APP_DIR
 from tests.helpers.git import git
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, Path]:
+def project(tmp_path: Path) -> tuple[Project, Path]:
     """A project whose workdir is a clone of a small origin repo."""
-    monkeypatch.setattr(settings, "projects_root", str(tmp_path / "projects"))
+    settings_override(mode="server", projects_root=str(tmp_path / "projects"))
     origin = tmp_path / "origin"
     origin.mkdir()
     git("init", "-b", "main", cwd=origin)

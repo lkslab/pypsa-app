@@ -1,9 +1,7 @@
 """Tests for the run job body (`worker/jobs/run.py`), scripted end to end.
 
 `execute_run` is driven directly against the per-test SQLite database, with
-`FakeComputeBackend` (`tests/helpers/compute.py`) patched onto both
-`run_job.compute_backend_for` and `dispatch.compute_backend_for`. The real
-`ComputeAdapter` cases live in `test_local_runs.py`.
+`FakeComputeBackend` installed as the `compute.resolver`.
 """
 
 from __future__ import annotations
@@ -17,7 +15,6 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import (
@@ -58,6 +55,7 @@ from pypsa_app.worker.jobs.run import execute_run
 from runner.events import SCHEMA_VERSION, JobError
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers import evidence
+from tests.helpers.callbacks import record_callbacks
 from tests.helpers.compute import (
     FakeComputeBackend,
     install_fake_backend,
@@ -73,11 +71,15 @@ from tests.helpers.events import (
 )
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.settings import settings_override
+from tests.helpers.timing import FakeClock, fast_timing
 from tests.helpers.users import editor_access
 
 if TYPE_CHECKING:
     import pypsa
     from sqlalchemy.orm import Session
+
+    from pypsa_app.worker.timing import Timing
 
 WORKFLOW_URL = "https://example.invalid/workflow.git"
 
@@ -86,13 +88,6 @@ WORKFLOW_URL = "https://example.invalid/workflow.git"
 def app(app_factory):
     """A migrated database plus the admin user; no HTTP router needed."""
     return app_factory()
-
-
-@pytest.fixture(autouse=True)
-def _fast_monitor(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never actually sleep between monitor ticks."""
-    monkeypatch.setattr(run_job, "MONITOR_INTERVAL", 0.0)
-    monkeypatch.setattr(run_job, "LAUNCH_RETRY_SECONDS", 0.0)
 
 
 def _project(db: Session, **kwargs: object) -> Project:
@@ -135,8 +130,8 @@ def _queued_run(
     return run
 
 
-async def _execute(run: Run):
-    return await execute_run(run.id, adoption=False)
+async def _execute(run: Run, timing: Timing | None = None):
+    return await execute_run(run.id, adoption=False, timing=timing or fast_timing())
 
 
 # --- happy path -------------------------------------------------------------
@@ -174,7 +169,7 @@ async def test_walks_queued_running_completed_with_console_and_job_rows(
         console=["line one\n", "line two\n"],
         events=[event_tick_1, event_tick_2],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -224,7 +219,7 @@ async def test_exit_zero_with_no_events_is_completed_but_flagged_telemetry_missi
         statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         events=[],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -236,7 +231,6 @@ async def test_exit_zero_with_no_events_is_completed_but_flagged_telemetry_missi
 
 async def _run_with_events(
     db: Session,
-    monkeypatch: pytest.MonkeyPatch,
     events: list[str],
     *,
     adopt: bool = False,
@@ -257,7 +251,7 @@ async def _run_with_events(
         ],
         events=events,
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
     if adopt:
         await _adopt(run)
     else:
@@ -281,7 +275,6 @@ async def test_schema_mismatch_stops_telemetry_and_marks_the_run_missing(
     caplog.set_level("WARNING", logger=run_job.logger.name)
     row, fake = await _run_with_events(
         db,
-        monkeypatch,
         [jsonl(workflow_started(SCHEMA_VERSION + 1), job_info(1)), jsonl(job_info(2))],
         adopt=adopt,
     )
@@ -299,7 +292,7 @@ async def test_matching_header_keeps_telemetry(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     row, fake = await _run_with_events(
-        db, monkeypatch, [jsonl(workflow_started(), job_info(1)), jsonl(job_started(1))]
+        db, [jsonl(workflow_started(), job_info(1)), jsonl(job_started(1))]
     )
 
     assert row.telemetry_missing is False
@@ -318,7 +311,7 @@ async def test_one_invalid_line_is_skipped_and_the_rest_applied(
         + '{"event": "job_info", "jobid": "x"}\n'
         + jsonl(job_info(2))
     )
-    row, _ = await _run_with_events(db, monkeypatch, [text])
+    row, _ = await _run_with_events(db, [text])
 
     assert row.telemetry_missing is False
     assert len(job_rows(db, row.id)) == 2
@@ -335,7 +328,7 @@ async def test_exited_nonzero_fails_the_row_and_raises(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=1)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
@@ -376,7 +369,7 @@ async def test_failed_job_row_carries_the_rule_log_tail_after_the_run(
     fake.workdir_files["logs/solve.log"] = (
         'Traceback (most recent call last):\n  File "a.py"\nValueError: infeasible\n'
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
@@ -397,7 +390,7 @@ async def test_exited_nonzero_with_a_control_file_reason_uses_it(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=1, reason="x")]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
@@ -419,7 +412,7 @@ async def test_exited_zero_ignores_a_control_file_reason(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0, reason="x")]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -431,14 +424,14 @@ async def test_exited_zero_ignores_a_control_file_reason(
 
 @pytest.mark.parametrize("kind", [ConflictError, UnprocessableError])
 async def test_launch_refusal_detail_becomes_the_reason_without_a_retry(
-    db: Session, monkeypatch: pytest.MonkeyPatch, kind: type[DomainError]
+    db: Session, kind: type[DomainError]
 ) -> None:
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend([kind("profile missing")])
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(kind):
         await _execute(run)
@@ -460,7 +453,7 @@ async def test_exited_without_exit_code_fails_process_died(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=None)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
@@ -484,7 +477,7 @@ async def test_job_not_found_mid_monitor_marks_row_crashed(
             NotFoundError("gone"),
         ]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
@@ -511,7 +504,7 @@ async def test_transient_errors_under_threshold_keep_polling(
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -534,7 +527,7 @@ async def test_consecutive_transient_errors_past_threshold_marks_row_crashed(
             *([UnavailableError("still down")] * 10),
         ]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
@@ -562,7 +555,7 @@ async def test_create_failing_transiently_twice_then_succeeding_is_retried(
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -586,7 +579,7 @@ async def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend([UnprocessableError("boom")])
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(UnprocessableError):
         await _execute(run)
@@ -609,7 +602,7 @@ async def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend([JobStatusResponse(job_id="x", state="running")])
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     def _boom(*_args: object, **_kwargs: object) -> None:
         msg = "db write blew up"
@@ -644,17 +637,12 @@ async def test_row_already_cancelled_before_launch_returns_without_callback(
     run.status_reason = "already settled"
     db.commit()
     fake = FakeComputeBackend([JobStatusResponse(job_id="x", state="queued")])
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: p is not None and calls.append(p.payload["run_id"]),
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     await _execute(run)
 
-    assert calls == []
+    assert sender.sent == []
     assert fake.created == []
     assert fake.cancelled == []
     db.expire_all()
@@ -704,17 +692,12 @@ async def test_row_cancelled_by_route_mid_monitor_does_not_double_fire(
         run.id,
     )
     fake._console = ["tail-after-cancel\n"]
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: p is not None and calls.append(p.payload["run_id"]),
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     await _execute(run)
 
-    assert calls == []
+    assert sender.sent == []
     assert fake.cancelled == [str(run.id)]
     db.expire_all()
     row = db.get(Run, run.id)
@@ -766,15 +749,12 @@ async def test_cancel_racing_a_monitor_failed_leaves_the_row_cancelled(
         run.id,
         cancel_callbacks,
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job, "send_pending", lambda p: p is not None and calls.append(p.payload)
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     await _execute(run)  # would raise WorkflowFailedError had the flow ended FAILED
 
-    assert calls == []
+    assert sender.sent == []
     assert [c.payload["status"] for c in cancel_callbacks] == ["CANCELLED"]
     db.expire_all()
     row = db.get(Run, run.id)
@@ -786,7 +766,6 @@ async def test_cancel_racing_a_monitor_failed_leaves_the_row_cancelled(
 @pytest.mark.parametrize(("keep", "expected"), [(["/data/"], ["/data/"]), (None, [])])
 async def test_run_keep_reaches_backend_create(
     db: Session,
-    monkeypatch: pytest.MonkeyPatch,
     keep: list[str] | None,
     expected: list[str],
 ) -> None:
@@ -796,7 +775,7 @@ async def test_run_keep_reaches_backend_create(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -814,7 +793,7 @@ async def test_run_cancelled_before_launch_pulls_nothing(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -852,18 +831,15 @@ async def test_duration_timeout_by_another_writer_stops_the_job_and_keeps_its_re
             JobStatusResponse(job_id="x", state="exited", exit_code=143),
         ]
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job, "send_pending", lambda p: p is not None and calls.append(p.payload)
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     # The row settled FAILED, so the job body raises with it.
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
 
     assert fake.cancelled == [str(run.id)]
-    assert calls == []
+    assert sender.sent == []
     assert fake.collected
     db.expire_all()
     row = db.get(Run, run.id)
@@ -874,8 +850,6 @@ async def test_duration_timeout_by_another_writer_stops_the_job_and_keeps_its_re
 async def test_monitor_gives_up_waiting_for_exit_after_the_settled_timeout(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(run_job, "_SETTLED_EXIT_TIMEOUT", 0.2)
-    monkeypatch.setattr(run_job, "MONITOR_INTERVAL", 0.05)
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
@@ -884,9 +858,9 @@ async def test_monitor_gives_up_waiting_for_exit_after_the_settled_timeout(
     fake = _CancelsThenReports(
         [JobStatusResponse(job_id="x", state="running")], run.id, []
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
-    await _execute(run)
+    await _execute(run, fast_timing(settled_exit_timeout=0.2, monitor_interval=0.05))
 
     assert fake.cancelled == [str(run.id)]
     db.expire_all()
@@ -896,8 +870,6 @@ async def test_monitor_gives_up_waiting_for_exit_after_the_settled_timeout(
 async def test_monitor_returns_at_the_settled_deadline_despite_transient_errors(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(run_job, "_SETTLED_EXIT_TIMEOUT", 0.2)
-    monkeypatch.setattr(run_job, "MONITOR_INTERVAL", 0.05)
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
@@ -912,9 +884,10 @@ async def test_monitor_returns_at_the_settled_deadline_despite_transient_errors(
         run.id,
         [],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
-    await _execute(run)  # returns at the deadline, not after the 120-error cap
+    # Returns at the deadline, not after the 120-error cap.
+    await _execute(run, fast_timing(settled_exit_timeout=0.2, monitor_interval=0.05))
 
     assert fake.cancelled == [str(run.id)]
     assert fake._position < run_job._MAX_CONSECUTIVE_MONITOR_ERRORS
@@ -953,18 +926,15 @@ async def test_row_settled_while_create_is_in_flight_cancels_the_created_job(
     fake = _SettlesDuringCreate(
         [JobStatusResponse(job_id="x", state="running")], run.id
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[dict] = []
-    monkeypatch.setattr(
-        run_job, "send_pending", lambda p: p is not None and calls.append(p.payload)
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     await _execute(run)
 
     assert len(fake.created) == 1
     # Repeat cancels are idempotent by design, so only the job matters.
     assert set(fake.cancelled) == {str(run.id)}
-    assert calls == []
+    assert sender.sent == []
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
@@ -1011,28 +981,25 @@ async def test_fresh_terminal_fires_the_callback_exactly_once_after_the_pull(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
     order: list[str] = []
     seen: list[dict[str, object]] = []
-    calls: list[tuple[str, str]] = []
+    sender = record_callbacks()
 
     def _on_collect() -> None:
         order.append("collect")
+        assert sender.sent == []  # the callback has not gone out yet
         _row_at_collect(run.id, seen)
 
     fake.on_collect = _on_collect
 
-    def _send(p: object) -> None:
-        if p is not None:
-            order.append("callback")
-            calls.append((p.payload["run_id"], p.payload["status"]))  # type: ignore[attr-defined]
-
-    monkeypatch.setattr(run_job, "send_pending", _send)
-
     await _execute(run)
 
-    assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
-    assert order == ["collect", "callback"]
+    assert [(p.payload["run_id"], p.payload["status"]) for p in sender.sent] == [
+        (str(run.id), RunStatus.COMPLETED.value)
+    ]
+    assert order == ["collect"]
+    assert len(sender.sent) == 1
     assert seen[0]["status"] is RunStatus.RUNNING
     assert seen[0]["completed_at"] is None
     assert seen[0]["job_open"] is True
@@ -1051,7 +1018,7 @@ async def test_finalize_reconciles_the_outputs_while_running_and_before_the_term
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
     root = project_dir(project)
     record = root / "results" / "study.record"
 
@@ -1108,29 +1075,24 @@ async def test_failed_run_is_still_running_during_the_pull_and_calls_back_after(
             JobStatusResponse(job_id="x", state="exited", exit_code=2),
         ]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
     order: list[str] = []
     seen: list[dict[str, object]] = []
-    calls: list[str] = []
+    sender = record_callbacks()
 
     def _on_collect() -> None:
         order.append("collect")
+        assert sender.sent == []  # the callback has not gone out yet
         _row_at_collect(run.id, seen)
 
     fake.on_collect = _on_collect
 
-    def _send(p: object) -> None:
-        if p is not None:
-            order.append("callback")
-            calls.append(p.payload["status"])  # type: ignore[attr-defined]
-
-    monkeypatch.setattr(run_job, "send_pending", _send)
-
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
 
-    assert order == ["collect", "callback"]
-    assert calls == [RunStatus.FAILED.value]
+    assert order == ["collect"]
+    assert len(sender.sent) == 1
+    assert [p.payload["status"] for p in sender.sent] == [RunStatus.FAILED.value]
     assert seen[0]["status"] is RunStatus.RUNNING
     assert seen[0]["completed_at"] is None
     assert seen[0]["job_open"] is True
@@ -1152,17 +1114,12 @@ async def test_instant_exit_at_launch_completes_with_started_at_backfilled(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: p is not None and calls.append(p.payload["status"]),
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     await _execute(run)
 
-    assert calls == [RunStatus.COMPLETED.value]
+    assert [p.payload["status"] for p in sender.sent] == [RunStatus.COMPLETED.value]
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
@@ -1190,7 +1147,7 @@ async def test_launch_stamps_running_when_the_backend_creates_queued(
         keep=[],
     )
 
-    await run_job.launch(spec, fake)
+    await run_job.launch(spec, fake, fast_timing())
 
     db.expire_all()
     row = db.get(Run, run.id)
@@ -1210,24 +1167,21 @@ async def test_adoption_of_an_exited_job_pulls_while_running_then_settles_once(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
     order: list[str] = []
     seen: list[dict[str, object]] = []
 
     def _on_collect() -> None:
         order.append("collect")
+        assert sender.sent == []  # the callback has not gone out yet
         _row_at_collect(run.id, seen)
 
     fake.on_collect = _on_collect
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: p is not None and order.append("callback"),
-    )
-
+    sender = record_callbacks()
     await _adopt(run)
 
-    assert order == ["collect", "callback"]
+    assert order == ["collect"]
+    assert len(sender.sent) == 1
     assert seen[0]["status"] is RunStatus.RUNNING
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.COMPLETED
@@ -1249,16 +1203,13 @@ async def test_row_cancelled_by_route_mid_monitor_still_pulls_and_keeps_cancelle
         ],
         run.id,
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[object] = []
-    monkeypatch.setattr(
-        run_job, "send_pending", lambda p: p is not None and calls.append(p)
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     await _execute(run)
 
     assert len(fake.collected) == 1
-    assert calls == []
+    assert sender.sent == []
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
@@ -1276,7 +1227,7 @@ async def test_finalize_calls_collect_once_with_the_runs_pull_patterns(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     seen: list[dict[str, object]] = []
     fake.on_collect = lambda: _row_at_collect(run.id, seen)
@@ -1300,7 +1251,7 @@ async def test_collect_results_skipped_paths_land_on_the_row(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         collect_result=CollectResult(skipped_paths=["results/kept.nc"]),
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -1336,7 +1287,7 @@ async def test_pull_error_on_a_row_settled_elsewhere_leaves_it_as_the_other_set_
         ],
         collect_result=UnavailableError("backend unreachable"),
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -1359,18 +1310,13 @@ async def test_pull_failure_after_a_clean_exit_settles_failed_with_the_pull_reas
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         collect_result=UnavailableError("backend unreachable"),
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: p is not None and calls.append(p.payload["status"]),
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
 
-    assert calls == [RunStatus.FAILED.value]
+    assert [p.payload["status"] for p in sender.sent] == [RunStatus.FAILED.value]
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
@@ -1389,7 +1335,7 @@ async def test_pull_failure_after_a_nonzero_exit_appends_to_the_exit_reason(
         [JobStatusResponse(job_id="x", state="exited", exit_code=2)],
         collect_result=UnavailableError("backend unreachable"),
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _execute(run)
@@ -1414,7 +1360,7 @@ async def test_adoption_with_a_failing_pull_settles_failed_with_the_pull_reason(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         collect_result=UnavailableError("backend unreachable"),
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _adopt(run)
@@ -1452,7 +1398,7 @@ async def test_missing_clone_fails_preparation_before_any_create_call(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.PreparationError):
         await _execute(run)
@@ -1467,9 +1413,7 @@ async def test_missing_clone_fails_preparation_before_any_create_call(
 # --- the project pin -------------------------------------------------------
 
 
-async def test_a_run_never_moves_the_project_pin(
-    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+async def test_a_run_never_moves_the_project_pin(db: Session, tmp_path: Path) -> None:
     project = _project(db, workflow_sha="sha1")
     _make_clone_dir(project)
     backend_row = _backend(db)
@@ -1478,7 +1422,7 @@ async def test_a_run_never_moves_the_project_pin(
     fake2 = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0, git_sha="sha2")]
     )
-    install_fake_backend(monkeypatch, fake2)
+    install_fake_backend(fake2)
     await _execute(second)
     db.expire_all()
     assert db.get(Project, project.id).workflow_sha == "sha1"
@@ -1490,7 +1434,7 @@ async def test_a_run_never_moves_the_project_pin(
     fake3 = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0, git_sha="sha3")]
     )
-    install_fake_backend(monkeypatch, fake3)
+    install_fake_backend(fake3)
     await _execute(reg_run)
     db.expire_all()
     assert db.get(Project, reg_project.id).workflow_sha == "pinned"
@@ -1574,7 +1518,7 @@ def _running_run(
 
 
 async def _adopt(run: Run):
-    return await execute_run(run.id, adoption=True)
+    return await execute_run(run.id, adoption=True, timing=fast_timing())
 
 
 async def test_adoption_of_live_job_resumes_console_from_log_size_and_events_from_zero(
@@ -1594,7 +1538,7 @@ async def test_adoption_of_live_job_resumes_console_from_log_size_and_events_fro
         console=["fresh-tail\n", ""],
         events=[jsonl(progress(1, 1)), ""],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _adopt(run)
 
@@ -1641,7 +1585,7 @@ async def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job
         statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         events=[event_text],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _adopt(run)
 
@@ -1663,7 +1607,7 @@ async def test_adoption_of_already_exited_job_finalizes_normally(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=1)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _adopt(run)
@@ -1684,7 +1628,7 @@ async def test_adoption_of_unknown_job_marks_row_crashed(
     backend_row = _backend(db)
     run = _running_run(db, project, backend_row)
     fake = FakeComputeBackend([NotFoundError("gone")])
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
         await _adopt(run)
@@ -1707,19 +1651,14 @@ async def test_adoption_fires_the_callback_exactly_once(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: (
-            p is not None and calls.append((p.payload["run_id"], p.payload["status"]))
-        ),
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     await _adopt(run)
 
-    assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
+    assert [(p.payload["run_id"], p.payload["status"]) for p in sender.sent] == [
+        (str(run.id), RunStatus.COMPLETED.value)
+    ]
 
 
 async def test_adoption_of_a_cancelled_local_run_in_server_mode_stops_the_job_once(
@@ -1728,7 +1667,7 @@ async def test_adoption_of_a_cancelled_local_run_in_server_mode_stops_the_job_on
     """In server mode the API skips the local sentinel's stop, so the run's monitor is
     the only thing that ends the job.
     """
-    monkeypatch.setattr(settings_module.settings, "mode", "server")
+    settings_override(mode="server")
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
@@ -1743,7 +1682,7 @@ async def test_adoption_of_a_cancelled_local_run_in_server_mode_stops_the_job_on
         run.id,
         [],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _adopt(run)
 
@@ -1770,7 +1709,7 @@ async def test_transient_tail_error_mid_monitor_keeps_polling_no_fail_no_cancel(
         + [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         console=[UnavailableError("tail backend down"), "after-retry\n"],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -1796,7 +1735,7 @@ async def test_transient_tail_error_on_the_exited_tick_retries_not_abandons(
         statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
         console=[UnavailableError("tail backend down"), "the-full-line\n"],
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -1822,12 +1761,17 @@ async def test_launch_polls_through_busy_503s_then_launches(
     fake = FakeComputeBackend(
         [busy, busy, JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
-    monkeypatch.setattr(run_job, "BUSY_POLL_SECONDS", 0.01)
+    install_fake_backend(fake)
+    clock = FakeClock()
 
-    await _execute(run)
+    await execute_run(
+        run.id,
+        adoption=False,
+        timing=fast_timing(clock, busy_poll_seconds=10.0, monitor_interval=0.0),
+    )
 
     assert len(fake.created) == 3
+    assert clock.now == 20.0
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.COMPLETED
 
@@ -1849,8 +1793,7 @@ async def test_launch_busy_poll_aborts_when_the_row_settles(
             return await super().create(job_id, spec)
 
     fake = _SettlingBusyBackend([BackendBusyError("the exec host has no free slot")])
-    install_fake_backend(monkeypatch, fake)
-    monkeypatch.setattr(run_job, "BUSY_POLL_SECONDS", 0.01)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -1873,18 +1816,15 @@ async def test_launch_does_not_poll_on_a_plain_transient_error(
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
     slept: list[float] = []
-    monkeypatch.setattr(run_job, "BUSY_POLL_SECONDS", 1234.0)
-    real_sleep = asyncio.sleep
+    clock = FakeClock()
 
     async def _record(seconds: float) -> None:
         slept.append(seconds)
-        await real_sleep(0)
+        await clock.sleep(seconds)
 
-    monkeypatch.setattr(run_job.asyncio, "sleep", _record)
-
-    await _execute(run)
+    await _execute(run, fast_timing(clock, sleep=_record, busy_poll_seconds=1234.0))
 
     assert 1234.0 not in slept
 
@@ -1908,7 +1848,7 @@ async def test_evidence_events_skip_the_hub_log_read_and_carry_the_cause(
         events=[events],
     )
     fake.workdir_files["logs/solve.log"] = "should stay unread"
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
     reads: list[str] = []
     original = fake.read_workdir_tail
 
@@ -1946,7 +1886,7 @@ async def test_terminal_write_marks_the_job_done(
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     await _execute(run)
 
@@ -2004,18 +1944,13 @@ async def test_cancel_flag_mid_monitor_stops_the_job_pulls_and_settles_cancelled
         ],
         run.id,
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: p is not None and calls.append(p.payload["status"]),
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     settled = await _execute(run)
 
     assert settled is RunStatus.CANCELLED
-    assert calls == ["CANCELLED"]
+    assert [p.payload["status"] for p in sender.sent] == ["CANCELLED"]
     assert fake.cancelled == [str(run.id)]
     assert len(fake.collected) == 1
     db.expire_all()
@@ -2039,8 +1974,7 @@ async def test_cancel_flag_during_the_busy_poll_settles_cancelled_without_stop_o
             return await super().create(job_id, spec)
 
     fake = _FlagsOnBusy([BackendBusyError("the exec host has no free slot")])
-    install_fake_backend(monkeypatch, fake)
-    monkeypatch.setattr(run_job, "BUSY_POLL_SECONDS", 0.01)
+    install_fake_backend(fake)
 
     settled = await _execute(run)
 
@@ -2064,19 +1998,14 @@ async def test_cancel_flag_between_claim_and_launch_settles_cancelled_creating_n
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[str] = []
-    monkeypatch.setattr(
-        run_job,
-        "send_pending",
-        lambda p: p is not None and calls.append(p.payload["status"]),
-    )
+    install_fake_backend(fake)
+    sender = record_callbacks()
     _flag_cancel(run.id)
 
     settled = await _execute(run)
 
     assert settled is RunStatus.CANCELLED
-    assert calls == ["CANCELLED"]
+    assert [p.payload["status"] for p in sender.sent] == ["CANCELLED"]
     assert fake.created == []
     assert fake.cancelled == []
     assert fake.collected == []
@@ -2089,12 +2018,12 @@ def _assert_untouched_after_worker_stopping(
     db: Session,
     run: Run,
     fake: FakeComputeBackend,
-    calls: list[object],
+    sent: list[object],
     status: RunStatus,
 ) -> None:
     assert fake.cancelled == []
     assert fake.collected == []
-    assert calls == []
+    assert sent == []
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is status
@@ -2118,14 +2047,15 @@ async def test_worker_stopping_during_create_leaves_the_row_and_job_untouched(
             raise run_job.WorkerStopping
 
     fake = _StopsOnCreate()
-    install_fake_backend(monkeypatch, fake)
-    calls: list[object] = []
-    monkeypatch.setattr(run_job, "send_pending", calls.append)
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     with pytest.raises(run_job.WorkerStopping):
         await _execute(run)
 
-    _assert_untouched_after_worker_stopping(db, run, fake, calls, RunStatus.QUEUED)
+    _assert_untouched_after_worker_stopping(
+        db, run, fake, sender.sent, RunStatus.QUEUED
+    )
 
 
 async def test_worker_stopping_during_the_busy_poll_leaves_the_row_and_job_untouched(
@@ -2137,19 +2067,18 @@ async def test_worker_stopping_during_the_busy_poll_leaves_the_row_and_job_untou
         db, project, _backend(db), callback_url="http://listener.invalid/hook"
     )
     fake = FakeComputeBackend([BackendBusyError("the exec host has no free slot")])
-    install_fake_backend(monkeypatch, fake)
-    calls: list[object] = []
-    monkeypatch.setattr(run_job, "send_pending", calls.append)
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     async def _stop(_seconds: float) -> None:
         raise run_job.WorkerStopping
 
-    monkeypatch.setattr(run_job.asyncio, "sleep", _stop)
-
     with pytest.raises(run_job.WorkerStopping):
-        await _execute(run)
+        await _execute(run, fast_timing(sleep=_stop))
 
-    _assert_untouched_after_worker_stopping(db, run, fake, calls, RunStatus.QUEUED)
+    _assert_untouched_after_worker_stopping(
+        db, run, fake, sender.sent, RunStatus.QUEUED
+    )
 
 
 async def test_worker_stopping_during_collect_leaves_the_run_running_and_the_job_live(
@@ -2168,16 +2097,15 @@ async def test_worker_stopping_during_collect_leaves_the_run_running_and_the_job
         raise run_job.WorkerStopping
 
     fake.on_collect = _stop
-    install_fake_backend(monkeypatch, fake)
-    calls: list[object] = []
-    monkeypatch.setattr(run_job, "send_pending", calls.append)
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     with pytest.raises(run_job.WorkerStopping):
         await _execute(run)
 
     assert len(fake.collected) == 1
     assert fake.cancelled == []
-    assert calls == []
+    assert sender.sent == []
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.RUNNING
@@ -2208,7 +2136,7 @@ async def test_keyboard_interrupt_mid_monitor_settles_cancelled_cancelling_befor
             order.append("collect")
             return await super().collect(job_id, workdir, pull)
 
-    install_fake_backend(monkeypatch, _Interrupted(stop_after=3))
+    install_fake_backend(_Interrupted(stop_after=3))
 
     with pytest.raises(KeyboardInterrupt):
         await _execute(run)
@@ -2228,16 +2156,15 @@ async def test_worker_stopping_mid_monitor_writes_nothing_and_leaves_the_job_liv
         db, project, _backend(db), callback_url="http://listener.invalid/hook"
     )
     fake = _StoppingFake(stop_after=3)
-    install_fake_backend(monkeypatch, fake)
-    calls: list[object] = []
-    monkeypatch.setattr(run_job, "send_pending", calls.append)
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     with pytest.raises(run_job.WorkerStopping):
         await _execute(run)
 
     assert fake.cancelled == []
     assert fake.collected == []
-    assert calls == []
+    assert sender.sent == []
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.RUNNING
@@ -2269,16 +2196,17 @@ async def test_a_stop_cancel_mid_monitor_becomes_worker_stopping_with_no_epilogu
             await _cancel_with_stop_set()
 
     fake = _Cancelled([JobStatusResponse(job_id="x", state="running")])
-    install_fake_backend(monkeypatch, fake)
-    calls: list[object] = []
-    monkeypatch.setattr(run_job, "send_pending", calls.append)
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     with pytest.raises(run_job.WorkerStopping) as info:
         await _execute(run)
 
     assert isinstance(info.value.__cause__, asyncio.CancelledError)
     assert not run_job._gate.stopping
-    _assert_untouched_after_worker_stopping(db, run, fake, calls, RunStatus.RUNNING)
+    _assert_untouched_after_worker_stopping(
+        db, run, fake, sender.sent, RunStatus.RUNNING
+    )
 
 
 async def test_a_stop_cancel_during_the_epilogue_collect_becomes_worker_stopping(
@@ -2298,16 +2226,15 @@ async def test_a_stop_cancel_during_the_epilogue_collect_becomes_worker_stopping
     fake = _CancelledInCollect(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
-    install_fake_backend(monkeypatch, fake)
-    calls: list[object] = []
-    monkeypatch.setattr(run_job, "send_pending", calls.append)
+    install_fake_backend(fake)
+    sender = record_callbacks()
 
     with pytest.raises(run_job.WorkerStopping):
         await _execute(run)
 
     assert not run_job._gate.stopping
     assert fake.cancelled == []
-    assert calls == []
+    assert sender.sent == []
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.RUNNING
     assert jobs.open_job(db, "run", run.id) is not None
@@ -2324,9 +2251,7 @@ async def test_cancelled_error_without_a_stop_request_settles_cancelled(
         async def status(self, job_id, workdir):  # type: ignore[no-untyped-def]
             raise asyncio.CancelledError
 
-    install_fake_backend(
-        monkeypatch, _Cancelled([JobStatusResponse(job_id="x", state="running")])
-    )
+    install_fake_backend(_Cancelled([JobStatusResponse(job_id="x", state="running")]))
 
     with pytest.raises(asyncio.CancelledError):
         await _execute(run)
@@ -2343,7 +2268,7 @@ async def test_a_fourth_transient_launch_failure_settles_failed_submit_failed(
     _make_clone_dir(project)
     run = _queued_run(db, project, _backend(db))
     fake = FakeComputeBackend([UnavailableError("backend restarting")])
-    install_fake_backend(monkeypatch, fake)
+    install_fake_backend(fake)
 
     with pytest.raises(UnavailableError):
         await _execute(run)
@@ -2363,7 +2288,6 @@ def test_drain_jobs_runs_a_queued_run_job_to_completion(
     _make_clone_dir(project)
     run = _queued_run(db, project, _backend(db))
     install_fake_backend(
-        monkeypatch,
         FakeComputeBackend(
             [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
         ),

@@ -14,17 +14,12 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import effects
-from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent import effects, subagents
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
-from pypsa_app.backend.agent.primary import agent
 from pypsa_app.backend.agent.subagents import (
     SALVAGE_PROMPT,
-    Delegated,
-    DelegationFailure,
     SubagentDeps,
     define,
-    run_subagent,
 )
 from pypsa_app.backend.agent.tree import load_tree
 from pypsa_app.backend.schemas.agent import ToolCallPart
@@ -59,16 +54,21 @@ class _Probe:
     child = "answer"  # answer | loop | text | raise
     salvage = "answer"  # answer | text
     salvaged = 0  # requests the wind-down run made
-    parent = "call_helper"
+    parent = "one"
     inside = 0
     peak = 0
     entered = 0
     cancelled = False
     fan = 6
+    looks = 1  # tool calls each child makes before answering
     ping = False  # the parent makes one more tool call after its first
 
     def __init__(self) -> None:
         self.gate = asyncio.Event()
+
+    def delegations(self) -> int:
+        """How many `delegate` calls the parent's first response makes."""
+        return self.fan if self.parent == "fan_out" else 1
 
 
 PROBE = _Probe()
@@ -79,7 +79,7 @@ async def look(ctx: RunContext[SubagentDeps], where: str) -> str:
     PROBE.entered += 1
     PROBE.peak = max(PROBE.peak, PROBE.inside)
     try:
-        if PROBE.parent == "call_helper_forever":
+        if PROBE.parent == "forever":
             await PROBE.gate.wait()
         await asyncio.sleep(0.02)
     except asyncio.CancelledError:
@@ -101,36 +101,7 @@ HELPER = define(
     requires=(),
 )
 
-
-async def call_helper(
-    ctx: RunContext[TurnDeps], task: str
-) -> HelperOutput | DelegationFailure:
-    result = await run_subagent(HELPER, task, ctx)
-    return result.output if isinstance(result, Delegated) else result
-
-
-async def call_helpers(ctx: RunContext[TurnDeps], n: int) -> list[str]:
-    results = await asyncio.gather(
-        *(run_subagent(HELPER, str(i), ctx) for i in range(n))
-    )
-    return [
-        r.status if isinstance(r, DelegationFailure) else r.output.answer
-        for r in results
-    ]
-
-
-async def call_helper_forever(ctx: RunContext[TurnDeps]) -> str:
-    result = await run_subagent(HELPER, "forever", ctx)
-    return str(result)
-
-
-async def ping(ctx: RunContext[TurnDeps]) -> str:
-    return "pong"
-
-
-PARENT_TOOLS: FunctionToolset[Any] = FunctionToolset(id="parent")
-for _fn in (call_helper, call_helpers, call_helper_forever, ping):
-    effects.tool(PARENT_TOOLS, touches=frozenset())(_fn)
+PING_TOOL = "load_skill"  # an always-available primary tool, no database
 
 
 def _returns(messages: list[ModelMessage]) -> int:
@@ -164,21 +135,26 @@ async def _script(
             raise RuntimeError(msg)
         if PROBE.child == "text":
             yield "I would rather chat"
-        elif PROBE.child == "loop" or returns == 0:
+        elif PROBE.child == "loop" or returns < PROBE.looks:
             yield {0: DeltaToolCall(name="look", json_args='{"where": "here"}')}
         else:
             yield {
                 0: DeltaToolCall(name="final_result", json_args='{"answer": "found"}')
             }
     elif returns == 0:
-        args = {
-            "call_helper": '{"task": "dig"}',
-            "call_helpers": json.dumps({"n": PROBE.fan}),
-            "call_helper_forever": "{}",
-        }[PROBE.parent]
-        yield {0: DeltaToolCall(name=PROBE.parent, json_args=args)}
-    elif returns == 1 and PROBE.ping:
-        yield {0: DeltaToolCall(name="ping", json_args="{}")}
+        count = PROBE.delegations()
+        brief = "forever" if PROBE.parent == "forever" else "dig"
+        yield {
+            i: DeltaToolCall(
+                name="delegate",
+                json_args=json.dumps(
+                    {"agent": "helper", "brief": brief if count == 1 else str(i)}
+                ),
+            )
+            for i in range(count)
+        }
+    elif returns == PROBE.delegations() and PROBE.ping:
+        yield {0: DeltaToolCall(name=PING_TOOL, json_args='{"skill": "study"}')}
     else:
         yield "all done"
 
@@ -186,6 +162,11 @@ async def _script(
 @pytest.fixture(autouse=True)
 def _scripted_model(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_build_model(monkeypatch, FunctionModel(stream_function=_script))
+
+
+@pytest.fixture(autouse=True)
+def _helper_registered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(subagents.REGISTRY, "helper", HELPER)
 
 
 @pytest.fixture(autouse=True)
@@ -208,18 +189,13 @@ def _events(turn: TurnInput) -> Any:
     return turn_events(turn, deps)
 
 
-def _model() -> Any:
-    return agent.override(toolsets=[PARENT_TOOLS])
-
-
 async def _run(
-    parent: str = "call_helper",
+    parent: str = "one",
     child: str = "answer",
 ) -> list[TurnSignal]:
     PROBE.parent = parent
     PROBE.child = child
-    with _model():
-        return [e async for e in _events(_request())]
+    return [e async for e in _events(_request())]
 
 
 def _named[T](events: list[TurnSignal], kind: type[T]) -> list[T]:
@@ -243,13 +219,13 @@ def _result(events: list[TurnSignal], name: str) -> ToolResult:
 async def test_child_tool_events_are_tagged_and_precede_the_parent_result() -> None:
     events = await _run()
 
-    call = _call(events, "call_helper")
+    call = _call(events, "delegate")
     child = [c for c in _calls(events) if c.agent == "helper"]
     assert [c.name for c in child] == ["look"]
     assert all(c.parent_id == call.id for c in child)
-    assert all(c.agent is None for c in _calls(events) if c.name == "call_helper")
+    assert all(c.agent is None for c in _calls(events) if c.name == "delegate")
     child_result = _result(events, "look")
-    parent_result = _result(events, "call_helper")
+    parent_result = _result(events, "delegate")
     assert (
         events.index(NewPart(child[0]))
         < events.index(child_result)
@@ -261,7 +237,7 @@ async def test_child_tool_events_are_tagged_and_precede_the_parent_result() -> N
 async def test_result_summary_carries_the_typed_output() -> None:
     events = await _run()
 
-    assert "found" in _result(events, "call_helper").summary
+    assert "found" in _result(events, "delegate").summary
     (end,) = _named(events, DelegationEnd)
     assert end.status == "succeeded"
     assert end.output == {"answer": "found"}
@@ -273,7 +249,7 @@ async def test_one_delegation_end_with_typed_fields_and_no_start() -> None:
     events = await _run()
 
     (end,) = _named(events, DelegationEnd)
-    call = _call(events, "call_helper")
+    call = _call(events, "delegate")
     assert end.agent == "helper"
     assert end.parent_call_id == call.id
     assert end.input == {"brief": "dig"}
@@ -281,7 +257,7 @@ async def test_one_delegation_end_with_typed_fields_and_no_start() -> None:
     assert isinstance(end.started_at, datetime)
     # The child's tool call precedes the end, which precedes the parent's result.
     assert events.index(NewPart(_call(events, "look"))) < events.index(end)
-    assert events.index(end) < events.index(_result(events, "call_helper"))
+    assert events.index(end) < events.index(_result(events, "delegate"))
 
 
 async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
@@ -293,7 +269,7 @@ async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
     assert end.error is None
     assert end.requests == 11
     assert PROBE.salvaged == 1
-    assert "partly" in _result(events, "call_helper").summary
+    assert "partly" in _result(events, "delegate").summary
     (usage,) = _named(events, Usage)
     assert usage.input_tokens >= end.input_tokens > 0
 
@@ -308,7 +284,7 @@ async def test_a_salvage_without_output_fails_the_delegation() -> None:
     assert end.output is None
     assert end.error
     assert end.requests > 10
-    assert "failed" in _result(events, "call_helper").summary
+    assert "failed" in _result(events, "delegate").summary
 
 
 async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
@@ -327,7 +303,7 @@ async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
 
 
 async def test_fan_out_never_runs_more_than_four_children_at_once() -> None:
-    events = await _run(parent="call_helpers")
+    events = await _run(parent="fan_out")
 
     assert PROBE.peak == 4
     assert PROBE.entered == 6
@@ -352,21 +328,20 @@ async def test_raising_child_model_is_a_failure_with_its_message() -> None:
     assert end.status == "failed"
     assert end.error is not None
     assert "child model exploded" in end.error
-    assert "child model exploded" in _result(events, "call_helper").summary
+    assert "child model exploded" in _result(events, "delegate").summary
 
 
 async def test_closing_the_stream_cancels_the_childs_tool() -> None:
-    PROBE.parent = "call_helper_forever"
-    with _model():
-        stream = _events(_request())
-        async for event in stream:
-            if (
-                isinstance(event, NewPart)
-                and isinstance(event.part, ToolCallPart)
-                and event.part.name == "look"
-            ):
-                break
-        await stream.aclose()
+    PROBE.parent = "forever"
+    stream = _events(_request())
+    async for event in stream:
+        if (
+            isinstance(event, NewPart)
+            and isinstance(event.part, ToolCallPart)
+            and event.part.name == "look"
+        ):
+            break
+    await stream.aclose()
     await asyncio.sleep(0)
 
     assert PROBE.cancelled
@@ -385,34 +360,36 @@ async def test_history_holds_the_delegating_call_and_not_the_childs_transcript()
         for part in message["parts"]
         if part["part_kind"] in {"tool-call", "tool-return"}
     }
-    assert "call_helper" in tool_names
+    assert "delegate" in tool_names
     assert "look" not in tool_names
     assert "final_result" not in tool_names
     assert "found" in json.dumps(history.messages)
 
 
 async def test_children_past_the_default_request_limit_do_not_trip_the_parent() -> None:
-    # 60 child requests: past pydantic-ai's default 50, under the tree's 80
-    PROBE.fan = 30
+    # 20 children x 3 requests: past pydantic-ai's default 50, under the tree's 80
+    PROBE.fan = 20
+    PROBE.looks = 2
 
-    events = await _run(parent="call_helpers")
+    events = await _run(parent="fan_out")
 
     ends = _named(events, DelegationEnd)
-    assert len(ends) == 30
+    assert len(ends) == 20
     assert {e.status for e in ends} == {"succeeded"}
     assert sum(e.requests for e in ends) > 50
     assert not _named(events, Failed)
 
 
 async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -> None:
-    PROBE.fan = 30  # 30 child tool calls, past TOOL_CALL_BUDGET (25)
+    PROBE.fan = 20  # 20 delegations stay inside TOOL_CALL_BUDGET (25) ...
+    PROBE.looks = 2  # ... while their 40 child tool calls would not
     PROBE.ping = True  # the parent's next call is checked against the limit
 
-    events = await _run(parent="call_helpers")
+    events = await _run(parent="fan_out")
 
-    assert PROBE.entered == 30
+    assert PROBE.entered == 40
     assert {e.status for e in _named(events, DelegationEnd)} == {"succeeded"}
-    assert [c.name for c in _calls(events)].count("ping") == 1
+    assert [c.name for c in _calls(events)].count(PING_TOOL) == 1
     assert not _named(events, Failed)
 
 

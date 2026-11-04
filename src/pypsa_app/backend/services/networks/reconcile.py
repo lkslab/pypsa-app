@@ -52,6 +52,7 @@ from pypsa_app.backend.workdir.record import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from sqlalchemy.orm import Session
@@ -146,6 +147,7 @@ def _claim(
     mtime_ns: int,
     origin: SourceOrigin,
     by_stat: bool,
+    retry_delays: Sequence[float],
 ) -> NetworkSourceVerdict | None:
     """Write the verdict a crashed attempt would leave, or None when refused."""
     with new_session() as db:
@@ -161,7 +163,7 @@ def _claim(
             attempts=attempts,
             transient=transient,
             retry_at=(
-                db_now(timedelta(seconds=CONVERSION_RETRY_DELAYS[attempts - 1]))
+                db_now(timedelta(seconds=retry_delays[attempts - 1]))
                 if transient
                 else None
             ),
@@ -314,7 +316,12 @@ def _convert_source(
     _clear(project, rel)
 
 
-def _convert_due(project: Project, listing: NetworkListing, run: Run | None) -> None:
+def _convert_due(
+    project: Project,
+    listing: NetworkListing,
+    run: Run | None,
+    retry_delays: Sequence[float],
+) -> None:
     networks, changed = _sniff_pass(project, listing)
     if changed:
         with new_session() as db:
@@ -336,6 +343,7 @@ def _convert_due(project: Project, listing: NetworkListing, run: Run | None) -> 
                 mtime_ns=source.mtime_ns,
                 origin=origin,
                 by_stat=True,
+                retry_delays=retry_delays,
             )
             if claim is None:
                 continue
@@ -432,7 +440,9 @@ def _download_failed(
     return False
 
 
-def _reconcile_upload(project: Project, upload: StagedUpload) -> None:
+def _reconcile_upload(
+    project: Project, upload: StagedUpload, retry_delays: Sequence[float]
+) -> None:
     rel = workdir_networks.upload_listing_rel(upload.filename)
     if workdir_uploads.is_receiving_upload(project, upload.upload_id):
         return
@@ -447,6 +457,7 @@ def _reconcile_upload(project: Project, upload: StagedUpload) -> None:
         mtime_ns=mtime_ns,
         origin=SourceOrigin.UPLOAD,
         by_stat=False,
+        retry_delays=retry_delays,
     )
     if claim is None:
         return
@@ -480,10 +491,12 @@ def _reconcile_upload(project: Project, upload: StagedUpload) -> None:
             workdir_uploads.drop_staged_upload(project, upload.upload_id)
 
 
-def _convert_uploads(project: Project, listing: NetworkListing) -> None:
+def _convert_uploads(
+    project: Project, listing: NetworkListing, retry_delays: Sequence[float]
+) -> None:
     for upload in listing.uploads:
         try:
-            _reconcile_upload(project, upload)
+            _reconcile_upload(project, upload, retry_delays)
         except Exception:  # noqa: BLE001 one source never stops the rest
             _log_failure(project, "Upload reconcile failed", upload_id=upload.upload_id)
 
@@ -504,12 +517,17 @@ def _sweep(project: Project, listing: NetworkListing) -> None:
 
 
 def reconcile(
-    project: Project, *, run: Run | None = None, quiet: bool = False
+    project: Project,
+    *,
+    run: Run | None = None,
+    quiet: bool = False,
+    retry_delays: Sequence[float] = CONVERSION_RETRY_DELAYS,
 ) -> frozenset[str] | None:
     """Bring the networks in line with the workdir, a no-op while a run is live.
 
     Returns the work keys (see `NetworkListing.work_keys`) the pass saw, or None when
-    it did nothing.
+    it did nothing. ``retry_delays`` is the wait before each further conversion
+    attempt, indexed by the attempts made so far.
     """
     if not (quiet or run is not None):
         with new_session() as db:
@@ -522,9 +540,9 @@ def reconcile(
     except Exception:  # noqa: BLE001 a failed step never stops the next
         _log_failure(project, "Network scan failed")
         return None
-    _convert_due(project, listing, run)
+    _convert_due(project, listing, run, retry_delays)
     if run is None:
         # A run's finalize pass holds the workdir, an upload would burn an attempt.
-        _convert_uploads(project, listing)
+        _convert_uploads(project, listing, retry_delays)
     _sweep(project, listing)
     return listing.work_keys()

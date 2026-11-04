@@ -26,13 +26,16 @@ def export_filename(record_rel: str) -> str:
     return f"{cleaned or 'network'}.nc"
 
 
-def export_netcdf(record_dir: Path) -> Path:
-    """Build the record's network and write it to a fresh temp ``.nc`` file.
+def export_netcdf(record_dir: Path, *, scratch_dir: Path) -> Path:
+    """Build the record's network and write it to a fresh ``.nc`` file in `scratch_dir`.
 
     Built fresh on every call. The caller owns the file and must unlink it.
     """
     network = load_network(record_dir)
-    with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as tmp:
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        suffix=".nc", dir=scratch_dir, delete=False
+    ) as tmp:
         tmp_path = Path(tmp.name)
     try:
         network.export_to_netcdf(tmp_path)
@@ -42,9 +45,9 @@ def export_netcdf(record_dir: Path) -> Path:
     return tmp_path
 
 
-def export_response(record_dir: Path, path: str) -> FileResponse:
+def export_response(record_dir: Path, path: str, *, scratch_dir: Path) -> FileResponse:
     """The record at `path` built fresh and returned as a netCDF download."""
-    tmp_path = export_netcdf(record_dir)
+    tmp_path = export_netcdf(record_dir, scratch_dir=scratch_dir)
     try:
         return FileResponse(
             tmp_path,

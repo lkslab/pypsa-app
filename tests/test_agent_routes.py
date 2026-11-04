@@ -56,7 +56,6 @@ from pypsa_app.backend.services.agent.session_view import (
     session_view,
 )
 from pypsa_app.backend.services.reports.document import create_report
-from pypsa_app.backend.services.runs import dispatch as dispatch_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.workdir.paths import (
     create_session_dir,
@@ -65,7 +64,7 @@ from pypsa_app.backend.workdir.paths import (
 )
 from tests.helpers.agent import capture_opened_turns
 from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.compute import FakeComputeBackend
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import mark_checkout
 from tests.helpers.users import add_member, authenticate_as, editor_access
 
@@ -85,11 +84,7 @@ def _stub_backend_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
 
     Every row resolves to a cheap stub, the adapter contract is tested elsewhere.
     """
-    monkeypatch.setattr(
-        dispatch_module,
-        "compute_backend_for",
-        lambda _row: FakeComputeBackend(),
-    )
+    install_fake_backend(FakeComputeBackend())
 
 
 @pytest.fixture

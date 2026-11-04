@@ -15,7 +15,7 @@ import pytest
 from pypsa_app.backend import jobs
 from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
-from pypsa_app.backend.settings import JOB_KINDS, WORKER_KIND_NAMES
+from pypsa_app.backend.settings import JOB_KINDS, WORKER_KIND_NAMES, settings
 from pypsa_app.worker import child, host
 from pypsa_app.worker.jobs import (
     CARRIER,
@@ -134,3 +134,24 @@ def test_importing_the_child_leaves_the_agent_stack_unloaded() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=False
     )
     assert done.returncode == 0, done.stderr
+
+
+def test_build_worker_hands_its_factory_its_configuration() -> None:
+    settings_override(worker_kinds="task")
+    nudge = MemoryJobNudge()
+    seen: list[dict[str, object]] = []
+
+    def spy(**kwargs: object) -> object:
+        seen.append(kwargs)
+        return object()
+
+    host.build_worker(
+        Runtime(log=MemorySessionLog(), exec=None), nudge=nudge, factory=spy
+    )
+
+    (kwargs,) = seen
+    assert kwargs["kinds"] == frozenset({"task"})
+    assert kwargs["caps"] == settings.worker_caps
+    assert kwargs["tick_interval"] == settings.run_sync_interval
+    assert kwargs["reconcile"] == settings.runs_enabled
+    assert kwargs["nudge"] is nudge

@@ -7,8 +7,6 @@ is built per request and unlinked once the response has streamed.
 from __future__ import annotations
 
 import shutil
-import tempfile
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -17,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router
+from pypsa_app.backend.settings import settings
 from tests.helpers.networks import (
     RecordedNetwork,
     add_project_record,
@@ -28,6 +27,8 @@ from tests.helpers.networks import (
 from tests.helpers.users import admin_user
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -109,11 +110,6 @@ def test_export_content_disposition_names_the_file(
     assert disposition == 'attachment; filename="grid.nc"'
 
 
-def _temp_nc_files() -> set[str]:
-    """Every ``*.nc`` file currently sitting in the system temp dir."""
-    return {str(p) for p in Path(tempfile.gettempdir()).glob("*.nc")}
-
-
 @pytest.mark.parametrize(
     ("stem", "expected_filename"),
     [
@@ -149,10 +145,7 @@ def test_export_of_a_non_ascii_named_record_uses_an_ascii_filename(
 
 
 def test_export_leaves_no_temp_file_behind_after_a_successful_response(
-    app: FastAPI,
-    uploaded: RecordedNetwork,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    app: FastAPI, uploaded: RecordedNetwork
 ) -> None:
     """The temp file export writes to is gone once the response has streamed.
 
@@ -160,15 +153,11 @@ def test_export_leaves_no_temp_file_behind_after_a_successful_response(
     the export route schedules has already happened by the time this
     assertion runs.
     """
-    # A private temp dir, so exports on other xdist workers can't show up here.
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    client = TestClient(app)
-    before = _temp_nc_files()
-
-    res = uploaded.get(client, "export")
+    res = uploaded.get(TestClient(app), "export")
 
     assert res.status_code == 200, res.text
-    assert _temp_nc_files() - before == set()
+    assert settings.scratch_path.is_dir()
+    assert list(settings.scratch_path.glob("*.nc")) == []
 
 
 def test_export_of_a_removed_record_is_404(

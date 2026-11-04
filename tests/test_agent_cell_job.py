@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import hashlib
 import sys
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -22,8 +21,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.reports import cell_job, runs
 from pypsa_app.backend.services.reports import cells as cells_service
+from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.workdir.paths import project_dir
-from pypsa_app.worker import loop
 from runner.calls.runtime import ProcessRuntime
 from runner.errors import ExecutorError
 from tests.helpers.users import add_project, add_user
@@ -118,8 +117,9 @@ def _make(db: Session, *codes: str) -> _Run:
     return _Run(db, list(codes))
 
 
-def _worker(*, with_exec: bool = True) -> Any:
+def _worker(*, with_exec: bool = True, turn_stop_grace: float | None = None) -> Any:
     return serving_worker(
+        turn_stop_grace=turn_stop_grace,
         kinds=frozenset({"cell_run"}),
         log=MemorySessionLog(),
         exec=ProcessRuntime().surface() if with_exec else None,
@@ -195,12 +195,11 @@ async def test_a_stopping_worker_lets_a_short_run_finish_within_the_grace(
 
 
 async def test_a_stopping_worker_settles_a_long_run_error_after_the_grace(
-    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session,
 ) -> None:
-    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.3)
     run = _make(engine_db, "import time\ntime.sleep(60)")
 
-    async with _worker() as worker:
+    async with _worker(turn_stop_grace=0.3) as worker:
         await async_wait_for(
             lambda: True if run.row().current == 0 else None,
             timeout=WAIT,
@@ -217,7 +216,9 @@ async def test_a_stopping_worker_settles_a_long_run_error_after_the_grace(
 async def test_a_run_past_its_timeout_ends_with_the_timeout_outcome(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cell_job, "settings", SimpleNamespace(report_run_job_timeout=1))
+    # The job bound is the derived `report_run_timeout + 30`, patched on the class
+    # to keep the test fast.
+    monkeypatch.setattr(Settings, "report_run_job_timeout", property(lambda _: 1))
     run = _make(engine_db, "import time\ntime.sleep(60)")
 
     async with _worker():

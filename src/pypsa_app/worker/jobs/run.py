@@ -20,7 +20,6 @@ import asyncio
 import contextlib
 import logging
 import signal
-import time
 import uuid  # noqa: TC003 RunSpec is a dataclass, its hints resolve at runtime
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -39,7 +38,7 @@ from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
-    compute_backend_for,
+    resolve_backend,
 )
 from pypsa_app.backend.services.runs.job_logs import enrich_failed_jobs
 from pypsa_app.backend.services.runs.record import apply_events
@@ -60,6 +59,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import exclude_app_dir, is_checkout, project_dir
 from pypsa_app.worker.jobs.attempts import open_attempts
 from pypsa_app.worker.scope import job_scope
+from pypsa_app.worker.timing import REAL, Timing
 from runner.events import SCHEMA_VERSION, parse_events
 from runner.models import JobCreate
 
@@ -75,16 +75,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# `UnavailableError` retries `launch` makes after the first attempt, and
-# the pause between them.
+# `UnavailableError` retries `launch` makes after the first attempt.
 LAUNCH_ATTEMPTS = 3
-LAUNCH_RETRY_SECONDS = 5.0
-
-# Pause between `create` attempts while the exec host has no free slot.
-BUSY_POLL_SECONDS = 10.0
-
-# How often `monitor` polls the compute backend and tails its streams.
-MONITOR_INTERVAL = 2.0
 
 # Bytes requested per tail call, a chunk this long may be only part of the backlog.
 TAIL_LIMIT = 65536
@@ -92,9 +84,6 @@ TAIL_LIMIT = 65536
 # Consecutive `UnavailableError`s `monitor` tolerates before giving up on the job
 # as unreachable, about 4 minutes at the default interval.
 _MAX_CONSECUTIVE_MONITOR_ERRORS = 120
-
-# How long `monitor` waits for `exited` after asking a settled row's job to stop.
-_SETTLED_EXIT_TIMEOUT = 5.0
 
 
 class RunNotFoundError(RuntimeError):
@@ -243,7 +232,7 @@ def _resolve_backend(backend_id: uuid.UUID) -> ComputeBackend:
     if backend is None:
         msg = f"backend {backend_id} no longer exists"
         raise RunNotFoundError(msg)
-    return compute_backend_for(backend)
+    return resolve_backend(backend)
 
 
 def _job_create(spec: RunSpec) -> JobCreate:
@@ -276,16 +265,18 @@ def prepare(spec: RunSpec) -> None:
     storage.console_log_path(spec.run_id).unlink(missing_ok=True)
 
 
-async def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
+async def launch(
+    spec: RunSpec, backend: ComputeBackend, timing: Timing = REAL
+) -> JobStatusResponse:
     """Create the job and apply its first status onto the row.
 
     The row reads RUNNING from the launch, the backend's `queued` is only its own
-    pre-start window.
+    pre-start window. Raises `_SettledElsewhereError` for a row already terminal when
+    `create()` returns.
 
-    Raises `_SettledElsewhereError` for a row already terminal when `create()` returns.
     A `BackendBusyError` keeps the run QUEUED and polling until it is admitted, settled
-    or cancelled. An `UnavailableError` is retried up to `LAUNCH_ATTEMPTS`
-    times, `LAUNCH_RETRY_SECONDS` apart, and any other `DomainError` propagates.
+    or cancelled. An `UnavailableError` is retried `LAUNCH_ATTEMPTS` times before it
+    propagates.
     """
     retries = 0
     while True:
@@ -294,7 +285,7 @@ async def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         except BackendBusyError as exc:
             if (stop := _stop_requested(spec.run_id)) is not None:
                 raise stop from exc
-            await asyncio.sleep(BUSY_POLL_SECONDS)
+            await timing.sleep(timing.busy_poll_seconds)
         except UnavailableError:
             if retries >= LAUNCH_ATTEMPTS:
                 raise
@@ -306,7 +297,7 @@ async def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
                 LAUNCH_ATTEMPTS,
                 exc_info=True,
             )
-            await asyncio.sleep(LAUNCH_RETRY_SECONDS)
+            await timing.sleep(timing.launch_retry_seconds)
         else:
             break
     with new_session() as db:
@@ -378,28 +369,21 @@ async def monitor(
     backend: ComputeBackend,
     console_offset: int = 0,
     events_offset: int = 0,
+    timing: Timing = REAL,
 ) -> MonitorResult:
-    """Poll the job to completion, tailing its console and events streams, never writing
-    a terminal.
+    """Poll the job to completion, tailing console and events, never writing a terminal.
 
-    A row found terminal on a tick, or a job row carrying `cancel_requested`, asks a job
-    that has not exited to stop once and gives it `_SETTLED_EXIT_TIMEOUT` to exit, a
-    cancel request being carried on the result.
+    Offsets are 0 for a fresh launch, and for an adopted run the app-side log's size
+    (console) plus 0 (events), the event log replaying onto idempotent upserts.
 
-    The offsets are where each stream is read from, 0 for a fresh launch, and for an
-    adopted run the app-side log's size (console) plus 0 (events), the event log
-    replaying onto ``apply_events``' idempotent upserts.
+    A terminal row or a job row's cancel flag asks a job that has not exited to stop
+    once and gives it `timing.settled_exit_timeout` to exit.
 
-    A `NotFoundError` propagates. An `UnavailableError` from the status call or
-    either tail shares one retry budget per tick and is retried in place, even once the
-    job has exited, so the final drain is not dropped. Past
-    `_MAX_CONSECUTIVE_MONITOR_ERRORS` in a row it raises `_BackendUnreachableError`, and
-    any other `DomainError` propagates.
-
-    The console drain is persisted before the events drain, so a transient error in the
-    events drain never re-fetches or loses it. An events header with another schema
-    version stops the events drain for the rest of the run, console and status carrying
-    on.
+    An `UnavailableError` is retried in place, even once the job has exited, so the
+    final drain is not dropped. Past `_MAX_CONSECUTIVE_MONITOR_ERRORS` in a row it
+    raises `_BackendUnreachableError`. The console drain is persisted before the events
+    drain, so a transient events error never re-fetches it. An events header with
+    another schema version stops the events drain for the rest of the run.
     """
     consecutive_errors = 0
     events_seen = 0
@@ -425,11 +409,11 @@ async def monitor(
             consecutive_errors += 1
             if consecutive_errors >= _MAX_CONSECUTIVE_MONITOR_ERRORS:
                 raise _BackendUnreachableError from exc
-            if stop_deadline is not None and time.monotonic() >= stop_deadline:
+            if stop_deadline is not None and timing.monotonic() >= stop_deadline:
                 return MonitorResult(
                     status, events_seen, events_stopped, cancel_requested
                 )
-            await asyncio.sleep(MONITOR_INTERVAL)
+            await timing.sleep(timing.monitor_interval)
             continue
 
         consecutive_errors = 0
@@ -459,12 +443,12 @@ async def monitor(
             and stop_deadline is None
         ):
             await _best_effort_cancel(spec, backend)
-            stop_deadline = time.monotonic() + _SETTLED_EXIT_TIMEOUT
+            stop_deadline = timing.monotonic() + timing.settled_exit_timeout
         if status.state == "exited":
             return MonitorResult(status, events_seen, events_stopped, cancel_requested)
-        if stop_deadline is not None and time.monotonic() >= stop_deadline:
+        if stop_deadline is not None and timing.monotonic() >= stop_deadline:
             return MonitorResult(status, events_seen, events_stopped, cancel_requested)
-        await asyncio.sleep(MONITOR_INTERVAL)
+        await timing.sleep(timing.monitor_interval)
 
 
 def _stop_requested(run_id: uuid.UUID) -> RuntimeError | None:
@@ -731,7 +715,7 @@ async def _epilogue(
 
 
 async def _supervise(
-    spec: RunSpec, backend: ComputeBackend, *, adoption: bool
+    spec: RunSpec, backend: ComputeBackend, *, adoption: bool, timing: Timing
 ) -> RunStatus | None:
     """The run body once the spec is loaded and the backend resolved, a fresh launch or
     a monitor resumed over a job a dead worker created.
@@ -750,15 +734,16 @@ async def _supervise(
                 backend,
                 console_offset=storage.console_size(spec.run_id),
                 events_offset=0,
+                timing=timing,
             )
         else:
             prepare(spec)
             if (stop := _stop_requested(spec.run_id)) is not None:
                 raise stop  # noqa: TRY301 caught just below, mapped by `_outcome_for`
             phase = _Phase.LAUNCH
-            await launch(spec, backend)
+            await launch(spec, backend, timing)
             phase = _Phase.MONITOR
-            result = await monitor(spec, backend)
+            result = await monitor(spec, backend, timing=timing)
         outcome = _Outcome.for_job(result)
     except BaseException as caught:  # noqa: BLE001 the ending is computed and re-raised below, after the epilogue
         exc = _convert_stop(caught)
@@ -784,7 +769,9 @@ async def _supervise(
     return settled
 
 
-async def execute_run(run_id: uuid.UUID, *, adoption: bool) -> RunStatus | None:
+async def execute_run(
+    run_id: uuid.UUID, *, adoption: bool, timing: Timing = REAL
+) -> RunStatus | None:
     """Execute the run ``run_id`` to a settled status, the worker child's body.
 
     ``adoption`` resumes monitoring a job a dead worker created and never calls
@@ -802,7 +789,7 @@ async def execute_run(run_id: uuid.UUID, *, adoption: bool) -> RunStatus | None:
         _gate.settled = False
         _gate.stopping = False
         try:
-            return await _supervise(spec, backend, adoption=adoption)
+            return await _supervise(spec, backend, adoption=adoption, timing=timing)
         except asyncio.CancelledError as cancelled:
             # A stop landing in the epilogue, outside `_supervise`'s own try.
             converted = _convert_stop(cancelled)
@@ -856,10 +843,7 @@ def entry(run_id: uuid.UUID) -> int:
 
 
 __all__ = [
-    "BUSY_POLL_SECONDS",
     "LAUNCH_ATTEMPTS",
-    "LAUNCH_RETRY_SECONDS",
-    "MONITOR_INTERVAL",
     "TAIL_LIMIT",
     "MonitorResult",
     "PreparationError",

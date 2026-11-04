@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING
 from unittest import mock
@@ -21,8 +22,8 @@ from pypsa_app.backend.models import OPEN_STATUSES, AgentMessage, Job, MessageSt
 from pypsa_app.backend.services.agent.session_log import ZERO_ID, MemorySessionLog
 from pypsa_app.backend.services.agent.status import reap_stale_turns
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
-from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
+from pypsa_app.worker.timing import REAL
 from tests.helpers.fakellm_server import make_fakellm_ready
 from tests.helpers.turn_api import (
     AGENT_PREFIX,
@@ -39,6 +40,7 @@ from tests.helpers.worker import INLOOP_HEARTBEAT, inloop_runners, serving_worke
 
 if TYPE_CHECKING:
     from pypsa_app.backend.settings import JobKind
+    from pypsa_app.worker.timing import Timing
 
 
 @pytest.fixture
@@ -58,11 +60,16 @@ def replicas(app_factory, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
     return a, b
 
 
-def _turn_worker(app: FastAPI, kinds: frozenset[JobKind] = frozenset({"turn"})):
+def _turn_worker(
+    app: FastAPI,
+    kinds: frozenset[JobKind] = frozenset({"turn"}),
+    timing: Timing | None = None,
+):
     return serving_worker(
         kinds=kinds,
         log=app.state.session_log,
         exec=None,
+        timing=timing,
     )
 
 
@@ -129,12 +136,14 @@ async def test_a_drain_lets_a_short_turn_complete(
 
 
 async def test_a_drain_interrupts_a_long_turn_after_the_grace_keeping_its_parts(
-    replicas: tuple[FastAPI, FastAPI], monkeypatch: pytest.MonkeyPatch
+    replicas: tuple[FastAPI, FastAPI],
 ) -> None:
-    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 1.0)
     a, _ = replicas
     session_id = new_chat_session()
-    async with _turn_worker(a) as worker, viewer(a) as client:
+    timing = replace(
+        REAL, inloop_heartbeat_interval=INLOOP_HEARTBEAT, turn_stop_grace=1.0
+    )
+    async with _turn_worker(a, timing=timing) as worker, viewer(a) as client:
         message_id = await post_message(client, session_id, "!hold 60")
         await _streaming(a, session_id)
         worker.request_stop()
@@ -149,7 +158,6 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
     replicas: tuple[FastAPI, FastAPI], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(jobs.LEASE, "turn", timedelta(seconds=1))
-    monkeypatch.setattr(loop, "INLOOP_HEARTBEAT_INTERVAL", INLOOP_HEARTBEAT)
     a, _ = replicas
     session_id = new_chat_session()
     worker = Worker(
@@ -160,6 +168,7 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         log=a.state.session_log,
         runners=inloop_runners(log=a.state.session_log, exec=None),
         claim_interval=0.05,
+        timing=replace(REAL, inloop_heartbeat_interval=INLOOP_HEARTBEAT),
     )
     async with viewer(a) as client:
         with as_instance(uuid.uuid4()):

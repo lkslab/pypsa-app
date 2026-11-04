@@ -24,12 +24,14 @@ from pypsa_app.backend.models import (
     RunStatus,
     StudyRun,
 )
+from pypsa_app.backend.services.runs import callback
 from pypsa_app.backend.services.runs.status import REASON_WORKER_LOST
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import child
 from pypsa_app.worker.jobs import run as run_job
 from pypsa_app.worker.jobs import settle as settle_job
 from runner.models import JobStatusResponse
+from tests.helpers.callbacks import RecordingSender
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import mark_checkout
 from tests.helpers.study import study_of
@@ -37,18 +39,14 @@ from tests.helpers.study import study_of
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.services.runs.callback import PendingCallback
+
 WORKFLOW_URL = "https://example.invalid/workflow.git"
 
 
 @pytest.fixture
 def app(app_factory):
     return app_factory()
-
-
-@pytest.fixture(autouse=True)
-def _fast_monitor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(run_job, "MONITOR_INTERVAL", 0.0)
-    monkeypatch.setattr(run_job, "LAUNCH_RETRY_SECONDS", 0.0)
 
 
 def _run(db: Session, status: RunStatus, **fields: object) -> Run:
@@ -93,9 +91,9 @@ def _settled(db: Session, run: Run) -> Run:
     return row
 
 
-def test_adopts_a_running_row(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_adopts_a_running_row(db: Session) -> None:
     run = _run(db, RunStatus.RUNNING)
-    fake = install_fake_backend(monkeypatch, _fake_exited())
+    fake = install_fake_backend(_fake_exited())
 
     assert child.main(["run", str(run.id)]) == 0
 
@@ -104,10 +102,9 @@ def test_adopts_a_running_row(db: Session, monkeypatch: pytest.MonkeyPatch) -> N
     assert jobs.open_job(db, "run", run.id) is None
 
 
-def test_starts_a_queued_row(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_starts_a_queued_row(db: Session) -> None:
     run = _run(db, RunStatus.QUEUED)
     fake = install_fake_backend(
-        monkeypatch,
         FakeComputeBackend(
             [
                 JobStatusResponse(job_id="x", state="running"),
@@ -127,7 +124,6 @@ def test_a_failed_run_still_exits_zero(
 ) -> None:
     run = _run(db, RunStatus.RUNNING)
     install_fake_backend(
-        monkeypatch,
         FakeComputeBackend(
             [JobStatusResponse(job_id="x", state="exited", exit_code=1)]
         ),
@@ -143,7 +139,7 @@ def test_a_run_past_the_attempts_cap_is_settled_crashed(
 ) -> None:
     run = _run(db, RunStatus.RUNNING)
     _set_attempts(db, "run", run.id, RUN_ATTEMPTS_CAP + 1)
-    fake = install_fake_backend(monkeypatch, _fake_exited())
+    fake = install_fake_backend(_fake_exited())
 
     assert child.main(["run", str(run.id)]) == 0
 
@@ -159,7 +155,7 @@ def test_a_run_at_the_attempts_cap_still_runs(
 ) -> None:
     run = _run(db, RunStatus.RUNNING)
     _set_attempts(db, "run", run.id, RUN_ATTEMPTS_CAP)
-    install_fake_backend(monkeypatch, _fake_exited())
+    install_fake_backend(_fake_exited())
 
     assert child.main(["run", str(run.id)]) == 0
 
@@ -173,7 +169,7 @@ def test_a_settled_or_missing_run_only_closes_its_job(
     gone = uuid.uuid4()
     jobs.enqueue(db, "run", gone, group_key=None)
     db.commit()
-    fake = install_fake_backend(monkeypatch, _fake_exited())
+    fake = install_fake_backend(_fake_exited())
 
     assert child.main(["run", str(done.id)]) == 0
     assert child.main(["run", str(gone)]) == 0
@@ -183,6 +179,14 @@ def test_a_settled_or_missing_run_only_closes_its_job(
     assert jobs.open_job(db, "run", gone) is None
     assert fake.created == []
     assert _settled(db, done).status is RunStatus.COMPLETED
+
+
+class _SigtermOnSend(RecordingSender):
+    """Delivers SIGTERM just before each callback is recorded."""
+
+    def send_pending(self, pending: PendingCallback | None) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        super().send_pending(pending)
 
 
 class _StoppingFake(FakeComputeBackend):
@@ -203,7 +207,7 @@ def test_worker_stopping_exits_one_and_leaves_the_row_running(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _run(db, RunStatus.RUNNING)
-    install_fake_backend(monkeypatch, _StoppingFake(stop=None))
+    install_fake_backend(_StoppingFake(stop=None))
 
     assert child.main(["run", str(run.id)]) == 1
 
@@ -218,7 +222,6 @@ def test_sigterm_outside_the_committed_region_stops_the_run(
 ) -> None:
     run = _run(db, RunStatus.RUNNING)
     install_fake_backend(
-        monkeypatch,
         _StoppingFake(stop=lambda: os.kill(os.getpid(), signal.SIGTERM)),
     )
     before = signal.getsignal(signal.SIGTERM)
@@ -234,19 +237,13 @@ def test_sigterm_inside_the_committed_region_finishes_the_callback(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _run(db, RunStatus.RUNNING, callback_url="http://listener.invalid/hook")
-    install_fake_backend(monkeypatch, _fake_exited())
-    sent: list[object] = []
-
-    def send(pending: object) -> None:
-        os.kill(os.getpid(), signal.SIGTERM)
-        sent.append(pending)
-
-    monkeypatch.setattr(run_job, "send_pending", send)
+    install_fake_backend(_fake_exited())
+    sender = _SigtermOnSend()
+    callback.sender.install(sender)
 
     assert child.main(["run", str(run.id)]) == 0
 
-    assert len(sent) == 1
-    assert sent[0] is not None
+    assert len(sender.sent) == 1
     assert _settled(db, run).status is RunStatus.COMPLETED
 
 
@@ -260,20 +257,14 @@ def test_sigterm_after_the_terminal_write_does_not_cancel_the_backend_stop(
             await asyncio.sleep(0.05)
 
     install_fake_backend(
-        monkeypatch,
         _YieldingStop([JobStatusResponse(job_id="x", state="exited", exit_code=0)]),
     )
-    sent: list[object] = []
-
-    def send(pending: object) -> None:
-        os.kill(os.getpid(), signal.SIGTERM)
-        sent.append(pending)
-
-    monkeypatch.setattr(run_job, "send_pending", send)
+    sender = _SigtermOnSend()
+    callback.sender.install(sender)
 
     assert child.main(["run", str(run.id)]) == 0
 
-    assert len(sent) == 1
+    assert len(sender.sent) == 1
     assert _settled(db, run).status is RunStatus.COMPLETED
 
 
@@ -288,7 +279,7 @@ def test_sigterm_during_the_backend_stop_on_a_skip_path_exits_one(
             await asyncio.sleep(10)
             pytest.fail("SIGTERM did not cancel the backend stop")
 
-    install_fake_backend(monkeypatch, _SigtermInStop(stop=None))
+    install_fake_backend(_SigtermInStop(stop=None))
 
     assert child.main(["run", str(run.id)]) == 1
 

@@ -16,7 +16,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services import runtime_settings
@@ -26,10 +25,10 @@ from pypsa_app.backend.services.projects.local import (
 from pypsa_app.backend.settings import (
     SERVER_ONLY_FIELDS,
     Settings,
-    settings,
 )
 from pypsa_app.cli import main
 from tests.helpers.git import mark_checkout
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture(autouse=True)
@@ -44,15 +43,14 @@ def _isolate_env():
 
 
 @pytest.fixture
-def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def cli(tmp_path: Path):
     """Invoke the CLI with its outside edges patched.
 
-    Patches at source modules since the command imports them lazily inside its body,
-    and monkeypatches `settings.data_dir` directly since the settings singleton predates
-    `--data-dir`. Yields `invoke(*args, exit_code=0)`, a namespace of the mocks plus the
-    click result.
+    Patches at source modules since the command imports them lazily, and overrides
+    `data_dir` through `settings_override`. Yields `invoke(*args, exit_code=0)`, a
+    namespace of the mocks plus the click result.
     """
-    monkeypatch.setattr(settings, "data_dir", str(tmp_path / "cli-data"))
+    settings_override(data_dir=str(tmp_path / "cli-data"))
     with (
         patch("pypsa_app.cli.uvicorn.run") as uvicorn_run,
         patch("pypsa_app.cli.threading.Thread") as thread,
@@ -281,11 +279,10 @@ def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Pa
 
 
 @pytest.fixture
-def db_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+def db_url(tmp_path: Path) -> str:
     """An isolated sqlite database the CLI's own migration step creates."""
-    url = f"sqlite:///{tmp_path}/manage-test.db"
-    monkeypatch.setattr(settings_module.settings, "database_url", url)
-    return url
+    settings_override(data_dir=str(tmp_path))
+    return f"sqlite:///{tmp_path}/pypsa-app.db"
 
 
 def _override_row(db_url: str) -> str | None:
@@ -326,10 +323,15 @@ def test_disable_is_a_noop_on_an_already_absent_row(db_url: str) -> None:
     assert _override_row(db_url) is None
 
 
-def test_disable_echoes_effective_state_under_oidc_only(
-    db_url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "oidc_only", True)
+def test_disable_echoes_effective_state_under_oidc_only(db_url: str) -> None:
+    settings_override(
+        mode="server",
+        database_url=db_url,
+        oidc_only=True,
+        oidc_issuer_url="https://idp.example.com",
+        oidc_client_id="client",
+        oidc_client_secret="secret",
+    )
     CliRunner().invoke(main, ["manage", "enable-password-login"])
 
     result = CliRunner().invoke(main, ["manage", "disable-password-login"])

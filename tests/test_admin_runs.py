@@ -122,7 +122,7 @@ def test_admin_delete_of_an_hpc_run_calls_delete_job_once(
 ) -> None:
     project = add_project(db, add_user(db))
     run = add_run(db, project, git_sha="a" * 40)
-    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    fake = install_fake_backend(FakeComputeBackend())
 
     res = TestClient(app).delete(f"/admin/runs/{run.id}")
 
@@ -137,7 +137,7 @@ def test_admin_delete_removes_the_row_even_when_delete_job_raises(
     run = add_run(db, project, git_sha="a" * 40)
     run_id = run.id
 
-    fake = install_fake_backend(monkeypatch, FakeComputeBackend())
+    fake = install_fake_backend(FakeComputeBackend())
 
     async def _boom(jid: str, workdir: str) -> None:
         msg = "backend unreachable"

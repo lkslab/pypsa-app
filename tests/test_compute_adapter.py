@@ -25,7 +25,6 @@ from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
     compute_backend_for,
 )
-from pypsa_app.backend.services.runs.compute import adapter as adapter_module
 from pypsa_app.backend.services.runs.compute.adapter import (
     ComputeAdapter,
     runner_config_from_settings,
@@ -48,6 +47,7 @@ from runner.exechost.wire import ErrorBody
 from runner.models import JobCreate
 from runner.transport import CommandResult
 from runner.transports.slurm_ssh import ProfileError
+from tests.helpers.settings import settings_override
 from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"
@@ -259,10 +259,8 @@ def test_from_settings_builds_in_process_without_an_exec_host_url() -> None:
     assert isinstance(backend._shell, ShellBackend)
 
 
-def test_from_settings_picks_the_client_when_the_exec_host_url_is_set(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = Settings(
+def test_from_settings_picks_the_client_when_the_exec_host_url_is_set() -> None:
+    settings_override(
         mode="server",
         database_url=POSTGRES_URL,
         redis_url=REDIS_URL,
@@ -270,8 +268,6 @@ def test_from_settings_picks_the_client_when_the_exec_host_url_is_set(
         exec_host_url="http://exec-host:8000",
         exec_host_secret="s" * 16,
     )
-    monkeypatch.setattr(adapter_module, "settings", settings)
-
     backend = ComputeAdapter.from_settings()
 
     assert isinstance(backend._shell, ExecHostClient)

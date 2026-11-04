@@ -3,6 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
+from pypsa_app.backend.boot import check_server_infrastructure
 from pypsa_app.backend.settings import Settings
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
@@ -31,14 +32,29 @@ def test_auth_enabled_with_full_stack_is_accepted() -> None:
     assert s.auth_enabled is True
 
 
-def test_auth_enabled_with_sqlite_raises() -> None:
-    with pytest.raises(ValueError, match="postgresql"):
-        Settings(**_auth_kwargs(database_url="sqlite:////tmp/x.db"))
+def test_server_mode_with_sqlite_constructs() -> None:
+    s = Settings(**_auth_kwargs(database_url="sqlite:////tmp/x.db"))
+    assert s.auth_enabled is True
 
 
-def test_auth_enabled_without_redis_raises() -> None:
-    with pytest.raises(ValueError, match="REDIS_URL"):
-        Settings(**_auth_kwargs(redis_url=None))
+def test_server_infrastructure_accepts_the_full_stack() -> None:
+    check_server_infrastructure(Settings(**_auth_kwargs()))
+
+
+def test_server_infrastructure_is_a_no_op_in_local_mode() -> None:
+    check_server_infrastructure(Settings())
+
+
+def test_server_infrastructure_rejects_sqlite() -> None:
+    settings = Settings(**_auth_kwargs(database_url="sqlite:////tmp/x.db"))
+    with pytest.raises(RuntimeError, match="postgresql"):
+        check_server_infrastructure(settings)
+
+
+def test_server_infrastructure_requires_redis() -> None:
+    settings = Settings(**_auth_kwargs(redis_url=None))
+    with pytest.raises(RuntimeError, match="REDIS_URL is required for MODE=server"):
+        check_server_infrastructure(settings)
 
 
 def test_registration_without_auth_raises() -> None:
@@ -117,27 +133,28 @@ def test_resolved_exec_runtime_server_mode_defaults_to_disabled() -> None:
 
 @pytest.mark.parametrize("runtime", ["unsafe-process", "microvm"])
 def test_server_exec_runtime_without_exec_host_url_raises(runtime: str) -> None:
-    with pytest.raises(ValueError, match="EXEC_HOST_URL"):
-        Settings(**_auth_kwargs(exec_runtime=runtime))
+    settings = Settings(**_auth_kwargs(exec_runtime=runtime))
+    with pytest.raises(RuntimeError, match="EXEC_HOST_URL"):
+        check_server_infrastructure(settings)
 
 
 def test_server_exec_runtime_without_exec_host_secret_raises() -> None:
-    with pytest.raises(ValueError, match="EXEC_HOST_SECRET"):
-        Settings(
-            **_auth_kwargs(
-                exec_runtime="unsafe-process", exec_host_url="http://exec-host:8000"
-            )
+    settings = Settings(
+        **_auth_kwargs(
+            exec_runtime="unsafe-process", exec_host_url="http://exec-host:8000"
         )
+    )
+    with pytest.raises(RuntimeError, match="EXEC_HOST_SECRET"):
+        check_server_infrastructure(settings)
 
 
 def test_server_exec_host_url_alone_requires_the_secret() -> None:
     """A set URL needs its secret even when runs and the assistant are off."""
-    with pytest.raises(ValueError, match="EXEC_HOST_SECRET"):
-        Settings(
-            **_auth_kwargs(
-                exec_runtime="disabled", exec_host_url="http://exec-host:8000"
-            )
-        )
+    settings = Settings(
+        **_auth_kwargs(exec_runtime="disabled", exec_host_url="http://exec-host:8000")
+    )
+    with pytest.raises(RuntimeError, match="EXEC_HOST_SECRET"):
+        check_server_infrastructure(settings)
 
 
 def test_server_exec_runtime_with_exec_host_is_accepted() -> None:

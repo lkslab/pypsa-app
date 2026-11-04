@@ -2,11 +2,11 @@
 
 import asyncio
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from pypsa_app.backend import boot
+from tests.helpers.settings import settings_override
 from tests.runner.fakes import write_fake_pixi
 
 
@@ -16,9 +16,7 @@ async def test_local_exec_installs_envs_into_the_pixi_store(
     store = tmp_path / "projects" / ".pixi"
     (tmp_path / "bin").mkdir()
     pixi = write_fake_pixi(tmp_path / "bin")
-    monkeypatch.setattr(
-        boot, "settings", SimpleNamespace(exec_active=True, pixi_path=str(pixi))
-    )
+    settings_override(mode="local", pixi_path=str(pixi))
     monkeypatch.setattr(boot, "pixi_store_dir", lambda: store)
     workdir = tmp_path / "wf"
     workdir.mkdir()
@@ -34,7 +32,7 @@ async def test_local_exec_installs_envs_into_the_pixi_store(
     assert await asyncio.to_thread(manifest.is_file)
 
 
-def test_local_exec_is_none_without_exec(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(boot, "settings", SimpleNamespace(exec_active=False))
+def test_local_exec_is_none_without_exec() -> None:
+    settings_override(mode="server", exec_runtime="disabled")
 
     assert boot._local_exec() is None

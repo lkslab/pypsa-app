@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
-import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -19,6 +19,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.study.gate import gate
 from tests.helpers.knowledge import FIXTURE_TREE
+from tests.helpers.settings import settings_override
 from tests.helpers.study import (
     CHANGE_KEY,
     CORE_SPECS,
@@ -135,9 +136,10 @@ def test_a_profiled_project_passes_a_cited_carrier_at_l1(
 def test_a_named_knowledge_model_with_no_checkout_skips_every_citation(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        settings_module.settings, "knowledge_dir", str(tmp_path / "absent")
-    )
+    # Settings rejects a KNOWLEDGE_DIR without topics/, so use the bundled tree with
+    # its root missing.
+    settings_override(knowledge_dir=None)
+    monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", tmp_path / "absent")
     project, study = _study(db, tmp_path, bundle_doc())
 
     verdict = gate(db, study, project).verdict

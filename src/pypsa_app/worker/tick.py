@@ -28,10 +28,12 @@ from pypsa_app.backend.services.runs.reconcile import sweep_stuck_runs
 from pypsa_app.worker.reaper import reap
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    import uuid
+    from collections.abc import Awaitable, Callable, Iterable
     from datetime import datetime
 
     from pypsa_app.backend.services.agent.session_log import SessionLog
+    from pypsa_app.backend.services.runs.callback import PendingCallback
 
     # How the phases hand a fire-and-forget task to the worker, which keeps it alive.
     _Track = Callable[[asyncio.Task[Any]], None]
@@ -83,19 +85,37 @@ class ReconcileProbe:
         return healthy(detail)
 
 
-async def _reap_phase() -> Exception | None:
+@dataclass(frozen=True)
+class TickPhases:
+    """The functions one tick runs, handed to ``tick_once`` so tests pass their own."""
+
+    reap: Callable[[], object]
+    sweep_stuck_runs: Callable[[], Awaitable[list[PendingCallback]]]
+    evaluate_armed: Callable[[], Iterable[uuid.UUID]]
+    announce_monitors: Callable[[SessionLog, uuid.UUID], Awaitable[None]]
+
+
+REAL_PHASES = TickPhases(
+    reap=reap,
+    sweep_stuck_runs=sweep_stuck_runs,
+    evaluate_armed=evaluate_armed,
+    announce_monitors=announce_monitors,
+)
+
+
+async def _reap_phase(phases: TickPhases) -> Exception | None:
     """Phase 0: settle rows of stopped instances."""
     try:
-        await asyncio.to_thread(reap)
+        await asyncio.to_thread(phases.reap)
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
         return exc
     return None
 
 
-async def _reconcile_phase(track: _Track) -> Exception | None:
+async def _reconcile_phase(phases: TickPhases, track: _Track) -> Exception | None:
     """Phase 1: sweep stuck runs, fire their callbacks."""
     try:
-        callbacks = await sweep_stuck_runs()
+        callbacks = await phases.sweep_stuck_runs()
         for cb in callbacks:
             track(asyncio.create_task(send_async(cb)))
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
@@ -103,11 +123,11 @@ async def _reconcile_phase(track: _Track) -> Exception | None:
     return None
 
 
-async def _evaluate_phase(log: SessionLog) -> Exception | None:
+async def _evaluate_phase(phases: TickPhases, log: SessionLog) -> Exception | None:
     """Phase 2: evaluate armed monitors and enqueue their deliveries."""
     try:
-        for session_id in await asyncio.to_thread(evaluate_armed):
-            await announce_monitors(log, session_id)
+        for session_id in await asyncio.to_thread(phases.evaluate_armed):
+            await phases.announce_monitors(log, session_id)
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
         return exc
     return None
@@ -147,11 +167,12 @@ async def tick_once(
     *,
     log: SessionLog,
     reconcile: bool = True,
+    phases: TickPhases = REAL_PHASES,
 ) -> None:
     """One full pass of the phases, folded into ``health`` as one tick."""
-    reap_exc = await _reap_phase()
-    reconcile_exc = await _reconcile_phase(track) if reconcile else None
-    evaluate_exc = await _evaluate_phase(log)
+    reap_exc = await _reap_phase(phases)
+    reconcile_exc = await _reconcile_phase(phases, track) if reconcile else None
+    evaluate_exc = await _evaluate_phase(phases, log)
 
     last_exc = next(
         (exc for exc in (evaluate_exc, reconcile_exc, reap_exc) if exc is not None),
@@ -160,4 +181,4 @@ async def tick_once(
     _record_tick(health, last_exc)
 
 
-__all__ = ["ReconcileProbe", "TickHealth", "tick_once"]
+__all__ = ["REAL_PHASES", "ReconcileProbe", "TickHealth", "TickPhases", "tick_once"]

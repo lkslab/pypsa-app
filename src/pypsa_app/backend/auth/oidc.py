@@ -13,7 +13,6 @@ import logging
 import secrets
 import time
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any, cast
 
 import httpx
@@ -24,6 +23,7 @@ from authlib.jose import JoseError, jwt
 
 from pypsa_app.backend.auth.session import get_session_store
 from pypsa_app.backend.errors import ErrorCode, UnprocessableError
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -241,12 +241,13 @@ class OIDCClient:
         )
 
 
-@lru_cache(maxsize=1)
+client: Holder[OIDCClient] = Holder(OIDCClient)
+
+
 def get_oidc_client() -> OIDCClient:
     """The process's OIDC client, built lazily on first use.
 
-    Raises RuntimeError when OIDC is not configured, like get_session_store
-    and get_cache_service, since callers only reach this when oidc_enabled
-    is true.
+    Raises RuntimeError when OIDC is not configured, since callers only reach
+    this when oidc_enabled is true.
     """
-    return OIDCClient()
+    return client.current()

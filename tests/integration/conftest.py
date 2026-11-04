@@ -470,18 +470,6 @@ def tool_result(turn: Turn) -> dict[str, Any]:
     return dict(json.loads(turn.text))
 
 
-# This suite is black-box HTTP against the stack, so the in-process autouse
-# fixtures from `tests/conftest.py` are overridden away.
-@pytest.fixture(autouse=True)
-def fresh_engine() -> None:
-    """No in-process engine to rebuild: the database lives in the stack."""
-
-
-@pytest.fixture(autouse=True)
-def _idle_worker() -> None:
-    """No in-process worker to stub: jobs run in the stack's worker."""
-
-
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Mark every test under this directory `integration`.
 

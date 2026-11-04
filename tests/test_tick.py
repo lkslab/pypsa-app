@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -16,7 +17,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
@@ -41,6 +41,8 @@ from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.worker import tick
 from tests.helpers.agent import capture_opened_turns
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -70,6 +72,7 @@ async def _ticks(
     *,
     health: tick.TickHealth | None = None,
     reconcile: bool = True,
+    phases: tick.TickPhases = tick.REAL_PHASES,
 ) -> None:
     """Run ``n`` ticks, then await the fire-and-forget tasks they scheduled."""
     health = health if health is not None else tick.TickHealth()
@@ -81,7 +84,11 @@ async def _ticks(
 
     for _ in range(n):
         await tick.tick_once(
-            health, _track, log=MemorySessionLog(), reconcile=reconcile
+            health,
+            _track,
+            log=MemorySessionLog(),
+            reconcile=reconcile,
+            phases=phases,
         )
     await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -89,9 +96,7 @@ async def _ticks(
 # --- phase ordering and isolation --------------------------------------------
 
 
-async def test_tick_runs_phases_in_order(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_tick_runs_phases_in_order(db: Session) -> None:
     calls: list[str] = []
 
     async def _sweep() -> list[PendingCallback]:
@@ -102,18 +107,19 @@ async def test_tick_runs_phases_in_order(
         calls.append("evaluate")
         return set()
 
-    monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _sweep)
-    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
+    phases = replace(
+        tick.REAL_PHASES,
+        reap=lambda: calls.append("reap"),
+        sweep_stuck_runs=_sweep,
+        evaluate_armed=_evaluate,
+    )
 
-    await _ticks()
+    await _ticks(phases=phases)
 
     assert calls == ["reap", "sweep", "evaluate"]
 
 
-async def test_failed_reap_counts_once_and_later_phases_still_run(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_failed_reap_counts_once_and_later_phases_still_run(db: Session) -> None:
     calls: list[str] = []
 
     def _reap() -> None:
@@ -124,19 +130,16 @@ async def test_failed_reap_counts_once_and_later_phases_still_run(
         calls.append("sweep")
         return []
 
-    monkeypatch.setattr(tick, "reap", _reap)
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
+    phases = replace(tick.REAL_PHASES, reap=_reap, sweep_stuck_runs=_reconcile)
     health = tick.TickHealth()
 
-    await _ticks(health=health)
+    await _ticks(health=health, phases=phases)
 
     assert calls == ["sweep"]
     assert health.consecutive_failures == 1
 
 
-async def test_tick_without_runs_still_evaluates_monitors(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_tick_without_runs_still_evaluates_monitors(db: Session) -> None:
     calls: list[str] = []
 
     async def _reconcile() -> list[PendingCallback]:
@@ -147,16 +150,17 @@ async def test_tick_without_runs_still_evaluates_monitors(
         calls.append("evaluate")
         return set()
 
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
+    phases = replace(
+        tick.REAL_PHASES, sweep_stuck_runs=_reconcile, evaluate_armed=_evaluate
+    )
 
-    await _ticks(reconcile=False)
+    await _ticks(reconcile=False, phases=phases)
 
     assert calls == ["evaluate"]
 
 
 async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session,
 ) -> None:
     calls: list[str] = []
 
@@ -168,16 +172,17 @@ async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
         calls.append("evaluate")
         return set()
 
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
+    phases = replace(
+        tick.REAL_PHASES, sweep_stuck_runs=_reconcile, evaluate_armed=_evaluate
+    )
 
-    await _ticks()
+    await _ticks(phases=phases)
 
     assert calls == ["evaluate"]
 
 
 async def test_tick_evaluate_failure_counts_once_after_the_earlier_phases_ran(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session,
 ) -> None:
     """``evaluate_armed`` raising is the last phase's failure, one count."""
     calls: list[str] = []
@@ -190,12 +195,15 @@ async def test_tick_evaluate_failure_counts_once_after_the_earlier_phases_ran(
         msg = "boom"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
+    phases = replace(
+        tick.REAL_PHASES,
+        reap=lambda: calls.append("reap"),
+        sweep_stuck_runs=_reconcile,
+        evaluate_armed=_evaluate,
+    )
     health = tick.TickHealth()
 
-    await _ticks(health=health)
+    await _ticks(health=health, phases=phases)
 
     assert calls == ["reap", "sweep"]
     assert health.consecutive_failures == 1
@@ -203,7 +211,7 @@ async def test_tick_evaluate_failure_counts_once_after_the_earlier_phases_ran(
 
 # --- failure escalation -------------------------------------------------
 #
-# Each test drives tick_once directly with its phases monkeypatched.
+# Each test drives tick_once directly with stub phases.
 
 
 async def _always_fails() -> list[PendingCallback]:
@@ -211,9 +219,7 @@ async def _always_fails() -> list[PendingCallback]:
     raise RuntimeError(msg)
 
 
-async def test_tick_multiple_failed_phases_increment_health_once(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_tick_multiple_failed_phases_increment_health_once(db: Session) -> None:
     """Both phase 1 and phase 2 failing in the same tick still counts as
     exactly one failure against the health counter."""
 
@@ -225,25 +231,26 @@ async def test_tick_multiple_failed_phases_increment_health_once(
         msg = "boom-evaluate"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick, "evaluate_armed", _evaluate)
+    phases = replace(
+        tick.REAL_PHASES, sweep_stuck_runs=_reconcile, evaluate_armed=_evaluate
+    )
     health = tick.TickHealth()
 
-    await _ticks(health=health)
+    await _ticks(health=health, phases=phases)
 
     assert health.consecutive_failures == 1
     assert health.total_failures == 1
 
 
 async def test_tick_logs_warning_below_escalation_threshold(
-    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
     below_threshold = tick._ESCALATION_THRESHOLD - 1
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _always_fails)
+    phases = replace(tick.REAL_PHASES, sweep_stuck_runs=_always_fails)
     health = tick.TickHealth()
 
     with caplog.at_level(logging.WARNING, logger=tick.__name__):
-        await _ticks(below_threshold, health=health)
+        await _ticks(below_threshold, health=health, phases=phases)
 
     assert health.consecutive_failures == below_threshold
     assert health.total_failures == below_threshold
@@ -255,14 +262,14 @@ async def test_tick_logs_warning_below_escalation_threshold(
 
 
 async def test_tick_escalates_at_threshold(
-    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
     threshold = tick._ESCALATION_THRESHOLD
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _always_fails)
+    phases = replace(tick.REAL_PHASES, sweep_stuck_runs=_always_fails)
     health = tick.TickHealth()
 
     with caplog.at_level(logging.WARNING, logger=tick.__name__):
-        await _ticks(threshold, health=health)
+        await _ticks(threshold, health=health, phases=phases)
 
     assert health.consecutive_failures == threshold
     assert health.escalated is True
@@ -276,7 +283,7 @@ async def test_tick_escalates_at_threshold(
 
 
 async def test_tick_recovers_after_failures_resets_counter(
-    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
     failures_before_recovery = 3
     calls = 0
@@ -289,11 +296,11 @@ async def test_tick_recovers_after_failures_resets_counter(
             raise RuntimeError(msg)
         return []
 
-    monkeypatch.setattr(tick, "sweep_stuck_runs", _fails_then_recovers)
+    phases = replace(tick.REAL_PHASES, sweep_stuck_runs=_fails_then_recovers)
     health = tick.TickHealth()
 
     with caplog.at_level(logging.INFO, logger=tick.__name__):
-        await _ticks(failures_before_recovery + 1, health=health)
+        await _ticks(failures_before_recovery + 1, health=health, phases=phases)
 
     assert health.consecutive_failures == 0
     assert health.total_failures == failures_before_recovery
@@ -331,7 +338,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
     )
     db.add(run)
     db.commit()
-    monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
+    settings_override(mode="server", run_max_duration=60)
 
     async def _stop(_run_id: uuid.UUID) -> None:
         return None
@@ -371,7 +378,7 @@ def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
     """
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
-    real_app = create_app()
+    real_app = create_app(worker_factory=IdleWorker)
     with TestClient(real_app):
         running = real_app.state.worker_task
         assert running is not None
@@ -441,21 +448,26 @@ async def test_reconcile_probe_is_unhealthy_before_the_worker_exists() -> None:
     }
 
 
-async def test_the_tick_passes_the_log_to_the_evaluate_phase(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_the_tick_passes_the_log_to_the_evaluate_phase(db: Session) -> None:
     session_id = uuid.uuid4()
     seen: list[tuple[object, uuid.UUID]] = []
 
     async def _announce(log: object, sid: uuid.UUID) -> None:
         seen.append((log, sid))
 
-    monkeypatch.setattr(tick, "evaluate_armed", lambda: {session_id})
-    monkeypatch.setattr(tick, "announce_monitors", _announce)
+    phases = replace(
+        tick.REAL_PHASES,
+        evaluate_armed=lambda: {session_id},
+        announce_monitors=_announce,
+    )
     log = MemorySessionLog()
 
     await tick.tick_once(
-        tick.TickHealth(), lambda _task: None, log=log, reconcile=False
+        tick.TickHealth(),
+        lambda _task: None,
+        log=log,
+        reconcile=False,
+        phases=phases,
     )
 
     assert seen == [(log, session_id)]

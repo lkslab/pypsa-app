@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import (
     SweepLock,
@@ -45,6 +44,8 @@ from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.worker import tick
 from tests.helpers.agent import evaluate_monitors
 from tests.helpers.agent_monitors import add_run, add_session, arm_run
+from tests.helpers.callbacks import record_callbacks
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
@@ -59,18 +60,18 @@ class _Recorder:
     """Every side effect the passes would have fired."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.callbacks: list[PendingCallback] = []
+        self.sender = record_callbacks()
         self.stopped: list[uuid.UUID] = []
         self.tasks: list[asyncio.Task[Any]] = []
-
-        async def _send(pending: PendingCallback) -> None:
-            self.callbacks.append(pending)
 
         async def _stop(run_id: uuid.UUID) -> None:
             self.stopped.append(run_id)
 
         monkeypatch.setattr(reconcile, "stop_job", _stop)
-        monkeypatch.setattr(tick, "send_async", _send)
+
+    @property
+    def callbacks(self) -> list[PendingCallback]:
+        return self.sender.awaited
 
     async def tick(self, instances: tuple[uuid.UUID, ...]) -> list[tick.TickHealth]:
         """One full tick pass per instance, all started together."""
@@ -127,7 +128,7 @@ def _running(db: Session, project: Any, *, age: dict[str, int], **extra: Any) ->
 def test_the_sweep_fires_each_callback_once_and_each_session_gets_one_delivery(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
+    settings_override(mode="server", run_max_duration=60)
     rec = _Recorder(monkeypatch)
     user = add_user(engine_db)
     project = add_project(engine_db, user)
@@ -277,7 +278,7 @@ def test_a_held_reconcile_lock_makes_the_sweep_a_no_op(
 ) -> None:
     if engine_db.get_bind().dialect.name != "postgresql":
         pytest.skip("advisory locks are Postgres-only")
-    monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
+    settings_override(mode="server", run_max_duration=60)
     rec = _Recorder(monkeypatch)
     user = add_user(engine_db)
     project = add_project(engine_db, user)

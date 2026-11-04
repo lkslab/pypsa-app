@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from functools import lru_cache
 from typing import Any, TypedDict, cast
 
 import redis
 
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -137,16 +137,19 @@ class DummyCacheService:
         return False
 
 
-@lru_cache(maxsize=1)
-def get_cache_service() -> CacheService | DummyCacheService:
-    """The process's cache, connected on first use.
-
-    Local mode never caches; server mode uses Redis. Deferred rather than built
-    at import, so a caller can settle the configuration first.
-    """
+def _build_cache_service() -> CacheService | DummyCacheService:
+    """Local mode never caches; server mode uses Redis."""
     if not settings.redis_enabled:
         return DummyCacheService()
     return CacheService()
+
+
+service: Holder[CacheService | DummyCacheService] = Holder(_build_cache_service)
+
+
+def get_cache_service() -> CacheService | DummyCacheService:
+    """The process's cache, connected on first use."""
+    return service.current()
 
 
 class CacheProbe:

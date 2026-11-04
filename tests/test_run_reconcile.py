@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot, jobs
+from pypsa_app.backend import cache as cache_module
 from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.main import create_app
@@ -34,8 +35,9 @@ from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.backend.services.runs.exec_host import ExecHostMismatchError
 from pypsa_app.backend.services.runs.status import REASON_NO_WORKER, REASON_TIMED_OUT
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.settings import repatch_runs_enabled
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_project, add_user
+from tests.helpers.worker import IdleWorker
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,10 +47,10 @@ if TYPE_CHECKING:
 _HOOK = "http://listener.invalid/hook"
 
 
-@pytest.fixture(autouse=True)
-def _caps(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings_module.settings, "run_max_queue_age", 60)
-    monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
+@pytest.fixture
+def _caps(db_engine: object) -> None:
+    # The caps are server-only, the lifespan tests below build their own settings.
+    settings_override(mode="server", run_max_queue_age=60, run_max_duration=60)
 
 
 def _run(
@@ -105,6 +107,7 @@ def _status(db: Session, run_id: uuid.UUID) -> RunStatus:
 # --- queue age ---------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_an_unclaimed_queued_run_past_the_cap_fails_without_a_worker(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -125,6 +128,7 @@ async def test_an_unclaimed_queued_run_past_the_cap_fails_without_a_worker(
     assert (row.status, row.status_reason) == (RunStatus.FAILED, REASON_NO_WORKER)
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_queued_run_within_the_cap_is_left_alone(engine_db: Session) -> None:
     run_id = _run(engine_db, status=RunStatus.QUEUED, created_age=1)
 
@@ -132,6 +136,7 @@ async def test_a_queued_run_within_the_cap_is_left_alone(engine_db: Session) -> 
     assert _status(engine_db, run_id) == RunStatus.QUEUED
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_live_run_worker_keeps_an_aged_queued_run(engine_db: Session) -> None:
     run_id = _run(engine_db, status=RunStatus.QUEUED, created_age=3600)
     _worker(engine_db)
@@ -140,6 +145,7 @@ async def test_a_live_run_worker_keeps_an_aged_queued_run(engine_db: Session) ->
     assert _status(engine_db, run_id) == RunStatus.QUEUED
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_worker_serving_only_tasks_does_not_keep_an_aged_run(
     engine_db: Session,
 ) -> None:
@@ -151,6 +157,7 @@ async def test_a_worker_serving_only_tasks_does_not_keep_an_aged_run(
 
 
 @pytest.mark.parametrize("with_worker", [False, True])
+@pytest.mark.usefixtures("_caps")
 async def test_a_claimed_queued_run_is_left_alone(
     engine_db: Session, *, with_worker: bool
 ) -> None:
@@ -162,6 +169,7 @@ async def test_a_claimed_queued_run_is_left_alone(
     assert _status(engine_db, run_id) == RunStatus.QUEUED
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_lapsed_claimed_queued_run_fails_while_no_run_worker_is_live(
     engine_db: Session,
 ) -> None:
@@ -177,6 +185,7 @@ async def test_a_lapsed_claimed_queued_run_fails_while_no_run_worker_is_live(
     assert _status(engine_db, run_id) == RunStatus.FAILED
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_lapsed_claimed_queued_run_is_left_alone_with_a_live_worker(
     engine_db: Session,
 ) -> None:
@@ -193,6 +202,7 @@ async def test_a_lapsed_claimed_queued_run_is_left_alone_with_a_live_worker(
     assert _status(engine_db, run_id) == RunStatus.QUEUED
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_queued_run_without_an_open_job_is_left_alone(
     engine_db: Session,
 ) -> None:
@@ -202,6 +212,7 @@ async def test_a_queued_run_without_an_open_job_is_left_alone(
     assert _status(engine_db, run_id) == RunStatus.QUEUED
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_launch_that_started_the_run_beats_the_queue_age_write(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -225,6 +236,7 @@ async def test_a_launch_that_started_the_run_beats_the_queue_age_write(
 # --- max duration ------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_running_run_past_the_cap_fails_and_its_job_is_stopped(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -246,6 +258,7 @@ async def test_a_running_run_past_the_cap_fails_and_its_job_is_stopped(
     assert (row.status, row.status_reason) == (RunStatus.FAILED, REASON_TIMED_OUT)
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_running_run_within_the_cap_or_without_started_at_is_left_alone(
     engine_db: Session,
 ) -> None:
@@ -257,6 +270,7 @@ async def test_a_running_run_within_the_cap_or_without_started_at_is_left_alone(
     assert _status(engine_db, unstarted) == RunStatus.RUNNING
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_stop_failure_for_one_run_does_not_drop_the_others(
     engine_db: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -282,6 +296,7 @@ async def test_a_stop_failure_for_one_run_does_not_drop_the_others(
     assert [str(id_a) in r.getMessage() for r in failures] == [True]
 
 
+@pytest.mark.usefixtures("_caps")
 async def test_a_settled_run_is_not_swept_twice(
     engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -310,7 +325,7 @@ def test_lifespan_refuses_to_boot_on_an_exec_host_mismatch(
 
     monkeypatch.setattr(boot, "verify_exec_host_runtime", _raise)
 
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
     with (
         pytest.raises(RuntimeError, match="EXEC_RUNTIME"),
         TestClient(app),
@@ -335,6 +350,7 @@ def test_lifespan_server_boot_with_a_backends_file_syncs_the_slurm_ssh_backend(
 ) -> None:
     """A one-entry BACKENDS_FILE syncs into a single slurm-ssh row, and the
     boot syncs exactly that row."""
+    monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
         "backends:\n"
@@ -352,14 +368,10 @@ def test_lifespan_server_boot_with_a_backends_file_syncs_the_slurm_ssh_backend(
         ratelimit_enabled=False,
         backends_file=str(backends_path),
     )
-    monkeypatch.setattr(
-        boot,
-        "get_cache_service",
-        lambda: SimpleNamespace(ping=lambda: True),
-    )
-    install_fake_backend(monkeypatch, FakeComputeBackend())
+    cache_module.service.install(SimpleNamespace(ping=lambda: True))
+    install_fake_backend(FakeComputeBackend())
 
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
     with TestClient(app):
         assert _active_backend_names() == {"cluster"}
 
@@ -380,6 +392,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
     """No BACKENDS_FILE on disk still calls `sync_backends(db, [])`, so a row
     from a previous boot's file deactivates instead of lingering active, and
     no backend stays active."""
+    monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",
@@ -389,13 +402,9 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
     with new_session() as db:
         db.add(ComputeBackendRow(name="stale", type=BackendType.SLURM_SSH))
         db.commit()
-    monkeypatch.setattr(
-        boot,
-        "get_cache_service",
-        lambda: SimpleNamespace(ping=lambda: True),
-    )
+    cache_module.service.install(SimpleNamespace(ping=lambda: True))
 
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
     with caplog.at_level(logging.INFO, logger=boot.__name__), TestClient(app):
         assert _active_backend_names() == set()
     assert "No compute backends configured" in caplog.text
@@ -426,7 +435,7 @@ def test_lifespan_local_boot_with_a_backends_file_syncs_sentinel_and_slurm_ssh(
     )
     app_factory(backends_file=str(backends_path))
 
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
     with TestClient(app):
         assert _active_backend_names() == {"local", "cluster"}
 
@@ -437,19 +446,16 @@ def test_lifespan_server_boot_with_exec_runtime_syncs_the_local_sentinel(
     fake_session_store,
 ) -> None:
     """A configured EXEC_RUNTIME alone syncs the `local` backend row in server mode."""
+    monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         exec_runtime="unsafe-process",
     )
-    monkeypatch.setattr(
-        boot,
-        "get_cache_service",
-        lambda: SimpleNamespace(ping=lambda: True),
-    )
+    cache_module.service.install(SimpleNamespace(ping=lambda: True))
 
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
     with TestClient(app):
         assert _active_backend_names() == {LOCAL_BACKEND_NAME}
 
@@ -469,26 +475,22 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_exec_runtime_d
     fake_session_store,
 ) -> None:
     """Turning EXEC_RUNTIME off retires the sentinel row."""
+    monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         exec_runtime="unsafe-process",
     )
-    monkeypatch.setattr(
-        boot,
-        "get_cache_service",
-        lambda: SimpleNamespace(ping=lambda: True),
-    )
+    cache_module.service.install(SimpleNamespace(ping=lambda: True))
 
-    with TestClient(create_app()):
+    with TestClient(create_app(worker_factory=IdleWorker)):
         pass
 
-    monkeypatch.setattr(settings_module.settings, "exec_runtime", "disabled")
-    repatch_runs_enabled(monkeypatch, settings_module.current())
+    settings_override(exec_runtime="disabled")
     assert settings_module.settings.runs_enabled is False
 
-    with TestClient(create_app()):
+    with TestClient(create_app(worker_factory=IdleWorker)):
         pass
 
     with new_session() as db:
@@ -510,7 +512,7 @@ def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(
     backends_path.write_text("not-a-backends-document: true\n")
     app_factory(backends_file=str(backends_path))
 
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
     with pytest.raises(UnavailableError, match="backends"), TestClient(app):
         pass
 
@@ -525,6 +527,7 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     must fail boot rather than silently run with no backends. Unlike the
     default path (unset setting), a caller who names a path this way
     almost certainly typoed it or forgot to mount it."""
+    monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     missing_path = tmp_path / "does-not-exist.yaml"
     app_factory(
         mode="server",
@@ -532,12 +535,8 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
         ratelimit_enabled=False,
         backends_file=str(missing_path),
     )
-    monkeypatch.setattr(
-        boot,
-        "get_cache_service",
-        lambda: SimpleNamespace(ping=lambda: True),
-    )
+    cache_module.service.install(SimpleNamespace(ping=lambda: True))
 
-    app = create_app()
+    app = create_app(worker_factory=IdleWorker)
     with pytest.raises(UnavailableError, match=str(missing_path)), TestClient(app):
         pass

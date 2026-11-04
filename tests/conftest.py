@@ -12,29 +12,26 @@ import pytest_asyncio
 import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
 from limits.aio.storage import memory as limits_memory
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from knowledge import Knowledge
-from pypsa_app.backend import jobs_nudge
+from pypsa_app.backend import database, jobs_nudge, process_state
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
-from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
-from pypsa_app.backend.database import _session_factory, get_engine, new_session
+from pypsa_app.backend.database import build_engine, new_session
 from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import write_network_record
-from pypsa_app.worker.loop import Worker
 from runner.exechost.settings import VmSettings
 from runner.vm import MicroVMRuntime, VmCap, VmHost
 from runner.vm.host import kvm_available
-from tests.helpers.settings import repatch_runs_enabled, settings_override
+from tests.helpers.settings import settings_override
 
 # Shared workdir-store fixtures (workdir tests).
 pytest_plugins = [
@@ -200,41 +197,23 @@ class FakeSessionStore:
 
 
 @pytest.fixture(autouse=True)
-def _restore_installed_settings() -> Iterator[None]:
-    """Reinstall the pre-test settings instance and its explicit-field state.
+def _process_state() -> Iterator[None]:
+    """Isolate every test from process state (settings, singletons and the nudge).
 
     Takes no fixtures and must be set up before `monkeypatch`.
     """
     instance = settings_module.current()
-    state = dict(instance.__dict__)
-    fields_set = set(instance.__pydantic_fields_set__)
     yield
     settings_module.install(instance)
-    instance.__dict__.clear()
-    instance.__dict__.update(state)
-    instance.__pydantic_fields_set__.clear()
-    instance.__pydantic_fields_set__.update(fields_set)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_job_nudge() -> None:
-    """A fresh memory nudge per test, so none built from one test's settings leaks."""
+    process_state.reset()
     jobs_nudge.install(MemoryJobNudge())
 
 
 @pytest.fixture
-def fake_session_store(
-    monkeypatch: pytest.MonkeyPatch,
-) -> FakeSessionStore:
-    """Patch get_session_store everywhere it is looked up to a fresh fake."""
+def fake_session_store() -> FakeSessionStore:
+    """Install a fresh fake as the process's session store."""
     store = FakeSessionStore()
-    monkeypatch.setattr(session_module, "get_session_store", lambda: store)
-    import pypsa_app.backend.api.cookies as cookies_module
-    import pypsa_app.backend.auth.authenticate as authenticate_module
-
-    monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
-    monkeypatch.setattr(cookies_module, "get_session_store", lambda: store)
-    monkeypatch.setattr(oidc_module, "get_session_store", lambda: store)
+    session_module.store.install(store)  # type: ignore[arg-type]
     return store
 
 
@@ -295,27 +274,25 @@ def _engine_params() -> list:
 def db_engine(
     request: pytest.FixtureRequest,
     tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
 ):
-    """Clean SQLAlchemy engine, parametrized over sqlite + postgres."""
+    """Clean SQLAlchemy engine, installed as the process's, over sqlite + postgres."""
+    # alembic/env.py reads settings.database_url, so migrations need it too.
     if request.param == "sqlite":
-        url = f"sqlite:///{tmp_path}/test.db"
+        settings_override(data_dir=str(tmp_path))
+        url = settings.database_url
     else:
         url = os.environ["TEST_POSTGRES_URL"]
+        settings_override(mode="server", database_url=url)
 
-    monkeypatch.setattr(settings_module.settings, "database_url", url)
-
-    engine: Engine = create_engine(url)
+    engine = build_engine(url)
 
     if request.param == "postgres":
         with engine.begin() as conn:
             conn.execute(sa.text("DROP SCHEMA public CASCADE"))
             conn.execute(sa.text("CREATE SCHEMA public"))
 
-    try:
-        yield engine
-    finally:
-        engine.dispose()
+    database.engine.install(engine)
+    return engine
 
 
 @pytest.fixture
@@ -393,36 +370,6 @@ def make_record(sample_network: pypsa.Network):
 
 
 @pytest.fixture(autouse=True)
-def fresh_engine():
-    """Rebuild the engine per test, since each one points at its own database.
-
-    get_engine and the session factory are cached for the life of a process,
-    which is what production wants and what a test suite that reassigns
-    settings.database_url every test does not.
-    """
-    get_engine.cache_clear()
-    _session_factory.cache_clear()
-    yield
-    get_engine().dispose()
-    get_engine.cache_clear()
-    _session_factory.cache_clear()
-
-
-@pytest.fixture(autouse=True)
-def _fresh_oidc_client():
-    """Rebuild the cached OIDC client per test.
-
-    OIDCClient snapshots settings.oidc_* at construction, so a client cached
-    from one test's monkeypatched settings would otherwise leak into the
-    next test module (get_oidc_client is process-lifetime @lru_cache,
-    same shape as get_engine above).
-    """
-    oidc_module.get_oidc_client.cache_clear()
-    yield
-    oidc_module.get_oidc_client.cache_clear()
-
-
-@pytest.fixture(autouse=True)
 def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep caplog working: `create_app` reconfigures logging with `force=True`."""
     monkeypatch.setattr(
@@ -431,34 +378,9 @@ def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _bundled_knowledge(
-    _restore_installed_settings: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _bundled_knowledge(_process_state: None) -> None:
     """Unit tests ignore a developer's KNOWLEDGE_DIR unless passed `knowledge_dir`."""
-    monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
-
-
-class _IdleWorker(Worker):
-    """A worker whose loop claims and ticks nothing, it only waits to be stopped."""
-
-    async def run(self) -> None:
-        await self._stopping.wait()
-
-
-@pytest.fixture(autouse=True)
-def _idle_worker(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Idle the in-process worker a lifespan builds so lifespan tests stay fast.
-
-    A test that needs the real loop requests `real_worker`, and queued work runs with
-    `drain_jobs`.
-    """
-    monkeypatch.setattr("pypsa_app.worker.loop.Worker", _IdleWorker)
-
-
-@pytest.fixture
-def real_worker(monkeypatch: pytest.MonkeyPatch, _idle_worker: None) -> None:
-    """Undo the idle stub: the lifespan's worker runs the real loop."""
-    monkeypatch.setattr("pypsa_app.worker.loop.Worker", Worker)
+    settings_override(knowledge_dir=None)
 
 
 @pytest.fixture
@@ -469,23 +391,13 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         *routers: tuple[APIRouter, str],
         **settings_overrides: object,
     ) -> FastAPI:
-        # Mirror local mode's derived layout ({data_dir}/pypsa-app.db) so a
-        # flow subprocess handed only DATA_DIR resolves the same database.
-        url = f"sqlite:///{tmp_path}/pypsa-app.db"
-        # Local mode derives the URL from data_dir and rejects an explicit one.
-        # Server mode demands postgres, redis and a coherent agent wiring that
-        # these sqlite harness apps never have, and local-mode apps with a
-        # server-only field set would be rejected; both keep the legacy patches.
+        # Local mode derives the database URL from data_dir and rejects an explicit one.
         mode = settings_overrides.get("mode", settings_module.current().mode)
-        patched = set(settings_overrides) | settings_module.current().model_fields_set
-        if mode == "server" or settings_module.SERVER_ONLY_FIELDS & patched:
-            monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-            monkeypatch.setattr(settings_module.settings, "database_url", url)
-            for name, value in settings_overrides.items():
-                monkeypatch.setattr(settings_module.settings, name, value)
-            repatch_runs_enabled(monkeypatch, settings_module.current())
-        else:
-            settings_override(data_dir=str(tmp_path), **settings_overrides)
+        if mode == "server":
+            settings_overrides.setdefault(
+                "database_url", f"sqlite:///{tmp_path}/pypsa-app.db"
+            )
+        settings_override(data_dir=str(tmp_path), **settings_overrides)
         run_migrations()
 
         # The real new_session, now that it resolves the URL on first use

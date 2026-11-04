@@ -40,7 +40,6 @@ from pypsa_app.backend.schemas.charts import StatisticsChart
 from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import (
     ensure_app_dir,
@@ -51,6 +50,7 @@ from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.jobs import drain_jobs, run_clone
 from tests.helpers.networks import add_network
+from tests.helpers.settings import settings_override
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -498,13 +498,12 @@ def test_admin_reading_an_instance_visible_project_is_audited_when_sharing_is_of
     app: FastAPI,
     db: Session,
     caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With the setting off, effective_role grants no implicit viewer, so an
     admin's GET is a genuine override, not a plain read of an open project."""
     project = add_project(db, add_user(db), instance_visible=True, name="open")
     authenticate_as(app, admin_user(db))
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+    settings_override(mode="server", sharing_instance_visible_enabled=False)
 
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         res = TestClient(app).get(f"/projects/{project.id}")
@@ -864,15 +863,13 @@ def test_read_only_user_cannot_upload_to_public_project(
     assert res.status_code == 403
 
 
-def test_upload_over_the_limit_is_a_413(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_upload_over_the_limit_is_a_413(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
     project.workflow_sha = "a" * 40
     db.commit()
     mark_checkout(project_dir(project))
-    monkeypatch.setattr(settings, "max_upload_size_mb", 1)
+    settings_override(mode="server", max_upload_size_mb=1)
 
     res = TestClient(app).post(
         f"/projects/{project.id}/workdir/files",
@@ -1103,7 +1100,7 @@ def test_browse_of_a_missing_directory_is_a_404(app: FastAPI, tmp_path: Path) ->
 
 
 def test_instance_visible_project_is_404_to_a_stranger_when_the_setting_is_off(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, add_user(db), instance_visible=True)
     authenticate_as(app, add_user(db))
@@ -1111,20 +1108,20 @@ def test_instance_visible_project_is_404_to_a_stranger_when_the_setting_is_off(
 
     assert client.get(f"/projects/{project.id}").status_code == 200
 
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+    settings_override(mode="server", sharing_instance_visible_enabled=False)
 
     assert client.get(f"/projects/{project.id}").status_code == 404
 
 
 def test_list_omits_an_instance_visible_project_when_the_setting_is_off(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     stranger = add_user(db)
     add_project(db, stranger, instance_visible=True, name="theirs-public")
     caller = add_user(db)
     add_project(db, caller, name="mine")
     authenticate_as(app, caller)
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+    settings_override(mode="server", sharing_instance_visible_enabled=False)
 
     res = TestClient(app).get("/projects/")
 
@@ -1133,12 +1130,12 @@ def test_list_omits_an_instance_visible_project_when_the_setting_is_off(
 
 
 def test_patch_setting_instance_visible_is_422_when_disabled_description_still_works(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+    settings_override(mode="server", sharing_instance_visible_enabled=False)
     client = TestClient(app)
 
     turned_on = client.patch(f"/projects/{project.id}", json={"instance_visible": True})
@@ -1156,11 +1153,11 @@ def test_patch_setting_instance_visible_is_422_when_disabled_description_still_w
 
 
 def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_is_true(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     owner = admin_user(db)
     project = add_project(db, owner, instance_visible=True)
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+    settings_override(mode="server", sharing_instance_visible_enabled=False)
 
     res = TestClient(app).get(f"/projects/{project.id}")
 
