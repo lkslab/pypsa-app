@@ -9,9 +9,13 @@ import pytest
 from pypsa_app.backend.schemas.charts import TableData
 from pypsa_app.backend.services.charts.presets import PRESETS, Preset, presets_prose
 from tests.charts.helpers import render_payload
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
+
+
+pytestmark = group_of("comparison")
 
 
 # ac_dc_meshed's AC buses carry no unit, so energy_balance reports none.

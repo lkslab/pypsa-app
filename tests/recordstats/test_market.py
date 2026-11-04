@@ -10,12 +10,16 @@ import pytest
 from recordstats.engine import compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
+from tests.recordstats.fixtures import group_of
 from tests.recordstats.oracle import parity_failure, pypsa_statistics
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from tests.recordstats.fixtures import FixtureStore
+
+
+pytestmark = group_of("ac_dc_meshed")
 
 
 def _compute(

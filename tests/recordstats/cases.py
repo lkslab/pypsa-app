@@ -15,11 +15,20 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from recordstats.groupers import known_groupers
-from tests.recordstats.fixtures import LARGE_FIXTURES, SMALL_FIXTURES
+from tests.recordstats.fixtures import (
+    FOCUSED_FIXTURES,
+    LARGE_FIXTURES,
+    SMALL_FIXTURES,
+    group_of,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from _pytest.mark import ParameterSet
 
     from tests.recordstats.fixtures import Fixture
 
@@ -294,3 +303,21 @@ def build_cases() -> list[Case]:
 
 
 CASES = build_cases()
+
+
+def in_gate(case: Case) -> bool:
+    """Whether the PR gate runs `case`: every focused case, else the default."""
+    return case.fixture in FOCUSED_FIXTURES or case.slug == "default"
+
+
+def case_params() -> list[ParameterSet]:
+    """`CASES` as pytest params in their fixture's xdist group, `slow` off the gate."""
+    return [
+        pytest.param(
+            case,
+            id=case.id,
+            marks=[group_of(case.fixture)]
+            + ([] if in_gate(case) else [pytest.mark.slow]),
+        )
+        for case in CASES
+    ]

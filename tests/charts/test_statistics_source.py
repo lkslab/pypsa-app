@@ -19,9 +19,13 @@ from pypsa_app.backend.services.charts.registry import SOURCES
 from pypsa_app.backend.services.charts.sources import statistics as statistics_source
 from recordstats import StatisticsFrame
 from tests.charts.helpers import render_payload, synthetic
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
+
+
+pytestmark = group_of("comparison")
 
 
 NO_TIME = 'needs a time axis: set groupby_time="none" or a step'

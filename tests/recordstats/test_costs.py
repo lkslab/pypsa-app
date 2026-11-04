@@ -13,6 +13,7 @@ from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
 from recordstats.record import connect
 from recordstats.vocabulary import StatisticsFilters
+from tests.recordstats.fixtures import group_of
 from tests.recordstats.networks import solved, write_record_dir
 
 if TYPE_CHECKING:
@@ -21,6 +22,9 @@ if TYPE_CHECKING:
     import duckdb
 
     from tests.recordstats.fixtures import FixtureStore
+
+pytestmark = group_of("multi_period")
+
 
 # The quadratic cost is set after the solve, so the objective holds none of it.
 OBJECTIVE_COST_TYPES = [

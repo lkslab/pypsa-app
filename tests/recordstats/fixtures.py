@@ -19,10 +19,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 import pypsa
+import pytest
 
 from recordstats.cache import open_record
 from recordstats.engine import compute_statistics
 from tests.recordstats.networks import example_network, solved, write_record_dir
+from tests.recordstats.oracle import pypsa_statistics
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,6 +56,11 @@ FOCUSED_FIXTURES = (
     "price_buses",
 )
 ALL_FIXTURES = SMALL_FIXTURES + LARGE_FIXTURES + FOCUSED_FIXTURES
+
+
+def group_of(fixture: str) -> pytest.MarkDecorator:
+    """The xdist group that keeps `fixture` to one worker, so it is built once."""
+    return pytest.mark.xdist_group(f"stats-{fixture}")
 
 
 @dataclass(frozen=True)
@@ -529,13 +536,15 @@ BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
 
 
 class FixtureStore:
-    """Builds fixtures on demand into `root`, each once."""
+    """Builds fixtures on demand into `root`, each once, and memoizes their answers."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self._built: dict[str, Fixture] = {}
         self._open = ExitStack()
         self._readers: dict[Path, RecordReader] = {}
+        self._computed: dict[tuple[str, str], StatisticsFrame] = {}
+        self._oracled: dict[tuple[str, str], pd.DataFrame] = {}
 
     def get(self, name: str) -> Fixture:
         """The fixture `name`, solved and written on first use."""
@@ -553,9 +562,22 @@ class FixtureStore:
 
     def compute(self, query: StatisticsQuery, fixture: Fixture) -> StatisticsFrame:
         """The engine's answer to `query`, a one-member fixture on its shared open."""
-        if len(fixture.members) == 1:
-            return self.reader(fixture.members[0]).statistics(query)
-        return compute_statistics(query, fixture.records)
+        # The whole query, since a filter or a time mode changes the answer too.
+        key = (fixture.name, query.model_dump_json())
+        if key not in self._computed:
+            if len(fixture.members) == 1:
+                frame = self.reader(fixture.members[0]).statistics(query)
+            else:
+                frame = compute_statistics(query, fixture.records)
+            self._computed[key] = frame
+        return self._computed[key]
+
+    def oracle(self, query: StatisticsQuery, fixture: Fixture) -> pd.DataFrame:
+        """pypsa's answer to `query`. A refusal is raised again on every call."""
+        key = (fixture.name, query.model_dump_json())
+        if key not in self._oracled:
+            self._oracled[key] = pypsa_statistics(query, fixture)
+        return self._oracled[key]
 
     def close(self) -> None:
         """Close every record `reader` opened."""

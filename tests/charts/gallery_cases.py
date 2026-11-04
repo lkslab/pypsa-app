@@ -6,7 +6,14 @@ under `frontend/app/src/features/charts/gallery/fixtures/`.
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import pytest
+
+from tests.recordstats.fixtures import group_of
+
+if TYPE_CHECKING:
+    from _pytest.mark import ParameterSet
 
 
 class GalleryCase(NamedTuple):
@@ -136,3 +143,11 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         {},
     ),
 )
+
+
+def gallery_params() -> list[ParameterSet]:
+    """`GALLERY_CASES` as pytest params, each in its fixture's xdist group."""
+    return [
+        pytest.param(case, id=case.name, marks=[group_of(case.fixture)])
+        for case in GALLERY_CASES
+    ]

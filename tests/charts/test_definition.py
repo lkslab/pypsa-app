@@ -33,8 +33,9 @@ from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.render import cache_dump, chart_lint
 from pypsa_app.backend.services.charts.titles import default_title
 from recordstats import StatisticsParams
-from tests.charts.gallery_cases import GALLERY_CASES
+from tests.charts.gallery_cases import gallery_params
 from tests.charts.helpers import render_payload
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -338,6 +339,7 @@ def test_the_title_names_the_facet() -> None:
     assert default_title(definition) == "Optimal capacity by bus carrier"
 
 
+@group_of("comparison")
 def test_the_lint_carries_panels_facet_and_the_note(
     stats_fixtures: FixtureStore,
 ) -> None:
@@ -403,9 +405,7 @@ _KINDS = {
 
 
 @pytest.mark.parametrize(
-    "case",
-    [c for c in GALLERY_CASES if c.name.count(".") == 1],
-    ids=lambda c: c.name,
+    "case", [p for p in gallery_params() if p.values[0].name.count(".") == 1]
 )
 def test_the_data_kind_per_source(case, stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get(case.fixture)
@@ -419,6 +419,7 @@ def test_the_data_kind_per_source(case, stats_fixtures: FixtureStore) -> None:
         assert all(len(row) == len(columns) for row in payload.data.rows)
 
 
+@group_of("comparison")
 def test_multi_network_data_carries_the_network_column(
     stats_fixtures: FixtureStore,
 ) -> None:

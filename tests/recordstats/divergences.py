@@ -13,15 +13,23 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
 from tests.recordstats.cases import CASES, FOCUSED_CASES
-from tests.recordstats.fixtures import SMALL_FIXTURES, multi_period_cost_network
+from tests.recordstats.fixtures import (
+    FOCUSED_FIXTURES,
+    SMALL_FIXTURES,
+    group_of,
+    multi_period_cost_network,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     import pandas as pd
+    from _pytest.mark import ParameterSet
 
     from recordstats.query import StatisticsFrame
     from tests.recordstats.fixtures import Fixture
@@ -760,3 +768,21 @@ def registered(metric: str, fixture: str, query: dict[str, Any]) -> Divergence |
         if (entry.metric, entry.fixture, entry.query) == (metric, fixture, query):
             return entry
     return None
+
+
+def in_gate(entry: Divergence) -> bool:
+    """Whether the PR gate runs `entry`: every focused one, else the default query."""
+    return entry.fixture in FOCUSED_FIXTURES or entry.query == {}
+
+
+def divergence_params(*, heavy: bool) -> list[ParameterSet]:
+    """`DIVERGENCES` as pytest params, `heavy` ones `slow` off the gate."""
+    return [
+        pytest.param(
+            entry,
+            id=entry.slug,
+            marks=[group_of(entry.fixture)]
+            + ([pytest.mark.slow] if heavy and not in_gate(entry) else []),
+        )
+        for entry in DIVERGENCES
+    ]
