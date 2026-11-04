@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import shutil
-import tempfile
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import ConflictError, ErrorCode
 from pypsa_app.backend.settings import settings
@@ -22,8 +20,6 @@ from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from pypsa_app.backend.models import Project
 
 logger = logging.getLogger(__name__)
@@ -202,93 +198,6 @@ def study_run_config_file(
     path = sdir / SESSION_RUNS_DIR / str(run_id)
     path.mkdir(parents=True, exist_ok=True)
     return path / "config.yaml"
-
-
-REPORTS_DIR = "reports"
-
-
-def report_file_path(project: Project, report_id: uuid.UUID) -> Path:
-    """The markdown file a report's body lives in. Pure path math, no I/O."""
-    return app_dir(project) / REPORTS_DIR / f"{report_id}.md"
-
-
-def _write_atomic(path: Path, text: str) -> None:
-    """Write `text` to `path` atomically, creating its parent dir."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w") as handle:
-            handle.write(text)
-        tmp_path.replace(path)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def write_report_file(project: Project, report_id: uuid.UUID, text: str) -> None:
-    """Write a report's markdown body, creating the app dir if needed."""
-    ensure_app_dir(project)
-    _write_atomic(report_file_path(project, report_id), text)
-
-
-def read_report_file(project: Project, report_id: uuid.UUID) -> str:
-    """Read a report's markdown body back, a missing file reading as ""."""
-    path = report_file_path(project, report_id)
-    try:
-        return path.read_text()
-    except FileNotFoundError:
-        logger.warning(
-            "Report file missing, reading as empty", extra={"report_id": str(report_id)}
-        )
-        return ""
-
-
-def delete_report_file(project: Project, report_id: uuid.UUID) -> None:
-    """Remove a report's markdown file, tolerating one that never existed."""
-    report_file_path(project, report_id).unlink(missing_ok=True)
-
-
-def report_outputs_path(project: Project, report_id: uuid.UUID) -> Path:
-    """The run sidecar a report's cell outputs live in. Pure path math, no I/O."""
-    return app_dir(project) / REPORTS_DIR / f"{report_id}.outputs.json"
-
-
-def read_report_outputs(
-    project: Project, report_id: uuid.UUID
-) -> dict[str, Any] | None:
-    """The sidecar's parsed JSON, or ``None`` when absent, unparsable or not a JSON
-    object."""
-    try:
-        data = json.loads(report_outputs_path(project, report_id).read_text())
-    except FileNotFoundError:
-        return None
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        logger.warning(
-            "Report run sidecar is not valid JSON, treating as absent",
-            extra={"report_id": str(report_id)},
-        )
-        return None
-    if not isinstance(data, dict):
-        logger.warning(
-            "Report run sidecar is not a JSON object, treating as absent",
-            extra={"report_id": str(report_id)},
-        )
-        return None
-    return cast("dict[str, Any]", data)
-
-
-def write_report_outputs(
-    project: Project, report_id: uuid.UUID, data: Mapping[str, Any]
-) -> None:
-    """Write a report's run sidecar atomically, as `write_report_file` does."""
-    ensure_app_dir(project)
-    _write_atomic(report_outputs_path(project, report_id), json.dumps(data))
-
-
-def delete_report_outputs(project: Project, report_id: uuid.UUID) -> None:
-    """Remove a report's run sidecar, tolerating one that never existed."""
-    report_outputs_path(project, report_id).unlink(missing_ok=True)
 
 
 def delete_project_files(root: Path, *, registered: bool) -> None:

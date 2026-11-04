@@ -22,7 +22,7 @@ describe("chartAttrsFromLine", () => {
 
   it("refuses anything that is not a ::chart{...} line", () => {
     expect(chartAttrsFromLine("hello")).toBeNull()
-    expect(chartAttrsFromLine("::chart")).toBeNull()
+    expect(chartAttrsFromLine("::chart")).toEqual({})
     expect(chartAttrsFromLine(`::plot{source="statistics"}`)).toBeNull()
     expect(chartAttrsFromLine(`text ::chart{source="statistics"}`)).toBeNull()
   })

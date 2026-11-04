@@ -61,7 +61,6 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.workdir.paths import (
     create_session_dir,
     project_dir,
-    read_report_file,
     session_dir,
 )
 from tests.helpers.agent import capture_opened_turns
@@ -173,7 +172,10 @@ def test_concurrent_edits_on_different_snippets_both_persist(
             f.result()
 
     engine_db.refresh(session)
-    assert read_report_file(project, session.report_id) == "1 2"
+    engine_db.expire_all()
+    report = engine_db.get(Report, session.report_id)
+    assert report is not None
+    assert report.markdown == "1 2"
 
 
 def _create_session(agent_client, project_id: str) -> str:

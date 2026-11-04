@@ -30,10 +30,10 @@ import { errorMessage, type ReportResponse } from "@/lib/api/client"
 import { ReportConflictError, useReport, useSaveReport } from "@/lib/api/queries"
 import { canEdit } from "@/lib/roles"
 import { clearDirty, markDirty } from "@/workspace"
-import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { tabHref, tabKey } from "@/workspace"
+import { copyToClipboard } from "@/lib/clipboard"
+import { clearStash, peekStash, stashDraft } from "./drafts"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
-import { registerReportEditor, touchReportEditors } from "./report-editors"
 
 const SAVE_DEBOUNCE_MS = 800
 const PLACEHOLDER = "Write, press / for blocks, or ask the assistant"
@@ -59,15 +59,14 @@ export interface ReportDoc {
    *  feedback for that; a caller must not act as though its own edit made
    *  it to the server), a report with nothing pending resolves `true`. */
   flush: () => Promise<boolean>
+  /** Edits from an earlier session that were never saved, offered rather than applied. */
+  draft: { markdown: string; restore: () => void; discard: () => void } | null
   isLoading: boolean
   error: unknown
   refetch: () => void
 }
 
-/** `groupId` identifies which editor group holds this hook's tab, so the same
- *  report open in both split groups registers two distinct editors (see
- *  `report-editors.ts`). */
-export function useReportDoc(reportId: string | undefined, groupId: string): ReportDoc {
+export function useReportDoc(reportId: string | undefined): ReportDoc {
   const { data: fetched, isLoading, error, refetch } = useReport(reportId)
   const save = useSaveReport()
   const navigate = useNavigate()
@@ -75,6 +74,9 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
   const [meta, setMeta] = useState<ReportResponse | null>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [stashedMarkdown, setStashedMarkdown] = useState<string | null>(null)
+  // Read by `send`: a save landing while the banner is up must not clear the stash it offers.
+  const draftOpen = useRef(false)
   // Saving comes from the mutation itself, not a local flag, so it tracks the
   // request in flight rather than the debounce waiting to send it.
   const saveState: SaveState = save.isPending ? "saving" : saveError ? "error" : "saved"
@@ -82,8 +84,6 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
   // The metadata as the pending save will read it, since setState is not immediate.
   const current = useRef<ReportResponse | null>(null)
   const editorRef = useRef<Editor | null>(null)
-  // Torn down in the destroy effect below, before editor.destroy(), so the registry never holds a dead editor.
-  const unregisterRef = useRef<(() => void) | null>(null)
   // Bumped every time a conflict adopts the server's copy. A save queued in
   // `chain` behind the one that conflicted captured its markdown before that
   // adoption, but by the time its turn comes up `current.current.updated_at`
@@ -141,7 +141,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         const latest = current.current
         if (latest && latest.id === saved.id) apply({ ...latest, updated_at: saved.updated_at, markdown })
         setSaveError(null)
-        clearStash(meta.id)
+        if (!draftOpen.current) clearStash(meta.id)
         clearDirty(tabKey({ kind: "report", reportId: meta.id, projectId: meta.project_id }))
         return true
       } catch (thrown) {
@@ -175,7 +175,6 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
           if (latest) {
             stashDraft(meta.id, {
               report: { ...latest, markdown: currentMarkdown, updated_at: server.updated_at },
-              error: "This report changed elsewhere. Your edit was not saved.",
             })
           }
           apply(server)
@@ -184,7 +183,9 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
           }
           setSaveError(null)
           markDirty(tabKey({ kind: "report", reportId: server.id, projectId: server.project_id }))
-          toast.warning("This report was changed elsewhere — reloaded the newer version.")
+          toast.warning("This report was changed elsewhere — reloaded the newer version.", {
+            action: { label: "Copy my version", onClick: () => void copyToClipboard(currentMarkdown) },
+          })
           return false
         }
         // This branch runs even after the tab unmounted, which is what makes the
@@ -192,7 +193,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
         const message = errorMessage(thrown)
         setSaveError(message)
         const latest = current.current
-        if (latest) stashDraft(meta.id, { report: { ...latest, markdown }, error: message })
+        if (latest) stashDraft(meta.id, { report: { ...latest, markdown } })
         markDirty(tabKey({ kind: "report", reportId: meta.id, projectId: meta.project_id }))
         // The report's place in its project workspace, so the recovery works from
         // anywhere in the app.
@@ -279,25 +280,25 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
     if (!fetched || seeded.current === fetched.id) return
     seeded.current = fetched.id
 
-    // Edits whose save failed outrank the server's copy, which does not have them.
-    // If someone else saved meanwhile, the next save 409s and conflict adoption wins.
-    const stashed = peekStash(fetched.id)
-    const source = stashed?.report ?? fetched
-    apply(source)
+    // The fetched copy always seeds, a failed-save stash is only offered as a banner.
+    apply(fetched)
     handledFetch.current = fetched
-    if (stashed) setSaveError(stashed.error)
+    const stashed = peekStash(fetched.id)
+    if (stashed) {
+      draftOpen.current = true
+      setStashedMarkdown(stashed.report.markdown)
+    }
 
     const created = newReportEditor({
-      content: source.markdown,
-      editable: canEdit(source.effective_role),
+      content: fetched.markdown,
+      editable: canEdit(fetched.effective_role),
       placeholder: PLACEHOLDER,
       slashMenu: true,
-      atPicker: { projectId: source.project_id },
-      projectId: source.project_id,
+      atPicker: { projectId: fetched.project_id },
+      projectId: fetched.project_id,
       onUpdate: () => schedule(),
     })
     editorRef.current = created
-    unregisterRef.current = registerReportEditor(source.id, groupId, created)
     setEditor(created)
     // ProseMirror measures the DOM, which jsdom does not do, so tests drive
     // edits through the editor's own transaction API instead of simulated
@@ -334,17 +335,11 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
   // `current.current.updated_at` to the token just adopted, so the identical
   // condition is false on the re-run this effect's own `apply` triggers.
   //
-  // `handledFetch` (not a stash check) is what skips the seed pass: a mount
-  // that restores a stash runs this effect in the same flush as the seed
-  // effect, before `setSaveError` has taken effect, so `saveError` here would
-  // still read the stale, pre-restore `null` and this effect would clobber
-  // the just-restored content. `handledFetch` catches that case directly —
-  // the seed effect already set it to this exact `fetched` reference — without
-  // also catching the case a stash merely *survives* a resolved conflict
-  // (`send`'s 409 branch clears `saveError` but leaves the stash in place
-  // until a later successful save, an explicit discard, or deletion): a
-  // *later* refetch is a new `fetched` object, so it is not `handledFetch`,
-  // and `saveError` being null correctly lets it through.
+  // `handledFetch` skips the seed pass: the seed effect already adopted this
+  // exact `fetched` reference, and a *later* refetch is a new object, so it
+  // gets through. A stash that merely survives a resolved conflict (`send`'s
+  // 409 branch clears `saveError` but leaves the stash until a later
+  // successful save, an explicit discard, or deletion) does not block it.
   useEffect(() => {
     if (!fetched || seeded.current !== fetched.id) return
     if (fetched === handledFetch.current) return
@@ -365,13 +360,10 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
   // which arms a save through the exact same `onUpdate` a keystroke does,
   // and since every successful save's own `apply()` changes `meta`, that
   // save would re-run this effect, which would emit again, forever. A viewer
-  // would 403 in the same loop, permanently stuck dirty. `touchReportEditors`
-  // notifies chat's registry directly, since `setEditable`'s silence would
-  // otherwise leave the Add to report button stale.
+  // would 403 in the same loop, permanently stuck dirty.
   useEffect(() => {
     if (!meta) return
     editorRef.current?.setEditable(canEdit(meta.effective_role), false)
-    touchReportEditors()
   }, [meta])
 
   // Closing the tab right after an edit must not drop the debounced save.
@@ -387,8 +379,6 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
 
   useEffect(
     () => () => {
-      unregisterRef.current?.()
-      unregisterRef.current = null
       editorRef.current?.destroy()
       editorRef.current = null
       if (import.meta.env.MODE === "test") {
@@ -413,10 +403,32 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
     return () => window.removeEventListener("beforeunload", onBeforeUnload)
   }, [saveState, flush, pendingTick])
 
+  const restoreDraft = useCallback(() => {
+    const id = current.current?.id
+    const liveEditor = editorRef.current
+    // Apply the draft the banner offered, not whatever the stash holds now.
+    if (stashedMarkdown !== null && liveEditor && !liveEditor.isDestroyed) {
+      // emitUpdate arms the debounced save, which runs under the fetched token.
+      liveEditor.commands.setContent(stashedMarkdown, { contentType: "markdown", emitUpdate: true })
+    }
+    if (id) clearStash(id)
+    draftOpen.current = false
+    setStashedMarkdown(null)
+  }, [stashedMarkdown])
+
+  const discardDraft = useCallback(() => {
+    const id = current.current?.id
+    if (id) clearStash(id)
+    draftOpen.current = false
+    setStashedMarkdown(null)
+  }, [])
+
+  const draft = stashedMarkdown === null ? null : { markdown: stashedMarkdown, restore: restoreDraft, discard: discardDraft }
+
   const retry = useCallback(() => {
     pending.current = true
     void flush()
   }, [flush])
 
-  return { report: meta, editor, saveState, saveError, retry, rename, flush, isLoading, error, refetch }
+  return { report: meta, editor, saveState, saveError, retry, rename, flush, draft, isLoading, error, refetch }
 }

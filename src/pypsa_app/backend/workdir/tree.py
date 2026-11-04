@@ -180,7 +180,7 @@ def resolve_visible(project: Project, rel_path: str, *, must_exist: bool) -> Pat
 
 
 def _entry_size(root: Path, child: os.DirEntry[str]) -> int:
-    """A listed file's reported size, following a pseudo-symlink through the same
+    """A listed file's apparent size, following a pseudo-symlink through the same
     containment.
 
     Returns `0` when containment refuses, so a listing is no metadata oracle.

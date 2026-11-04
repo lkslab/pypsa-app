@@ -10,14 +10,13 @@ from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import db_now, new_session
-from pypsa_app.backend.models import Report, ReportCellRun, ReportRunStatus
+from pypsa_app.backend.models import ReportCell, ReportCellRun, ReportRunStatus
 from pypsa_app.backend.services.reports.cell_events import (
     CellEvent,
     CellResult,
     CellRunEnd,
     CellStarted,
 )
-from pypsa_app.backend.workdir.paths import read_report_outputs, write_report_outputs
 
 if TYPE_CHECKING:
     import uuid
@@ -41,31 +40,20 @@ NO_OUTCOME_REASON = "The run ended without reporting an outcome"
 def write_cells(
     db: Session, row: ReportCellRun, updates: dict[int, dict[str, Any]]
 ) -> None:
-    """Merge ``updates`` into the sidecar's cells, never recreating the sidecar."""
-    report = db.get(Report, row.report_id)
-    sidecar = (
-        read_report_outputs(report.project, report.id) if report is not None else None
-    )
-    if report is None or sidecar is None:
-        logger.warning(
-            "Report run %s sidecar is missing, cell outputs dropped",
-            row.id,
-            extra={"run_id": str(row.id), "report_id": str(row.report_id)},
-        )
-        return
-    cells = list(sidecar.get("cells") or [])
+    """Write each update's outputs and hash onto its cell row, clearing ``stale``."""
     for index, entry in updates.items():
-        if index < len(cells):
-            cells[index] = entry
-        else:
+        cell = db.get(ReportCell, (row.report_id, index))
+        if cell is None:
             logger.warning(
-                "Report run %s cell %d is beyond the sidecar's %d cells, dropped",
+                "Report run %s cell %d is beyond the report's cells, dropped",
                 row.id,
                 index,
-                len(cells),
                 extra={"run_id": str(row.id), "report_id": str(row.report_id)},
             )
-    write_report_outputs(report.project, report.id, {"cells": cells})
+            continue
+        cell.outputs = entry["outputs"]
+        cell.hash = entry["hash"]
+        cell.stale = False
 
 
 def fold_event(

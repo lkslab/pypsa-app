@@ -1,5 +1,5 @@
-"""Report cells: `extract_cells`'s fence grammar, the sidecar carry-over rule,
-and `seed_cells` / `read_cells` over the outputs sidecar.
+"""Report cells: `extract_cells`'s fence grammar, the carry-over rule, and
+`seed_cells` / `read_cells` over the `report_cells` rows.
 """
 
 import hashlib
@@ -10,8 +10,8 @@ from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.reports import router as reports_router
+from pypsa_app.backend.models import Report, ReportCell
 from pypsa_app.backend.services.reports import cells
-from pypsa_app.backend.workdir.paths import read_report_outputs, write_report_outputs
 from tests.helpers.reports import cell_hash, doc
 from tests.helpers.users import add_project, admin_user
 
@@ -96,60 +96,115 @@ def _cell(index: int, code: str) -> dict:
     return {"index": index, "hash": cell_hash(code), "code": code}
 
 
+def _row(position: int, code: str, outputs: list, *, stale: bool = False) -> ReportCell:
+    return ReportCell(
+        position=position,
+        hash=cell_hash(code),
+        code=code,
+        outputs=outputs,
+        stale=stale,
+    )
+
+
 def test_carry_over_duplicate_hashes_match_nth_among_equals() -> None:
-    # Each new cell claims the previous entry at its own position.
-    previous = {
-        "cells": [
-            {"hash": cell_hash(PRINT_CELL), "outputs": ["first"]},
-            {"hash": cell_hash(PRINT_CELL), "outputs": ["second"]},
-        ]
-    }
+    # Each new cell claims the previous row at its own position.
+    previous = [_row(0, PRINT_CELL, ["first"]), _row(1, PRINT_CELL, ["second"])]
     found = [_cell(0, PRINT_CELL), _cell(1, PRINT_CELL)]
 
     result = cells._carry_over(previous, found)
 
     assert [e["outputs"] for e in result] == [["first"], ["second"]]
+    assert [e["stale"] for e in result] == [False, False]
 
 
 def test_carry_over_positional_fallback_blocked_by_a_claimed_slot() -> None:
     # Position 1's own slot is claimed by position 0's match, so it starts fresh.
-    previous = {
-        "cells": [
-            {"hash": cell_hash(PRINT_CELL), "outputs": ["A"]},
-            {"hash": cell_hash(EXPR_CELL), "outputs": ["B"]},
-        ]
-    }
+    previous = [_row(0, PRINT_CELL, ["A"]), _row(1, EXPR_CELL, ["B"])]
     found = [_cell(0, EXPR_CELL), _cell(1, FAIL_CELL)]
 
     result = cells._carry_over(previous, found)
 
-    assert result[0] == {"hash": cell_hash(EXPR_CELL), "outputs": ["B"]}
-    assert result[1] == {"hash": cell_hash(FAIL_CELL), "outputs": []}
+    assert result[0] == {
+        "hash": cell_hash(EXPR_CELL),
+        "code": EXPR_CELL,
+        "outputs": ["B"],
+        "stale": False,
+    }
+    assert result[1] == {
+        "hash": cell_hash(FAIL_CELL),
+        "code": FAIL_CELL,
+        "outputs": [],
+        "stale": False,
+    }
 
 
-def test_read_cells_is_empty_without_a_sidecar(db: Session) -> None:
-    project = add_project(db, admin_user(db))
+def test_carry_over_marks_an_edited_cell_stale_and_keeps_its_current_hash() -> None:
+    previous = [_row(0, PRINT_CELL, ["old"])]
 
-    assert cells.read_cells(project, uuid.uuid4()) == []
+    result = cells._carry_over(previous, [_cell(0, EXPR_CELL)])
 
-
-def test_seed_cells_writes_the_carried_over_entries_to_disk(db: Session) -> None:
-    project = add_project(db, admin_user(db))
-    report_id = uuid.uuid4()
-    write_report_outputs(
-        project,
-        report_id,
-        {"cells": [{"hash": cell_hash(PRINT_CELL), "outputs": [{"kind": "stream"}]}]},
-    )
-
-    cells.seed_cells(project, report_id, [_cell(0, EXPR_CELL), _cell(1, PRINT_CELL)])
-
-    data = read_report_outputs(project, report_id)
-    assert data is not None
-    assert [e["hash"] for e in data["cells"]] == [
-        cell_hash(EXPR_CELL),
-        cell_hash(PRINT_CELL),
+    assert result == [
+        {
+            "hash": cell_hash(EXPR_CELL),
+            "code": EXPR_CELL,
+            "outputs": ["old"],
+            "stale": True,
+        }
     ]
-    assert data["cells"][0]["outputs"] == []
-    assert data["cells"][1]["outputs"] == [{"kind": "stream"}]
-    assert len(cells.read_cells(project, report_id)) == 2
+
+
+def test_carry_over_keeps_a_stale_row_stale_on_a_hash_match() -> None:
+    previous = [_row(0, PRINT_CELL, ["old"], stale=True)]
+
+    result = cells._carry_over(previous, [_cell(0, PRINT_CELL)])
+
+    assert result[0]["stale"] is True
+
+
+def test_read_cells_is_empty_for_a_report_without_rows(db: Session) -> None:
+    assert cells.read_cells(db, uuid.uuid4()) == []
+
+
+def _report(db: Session) -> Report:
+    report = Report(project_id=add_project(db, admin_user(db)).id, name="r")
+    db.add(report)
+    db.commit()
+    return report
+
+
+def test_seed_cells_carries_outputs_onto_rows(db: Session) -> None:
+    report = _report(db)
+    report.cells = [_row(0, PRINT_CELL, [{"kind": "stream"}])]
+    db.commit()
+
+    cells.seed_cells(db, report, [_cell(0, EXPR_CELL), _cell(1, PRINT_CELL)])
+    db.commit()
+
+    entries = cells.read_cells(db, report.id)
+    assert [e.hash for e in entries] == [cell_hash(EXPR_CELL), cell_hash(PRINT_CELL)]
+    assert entries[0].outputs == []
+    assert entries[1].outputs == [{"kind": "stream"}]
+    assert [e.stale for e in entries] == [False, False]
+
+
+def test_seed_cells_run_twice_updates_in_place_and_drops_the_tail(db: Session) -> None:
+    report = _report(db)
+    cells.seed_cells(
+        db, report, [_cell(0, PRINT_CELL), _cell(1, EXPR_CELL), _cell(2, FAIL_CELL)]
+    )
+    db.commit()
+    first = db.get(ReportCell, (report.id, 0))
+    assert first is not None
+    first.outputs = [{"kind": "stream"}]
+    db.commit()
+
+    cells.seed_cells(db, report, [_cell(0, FAIL_CELL), _cell(1, PRINT_CELL)])
+    db.commit()
+
+    entries = cells.read_cells(db, report.id)
+    assert [e.hash for e in entries] == [cell_hash(FAIL_CELL), cell_hash(PRINT_CELL)]
+    # The print cell moved from 0 to 1 and keeps its output; the fail cell
+    # takes position 0 over the EXPR row by position and is shown stale.
+    assert entries[1].outputs == [{"kind": "stream"}]
+    assert entries[1].stale is False
+    assert db.get(ReportCell, (report.id, 2)) is None

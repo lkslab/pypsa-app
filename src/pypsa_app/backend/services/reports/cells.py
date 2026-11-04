@@ -1,7 +1,7 @@
-"""The `{python}` cells of a report and their outputs sidecar.
+"""The `{python}` cells of a report and their stored outputs.
 
 `extract_cells` mirrors the frontend's `collectCellCodes`: the same fences
-make the same cells. The sidecar holds each cell's hash and outputs.
+make the same cells. The `report_cells` rows hold each cell's hash, code and outputs.
 """
 
 from __future__ import annotations
@@ -10,13 +10,18 @@ import hashlib
 import re
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
+
+from pypsa_app.backend.models import ReportCell
 from pypsa_app.backend.schemas.report import ReportCellEntry
-from pypsa_app.backend.workdir.paths import read_report_outputs, write_report_outputs
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
-    from pypsa_app.backend.models import Project
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.models import Report
 
 # ── fence extraction ─────────────────────────────────────────────────────────
 # Openers must sit at column 0, matching the editor's top-level-only cells.
@@ -76,21 +81,20 @@ def extract_cells(markdown: str) -> list[dict[str, Any]]:
 
 # ── stale-carry-over ─────────────────────────────────────────────────────────
 def _carry_over(
-    previous: dict[str, Any] | None, cells: list[dict[str, Any]]
+    previous: Sequence[ReportCell], cells: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The sidecar's fresh `cells` list, positionally rebuilt over `cells`.
+    """Per position of `cells`, the `{"hash", "code", "outputs", "stale"}` to store.
 
-    A hash match (nth among equals, each previous entry used once) wins. An
-    unmatched cell falls back to the unclaimed previous entry at its position,
-    shown stale. Anything else starts fresh.
+    A hash match (nth among equals) keeps its outputs and staleness, an unmatched cell
+    takes the unclaimed previous row at its position as stale, else starts fresh.
     """
-    prev_cells: list[dict[str, Any]] = list((previous or {}).get("cells") or [])
-    matched: list[dict[str, Any] | None] = [None] * len(cells)
-    consumed = [False] * len(prev_cells)
+    carried: list[tuple[list[dict[str, Any]], bool]] = [([], False)] * len(cells)
+    matched = [False] * len(cells)
+    consumed = [False] * len(previous)
 
     by_hash: dict[str, list[int]] = {}
-    for i, entry in enumerate(prev_cells):
-        by_hash.setdefault(entry["hash"], []).append(i)
+    for i, row in enumerate(previous):
+        by_hash.setdefault(row.hash, []).append(i)
     cursor: dict[str, int] = {}
 
     for position, cell in enumerate(cells):
@@ -103,36 +107,54 @@ def _carry_over(
         cursor[cell["hash"]] = seen + 1
         idx = indices[seen]
         consumed[idx] = True
-        matched[position] = {
-            "hash": cell["hash"],
-            "outputs": prev_cells[idx]["outputs"],
-        }
+        carried[position] = (previous[idx].outputs, previous[idx].stale)
+        matched[position] = True
 
-    for position, cell in enumerate(cells):
-        if matched[position] is not None:
+    for position in range(len(cells)):
+        if matched[position]:
             continue
-        if position < len(prev_cells) and not consumed[position]:
+        if position < len(previous) and not consumed[position]:
             consumed[position] = True
-            matched[position] = dict(prev_cells[position])
+            carried[position] = (previous[position].outputs, True)
+
+    return [
+        {
+            "hash": cell["hash"],
+            "code": cell["code"],
+            "outputs": outputs,
+            "stale": stale,
+        }
+        for cell, (outputs, stale) in zip(cells, carried, strict=True)
+    ]
+
+
+def seed_cells(db: Session, report: Report, cells: list[dict[str, Any]]) -> None:
+    """Bring `report`'s cell rows in line with `cells`, keeping the outputs
+    `_carry_over` matches. Updates rows in place, inserts missing positions and
+    drops positions past the new count. Does not commit.
+    """
+    previous = list(report.cells)
+    entries = _carry_over(previous, cells)
+    for position, entry in enumerate(entries):
+        if position < len(previous):
+            row = previous[position]
+            row.hash = entry["hash"]
+            row.code = entry["code"]
+            row.outputs = entry["outputs"]
+            row.stale = entry["stale"]
         else:
-            matched[position] = {"hash": cell["hash"], "outputs": []}
+            report.cells.append(ReportCell(position=position, **entry))
+    del report.cells[len(entries) :]
+    db.flush()
 
-    return [entry for entry in matched if entry is not None]
 
-
-def seed_cells(
-    project: Project, report_id: uuid.UUID, cells: list[dict[str, Any]]
-) -> None:
-    """Rewrite the sidecar over `cells`, keeping the outputs `_carry_over` matches."""
-    entries = _carry_over(read_report_outputs(project, report_id), cells)
-    write_report_outputs(
-        project,
-        report_id,
-        {"cells": [ReportCellEntry.model_validate(e).model_dump() for e in entries]},
+def read_cells(db: Session, report_id: uuid.UUID) -> list[ReportCellEntry]:
+    """The report's cell rows in position order, `[]` without any."""
+    rows = db.scalars(
+        select(ReportCell)
+        .where(ReportCell.report_id == report_id)
+        .order_by(ReportCell.position)
     )
-
-
-def read_cells(project: Project, report_id: uuid.UUID) -> list[ReportCellEntry]:
-    """The sidecar's cells, `[]` without a file."""
-    data = read_report_outputs(project, report_id)
-    return [ReportCellEntry.model_validate(c) for c in (data or {}).get("cells") or []]
+    return [
+        ReportCellEntry(hash=r.hash, outputs=r.outputs, stale=r.stale) for r in rows
+    ]

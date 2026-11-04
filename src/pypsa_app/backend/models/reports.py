@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    Text,
 )
 from sqlalchemy.orm import (
     Mapped,
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
 
 class Report(Base):
-    """A document's metadata. The markdown body lives in a workdir file.
+    """A document: its metadata and its markdown body.
 
     ``updated_at`` doubles as the save endpoint's concurrency token.
     """
@@ -45,6 +46,7 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
+    markdown: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -56,6 +58,32 @@ class Report(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+    runs: Mapped[list["ReportCellRun"]] = relationship(cascade="all, delete-orphan")
+    cells: Mapped[list["ReportCell"]] = relationship(
+        cascade="all, delete-orphan", order_by="ReportCell.position"
+    )
+
+
+class ReportCell(Base):
+    """One `{python}` cell of a report: its code and last-known outputs.
+
+    ``hash`` is the code's hash. ``stale`` marks outputs carried over from an
+    earlier version of the cell by position.
+    """
+
+    __tablename__ = "report_cells"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(primary_key=True)
+    hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    code: Mapped[str] = mapped_column(Text, nullable=False)
+    outputs: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    stale: Mapped[bool] = mapped_column(default=False, nullable=False)
 
 
 class ReportRunStatus(enum.StrEnum):
@@ -100,8 +128,6 @@ class ReportCellRun(Base):
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # The run's `CellSpec` list, so the worker rebuilds its request from the row.
-    cells: Mapped[Any | None] = mapped_column(JSON)
     # A cancel was requested on the run's open job and the worker has not settled it.
     cancelling: Mapped[bool] = column_property(
         exists().where(

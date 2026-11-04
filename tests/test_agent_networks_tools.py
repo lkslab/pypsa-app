@@ -72,7 +72,7 @@ async def test_list_networks_returns_paths_and_states(
             "path": 'weird "x"%.record',
             "state": "ready",
             "name": "weird",
-            "ref": ':network{id="weird %22x%22%25.record"}',
+            "ref": ":network{id='weird \"x\"%.record'}",
         },
         {
             "path": "results/new.nc",

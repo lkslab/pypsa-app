@@ -82,12 +82,12 @@ describe("ReferenceChip", () => {
     expect(container.querySelectorAll("svg circle")).toHaveLength(3)
   })
 
-  it("decodes a percent-escaped ref id to find the network whose path carries the escaped character", async () => {
+  it("uses the ref id as the network path, quotes included", async () => {
     http.route("/api/v1/projects/p1/networks", {
       data: [{ path: 'results/"special".record', name: "Special", state: "ready", origin: "workflow" }],
     })
 
-    setup("network", 'results/%22special%22.record')
+    setup("network", 'results/"special".record')
 
     expect(await screen.findByText("Special")).toBeInTheDocument()
   })

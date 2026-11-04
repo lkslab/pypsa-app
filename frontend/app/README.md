@@ -79,7 +79,7 @@ the section stored on the tab as `section`. `features/networks/map/fields.ts` de
 
 The report is a Tiptap document: `features/reports/doc/` holds the editor extensions
 (`chart-node.ts`, `row-node.ts`, `callout.ts`, `code-block.ts`, `entity-ref-node.ts`,
-`unknown-directive.ts`, `extensions.ts`, `editor.ts`) and the markdown round trip.
+`opaque-block.ts`, `highlight.ts`, `extensions.ts`, `editor.ts`) and the markdown round trip.
 `ChartNodeView.tsx` renders a chart directive as a live `ChartFrame`, `CodeCellNodeView.tsx` renders
 a code cell, and `use-report-doc.ts` owns the debounced save and the 409 that means someone else
 saved first.

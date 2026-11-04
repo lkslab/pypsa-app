@@ -4421,6 +4421,21 @@
     "title": "RegisterRequest",
     "type": "object"
    },
+   "ReportAppend": {
+    "description": "Text to append to the end of the report body.",
+    "properties": {
+     "markdown": {
+      "maxLength": 200000,
+      "title": "Markdown",
+      "type": "string"
+     }
+    },
+    "required": [
+     "markdown"
+    ],
+    "title": "ReportAppend",
+    "type": "object"
+   },
    "ReportCellEntry": {
     "description": "One cell's last-known outputs, keyed by its code hash so a client can\ntell a fresh output from a stale one carried over from an earlier run.",
     "properties": {
@@ -4435,6 +4450,11 @@
       },
       "title": "Outputs",
       "type": "array"
+     },
+     "stale": {
+      "default": false,
+      "title": "Stale",
+      "type": "boolean"
      }
     },
     "required": [
@@ -4513,7 +4533,7 @@
     "type": "object"
    },
    "ReportOutputs": {
-    "description": "The run sidecar's full shape. ``run`` is ``None`` when no run has ever\nstarted; ``cells`` is empty the same way.",
+    "description": "The run's full shape. ``run`` is ``None`` when no run has ever\nstarted; ``cells`` is empty the same way.",
     "properties": {
      "cells": {
       "items": {
@@ -4613,7 +4633,7 @@
     "type": "object"
    },
    "ReportRun": {
-    "description": "One run's own progress/outcome, the sidecar's ``run`` key.",
+    "description": "One run's own progress/outcome, the outputs response's ``run`` key.",
     "properties": {
      "cancelling": {
       "title": "Cancelling",
@@ -11636,7 +11656,7 @@
   },
   "/api/v1/reports/": {
    "get": {
-    "description": "Reports visible to the caller, newest first. No file reads: a list\nnever carries the markdown body.",
+    "description": "Reports visible to the caller, newest first. A list never\ncarries the markdown body.",
     "operationId": "list_reports_api_v1_reports__get",
     "parameters": [
      {
@@ -11867,6 +11887,62 @@
      }
     },
     "summary": "Save Report",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
+  "/api/v1/reports/{report_id}/append": {
+   "post": {
+    "description": "Append text to the end of the body, composing with any earlier save.",
+    "operationId": "append_to_report_api_v1_reports__report_id__append_post",
+    "parameters": [
+     {
+      "description": "Report UUID",
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "description": "Report UUID",
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReportAppend"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Append To Report",
     "tags": [
      "reports"
     ]

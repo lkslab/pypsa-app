@@ -1,5 +1,5 @@
 """The worker side of a report cell run: `begin_cell_run` rebuilds its request from
-the row, and `CellRunSink` folds the driver's events onto the row and sidecar."""
+the rows, and `CellRunSink` folds the driver's events onto the run and cell rows."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from pypsa_app.backend.models import (
     Job,
     Project,
     Report,
+    ReportCell,
     ReportCellRun,
     ReportRunStatus,
     RunStatus,
@@ -26,7 +27,6 @@ from pypsa_app.backend.services.reports.cell_events import (
 )
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
 from pypsa_app.backend.services.reports.runs import begin_cell_run
-from pypsa_app.backend.workdir.paths import read_report_outputs, write_report_outputs
 from tests.helpers.reports import EXEC
 from tests.helpers.users import add_project, add_user
 from tests.helpers.workdir import add_live_run
@@ -35,16 +35,21 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 TOTAL = 3
+OLD = {"hash": "old", "outputs": [], "stale": True}
 CELLS = [{"index": i, "hash": f"h{i}", "code": f"x = {i}"} for i in range(TOTAL)]
 
 
 class _Run:
-    """A running report cell run with its open job and sidecar."""
+    """A running report cell run with its open job and ``rows`` stale cell rows."""
 
-    def __init__(self, db: Session, *, sidecar: bool = True) -> None:
+    def __init__(self, db: Session, *, rows: int = TOTAL) -> None:
         self.user = add_user(db)
         self.project: Project = add_project(db, self.user)
         report = Report(project_id=self.project.id, name="r")
+        report.cells = [
+            ReportCell(position=c["index"], hash="old", code=c["code"], stale=True)
+            for c in CELLS[:rows]
+        ]
         db.add(report)
         db.commit()
         self.report_id = report.id
@@ -52,19 +57,12 @@ class _Run:
             report_id=self.report_id,
             status=ReportRunStatus.RUNNING,
             total=TOTAL,
-            cells=CELLS,
         )
         db.add(row)
         db.flush()
         jobs.enqueue(db, "cell_run", row.id, group_key=f"report:{self.report_id}")
         db.commit()
         self.id = row.id
-        if sidecar:
-            write_report_outputs(
-                self.project,
-                self.report_id,
-                {"cells": [{"hash": "old", "outputs": []} for _ in range(TOTAL)]},
-            )
 
     def row(self) -> ReportCellRun:
         with new_session() as db:
@@ -80,9 +78,13 @@ class _Run:
             return job
 
     def cells(self) -> list[dict[str, Any]]:
-        sidecar = read_report_outputs(self.project, self.report_id)
-        assert sidecar is not None
-        return sidecar["cells"]
+        with new_session() as db:
+            return [
+                {"hash": c.hash, "outputs": c.outputs, "stale": c.stale}
+                for c in db.query(ReportCell)
+                .filter_by(report_id=self.report_id)
+                .order_by(ReportCell.position)
+            ]
 
     def sink(self) -> CellRunSink:
         return CellRunSink(self.id, self.report_id)
@@ -90,7 +92,7 @@ class _Run:
 
 @pytest.fixture(autouse=True)
 def _app(app_factory) -> None:
-    """The app's data dir, where the sidecar and project dirs live."""
+    """The app's data dir, where the project dirs live."""
     app_factory()
 
 
@@ -116,7 +118,7 @@ def _cell(index: int, hash_: str = "h", out: str = "x") -> CellResult:
 # CellRunSink.put
 
 
-async def test_started_and_cell_events_land_on_the_row_and_sidecar(run: _Run) -> None:
+async def test_started_and_cell_events_land_on_the_rows(run: _Run) -> None:
     sink = run.sink()
 
     assert await sink.put(CellStarted(index=0, hash="h0")) is True
@@ -128,8 +130,9 @@ async def test_started_and_cell_events_land_on_the_row_and_sidecar(run: _Run) ->
     assert run.cells()[0] == {
         "hash": "h0",
         "outputs": [{"type": "stream", "text": "a"}],
+        "stale": False,
     }
-    assert run.cells()[1] == {"hash": "old", "outputs": []}
+    assert run.cells()[1] == OLD
 
 
 async def test_an_out_of_range_index_is_ignored(run: _Run) -> None:
@@ -140,7 +143,7 @@ async def test_an_out_of_range_index_is_ignored(run: _Run) -> None:
 
     row = run.row()
     assert (row.current, row.cell_index) == (None, 0)
-    assert run.cells() == [{"hash": "old", "outputs": []}] * TOTAL
+    assert run.cells() == [OLD] * TOTAL
 
 
 async def test_end_settles_the_row_and_a_later_put_reports_false(run: _Run) -> None:
@@ -153,7 +156,7 @@ async def test_end_settles_the_row_and_a_later_put_reports_false(run: _Run) -> N
     assert row.finished_at is not None
     assert row.reason is None
     assert await sink.put(_cell(0)) is False
-    assert run.cells()[0] == {"hash": "old", "outputs": []}
+    assert run.cells()[0] == OLD
 
 
 @pytest.mark.parametrize(
@@ -213,31 +216,17 @@ async def test_a_gone_run_closes_its_job(engine_db: Session, run: _Run) -> None:
     assert run.job().done_at is not None
 
 
-async def test_a_missing_sidecar_is_not_recreated_and_warns(
+async def test_a_cell_beyond_the_rows_warns_and_is_dropped(
     engine_db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
-    run = _Run(engine_db, sidecar=False)
+    run = _Run(engine_db, rows=1)
 
     with caplog.at_level(logging.WARNING):
-        assert await run.sink().put(_cell(0)) is True
+        assert await run.sink().put(_cell(2)) is True
 
-    assert read_report_outputs(run.project, run.report_id) is None
-    assert run.row().cell_index == 1
-    assert any("sidecar is missing" in r.message for r in caplog.records)
-
-
-async def test_a_cell_beyond_the_sidecar_warns(
-    engine_db: Session, run: _Run, caplog: pytest.LogCaptureFixture
-) -> None:
-    write_report_outputs(
-        run.project, run.report_id, {"cells": [{"hash": "o", "outputs": []}]}
-    )
-
-    with caplog.at_level(logging.WARNING):
-        await run.sink().put(_cell(2))
-
-    assert any("beyond the sidecar" in r.message for r in caplog.records)
-    assert run.cells() == [{"hash": "o", "outputs": []}]
+    assert any("beyond the report's cells" in r.message for r in caplog.records)
+    assert run.row().cell_index == 3
+    assert run.cells() == [OLD]
 
 
 # CellRunSink.finish
@@ -282,12 +271,39 @@ def test_begin_rebuilds_the_request_from_the_row(run: _Run) -> None:
     assert begun is not None
     assert begun.report_id == run.report_id
     request = begun.request
-    assert [c.model_dump() for c in request.cells] == CELLS
+    assert [c.model_dump() for c in request.cells] == [
+        {**c, "hash": "old"} for c in CELLS
+    ]
     assert request.exec.python == "python3"
     assert request.project.project_id == str(run.project.id)
     assert request.workdir_readonly is False
     assert run.job().done_at is None
     assert run.row().status == ReportRunStatus.RUNNING
+
+
+def test_begin_runs_only_the_cells_within_the_runs_total(
+    engine_db: Session, run: _Run
+) -> None:
+    row = engine_db.get(ReportCellRun, run.id)
+    assert row is not None
+    row.total = 2
+    engine_db.commit()
+
+    begun = begin_cell_run(run.id)
+
+    assert begun is not None
+    assert [c.index for c in begun.request.cells] == [0, 1]
+
+
+def test_begin_without_cell_rows_errors_the_run(engine_db: Session) -> None:
+    run = _Run(engine_db, rows=0)
+
+    assert begin_cell_run(run.id) is None
+
+    row = run.row()
+    assert row.status == ReportRunStatus.ERROR
+    assert row.reason == "The run has no report or cells left to run"
+    assert run.job().done_at is not None
 
 
 def test_begin_marks_the_workdir_readonly_with_a_live_run(

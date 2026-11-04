@@ -113,22 +113,14 @@ interface DebtLine {
 }
 
 /** Lower-to-higher edges that stay, each with its unit. `from` and `to` are path prefixes. */
-const DEBT: DebtLine[] = [
-  {
-    from: "lib/api/queries/reports",
-    to: "stores/report-drafts",
-    unit: "#307",
-  },
-];
+const DEBT: DebtLine[] = [];
 
 const STORES_ALLOWED = [
   "auth",
   "auth-provider",
   "dialogs",
 ];
-const STORES_DEBT: Record<string, string> = {
-  "report-drafts": "#307",
-};
+const STORES_DEBT: Record<string, string> = {};
 
 function debtLine(e: Edge): DebtLine | undefined {
   const from = noExt(e.from);

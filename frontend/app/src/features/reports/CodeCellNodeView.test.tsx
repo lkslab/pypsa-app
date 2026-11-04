@@ -151,7 +151,7 @@ describe("CodeCellNodeView", () => {
   it("shows done and the stream text for a cell whose hash matches a routed sidecar entry", async () => {
     const hash = await cellHash("x = 1")
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
       run: null,
     })
 
@@ -176,6 +176,7 @@ describe("CodeCellNodeView", () => {
       cells: [
         {
           hash,
+          stale: false,
           outputs: [{ output_type: "display_data", data: { "image/png": "Zm9v" }, metadata: {} }],
         },
       ],
@@ -199,6 +200,7 @@ describe("CodeCellNodeView", () => {
       cells: [
         {
           hash,
+          stale: false,
           outputs: [{ output_type: "display_data", data: { "image/svg+xml": "<svg/>" }, metadata: {} }],
         },
       ],
@@ -222,6 +224,7 @@ describe("CodeCellNodeView", () => {
       cells: [
         {
           hash,
+          stale: false,
           outputs: [{ output_type: "execute_result", data: { "text/html": "<b>hi</b>" }, metadata: {} }],
         },
       ],
@@ -240,7 +243,7 @@ describe("CodeCellNodeView", () => {
 
   it("shows the stale word and a dimmed output for a mismatched hash carrying a positional entry", async () => {
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash: "not-the-current-hash", outputs: [{ output_type: "stream", name: "stdout", text: "old\n" }] }],
+      cells: [{ hash: "not-the-current-hash", stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "old\n" }] }],
       run: null,
     })
 
@@ -257,7 +260,7 @@ describe("CodeCellNodeView", () => {
   it("labels the state dot for a cell whose only output is an error", async () => {
     const hash = await cellHash("x = 1")
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, outputs: [{ output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom"] }] }],
+      cells: [{ hash, stale: false, outputs: [{ output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom"] }] }],
       run: null,
     })
 
@@ -270,7 +273,7 @@ describe("CodeCellNodeView", () => {
   it("still shows outputs in a read-only (editable=false) mount", async () => {
     const hash = await cellHash("x = 1")
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
       run: null,
     })
 

@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0066
+Revision ID: 0068
 Revises:
-Create Date: 2026-11-01 22:59:11.749571
+Create Date: 2026-11-02 21:33:54.555947
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0066"
+revision: str = "0068"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -301,6 +301,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("markdown", sa.Text(), nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -376,6 +377,17 @@ def upgrade() -> None:
         op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
     )
     op.create_table(
+        "report_cells",
+        sa.Column("report_id", sa.Uuid(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("hash", sa.String(length=64), nullable=False),
+        sa.Column("code", sa.Text(), nullable=False),
+        sa.Column("outputs", sa.JSON(), nullable=False),
+        sa.Column("stale", sa.Boolean(), nullable=False),
+        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("report_id", "position"),
+    )
+    op.create_table(
         "report_runs",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("report_id", sa.Uuid(), nullable=False),
@@ -405,7 +417,6 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("cells", sa.JSON(), nullable=True),
         sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )

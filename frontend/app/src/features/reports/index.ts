@@ -4,4 +4,3 @@
  * import(), so that lazy chunk keeps splitting.
  */
 export { default as ReportTab } from "./ReportTab"
-export { useInsertTarget } from "./report-editors"

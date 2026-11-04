@@ -2,7 +2,7 @@
 
 A report always lives in a project, and read/write access follows the caller's
 role on it. VIEWER reads, EDITOR creates, saves, and deletes. The row is
-metadata plus a concurrency token. The markdown body lives in a workdir file.
+the metadata, the markdown body and a concurrency token.
 """
 
 import uuid
@@ -17,9 +17,15 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.services.reports.document as report_service
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.models import Project, ProjectRole, Report, User
+from pypsa_app.backend.models import (
+    Project,
+    ProjectRole,
+    Report,
+    ReportCellRun,
+    ReportRunStatus,
+    User,
+)
 from pypsa_app.backend.schemas.report import REPORT_TEXT_MAX
-from pypsa_app.backend.workdir.paths import read_report_file, report_file_path
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -65,7 +71,7 @@ def create(client: TestClient, project: Project, **body) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def test_create_writes_the_markdown_file(
+def test_create_stores_the_body_on_the_row(
     client: TestClient, db: Session, project: Project
 ) -> None:
     report = create(client, project, markdown="# Overview\nSome prose.")
@@ -76,12 +82,10 @@ def test_create_writes_the_markdown_file(
 
     row = db.get(Report, uuid.UUID(report["id"]))
     assert row is not None
-    path = report_file_path(row.project, row.id)
-    assert path.is_file()
-    assert path.read_text() == "# Overview\nSome prose."
+    assert row.markdown == "# Overview\nSome prose."
 
 
-def test_create_without_markdown_yields_an_empty_file(
+def test_create_without_markdown_stores_an_empty_body(
     client: TestClient, db: Session, project: Project
 ) -> None:
     report = create(client, project)
@@ -89,7 +93,7 @@ def test_create_without_markdown_yields_an_empty_file(
     assert report["markdown"] == ""
     row = db.get(Report, uuid.UUID(report["id"]))
     assert row is not None
-    assert report_file_path(row.project, row.id).read_text() == ""
+    assert row.markdown == ""
 
 
 def test_creating_without_a_project_is_422(client: TestClient) -> None:
@@ -131,31 +135,6 @@ def test_creating_in_an_unknown_project_is_404(client: TestClient) -> None:
     )
 
     assert res.status_code == 404
-
-
-def test_a_failed_file_write_during_create_leaves_no_committed_row(
-    client: TestClient, db: Session, project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The row is flushed, not committed, before the file write: a write
-    failure must roll the transaction back rather than leave a committed row
-    with no file behind it."""
-
-    def boom(*args: object, **kwargs: object) -> None:
-        msg = "disk full"
-        raise OSError(msg)
-
-    monkeypatch.setattr(report_service, "write_report_file", boom)
-
-    with pytest.raises(OSError, match="disk full"):
-        client.post(
-            "/reports/",
-            json={"name": "Boom", "project_id": str(project.id), "markdown": "x"},
-        )
-
-    count = db.scalar(
-        select(func.count()).select_from(Report).where(Report.project_id == project.id)
-    )
-    assert count == 0
 
 
 # ---------------------------------------------------------------------------
@@ -252,36 +231,6 @@ def test_an_unknown_report_is_404(client: TestClient) -> None:
     assert client.get(f"/reports/{uuid.uuid4()}").status_code == 404
 
 
-def test_a_row_whose_file_is_missing_reads_as_empty(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    report = create(client, project, markdown="gone")
-    row = db.get(Report, uuid.UUID(report["id"]))
-    assert row is not None
-    report_file_path(row.project, row.id).unlink()
-
-    res = client.get(f"/reports/{report['id']}")
-
-    assert res.status_code == 200
-    assert res.json()["markdown"] == ""
-
-
-def test_a_read_failure_other_than_missing_surfaces(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    """A directory where the file should be is not the self-healing "missing"
-    case, `read_report_file` must let it raise rather than reading as empty."""
-    report = create(client, project, markdown="x")
-    row = db.get(Report, uuid.UUID(report["id"]))
-    assert row is not None
-    path = report_file_path(row.project, row.id)
-    path.unlink()
-    path.mkdir()
-
-    with pytest.raises(IsADirectoryError):
-        client.get(f"/reports/{report['id']}")
-
-
 # ---------------------------------------------------------------------------
 # Write
 # ---------------------------------------------------------------------------
@@ -309,7 +258,7 @@ def test_a_save_carrying_the_current_token_wins(
 
     row = db.get(Report, uuid.UUID(report["id"]))
     assert row is not None
-    assert read_report_file(row.project, row.id) == "new body"
+    assert row.markdown == "new body"
 
 
 def test_a_save_carrying_an_aware_current_token_wins(
@@ -389,22 +338,6 @@ def test_is_current_rejects_a_mismatched_token(db: Session, project: Project) ->
     assert not report_service.is_current(report, stale)
 
 
-def test_a_save_rewrites_file_bytes_on_disk(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    report = create(client, project, markdown="old")
-    row = db.get(Report, uuid.UUID(report["id"]))
-    assert row is not None
-    path = report_file_path(row.project, row.id)
-
-    client.put(
-        f"/reports/{report['id']}",
-        json={"updated_at": report["updated_at"], "markdown": "rewritten"},
-    )
-
-    assert path.read_text() == "rewritten"
-
-
 def test_a_save_on_a_stale_token_is_refused_and_hands_back_the_current_report(
     client: TestClient, db: Session, project: Project
 ) -> None:
@@ -465,7 +398,7 @@ def test_two_saves_in_the_same_second_get_distinct_tokens(
     assert second["updated_at"] != first["updated_at"]
 
 
-def test_a_save_omitting_markdown_leaves_the_file_alone(
+def test_a_save_omitting_markdown_leaves_the_body_alone(
     client: TestClient, db: Session, project: Project
 ) -> None:
     report = create(client, project, markdown="kept")
@@ -532,41 +465,27 @@ def test_the_report_list_filters_by_project(
     assert [r["name"] for r in res.json()] == ["Inside"]
 
 
-def test_delete_removes_the_file_and_row(
+def test_delete_leaves_no_report_or_run_row(
     client: TestClient, db: Session, project: Project
 ) -> None:
     report = create(client, project, markdown="bye")
-    row = db.get(Report, uuid.UUID(report["id"]))
-    assert row is not None
-    path = report_file_path(row.project, row.id)
-    assert path.is_file()
+    report_id = uuid.UUID(report["id"])
+    db.add(ReportCellRun(report_id=report_id, status=ReportRunStatus.DONE, total=1))
+    db.commit()
 
     assert client.delete(f"/reports/{report['id']}").status_code == 200
 
     assert client.get(f"/reports/{report['id']}").status_code == 404
-    assert not path.exists()
-
-
-def test_delete_commits_the_row_before_removing_the_file(
-    client: TestClient, db: Session, project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Row delete and commit happen first, then the file: by the time the file
-    removal runs the delete has already succeeded, so a failure there is
-    best-effort (logged, not raised) rather than turning a committed delete
-    into a 500."""
-    report = create(client, project, markdown="bye")
-    report_id = uuid.UUID(report["id"])
-
-    def boom(*args: object, **kwargs: object) -> None:
-        msg = "cannot unlink"
-        raise OSError(msg)
-
-    monkeypatch.setattr(report_service, "delete_report_file", boom)
-
-    res = client.delete(f"/reports/{report['id']}")
-
-    assert res.status_code == 200
+    db.expire_all()
     assert db.get(Report, report_id) is None
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(ReportCellRun)
+            .where(ReportCellRun.report_id == report_id)
+        )
+        == 0
+    )
 
 
 def test_a_stranger_cannot_delete_someone_elses_report(
@@ -579,3 +498,78 @@ def test_a_stranger_cannot_delete_someone_elses_report(
 
     authenticate_as(app, add_user(db))
     assert client.delete(f"/reports/{report['id']}").status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Append
+# ---------------------------------------------------------------------------
+
+
+def test_append_to_an_empty_report_stores_the_text_as_is(
+    client: TestClient, project: Project
+) -> None:
+    report = create(client, project)
+
+    res = client.post(f"/reports/{report['id']}/append", json={"markdown": "hello"})
+
+    assert res.status_code == 200
+    assert res.json()["markdown"] == "hello"
+    assert res.json()["updated_at"] != report["updated_at"]
+
+
+def test_append_to_prose_separates_with_one_blank_line(
+    client: TestClient, project: Project
+) -> None:
+    report = create(client, project, markdown="intro\n\n\n")
+
+    res = client.post(f"/reports/{report['id']}/append", json={"markdown": "more"})
+
+    assert res.json()["markdown"] == "intro\n\nmore"
+
+
+def test_a_viewer_cannot_append(app: FastAPI, client: TestClient, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+    report = create(client, project, markdown="body")
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+
+    authenticate_as(app, viewer)
+    res = client.post(f"/reports/{report['id']}/append", json={"markdown": "x"})
+
+    assert res.status_code == 403
+    row = db.get(Report, uuid.UUID(report["id"]))
+    assert row is not None
+    assert row.markdown == "body"
+
+
+def test_an_append_past_the_text_limit_is_422_and_writes_nothing(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    report = create(client, project, markdown="x" * (REPORT_TEXT_MAX - 1))
+
+    res = client.post(f"/reports/{report['id']}/append", json={"markdown": "yy"})
+
+    assert res.status_code == 422
+    db.expire_all()
+    row = db.get(Report, uuid.UUID(report["id"]))
+    assert row is not None
+    assert row.markdown == "x" * (REPORT_TEXT_MAX - 1)
+    assert row.updated_at.isoformat() == report["updated_at"].removesuffix("Z")
+
+
+def test_a_save_with_the_pre_append_token_conflicts(
+    client: TestClient, project: Project
+) -> None:
+    report = create(client, project, markdown="v0")
+    appended = client.post(f"/reports/{report['id']}/append", json={"markdown": "v1"})
+    assert appended.status_code == 200
+
+    res = client.put(
+        f"/reports/{report['id']}",
+        json={"updated_at": report["updated_at"], "markdown": "mine"},
+    )
+
+    assert res.status_code == 409
+    assert res.json()["report"]["markdown"] == "v0\n\nv1"

@@ -11,9 +11,7 @@
  *     this exists.
  * Anything else that talks to the backend belongs under this directory.
  *
- * reports.ts reaches into stores/report-drafts (listed debt in
- * src/test/layers.test.ts). Deletes reset the detail query and never touch the
- * workspace. The rest of lib/ is a leaf.
+ * Deletes reset the detail query and never touch the workspace. The rest of lib/ is a leaf.
  *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
  * feedback, settings, charts), keys.ts for the cache-key factories every hook and mutation draws

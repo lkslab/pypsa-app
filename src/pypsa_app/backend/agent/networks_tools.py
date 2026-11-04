@@ -8,10 +8,10 @@ from pydantic_ai.toolsets import FunctionToolset
 from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.schemas.directive import network_ref
 from pypsa_app.backend.services.networks.scan import (
     list_networks as list_project_networks,
 )
-from pypsa_app.backend.utils.refs import network_ref
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="networks")
 

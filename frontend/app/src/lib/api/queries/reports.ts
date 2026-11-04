@@ -3,11 +3,10 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { clearStash } from "@/stores/report-drafts"
 import { queryClient } from "../query-client"
-import { api, isNotFound, unwrap, type ReportResponse, type ReportUpdate } from "../client"
+import { api, isNotFound, unwrap, type ReportListItem, type ReportResponse, type ReportUpdate } from "../client"
 import { keys } from "./keys"
-import { showApiError } from "./shared"
+import { buildFilterQ, showApiError } from "./shared"
 
 /** A save refused because someone else saved first. Carries what the server has now. */
 export class ReportConflictError extends Error {
@@ -18,6 +17,16 @@ export class ReportConflictError extends Error {
     this.name = "ReportConflictError"
     this.current = current
   }
+}
+
+/** Every report of a project, as a plain read for the `@` picker. */
+export async function fetchProjectReports(projectId: string, signal?: AbortSignal): Promise<ReportListItem[]> {
+  return unwrap(
+    await api.GET("/api/v1/reports/", {
+      signal,
+      params: { query: { filter_q: buildFilterQ("", { project: [projectId] }) } },
+    }),
+  )
 }
 
 export function useReport(reportId: string | undefined) {
@@ -34,7 +43,7 @@ export function useReport(reportId: string | undefined) {
 }
 
 /**
- * The run sidecar for one report: the last-known outputs per cell and, while
+ * The stored outputs for one report: the last-known outputs per cell and, while
  * a run is in flight, its own progress. Polls every 750ms while `run.state` is
  * `"running"`, so a finished cell shows up well under a second after it lands.
  * Any other state (or no run at all) stops polling.
@@ -84,7 +93,7 @@ export function useSaveReport() {
 }
 
 /** Start a run: every cell (`upto` absent) or a document prefix (`upto`, a
- *  0-based document cell index). The sidecar's `run` key is what a run's own
+ *  0-based document cell index). The outputs' `run` key is what a run's own
  *  progress is read from, so a successful start just invalidates the outputs
  *  query rather than caching the `ReportRun` this returns on its own. */
 export function useRunReport() {
@@ -105,7 +114,7 @@ export function useRunReport() {
 }
 
 /** Stop is idempotent server-side (a no-op 200 when nothing runs), so this
- *  carries no optimistic state of its own, just refreshes the sidecar. */
+ *  carries no optimistic state of its own, just refreshes the outputs. */
 export function useStopReportRun() {
   const qc = useQueryClient()
   return useMutation({
@@ -148,8 +157,6 @@ export function useDeleteReport() {
       // Reset, not remove: a mounted pane refetches and meets the 404.
       qc.resetQueries({ queryKey: keys.report(id) })
       qc.invalidateQueries({ queryKey: keys.reports() })
-      // A deleted report has nowhere to save to, so held edits must not linger.
-      clearStash(id)
     },
     onError: showApiError,
   })
@@ -184,4 +191,22 @@ export async function createProjectReport(
     showApiError(error)
     return undefined
   }
+}
+
+/** Append markdown to the end of a report. No onError, the caller toasts. */
+export function useAppendReport() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ reportId, markdown }: { reportId: string; markdown: string }): Promise<ReportResponse> =>
+      unwrap(
+        await api.POST("/api/v1/reports/{report_id}/append", {
+          params: { path: { report_id: reportId } },
+          body: { markdown },
+        }),
+      ),
+    onSuccess: (report) => {
+      qc.setQueryData(keys.report(report.id), report)
+      qc.invalidateQueries({ queryKey: keys.reports() })
+    },
+  })
 }

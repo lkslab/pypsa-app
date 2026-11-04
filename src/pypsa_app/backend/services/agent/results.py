@@ -7,9 +7,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.schemas.directive import report_ref, run_ref
 from pypsa_app.backend.schemas.report import ReportResponse
 from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.utils.refs import report_ref, run_ref
 
 
 class AgentReportResponse(BaseModel):

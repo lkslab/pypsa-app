@@ -21,7 +21,8 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.reports import cell_job, runs
-from pypsa_app.backend.workdir.paths import project_dir, write_report_outputs
+from pypsa_app.backend.services.reports import cells as cells_service
+from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import loop
 from runner.calls.runtime import ProcessRuntime
 from runner.errors import ExecutorError
@@ -49,7 +50,7 @@ def _exec() -> dict[str, Any]:
 
 
 class _Run:
-    """A running report cell run over ``codes``, its job open and sidecar seeded."""
+    """A running report cell run over ``codes``, its job open and cell rows seeded."""
 
     def __init__(self, db: Session, codes: list[str]) -> None:
         user = add_user(db)
@@ -59,7 +60,7 @@ class _Run:
         db.add(report)
         db.commit()
         self.report_id = report.id
-        cells = [
+        specs = [
             {
                 "index": i,
                 "hash": hashlib.sha256(code.rstrip("\n").encode()).hexdigest(),
@@ -67,22 +68,17 @@ class _Run:
             }
             for i, code in enumerate(codes)
         ]
+        cells_service.seed_cells(db, report, specs)
         row = ReportCellRun(
             report_id=self.report_id,
             status=ReportRunStatus.RUNNING,
             total=len(codes),
-            cells=cells,
         )
         db.add(row)
         db.flush()
         jobs.enqueue(db, "cell_run", row.id, group_key=f"report:{self.report_id}")
         db.commit()
         self.id: uuid.UUID = row.id
-        write_report_outputs(
-            self.project,
-            self.report_id,
-            {"cells": [{"hash": "old", "outputs": []} for _ in codes]},
-        )
 
     def row(self) -> ReportCellRun:
         with new_session() as db:
@@ -141,18 +137,15 @@ async def test_a_run_completes_the_reports_cells_through_the_process_runtime(
     assert row.status == ReportRunStatus.DONE
     assert row.cell_index == 2
     assert run.job_done()
-    outputs = [c["hash"] for c in _sidecar(run)]
+    outputs = [c["hash"] for c in _cells(run)]
     assert outputs == [
         hashlib.sha256(c.encode()).hexdigest() for c in ("print('hi')", "1 + 1")
     ]
 
 
-def _sidecar(run: _Run) -> list[dict[str, Any]]:
-    from pypsa_app.backend.workdir.paths import read_report_outputs
-
-    sidecar = read_report_outputs(run.project, run.report_id)
-    assert sidecar is not None
-    return sidecar["cells"]
+def _cells(run: _Run) -> list[dict[str, Any]]:
+    with new_session() as db:
+        return [c.model_dump() for c in cells_service.read_cells(db, run.report_id)]
 
 
 async def test_a_failing_cell_settles_the_run_error(engine_db: Session) -> None:

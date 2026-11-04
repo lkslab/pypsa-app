@@ -375,9 +375,7 @@ def test_the_reaper_errors_a_stale_cell_run_job_and_closes_it(engine_db) -> None
     report = Report(project_id=project.id, name="r")
     engine_db.add(report)
     engine_db.flush()
-    run = ReportCellRun(
-        report_id=report.id, status=ReportRunStatus.RUNNING, total=1, cells=[]
-    )
+    run = ReportCellRun(report_id=report.id, status=ReportRunStatus.RUNNING, total=1)
     engine_db.add(run)
     engine_db.flush()
     jobs.enqueue(engine_db, "cell_run", run.id, group_key=f"report:{report.id}")

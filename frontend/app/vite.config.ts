@@ -11,6 +11,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // Hand-written cases shared with the backend's pytest.
+      "@fixtures": path.resolve(__dirname, "../../tests/fixtures"),
     },
   },
   server: {
