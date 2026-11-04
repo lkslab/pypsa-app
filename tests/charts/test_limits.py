@@ -9,9 +9,13 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts import limits
 from tests.charts.helpers import render_payload
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
+
+
+pytestmark = group_of("comparison")
 
 
 def test_oversized_result_is_422_with_the_row_count(

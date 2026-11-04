@@ -12,10 +12,19 @@ Four suites, only the first two of which `make check` runs:
 With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; with
 `TEST_REDIS_URL` set, the turn-log contract test also runs against Redis.
 
+## Budget
+
+The default `uv run pytest` run (no `-m`) is the dev loop and the PR gate, and it finishes in
+about 5 minutes wall on the CI pytest job (`-n auto --dist loadgroup`). A correctness test too
+heavy for that budget carries `slow`. In the statistics parity suite the gate runs the `default`
+case of every metric on every fixture and every case of the focused fixtures; every case that
+varies an option, and every divergence check that computes a varied query outside the focused
+fixtures, is `slow`.
+
 ## Markers
 
 `pyproject.toml` sets `addopts = "-m 'not integration and not eval and not scale and not
-benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` replaces the default and re-selects one
+benchmark and not slow'"`, so a plain `uv run pytest` skips those five. A command-line `-m` replaces the default and re-selects one
 (`pytest tests/integration -m integration`, `pytest tests/evals -m eval`).
 
 | Marker | Meaning | Needs |
@@ -27,6 +36,7 @@ benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` r
 | `slurm` | needs the Slurm fixture container | a stack booted with `SLURM_STACK=1` |
 | `scale` | statistics over a full-year hourly record | run by the Statistics scale job on pushes to main; excluded by default |
 | `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
+| `slow` | a correctness test too heavy for the PR gate | `uv run pytest tests/recordstats -m slow`; excluded by default, no CI job runs it yet |
 
 `tests/helpers/knowledge.py` is the one pointer at the fixture tree (`tests/fixtures/knowledge`): `FIXTURE_TREE`, `fixture_knowledge()` and `fixture_policy()`. App tests pass `knowledge_dir=str(FIXTURE_TREE)` to `app_factory`.
 
@@ -79,6 +89,12 @@ carries no `-n`, so a single-test run stays serial. Every worker collects on its
 parametrize ids must be deterministic (no `uuid4()` in a param), and tests sharing one external
 resource carry the same `pytest.mark.xdist_group` (the `db_engine` fixture's postgres leg is group
 `postgres`).
+
+Each worker builds every statistics fixture it touches, so a test taking `stats_fixtures` sits in
+the group `stats-<fixture>` of the fixture it opens, through `group_of` in
+`tests/recordstats/fixtures.py` (a param mark or a module `pytestmark`). xdist joins the names of
+every group mark on a test into a group of its own, so a test carries exactly one; the
+`tests/recordstats` and `tests/charts` conftests fail collection otherwise.
 
 Shared helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network
 fixtures). Extend those instead of redefining per-file `_git`-style helpers.

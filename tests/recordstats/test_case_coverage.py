@@ -6,14 +6,28 @@ fixture and runs unmarked.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from recordstats.engine import METRICS
 from recordstats.groupers import GROUPERS
-from tests.recordstats.cases import CASES, PAIR_FIXTURES, PROFILES
-from tests.recordstats.divergences import DIVERGENCES, stand_in
-from tests.recordstats.fixtures import ALL_FIXTURES, SMALL_FIXTURES
+from tests.recordstats.cases import CASES, PAIR_FIXTURES, PROFILES, case_params
+from tests.recordstats.divergences import DIVERGENCES, divergence_params, stand_in
+from tests.recordstats.fixtures import (
+    ALL_FIXTURES,
+    FOCUSED_FIXTURES,
+    LARGE_FIXTURES,
+    SMALL_FIXTURES,
+)
+
+if TYPE_CHECKING:
+    from _pytest.mark import ParameterSet
 
 # (metric, fixture, grouper) pairs deliberately left out, each with its reason.
 EXCLUDED_PAIRS: dict[tuple[str, str, str], str] = {}
+
+
+def _slow(param: ParameterSet) -> bool:
+    return any(mark.name == "slow" for mark in param.marks)
 
 
 def _groupers_of(query: dict) -> list[str]:
@@ -96,3 +110,42 @@ def test_excluded_pairs_are_reasoned_and_not_covered() -> None:
     }
     assert all(reason.strip() for reason in EXCLUDED_PAIRS.values())
     assert covered.isdisjoint(EXCLUDED_PAIRS)
+
+
+def test_the_gate_keeps_one_default_case_per_metric_and_fixture() -> None:
+    gated = {}
+    for param in case_params():
+        (case,) = param[0]
+        if case.fixture in SMALL_FIXTURES + LARGE_FIXTURES and not _slow(param):
+            gated.setdefault((case.metric, case.fixture), []).append(case.slug)
+    assert gated == {
+        (metric, fixture): ["default"]
+        for metric in PROFILES
+        for fixture in SMALL_FIXTURES + LARGE_FIXTURES
+    }
+
+
+def test_the_gate_keeps_every_focused_case() -> None:
+    for param in case_params():
+        (case,) = param[0]
+        if case.fixture in FOCUSED_FIXTURES:
+            assert not _slow(param), case.id
+
+
+def test_every_slow_case_varies_an_option() -> None:
+    slow = [param[0][0] for param in case_params() if _slow(param)]
+    assert slow
+    assert all(case.slug != "default" for case in slow)
+
+
+def test_light_divergence_params_are_never_slow() -> None:
+    assert not any(_slow(param) for param in divergence_params(heavy=False))
+
+
+def test_heavy_divergence_params_mark_the_varied_queries_off_the_focus() -> None:
+    marked = {param.id for param in divergence_params(heavy=True) if _slow(param)}
+    assert marked == {
+        entry.slug
+        for entry in DIVERGENCES
+        if entry.query and entry.fixture not in FOCUSED_FIXTURES
+    }

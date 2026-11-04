@@ -18,6 +18,7 @@ import pytest
 from recordstats.engine import compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
+from tests.recordstats.fixtures import group_of
 from tests.recordstats.networks import solved, write_record_dir
 from tests.recordstats.oracle import pypsa_statistics
 
@@ -25,6 +26,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from tests.recordstats.fixtures import FixtureStore
+
+pytestmark = group_of("multi_period")
+
 
 FIXTURE = "model_energy"
 JUNE = {"start": datetime(2019, 6, 1), "end": datetime(2019, 7, 1)}  # noqa: DTZ001

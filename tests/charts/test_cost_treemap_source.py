@@ -11,9 +11,13 @@ from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.sources import cost_treemap
 from recordstats import StatisticsQuery, compute_statistics
 from tests.charts.helpers import render_payload
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
+
+
+pytestmark = group_of("ac_dc_meshed")
 
 
 def render(store: FixtureStore, fixture: str) -> dict[str, Any]:

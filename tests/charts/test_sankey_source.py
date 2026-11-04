@@ -20,9 +20,13 @@ from pypsa_app.backend.services.charts.sources.sankey import (
 )
 from recordstats import StatisticsFrame, StatisticsQuery, compute_statistics
 from tests.charts.helpers import render_payload
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
+
+pytestmark = group_of("model_energy")
+
 
 FIXTURES = ["ac_dc_meshed", "storage_hvdc", "model_energy"]
 

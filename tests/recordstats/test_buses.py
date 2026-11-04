@@ -11,6 +11,7 @@ import pytest
 
 from recordstats.buses import LAT_RANGE, LON_RANGE, bus_locations
 from recordstats.cache import open_record
+from tests.recordstats.fixtures import group_of
 from tests.recordstats.networks import write_record_dir
 
 if TYPE_CHECKING:
@@ -19,6 +20,9 @@ if TYPE_CHECKING:
 
     from recordstats.reader import RecordReader
     from tests.recordstats.fixtures import FixtureStore
+
+pytestmark = group_of("ac_dc_meshed")
+
 
 COLUMNS = ["name", "carrier", "location", "x", "y"]
 

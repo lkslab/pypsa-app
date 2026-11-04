@@ -9,7 +9,7 @@ import pytest
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
 from recordstats.vocabulary import StatisticsFilters
-from tests.recordstats.cases import CASES, Case
+from tests.recordstats.cases import Case, case_params
 from tests.recordstats.divergences import registered
 from tests.recordstats.oracle import parity_failure, pypsa_statistics
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c.id)
+@pytest.mark.parametrize("case", case_params())
 def test_parity(case: Case, stats_fixtures: FixtureStore) -> None:
     fixture = stats_fixtures.get(case.fixture)
     options = case.query(fixture)
@@ -42,7 +42,7 @@ def test_parity(case: Case, stats_fixtures: FixtureStore) -> None:
             pypsa_statistics(raw, fixture)
         return
     try:
-        expected = pypsa_statistics(query, fixture)
+        expected = stats_fixtures.oracle(query, fixture)
     except Exception:  # noqa: BLE001 - pypsa raising is the expectation, below
         with pytest.raises(StatisticsQueryError):
             stats_fixtures.compute(query, fixture)

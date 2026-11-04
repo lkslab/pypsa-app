@@ -27,7 +27,8 @@ from pypsa_app.backend.schemas.charts import (
 from pypsa_app.backend.services.charts.definition import parse_definition, source_of
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.render import chart_response
-from tests.charts.gallery_cases import GALLERY_CASES, GalleryCase
+from tests.charts.gallery_cases import GALLERY_CASES, GalleryCase, gallery_params
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ChartData
@@ -123,7 +124,7 @@ def numbers(data: ChartData) -> list[float]:
     return [s.value for pie in data.pies for s in pie.slices]
 
 
-@pytest.mark.parametrize("case", GALLERY_CASES, ids=lambda c: c.name)
+@pytest.mark.parametrize("case", gallery_params())
 def test_case_matches_its_fixture(
     case: GalleryCase, stats_fixtures: FixtureStore
 ) -> None:
@@ -170,3 +171,10 @@ def test_case_names_are_unique_and_name_source_and_form() -> None:
     assert len(names) == len(set(names))
     for case in GALLERY_CASES:
         assert case.name.split(".")[:2] == [case.source, case.form]
+
+
+def test_gallery_params_sit_in_their_fixture_groups() -> None:
+    params = gallery_params()
+    assert [p.id for p in params] == [c.name for c in GALLERY_CASES]
+    for param, case in zip(params, GALLERY_CASES, strict=True):
+        assert group_of(case.fixture).mark in [m.mark for m in param.marks]

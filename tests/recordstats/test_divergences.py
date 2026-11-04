@@ -8,8 +8,14 @@ import pytest
 
 from recordstats.query import StatisticsQuery
 from tests.recordstats.cases import CASES
-from tests.recordstats.divergences import _ISSUES, DIVERGENCES, Divergence, registered
-from tests.recordstats.oracle import parity_failure, pypsa_statistics
+from tests.recordstats.divergences import (
+    _ISSUES,
+    DIVERGENCES,
+    Divergence,
+    divergence_params,
+    registered,
+)
+from tests.recordstats.oracle import parity_failure
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
@@ -28,7 +34,7 @@ def test_every_entry_names_its_fork_issue() -> None:
     assert {entry.issue for entry in DIVERGENCES} == set(_ISSUES.values())
 
 
-@pytest.mark.parametrize("entry", DIVERGENCES, ids=lambda d: d.slug)
+@pytest.mark.parametrize("entry", divergence_params(heavy=False))
 def test_entry_matches_a_parity_case(
     entry: Divergence, stats_fixtures: FixtureStore
 ) -> None:
@@ -44,7 +50,7 @@ def test_entry_matches_a_parity_case(
     assert registered(entry.metric, entry.fixture, entry.query) is entry
 
 
-@pytest.mark.parametrize("entry", DIVERGENCES, ids=lambda d: d.slug)
+@pytest.mark.parametrize("entry", divergence_params(heavy=True))
 def test_engine_value_is_documented(
     entry: Divergence, stats_fixtures: FixtureStore
 ) -> None:
@@ -55,7 +61,7 @@ def test_engine_value_is_documented(
     entry.documented(stats_fixtures.compute(query, fixture), fixture)
 
 
-@pytest.mark.parametrize("entry", DIVERGENCES, ids=lambda d: d.slug)
+@pytest.mark.parametrize("entry", divergence_params(heavy=True))
 def test_pypsa_still_differs(entry: Divergence, stats_fixtures: FixtureStore) -> None:
     """Fails once pypsa answers the query and agrees, so the entry can go."""
     fixture = stats_fixtures.get(entry.fixture)
@@ -63,7 +69,7 @@ def test_pypsa_still_differs(entry: Divergence, stats_fixtures: FixtureStore) ->
         metric=entry.metric, networks=fixture.networks, **entry.query
     )
     try:
-        expected = pypsa_statistics(query, fixture)
+        expected = stats_fixtures.oracle(query, fixture)
     except Exception:  # noqa: BLE001 - pypsa still raising is what the entry records
         return
     ours = stats_fixtures.compute(query, fixture)

@@ -10,9 +10,13 @@ import pytest
 from recordstats.engine import compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
+from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
     from tests.recordstats.fixtures import FixtureStore
+
+
+pytestmark = group_of("ac_dc_meshed")
 
 
 def _frame(
