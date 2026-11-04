@@ -71,7 +71,7 @@ Every tool registers through `effects.tool(toolset, touches=frozenset({...}), pa
 the resources a call can change (an empty set included) and the chip part its result adds, if any.
 Both go into the tool's metadata and the stream reads them at result time with `effects.of`;
 `primary.py` fails at import for a tool name that repeats across families, and the structural test in
-`tests/test_agent_effects.py` plus `effects.of` at result time fail an undeclared tool. The turn
+`tests/backend/agent/test_agent_effects.py` plus `effects.of` at result time fail an undeclared tool. The turn
 stream carries the set on each `tool-result` as `touched`, and the frontend invalidates the
 matching caches.
 
@@ -116,7 +116,7 @@ the curated corpus is the product. Both builds refuse to run without the tree (`
 initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret).
 
 `Knowledge.anchors()` is the pin rule. Every card of a model names one workflow commit, the
-profile's `pinned_ref`, and preflight and `tests/test_knowledge_real_tree.py` both check the
+profile's `pinned_ref`, and preflight and `tests/knowledge/test_knowledge_real_tree.py` both check the
 tree against it through `anchors()`. Unit tests never need the real tree: they point at
 `tests/fixtures/knowledge` through the `knowledge_dir` setting.
 

@@ -54,7 +54,7 @@ prints one table of `ok`, `warn` and `block` rows with the fix next to each fail
   snakemake locks, and a local-mode instance already on the port.
 
 The fork pin and knowledge anchor rows apply the pin-trio rule that
-`tests/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref`, the
+`tests/knowledge/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref`, the
 `workflows/pypsa-eur` gitlink and every pypsa-eur topic, carrier and method card's
 `version_anchor.ref` (read through `Knowledge.anchors()`) name one commit. A fork bump therefore
 ships with the knowledge re-anchor (the recipe in the knowledge tree's `CLAUDE.md`). The test reads the bundled submodule while the

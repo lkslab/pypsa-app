@@ -101,7 +101,7 @@ bench:
 # Rewrites the committed gallery payload fixtures, then renders them to gitignored SVGs under data/chart-gallery/.
 chart-gallery:
 	rm -rf data/chart-gallery
-	UPDATE_GALLERY=1 uv run pytest tests/charts/test_gallery.py -q
+	UPDATE_GALLERY=1 uv run pytest tests/backend/services/charts/test_gallery.py -q
 	cd frontend/app && GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
 	@echo "open data/chart-gallery/index.html"
 

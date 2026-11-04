@@ -12,6 +12,17 @@ Four suites, only the first two of which `make check` runs:
 With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; with
 `TEST_REDIS_URL` set, the turn-log contract test also runs against Redis.
 
+## Layout
+
+- `tests/backend/<pkg>`: mirrors `src/pypsa_app/backend/<pkg>` (`api/routes`, `services/<area>`, `agent`, `models`, ...).
+- `tests/worker`: the job worker, tick and reaper; `tests/worker/jobs/run` is the run job.
+- `tests/knowledge`: `src/knowledge`, the card and policy loaders and the real-tree gates.
+- `tests/runner`: `src/runner`; `tests/recordstats`: `src/recordstats`, the statistics suite.
+- `tests/structure`: the structural rules (layering, boundaries, architecture docs).
+- `tests/helpers`, `tests/fixtures`: shared modules and data.
+- `tests/integration`, `tests/evals`, `tests/benchmarks`, `tests/conformance`, `e2e/`: separate roots, each with its own marker or stack.
+- A split file becomes a package named after it (for example `tests/backend/api/routes/runs`, `tests/backend/agent/loop`) holding its pieces, a `conftest.py` and a `helpers.py`. Every directory carries an `__init__.py`.
+
 ## Budget
 
 The default `uv run pytest` run (no `-m`) is the dev loop and the PR gate, and it finishes in
@@ -49,14 +60,14 @@ questions with an exec read. One mode: every tool is visible, the first data rea
 `run_shell`, no retired tool may be called, and
 the graded `ANSWER:` line must match within three exec calls. Set `EVAL_REPEATS=n` to sample each case n
 times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n>
-tools=<ordered names>`. `tests/test_eval_exec_cases.py` runs each case's reference script against its truth
+tools=<ordered names>`. `tests/helpers/test_eval_exec_cases.py` runs each case's reference script against its truth
 in the default suite, with no model.
 
 **Jobs.** `tests/helpers/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
 worker loop; tests that enqueue a clone or run call it instead of spawning a child. The jobs
-contract test (`tests/test_jobs_contract.py`) runs the claim and job primitives on both
+contract test (`tests/backend/test_jobs_contract.py`) runs the claim and job primitives on both
 databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
-The worker seam for the assistant is in process too: `tests/test_worker_lifecycle.py` mounts the
+The worker seam for the assistant is in process too: `tests/worker/test_worker_lifecycle.py` mounts the
 agent routes on an app and runs a `Worker` with the `turn` and `cell_run` runners in the same
 event loop, so a turn goes api route, job row, worker task, kept parts with no HTTP between them.
 
@@ -72,13 +83,13 @@ stays unwritable, so no KVM job can go green having skipped the microvm suite.
 ## Conformance
 
 `tests/conformance/test_call_surface.py` (the per-call `Executor` protocol) and
-`tests/test_compute_contract.py` (the job surface behind `ComputeBackend`) run one assertion set
+`tests/backend/services/runs/test_compute_contract.py` (the job surface behind `ComputeBackend`) run one assertion set
 over several runtimes, so a gap in one shows up as a failure of a shared case. Four legs: the
 in-process `unsafe-process` runtime; the `http` leg, an `ExecHostClient` over the exec-host app on
 an in-process ASGI transport (`tests/helpers/exec_host_asgi.py`); the `microvm` leg, `kvm`-marked
 and run in the KVM job; and the job-surface half against slurm-ssh, the shimmed `slurm` kind of the contract suite, which
 runs in the plain unit suite. The transport itself is covered by
-`tests/runner/test_transport_slurm_ssh.py`, and the fake `ssh`/`rsync`/`srun` shim both use lives
+`tests/runner/transport_slurm_ssh/`, and the fake `ssh`/`rsync`/`srun` shim both use lives
 in `tests/runner/slurm_shim.py`. The integration-slurm job runs the black-box
 `tests/integration -m "integration and slurm"` suite, the real-cluster check.
 
@@ -94,7 +105,7 @@ Each worker builds every statistics fixture it touches, so a test taking `stats_
 the group `stats-<fixture>` of the fixture it opens, through `group_of` in
 `tests/recordstats/fixtures.py` (a param mark or a module `pytestmark`). xdist joins the names of
 every group mark on a test into a group of its own, so a test carries exactly one; the
-`tests/recordstats` and `tests/charts` conftests fail collection otherwise.
+`tests/recordstats` and `tests/backend/services/charts` conftests fail collection otherwise.
 
 Shared helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network
 fixtures). Extend those instead of redefining per-file `_git`-style helpers.

@@ -119,7 +119,7 @@ The dependencies (`require_project`, `require_report`, `require_run`,
 ladder and hand the route an `Access`, never a minimum role. Every service that writes
 opens with `require(access, <role>)`, so the 403 `"You need the <role> role on this
 project."` comes from the service, the same sentence over HTTP and from the assistant.
-`tests/test_services_editor_gate.py` lists every service that takes an `Access` as gated
+`tests/backend/services/test_services_editor_gate.py` lists every service that takes an `Access` as gated
 or read-only and checks both against a write trace.
 
 A stranger — someone with no membership row on a private project — gets 404, not 403:
