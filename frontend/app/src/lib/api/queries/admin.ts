@@ -1,61 +1,74 @@
 /**
  * Admin surfaces: runs mirror of the owner lists, backends, and user
- * management (roles, approval, resets), plus a signed-in user's own password
- * change.
+ * management (roles, approval, resets).
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { humanize } from "@/lib/format"
-import {
-  api,
-  unwrap,
-  unwrapVoid,
-  type AdminProjectListResponse,
-  type AgentSessionListResponse,
-  type BackendResponse,
-  type RunListResponse,
-  type UserCreate,
-  type UserRole,
-} from "../client"
-import { keys } from "./keys"
-import { showApiError } from "./shared"
+import { api, unwrap, unwrapVoid } from "../client"
+import type { AdminProjectListResponse, AgentSessionListResponse, BackendResponse, RunListResponse, UserCreate, UserRole } from "../types"
+import type { paths } from "../schema"
+import { showApiError, type ReadOptions } from "./shared"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
+
+export const adminKeys = {
+  runs: () => ["admin", "runs"],
+  runList: (params: RunListParams) => ["admin", "runs", params],
+  users: () => ["admin", "users"],
+  backends: () => ["admin", "backends"],
+  sessions: () => ["admin", "sessions"],
+  sessionList: (params: AdminSessionListParams) => ["admin", "sessions", params],
+  projectList: (params: ProjectListParams) => ["admin", "projects", params],
+}
 
 /**
  * The admin lists take the same params as the owner-facing ones and return the
  * same shapes, so the admin surface reuses useListState and ListTable rather
  * than re-implementing search, sort and paging.
  */
-export function useAdminRuns(params: RunListParams) {
-  return useQuery<RunListResponse>({
-    queryKey: keys.adminRunsList(params),
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/runs", { params: { query: params } })),
-    placeholderData: keepPreviousData,
+export const adminRunsQuery = (params: RunListParams) =>
+  queryOptions({
+    queryKey: adminKeys.runList(params),
+    queryFn: async ({ signal }): Promise<RunListResponse> =>
+      unwrap(await api.GET("/api/v1/admin/runs", { signal, params: { query: params } })),
   })
+
+export function useAdminRuns(params: RunListParams, opts?: ReadOptions) {
+  return useQuery({ ...adminRunsQuery(params), placeholderData: keepPreviousData, ...opts })
 }
 
-export function useAdminUsers() {
-  return useQuery({
-    queryKey: keys.adminUsers(),
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/users", { params: { query: { limit: 200 } } })),
+export const adminUsersQuery = () =>
+  queryOptions({
+    queryKey: adminKeys.users(),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/admin/users", { signal, params: { query: { limit: 200 } } })),
   })
+
+export function useAdminUsers(opts?: ReadOptions) {
+  return useQuery({ ...adminUsersQuery(), ...opts })
 }
 
-export function useAdminBackends() {
-  return useQuery({
-    queryKey: keys.adminBackends(),
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/backends")),
+export const adminBackendsQuery = () =>
+  queryOptions({
+    queryKey: adminKeys.backends(),
+    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/admin/backends", { signal })),
   })
+
+export function useAdminBackends(opts?: ReadOptions) {
+  return useQuery({ ...adminBackendsQuery(), ...opts })
 }
 
 /** Every project (admin only), regardless of membership. Same params as the owner-facing list. */
-export function useAdminProjects(params: ProjectListParams) {
-  return useQuery<AdminProjectListResponse>({
-    queryKey: keys.adminProjectsList(params),
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/projects", { params: { query: params } })),
-    placeholderData: keepPreviousData,
+export const adminProjectsQuery = (params: ProjectListParams) =>
+  queryOptions({
+    queryKey: adminKeys.projectList(params),
+    queryFn: async ({ signal }): Promise<AdminProjectListResponse> =>
+      unwrap(await api.GET("/api/v1/admin/projects", { signal, params: { query: params } })),
   })
+
+export function useAdminProjects(params: ProjectListParams, opts?: ReadOptions) {
+  return useQuery({ ...adminProjectsQuery(params), placeholderData: keepPreviousData, ...opts })
 }
 
 /** Replace a backend's whole allowlist atomically. */
@@ -71,7 +84,7 @@ export function useSetBackendAllowlist() {
       ),
     onSuccess: () => {
       toast.success("Allowlist updated")
-      qc.invalidateQueries({ queryKey: keys.adminBackends() })
+      qc.invalidateQueries({ queryKey: adminKeys.backends() })
     },
     onError: showApiError,
   })
@@ -95,7 +108,7 @@ export const USER_STATUSES = ["pending", "active", "disabled"] as const
 export type UserStatus = (typeof USER_STATUSES)[number]
 
 const invalidateUsers = (qc: ReturnType<typeof useQueryClient>) =>
-  qc.invalidateQueries({ queryKey: keys.adminUsers() })
+  qc.invalidateQueries({ queryKey: adminKeys.users() })
 
 export function useSetUserRole() {
   const qc = useQueryClient()
@@ -199,21 +212,18 @@ export function useEnableUser() {
 
 // ---------- Admin sessions ----------
 
-export interface AdminSessionListParams {
-  offset?: number
-  limit?: number
-  sort_by?: string
-  sort_dir?: "asc" | "desc"
-  filter_q?: string
-}
+export type AdminSessionListParams = NonNullable<paths["/api/v1/admin/sessions"]["get"]["parameters"]["query"]>
 
 /** Every assistant session across every user and project. Identity and placement only, the admin listing never carries messages. */
-export function useAdminSessions(params: AdminSessionListParams) {
-  return useQuery<AgentSessionListResponse>({
-    queryKey: keys.adminSessionsList(params),
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/sessions", { params: { query: params } })),
-    placeholderData: keepPreviousData,
+export const adminSessionsQuery = (params: AdminSessionListParams) =>
+  queryOptions({
+    queryKey: adminKeys.sessionList(params),
+    queryFn: async ({ signal }): Promise<AgentSessionListResponse> =>
+      unwrap(await api.GET("/api/v1/admin/sessions", { signal, params: { query: params } })),
   })
+
+export function useAdminSessions(params: AdminSessionListParams, opts?: ReadOptions) {
+  return useQuery({ ...adminSessionsQuery(params), placeholderData: keepPreviousData, ...opts })
 }
 
 export function useAdminDeleteSession() {
@@ -227,17 +237,8 @@ export function useAdminDeleteSession() {
       ),
     onSuccess: () => {
       toast.success("Session deleted")
-      qc.invalidateQueries({ queryKey: keys.adminSessions() })
+      qc.invalidateQueries({ queryKey: adminKeys.sessions() })
     },
-    onError: showApiError,
-  })
-}
-
-/** A signed-in user changing their own password. 403 on a wrong current password. */
-export function useChangePassword() {
-  return useMutation({
-    mutationFn: async (body: { current_password: string; new_password: string }) =>
-      unwrapVoid(await api.PUT("/api/v1/auth/password", { body })),
     onError: showApiError,
   })
 }

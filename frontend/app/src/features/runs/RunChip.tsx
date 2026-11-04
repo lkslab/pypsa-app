@@ -14,7 +14,7 @@ import { MonitorChip } from "@/components/MonitorChip"
  * No detail line - the run tab itself carries the logs.
  */
 export function RunChip({ runId, name }: { runId: string; name: string }) {
-  const { status, projectId, startedAt, completedAt, exitCode, cancelling } = useResolvedRun(runId)
+  const { status, projectId, startedAt, completedAt, exitCode, cancelling } = useResolvedRun(runId, undefined, { throwOnError: false })
   const terminal = status !== undefined && isTerminalRun(status)
   // Ticks a live run's duration. A settled one never needs the wall clock again,
   // and neither does one with no start time yet - there's no duration to render.

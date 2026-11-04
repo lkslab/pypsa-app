@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { colorScale, MAX_RADIUS_PX, MAX_WIDTH_PX, themeForeground, type Bounds } from "@/components/map"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import type { BusGlyph, MapGlyphs } from "../glyphs/glyphs"
 import { branchKeys, buildScene, type LayerEncoding, type SceneInput } from "./scene"
 

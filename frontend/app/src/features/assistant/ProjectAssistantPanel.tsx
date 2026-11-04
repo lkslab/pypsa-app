@@ -26,6 +26,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { IconButton } from "@/components/icon-button"
 import { RenameInput } from "@/components/rename-input"
 import { ChatHistoryPopover } from "./ChatHistoryPopover"
@@ -41,8 +42,13 @@ import { modelsTarget } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useActiveSessions, useProjectSessions } from "./sessions"
 
+/**
+ * Boundary around every read of the panel, so a missing session is answered
+ * here and never reaches the workspace boundary that removes the project.
+ */
 export default function ProjectAssistantPanel({
   projectId,
   fill,
@@ -50,6 +56,38 @@ export default function ProjectAssistantPanel({
   projectId: string
   fill?: boolean
 }) {
+  const choice = useActiveSessions((s) => s.activeSessions[projectId])
+  return (
+    <QueryBoundary
+      resetKey={`${projectId}:${choice}`}
+      className="min-h-0 flex-1"
+      notFound={<SessionGone projectId={projectId} />}
+    >
+      <PanelBody projectId={projectId} fill={fill} />
+    </QueryBoundary>
+  )
+}
+
+function SessionGone({ projectId }: { projectId: string }) {
+  const startNewChat = useActiveSessions((s) => s.startNewChat)
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <Empty className="border-0">
+        <EmptyHeader>
+          <EmptyTitle>This chat is no longer available</EmptyTitle>
+          <EmptyDescription>It may have been deleted.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button size="sm" onClick={() => startNewChat(projectId)}>
+            New chat
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </div>
+  )
+}
+
+function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
   const { agent, mode, deploymentMode, canConfigureModels } = useAuth()
   const navigate = useNavigate()
   const setActiveSession = useActiveSessions((s) => s.setActiveSession)
@@ -180,20 +218,28 @@ export default function ProjectAssistantPanel({
           </DropdownMenu>
         )}
       </div>
-      {activeId ? (
-        <ChatPane
-          key={activeId}
-          sessionId={activeId}
-          view={view}
-          fill={fill}
-        />
-      ) : (
-        <NewChatComposer
-          // The shell survives a project switch; keying remounts the composer so it reseeds from the new project's draft.
-          key={projectId}
-          projectId={projectId}
-        />
-      )}
+      <QueryBoundary resetKey={activeId ?? projectId} className="min-h-0 flex-1">
+        {activeId === undefined ? (
+          <div className="flex flex-col gap-3 p-4" data-testid="panel-loading">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-3 w-32 opacity-60" />
+            <Skeleton className="h-3 w-56 opacity-40" />
+          </div>
+        ) : activeId ? (
+          <ChatPane
+            key={activeId}
+            sessionId={activeId}
+            view={view}
+            fill={fill}
+          />
+        ) : (
+          <NewChatComposer
+            // The shell survives a project switch; keying remounts the composer so it reseeds from the new project's draft.
+            key={projectId}
+            projectId={projectId}
+          />
+        )}
+      </QueryBoundary>
     </div>
   )
 }

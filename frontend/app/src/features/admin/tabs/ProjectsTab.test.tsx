@@ -1,14 +1,10 @@
 /** The admin projects list is read-only: it shows who owns what and how much is in it, and a row leads to the project. */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation } from "react-router"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { beforeEach, describe, expect, it } from "vitest"
+import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { ProjectsTab } from "./ProjectsTab"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 const PROJECT_ID = "33333333-3333-3333-3333-333333333333"
 
@@ -41,15 +37,15 @@ const setup = (projects: (typeof project)[] = [project]) => {
     data: projects,
     meta: { count: projects.length, limit: 25, offset: 0, total: projects.length },
   })
-  const Wrapper = wrapper(testQueryClient(), ["/admin/projects"])
-  render(
-    <Wrapper>
+  renderApp(
+    <>
       <Routes>
         <Route path="/admin/projects" element={<ProjectsTab />} />
         <Route path="/projects/:projectId" element={<div>project detail</div>} />
       </Routes>
       <LocationProbe />
-    </Wrapper>,
+    </>,
+    { route: "/admin/projects", stub: http },
   )
 }
 
@@ -65,7 +61,15 @@ describe("ProjectsTab", () => {
   })
 
   it("joins multiple owners with a comma", async () => {
-    setup([{ ...project, owners: [{ id: "u1", username: "maggie" }, { id: "u2", username: "bob" }] }])
+    setup([
+      {
+        ...project,
+        owners: [
+          { id: "u1", username: "maggie" },
+          { id: "u2", username: "bob" },
+        ],
+      },
+    ])
     expect(await screen.findByText("maggie, bob")).toBeInTheDocument()
   })
 

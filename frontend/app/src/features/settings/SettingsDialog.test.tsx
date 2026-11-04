@@ -1,19 +1,14 @@
 /** The Settings dialog as AppDialogs mounts it, its sections per mode, the section it opens at, and dismissal. */
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { AppDialogs } from "@/shell"
 import { useAuth } from "@/stores/auth"
-import { AuthProvider } from "@/stores/auth-provider"
 import { openSettings, useDialogStore } from "@/stores/dialogs"
-import { ME, stubFetch, testQueryClient, VERSION, wrapper, type FetchStub } from "@/test/query-harness"
+import { renderApp, stubFetch, VERSION, type FetchStub } from "@/test/query-harness"
 import { useLastSettingsSection } from "./sections"
 import "@/test/jsdom-shims"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 const LOCAL = { ...VERSION, mode: "local" as const, auth: { ...VERSION.auth, enabled: false } }
 const SERVER_AUTH = VERSION
@@ -35,19 +30,17 @@ function Ready({ children }: { children: ReactNode }) {
 }
 
 async function setup(version: typeof VERSION) {
-  http.route("/api/v1/version/", version)
-  http.route("/api/v1/auth/me", ME)
-  http.route("/api/v1/settings/agent-llm", { base_url: "https://api.openai.com/v1", has_api_key: true, configured: true })
+  http.route("/api/v1/settings/agent-llm", {
+    base_url: "https://api.openai.com/v1",
+    has_api_key: true,
+    configured: true,
+  })
   http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <AuthProvider>
-        <Ready>
-          <AppDialogs />
-        </Ready>
-      </AuthProvider>
-    </Wrapper>,
+  renderApp(
+    <Ready>
+      <AppDialogs />
+    </Ready>,
+    { stub: http, auth: { version } },
   )
   await screen.findByTestId("ready")
 }

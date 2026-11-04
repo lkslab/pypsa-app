@@ -1,4 +1,5 @@
 import { ShieldOff } from "lucide-react"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { Card } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { SectionBar } from "@/workspace"
@@ -69,41 +70,43 @@ export default function AdminPage() {
             onChange={(r) => navigate(`/admin/${r}`)}
             label="Resources"
           />
-          {active === "users" && (
-            <Card className="gap-0 py-0">
-              <UsersTab />
-            </Card>
-          )}
-          {active === "projects" && (
-            <div className="px-3 py-2">
-              <ProjectsTab />
-            </div>
-          )}
-          {active === "runs" && (
-            <div className="px-3 py-2">
-              <RunsTab />
-            </div>
-          )}
-          {active === "backends" && (
-            <Card className="gap-0 py-0">
-              <BackendsTab />
-            </Card>
-          )}
-          {active === "sessions" && (
-            <div className="px-3 py-2">
-              <SessionsTab />
-            </div>
-          )}
-          {active === "models" && (
-            <div className="px-3 py-2">
-              <ModelsTab />
-            </div>
-          )}
-          {active === "feedback" && (
-            <div className="px-3 py-2">
-              <FeedbackTab />
-            </div>
-          )}
+          <QueryBoundary resetKey={active}>
+            {active === "users" && (
+              <Card className="gap-0 py-0">
+                <UsersTab />
+              </Card>
+            )}
+            {active === "projects" && (
+              <div className="px-3 py-2">
+                <ProjectsTab />
+              </div>
+            )}
+            {active === "runs" && (
+              <div className="px-3 py-2">
+                <RunsTab />
+              </div>
+            )}
+            {active === "backends" && (
+              <Card className="gap-0 py-0">
+                <BackendsTab />
+              </Card>
+            )}
+            {active === "sessions" && (
+              <div className="px-3 py-2">
+                <SessionsTab />
+              </div>
+            )}
+            {active === "models" && (
+              <div className="px-3 py-2">
+                <ModelsTab />
+              </div>
+            )}
+            {active === "feedback" && (
+              <div className="px-3 py-2">
+                <FeedbackTab />
+              </div>
+            )}
+          </QueryBoundary>
         </div>
       </div>
     </div>

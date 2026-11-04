@@ -3,24 +3,18 @@
  * above, a view-only `ChartPill` with Copy directive and Add to report. The compiling itself is
  * `ChartView`'s job.
  */
-import { MemoryRouter } from "react-router"
-import { render, screen, waitFor } from "@testing-library/react"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
-import type { ChartPart, ChartRenderResponse } from "@/lib/api/client"
+import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
 import { useTabStore } from "@/workspace"
-import { stubClipboard, stubFetch, testQueryClient } from "@/test/query-harness"
+import { renderApp, stubClipboard, stubFetch, toasts } from "@/test/query-harness"
 import { ChatChart } from "./ChatChart"
 
 const setOption = vi.fn()
 const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-const { toast } = await import("sonner")
 
 let restoreClipboard: (() => void) | undefined
 
@@ -55,13 +49,7 @@ const RENDERED: ChartRenderResponse = {
 function mount() {
   const http = stubFetch()
   http.route("/api/v1/charts/render", RENDERED)
-  const view = render(
-    <QueryClientProvider client={testQueryClient()}>
-      <MemoryRouter>
-        <ChatChart part={PART} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
+  const view = renderApp(<ChatChart part={PART} />, { stub: http })
   return { ...view, http }
 }
 
@@ -128,7 +116,7 @@ describe("ChatChart", () => {
     })
     await user.click(await screen.findByRole("button", { name: "Add to report" }))
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Added to report", expect.anything()))
+    await waitFor(() => expect(toasts()).toEqual([{ kind: "success", message: "Added to report", action: "Open" }]))
     expect(http.requests.find((r) => r.path === "/api/v1/reports/r1/append")?.body).toEqual({
       markdown: DIRECTIVE,
     })

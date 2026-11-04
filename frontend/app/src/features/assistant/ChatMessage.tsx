@@ -22,7 +22,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
-import type { MessagePart, TokenUsage } from "@/lib/api/client"
+import type { MessagePart, TokenUsage } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
 import { ChangeCard } from "@/features/changes"

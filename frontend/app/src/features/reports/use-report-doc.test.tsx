@@ -6,22 +6,17 @@
  * DOM, which jsdom does not do, so edits go through the editor's own
  * transaction API rather than simulated typing.
  */
-import { act, renderHook, waitFor } from "@testing-library/react"
+import { act, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { clearDirty, isDirtyKey, useTabStore } from "@/workspace"
 import { clearStash, peekStash, stashDraft } from "./drafts"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import type { ReportResponse } from "@/lib/api/client"
+import { renderAppHook, stubFetch, testQueryClient, toasts, type FetchStub } from "@/test/query-harness"
+import type { ReportResponse } from "@/lib/api/types"
 import { useReportDoc } from "./use-report-doc"
 
 Range.prototype.getClientRects = () =>
   ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never
 Range.prototype.getBoundingClientRect = () => new DOMRect()
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-const { toast } = await import("sonner")
 
 let http: FetchStub
 
@@ -38,7 +33,7 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
 
 function setup(reportId = "r1") {
   const client = testQueryClient()
-  return renderHook(() => useReportDoc(reportId), { wrapper: wrapper(client) })
+  return renderAppHook(() => useReportDoc(reportId), { stub: http, client })
 }
 
 const puts = () => http.requests.filter((r) => r.method === "PUT")
@@ -53,8 +48,10 @@ const type = (result: { current: ReturnType<typeof useReportDoc> }, text: string
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   http = stubFetch()
-  vi.mocked(toast.warning).mockClear()
-  vi.mocked(toast.error).mockClear()
+  // The `@` picker's lists load beside the report; empty ones keep them out of the way.
+  http.route("/api/v1/runs/", { data: [], meta: { total: 0, count: 0, offset: 0, limit: 500 } })
+  http.route("/api/v1/projects/p1/networks", { data: [] })
+  http.route("/api/v1/reports/", [])
   // Both outlive a single hook by design, so they have to be reset between tests.
   clearStash("r1")
   clearDirty("report:r1")
@@ -63,6 +60,15 @@ beforeEach(() => {
   useTabStore.getState().setActiveProject("p1")
   useTabStore.getState().open({ kind: "report", reportId: "r1", projectId: "p1" })
 })
+
+/** GET body for the hand-rolled fetch mocks: the report, or an empty list for the `@` picker's reads. */
+function getBody(url: string): unknown {
+  const path = new URL(url).pathname
+  if (path === "/api/v1/runs/") return { data: [], meta: { total: 0, count: 0, offset: 0, limit: 500 } }
+  if (path.endsWith("/networks")) return { data: [] }
+  if (path === "/api/v1/reports/") return []
+  return report()
+}
 
 const isDirty = () => isDirtyKey("report:r1")
 
@@ -157,7 +163,7 @@ describe("useReportDoc", () => {
       "fetch",
       vi.fn(async (input: Request | string, init?: RequestInit) => {
         const request = typeof input === "string" ? new Request(input, init) : input
-        if (request.method !== "PUT") return json(report())
+        if (request.method !== "PUT") return json(getBody(request.url))
         const text = await request.clone().text()
         const body = text ? JSON.parse(text) : null
         putBodies.push(body)
@@ -210,7 +216,7 @@ describe("useReportDoc", () => {
       "fetch",
       vi.fn(async (input: Request | string, init?: RequestInit) => {
         const request = typeof input === "string" ? new Request(input, init) : input
-        if (request.method !== "PUT") return json(report())
+        if (request.method !== "PUT") return json(getBody(request.url))
         const text = await request.clone().text()
         const body = text ? JSON.parse(text) : null
         putBodies.push(body)
@@ -274,7 +280,7 @@ describe("useReportDoc", () => {
       "fetch",
       vi.fn(async (input: Request | string, init?: RequestInit) => {
         const request = typeof input === "string" ? new Request(input, init) : input
-        if (request.method !== "PUT") return json(report())
+        if (request.method !== "PUT") return json(getBody(request.url))
         const text = await request.clone().text()
         putBodies.push(text ? JSON.parse(text) : null)
         if (putBodies.length === 1) return firstPutGate
@@ -321,7 +327,7 @@ describe("useReportDoc", () => {
 
   it("ignores an interleaved refetch while a save is pending, then still 409s to the existing conflict path", async () => {
     http.route("/api/v1/reports/r1", report())
-    const { result } = setup()
+    const { result, client } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
     // A save is queued (debounced, not yet sent) when a refetch — the
@@ -332,7 +338,7 @@ describe("useReportDoc", () => {
       report({ markdown: "From elsewhere.", updated_at: "2026-08-04T10:30:00" }),
     )
     await act(async () => {
-      await result.current.refetch()
+      await client.refetchQueries({ queryKey: ["report", "r1"] })
     })
 
     // The pending save takes priority: the refetch is ignored entirely.
@@ -405,10 +411,8 @@ describe("useReportDoc", () => {
     expect(result.current.editor?.getText()).toContain("Theirs.")
     expect(result.current.editor?.getText()).not.toContain("Mine.")
     expect(result.current.saveState).toBe("saved")
-    expect(toast.warning).toHaveBeenCalled()
+    expect(toasts()).toEqual([expect.objectContaining({ kind: "warning", action: "Copy my version" })])
     expect(peekStash("r1")?.report.markdown).toContain("Mine.")
-    const options = vi.mocked(toast.warning).mock.calls[0][1] as { action: { label: string } }
-    expect(options.action.label).toBe("Copy my version")
   })
 
   it("stashes the losing edit with the server's own token, so a restored draft can actually save", async () => {
@@ -464,7 +468,7 @@ describe("useReportDoc", () => {
     await waitFor(() => expect(result.current.saveState).toBe("error"))
     // `Not saved` with no reason leaves the user guessing, so the reason is kept.
     expect(result.current.saveError).toBe("Report not found")
-    expect(toast.error).toHaveBeenCalled()
+    expect(toasts().map((t) => t.kind)).toContain("error")
     // And the tab now holds work that exists nowhere else, so closing it must ask.
     expect(isDirty()).toBe(true)
   })
@@ -531,7 +535,7 @@ describe("useReportDoc", () => {
 
   it("adopts a refetch's newer content while idle and arms no save", async () => {
     http.route("/api/v1/reports/r1", report())
-    const { result } = setup()
+    const { result, client } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
     http.route(
@@ -539,7 +543,7 @@ describe("useReportDoc", () => {
       report({ markdown: "From the assistant.", updated_at: "2026-08-04T12:00:00" }),
     )
     await act(async () => {
-      await result.current.refetch()
+      await client.refetchQueries({ queryKey: ["report", "r1"] })
     })
 
     await waitFor(() => expect(result.current.editor?.getText()).toContain("From the assistant."))
@@ -633,7 +637,7 @@ describe("useReportDoc", () => {
     // explicit discard, or deletion — so a subsequent assistant push must
     // still be adopted, not blocked by the mere presence of that stash.
     http.route("/api/v1/reports/r1", report())
-    const { result } = setup()
+    const { result, client } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
     type(result, " Mine.")
@@ -653,7 +657,7 @@ describe("useReportDoc", () => {
       report({ markdown: "From the assistant, later.", updated_at: "2026-08-04T13:00:00" }),
     )
     await act(async () => {
-      await result.current.refetch()
+      await client.refetchQueries({ queryKey: ["report", "r1"] })
     })
 
     await waitFor(() =>

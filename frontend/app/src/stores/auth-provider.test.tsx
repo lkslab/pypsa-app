@@ -4,11 +4,11 @@
  * to /setup, and otherwise /auth/me answers 200 (authenticated) or 401
  * (anonymous). Anything else is "error" rather than a splash that spins forever.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
-import { ME, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { authKeys } from "@/lib/api/queries"
+import { ME, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useAuth } from "./auth"
-import { AuthProvider } from "./auth-provider"
 
 function Probe() {
   const { mode, setupRequired, registrationEnabled, agent } = useAuth()
@@ -40,15 +40,10 @@ function SharingProbe() {
   )
 }
 
+// renderApp supplies the real AuthProvider; each test routes /version/ itself
+// (and /auth/me when it differs from the default signed-in answer).
 const renderAuth = () => {
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <AuthProvider>
-        <Probe />
-      </AuthProvider>
-    </Wrapper>,
-  )
+  renderApp(<Probe />, { stub: http })
   return () => screen.getByTestId("mode").textContent
 }
 
@@ -68,6 +63,7 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  http.route("/api/v1/auth/me", ME)
 })
 
 describe("AuthProvider mode", () => {
@@ -86,6 +82,26 @@ describe("AuthProvider mode", () => {
     )
     const mode = renderAuth()
     await waitFor(() => expect(mode()).toBe("single-user:false:false"))
+  })
+
+  it("never reads /auth/me in single-user mode, even when it would 404", async () => {
+    http.route(
+      "/api/v1/version/",
+      versionWith({ enabled: false, registration_enabled: false, setup_required: false }),
+      200,
+    )
+    http.route("/api/v1/auth/me", { detail: "Not Found" }, 404)
+    const mode = renderAuth()
+    await waitFor(() => expect(mode()).toBe("single-user:false:false"))
+    expect(http.requests.filter((r) => r.path === "/api/v1/auth/me")).toEqual([])
+  })
+
+  it("does not read /auth/me while /version is pending", async () => {
+    http.route("/api/v1/version/", () => new Promise(() => {}), 200)
+    const mode = renderAuth()
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/version/")).toBe(true))
+    expect(mode()).toBe("loading:false:false")
+    expect(http.requests.filter((r) => r.path === "/api/v1/auth/me")).toEqual([])
   })
 
   it("flags setup when no admin exists yet", async () => {
@@ -131,6 +147,23 @@ describe("AuthProvider mode", () => {
     await waitFor(() => expect(mode()).toBe("error:false:false"))
   })
 
+  it("stays authenticated when a background version refetch fails", async () => {
+    http.route(
+      "/api/v1/version/",
+      versionWith({ enabled: true, registration_enabled: false, setup_required: false }),
+      200,
+    )
+    const { client } = renderApp(<Probe />, { stub: http })
+    await waitFor(() => expect(screen.getByTestId("mode").textContent).toBe("authenticated:false:false"))
+
+    http.route("/api/v1/version/", { detail: "boom" }, 500)
+    await client.invalidateQueries({ queryKey: authKeys.version() })
+    await waitFor(() =>
+      expect(http.requests.filter((r) => r.path === "/api/v1/version/").length).toBeGreaterThan(1),
+    )
+    expect(screen.getByTestId("mode").textContent).toBe("authenticated:false:false")
+  })
+
   it("exposes the assistant state from the version payload", async () => {
     http.route(
       "/api/v1/version/",
@@ -145,14 +178,7 @@ describe("AuthProvider mode", () => {
 
 describe("AuthProvider capabilities", () => {
   const renderCapabilities = () => {
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <AuthProvider>
-          <CapabilitiesProbe />
-        </AuthProvider>
-      </Wrapper>,
-    )
+    renderApp(<CapabilitiesProbe />, { stub: http })
     return () => screen.getByTestId("capabilities").textContent
   }
 
@@ -190,14 +216,7 @@ describe("AuthProvider capabilities", () => {
 
 describe("AuthProvider sharing", () => {
   const renderSharing = () => {
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <AuthProvider>
-          <SharingProbe />
-        </AuthProvider>
-      </Wrapper>,
-    )
+    renderApp(<SharingProbe />, { stub: http })
     return () => screen.getByTestId("sharing").textContent
   }
 

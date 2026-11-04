@@ -3,15 +3,11 @@
  * retroactively — whoever read it has read it. The confirm is what stands between
  * a stray menu click and that, so the wiring from confirm to PATCH is pinned here.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { DeleteRunConfirm } from "./confirms"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
@@ -23,23 +19,18 @@ describe("DeleteRunConfirm", () => {
   /** A DELETE the test finishes by hand, so the window while it is in flight is observable. */
   const stallDelete = () => {
     let finish!: () => void
-    const answered = new Promise<Response>((resolve) => {
-      finish = () => resolve(new Response("{}", { headers: { "content-type": "application/json" } }))
+    const answered = new Promise<{ message: string }>((resolve) => {
+      finish = () => resolve({ message: "deleted" })
     })
-    vi.stubGlobal("fetch", vi.fn(() => answered))
+    http.route("/api/v1/runs/r1", () => answered)
     return { finish }
   }
 
   const renderDelete = () => {
     const onOpenChange = vi.fn()
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <DeleteRunConfirm
-          request={{ kind: "deleteRun", id: "r1", label: "pypsa-eur" }}
-          onOpenChange={onOpenChange}
-        />
-      </Wrapper>,
+    renderApp(
+      <DeleteRunConfirm request={{ kind: "deleteRun", id: "r1", label: "pypsa-eur" }} onOpenChange={onOpenChange} />,
+      { stub: http },
     )
     return { onOpenChange }
   }

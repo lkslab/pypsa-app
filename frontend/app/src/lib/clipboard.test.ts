@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { toast } from "sonner"
 
 import { copyToClipboard, isAbortError } from "@/lib/clipboard"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}))
+import { toasts } from "@/test/query-harness"
 
 function stubClipboard(writeText: (text: string) => Promise<void>) {
   vi.stubGlobal("navigator", { clipboard: { writeText } })
@@ -13,7 +9,6 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.clearAllMocks()
 })
 
 describe("copyToClipboard", () => {
@@ -23,29 +18,28 @@ describe("copyToClipboard", () => {
 
     await expect(copyToClipboard("hello")).resolves.toBe(true)
     expect(writeText).toHaveBeenCalledWith("hello")
-    expect(toast.success).toHaveBeenCalledWith("Copied to clipboard")
+    expect(toasts()).toEqual([{ kind: "success", message: "Copied to clipboard" }])
   })
 
   it("toasts a custom success message when given", async () => {
     stubClipboard(vi.fn().mockResolvedValue(undefined))
 
     await copyToClipboard("hello", "Token copied")
-    expect(toast.success).toHaveBeenCalledWith("Token copied")
+    expect(toasts()).toEqual([{ kind: "success", message: "Token copied" }])
   })
 
   it("suppresses the success toast when successMessage is null", async () => {
     stubClipboard(vi.fn().mockResolvedValue(undefined))
 
     await expect(copyToClipboard("hello", null)).resolves.toBe(true)
-    expect(toast.success).not.toHaveBeenCalled()
+    expect(toasts()).toEqual([])
   })
 
   it("toasts the failure message and returns false on rejection", async () => {
     stubClipboard(vi.fn().mockRejectedValue(new Error("denied")))
 
     await expect(copyToClipboard("hello")).resolves.toBe(false)
-    expect(toast.error).toHaveBeenCalledWith("Could not copy to the clipboard")
-    expect(toast.success).not.toHaveBeenCalled()
+    expect(toasts()).toEqual([{ kind: "error", message: "Could not copy to the clipboard" }])
   })
 })
 

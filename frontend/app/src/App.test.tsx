@@ -2,10 +2,9 @@
  * The route table is the app's public address space. The redirects, the root
  * and the bare admin path are contracts with bookmarks, so they are pinned here.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import { useLocation, useNavigationType } from "react-router"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth-provider"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { useLastSettingsSection } from "@/features/settings/sections"
 import { useDialogStore } from "@/stores/dialogs"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
@@ -15,12 +14,12 @@ import {
   EMPTY_MAP_GEO,
   LIST_META,
   ME,
+  PROJECT,
+  renderApp,
   RUN,
   RUN_JOBS,
   stubFetch,
-  testQueryClient,
   VERSION,
-  wrapper,
   type FetchStub,
 } from "@/test/query-harness"
 import { AppRoutes } from "./App"
@@ -32,13 +31,6 @@ import "@/features/runs/RunPage"
 import "@/features/runs/sections"
 import "@/features/settings/SettingsDialog"
 import "@/test/jsdom-shims"
-
-// `toast` is callable itself (a bare "Not implemented" notice) as well as
-// carrying the success/error/warning/info methods other routes under test use.
-vi.mock("sonner", () => ({
-  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
-  Toaster: () => null,
-}))
 
 let http: FetchStub
 
@@ -68,6 +60,9 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/agent/sessions/", [])
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/networks", { data: [] })
+  http.route("/api/v1/projects/p2/networks", { data: [] })
+  http.route("/api/v1/reports/r1/outputs", { cells: [], run: null })
+  http.route("/api/v1/runs/j1/jobs", RUN_JOBS)
   http.route("/api/v1/projects/p1/networks/components/Carrier", {
     columns: [],
     component: "Carrier",
@@ -80,6 +75,8 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   })
   http.route("/api/v1/projects/p1/networks/map", EMPTY_MAP_GEO)
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+  http.route("/api/v1/projects/p1", { ...PROJECT, id: "p1" })
+  http.route("/api/v1/projects/p2", { ...PROJECT, id: "p2" })
   http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
   http.route("/api/v1/projects/p1/workflow", {
     status: "ready",
@@ -90,17 +87,13 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   })
   extra?.(http)
 
-  const client = testQueryClient()
-  const Wrapper = wrapper(client, [path])
-  render(
-    <Wrapper>
-      <AuthProvider>
-        <AppRoutes />
-        <LocationProbe />
-      </AuthProvider>
-    </Wrapper>,
-  )
-  return client
+  return renderApp(
+    <>
+      <AppRoutes />
+      <LocationProbe />
+    </>,
+    { stub: http, route: path },
+  ).client
 }
 
 const location = () => screen.getByTestId("location").textContent
@@ -200,6 +193,13 @@ const sidebarInner = () =>
 describe("AppRoutes sidebar", () => {
   it("shows the switcher naming the project and the two category headings on a network route", async () => {
     setup("/projects/p1/networks/networks/n1.record", (h) => {
+      h.route("/api/v1/projects/p1/networks/detail", {
+        effective_role: "owner",
+        name: "n1",
+        origin: "upload",
+        path: "networks/n1.record",
+        state: "ready",
+      })
       h.route("/api/v1/projects/", { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } })
     })
 

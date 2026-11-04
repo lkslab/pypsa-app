@@ -1,6 +1,6 @@
 import { UploadCloud } from "lucide-react"
-import { toast } from "sonner"
 import { FileUpload, FileUploadDropzone } from "@/components/ui/file-upload"
+import { toast } from "@/lib/api/queries"
 
 interface DropzoneProps {
   /** Comma-separated extensions or MIME types, e.g. ".nc,.h5,.xlsx". */

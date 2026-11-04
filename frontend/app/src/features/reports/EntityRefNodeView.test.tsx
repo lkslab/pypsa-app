@@ -5,10 +5,10 @@
  * real Backspace keypress right after the atom deletes it as one unit,
  * leaving the surrounding text intact.
  */
-import { render, screen, fireEvent } from "@testing-library/react"
+import { screen, fireEvent } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useTabStore } from "@/workspace"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 
@@ -31,7 +31,7 @@ afterEach(() => {
 
 function mount(markdown: string) {
   const editor = newReportEditor({ content: markdown, editable: true })
-  const utils = render(<EditorContent editor={editor} />, { wrapper: wrapper(testQueryClient()) })
+  const utils = renderApp(<EditorContent editor={editor} />, { stub: http })
   return { editor, ...utils }
 }
 

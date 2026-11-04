@@ -14,11 +14,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { ErrorState } from "@/components/list-rows"
 import { TableSkeleton } from "@/components/skeletons"
 import { ColumnsMenu, Pager, PINNED_CELL, SearchInput, SortButton } from "@/components/list-controls"
 import { ComponentValue } from "@/components/ComponentValue"
-import type { NetworkDetail } from "@/lib/api/client"
+import type { NetworkDetail } from "@/lib/api/types"
 import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { componentCounts, getComponentSpec, groupFields, orderComponents } from "@/lib/registry/components"
@@ -100,7 +99,7 @@ function ComponentTable({
   const debouncedSearch = useDebounced(search, 300)
   const hiddenCols = useMemo(() => new Set(table.hiddenCols), [table.hiddenCols])
 
-  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useComponentData(projectId, path, component, {
+  const { data, isLoading, isFetching, isPlaceholderData } = useComponentData(projectId, path, component, {
     offset,
     limit: PAGE_SIZE,
     // The name column's SortButton uses `index` as its field key since it renders
@@ -206,10 +205,6 @@ function ComponentTable({
       <div className="min-h-0 flex-1 overflow-auto">
         {isLoading ? (
           <TableSkeleton rows={8} columns={6} />
-        ) : error ? (
-          <div className="p-6">
-            <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
-          </div>
         ) : (
           <TableComponent className="tabular-nums">
             <TableHeader className="sticky top-0 z-20 bg-card shadow-header-rule">

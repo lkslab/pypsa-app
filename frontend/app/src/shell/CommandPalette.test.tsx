@@ -3,16 +3,14 @@
  * fuzzy-filters the command list, arrows plus Enter run the highlighted
  * command and close the dialog, and a hopeless query shows the empty state.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { MemoryRouter, useLocation } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
-import { AuthContext, type AuthState } from "@/stores/auth"
+import { useLocation } from "react-router"
 import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/workspace"
 import { useThemeStore } from "@/lib/theme"
-import { EMPTY_CONTENTS, LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { EMPTY_CONTENTS, LIST_META, PROJECT, RUN, renderApp, routeProject, stubFetch } from "@/test/query-harness"
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import * as commandsModule from "./commands"
 import { CommandPalette } from "./CommandPalette"
@@ -24,13 +22,13 @@ function SidebarState() {
 
 const setup = () => {
   const http = stubFetch()
-  const Wrapper = wrapper(testQueryClient())
-  render(
+  http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+  renderApp(
     <SidebarProvider>
       <CommandPalette />
       <SidebarState />
     </SidebarProvider>,
-    { wrapper: Wrapper },
+    { stub: http },
   )
   return http
 }
@@ -143,6 +141,7 @@ describe("Upload network project scoping", () => {
   it("omits the active project when the caller can only view it, since the upload would only 403", async () => {
     const http = setup()
     http.route("/api/v1/projects/", projectList("p1", "viewer"))
+    routeProject(http, { ...PROJECT, id: "p1" })
     useTabStore.setState({ activeProjectId: "p1" })
 
     await runImportNetwork()
@@ -153,6 +152,7 @@ describe("Upload network project scoping", () => {
   it("names the active project when the caller can edit it", async () => {
     const http = setup()
     http.route("/api/v1/projects/", projectList("p1", "editor"))
+    routeProject(http, { ...PROJECT, id: "p1" })
     useTabStore.setState({ activeProjectId: "p1" })
 
     await runImportNetwork()
@@ -165,6 +165,7 @@ describe("Chat sessions in the palette", () => {
   it("surfaces a session of the active project as an Open chat entry", async () => {
     const http = setup()
     http.route("/api/v1/projects/", projectList("p1", "editor"))
+    routeProject(http, { ...PROJECT, id: "p1" })
     http.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, sessions: [{ id: "s1", name: "Grid tweaks", model: null, project_id: "p1", updated_at: "2026-01-01T00:00:00Z" }] })
     useTabStore.setState({ activeProjectId: "p1" })
 
@@ -175,26 +176,6 @@ describe("Chat sessions in the palette", () => {
     expect(await screen.findByRole("option", { name: "Grid tweaks" })).toBeInTheDocument()
   })
 })
-
-const AUTH: AuthState = {
-  mode: "authenticated",
-  deploymentMode: "server",
-  user: null,
-  version: null,
-  runsEnabled: true,
-  agent: "unconfigured",
-  agentModels: [],
-  execEnabled: false,
-  setupRequired: false,
-  registrationEnabled: false,
-  passwordLoginEnabled: true,
-  oidcEnabled: false,
-  oidcProviderName: null,
-  isAdmin: false,
-  canAdminister: false,
-  canConfigureModels: false,
-  sharing: { instanceVisible: false, memberLookup: false },
-}
 
 function Path() {
   return <div data-testid="path">{useLocation().pathname}</div>
@@ -212,18 +193,6 @@ const runRow = (id: string, projectId: string, configfile: string) => ({
 /** Serves project A's contents and runs, plus another project's rows on the global endpoints. */
 const setupScoped = () => {
   const http = stubFetch()
-  render(
-    <AuthContext.Provider value={AUTH}>
-      <MemoryRouter initialEntries={["/"]}>
-        <QueryClientProvider client={testQueryClient()}>
-          <SidebarProvider>
-            <CommandPalette />
-          </SidebarProvider>
-          <Path />
-        </QueryClientProvider>
-      </MemoryRouter>
-    </AuthContext.Provider>,
-  )
   http.route("/api/v1/projects/", projectList("A", "editor"))
   http.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
@@ -243,6 +212,15 @@ const setupScoped = () => {
       : [runRow("runb", "B", "config/beta.yaml")]
     return { data: rows, meta: { ...LIST_META, total: rows.length, count: rows.length } }
   })
+  renderApp(
+    <>
+      <SidebarProvider>
+        <CommandPalette />
+      </SidebarProvider>
+      <Path />
+    </>,
+    { stub: http, auth: { version: { runs_enabled: true } } },
+  )
   return http
 }
 

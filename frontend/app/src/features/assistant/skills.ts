@@ -1,5 +1,5 @@
 /** The skills a user can invoke directly, with the `/<skill>` parser the composer and its menu share. */
-import type { SkillName } from "@/lib/api/client"
+import type { SkillName } from "@/lib/api/types"
 
 /** Keyed by the API's `SkillName`, so a new backend skill fails `tsc` until it is labelled here. */
 export const SKILLS: Record<SkillName, { label: string; description: string }> = {

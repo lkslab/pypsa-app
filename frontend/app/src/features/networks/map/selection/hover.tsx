@@ -8,7 +8,7 @@
  */
 import { useLayoutEffect, useRef, useState } from "react"
 import { CarrierSwatch } from "@/components/ComponentValue"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
 import type { BusTable } from "../data/tables"
 import { formatValue } from "../glyphs/format"

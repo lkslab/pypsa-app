@@ -2,11 +2,9 @@
  * The group's own wiring: the tab context menu reaches the store (Close through
  * the close guard) and a pointer press anywhere inside focuses the group.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { EMPTY_CONTENTS, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
 import { EditorGroup } from "./EditorGroup"
 import { markDirty } from "./close"
@@ -14,7 +12,23 @@ import { groupsOf, useTabStore } from "./store"
 import type { TabEntry } from "./types"
 
 vi.mock("@/features/networks/NetworkTab", () => ({ default: () => <p>network pane</p> }))
-vi.mock("@/features/reports/ReportTab", () => ({ default: () => <p>report pane</p> }))
+const pane = vi.hoisted(() => ({ reads: false }))
+vi.mock("@/features/reports/ReportTab", async () => {
+  const { useProjectContents } = await import("@/lib/api/queries")
+  // The pane's own read, off unless a test turns it on.
+  const Reads = () => {
+    useProjectContents("A")
+    return null
+  }
+  return {
+    default: () => (
+      <>
+        {pane.reads && <Reads />}
+        <p>report pane</p>
+      </>
+    ),
+  }
+})
 vi.mock("@/features/runs/RunPage", () => ({ default: () => <p>run pane</p> }))
 
 const entry = (reportId: string): TabEntry => ({
@@ -32,13 +46,7 @@ const keysOf = (id: string) => groups().find((g) => g.id === id)?.entries.map((e
 
 function renderGroup() {
   const group = groups().find((g) => g.id === "g1")!
-  return render(
-    <MemoryRouter>
-      <QueryClientProvider client={testQueryClient()}>
-        <EditorGroup group={group} />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  return renderApp(<EditorGroup group={group} />, { stub: http })
 }
 
 async function pick(tabIndex: number, item: string) {
@@ -50,8 +58,11 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  // Owned by the tab's own project unless a test says otherwise.
+  for (const id of ["r1", "r2", "r3"]) http.route(`/api/v1/reports/${id}`, () => ({ id, name: "R", project_id: "A" }))
   useTabStore.setState(useTabStore.getInitialState())
   useDialogStore.setState({ open: null })
+  pane.reads = false
 })
 
 describe("EditorGroup", () => {
@@ -142,6 +153,24 @@ describe("EditorGroup", () => {
     it("shows the pane while the owner is still unknown", async () => {
       seed([{ id: "g1", entries: [R1], activeKey: R1.key }])
       renderGroup()
+      expect(await screen.findByText("report pane")).toBeTruthy()
+      expect(keysOf("g1")).toEqual([R1.key])
+    })
+  })
+
+  describe("failed reads", () => {
+    it("renders the message of a 500 in the pane and retry refetches it", async () => {
+      pane.reads = true
+      http.route("/api/v1/reports/r1", () => ({ id: "r1", name: "R", project_id: "A" }))
+      http.route("/api/v1/projects/A/contents", { detail: "Contents unavailable" }, 500)
+      seed([{ id: "g1", entries: [R1], activeKey: R1.key }])
+      renderGroup()
+
+      expect(await screen.findByText("Contents unavailable")).toBeTruthy()
+      expect(screen.queryByText("report pane")).toBeNull()
+
+      http.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS })
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
       expect(await screen.findByText("report pane")).toBeTruthy()
       expect(keysOf("g1")).toEqual([R1.key])
     })

@@ -1,12 +1,13 @@
 /**
- * fetchAtItems is the @ picker's data layer. Three project-scoped list
- * requests run in parallel, grouped run/network/report, and one failed
- * request drops just that kind.
+ * useAtItems is the @ picker's data layer. Three project-scoped lists are read
+ * through the shared hooks, grouped run/network/report and filtered client-side;
+ * a kind whose list failed drops out silently.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, type FetchStub } from "@/test/query-harness"
-import { api, type NetworkEntry, type ReportListItem, type RunResponse } from "@/lib/api/client"
-import { AT_PAGE, fetchAtItems } from "./at-items"
+import { waitFor } from "@testing-library/react"
+import { beforeEach, describe, expect, it } from "vitest"
+import { renderAppHook, stubFetch, type FetchStub } from "@/test/query-harness"
+import type { NetworkEntry, ReportListItem, RunResponse } from "@/lib/api/types"
+import { AT_PAGE, useAtItems } from "./at-items"
 
 let http: FetchStub
 
@@ -50,40 +51,15 @@ beforeEach(() => {
   http.route("/api/v1/reports/", [REPORT])
 })
 
-describe("fetchAtItems", () => {
-  it("sends a project-only filter_q with no text node on a bare query", async () => {
-    await fetchAtItems("p1", "")
+/** Mounts the hook and waits until every list the test routed non-empty has landed. */
+async function atItems(query: string, expectedCount: number) {
+  const { result } = renderAppHook(() => useAtItems("p1"), { stub: http })
+  await waitFor(() => expect(result.current(query)).toHaveLength(expectedCount))
+  return result.current(query)
+}
 
-    const runReq = http.requests.find((r) => r.path === "/api/v1/runs/")
-    const wantFilter = JSON.stringify({ type: "in", field: "project", values: ["p1"] })
-    expect(new URL(runReq!.url).searchParams.get("filter_q")).toBe(wantFilter)
-  })
-
-  it("adds a text node to runs' filter_q for a non-empty query, never to reports; the network listing takes no query at all", async () => {
-    await fetchAtItems("p1", "co2")
-
-    const runReq = http.requests.find((r) => r.path === "/api/v1/runs/")
-    const netReq = http.requests.find((r) => r.path === "/api/v1/projects/p1/networks")
-    const reportReq = http.requests.find((r) => r.path === "/api/v1/reports/")
-
-    const runFilter = JSON.parse(new URL(runReq!.url).searchParams.get("filter_q")!)
-    expect(runFilter).toEqual({
-      type: "and",
-      children: [
-        { type: "text", value: "co2" },
-        { type: "in", field: "project", values: ["p1"] },
-      ],
-    })
-
-    // The listing has no server-side search, so the request carries no query
-    // string at all; filtering by name happens client-side below.
-    expect(new URL(netReq!.url).search).toBe("")
-
-    const reportFilter = JSON.parse(new URL(reportReq!.url).searchParams.get("filter_q")!)
-    expect(reportFilter).toEqual({ type: "in", field: "project", values: ["p1"] })
-  })
-
-  it("filters reports client-side by name and caps at AT_PAGE", async () => {
+describe("useAtItems", () => {
+  it("filters reports by name and caps at AT_PAGE", async () => {
     const reports: ReportListItem[] = [
       { ...REPORT, id: "rep1", name: "CO2 targets" },
       { ...REPORT, id: "rep2", name: "Cost breakdown" },
@@ -97,13 +73,11 @@ describe("fetchAtItems", () => {
     http.route("/api/v1/runs/", { data: [], meta: { total: 0, count: 0, offset: 0, limit: AT_PAGE } })
     http.route("/api/v1/projects/p1/networks", { data: [] })
 
-    const items = await fetchAtItems("p1", "co2")
-    const reportItems = items.filter((i) => i.kind === "report")
-    expect(reportItems).toHaveLength(AT_PAGE)
-    expect(reportItems.map((i) => i.id)).toEqual(["rep1", "rep3", "rep4", "rep5", "rep6"])
+    const items = await atItems("co2", AT_PAGE)
+    expect(items.map((i) => i.id)).toEqual(["rep1", "rep3", "rep4", "rep5", "rep6"])
   })
 
-  it("filters networks client-side by name, ready only, and caps at AT_PAGE", async () => {
+  it("filters networks by name, ready only, and caps at AT_PAGE", async () => {
     const entries: NetworkEntry[] = [
       { path: "n1", name: "CO2 targets", state: "ready", origin: "workflow" },
       { path: "n2", name: "Cost breakdown", state: "ready", origin: "workflow" },
@@ -118,10 +92,22 @@ describe("fetchAtItems", () => {
     http.route("/api/v1/runs/", { data: [], meta: { total: 0, count: 0, offset: 0, limit: AT_PAGE } })
     http.route("/api/v1/reports/", [])
 
-    const items = await fetchAtItems("p1", "co2")
-    const networkItems = items.filter((i) => i.kind === "network")
-    expect(networkItems).toHaveLength(AT_PAGE)
-    expect(networkItems.map((i) => i.id)).toEqual(["n1", "n3", "n4", "n5", "n6"])
+    const items = await atItems("co2", AT_PAGE)
+    expect(items.map((i) => i.id)).toEqual(["n1", "n3", "n4", "n5", "n6"])
+  })
+
+  it("filters runs on their label and caps at AT_PAGE", async () => {
+    const runs = Array.from({ length: 7 }, (_, i) => ({
+      ...RUN,
+      id: `r${i}`,
+      configfile: i === 6 ? "config/other.yaml" : `config/co2-${i}.yaml`,
+    }))
+    http.route("/api/v1/runs/", { data: runs, meta: { total: 7, count: 7, offset: 0, limit: 500 } })
+    http.route("/api/v1/projects/p1/networks", { data: [] })
+    http.route("/api/v1/reports/", [])
+
+    const items = await atItems("CO2", AT_PAGE)
+    expect(items.map((i) => i.id)).toEqual(["r0", "r1", "r2", "r3", "r4"])
   })
 
   it("emits a network path as the plain id", async () => {
@@ -129,13 +115,12 @@ describe("fetchAtItems", () => {
     http.route("/api/v1/projects/p1/networks", {
       data: [{ path, name: "odd", state: "ready", origin: "upload" }],
     })
-    const items = await fetchAtItems("p1", "odd")
-    const id = items.find((i) => i.kind === "network")?.id
-    expect(id).toBe(path)
+    const items = await atItems("odd", 1)
+    expect(items[0].id).toBe(path)
   })
 
   it("returns items grouped run, network, report", async () => {
-    const items = await fetchAtItems("p1", "")
+    const items = await atItems("", 3)
     expect(items.map((i) => i.kind)).toEqual(["run", "network", "report"])
 
     expect(items[0]).toEqual({
@@ -164,46 +149,20 @@ describe("fetchAtItems", () => {
       data: [{ ...RUN, configfile: null }],
       meta: { total: 1, count: 1, offset: 0, limit: AT_PAGE },
     })
-    const items = await fetchAtItems("p1", "")
+    const items = await atItems("", 3)
     expect(items.find((i) => i.kind === "run")?.label).toBe("pypsa-eur")
   })
 
   it("labels an uploaded network without a source run", async () => {
     http.route("/api/v1/projects/p1/networks", { data: [{ ...NETWORK, run_id: null }] })
-    const items = await fetchAtItems("p1", "")
+    const items = await atItems("", 3)
     expect(items.find((i) => i.kind === "network")?.meta).toBe("uploaded")
   })
 
-  it("drops the network kind on a 500 but keeps runs and reports", async () => {
+  it("drops the network kind on a 500 but keeps runs and reports, without throwing", async () => {
     http.route("/api/v1/projects/p1/networks", { detail: "boom" }, 500)
 
-    const items = await fetchAtItems("p1", "")
+    const items = await atItems("", 2)
     expect(items.map((i) => i.kind)).toEqual(["run", "report"])
-  })
-
-  it("warns naming the kind on a genuine failure", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    http.route("/api/v1/projects/p1/networks", { detail: "boom" }, 500)
-
-    await fetchAtItems("p1", "")
-
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("network"), expect.anything())
-    warn.mockRestore()
-  })
-
-  it("drops a kind silently, without warning, when its request is aborted", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    vi.spyOn(api, "GET").mockImplementationOnce(() =>
-      Promise.reject(new DOMException("The operation was aborted.", "AbortError")),
-    )
-
-    const items = await fetchAtItems("p1", "", new AbortController().signal)
-
-    // The mocked rejection lands on the first `api.GET` call `fetchAtItems` makes (runs).
-    expect(items.map((i) => i.kind)).toEqual(["network", "report"])
-    expect(warn).not.toHaveBeenCalled()
-    warn.mockRestore()
-    vi.restoreAllMocks()
   })
 })

@@ -3,7 +3,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemMedia } from "@/components/ui/item"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
 /** Narrow-list building blocks shared by the workspace's side panels. */
@@ -128,9 +127,8 @@ export function ErrorState({
       variant="destructive"
       className={cn("gap-1.5 rounded-none border-0 px-5 py-2 text-panel", className)}
     >
-      <AlertTitle>Could not load: {errorMessage(error)}</AlertTitle>
-      {/* Queries retry once and do not refetch on focus, so without this a blip
-          strands the view until the tab is closed and reopened. */}
+      <AlertTitle>{error instanceof Error ? error.message : String(error)}</AlertTitle>
+      {/* Reads do not refetch on focus, so without this a blip strands the view. */}
       {onRetry && (
         <AlertDescription className="mt-1.5">
           <Button variant="outline" size="sm" onClick={onRetry}>

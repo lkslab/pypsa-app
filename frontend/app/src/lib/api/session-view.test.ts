@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { AgentMessageResponse, AgentSessionView, MessagePart, MonitorResponse, Resource, WireFrame } from "./client"
-import { keys } from "./queries/keys"
-import { apply, effectKeys, isAfter, logOrder, merge, type QueryKeys, type ToolEffectContext } from "./session-view"
+import type { AgentMessageResponse, AgentSessionView, MessagePart, MonitorResponse, WireFrame } from "./types"
+import { apply, isAfter, logOrder, merge } from "./session-view"
 
 const row = (id: string, extra: Partial<AgentMessageResponse> = {}): AgentMessageResponse => ({
   id,
@@ -304,39 +303,5 @@ describe("merge", () => {
     const applied = apply(old, delta("m1", "x"), "4-0")
     expect(applied).not.toBe(old)
     expect(merge(old, applied)).toEqual(applied)
-  })
-})
-
-const full: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
-const bare: ToolEffectContext = { sessionId: "s1" }
-
-describe("effectKeys", () => {
-  it("maps each resource to its keys with a project and a bound report", () => {
-    const expected = {
-      runs: [keys.runs(), keys.adminRuns()],
-      session: [keys.agentSession("s1")],
-      "project-contents": [keys.projectContents("p1")],
-      workflow: [keys.workflowStatus("p1")],
-      workdir: [keys.projectWorkdirRoot("p1")],
-      networks: [keys.projectNetworks("p1")],
-      reports: [keys.report("r1"), keys.reports()],
-    } satisfies Record<Resource, QueryKeys>
-    for (const [resource, want] of Object.entries(expected) as [Resource, QueryKeys][])
-      expect(effectKeys([resource], full), resource).toEqual(want)
-  })
-
-  it("drops the project-scoped resources without a project and falls back to the report root", () => {
-    expect(effectKeys(["project-contents", "workflow", "workdir", "networks"], bare)).toEqual([])
-    expect(effectKeys(["runs", "session"], bare)).toEqual([keys.runs(), keys.adminRuns(), keys.agentSession("s1")])
-    expect(effectKeys(["reports"], { ...full, boundReportId: null })).toEqual([keys.reportRoot(), keys.reports()])
-  })
-
-  it("invalidates nothing for an empty touched list", () => {
-    expect(effectKeys([], full)).toEqual([])
-  })
-
-  it("unions the resources' keys, deduplicated by key identity", () => {
-    const union = effectKeys(["runs", "session", "runs", "reports", "reports"], full)
-    expect(union).toEqual([keys.runs(), keys.adminRuns(), keys.agentSession("s1"), keys.report("r1"), keys.reports()])
   })
 })

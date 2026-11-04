@@ -1,7 +1,7 @@
 import { useMemo, type ComponentType, type ReactNode } from "react"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { RunStatusDot } from "@/components/run-status"
-import type { NetworkEntry, ReportResponse, RunResponse } from "@/lib/api/client"
+import type { NetworkEntry, ReportResponse, RunResponse } from "@/lib/api/types"
 import { useProjectNetworks, useReport, useRun } from "@/lib/api/queries"
 import { runLabel } from "@/lib/run-label"
 import { KINDS as TAB_KINDS, useTabStore, type TabDescriptor, type TabKindId } from "@/workspace"
@@ -44,9 +44,11 @@ export interface RefKindSpec<T> {
   Card: ComponentType<{ entity: T }>
 }
 
+const decorative = { throwOnError: false }
+
 const run: RefKindSpec<RunResponse> = {
   noun: "Run",
-  useEntity: useRun,
+  useEntity: (id) => useRun(id, decorative),
   projectId: (r) => r.project_id,
   label: (r) => r.configfile ?? runLabel(undefined, r.workflow),
   Icon: (r) => (r ? <RunStatusDot status={r.status} cancelling={r.cancelling} className="size-3" /> : <TAB_KINDS.run.Icon className="size-3" />),
@@ -60,7 +62,7 @@ export type NetworkRefEntity = NetworkEntry & { projectId: string }
 /** A network reference's id is its record path, looked up in the active project's listing. */
 function useNetworkRef(id: string): RefQuery<NetworkRefEntity> {
   const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
-  const { data, isPending } = useProjectNetworks(projectId)
+  const { data, isPending } = useProjectNetworks(projectId, decorative)
   const path = id
   const entry = data?.data.find((n) => n.path === path)
   const entity = useMemo(() => (entry && projectId ? { ...entry, projectId } : undefined), [entry, projectId])
@@ -80,7 +82,7 @@ const network: RefKindSpec<NetworkRefEntity> = {
 
 const report: RefKindSpec<ReportResponse> = {
   noun: "Report",
-  useEntity: useReport,
+  useEntity: (id) => useReport(id, decorative),
   projectId: (r) => r.project_id,
   label: (r) => r.name,
   Icon: () => <TAB_KINDS.report.Icon className="size-3.5" />,

@@ -4,12 +4,12 @@
  * section reads. Pins down that headers and cells agree on the visible columns, and
  * that click, Enter, and Space all write the same selection.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
 import { TabProvider } from "@/workspace"
 import { useTabStore, type TabEntry } from "@/workspace"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import type { components } from "@/lib/api/schema"
 import TablesView from "./TablesView"
 
@@ -65,12 +65,7 @@ const setup = (fields: TabEntry["state"]["fields"] = {}, scratch: TabEntry["stat
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
   })
 
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <Harness />
-    </Wrapper>,
-  )
+  renderApp(<Harness />, { stub: http })
 }
 
 /** The <tr> for a row, which is what carries the keyboard affordance. */
@@ -79,6 +74,7 @@ const rowFor = (name: string) => screen.getByText(name).closest("tr") as HTMLEle
 beforeEach(() => {
   http = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: null })
+  http.route(`/api/v1/projects/p1/networks`, { data: [] })
   http.route(`/api/v1/projects/p1/networks/detail`, network)
   http.route(`/api/v1/projects/p1/networks/components/Carrier`, emptyTable)
   http.route(`/api/v1/projects/p1/networks/components/Generator`, generatorTable)

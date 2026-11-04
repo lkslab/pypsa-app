@@ -5,8 +5,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { MAP_FIELDS, MAP_SCRATCH } from "./map/fields"
 import { TABLES_SCRATCH } from "./tables/scratch"
 import { NETWORK_FIELDS } from "./fields"
-import { isNotFound } from "@/lib/api/client"
-import type { NetworkEntry } from "@/lib/api/client"
+import type { NetworkEntry } from "@/lib/api/types"
 import { useNetworkDetail, useProjectNetwork, useProjectNetworks } from "@/lib/api/queries"
 import { networkFileName, networkFolder } from "@/lib/network-path"
 import { encodeUrlPath } from "@/lib/url-path"
@@ -77,20 +76,20 @@ export const NETWORK_KIND = {
   content: lazy(() => import("./NetworkTab")),
   Icon: PypsaIcon,
   // The path names the tab until the listing says better, so a restored tab never flashes a placeholder.
-  useName: (desc) => useProjectNetwork(desc.projectId, desc.path)?.name || networkFileName(desc.path),
+  useName: (desc) => useProjectNetwork(desc.projectId, desc.path, { throwOnError: false })?.name || networkFileName(desc.path),
   useOwner: (desc) => {
-    const { data, error } = useNetworkDetail(desc.projectId, desc.path)
-    return { projectId: data ? desc.projectId : undefined, missing: isNotFound(error) }
+    const { data } = useNetworkDetail(desc.projectId, desc.path)
+    return { projectId: data ? desc.projectId : undefined }
   },
   references: true,
   explorer: {
     label: "Networks",
     order: 1,
     useList: (projectId) => {
-      const { data, isError } = useProjectNetworks(projectId)
+      const { data } = useProjectNetworks(projectId)
       const entries = data?.data
       const items = useMemo(() => entries && orderNetworks(entries), [entries])
-      return { items, isError }
+      return { items }
     },
     rowOf: (n, projectId) => ({
       desc: { kind: "network", path: n.path, projectId },

@@ -1,10 +1,9 @@
 /** Code block highlighting on the rendered DOM, grammars load for real so assertions wait. */
-import { render, waitFor } from "@testing-library/react"
+import { waitFor } from "@testing-library/react"
 import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { EditorContent } from "@tiptap/react"
-import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { testQueryClient } from "@/test/query-harness"
+import { renderApp, stubFetch } from "@/test/query-harness"
 import { newReportEditor } from "./editor"
 import { highlightLanguage } from "./highlight"
 
@@ -12,11 +11,7 @@ const STYLED = 'pre span[style*="--shiki-dark"]'
 
 function mount(markdown: string) {
   const editor = newReportEditor({ content: markdown, editable: true })
-  const utils = render(
-    <QueryClientProvider client={testQueryClient()}>
-      <EditorContent editor={editor} />
-    </QueryClientProvider>,
-  )
+  const utils = renderApp(<EditorContent editor={editor} />, { stub: stubFetch() })
   return { editor, ...utils }
 }
 

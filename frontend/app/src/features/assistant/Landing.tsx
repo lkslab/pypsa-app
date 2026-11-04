@@ -8,11 +8,11 @@ import { NewChatComposer } from "./NewChatComposer"
 export default function Landing() {
   const { agent } = useAuth()
   const navigate = useNavigate()
-  const { data, isLoading, isError } = useProjects()
+  const { data, isLoading } = useProjects()
   const [engaged, setEngaged] = useState(false)
 
   const showComposer =
-    engaged || (!isLoading && !isError && agent === "ready" && (data?.meta.total ?? 0) === 0)
+    engaged || (!isLoading && agent === "ready" && (data?.meta.total ?? 0) === 0)
 
   if (showComposer) {
     return (

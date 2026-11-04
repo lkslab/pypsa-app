@@ -5,21 +5,18 @@
  * from the owner surface when the admin surface was meant, or the reverse —
  * fails a test rather than a user's network.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea, groupsOf, useTabStore } from "@/workspace"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { PROJECT, apiRequests, renderApp, routeProject, stubFetch, type FetchStub } from "@/test/query-harness"
 import { DeleteNetworkConfirm } from "./confirms"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  routeProject(http, { ...PROJECT, id: "p1" })
   useTabStore.persist?.clearStorage?.()
   useTabStore.setState(useTabStore.getInitialState())
   useTabStore.getState().setActiveProject("p1")
@@ -29,20 +26,20 @@ const DETAIL = "/api/v1/projects/p1/networks/detail"
 
 const setup = ({ withEditor = false } = {}) => {
   const onOpenChange = vi.fn()
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
+  renderApp(
+    <>
       <DeleteNetworkConfirm
         request={{ kind: "deleteNetwork", projectId: "p1", path: "n1", label: "grid.nc" }}
         onOpenChange={onOpenChange}
       />
       {withEditor && <EditorArea />}
-    </Wrapper>,
+    </>,
+    { stub: http },
   )
   return { onOpenChange }
 }
 
-const deleted = () => http.requests.find((r) => r.method === "DELETE")
+const deleted = () => apiRequests(http).find((r) => r.method === "DELETE")
 
 /** The stored record goes with the row, so the name has to be typed out first. */
 const confirmDelete = async () => {

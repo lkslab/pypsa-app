@@ -5,15 +5,15 @@
  * naming the network, and the palette commands that write "section" are gated
  * on a focused network tab.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { TabProvider } from "@/workspace"
 import { useTabStore, type TabEntry } from "@/workspace"
 import { commands } from "@/shell/commands"
-import { NETWORK_ENTRY, stubFetch, testQueryClient } from "@/test/query-harness"
+import { NETWORK_ENTRY, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import NetworkTab from "./NetworkTab"
 
 const NETWORK_ID = "n1"
@@ -40,7 +40,9 @@ function Harness() {
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <NetworkTab />
+      <QueryBoundary>
+        <NetworkTab />
+      </QueryBoundary>
     </TabProvider>
   )
 }
@@ -52,25 +54,22 @@ const setup = (fields: TabEntry["state"]["fields"] = {}) => {
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
   })
 
-  const client = testQueryClient()
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <Harness />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  renderApp(<Harness />, { stub: http })
 }
+
+let http: FetchStub
 
 beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
-  stubFetch()
+  http = stubFetch()
+  http.route("/api/v1/projects/p1/networks/detail", { ...NETWORK_ENTRY, path: NETWORK_ID, effective_role: "owner" })
+  http.route("/api/v1/projects/p1/networks", { data: [{ ...NETWORK_ENTRY, path: NETWORK_ID }] })
 })
 
 describe("NetworkTab", () => {
   it("lists Map and Tables in the section bar, Map selected by default", async () => {
     setup()
-    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "false")
     expect(await screen.findByTestId("map-view")).toHaveTextContent(`map:${NETWORK_ID}`)
     expect(screen.queryByTestId("tables-view")).not.toBeInTheDocument()
@@ -78,7 +77,7 @@ describe("NetworkTab", () => {
 
   it("writes section: tables into the tab state and renders TablesView on click", async () => {
     setup()
-    await userEvent.click(screen.getByRole("tab", { name: "Tables" }))
+    await userEvent.click(await screen.findByRole("tab", { name: "Tables" }))
 
     await waitFor(() => expect(entryOf()?.state.fields.section).toBe("tables"))
     expect(await screen.findByTestId("tables-view")).toHaveTextContent(`tables:${NETWORK_ID}`)
@@ -91,14 +90,20 @@ describe("NetworkTab", () => {
     expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("resolves an unrecognized section value to the map", () => {
+  it("resolves an unrecognized section value to the map", async () => {
     setup({ section: "bogus" })
-    expect(screen.getByTestId("map-view")).toBeInTheDocument()
+    expect(await screen.findByTestId("map-view")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
   })
 
+  it("renders the boundary's error with the server's detail when the network read fails", async () => {
+    http.route("/api/v1/projects/p1/networks/detail", { detail: "Store offline" }, 500)
+    setup()
+    expect(await screen.findByText(/store offline/i)).toBeInTheDocument()
+    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument()
+  })
+
   it("does not render a header bar naming the network", async () => {
-    const http = stubFetch()
     http.route("/api/v1/projects/p1/networks/detail", {
       ...NETWORK_ENTRY,
       path: NETWORK_ID,
@@ -118,23 +123,24 @@ describe("view.map and view.tables commands", () => {
   const navigate = () => {}
   const toggleSidebar = () => {}
   const selectSession = () => {}
+  const queryClient = new QueryClient()
 
   it("are hidden with no focused network", () => {
-    expect(mapCmd.enabled?.({ navigate, toggleSidebar, selectSession })).toBe(false)
-    expect(tablesCmd.enabled?.({ navigate, toggleSidebar, selectSession })).toBe(false)
+    expect(mapCmd.enabled?.({ navigate, toggleSidebar, selectSession, queryClient })).toBe(false)
+    expect(tablesCmd.enabled?.({ navigate, toggleSidebar, selectSession, queryClient })).toBe(false)
   })
 
   it("are offered once a network tab is focused", () => {
-    expect(mapCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })).toBe(true)
-    expect(tablesCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })).toBe(true)
+    expect(mapCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession, queryClient })).toBe(true)
+    expect(tablesCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession, queryClient })).toBe(true)
   })
 
   it("write their section into the focused tab", () => {
     setup()
-    tablesCmd.run({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })
+    tablesCmd.run({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession, queryClient })
     expect(entryOf()?.state.fields.section).toBe("tables")
 
-    mapCmd.run({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession })
+    mapCmd.run({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession, queryClient })
     // "map" is the network default, so the field is cleared rather than stored.
     expect(entryOf()?.state.fields.section).toBeUndefined()
   })

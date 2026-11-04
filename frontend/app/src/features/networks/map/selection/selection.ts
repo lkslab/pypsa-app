@@ -1,6 +1,6 @@
 /** The selection stage's pure half: set arithmetic for click and lasso, the branch key, and pick and search lookups. */
 import type { ScenePick } from "@/components/map"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import type { BusGlyph, MapGlyphs } from "../glyphs/glyphs"
 
 export type MapMode = "pan" | "lasso"

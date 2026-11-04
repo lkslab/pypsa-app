@@ -24,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import type { ProjectResponse } from "@/lib/api/client"
+import type { ProjectResponse } from "@/lib/api/types"
 import {
   useDeleteProject,
   useProject,

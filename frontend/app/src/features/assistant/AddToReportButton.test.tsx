@@ -2,24 +2,16 @@
  * `AddToReportButton` target resolution (focused report tab, else the session's
  * bound report, else nothing) and the append request it makes.
  */
-import { render, screen, waitFor } from "@testing-library/react"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router"
-import { afterEach, describe, expect, it, vi } from "vitest"
-import type { ReportResponse } from "@/lib/api/client"
+import { afterEach, describe, expect, it } from "vitest"
+import type { ReportResponse } from "@/lib/api/types"
 import { useTabStore } from "@/workspace"
-import { stubFetch, testQueryClient } from "@/test/query-harness"
+import { renderApp, stubFetch, toasts, type FetchStub } from "@/test/query-harness"
 import { AddToReportButton } from "./AddToReportButton"
 import { SessionReportContext } from "./session-report"
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-const { toast } = await import("sonner")
-
 afterEach(() => {
-  vi.clearAllMocks()
   useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
@@ -51,19 +43,16 @@ function mount(sessionReportId: string | null = null) {
   const http = stubFetch()
   http.route("/api/v1/reports/r1/append", reportResponse("r1"))
   http.route("/api/v1/reports/r2/append", reportResponse("r2"))
-  render(
-    <QueryClientProvider client={testQueryClient()}>
-      <MemoryRouter>
-        <SessionReportContext.Provider value={sessionReportId}>
-          <AddToReportButton directive={DIRECTIVE} />
-        </SessionReportContext.Provider>
-      </MemoryRouter>
-    </QueryClientProvider>,
+  renderApp(
+    <SessionReportContext.Provider value={sessionReportId}>
+      <AddToReportButton directive={DIRECTIVE} />
+    </SessionReportContext.Provider>,
+    { stub: http },
   )
   return http
 }
 
-const appends = (http: ReturnType<typeof stubFetch>) =>
+const appends = (http: FetchStub) =>
   http.requests.filter((r) => r.path.endsWith("/append"))
 
 describe("AddToReportButton", () => {
@@ -93,11 +82,8 @@ describe("AddToReportButton", () => {
     const http = mount("r2")
     await userEvent.setup().click(screen.getByRole("button", { name: "Add to report" }))
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    await waitFor(() => expect(toasts()).toHaveLength(1))
     expect(appends(http)).toHaveLength(1)
-    expect(toast.success).toHaveBeenCalledWith(
-      "Added to report",
-      expect.objectContaining({ action: expect.objectContaining({ label: "Open" }) }),
-    )
+    expect(toasts()).toEqual([{ kind: "success", message: "Added to report", action: "Open" }])
   })
 })

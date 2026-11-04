@@ -1,88 +1,84 @@
 /**
- * LogViewer: the truncation notice and row identity across buffer drops. The
- * rest of the viewer (toolbar, filter, autoscroll) is exercised indirectly
- * through RunPage.
+ * LogViewer: the truncation notice, row identity across buffer drops and the
+ * status strip, driven through a scripted EventSource. The rest of the viewer
+ * (toolbar, filter, autoscroll) is exercised indirectly through RunPage.
  */
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { act, render, screen, waitFor } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TabProvider } from "@/workspace"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { LogViewer } from "./LogViewer"
 
-let sseState = { lines: [] as string[], status: "open" as const, dropped: 0, reconnect: vi.fn() }
+beforeEach(() => {
+  ScriptedEventSource.reset()
+  vi.stubGlobal("EventSource", ScriptedEventSource)
+})
 
-vi.mock("@/lib/api/sse", () => ({
-  useEventSource: () => sseState,
-}))
+const tab = (runId: string, cancelling = false) => (
+  <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId, projectId: "p1" }, state: { fields: {}, scratch: {} } }} isFocused>
+    <LogViewer runId={runId} cancelling={cancelling} />
+  </TabProvider>
+)
 
-// LogViewer's query/wrap fields live in the tab, so it needs one to render in,
-// though no test here writes to them.
-const renderInTab = (runId: string, cancelling = false) =>
-  render(
-    <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId, projectId: "p1" }, state: { fields: {}, scratch: {} } }} isFocused>
-      <LogViewer runId={runId} cancelling={cancelling} />
-    </TabProvider>,
-  )
+const source = () => ScriptedEventSource.instances.at(-1)!
+
+/** Wait for the source's microtask open, then push frames and let the 250 ms flush land. */
+async function stream(frames: string[], opts: { done?: boolean } = {}) {
+  await waitFor(() => expect(ScriptedEventSource.instances).toHaveLength(1))
+  await act(async () => {
+    await Promise.resolve()
+    for (const f of frames) source().emitRaw("message", f)
+    if (opts.done) source().emitRaw("done", "")
+  })
+}
+
+const lastLine = (text: string) => screen.findByText(text)
 
 describe("LogViewer row identity across ring-buffer drops", () => {
-  it("keeps a surviving line in its own node when the buffer drops its head", () => {
-    sseState = {
-      lines: ["alpha", "bravo", "charlie", "delta", "echo"],
-      status: "open",
-      dropped: 0,
-      reconnect: vi.fn(),
-    }
-    const { rerender } = renderInTab("r1")
-    const bravoNode = screen.getByText("bravo")
+  it("keeps a surviving line in its own node when the buffer drops its head", async () => {
+    render(tab("r1"))
+    // A full 5000-line buffer, then one more line: alpha drops, bravo survives.
+    await stream([["alpha", "bravo", ...Array.from({ length: 4998 }, (_, i) => `fill${i}`)].join("\n")])
+    const bravoNode = await screen.findByText("bravo")
 
-    sseState = {
-      lines: ["bravo", "charlie", "delta", "echo", "foxtrot"],
-      status: "open",
-      dropped: 1,
-      reconnect: vi.fn(),
-    }
-    rerender(
-      <TabProvider groupId="g1" entry={{ key: "run:r1", desc: { kind: "run", runId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }} isFocused>
-        <LogViewer runId="r1" />
-      </TabProvider>,
-    )
-
+    await act(async () => source().emitRaw("message", "foxtrot"))
+    expect(await lastLine("foxtrot")).toBeInTheDocument()
+    expect(screen.queryByText("alpha")).not.toBeInTheDocument()
     expect(screen.getByText("bravo")).toBe(bravoNode)
-    expect(screen.getByText("foxtrot")).toBeInTheDocument()
   })
 })
 
 describe("LogViewer truncation notice", () => {
-  it("shows the notice when lines were dropped", () => {
-    sseState = { lines: ["a"], status: "open", dropped: 120, reconnect: vi.fn() }
-    renderInTab("r1")
-
-    expect(screen.getByText(/120 earlier lines dropped from this view/)).toBeInTheDocument()
+  it("shows the notice when lines were dropped", async () => {
+    render(tab("r1"))
+    await stream([Array.from({ length: 5120 }, (_, i) => `l${i}`).join("\n")])
+    expect(await screen.findByText(/120 earlier lines dropped from this view/)).toBeInTheDocument()
   })
 
-  it("shows no notice when nothing was dropped", () => {
-    sseState = { lines: ["a"], status: "open", dropped: 0, reconnect: vi.fn() }
-    renderInTab("r1")
-
+  it("shows no notice when nothing was dropped", async () => {
+    render(tab("r1"))
+    await stream(["a"])
+    await lastLine("a")
     expect(screen.queryByText(/dropped/)).not.toBeInTheDocument()
   })
 })
 
 describe("LogViewer status strip", () => {
-  it("reads streaming for a live stream", () => {
-    sseState = { lines: ["a", "b"], status: "open", dropped: 0, reconnect: vi.fn() }
-    renderInTab("r1")
-    expect(screen.getByText("streaming · 2 lines")).toBeInTheDocument()
+  it("reads streaming for a live stream", async () => {
+    render(tab("r1"))
+    await stream(["a\nb"])
+    expect(await screen.findByText("streaming · 2 lines")).toBeInTheDocument()
   })
 
-  it("reads cancelling while the stream is open and a cancel is pending", () => {
-    sseState = { lines: ["a", "b"], status: "open", dropped: 0, reconnect: vi.fn() }
-    renderInTab("r1", true)
-    expect(screen.getByText("cancelling · 2 lines")).toBeInTheDocument()
+  it("reads cancelling while the stream is open and a cancel is pending", async () => {
+    render(tab("r1", true))
+    await stream(["a\nb"])
+    expect(await screen.findByText("cancelling · 2 lines")).toBeInTheDocument()
   })
 
-  it("keeps the ended label once the stream is done", () => {
-    sseState = { lines: ["a"], status: "done" as never, dropped: 0, reconnect: vi.fn() }
-    renderInTab("r1", true)
-    expect(screen.getByText("stream ended · 1 lines")).toBeInTheDocument()
+  it("keeps the ended label once the stream is done", async () => {
+    render(tab("r1", true))
+    await stream(["a"], { done: true })
+    expect(await screen.findByText("stream ended · 1 lines")).toBeInTheDocument()
   })
 })

@@ -2,29 +2,22 @@
  * The landing at `/`: the project-less composer when the assistant is ready,
  * the plain redirect to the projects list otherwise.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { Outlet, Route, Routes, useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useAuth } from "@/stores/auth"
-import { AuthProvider } from "@/stores/auth-provider"
 import {
   EMPTY_CONTENTS,
   LIST_META,
   ME,
+  renderApp,
   stubFetch,
-  testQueryClient,
   VERSION,
-  wrapper,
   type FetchStub,
 } from "@/test/query-harness"
 import { useActiveSessions } from "./sessions"
 import Landing from "./Landing"
 import "@/test/jsdom-shims"
-
-vi.mock("sonner", () => ({
-  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
-  Toaster: () => null,
-}))
 
 let http: FetchStub
 
@@ -50,20 +43,18 @@ const setup = (extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   extra?.(http)
 
-  const Wrapper = wrapper(testQueryClient(), ["/"])
-  render(
-    <Wrapper>
-      <AuthProvider>
-        <Routes>
-          <Route element={<AuthGate />}>
-            <Route path="/" element={<Landing />} />
-            <Route path="/projects" element={null} />
-            <Route path="/projects/:projectId" element={null} />
-          </Route>
-        </Routes>
-        <LocationProbe />
-      </AuthProvider>
-    </Wrapper>,
+  renderApp(
+    <>
+      <Routes>
+        <Route element={<AuthGate />}>
+          <Route path="/" element={<Landing />} />
+          <Route path="/projects" element={null} />
+          <Route path="/projects/:projectId" element={null} />
+        </Route>
+      </Routes>
+      <LocationProbe />
+    </>,
+    { stub: http },
   )
 }
 
@@ -124,13 +115,13 @@ describe("Landing", () => {
     await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
   })
 
-  it("falls through to the projects redirect when the project-list fetch errors, rather than showing the composer", async () => {
+  it("renders the boundary's error, not the composer or a redirect, when the project-list fetch errors", async () => {
     setup((h) => {
       h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
       h.route("/api/v1/projects/", { detail: "Server error" }, 500)
     })
 
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+    expect(await screen.findByText("Server error", {}, { timeout: 5000 })).toBeInTheDocument()
     expect(
       screen.queryByRole("heading", { name: "Where would you like to start?" }),
     ).not.toBeInTheDocument()

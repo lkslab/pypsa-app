@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import { EMPTY_MAP_GEO } from "@/test/query-harness"
 import type { MapGlyphs } from "../glyphs/glyphs"
 import { branchKeyOf, clear, click, inspectorTargetOf, lasso, parseBranch, resolvePick, searchHits, toggle } from "./selection"

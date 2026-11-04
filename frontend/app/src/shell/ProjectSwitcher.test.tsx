@@ -5,17 +5,15 @@
  * trigger's states, the menu's marking and dropped-id behavior, navigation,
  * new-project creation and the collapsed tile.
  */
-import { render, screen, within } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, useLocation } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it } from "vitest"
 import { SidebarProvider } from "@/components/ui/sidebar"
-import { TooltipProvider } from "@/components/ui/tooltip"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/workspace"
 import { useShellStore } from "./store"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 
 const PROJECTS = "/api/v1/projects/"
@@ -51,17 +49,14 @@ function Probe() {
 
 function renderSwitcher(expanded = true, initialPath = "/projects/A") {
   useTabStore.setState({ activeProjectId: initialPath.match(/^\/projects\/([^/]+)/)?.[1] ?? null })
-  return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <QueryClientProvider client={testQueryClient()}>
-        <TooltipProvider>
-          <SidebarProvider>
-            <ProjectSwitcher expanded={expanded} />
-          </SidebarProvider>
-        </TooltipProvider>
-        <Probe />
-      </QueryClientProvider>
-    </MemoryRouter>,
+  return renderApp(
+    <>
+      <SidebarProvider>
+        <ProjectSwitcher expanded={expanded} />
+      </SidebarProvider>
+      <Probe />
+    </>,
+    { route: initialPath, stub: fetchStub },
   )
 }
 

@@ -1,13 +1,12 @@
 /**
  * The chat-history popover, mounted through the panel that owns its trigger and session choice.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth-provider"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import { useActiveSessions } from "./sessions"
-import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, VERSION, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
@@ -88,14 +87,7 @@ const routes = (sessions: ReturnType<typeof session>[]) => {
 }
 
 const renderPanel = () => {
-  const Wrapper = wrapper(testQueryClient(), ["/"])
-  return render(
-    <Wrapper>
-      <AuthProvider>
-        <ProjectAssistantPanel projectId={ALPHA} />
-      </AuthProvider>
-    </Wrapper>,
-  )
+  return renderApp(<ProjectAssistantPanel projectId={ALPHA} />, { stub: http })
 }
 
 const TWO = [session("s1", "Grid capacity"), session("s2", "Cost curve")]

@@ -1,10 +1,9 @@
-import { act, render, screen, waitFor } from "@testing-library/react"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { act, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { ChartRenderResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { useThemeStore } from "@/lib/theme"
-import { stubFetch, testQueryClient } from "@/test/query-harness"
+import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { fixture, stringsIn } from "./compilers/test-fixtures"
 import { ChartView } from "./ChartView"
 
@@ -28,12 +27,8 @@ const BUILTIN_THEME = "dark"
 
 type Applied = { series: { type: string }[]; textStyle: { color: string }; backgroundColor: string; geo?: { map: string } }
 
-function mount(definition = DEFINITION) {
-  return render(
-    <QueryClientProvider client={testQueryClient()}>
-      <ChartView projectId={PROJECT} definition={definition} />
-    </QueryClientProvider>,
-  )
+function mount(stub: FetchStub, definition = DEFINITION) {
+  return renderApp(<ChartView projectId={PROJECT} definition={definition} />, { stub })
 }
 
 describe("ChartView", () => {
@@ -41,7 +36,7 @@ describe("ChartView", () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", { detail: `${NET} is no record in this project` }, 404)
 
-    mount()
+    mount(http)
 
     expect(await screen.findByRole("alert")).toHaveTextContent(`${NET} is no record in this project`)
     expect(setOption).not.toHaveBeenCalled()
@@ -51,7 +46,7 @@ describe("ChartView", () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", { detail: "the frame has 3 dimensions; filter carrier to one" }, 422)
 
-    mount()
+    mount(http)
 
     expect(await screen.findByRole("alert")).toHaveTextContent("the frame has 3 dimensions; filter carrier to one")
   })
@@ -60,7 +55,7 @@ describe("ChartView", () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", RENDERED)
 
-    mount()
+    mount(http)
 
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     expect(init).toHaveBeenCalledWith(expect.any(HTMLDivElement))
@@ -80,7 +75,7 @@ describe("ChartView", () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", RENDERED)
 
-    mount()
+    mount(http)
     await waitFor(() => expect(setOption).toHaveBeenCalledTimes(1))
 
     act(() => useThemeStore.setState({ isDark: true }))
@@ -95,11 +90,12 @@ describe("ChartView", () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", GEO)
 
-    render(
-      <QueryClientProvider client={testQueryClient()}>
+    renderApp(
+      <>
         <ChartView projectId={PROJECT} definition={GEO.definition} />
         <ChartView projectId={PROJECT} definition={GEO.definition} />
-      </QueryClientProvider>,
+      </>,
+      { stub: http },
     )
 
     await waitFor(() => expect(setOption).toHaveBeenCalledTimes(2))
@@ -122,7 +118,7 @@ describe("ChartView", () => {
     }
     http.route("/api/v1/charts/render", empty)
 
-    mount(GEO.definition)
+    mount(http, GEO.definition)
 
     expect(await screen.findByRole("alert")).toHaveTextContent("every bus has zero capacity; nothing to draw")
     expect(setOption).not.toHaveBeenCalled()
@@ -132,7 +128,7 @@ describe("ChartView", () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", { ...RENDERED, notes: ["2 empty series dropped"] })
 
-    mount()
+    mount(http)
 
     expect(await screen.findByText("2 empty series dropped")).toBeInTheDocument()
   })

@@ -1,11 +1,38 @@
 /** JupyterLab-style filesystem browser to pick a directory (project) or `.nc` file (network) to register. Local mode only. */
-import { memo, useEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, Folder, GitBranch, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { ErrorState, Row } from "@/components/list-rows"
+import { Row } from "@/components/list-rows"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { useBrowseDirectory } from "@/lib/api/queries"
 import { useFileChooserStore } from "./file-chooser"
 import { PathBar } from "./PathBar"
+
+type Listing = NonNullable<ReturnType<typeof useBrowseDirectory>["data"]>
+
+/**
+ * Reads one directory and hands the result up. Lives inside its own boundary
+ * so a failed read leaves the path bar and up navigation usable.
+ */
+function DirectoryLoader({
+  cwd,
+  onData,
+  onFetching,
+}: {
+  cwd: string | undefined
+  onData: (data: Listing) => void
+  onFetching: (fetching: boolean) => void
+}) {
+  const { data, isFetching } = useBrowseDirectory(cwd)
+  useEffect(() => {
+    onFetching(isFetching)
+    return () => onFetching(false)
+  }, [isFetching, onFetching])
+  useEffect(() => {
+    if (data) onData(data)
+  }, [data, onData])
+  return null
+}
 
 export type ChooserPick = { path: string; kind: "dir" | "file" }
 
@@ -32,16 +59,21 @@ export const FileChooser = memo(function FileChooser({
   footerStart?: ReactNode
 }) {
   const [cwd, setCwd] = useState<string | undefined>(() => useFileChooserStore.getState().lastDir)
-  const { data, isFetching, error, refetch } = useBrowseDirectory(cwd)
+  const [isFetching, setIsFetching] = useState(false)
 
-  // Kept separate from `data` so a failed navigation can show the old listing
-  // underneath its error instead of blanking out.
-  const [shown, setShown] = useState<typeof data>(undefined)
-  useEffect(() => {
-    if (!data) return
+  // Kept separate from the read so a navigation in flight keeps showing the old listing.
+  const [shown, setShown] = useState<Listing | undefined>(undefined)
+  const onData = useCallback((data: Listing) => {
     setShown(data)
     useFileChooserStore.getState().setLastDir(data.path)
-  }, [data])
+  }, [])
+
+  // A remembered or typed directory that is gone falls back to the default root.
+  const resetToRoot = () => {
+    useFileChooserStore.setState({ lastDir: undefined })
+    setShown(undefined)
+    setCwd(undefined)
+  }
 
   const [highlight, setHighlight] = useState<ChooserPick | null>(null)
   useEffect(() => setHighlight(null), [cwd])
@@ -117,7 +149,6 @@ export const FileChooser = memo(function FileChooser({
         <div className="h-px shrink-0 overflow-hidden bg-border">
           {isFetching && <div className="h-full w-full animate-pulse bg-primary" />}
         </div>
-        {error && <ErrorState error={error} onRetry={() => void refetch()} className="shrink-0" />}
         <div
           ref={listRef}
           role="listbox"
@@ -126,7 +157,20 @@ export const FileChooser = memo(function FileChooser({
           onKeyDown={onListKeyDown}
           className="min-h-0 flex-1 overflow-y-auto outline-none"
         >
-          {shown && entries.length === 0 && !error && (
+          <QueryBoundary
+            resetKey={cwd}
+            onNotFound={() => {
+              if (cwd !== undefined) resetToRoot()
+            }}
+            notFound={
+              <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+                That folder no longer exists. Showing the default folder.
+              </p>
+            }
+          >
+            <DirectoryLoader cwd={cwd} onData={onData} onFetching={setIsFetching} />
+          </QueryBoundary>
+          {shown && entries.length === 0 && (
             <p className="px-3 py-8 text-center text-xs text-muted-foreground">Nothing to show here.</p>
           )}
           {entries.map((entry) => {

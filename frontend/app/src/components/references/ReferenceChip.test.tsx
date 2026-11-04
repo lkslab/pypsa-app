@@ -3,13 +3,12 @@
  * hover card once the id resolves against the active project, or a plain
  * span once it clearly does not.
  */
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, useLocation } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ReportResponse } from "@/lib/api/client"
-import { RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import type { ReportResponse } from "@/lib/api/types"
+import { RUN, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { focusedGroup, useTabStore } from "@/workspace"
 import { isRefKind } from "./kinds"
 import { ReferenceChip } from "./ReferenceChip"
@@ -30,7 +29,7 @@ afterEach(() => {
 })
 
 const setup = (kind: "run" | "network" | "report", id: string) =>
-  render(<ReferenceChip kind={kind} id={id} />, { wrapper: wrapper(testQueryClient()) })
+  renderApp(<ReferenceChip kind={kind} id={id} />, { stub: http })
 
 const REPORT: ReportResponse = {
   id: "rep1",
@@ -183,13 +182,12 @@ describe("ReferenceChip", () => {
       configfile: "config/test/config.validator.yaml",
     })
     useTabStore.getState().setActiveProject("p1")
-    render(
-      <MemoryRouter initialEntries={["/projects/p1"]}>
-        <QueryClientProvider client={testQueryClient()}>
-          <ReferenceChip kind="run" id="r1" />
-          <LocationProbe />
-        </QueryClientProvider>
-      </MemoryRouter>,
+    renderApp(
+      <>
+        <ReferenceChip kind="run" id="r1" />
+        <LocationProbe />
+      </>,
+      { stub: http, route: "/projects/p1" },
     )
 
     const link = await screen.findByRole("link")

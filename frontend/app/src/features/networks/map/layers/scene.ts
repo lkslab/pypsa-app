@@ -18,7 +18,7 @@ import {
   type ScenePoint,
   type SceneWedge,
 } from "@/components/map"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import { parseColor } from "@/lib/registry/colour"
 import type { MapEncoding } from "../encoding/use-encoding"
 import { glyphSize, type MapGlyphs, type Wedge } from "../glyphs/glyphs"

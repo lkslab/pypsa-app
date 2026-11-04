@@ -5,7 +5,7 @@ import { ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { DateTime } from "@/components/date-time"
 import { useListState, useOffsetGuard } from "@/components/use-list-state"
-import type { AdminProjectResponse } from "@/lib/api/client"
+import type { AdminProjectResponse } from "@/lib/api/types"
 import { useAdminProjects } from "@/lib/api/queries"
 
 const contentsLabel = (p: AdminProjectResponse) =>
@@ -51,7 +51,7 @@ export function ProjectsTab() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: [] },
   )
   const { sortBy, sortDir } = list
-  const { data, isLoading, isFetching, error, refetch } = useAdminProjects(params)
+  const { data, isLoading, isFetching } = useAdminProjects(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(list.offset, total, isLoading, setList)
@@ -71,9 +71,6 @@ export function ProjectsTab() {
         columns={PROJECT_COLUMNS}
         rows={data?.data}
         isLoading={isLoading}
-        error={error}
-        errorLabel="projects"
-        onRetry={() => void refetch()}
         primaryHeader="Name"
         primarySortField="name"
         sortBy={sortBy}

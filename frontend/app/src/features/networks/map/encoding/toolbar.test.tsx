@@ -6,7 +6,7 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import { EMPTY_MAP_GEO } from "@/test/query-harness"
 import type { Channel, ChannelResolution } from "./model"
 import { MapToolbar } from "./toolbar"

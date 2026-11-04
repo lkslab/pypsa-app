@@ -6,12 +6,11 @@
  * splash that spins forever.
  */
 import type { ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { useVersion } from "@/lib/api/queries"
-import { AuthContext, capabilities, fetchMe, type AuthMode, type AuthState } from "@/stores/auth"
+import { useMe, useVersion } from "@/lib/api/queries"
+import { AuthContext, capabilities, type AuthMode, type AuthState } from "@/stores/auth"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { data: version } = useVersion()
+  const { data: version, isError: versionError } = useVersion({ throwOnError: false })
   // version.auth carries whether login exists at all. Only an explicit
   // enabled:false is single-user. An absent block (feature-test stubs) still
   // consults /auth/me.
@@ -27,23 +26,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     memberLookup: version?.sharing?.member_lookup ?? false,
   }
 
-  const { data: me, isError } = useQuery({
-    queryKey: ["me"],
-    queryFn: fetchMe,
-    staleTime: 5 * 60_000,
-    retry: false,
-    // No session exists with auth off, or before the first admin is created.
-    enabled: !authDisabled && !setupRequired,
+  // No session exists with auth off, or before the first admin is created;
+  // wait for /version so single-user mode never probes /auth/me (a 404 there).
+  const { data: me, isError: meError } = useMe({
+    enabled: !!version && !authDisabled && !setupRequired,
+    throwOnError: false,
   })
 
   let mode: AuthMode
-  if (!version) mode = "loading"
+  if (versionError && !version) mode = "error"
+  else if (!version) mode = "loading"
   else if (authDisabled) mode = "single-user"
   else if (setupRequired) mode = "anonymous" // routing funnels this to /setup
-  else if (isError) mode = "error"
-  else mode = me?.mode ?? "loading"
+  else if (meError && me === undefined) mode = "error"
+  else if (me === undefined) mode = "loading"
+  else mode = me === null ? "anonymous" : "authenticated"
 
-  const user = me?.user ?? null
+  const user = me ?? null
   const deploymentMode = version?.mode ?? "server"
   const value: AuthState = {
     mode,
@@ -63,5 +62,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ...capabilities(mode, user, deploymentMode),
   }
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return <AuthContext value={value}>{children}</AuthContext>
 }

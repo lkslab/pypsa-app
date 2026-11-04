@@ -12,7 +12,7 @@ import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/components/use-list-state"
-import type { AgentSessionAdminResponse } from "@/lib/api/client"
+import type { AgentSessionAdminResponse } from "@/lib/api/types"
 import { useAdminSessions } from "@/lib/api/queries"
 
 // Only ids, not names, come back for project and user, so the columns show them raw.
@@ -45,7 +45,7 @@ export function SessionsTab() {
     { sortBy: "updated_at", pageSize: PAGE_SIZE, facets: [] },
   )
   const { sortBy, sortDir } = list
-  const { data, isLoading, isFetching, error, refetch } = useAdminSessions(params)
+  const { data, isLoading, isFetching } = useAdminSessions(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(list.offset, total, isLoading, setList)
@@ -65,9 +65,6 @@ export function SessionsTab() {
         columns={SESSION_COLUMNS}
         rows={data?.data}
         isLoading={isLoading}
-        error={error}
-        errorLabel="sessions"
-        onRetry={() => void refetch()}
         primaryHeader="Name"
         primarySortField="name"
         sortBy={sortBy}

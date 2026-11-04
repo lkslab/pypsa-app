@@ -2,7 +2,7 @@
  * A stand-in for the browser's EventSource, since jsdom ships none and a test
  * needs to drive named SSE events by hand, including drops and fatal closes.
  */
-import type { AgentMessageResponse, TurnOutcome, WireFrame } from "@/lib/api/client"
+import type { AgentMessageResponse, TurnOutcome, WireFrame } from "@/lib/api/types"
 
 export class ScriptedEventSource {
   static CONNECTING = 0

@@ -3,17 +3,17 @@
  * one-shot run fetch only when the run has left that list.
  */
 import type { QueryClient } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, RUN, apiRequests, renderApp, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { RunChip } from "./RunChip"
 
 const RUN_ID = "22222222-2222-2222-2222-222222222222"
 
 afterEach(() => vi.unstubAllGlobals())
 
-function renderChip(client: QueryClient = testQueryClient()) {
-  return render(<RunChip runId={RUN_ID} name="cfg.yaml" />, { wrapper: wrapper(client) })
+function renderChip(stub: FetchStub, client: QueryClient = testQueryClient()) {
+  return renderApp(<RunChip runId={RUN_ID} name="cfg.yaml" />, { stub, client })
 }
 
 describe("RunChip", () => {
@@ -21,7 +21,7 @@ describe("RunChip", () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED", project_id: "p1" })
-    renderChip()
+    renderChip(fetch)
 
     const link = await screen.findByRole("link")
     expect(link).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
@@ -32,7 +32,7 @@ describe("RunChip", () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED", project_id: "p1" })
-    renderChip()
+    renderChip(fetch)
 
     // Neither query has resolved yet, so there is nowhere to link to.
     expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
@@ -53,19 +53,19 @@ describe("RunChip", () => {
       ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }],
       { data: [{ id: RUN_ID, status: "RUNNING", project_id: "p1" }], meta: {} },
     )
-    renderChip(client)
+    renderChip(fetch, client)
 
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Running"))
     expect(screen.getByRole("link")).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
     // The active list already carried it, so no per-run fetch went out.
-    expect(fetch.requests.some((r) => r.path === `/api/v1/runs/${RUN_ID}`)).toBe(false)
+    expect(apiRequests(fetch).some((r) => r.path === `/api/v1/runs/${RUN_ID}`)).toBe(false)
   })
 
   it("falls back to the run query when absent from the active list", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED", project_id: "p1" })
-    renderChip()
+    renderChip(fetch)
 
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Failed"))
     expect(screen.getByRole("link")).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
@@ -81,7 +81,7 @@ describe("RunChip", () => {
       project_id: "p1",
       exit_code: 1,
     })
-    renderChip()
+    renderChip(fetch)
 
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Failed · exit 1"))
   })
@@ -90,7 +90,7 @@ describe("RunChip", () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED", project_id: "p1" })
-    renderChip()
+    renderChip(fetch)
 
     const link = await screen.findByRole("link")
     await waitFor(() => expect(link.textContent).toContain("Completed"))
@@ -108,7 +108,7 @@ describe("RunChip", () => {
       started_at: "2026-01-01T00:00:00Z",
       completed_at: "2026-01-01T00:01:00Z",
     })
-    renderChip()
+    renderChip(fetch)
 
     const link = await screen.findByRole("link")
     await waitFor(() => expect(link.textContent).toContain("1m"))
@@ -126,7 +126,7 @@ describe("RunChip", () => {
       project_id: "p1",
       started_at: null,
     })
-    renderChip()
+    renderChip(fetch)
 
     const link = await screen.findByRole("link")
     await waitFor(() => expect(link.textContent).toContain("Completed"))

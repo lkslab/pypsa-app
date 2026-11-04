@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ChartRenderResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { carrierColor } from "@/lib/registry/carriers"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { compileBar } from "./bar"

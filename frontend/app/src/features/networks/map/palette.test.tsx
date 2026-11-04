@@ -4,16 +4,15 @@
  * GroupLabel-without-Group error). Pinned here so that class of bug shows up
  * in CI instead of in the browser.
  */
-import { render, renderHook, screen } from "@testing-library/react"
+import { renderHook, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useBasemap } from "@/components/map"
 import { useBasemapStore } from "@/components/map/basemap"
-import { testQueryClient, wrapper } from "@/test/query-harness"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import { renderApp } from "@/test/query-harness"
 import { branchKeys } from "./layers/scene"
 import { MapPalette } from "./palette"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 
 const GEO: MapGeoResponse = {
   carrier: "AC",
@@ -38,27 +37,22 @@ const GEO: MapGeoResponse = {
 }
 
 const renderPalette = (overrides: Partial<Parameters<typeof MapPalette>[0]> = {}) => {
-  const Wrapper = wrapper(testQueryClient())
-  return render(
-    <Wrapper>
-      <TooltipProvider>
-        <MapPalette
-          mode="pan"
-          onMode={vi.fn()}
-          onFit={vi.fn()}
-          search={{ query: "", onQuery: vi.fn(), hits: [], onPick: vi.fn() }}
-          layers={{
-            keys: branchKeys(GEO),
-            hidden: new Set(),
-            onToggle: vi.fn(),
-            hasGeometry: false,
-            geometry: false,
-            onGeometry: vi.fn(),
-          }}
-          {...overrides}
-        />
-      </TooltipProvider>
-    </Wrapper>,
+  return renderApp(
+    <MapPalette
+      mode="pan"
+      onMode={vi.fn()}
+      onFit={vi.fn()}
+      search={{ query: "", onQuery: vi.fn(), hits: [], onPick: vi.fn() }}
+      layers={{
+        keys: branchKeys(GEO),
+        hidden: new Set(),
+        onToggle: vi.fn(),
+        hasGeometry: false,
+        geometry: false,
+        onGeometry: vi.fn(),
+      }}
+      {...overrides}
+    />,
   )
 }
 

@@ -5,7 +5,7 @@
  * here without touching the catalog payload directly.
  */
 
-import type { MapSourcesResponse, MapTarget, SourceEntry } from "@/lib/api/client"
+import type { MapSourcesResponse, MapTarget, SourceEntry } from "@/lib/api/types"
 import { humanize } from "@/lib/format"
 
 export type SourceRef =

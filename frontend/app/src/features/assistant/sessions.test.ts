@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import type { AgentSessionSummary } from "@/lib/api/client"
+import type { AgentSessionSummary } from "@/lib/api/types"
 import { parseSessions, resolveActiveSession, useActiveSessions } from "./sessions"
 
 const summary = (id: string) => ({ id }) as AgentSessionSummary
@@ -32,7 +32,9 @@ describe("resolveActiveSession", () => {
   it.each([
     ["null shows the composer", null, list, null],
     ["null shows the composer on an empty list", null, [], null],
-    ["a string is kept while the list is unloaded", "x", undefined, "x"],
+    ["a string waits for the list to load", "x", undefined, undefined],
+    ["absent waits for the list to load", undefined, undefined, undefined],
+    ["null shows the composer while the list loads", null, undefined, null],
     ["a string is kept when the list carries it", "b", list, "b"],
     ["a string gone from the list falls back to the first", "x", list, "a"],
     ["absent shows the latest, or null on an empty list", undefined, [], null],

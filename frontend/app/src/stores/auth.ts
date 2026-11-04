@@ -5,7 +5,7 @@
  * chrome must not reach into a feature. LoginPage is the feature; this is not.
  */
 import { createContext, useContext } from "react"
-import { api, unwrap, type UserResponse, type VersionResponse } from "@/lib/api/client"
+import type { UserResponse, VersionResponse } from "@/lib/api/types"
 
 /**
  * "single-user" is auth switched off: no login anywhere, everything owned. A
@@ -90,24 +90,4 @@ export function capabilities(
   }
 }
 
-export interface MeResult {
-  mode: "authenticated" | "anonymous"
-  user: UserResponse | null
-}
-
-// /auth/me answers 200, 401 (signed out) or 403 (the session's account is no
-// longer active); both refusals mean there is no signed-in user. It is consulted solely when auth is on;
-// with it off the deployment is single-user and there is no session to read.
-export async function fetchMe(): Promise<MeResult> {
-  const res = await api.GET("/api/v1/auth/me")
-  if (res.response.status === 401 || res.response.status === 403) return { mode: "anonymous", user: null }
-  const user = unwrap(res)
-  return { mode: "authenticated", user }
-}
-
 export const useAuth = () => useContext(AuthContext)
-
-/** POST the logout (204 either way), then land on the login screen. */
-export function logout() {
-  void api.POST("/api/v1/auth/logout").finally(() => window.location.assign("/login"))
-}

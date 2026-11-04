@@ -6,7 +6,7 @@ import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
 import { isSettingsRefusal, liveReply, turnViewOf } from "./turn"
-import type { AgentMessageResponse, AgentSessionView, SkillName } from "@/lib/api/client"
+import type { AgentMessageResponse, AgentSessionView, SkillName } from "@/lib/api/types"
 import {
   useCancelAgentSession,
   useRegenerateMessage,

@@ -1,6 +1,6 @@
 import { createElement, lazy } from "react"
 import { FileText, Plus, Trash2 } from "lucide-react"
-import { isNotFound, type ProjectContentsResponse } from "@/lib/api/client"
+import type { ProjectContentsResponse } from "@/lib/api/types"
 import { createProjectReport, useProjectContents, useReport } from "@/lib/api/queries"
 import { showDialog } from "@/stores/dialogs"
 import type { RowMenuItem, TabKind } from "@/workspace"
@@ -36,18 +36,18 @@ export const REPORT_KIND = {
   defaultSection: () => "document",
   content: lazy(() => import("./ReportTab")),
   Icon: FileText,
-  useName: (desc) => useReport(desc.reportId).data?.name,
+  useName: (desc) => useReport(desc.reportId, { throwOnError: false }).data?.name,
   useOwner: (desc) => {
-    const { data, error } = useReport(desc.reportId)
-    return { projectId: data?.project_id, missing: isNotFound(error) }
+    const { data } = useReport(desc.reportId)
+    return { projectId: data?.project_id }
   },
   references: true,
   explorer: {
     label: "Reports",
     order: 0,
     useList: (projectId) => {
-      const { data, isError } = useProjectContents(projectId)
-      return { items: data?.reports, isError }
+      const { data } = useProjectContents(projectId)
+      return { items: data?.reports }
     },
     rowOf: (r, projectId) => ({
       desc: { kind: "report", reportId: r.id, projectId },
@@ -81,7 +81,7 @@ export const REPORT_KIND = {
               label: "New report",
               icon: Plus,
               onSelect: () => {
-                void createProjectReport(ctx.projectId).then((report) => {
+                void createProjectReport(ctx.queryClient, ctx.projectId).then((report) => {
                   if (report) ctx.open({ kind: "report", reportId: report.id, projectId: ctx.projectId })
                 })
               },

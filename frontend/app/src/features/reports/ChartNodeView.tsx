@@ -3,7 +3,7 @@ import { useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts } from "@/components/chart"
 import { ChartFrame, ChartPill, ChartView, definitionFromAttrs, WIDTH_CLASSES, type WidthClass } from "@/features/charts"
-import type { ChartRenderResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartAttrsFromLine, chartLine, chartLineAttrs, chartNodeAttrs, type ChartDirectiveOptions } from "./doc/chart-node"
 import { ROW_NAME } from "./doc/row-node"
 

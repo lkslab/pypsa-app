@@ -6,7 +6,6 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
 import pypsaLogo from "@/assets/pypsa-logo.svg"
-import { errorMessage } from "@/lib/api/client"
 import { useRegister } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
@@ -45,7 +44,7 @@ export default function RegisterPage() {
       await register.mutateAsync({ username, email, password })
       setDone(true)
     } catch (err) {
-      setError(errorMessage(err))
+      setError(err instanceof Error ? err.message : String(err))
     }
   }
 

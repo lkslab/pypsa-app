@@ -103,7 +103,8 @@ function CloseMobileSidebarOnDialog() {
  */
 export function ShellBreadcrumbs() {
   const { pathname } = useLocation()
-  const name = useProject(useProjectId()).data?.name
+  // Decorative observer: a project 404 belongs to the workspace boundary.
+  const name = useProject(useProjectId(), { throwOnError: false }).data?.name
   const first = sectionOf(pathname)
   const rootLabel = SECTIONS[first] ?? "Home"
   const rootHref = first in SECTIONS ? `/${first}` : "/"

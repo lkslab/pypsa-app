@@ -1,5 +1,5 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { RunJob } from "@/lib/api/client"
+import type { RunJob } from "@/lib/api/types"
 import { formatMb, formatSeconds } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import {

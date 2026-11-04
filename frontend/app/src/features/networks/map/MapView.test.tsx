@@ -1,13 +1,10 @@
 /** The map section composed over a fake engine. */
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { MapCanvasProps } from "@/components/map"
-import { TooltipProvider } from "@/components/ui/tooltip"
-import type { ComponentDataResponse, MapGeoResponse } from "@/lib/api/client"
-import { EMPTY_MAP_GEO, EMPTY_MAP_SOURCES, VERSION, stubFetch, testQueryClient } from "@/test/query-harness"
+import type { ComponentDataResponse, MapGeoResponse } from "@/lib/api/types"
+import { EMPTY_MAP_GEO, EMPTY_MAP_SOURCES, NETWORK_ENTRY, renderApp, stubFetch } from "@/test/query-harness"
 import { TabProvider, useTabStore, type TabEntry } from "@/workspace"
 import MapView from "./MapView"
 
@@ -46,6 +43,8 @@ const GEO: MapGeoResponse = {
 /** The carrier table the colour registry reads on mount, empty so every carrier falls back to the palette. */
 const CARRIERS: ComponentDataResponse = { component: "Carrier", columns: [], dtypes: {}, index: [], data: [], limit: 500, offset: 0, total: 0 }
 
+let http: ReturnType<typeof stubFetch>
+
 const stored = () => useTabStore.getState().projects.p1.groups[0].entries.find((e) => e.key === KEY)!
 
 function Harness() {
@@ -63,29 +62,55 @@ async function setup(fields: TabEntry["state"]["fields"] = {}) {
     activeProjectId: "p1",
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
   })
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={testQueryClient()}>
-        <TooltipProvider>
-          <Harness />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  renderApp(<Harness />, { stub: http })
   await waitFor(() => expect(canvas.props?.scene.points).toHaveLength(2))
 }
 
 beforeEach(() => {
   canvas.props = null
   useTabStore.setState(useTabStore.getInitialState())
-  const http = stubFetch()
-  http.route("/api/v1/version/", VERSION)
+  http = stubFetch()
+  http.route("/api/v1/projects/p1/networks", { data: [] })
+  http.route("/api/v1/projects/p1/networks/detail", { ...NETWORK_ENTRY, path: "n1", effective_role: "owner" })
   http.route("/api/v1/projects/p1/networks/map", GEO)
   http.route("/api/v1/projects/p1/networks/map/sources", EMPTY_MAP_SOURCES)
   http.route("/api/v1/projects/p1/networks/components/Carrier", CARRIERS)
 })
 
 describe("MapView", () => {
+  it("keeps the map and shows a notice when the sources read fails", async () => {
+    http.route("/api/v1/projects/p1/networks/map/sources", { detail: "Sources unavailable" }, 500)
+    await setup()
+    expect(await screen.findByText(/sources unavailable/i)).toBeInTheDocument()
+    expect(canvas.props!.scene.points).toHaveLength(2)
+  })
+
+  it("keeps the map and shows a notice when a channel's values read fails", async () => {
+    http.route("/api/v1/projects/p1/networks/map/sources", {
+      statistics: {
+        bus: [
+          {
+            name: "optimal_capacity",
+            ref: "s:optimal_capacity",
+            kind: "statistic",
+            location: "statistic",
+            dtype: "numeric",
+            aggregation: "sum",
+            default: null,
+            signed: false,
+            time_varying: false,
+            unit: "MW",
+          },
+        ],
+      },
+      attributes: {},
+    })
+    http.route("/api/v1/projects/p1/networks/map/values", { detail: "Values unavailable" }, 500)
+    await setup()
+    expect(await screen.findByText(/values unavailable/i)).toBeInTheDocument()
+    expect(canvas.props!.scene.points).toHaveLength(2)
+  })
+
   it("hands the engine one point per location, one line per edge, and the payload's bounds to fit", async () => {
     await setup()
     expect(canvas.props!.scene.points.map((p) => p.id)).toEqual(["A", "B"])

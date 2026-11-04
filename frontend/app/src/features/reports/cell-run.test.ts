@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ReportOutputs } from "@/lib/api/client"
+import type { ReportOutputs } from "@/lib/api/types"
 import { bindCells, cellHash } from "./cell-bindings"
 
 function outputs(cells: ReportOutputs["cells"], run: ReportOutputs["run"] = null): ReportOutputs {

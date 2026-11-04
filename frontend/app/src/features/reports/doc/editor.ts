@@ -5,6 +5,7 @@
  * two functions rather than touching the editor's JSON directly.
  */
 import { Editor } from "@tiptap/core"
+import type { AtPickerOptions } from "../at-items"
 import { reportExtensions } from "./extensions"
 
 export function newReportEditor(opts: {
@@ -15,7 +16,7 @@ export function newReportEditor(opts: {
   /** Opts into the `/` block menu, see `reportExtensions` for why it's off by default. */
   slashMenu?: boolean
   /** Opts into the `@` reference picker, see `reportExtensions` for why it's off by default. */
-  atPicker?: { projectId: string }
+  atPicker?: AtPickerOptions
   /** The project charts render against; without it a chart node shows no canvas. */
   projectId?: string
 }): Editor {

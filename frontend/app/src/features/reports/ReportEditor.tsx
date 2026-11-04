@@ -2,10 +2,10 @@
  * The report page, a 900px reading column holding the title and the Tiptap
  * body, with a toolbar carrying the run/delete actions and the autosave
  * beat. One always-editable page, no read/live/source modes, no CodeMirror
- * source view. `ReportTab` supplies the id and what to render when the
- * report is gone, everything else is this component's own.
+ * source view. `ReportTab` supplies the id, everything else is this
+ * component's own.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { DragHandle } from "@tiptap/extension-drag-handle-react"
@@ -29,7 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import type { ProjectResponse, ReportResponse } from "@/lib/api/client"
+import type { ProjectResponse, ReportResponse } from "@/lib/api/types"
 import { useClearReportOutputs, useProject } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
@@ -248,14 +248,10 @@ function ReportEditorBody({
 
 export default function ReportEditor({
   reportId,
-  unavailable,
 }: {
   reportId: string
-  /** What to render when the report is gone, close the tab, or link back to the list. */
-  unavailable: (error: unknown, retry: () => void) => ReactNode
 }) {
-  const { report, editor, saveState, saveError, retry, rename, flush, draft, isLoading, error, refetch } =
-    useReportDoc(reportId)
+  const { report, editor, saveState, saveError, retry, rename, flush, draft } = useReportDoc(reportId)
   const { data: project } = useProject(report?.project_id)
 
   // The input's own text, decoupled from the committed name, a blank field
@@ -284,11 +280,6 @@ export default function ReportEditor({
     el.style.height = `${el.scrollHeight}px`
   }, [titleDraft])
 
-  // A surface pointing at a report that is gone (deleted elsewhere, stale deep
-  // link). Without this the document sits on its spinner forever.
-  if (error || (!isLoading && !report)) {
-    return <>{unavailable(error ?? "It may have been deleted.", () => void refetch())}</>
-  }
   if (!report || !editor) return <DetailSkeleton />
 
   const editable = canEdit(report.effective_role)

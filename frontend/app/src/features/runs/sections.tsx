@@ -3,7 +3,7 @@
  * tab's entity (the run RunPage fetches and keeps polling while live) and the
  * tab's own state onto a section body's props.
  */
-import type { RunResponse } from "@/lib/api/client"
+import type { RunResponse } from "@/lib/api/types"
 import { isTerminalRun, useProject } from "@/lib/api/queries"
 import { useTabEntry, useTabField } from "@/workspace"
 import { ConfigTab } from "./detail/ConfigTab"

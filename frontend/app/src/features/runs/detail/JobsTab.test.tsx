@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { useEffect, useState, type ReactNode } from "react"
+import { act, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { RUN, RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import type { RunResponse } from "@/lib/api/client"
+import { RUN, RUN_JOBS, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import type { RunResponse } from "@/lib/api/types"
 import { TabProvider } from "@/workspace"
 import { useTabStore } from "@/workspace"
 import { JobsTab } from "./JobsTab"
@@ -49,15 +49,12 @@ function Live({ children }: { children: ReactNode }) {
   )
 }
 
-function renderTab(
-  props: Partial<Parameters<typeof JobsTab>[0]> = {},
-  client = testQueryClient(),
-) {
-  return render(
+function renderTab(props: Partial<Parameters<typeof JobsTab>[0]> = {}) {
+  return renderApp(
     <Live>
       <JobsTab run={COMPLETED_RUN} selectedJob="" onSelectJob={vi.fn()} {...props} />
     </Live>,
-    { wrapper: wrapper(client) },
+    { stub: http },
   )
 }
 
@@ -68,12 +65,12 @@ function ControlledTab({ run, initialJob = "" }: { run: RunResponse; initialJob?
   return <JobsTab run={run} selectedJob={selectedJob} onSelectJob={onSelectJob} />
 }
 
-function renderControlled(run: RunResponse, initialJob = "", client = testQueryClient()) {
-  return render(
+function renderControlled(run: RunResponse, initialJob = "") {
+  return renderApp(
     <Live>
       <ControlledTab run={run} initialJob={initialJob} />
     </Live>,
-    { wrapper: wrapper(client) },
+    { stub: http },
   )
 }
 
@@ -183,16 +180,24 @@ describe("JobsTab", () => {
   it("polls while live, adds a bar from a second response, then refetches once on the live-to-terminal flip and stops", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
-    const client = testQueryClient()
-    const { rerender } = render(
+    // The run prop is swapped in place, so the providers around it stay mounted.
+    let setRun!: (run: RunResponse) => void
+    function Swappable() {
+      const [run, set] = useState<RunResponse>(RUNNING_RUN)
+      useEffect(() => {
+        setRun = set
+      }, [set])
+      return <JobsTab run={run} selectedJob="" onSelectJob={vi.fn()} />
+    }
+    renderApp(
       <Live>
-        <JobsTab run={RUNNING_RUN} selectedJob="" onSelectJob={vi.fn()} />
+        <Swappable />
       </Live>,
-      { wrapper: wrapper(client) },
+      { stub: http },
     )
 
     await waitFor(() => expect(screen.getByText("per_sample")).toBeInTheDocument())
-    expect(http.requests).toHaveLength(1)
+    expect(apiRequests(http)).toHaveLength(1)
     expect(screen.getAllByRole("button", { name: /^per_sample ·/ })).toHaveLength(2)
 
     const withThird = {
@@ -213,22 +218,18 @@ describe("JobsTab", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
-    expect(http.requests).toHaveLength(2)
+    expect(apiRequests(http)).toHaveLength(2)
     await waitFor(() =>
       expect(screen.getAllByRole("button", { name: /^per_sample ·/ })).toHaveLength(3),
     )
 
-    rerender(
-      <Live>
-        <JobsTab run={{ ...RUNNING_RUN, status: "COMPLETED" }} selectedJob="" onSelectJob={vi.fn()} />
-      </Live>,
-    )
-    await waitFor(() => expect(http.requests).toHaveLength(3))
+    act(() => setRun({ ...RUNNING_RUN, status: "COMPLETED" }))
+    await waitFor(() => expect(apiRequests(http)).toHaveLength(3))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
-    expect(http.requests).toHaveLength(3)
+    expect(apiRequests(http)).toHaveLength(3)
   })
 
   it("shows the empty state for a terminal run with an empty jobs array", async () => {

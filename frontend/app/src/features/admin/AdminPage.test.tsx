@@ -2,55 +2,52 @@
  * Route-level wiring only, an admin visiting /admin/models sees the Models
  * tab. AgentModelsPanel's own behaviour is exercised in its own test file.
  */
-import { QueryClientProvider } from "@tanstack/react-query"
-import { MemoryRouter, Route, Routes } from "react-router"
-import { render, screen } from "@testing-library/react"
+import { Route, Routes } from "react-router"
+import { screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { AuthContext, type AuthState } from "@/stores/auth"
-import { LIST_META, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import userEvent from "@testing-library/user-event"
+import { LIST_META, ME, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import AdminPage from "./AdminPage"
 
-const AUTH: AuthState = {
-  mode: "authenticated",
-  deploymentMode: "server",
-  user: null,
-  version: null,
-  runsEnabled: true,
-  agent: "unconfigured",
-  agentModels: [],
-  execEnabled: false,
-  setupRequired: false,
-  registrationEnabled: false,
-  passwordLoginEnabled: true,
-  oidcEnabled: false,
-  oidcProviderName: null,
-  isAdmin: false,
-  canAdminister: true,
-  canConfigureModels: true,
-  sharing: { instanceVisible: false, memberLookup: false },
+const ADMIN = { ...ME, role: "admin" as const }
+
+const routeModels = (http: FetchStub) => {
+  http.route("/api/v1/settings/agent-llm", {
+    base_url: "https://api.openai.com/v1",
+    has_api_key: false,
+    configured: true,
+  })
+  http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
 }
+const routeUsers = (http: FetchStub) =>
+  http.route("/api/v1/admin/users", { data: [], meta: { ...LIST_META, limit: 200 } })
 
 function renderAt(path: string, routes?: (http: FetchStub) => void): FetchStub {
   const http = stubFetch()
   routes?.(http)
-  const client = testQueryClient()
-  render(
-    <AuthContext.Provider value={AUTH}>
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route path="admin/:resource" element={<AdminPage />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>
-    </AuthContext.Provider>,
+  renderApp(
+    <Routes>
+      <Route path="admin/:resource" element={<AdminPage />} />
+    </Routes>,
+    { stub: http, route: path, auth: { me: ADMIN } },
   )
   return http
 }
 
 describe("AdminPage", () => {
+  it("renders a failing tab's server detail through the boundary, and retry refetches", async () => {
+    const http = renderAt("/admin/feedback", (h) =>
+      h.route("/api/v1/admin/feedback", { detail: "Feedback store is down" }, 500),
+    )
+    expect(await screen.findByText("Feedback store is down")).toBeInTheDocument()
+
+    http.route("/api/v1/admin/feedback", { data: [], meta: LIST_META })
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    expect(await screen.findByText(/no feedback/i)).toBeInTheDocument()
+  })
+
   it("renders the Models tab at /admin/models", async () => {
-    renderAt("/admin/models")
+    renderAt("/admin/models", routeModels)
     expect(await screen.findByLabelText("Base URL")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
   })
@@ -62,7 +59,7 @@ describe("AdminPage", () => {
   })
 
   it("lists the resource bar from Users through Feedback and marks the routed one selected", async () => {
-    renderAt("/admin/models")
+    renderAt("/admin/models", routeModels)
     await screen.findByLabelText("Base URL")
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
     expect(tabs).toEqual(["Users", "Projects", "Runs", "Backends", "Sessions", "Models", "Feedback"])
@@ -70,14 +67,13 @@ describe("AdminPage", () => {
   })
 
   it("falls back to Users on the withdrawn /admin/networks resource", async () => {
-    renderAt("/admin/networks")
+    renderAt("/admin/networks", routeUsers)
     expect(await screen.findByRole("tab", { name: "Users" })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByRole("tab", { name: "Networks" })).not.toBeInTheDocument()
   })
 
   it("navigates to /admin/runs and renders the Runs tab when Runs is clicked", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    const http = renderAt("/admin/users")
+    const http = renderAt("/admin/users", routeUsers)
     http.route("/api/v1/admin/runs", { data: [], meta: LIST_META })
     await screen.findByRole("tab", { name: "Users" })
     await userEvent.click(screen.getByRole("tab", { name: "Runs" }))

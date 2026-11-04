@@ -28,7 +28,7 @@ import { DateTime } from "@/components/date-time"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { humanize } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
-import type { UserResponse } from "@/lib/api/client"
+import type { UserResponse } from "@/lib/api/types"
 import {
   type UserStatus,
   useAdminUsers,

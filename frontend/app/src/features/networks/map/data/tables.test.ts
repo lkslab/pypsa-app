@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { SourceValuesResponse } from "@/lib/api/client"
+import type { SourceValuesResponse } from "@/lib/api/types"
 import { valuesBranchTable, valuesBusTable } from "./tables"
 
 /** A static bus payload with a carrier column, four rows over buses A and C. */

@@ -28,7 +28,7 @@ export interface MapTime {
 }
 
 export function useTime(projectId: string, path: string, timeVarying: boolean): MapTime {
-  const snapshots = useMapSnapshots(projectId, path, timeVarying)
+  const snapshots = useMapSnapshots(projectId, path, { enabled: timeVarying, throwOnError: false })
   const axis = useMemo(() => (snapshots.data ? axisOf(snapshots.data) : null), [snapshots.data])
 
   const [t, setT] = useTabField("t")

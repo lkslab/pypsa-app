@@ -1,4 +1,4 @@
-import type { CloneRefPart } from "@/lib/api/client"
+import type { CloneRefPart } from "@/lib/api/types"
 import { MonitorChip } from "@/components/MonitorChip"
 import { OutcomeDot } from "@/components/run-status"
 import { formatDuration } from "@/lib/format"

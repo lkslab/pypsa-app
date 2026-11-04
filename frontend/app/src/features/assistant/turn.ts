@@ -1,4 +1,4 @@
-import type { AgentMessageResponse, MessageFailure, MessagePart, TokenUsage, TurnOutcome } from "@/lib/api/client"
+import type { AgentMessageResponse, MessageFailure, MessagePart, TokenUsage, TurnOutcome } from "@/lib/api/types"
 
 /** One turn as `ChatMessage` renders it, built from a view row. */
 export interface TurnView {

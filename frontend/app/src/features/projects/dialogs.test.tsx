@@ -7,40 +7,38 @@
  * The local-mode dialogs are here too. Their subject is a directory of the user's,
  * so the path they send and the delete's wording about it matter.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
-import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "./file-chooser"
-import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { VERSION, apiRequests, renderApp, routeAuth, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useTabStore } from "@/workspace"
 import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-
 const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
 
-/** Every request hangs, which holds the dialogs in their loading state. */
-const stallFetch = () => vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})))
+const PROJECT_PATH = `/api/v1/projects/${PROJECT_ID}`
+const NEVER = () => new Promise<never>(() => {})
+
+let http: FetchStub
 
 beforeEach(() => {
-  stallFetch()
+  http = stubFetch()
   useFileChooserStore.setState({ lastDir: undefined })
 })
 
-const renderDialog = (ui: React.ReactNode) => {
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <AuthProvider>{ui}</AuthProvider>
-    </Wrapper>,
-  )
+const renderDialog = (ui: React.ReactNode) => renderApp(<>{ui}</>, { stub: http })
+
+/** The project's reads hang, which holds the dialogs in their loading state. */
+const holdProject = () => {
+  for (const path of [PROJECT_PATH, `${PROJECT_PATH}/contents`, `${PROJECT_PATH}/networks`])
+    http.route(path, NEVER, 200)
 }
 
 describe("project dialogs while the project is still loading", () => {
+  beforeEach(holdProject)
+
   it("keeps the delete gated, since there is no name to type yet", async () => {
     renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={vi.fn()} />)
     expect(await screen.findByRole("button", { name: "Delete project" })).toBeDisabled()
@@ -55,25 +53,23 @@ describe("project dialogs while the project is still loading", () => {
 
 describe("EditProjectDialog", () => {
   it("offers the instance-visible switch to an owner on a server", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
+    routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
 
-    expect(
-      await screen.findByRole("switch", { name: "Visible to everyone" }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole("switch", { name: "Visible to everyone" })).toBeInTheDocument()
   })
 
   it("offers no instance-visible switch in local mode, since there is no one to share with", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", {
-      ...VERSION,
-      mode: "local",
-      auth_enabled: false,
-      runs_enabled: true,
-      // The real backend always answers both sharing flags false in local mode.
-      sharing: { instance_visible: false, member_lookup: false },
+    routeAuth(http, {
+      version: {
+        ...VERSION,
+        mode: "local",
+        auth_enabled: false,
+        runs_enabled: true,
+        // The real backend always answers both sharing flags false in local mode.
+        sharing: { instance_visible: false, member_lookup: false },
+      },
     })
     http.route(`/api/v1/projects/${PROJECT_ID}`, {
       ...PROJECT,
@@ -84,15 +80,16 @@ describe("EditProjectDialog", () => {
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
 
     await screen.findByLabelText("Name")
-    expect(
-      screen.queryByRole("switch", { name: "Visible to everyone" }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("switch", { name: "Visible to everyone" })).not.toBeInTheDocument()
   })
 
   it("selects the name field's text on mount, so typing replaces it", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner", name: "Untitled project 1" })
+    routeAuth(http)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, {
+      ...PROJECT,
+      effective_role: "owner",
+      name: "Untitled project 1",
+    })
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
 
     const input = await screen.findByLabelText("Name")
@@ -104,8 +101,7 @@ describe("EditProjectDialog", () => {
 
   it("does not re-select the name field's text on a later focus, only the first", async () => {
     const selectSpy = vi.spyOn(HTMLInputElement.prototype, "select")
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
+    routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner", name: "Nordics" })
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
 
@@ -125,8 +121,7 @@ describe("EditProjectDialog", () => {
   })
 
   it("enables rename for an owner and sends the new name", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/version/", VERSION)
+    routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     const onOpenChange = vi.fn()
     renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={onOpenChange} />)
@@ -138,7 +133,7 @@ describe("EditProjectDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
-      const patch = http.requests.find((r) => r.method === "PATCH")
+      const patch = apiRequests(http).find((r) => r.method === "PATCH")
       expect(patch?.body).toMatchObject({ name: "Nordics 2040" })
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
@@ -167,8 +162,7 @@ const PROJECT = {
 /** A local-mode app with a browsable home directory holding one checkout,
  *  plus base.nc and any `extraFiles` named. */
 const localSetup = (extraFiles: string[] = []): FetchStub => {
-  const http = stubFetch()
-  http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+  routeAuth(http, { version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true } })
   http.route("/api/v1/projects/browse", (request) => {
     const asked = new URL(request.url).searchParams.get("path") ?? HOME
     return {
@@ -200,10 +194,10 @@ const manyDirs = (n: number) =>
   })
 
 const registerPost = (http: FetchStub) =>
-  http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
+  apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
 
 const openFilePosts = (http: FetchStub) =>
-  http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/open-file")
+  apiRequests(http).filter((r) => r.method === "POST" && r.path === "/api/v1/projects/open-file")
 
 describe("OpenLocalDialog", () => {
   it("registers a picked folder as a project and closes", async () => {
@@ -231,7 +225,7 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(openFilePosts(http)[0]?.body).toEqual({ path: `${HOME}/base.nc` }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
-    expect(http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/")).toBe(false)
+    expect(apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/")).toBe(false)
   })
 
   it("stays open after a failed open and succeeds on retry", async () => {
@@ -291,11 +285,8 @@ it("keeps the height constraint chain from the dialog down to the file list", as
 describe("DeleteProjectDialog on a registered project", () => {
   let onDeleteOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>
 
-  let lastHttp: FetchStub
   const renderDelete = async (path: string | null) => {
-    const http = stubFetch()
-    lastHttp = http
-    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+    routeAuth(http, { version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true } })
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
     http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
       runs: [],
@@ -320,8 +311,8 @@ describe("DeleteProjectDialog on a registered project", () => {
   it("stays open until the delete lands", async () => {
     const dialog = await renderDelete(null)
     await dialog.findByText(/delete project\?/i)
-    // The project is on screen, so from here every request is the delete itself.
-    stallFetch()
+    // The project is on screen; its DELETE is the request that never answers.
+    http.route(PROJECT_PATH, NEVER, 200)
     await userEvent.type(dialog.getByRole("textbox"), PROJECT.name)
 
     const confirm = dialog.getByRole("button", { name: "Delete project" })
@@ -338,7 +329,9 @@ describe("DeleteProjectDialog on a registered project", () => {
     const entry = { key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }
     useTabStore.setState({
       activeProjectId: null,
-      projects: { [PROJECT_ID]: { groups: [{ id: "g", entries: [entry], activeKey: entry.key }], focusedGroupId: "g" } },
+      projects: {
+        [PROJECT_ID]: { groups: [{ id: "g", entries: [entry], activeKey: entry.key }], focusedGroupId: "g" },
+      },
     } as never)
   }
 
@@ -354,13 +347,13 @@ describe("DeleteProjectDialog on a registered project", () => {
 
   it("drops the project's workspace slice once the delete lands", async () => {
     seedSlice()
-    await confirmDelete(() => lastHttp.reply({ message: "Project deleted" }, 200))
+    await confirmDelete(() => http.route(PROJECT_PATH, { message: "Project deleted" }, 200))
     await waitFor(() => expect(useTabStore.getState().projects[PROJECT_ID]).toBeUndefined())
   })
 
   it("leaves the slice when the delete fails", async () => {
     seedSlice()
-    await confirmDelete(() => lastHttp.reply({ detail: "nope" }, 500))
+    await confirmDelete(() => http.route(PROJECT_PATH, { detail: "nope" }, 500))
     await waitFor(() => expect(screen.getByRole("button", { name: "Delete project" })).toBeEnabled())
     expect(useTabStore.getState().projects[PROJECT_ID]).toBeDefined()
     expect(onDeleteOpenChange).not.toHaveBeenCalled()

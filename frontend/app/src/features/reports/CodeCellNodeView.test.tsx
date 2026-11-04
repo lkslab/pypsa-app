@@ -4,13 +4,11 @@
  * outputs the way `ReportEditor` mounts it for real. `stubFetch` routes the
  * outputs endpoint through the shared query harness.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { EditorContent } from "@tiptap/react"
-import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
-import { AuthProvider } from "@/stores/auth-provider"
-import { ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { apiRequests, renderApp, routeAuth, stubFetch, type FetchStub } from "@/test/query-harness"
 import { cellHash } from "./cell-bindings"
 import { CellRunProvider } from "./cell-run"
 import { CELL_LANGUAGE } from "./doc/code-block"
@@ -27,19 +25,18 @@ let http: FetchStub
 
 function mount(markdown: string, editable = true) {
   const editor = newReportEditor({ content: markdown, editable })
-  const utils = render(
-    <QueryClientProvider client={testQueryClient()}>
-      <AuthProvider>
-      <CellRunProvider reportId={REPORT_ID} editor={editor} flush={() => Promise.resolve(true)}>
-        <EditorContent editor={editor} />
-      </CellRunProvider>
-      </AuthProvider>
-    </QueryClientProvider>,
+  const utils = renderApp(
+    <CellRunProvider reportId={REPORT_ID} editor={editor} flush={() => Promise.resolve(true)}>
+      <EditorContent editor={editor} />
+    </CellRunProvider>,
+    { stub: http },
   )
   return { editor, ...utils }
 }
 
-const cells = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-type="codeCell"]')]
+const cells = (container: HTMLElement) => [
+  ...container.querySelectorAll<HTMLElement>('[data-type="codeCell"]'),
+]
 
 /** The margin ordinal, the cell's first child. */
 const ordinal = (cell: HTMLElement) => cell.firstElementChild?.textContent
@@ -63,8 +60,6 @@ function cellPos(editor: ReturnType<typeof newReportEditor>, index = 0): number 
 
 beforeEach(() => {
   http = stubFetch()
-  http.route("/api/v1/version/", VERSION)
-  http.route("/api/v1/auth/me", ME)
 })
 
 describe("CodeCellNodeView", () => {
@@ -243,7 +238,13 @@ describe("CodeCellNodeView", () => {
 
   it("shows the stale word and a dimmed output for a mismatched hash carrying a positional entry", async () => {
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash: "not-the-current-hash", stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "old\n" }] }],
+      cells: [
+        {
+          hash: "not-the-current-hash",
+          stale: false,
+          outputs: [{ output_type: "stream", name: "stdout", text: "old\n" }],
+        },
+      ],
       run: null,
     })
 
@@ -260,7 +261,13 @@ describe("CodeCellNodeView", () => {
   it("labels the state dot for a cell whose only output is an error", async () => {
     const hash = await cellHash("x = 1")
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, stale: false, outputs: [{ output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom"] }] }],
+      cells: [
+        {
+          hash,
+          stale: false,
+          outputs: [{ output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom"] }],
+        },
+      ],
       run: null,
     })
 
@@ -300,12 +307,25 @@ describe("CodeCellNodeView", () => {
       const { editor, container } = mount("```{python}\na = 1\n```\n\n```{python}\nb = 2\n```")
       await waitFor(() => expect(cells(container)).toHaveLength(2))
 
+      http.route(
+        `/api/v1/reports/${REPORT_ID}/run`,
+        {
+          state: "running",
+          started: "2026-01-01T00:00:00Z",
+          finished: null,
+          total: 2,
+          index: 0,
+          reason: null,
+          cancelling: false,
+        },
+        200,
+      )
       editor.commands.setNodeSelection(cellPos(editor, 1))
       await userEvent.click(await screen.findByRole("button", { name: "Run to here" }))
 
       const runRoute = `/api/v1/reports/${REPORT_ID}/run`
-      await waitFor(() => expect(http.requests.some((r) => r.path === runRoute)).toBe(true))
-      const request = http.requests.find((r) => r.path === runRoute)
+      await waitFor(() => expect(apiRequests(http).some((r) => r.path === runRoute)).toBe(true))
+      const request = apiRequests(http).find((r) => r.path === runRoute)
       expect(request?.method).toBe("POST")
       expect(request?.body).toEqual({ upto: 1 })
     })
@@ -313,7 +333,15 @@ describe("CodeCellNodeView", () => {
     it("disables Run to here while a run is already in progress", async () => {
       http.route(OUTPUTS_ROUTE, {
         cells: [],
-        run: { state: "running", started: "2026-01-01T00:00:00Z", finished: null, total: 1, index: 0, reason: null, cancelling: false },
+        run: {
+          state: "running",
+          started: "2026-01-01T00:00:00Z",
+          finished: null,
+          total: 1,
+          index: 0,
+          reason: null,
+          cancelling: false,
+        },
       })
       const { editor, container } = mount("```{python}\nx = 1\n```")
       await waitFor(() => expect(cells(container)).toHaveLength(1))
@@ -324,7 +352,7 @@ describe("CodeCellNodeView", () => {
     })
 
     it("disables Run to here when the deployment has code execution off", async () => {
-      http.route("/api/v1/version/", { ...VERSION, exec_enabled: false })
+      routeAuth(http, { version: { exec_enabled: false } })
       http.route(OUTPUTS_ROUTE, { cells: [], run: null })
       const { editor, container } = mount("```{python}\nx = 1\n```")
       await waitFor(() => expect(cells(container)).toHaveLength(1))

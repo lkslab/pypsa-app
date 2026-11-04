@@ -1,12 +1,24 @@
-import { QueryClient } from "@tanstack/react-query"
+import { QueryClient, type QueryClientConfig } from "@tanstack/react-query"
+import { ApiError } from "./errors"
 
 /**
- * The app's one query client. Exported from its own module so imperative code
- * outside the React tree — command palette actions — can seed and invalidate the
- * same cache the hooks read.
+ * Reads throw to the nearest boundary unless the query already holds data, so
+ * a failed background refetch keeps the stale view. A 4xx is the server's
+ * answer and never retries; anything else retries once.
  */
-export const queryClient = new QueryClient({
+export const queryClientOptions: QueryClientConfig = {
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false },
+    queries: {
+      throwOnError: (_error, query) => query.state.data === undefined,
+      retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status < 500),
+      refetchOnWindowFocus: false,
+    },
   },
-})
+}
+
+/**
+ * The app's one query client, imported by `App.tsx` alone. Imperative creators,
+ * command palette actions among them, take the `qc` they are given rather than
+ * importing this one.
+ */
+export const queryClient = new QueryClient(queryClientOptions)

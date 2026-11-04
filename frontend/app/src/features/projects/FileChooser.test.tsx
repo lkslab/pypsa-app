@@ -1,8 +1,8 @@
 /** The path FileChooser reports on confirm is what gets registered, so it must match what is on screen. */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useFileChooserStore } from "./file-chooser"
 import { FileChooser } from "./FileChooser"
 
@@ -47,17 +47,14 @@ beforeEach(() => {
 
 const setup = (select: "dir" | "any" = "dir") => {
   const onConfirm = vi.fn()
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <FileChooser select={select} confirmLabel="Use this folder" onConfirm={onConfirm} />
-    </Wrapper>,
-  )
+  renderApp(<FileChooser select={select} confirmLabel="Use this folder" onConfirm={onConfirm} />, {
+    stub: http,
+  })
   return { onConfirm }
 }
 
 const askedPaths = () =>
-  http.requests
+  apiRequests(http)
     .filter((r) => r.path === "/api/v1/projects/browse")
     .map((r) => new URL(r.url).searchParams.get("path"))
 
@@ -72,6 +69,17 @@ describe("FileChooser", () => {
     useFileChooserStore.getState().setLastDir(BETA)
     setup()
     await waitFor(() => expect(askedPaths()).toEqual([BETA]))
+  })
+
+  it("recovers to the default root when the persisted lastDir is gone", async () => {
+    const GONE = `${HOME}/gone`
+    useFileChooserStore.getState().setLastDir(GONE)
+    // The first read, for the remembered directory, finds it deleted.
+    http.reply({ detail: "Not found" }, 404)
+    setup()
+    expect(await screen.findByRole("option", { name: /alpha/ })).toBeInTheDocument()
+    expect(screen.getByRole("listbox", { name: "Files" })).toBeInTheDocument()
+    await waitFor(() => expect(useFileChooserStore.getState().lastDir).toBe(HOME))
   })
 
   it("entering a folder writes it to the store and never calls onConfirm", async () => {
@@ -149,16 +157,20 @@ describe("FileChooser", () => {
     expect(screen.getByRole("option", { name: /pypsa-eur/ })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("a 404 on navigation keeps the previous listing and shows the error inline", async () => {
+  it("keeps a failed navigation inside the listing boundary, whose retry refetches the directory", async () => {
     setup()
     await screen.findByRole("option", { name: /alpha/ })
 
-    http.reply({ detail: "That is no longer there." }, 404)
+    http.reply({ detail: "Browsing is unavailable." }, 500)
     await userEvent.dblClick(screen.getByRole("option", { name: /beta/ }))
 
-    await screen.findByText(/that is no longer there/i)
+    expect(await screen.findByText("Browsing is unavailable.")).toBeInTheDocument()
+    expect(document.querySelector(".animate-pulse")).toBeNull()
+    // Only the listing failed: the previous rows stay and navigation remains usable.
     expect(screen.getByRole("option", { name: /alpha/ })).toBeInTheDocument()
-    expect(useFileChooserStore.getState().lastDir).not.toBe(BETA)
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    expect(await screen.findByText("Nothing to show here.")).toBeInTheDocument()
+    expect(screen.queryByText("Browsing is unavailable.")).not.toBeInTheDocument()
   })
 
   it("keeps focus on the listbox after a row click, so keyboard nav still works", async () => {

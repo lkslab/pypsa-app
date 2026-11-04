@@ -4,23 +4,20 @@
  * session it starts is filed under that project, and each project remembers the
  * session it was last on.
  */
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { AppDialogs } from "@/shell"
-import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import { requestNewChat, useActiveSessions } from "./sessions"
-import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, RUN, VERSION, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
+import { holdBack } from "./chat-pane.test.fixtures"
 
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const BETA = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -108,7 +105,11 @@ const routes = ({
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
   http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
   http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
+  http.route(`/api/v1/projects/${BETA}`, project(BETA, "Beta"))
+  http.route(`/api/v1/projects/${BETA}/contents`, { reports: [], runs: [], sessions: [] })
   http.route(`/api/v1/projects/${BETA}/networks`, { data: [] })
+  http.route("/api/v1/runs/run-1", { ...RUN, id: "run-1", status: "RUNNING" })
+  http.route("/api/v1/agent/sessions/s9/messages", { message_id: "m9" })
   http.route(SESSIONS_PATH, sessions)
   // Every session the panel may open answers its view; the listed ones override the defaults.
   for (const s of [session("s1", "Grid capacity"), session("s2", "Cost curve"), session("s9", "New session"), ...sessions]) {
@@ -116,17 +117,14 @@ const routes = ({
   }
 }
 
-const renderUi = (ui: React.ReactNode, path = "/") => {
-  const Wrapper = wrapper(testQueryClient(), [path])
-  return render(
-    <Wrapper>
-      <AuthProvider>
-        {ui}
-        <AppDialogs />
-      </AuthProvider>
-    </Wrapper>,
+const renderUi = (ui: React.ReactNode, path = "/") =>
+  renderApp(
+    <>
+      {ui}
+      <AppDialogs />
+    </>,
+    { route: path, stub: http },
   )
-}
 
 /** The filter the last session list request carried, parsed. */
 const lastSessionFilter = () => {
@@ -157,6 +155,34 @@ const openRowMenu = async (name: string) =>
   userEvent.click(await screen.findByRole("button", { name: `Actions for ${name}` }))
 
 describe("ProjectAssistantPanel", () => {
+  it("throws a failing session view to the boundary with the server's detail, and retry refetches it", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(viewPath("s1"), { detail: "Session store is down" }, 500)
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    expect(await screen.findByText("Session store is down")).toBeInTheDocument()
+
+    http.route(viewPath("s1"), view(session("s1", "Grid capacity", ALPHA)), 200)
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    expect(await screen.findByText("Grid capacity")).toBeInTheDocument()
+  })
+
+  it("answers a session 404 inside the panel and leaves the workspace boundary alone", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(viewPath("s1"), { detail: "Not found" }, 404)
+    const onNotFound = vi.fn()
+    renderApp(
+      <QueryBoundary onNotFound={onNotFound}>
+        <ProjectAssistantPanel projectId={ALPHA} />
+      </QueryBoundary>,
+      { stub: http },
+    )
+    expect(await screen.findByText("This chat is no longer available")).toBeInTheDocument()
+    expect(onNotFound).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
+    await waitFor(() => expect(openSessionName()).toBe("New chat"))
+    expect(screen.queryByText("This chat is no longer available")).not.toBeInTheDocument()
+  })
+
   it("asks only for the project's own sessions and lists them", async () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -279,12 +305,29 @@ describe("ProjectAssistantPanel", () => {
     expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Unsent thought")
   })
 
+  it("shows a skeleton, not the composer, while a remembered session's list loads", async () => {
+    useActiveSessions.setState({ activeSessions: { [ALPHA]: "s2" } })
+    routes({ sessions: TWO })
+    holdBack(SESSIONS_PATH, 300)
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(await screen.findByTestId("panel-loading")).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Where would you like to start?" })).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText(/ask/i)).not.toBeInTheDocument()
+
+    await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
+    expect(await screen.findByPlaceholderText(/ask/i)).toBeInTheDocument()
+    expect(screen.queryByTestId("panel-loading")).not.toBeInTheDocument()
+  })
+
   it("falls back to the first session when the remembered one is gone", async () => {
     useActiveSessions.setState({ activeSessions: { [ALPHA]: "deleted-elsewhere" } })
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(viewPath("deleted-elsewhere"), { detail: "Not found" }, 404)
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(apiRequests(http).some((r) => r.path === viewPath("deleted-elsewhere"))).toBe(false)
   })
 
   it("badges a session with a run monitor by its status", async () => {
@@ -360,7 +403,7 @@ describe("ProjectAssistantPanel", () => {
 
   it("names the header from the session detail's own name, ahead of the list item", async () => {
     // The assistant assigns a session's real title after the first turn ends,
-    // which invalidates only the detail key (keys.agentSession), never the
+    // which invalidates only the detail key (agentKeys.session), never the
     // list - so the header must read the name from the same detail query, not
     // fall back to whatever the list item happens to carry.
     routes({ sessions: [session("s1", "New chat", ALPHA)] })

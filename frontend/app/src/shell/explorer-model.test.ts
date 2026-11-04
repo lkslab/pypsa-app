@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { NETWORK_ENTRY, RUN } from "@/test/query-harness"
+import { NETWORK_ENTRY, RUN, testQueryClient } from "@/test/query-harness"
 import { useShellStore } from "./store"
 import { buildExplorer, EXPLORER_KINDS, type ExplorerInput, type ExplorerRowModel } from "./explorer-model"
 
@@ -20,6 +20,7 @@ const input = (over: Partial<ExplorerInput> = {}): ExplorerInput => ({
   foldedKinds: [],
   canEdit: true,
   open: () => {},
+  queryClient: testQueryClient(),
   activeKey: undefined,
   source: null,
   ...over,
@@ -36,9 +37,9 @@ describe("buildExplorer", () => {
   it("orders sections Reports, Networks, Runs and omits an unavailable kind", () => {
     expect(EXPLORER_KINDS.map((k) => k.id)).toEqual(["report", "network", "run"])
     const lists = [
-      { kind: "run", items: [], isError: false },
-      { kind: "network", items: [], isError: false },
-      { kind: "report", items: [], isError: false },
+      { kind: "run", items: [] },
+      { kind: "network", items: [] },
+      { kind: "report", items: [] },
     ] as const
     expect(buildExplorer(input({ lists })).map((s) => s.kind)).toEqual(["report", "network", "run"])
     const off = lists.map((l) => (l.kind === "run" ? { ...l, unavailable: true } : l))
@@ -49,7 +50,7 @@ describe("buildExplorer", () => {
     const before = useShellStore.getState().pins
     const model = buildExplorer(
       input({
-        lists: [{ kind: "report", items: [report("a"), report("b"), report("c")], isError: false }],
+        lists: [{ kind: "report", items: [report("a"), report("b"), report("c")] }],
         pins: { report: ["c", "gone", "a"] },
       }),
     )
@@ -68,7 +69,6 @@ describe("buildExplorer", () => {
           {
             kind: "network",
             items: [net("results/networks/a.nc"), net("results/networks/b.nc"), net("networks/c.nc")],
-            isError: false,
           },
         ],
         pins: { network: ["results/networks/a.nc"] },
@@ -93,7 +93,6 @@ describe("buildExplorer", () => {
               net("networks/b.nc", { state: "converting" }),
               net("networks/c.nc", { state: "failed", error: "boom" }),
             ],
-            isError: false,
           },
         ],
         canEdit: true,
@@ -110,7 +109,7 @@ describe("buildExplorer", () => {
 
   it("carries a converting note and badges it, and a failed newest row turns the badge failed", () => {
     const converting = buildExplorer(
-      input({ lists: [{ kind: "network", items: [net("networks/a.nc", { state: "converting" })], isError: false }] }),
+      input({ lists: [{ kind: "network", items: [net("networks/a.nc", { state: "converting" })] }] }),
     )
     expect(rowsOf(converting, "network")[0]!.note).toBe("Converting…")
     expect(section(converting, "network").badge).toEqual({ active: 1, failed: false })
@@ -121,7 +120,6 @@ describe("buildExplorer", () => {
           {
             kind: "network",
             items: [net("networks/a.nc", { state: "failed", error: "boom" }), net("networks/b.nc", { state: "converting" })],
-            isError: false,
           },
         ],
       }),
@@ -131,18 +129,18 @@ describe("buildExplorer", () => {
 
   it("counts a live run as active and gives a clean history no badge", () => {
     const live = buildExplorer(
-      input({ lists: [{ kind: "run", items: [run("r1", "RUNNING"), run("r2", "COMPLETED")], isError: false }] }),
+      input({ lists: [{ kind: "run", items: [run("r1", "RUNNING"), run("r2", "COMPLETED")] }] }),
     )
     expect(section(live, "run").badge).toEqual({ active: 1, failed: false })
     expect(section(live, "run").count).toBe(2)
-    const clean = buildExplorer(input({ lists: [{ kind: "run", items: [run("r2", "COMPLETED")], isError: false }] }))
+    const clean = buildExplorer(input({ lists: [{ kind: "run", items: [run("r2", "COMPLETED")] }] }))
     expect(section(clean, "run").badge).toBeNull()
   })
 
   describe("links", () => {
     const lists = [
-      { kind: "report", items: [report("r1", ["n/a.nc"]), report("r2", ["n/b.nc"])], isError: false },
-      { kind: "network", items: [net("n/a.nc"), net("n/b.nc")], isError: false },
+      { kind: "report", items: [report("r1", ["n/a.nc"]), report("r2", ["n/b.nc"])] },
+      { kind: "network", items: [net("n/a.nc"), net("n/b.nc")] },
     ] as const
     const links = (source: ExplorerInput["source"]) => {
       const model = buildExplorer(input({ lists, source }))
@@ -172,15 +170,15 @@ describe("buildExplorer", () => {
 
   it("marks the active row", () => {
     const model = buildExplorer(
-      input({ lists: [{ kind: "report", items: [report("a"), report("b")], isError: false }], activeKey: "report:b" }),
+      input({ lists: [{ kind: "report", items: [report("a"), report("b")] }], activeKey: "report:b" }),
     )
     expect(rowsOf(model, "report").map((r) => r.active)).toEqual([false, true])
   })
 
   it("gives a viewer no row menu and no category actions", () => {
     const lists = [
-      { kind: "report", items: [report("a")], isError: false },
-      { kind: "network", items: [net("n/a.nc")], isError: false },
+      { kind: "report", items: [report("a")] },
+      { kind: "network", items: [net("n/a.nc")] },
     ] as const
     const editor = buildExplorer(input({ lists }))
     expect(section(editor, "report").actions.length).toBeGreaterThan(0)
@@ -191,18 +189,17 @@ describe("buildExplorer", () => {
     expect(rowsOf(viewer, "network")[0]!.menu).toEqual([])
   })
 
-  it("reports folds, an error body and an empty body", () => {
+  it("reports folds and an empty body", () => {
     const model = buildExplorer(
       input({
         foldedKinds: ["network"],
         lists: [
-          { kind: "report", isError: true },
-          { kind: "network", items: [], isError: false },
-          { kind: "run", items: [], isError: false },
+          { kind: "report", items: [report("a")] },
+          { kind: "network", items: [] },
+          { kind: "run", items: [] },
         ],
       }),
     )
-    expect(section(model, "report").body).toEqual({ state: "error" })
     expect(section(model, "network").folded).toBe(true)
     expect(section(model, "network").body).toEqual({ state: "rows", pinned: [], rows: [] })
     expect(section(model, "run").body).toEqual({ state: "empty", message: "The assistant starts runs." })

@@ -1,6 +1,6 @@
 /** What every compiler takes and returns, and the payload narrowed per data kind. */
 import type { BarSeriesOption, EChartsOption, LineSeriesOption } from "echarts"
-import type { ChartRenderResponse, Schemas } from "@/lib/api/client"
+import type { ChartRenderResponse, Schemas } from "@/lib/api/types"
 import type { ChartStyle } from "../style"
 import type { CartesianAxis } from "./axes"
 

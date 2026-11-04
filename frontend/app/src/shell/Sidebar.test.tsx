@@ -5,29 +5,16 @@
  * profile. These tests pin the block order, the gating, the edge rail
  * toggle, and the collapsed rail a refactor could quietly break.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, useLocation } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { testQueryClient } from "@/test/query-harness"
+import { useLocation } from "react-router"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { LIST_META, ME, PROJECT, VERSION, renderApp, routeProject, stubFetch, type FetchStub } from "@/test/query-harness"
 import { SidebarProvider } from "@/components/ui/sidebar"
-import { TooltipProvider } from "@/components/ui/tooltip"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/workspace"
 import { useShellStore } from "./store"
 import { Sidebar } from "./Sidebar"
-
-let authState = {
-  mode: "single-user" as string,
-  deploymentMode: "server" as "local" | "server",
-  user: null as unknown,
-  version: null as unknown,
-  runsEnabled: true,
-  canAdminister: true,
-  canConfigureModels: true,
-  isDark: false,
-}
 
 const mobile = vi.hoisted(() => ({ value: false }))
 
@@ -36,47 +23,31 @@ vi.mock("@/hooks/use-mobile", () => ({
   isMobileViewport: () => mobile.value,
 }))
 
-vi.mock("@/stores/auth", () => ({
-  useAuth: () => authState,
-  logout: () => {},
-}))
+let projectRows: { id: string; name: string }[] = []
 
-let projectRows: { id: string; name: string; effective_role: string }[] = []
+let http: FetchStub
 
-vi.mock("@/lib/api/queries", () => ({
-  useProjects: () => ({
-    data: {
-      data: projectRows,
-      meta: { total: projectRows.length, offset: 0, limit: 100, count: projectRows.length },
-    },
-  }),
-  useProject: () => ({ data: undefined }),
-  useProjectContents: () => ({ data: undefined }),
-  useProjectRuns: () => ({ data: undefined, isError: false, isSuccess: false }),
-  useProjectNetworks: () => ({ data: undefined, isError: false }),
-  useCreateProject: () => ({ mutateAsync: async () => ({}), isPending: false }),
-  useUpdateAgentSession: () => ({ mutate: () => {} }),
-  useDeleteAgentSession: () => ({ mutate: () => {} }),
-  PROJECT_NAME_LOOKUP: {},
-}))
+/** Route the session the real AuthProvider reads: an admin on a server with runs on. */
+const ADMIN = { ...ME, username: "ada", email: "ada@example.com", role: "admin" as const }
+function routeSession(version: Partial<typeof VERSION> = {}, me: typeof ME = ADMIN) {
+  http.route("/api/v1/version/", { ...VERSION, runs_enabled: true, ...version })
+  http.route("/api/v1/auth/me", me)
+}
 
 beforeEach(() => {
-  authState = {
-    mode: "single-user",
-    deploymentMode: "server",
-    user: null,
-    version: null,
-    runsEnabled: true,
-    canAdminister: true,
-    canConfigureModels: true,
-    isDark: false,
-  }
+  http = stubFetch()
+  routeSession()
   projectRows = []
+  useTabStore.setState({ activeProjectId: null })
   localStorage.removeItem("pypsa-version-cache")
   mobile.value = false
   useDialogStore.setState({ open: null })
   useShellStore.setState({ desktopExpanded: true, recentProjects: [], foldedKinds: [] })
 })
+
+afterEach(() => vi.unstubAllGlobals())
+
+const accountReady = () => screen.findByRole("button", { name: "Account" })
 
 function Probe() {
   const { pathname } = useLocation()
@@ -95,26 +66,28 @@ function ControlledSidebar() {
 
 function renderSidebar(path = "/projects") {
   useTabStore.setState({ activeProjectId: path.match(/^\/projects\/([^/]+)/)?.[1] ?? null })
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <QueryClientProvider client={testQueryClient()}>
-        <TooltipProvider>
-          <ControlledSidebar />
-        </TooltipProvider>
-        <Probe />
-      </QueryClientProvider>
-    </MemoryRouter>,
+  const projects = projectRows.map((p) => ({ ...PROJECT, ...p }))
+  http.route("/api/v1/projects/", {
+    data: projects,
+    meta: { ...LIST_META, limit: 100, count: projects.length, total: projects.length },
+  })
+  http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+  const urlId = path.match(/^\/projects\/([^/]+)/)?.[1]
+  for (const p of projects) routeProject(http, p)
+  if (urlId && !projects.some((p) => p.id === urlId)) routeProject(http, { ...PROJECT, id: urlId })
+  return renderApp(
+    <>
+      <ControlledSidebar />
+      <Probe />
+    </>,
+    { route: path, stub: http },
   )
 }
 
 describe("Sidebar blocks", () => {
-  it("orders logo, switcher, Search, then footer Settings, Admin, account", () => {
-    authState = {
-      ...authState,
-      mode: "authenticated",
-      user: { username: "ada", email: "ada@example.com", avatar_url: null },
-    }
+  it("orders logo, switcher, Search, then footer Settings, Admin, account", async () => {
     renderSidebar("/projects/A")
+    await accountReady()
 
     const logo = screen.getByRole("link", { name: "PyPSA App" })
     const switcher = screen.getByRole("button", { name: "Open a project" })
@@ -131,13 +104,9 @@ describe("Sidebar blocks", () => {
     expect(before(admin, account)).toBe(true)
   })
 
-  it("keeps the footer order Settings, Admin, account, with no Runs link", () => {
-    authState = {
-      ...authState,
-      mode: "authenticated",
-      user: { username: "ada", email: "ada@example.com", avatar_url: null },
-    }
+  it("keeps the footer order Settings, Admin, account, with no Runs link", async () => {
     renderSidebar("/projects/A")
+    await accountReady()
     const footer = document.querySelector('[data-slot="sidebar-footer"]')!
     const names = [...footer.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label"))
     expect(names).toEqual(["Settings", "Admin", "Account"])
@@ -210,7 +179,7 @@ describe("Sidebar toggle", () => {
   it("shows the expanded layout in the mobile sheet with desktopExpanded false", async () => {
     mobile.value = true
     useShellStore.setState({ desktopExpanded: false, recentProjects: ["A"] })
-    projectRows = [{ id: "A", name: "Alpha", effective_role: "owner" }]
+    projectRows = [{ id: "A", name: "Alpha" }]
     renderSidebar("/projects/A")
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
     expect(await screen.findByText("Networks")).toBeInTheDocument()
@@ -228,13 +197,9 @@ describe("Sidebar edge rail", () => {
         </SidebarProvider>
       )
     }
-    return render(
-      <MemoryRouter initialEntries={["/projects"]}>
-        <QueryClientProvider client={testQueryClient()}>
-          <Controlled />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
+    http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+    http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    return renderApp(<Controlled />, { route: "/projects", stub: http })
   }
 
   it("renders the rail and clicking it collapses the sidebar", async () => {
@@ -268,6 +233,8 @@ describe("Sidebar logo", () => {
   })
 
   it("shows the cached version in the tooltip before /version resolves", async () => {
+    http.route("/api/v1/version/", () => new Promise(() => {}))
+    http.route("/api/v1/auth/me", { detail: "Not authenticated" }, 401)
     localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.2.3", pypsa_version: "0.30.0" }))
     renderSidebar()
     expect(await hoverLogo()).toHaveTextContent("App 1.2.3 · PyPSA 0.30.0")
@@ -275,7 +242,7 @@ describe("Sidebar logo", () => {
 
   it("replaces the cached version with fresh data and recaches it", async () => {
     localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.0.0", pypsa_version: "0.30" }))
-    authState = { ...authState, version: { version: "2.0.0", pypsa_version: "0.35" } }
+    routeSession({ version: "2.0.0", pypsa_version: "0.35" })
     renderSidebar()
     expect(await hoverLogo()).toHaveTextContent("App 2.0.0 · PyPSA 0.35")
     expect(JSON.parse(localStorage.getItem("pypsa-version-cache")!)).toMatchObject({
@@ -284,23 +251,20 @@ describe("Sidebar logo", () => {
     })
   })
 
-  it("renders no v… badge text anywhere", () => {
-    authState = { ...authState, version: { version: "0.1.0a2.dev362+g1f07f5db.d20260821", pypsa_version: "0.35" } }
+  it("renders no v… badge text anywhere", async () => {
+    routeSession({ version: "0.1.0a2.dev362+g1f07f5db.d20260821", pypsa_version: "0.35" })
     renderSidebar()
+    await accountReady()
     expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument()
   })
 })
 
 describe("Sidebar collapsed rail", () => {
-  it("carries logo, one project tile, Search, Settings, Account and the rail, no explorer", () => {
-    authState = {
-      ...authState,
-      mode: "authenticated",
-      user: { username: "ada", email: "ada@example.com", avatar_url: null },
-    }
-    projectRows = [{ id: "A", name: "Alpha", effective_role: "owner" }]
+  it("carries logo, one project tile, Search, Settings, Account and the rail, no explorer", async () => {
+    projectRows = [{ id: "A", name: "Alpha" }]
     useShellStore.setState({ desktopExpanded: false, recentProjects: ["A"] })
     renderSidebar("/projects/A")
+    await accountReady()
 
     const present = (name: string | RegExp) =>
       screen.queryByRole("button", { name }) ?? screen.queryByRole("link", { name })
@@ -329,23 +293,23 @@ describe("Sidebar footer", () => {
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
   })
 
-  it("shows Send feedback in local mode", () => {
-    authState = { ...authState, deploymentMode: "local" }
+  it("shows Send feedback in local mode", async () => {
+    routeSession({ mode: "local" })
     renderSidebar("/settings")
-    expect(screen.getByRole("button", { name: "Send feedback" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Send feedback" })).toBeInTheDocument()
   })
 })
 
 describe("Sidebar gating", () => {
-  it("hides Admin unless the user may administer", () => {
-    authState = { ...authState, canAdminister: false }
+  it("hides Admin unless the user may administer", async () => {
+    routeSession({}, { ...ADMIN, role: "member" })
     renderSidebar()
+    await accountReady()
     expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument()
   })
 
-  it("shows Admin when the user may administer", () => {
-    authState = { ...authState, canAdminister: true }
+  it("shows Admin when the user may administer", async () => {
     renderSidebar()
-    expect(screen.getByRole("link", { name: "Admin" })).toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: "Admin" })).toBeInTheDocument()
   })
 })

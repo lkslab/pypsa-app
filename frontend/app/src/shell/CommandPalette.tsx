@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 import {
@@ -9,6 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { Kbd } from "@/components/ui/kbd"
 import { useSidebar } from "@/components/ui/sidebar"
 import { useActiveSessions } from "@/features/assistant"
@@ -34,6 +36,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const focused = useFocusedDescriptor()
   const networkPath = focused?.kind === "network" ? focused.path : undefined
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { runsEnabled, canAdminister, deploymentMode } = useAuth()
   // Same params as the sidebar and the project facet, so this shares their cache entry.
   const { data: projects } = useProjects()
@@ -62,8 +65,9 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       navigate,
       toggleSidebar,
       selectSession,
+      queryClient,
     }),
-    [networkPath, runsEnabled, canAdminister, inWorkspace, isLocal, canEditActiveProject, navigate, toggleSidebar, selectSession],
+    [networkPath, runsEnabled, canAdminister, inWorkspace, isLocal, canEditActiveProject, navigate, toggleSidebar, selectSession, queryClient],
   )
 
   const kindItems = lists.map((l) => (l.unavailable ? undefined : l.items))
@@ -132,7 +136,9 @@ export function CommandPalette() {
 
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
-      <PaletteBody onDone={() => setOpen(false)} />
+      <QueryBoundary>
+        <PaletteBody onDone={() => setOpen(false)} />
+      </QueryBoundary>
     </CommandDialog>
   )
 }

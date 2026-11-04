@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query"
 import type { ComponentType, ReactNode } from "react"
 import type { FieldCodec } from "./field-codecs"
 import type { FieldName, ScratchSection, TabDescriptor, TabKindId } from "./kinds"
@@ -27,10 +28,9 @@ export interface SectionDef<E = unknown, S extends Record<string, unknown> = Rec
   component: ComponentType<{ entity: E }>
 }
 
-/** Which project an artifact belongs to, as its own endpoint says. `missing` is a 404. */
+/** Which project an artifact belongs to, as its own endpoint says. A 404 throws to the tab boundary. */
 export interface Owner {
   projectId: string | undefined
-  missing: boolean
 }
 
 /** An edge between two artifacts in the explorer's link index. A network's id is its record path. */
@@ -51,12 +51,13 @@ export interface ExplorerCtx {
   projectId: string
   canEdit: boolean
   open(desc: TabDescriptor): void
+  /** The app's client, for actions that write the cache. */
+  queryClient: QueryClient
 }
 
 /** One kind's list for the active project. `unavailable` hides the category (runs off). */
 export interface ExplorerList<T> {
   items?: readonly T[]
-  isError: boolean
   unavailable?: boolean
 }
 
@@ -103,7 +104,7 @@ export interface TabKind<D extends { kind: string } = { kind: string }, E = unkn
   content: ComponentType
   Icon: ComponentType<{ className?: string }>
   useName(desc: D): string | undefined
-  /** The artifact's owning project. Unknown (undefined, not missing) while loading or on a non-404 error. */
+  /** The artifact's owning project. Unknown while loading. */
   useOwner(desc: D): Owner
   Glyph?: ComponentType<{ desc: D }>
   explorer?: ExplorerKind<T>

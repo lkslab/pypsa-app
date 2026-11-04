@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { MapGeoResponse, SourceValuesResponse } from "@/lib/api/client"
+import type { MapGeoResponse, SourceValuesResponse } from "@/lib/api/types"
 import type { MapData } from "../data/use-data"
 import { type BusTable, valuesBranchTable, valuesBusTable } from "../data/tables"
 import { aggregate, breakdown, buildGlyphs, glyphSize } from "./glyphs"

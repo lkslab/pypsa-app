@@ -1,4 +1,4 @@
-import type { RunStatus } from "@/lib/api/client"
+import type { RunStatus } from "@/lib/api/types"
 import { isTerminalRun } from "@/lib/api/queries"
 
 /**

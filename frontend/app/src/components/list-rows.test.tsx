@@ -55,7 +55,7 @@ describe("ErrorState", () => {
 
   it("does not read as an empty list", () => {
     render(<ErrorState error={new Error("boom")} />)
-    expect(screen.getByText(/could not load/i)).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("boom")
   })
 
   it("stringifies a thrown non-Error", () => {

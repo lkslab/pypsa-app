@@ -7,7 +7,7 @@ import { percentOf } from "@/lib/format"
 import { OUTCOME_LABEL } from "@/lib/monitor-status"
 import type { MonitorOutcomeStatus } from "@/lib/monitor-status"
 import { runStatusLabel } from "@/lib/run-status"
-import type { RunStatus } from "@/lib/api/client"
+import type { RunStatus } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
 
 const STATUS_VARIANT: Record<RunStatus, BadgeVariant> = {

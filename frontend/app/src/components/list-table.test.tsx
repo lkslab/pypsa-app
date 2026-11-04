@@ -1,13 +1,11 @@
 /**
- * The table shell behind every list surface. Queries here retry once and do not
- * refetch on focus, so the error row is the only way back from a blip — and the
- * rows are the only way into a network, run or report.
+ * The table shell behind every list surface: the rows are the only way into a
+ * network, run or report.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { ApiError } from "@/lib/api/client"
 import { ListTable, type ListColumn } from "./list-controls"
 
 interface Row {
@@ -31,8 +29,6 @@ const setup = (props: Partial<Parameters<typeof ListTable<Row>>[0]> = {}) =>
         columns={[]}
         rows={ROWS}
         isLoading={false}
-        error={null}
-        errorLabel="networks"
         primaryHeader="Name"
         primarySortField="name"
         sortBy="name"
@@ -46,28 +42,6 @@ const setup = (props: Partial<Parameters<typeof ListTable<Row>>[0]> = {}) =>
       />
     </TooltipProvider>,
   )
-
-describe("ListTable error row", () => {
-  it("offers a way back from a failed load", async () => {
-    const onRetry = vi.fn()
-    setup({ rows: undefined, error: new Error("boom"), onRetry })
-
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it("does not show a raw validation payload", () => {
-    setup({ rows: undefined, error: new ApiError(422, "") })
-
-    expect(screen.getByText(/could not load networks/i)).toBeInTheDocument()
-    expect(screen.queryByText(/loc/)).not.toBeInTheDocument()
-  })
-
-  it("distinguishes a dead backend from an empty list", () => {
-    setup({ rows: undefined, error: new Error("boom") })
-    expect(screen.queryByText("No networks yet")).not.toBeInTheDocument()
-  })
-})
 
 /** The <tr> for a row, which is what carries the keyboard affordance. */
 const rowFor = (name: string) => screen.getByText(name).closest("tr") as HTMLElement

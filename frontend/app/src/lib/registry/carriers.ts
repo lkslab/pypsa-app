@@ -4,7 +4,7 @@
  * facets and table) first, then the PyPSA-Eur tokens, then a stable hash.
  */
 import { useMemo } from "react"
-import type { ComponentDataResponse, NetworkDetail } from "@/lib/api/client"
+import type { ComponentDataResponse, NetworkDetail } from "@/lib/api/types"
 import { useComponentData, useNetworkDetail } from "@/lib/api/queries"
 import { useIsDark } from "@/lib/theme"
 import { CARRIER_TOKENS, type CarrierToken } from "./chart-tokens"

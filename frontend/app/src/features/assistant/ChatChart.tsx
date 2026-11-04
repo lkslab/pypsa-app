@@ -11,7 +11,7 @@ import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import type { ECharts } from "@/components/chart"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, ChartView } from "@/features/charts"
-import type { ChartPart, ChartRenderResponse } from "@/lib/api/client"
+import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
 import { AddToReportButton } from "./AddToReportButton"
 

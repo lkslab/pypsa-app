@@ -1,7 +1,7 @@
 /** ChangeCard renders its summary on the shared `EmbedCard` shell, never as a link. */
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import type { ChangeCardPart } from "@/lib/api/client"
+import type { ChangeCardPart } from "@/lib/api/types"
 import { ChangeCard } from "./ChangeCard"
 
 const PART: ChangeCardPart = {

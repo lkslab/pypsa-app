@@ -1,4 +1,5 @@
 /** The explorer's tree as plain data: lists, pins, folds and links in, sections of rows out. */
+import type { QueryClient } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import {
   KINDS,
@@ -21,7 +22,6 @@ export const EXPLORER_KINDS: readonly TabKind[] = (Object.values(KINDS) as unkno
 export interface KindList {
   kind: TabKindId
   items?: readonly unknown[]
-  isError: boolean
   unavailable?: boolean
 }
 
@@ -32,6 +32,7 @@ export interface ExplorerInput {
   foldedKinds: readonly TabKindId[]
   canEdit: boolean
   open(desc: TabDescriptor): void
+  queryClient: QueryClient
   activeKey: string | undefined
   source: LinkSource | null
 }
@@ -61,7 +62,6 @@ export interface ExplorerSectionModel {
   badge: { active: number; failed: boolean } | null
   actions: RowMenuItem[]
   body:
-    | { state: "error" }
     | { state: "empty"; message: string }
     | { state: "rows"; pinned: ExplorerRowModel[]; rows: ExplorerRowModel[] }
 }
@@ -76,7 +76,7 @@ interface RawRow {
 }
 
 export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
-  const ctx: ExplorerCtx = { projectId: input.projectId, canEdit: input.canEdit, open: input.open }
+  const ctx: ExplorerCtx = { projectId: input.projectId, canEdit: input.canEdit, open: input.open, queryClient: input.queryClient }
 
   const loaded = EXPLORER_KINDS.flatMap((kind) => {
     const list = input.lists.find((l) => l.kind === kind.id)
@@ -148,9 +148,8 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
       count: raw.length,
       badge: active > 0 || failed ? { active, failed } : null,
       actions: explorer.categoryActions(ctx),
-      body: list?.isError
-        ? { state: "error" as const }
-        : items && items.length === 0 && explorer.empty
+      body:
+        items && items.length === 0 && explorer.empty
           ? { state: "empty" as const, message: explorer.empty }
           : { state: "rows" as const, pinned: pinnedRaw.map((r) => finish(r, true)), rows },
     }

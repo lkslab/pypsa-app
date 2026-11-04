@@ -2,7 +2,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { projectFilterQ, useAgentSessions } from "@/lib/api/queries"
-import type { AgentSessionSummary } from "@/lib/api/client"
+import type { AgentSessionSummary } from "@/lib/api/types"
 import { isRecord, persisted } from "@/lib/persisted"
 import { useAuth } from "@/stores/auth"
 import { showChat } from "@/workspace/actions"
@@ -51,26 +51,30 @@ export function requestNewChat(projectId: string): void {
   showChat()
 }
 
-/** The session id to show: null is the composer; a gone or absent choice falls back to the latest. */
+/**
+ * The session id to show: null is the composer; undefined is pending, a remembered or absent choice
+ * waiting on the list; a gone choice falls back to the latest.
+ * A remembered id is only honoured once the list carries it, so its view is never read for a session that may be gone.
+ */
 export function resolveActiveSession(
   choice: string | null | undefined,
   sessions: AgentSessionSummary[] | undefined,
-): string | null {
+): string | null | undefined {
   if (choice === null) return null
-  if (choice !== undefined && (!sessions || sessions.some((s) => s.id === choice))) return choice
-  return sessions?.[0]?.id ?? null
+  if (choice !== undefined && sessions?.some((s) => s.id === choice)) return choice
+  if (!sessions) return undefined
+  return sessions[0]?.id ?? null
 }
 
 /** A project's session list and the id its choice resolves to. */
 export function useProjectSessions(projectId: string | undefined): {
   sessions: AgentSessionSummary[] | undefined
-  activeId: string | null
+  activeId: string | null | undefined
 } {
   const { mode } = useAuth()
   const choice = useActiveSessions((s) => (projectId ? s.activeSessions[projectId] : undefined))
-  const { data: sessions } = useAgentSessions(
-    projectId ? projectFilterQ(projectId) : undefined,
-    !!projectId && mode !== "loading",
-  )
+  const { data: sessions } = useAgentSessions(projectId ? projectFilterQ(projectId) : undefined, {
+    enabled: !!projectId && mode !== "loading",
+  })
   return { sessions, activeId: resolveActiveSession(choice, sessions) }
 }

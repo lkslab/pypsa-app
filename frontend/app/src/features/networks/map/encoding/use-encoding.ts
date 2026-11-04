@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo } from "react"
 import { parseColormap, type Colormap } from "@/components/map"
-import type { MapSourcesResponse } from "@/lib/api/client"
+import type { MapSourcesResponse } from "@/lib/api/types"
 import { useSetFields, useTabField } from "@/workspace"
 import {
   anyTimeVarying,

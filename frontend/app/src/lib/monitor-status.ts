@@ -1,4 +1,4 @@
-import type { CloneRefPart } from "@/lib/api/client"
+import type { CloneRefPart } from "@/lib/api/types"
 
 /**
  * One vocabulary for a settled monitor's outcome - a run, clone or subagent

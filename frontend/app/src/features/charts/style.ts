@@ -1,7 +1,7 @@
 /**
  * The colours and display names one rendered chart draws with, carriers through the registry resolver.
  */
-import type { ChartRenderResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { carrierColor, carrierName } from "@/lib/registry/carriers"
 import { chartTheme, type ChartTheme } from "@/lib/registry/chart-tokens"
 

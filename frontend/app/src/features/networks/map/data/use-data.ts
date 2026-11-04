@@ -1,6 +1,6 @@
 /** The map's five channel tables, one `useMapValues` query each, kept through `useLastDefined` so a mid-fetch bucket does not blank the map. */
 import { useMemo, useRef } from "react"
-import type { MapGeoResponse, MapSteps, SourceValuesResponse } from "@/lib/api/client"
+import type { MapGeoResponse, MapSteps, SourceValuesResponse } from "@/lib/api/types"
 import { useMapValues } from "@/lib/api/queries"
 import { channelTarget, formatSourceRef, type Channel, type ChannelResolution } from "../encoding/model"
 import type { MapEncoding } from "../encoding/use-encoding"
@@ -71,7 +71,7 @@ function useChannelValues(args: MapDataArgs, channel: Channel) {
     res.state === "active" ? res.entry : undefined,
     timeVarying ? time.request.step : undefined,
     timeVarying ? time.request.window : null,
-    res.state === "active",
+    { enabled: res.state === "active", throwOnError: false },
   )
 }
 

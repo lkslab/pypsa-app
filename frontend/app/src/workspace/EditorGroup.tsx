@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { FileStack } from "lucide-react"
 import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter"
-import { ErrorBoundary } from "@/components/ErrorBoundary"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -133,13 +133,18 @@ export function EditorGroup({
         // Keyed by the tab: content never has to handle its artifact changing under it.
         <TabProvider key={entry.key} groupId={group.id} entry={entry} isFocused={isFocused}>
           <ContentDropZone groupId={group.id}>
-            <OwnerGuard groupId={group.id} entry={entry}>
-              <ErrorBoundary>
-                <Suspense fallback={<Spinner />}>
-                  <Content />
-                </Suspense>
-              </ErrorBoundary>
-            </OwnerGuard>
+            <QueryBoundary
+              notFound={null}
+              onNotFound={() => useTabStore.getState().close(group.id, entry.key)}
+            >
+              <OwnerGuard groupId={group.id} entry={entry}>
+                <QueryBoundary notFound={<NotFound variant="link" className="bg-editor" />}>
+                  <Suspense fallback={<Spinner />}>
+                    <Content />
+                  </Suspense>
+                </QueryBoundary>
+              </OwnerGuard>
+            </QueryBoundary>
           </ContentDropZone>
         </TabProvider>
       )}

@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router"
-import { ErrorBoundary } from "@/components/ErrorBoundary"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { Spinner } from "@/components/ui/spinner"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -26,7 +26,7 @@ const Landing = lazy(() => import("@/features/assistant/Landing"))
 export function AppRoutes() {
   const { pathname } = useLocation()
   return (
-    <ErrorBoundary resetKey={pathname}>
+    <QueryBoundary resetKey={pathname}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -46,7 +46,7 @@ export function AppRoutes() {
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
-    </ErrorBoundary>
+    </QueryBoundary>
   )
 }
 

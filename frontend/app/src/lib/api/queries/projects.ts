@@ -1,34 +1,39 @@
 /**
  * Projects: their metadata, workdir tree, workflow diffs, and membership.
  */
-import { useEffect, useRef } from "react"
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
-import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
-import {
-  api,
-  isNotFound,
-  unwrap,
-  unwrapVoid,
-  type MemberLookupResponse,
-  type ProjectCreate,
-  type ProjectListResponse,
-  type ProjectMemberListResponse,
-  type ProjectMemberResponse,
-  type ProjectRegisterRequest,
-  type ProjectUpdate,
-  type UserPublicResponse,
-} from "../client"
-import { invalidateProjectLists, invalidateRunLists, keys } from "./keys"
-import { showApiError, type FilterAst } from "./shared"
+import { ROLE_LABEL } from "@/lib/roles"
+import type { paths } from "../schema"
+import { api, unwrap, unwrapVoid } from "../client"
+import type { MemberLookupResponse, ProjectCreate, ProjectMemberListResponse, ProjectMemberResponse, ProjectRegisterRequest, ProjectUpdate, UserPublicResponse } from "../types"
+import { agentKeys } from "./agent"
+import { networkKeys } from "./networks"
+import { reportKeys } from "./reports"
+import { invalidateRunLists } from "./runs"
+import { gated, showApiError, type FilterAst, type ReadOptions } from "./shared"
 
-export interface ProjectListParams {
-  offset?: number
-  limit?: number
-  sort_by?: string
-  sort_dir?: "asc" | "desc"
-  filter_q?: string
+export type ProjectListParams = NonNullable<paths["/api/v1/projects/"]["get"]["parameters"]["query"]>
+
+export const projectKeys = {
+  lists: () => ["projects"] as const,
+  list: (params: ProjectListParams) => ["projects", params] as const,
+  /** Every per-project query, across every id: the assign menu's blast radius. */
+  root: () => ["project"] as const,
+  detail: (id: string | undefined) => ["project", id] as const,
+  contents: (id: string | undefined) => ["project", id, "contents"] as const,
+  workdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path] as const,
+  /** The whole workdir tree of one project, every directory at once. */
+  workdirRoot: (projectId: string) => ["project", projectId, "workdir"] as const,
+  members: (id: string | undefined) => ["project", id, "members"] as const,
+  /** One search's results, nested under the member list its own invalidation also covers. */
+  memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q] as const,
+  fsBrowse: (path: string | undefined) => ["fs-browse", path] as const,
+}
+
+export const invalidateProjectLists = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: projectKeys.lists() })
 }
 
 /** Filter value that scopes a network or run list to one project. */
@@ -41,118 +46,68 @@ export const projectFilterQ = (projectId: string) =>
  */
 export const PROJECT_NAME_LOOKUP: ProjectListParams = { limit: 100, sort_by: "name", sort_dir: "asc" }
 
-export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP) {
-  return useQuery<ProjectListResponse>({
-    queryKey: keys.projectsList(params),
-    queryFn: async () => unwrap(await api.GET("/api/v1/projects/", { params: { query: params } })),
-    placeholderData: keepPreviousData,
+export const projectsQuery = (params: ProjectListParams = PROJECT_NAME_LOOKUP) =>
+  queryOptions({
+    queryKey: projectKeys.list(params),
+    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/projects/", { signal, params: { query: params } })),
     staleTime: 60_000,
   })
+
+export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP, opts?: ReadOptions) {
+  return useQuery({ ...projectsQuery(params), placeholderData: keepPreviousData, ...opts })
 }
 
-/**
- * A project's workflow clone status, one of absent, cloning, ready or failed.
- * Polls every 2s while cloning, off otherwise, so a watcher tracks a clone
- * landing without a manual refresh. When a poll observes cloning flip to
- * ready, the project itself is invalidated too, since that is when its own
- * workflow_url/workflow_sha actually land.
- */
-export function useWorkflowStatus(projectId: string) {
-  const qc = useQueryClient()
-  const query = useQuery({
-    queryKey: keys.workflowStatus(projectId),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/workflow", {
-          params: { path: { project_id: projectId } },
-        }),
-      ),
-    refetchInterval: (query) => (query.state.data?.status === "cloning" ? 2000 : false),
-  })
-
-  const prevStatus = useRef(query.data?.status)
-  useEffect(() => {
-    if (prevStatus.current === "cloning" && query.data?.status === "ready") {
-      qc.invalidateQueries({ queryKey: keys.project(projectId) })
-    }
-    prevStatus.current = query.data?.status
-  }, [query.data?.status, projectId, qc])
-
-  return query
-}
-
-export function useProject(id: string | undefined) {
-  return useQuery({
-    queryKey: keys.project(id),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/projects/{project_id}", { params: { path: { project_id: id! } } })),
+export const projectQuery = (id: string | undefined) =>
+  queryOptions({
+    queryKey: projectKeys.detail(id),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/projects/{project_id}", { signal, params: { path: { project_id: id! } } })),
     enabled: !!id,
     staleTime: 60_000,
-    retry: (count, error) => !isNotFound(error) && count < 1,
   })
+
+export function useProject(id: string | undefined, opts?: ReadOptions) {
+  const query = projectQuery(id)
+  return useQuery({ ...query, ...gated(query, opts) })
 }
 
-/** What a project holds, the delete's blast radius and the project outline. */
-export function useProjectContents(id: string | undefined) {
-  return useQuery({
-    queryKey: keys.projectContents(id),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/contents", {
-          params: { path: { project_id: id! } },
-        }),
-      ),
+export const projectContentsQuery = (id: string | undefined) =>
+  queryOptions({
+    queryKey: projectKeys.contents(id),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/projects/{project_id}/contents", { signal, params: { path: { project_id: id! } } })),
     enabled: !!id,
     staleTime: 30_000,
   })
+
+/** What a project holds, the delete's blast radius and the project outline. */
+export function useProjectContents(id: string | undefined, opts?: ReadOptions) {
+  const query = projectContentsQuery(id)
+  return useQuery({ ...query, ...gated(query, opts) })
 }
+
+export const workdirDirQuery = (projectId: string | undefined, path: string) =>
+  queryOptions({
+    queryKey: projectKeys.workdir(projectId, path),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/workdir", {
+          signal,
+          params: { path: { project_id: projectId! }, query: { path } },
+        }),
+      ),
+    enabled: !!projectId,
+    staleTime: 30_000,
+  })
 
 /**
  * One directory of the project workdir, `""` for the root. The tree mounts one
  * query per expanded directory, so a run page mounting with `live` polls exactly
  * the directories on screen, at the same cadence the run itself polls.
  */
-export function useWorkdirDir(projectId: string | undefined, path: string, live = false) {
-  return useQuery({
-    queryKey: keys.projectWorkdir(projectId, path),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/workdir", {
-          params: { path: { project_id: projectId! }, query: { path } },
-        }),
-      ),
-    enabled: !!projectId,
-    refetchInterval: live ? 5000 : false,
-    staleTime: 30_000,
-  })
-}
-
-/**
- * Clone a workflow into a project's empty workdir. `workflow` is a git URL,
- * callers never send the agent's default (`null`). Invalidates the workflow
- * status so the queued clone (`cloning`) shows right away, and also
- * invalidates the project, though it is usually a no-op this early since the
- * clone has not landed yet. The
- * project row's own workflow_url/workflow_sha only change once it does,
- * which `useWorkflowStatus`'s own cloning-to-ready transition invalidates
- * again.
- */
-export function useCloneWorkflow(projectId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (body: { workflow: string | null; ref?: string }) =>
-      unwrap(
-        await api.POST("/api/v1/projects/{project_id}/workflow", {
-          params: { path: { project_id: projectId } },
-          body,
-        }),
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.workflowStatus(projectId) })
-      qc.invalidateQueries({ queryKey: keys.project(projectId) })
-    },
-    onError: showApiError,
-  })
+export function useWorkdirDir(projectId: string | undefined, path: string, live = false, opts?: ReadOptions) {
+  const query = workdirDirQuery(projectId, path)
+  return useQuery({ ...query, refetchInterval: live ? 5000 : false, ...gated(query, opts) })
 }
 
 export function useCreateProject() {
@@ -167,25 +122,27 @@ export function useCreateProject() {
   })
 }
 
+export const browseDirectoryQuery = (path: string | undefined) =>
+  queryOptions({
+    queryKey: projectKeys.fsBrowse(path),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/projects/browse", { signal, params: { query: { path } } })),
+    staleTime: 0,
+  })
+
 /**
  * Lists one directory's children for the picker, local mode only. Not cached,
  * since the filesystem changes under us. Undefined path means the working directory.
  */
-export function useBrowseDirectory(path: string | undefined) {
-  return useQuery({
-    queryKey: keys.fsBrowse(path),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/projects/browse", { params: { query: { path } } })),
-    // Keeps the previous listing on screen while the next loads, so navigating doesn't blank the picker.
-    placeholderData: keepPreviousData,
-    staleTime: 0,
-  })
+export function useBrowseDirectory(path: string | undefined, opts?: ReadOptions) {
+  // Keeps the previous listing on screen while the next loads, so navigating doesn't blank the picker.
+  return useQuery({ ...browseDirectoryQuery(path), placeholderData: keepPreviousData, ...opts })
 }
 
 /**
  * Registers an existing checkout as a project, local mode only. Synchronous,
  * the directory must already be a git checkout, so this resolves with the
- * project straight away, no task machinery.
+ * project straight away.
  */
 export function useRegisterProject() {
   const qc = useQueryClient()
@@ -229,13 +186,13 @@ export function useUpdateProject(id: string) {
     mutationFn: async (body: ProjectUpdate) =>
       unwrap(await api.PATCH("/api/v1/projects/{project_id}", { params: { path: { project_id: id } }, body })),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.project(id) })
+      qc.invalidateQueries({ queryKey: projectKeys.detail(id) })
       invalidateProjectLists(qc)
       // instance_visible reaches every object in the project, so every list
       // holding one is stale too.
       invalidateRunLists(qc)
-      qc.invalidateQueries({ queryKey: keys.reports() })
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: reportKeys.lists() })
+      qc.invalidateQueries({ queryKey: agentKeys.sessions() })
     },
     onError: showApiError,
   })
@@ -253,13 +210,13 @@ export function useDeleteProject() {
     onSuccess: (data, id) => {
       // The server knows whether this was a delete or an unregister, so the message comes from it.
       toast.success(data.message)
-      qc.removeQueries({ queryKey: keys.project(id) })
-      qc.removeQueries({ queryKey: keys.projectNetworks(id) })
-      qc.removeQueries({ queryKey: keys.projectNetworkData(id) })
+      qc.removeQueries({ queryKey: projectKeys.detail(id) })
+      qc.removeQueries({ queryKey: networkKeys.list(id) })
+      qc.removeQueries({ queryKey: networkKeys.project(id) })
       invalidateProjectLists(qc)
       invalidateRunLists(qc)
-      qc.invalidateQueries({ queryKey: keys.reports() })
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: reportKeys.lists() })
+      qc.invalidateQueries({ queryKey: agentKeys.sessions() })
     },
     onError: showApiError,
   })
@@ -268,28 +225,40 @@ export function useDeleteProject() {
 // ---------- Membership ----------
 
 const invalidateMembership = (qc: ReturnType<typeof useQueryClient>, projectId: string) => {
-  // projectMembers is a prefix of every memberLookup key, so this also drops cached searches.
-  qc.invalidateQueries({ queryKey: keys.projectMembers(projectId) })
-  qc.invalidateQueries({ queryKey: keys.project(projectId) })
+  // members is a prefix of every memberLookup key, so this also drops cached searches.
+  qc.invalidateQueries({ queryKey: projectKeys.members(projectId) })
+  qc.invalidateQueries({ queryKey: projectKeys.detail(projectId) })
 }
 
-export function useProjectMembers(projectId: string | undefined) {
-  return useQuery<ProjectMemberListResponse>({
-    queryKey: keys.projectMembers(projectId),
-    queryFn: async () =>
+export const projectMembersQuery = (projectId: string | undefined) =>
+  queryOptions({
+    queryKey: projectKeys.members(projectId),
+    queryFn: async ({ signal }): Promise<ProjectMemberListResponse> =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/members", {
+          signal,
           params: { path: { project_id: projectId! } },
         }),
       ),
     enabled: !!projectId,
   })
+
+export function useProjectMembers(projectId: string | undefined, opts?: ReadOptions) {
+  const query = projectMembersQuery(projectId)
+  return useQuery({ ...query, ...gated(query, opts) })
 }
+
+type AddMemberBody = NonNullable<
+  paths["/api/v1/projects/{project_id}/members"]["post"]["requestBody"]
+>["content"]["application/json"]
+type ChangeRoleBody = NonNullable<
+  paths["/api/v1/projects/{project_id}/members/{user_id}"]["patch"]["requestBody"]
+>["content"]["application/json"]
 
 export function useAddMember(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (body: { user_id: string; role: ProjectRole }): Promise<ProjectMemberResponse> =>
+    mutationFn: async (body: AddMemberBody): Promise<ProjectMemberResponse> =>
       unwrap(
         await api.POST("/api/v1/projects/{project_id}/members", {
           params: { path: { project_id: projectId } },
@@ -307,7 +276,7 @@ export function useAddMember(projectId: string) {
 export function useChangeMemberRole(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ userId, role }: { userId: string; role: ProjectRole }) =>
+    mutationFn: async ({ userId, role }: { userId: string; role: ChangeRoleBody["role"] }) =>
       unwrap(
         await api.PATCH("/api/v1/projects/{project_id}/members/{user_id}", {
           params: { path: { project_id: projectId, user_id: userId } },
@@ -347,20 +316,23 @@ async function lookupMemberResponse(projectId: string, q: string): Promise<Membe
   )
 }
 
+export const memberLookupQuery = (projectId: string | undefined, q: string) =>
+  queryOptions({
+    queryKey: projectKeys.memberLookup(projectId, q),
+    queryFn: async (): Promise<MemberLookupResponse> => lookupMemberResponse(projectId!, q),
+    enabled: !!projectId && q.length >= 2,
+    staleTime: 30_000,
+  })
+
 /**
  * Users an owner's search box can offer to add. The substring-vs-exact behaviour
  * behind `q` is a settings-gated backend concern (`sharing.memberLookup`); this
  * hook just calls the endpoint the schema exposes either way and only fires past
  * two characters, so a single keystroke doesn't round-trip.
  */
-export function useMemberLookup(projectId: string | undefined, q: string, enabled: boolean) {
-  const trimmed = q.trim()
-  return useQuery<MemberLookupResponse>({
-    queryKey: keys.memberLookup(projectId, trimmed),
-    queryFn: async () => lookupMemberResponse(projectId!, trimmed),
-    enabled: enabled && !!projectId && trimmed.length >= 2,
-    staleTime: 30_000,
-  })
+export function useMemberLookup(projectId: string | undefined, q: string, opts?: ReadOptions) {
+  const query = memberLookupQuery(projectId, q.trim())
+  return useQuery({ ...query, ...gated(query, opts) })
 }
 
 /**

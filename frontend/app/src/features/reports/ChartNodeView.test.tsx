@@ -4,17 +4,23 @@
  * shows on a refusal, and a node without a usable definition says what is missing.
  */
 import userEvent from "@testing-library/user-event"
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
-import type { ChartRenderResponse } from "@/lib/api/client"
-import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import type { ChartRenderResponse } from "@/lib/api/types"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { newReportEditor } from "./doc/editor"
 
 const setOption = vi.fn()
 const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
+
+let http: FetchStub
+
+beforeEach(() => {
+  http = stubFetch()
+})
 
 afterEach(() => vi.clearAllMocks())
 
@@ -31,23 +37,27 @@ const RENDERED: ChartRenderResponse = {
 
 function mount(markdown: string) {
   const editor = newReportEditor({ content: markdown, editable: true, projectId: PROJECT })
-  render(<EditorContent editor={editor} />, { wrapper: wrapper(testQueryClient()) })
+  renderApp(<EditorContent editor={editor} />, { stub: http })
   return editor
 }
 
 describe("ChartNodeView", () => {
   it("renders from the inline definition via the render POST, framed by its attrs", async () => {
-    const http = stubFetch()
     http.route("/api/v1/charts/render", RENDERED)
 
     mount(DIRECTIVE)
 
     await waitFor(() => expect(setOption).toHaveBeenCalled())
-    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
+    expect(apiRequests(http).find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
       method: "POST",
       body: {
         project_id: PROJECT,
-        definition: { source: "statistics", form: "bar", query: { metric: "installed_capacity" }, networks: [NET] },
+        definition: {
+          source: "statistics",
+          form: "bar",
+          query: { metric: "installed_capacity" },
+          networks: [NET],
+        },
       },
     })
     // The lone node is selected, so its frame fields are inputs.
@@ -56,20 +66,18 @@ describe("ChartNodeView", () => {
   })
 
   it("carries the facet attr into the render POST body", async () => {
-    const http = stubFetch()
     http.route("/api/v1/charts/render", RENDERED)
 
     mount(DIRECTIVE.replace(/\}$/, ' facet="network"}'))
 
     await waitFor(() => expect(setOption).toHaveBeenCalled())
-    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
+    expect(apiRequests(http).find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
       method: "POST",
       body: { definition: { facet: "network" } },
     })
   })
 
   it("shows the server's 404 detail naming the path", async () => {
-    const http = stubFetch()
     http.route("/api/v1/charts/render", { detail: `${NET} is no record in this project` }, 404)
 
     mount(DIRECTIVE)
@@ -78,28 +86,23 @@ describe("ChartNodeView", () => {
   })
 
   it("says what is missing from an incomplete definition and does not post", () => {
-    const http = stubFetch()
-
     mount(`::chart{source="statistics" form="bar" networks="not json"}`)
 
     expect(screen.getByText(/definition is incomplete: networks is not valid JSON/)).toBeInTheDocument()
-    expect(http.requests.some((r) => r.path === "/api/v1/charts/render")).toBe(false)
+    expect(apiRequests(http).some((r) => r.path === "/api/v1/charts/render")).toBe(false)
   })
 
   it("flags a node with no source", () => {
-    stubFetch()
     mount(`::chart{networks='["a"]'}`)
     expect(screen.getByText(/definition is incomplete: no source/)).toBeInTheDocument()
   })
 
   it("flags a node written without a form", () => {
-    stubFetch()
     mount(`::chart{source="sankey" networks='["a"]'}`)
     expect(screen.getByText(/definition is incomplete: no form/)).toBeInTheDocument()
   })
 
   it("shows unknown attrs in the edit popover and writes them back on save", async () => {
-    const http = stubFetch()
     http.route("/api/v1/charts/render", RENDERED)
     const editor = mount(DIRECTIVE.slice(0, -1) + ' legacy="x"}')
     await waitFor(() => expect(setOption).toHaveBeenCalled())
@@ -117,7 +120,6 @@ describe("ChartNodeView", () => {
   })
 
   it("edits the directive in place and rejects junk", async () => {
-    const http = stubFetch()
     http.route("/api/v1/charts/render", RENDERED)
     const editor = mount(DIRECTIVE)
     await waitFor(() => expect(setOption).toHaveBeenCalled())

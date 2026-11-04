@@ -17,7 +17,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
-import type { UserRole } from "@/lib/api/client"
+import type { UserRole } from "@/lib/api/types"
 import { humanize } from "@/lib/format"
 import { USER_ROLES, useCreateUser, useResetUserPassword } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"

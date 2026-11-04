@@ -5,7 +5,7 @@
  * shows the user an action the server will refuse.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, type FetchStub } from "@/test/query-harness"
+import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { DEFAULT_FRAME, groupsOf, useTabStore } from "@/workspace"
 import {
   commands,
@@ -32,6 +32,7 @@ const FULL: CommandCtx = {
   navigate,
   toggleSidebar,
   selectSession: () => {},
+  queryClient: testQueryClient(),
 }
 
 describe("groupedCommands", () => {
@@ -158,11 +159,12 @@ describe("groupedCommands", () => {
 describe("create.report", () => {
   let fetchStub: FetchStub
   const create = commands.find((c) => c.id === "create.report")!
+  const queryClient = testQueryClient()
 
   /** Run the command, returning the routes it navigated to. */
   const run = (ctx: Partial<CommandCtx> = {}) => {
     const routes: string[] = []
-    create.run({ navigate: (to) => routes.push(to), toggleSidebar, selectSession: () => {}, ...ctx })
+    create.run({ navigate: (to) => routes.push(to), toggleSidebar, selectSession: () => {}, queryClient, ...ctx })
     return routes
   }
 

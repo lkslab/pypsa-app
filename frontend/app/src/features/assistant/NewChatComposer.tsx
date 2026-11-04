@@ -11,7 +11,7 @@ import {
   useReport,
   type OutgoingMessage,
 } from "@/lib/api/queries"
-import type { SkillName } from "@/lib/api/client"
+import type { SkillName } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import {

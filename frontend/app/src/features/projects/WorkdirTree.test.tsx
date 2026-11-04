@@ -6,15 +6,11 @@
  * network file converts on its own, so there is nothing to promote),
  * click-driven expansion held locally by each mounted tree, and the empty states.
  */
-import { render, screen, within } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub, type RecordedRequest } from "@/test/query-harness"
+import { apiRequests, renderApp, stubFetch, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import { WorkdirTree } from "./WorkdirTree"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 const WORKDIR = `/api/v1/projects/${PROJECT_ID}/workdir`
@@ -31,16 +27,12 @@ const routeDirs = (byPath: Record<string, Entry[]>) =>
   })
 
 const dirRequests = (path: string) =>
-  http.requests.filter((r) => r.path === WORKDIR && (new URL(r.url).searchParams.get("path") ?? "") === path)
+  apiRequests(http).filter(
+    (r) => r.path === WORKDIR && (new URL(r.url).searchParams.get("path") ?? "") === path,
+  )
 
 const mount = (props: { live?: boolean } = {}) => {
-  const client = testQueryClient()
-  const Wrapper = wrapper(client)
-  return render(
-    <Wrapper>
-      <WorkdirTree projectId={PROJECT_ID} {...props} />
-    </Wrapper>,
-  )
+  return renderApp(<WorkdirTree projectId={PROJECT_ID} {...props} />, { stub: http })
 }
 
 beforeEach(() => {
@@ -123,17 +115,16 @@ describe("WorkdirTree", () => {
       "": [{ name: "results", path: "results", kind: "dir", size: null }],
       results: [{ name: "base.nc", path: "results/base.nc", kind: "file", size: 2048 }],
     })
-    const client = testQueryClient()
-    const Wrapper = wrapper(client)
-    render(
-      <Wrapper>
+    renderApp(
+      <>
         <div data-testid="tree-a">
           <WorkdirTree projectId={PROJECT_ID} />
         </div>
         <div data-testid="tree-b">
           <WorkdirTree projectId={PROJECT_ID} />
         </div>
-      </Wrapper>,
+      </>,
+      { stub: http },
     )
 
     await screen.findAllByText("results")
@@ -163,8 +154,11 @@ describe("WorkdirTree", () => {
     }
   })
 
-  it("shows a retry inside a failed directory without touching the root", async () => {
-    routeDirs({ "": [{ name: "broken", path: "broken", kind: "dir", size: null }] })
+  it("throws a failed directory to the boundary, whose retry refetches it", async () => {
+    routeDirs({
+      "": [{ name: "broken", path: "broken", kind: "dir", size: null }],
+      broken: [{ name: "inner.txt", path: "broken/inner.txt", kind: "file", size: 1 }],
+    })
     mount()
     await screen.findByText("broken")
 
@@ -172,9 +166,11 @@ describe("WorkdirTree", () => {
     http.reply({ detail: "boom" }, 500)
     await userEvent.click(screen.getByText("broken"))
 
-    // The child errored, the root row is still on screen.
-    expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument()
-    expect(screen.getByText("broken")).toBeInTheDocument()
+    expect(await screen.findByText("boom")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    // The boundary remounts the tree, so the directory opens again from collapsed.
+    await userEvent.click(await screen.findByText("broken"))
+    expect(await screen.findByText("inner.txt")).toBeInTheDocument()
   })
 
   it("shows an empty state for a project with no files", async () => {

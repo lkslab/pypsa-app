@@ -1,14 +1,13 @@
 import { useState, type FormEvent } from "react"
 import { Link, Navigate, useSearchParams } from "react-router"
 import { Eye, EyeOff } from "lucide-react"
-import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { IconButton } from "@/components/icon-button"
 import pypsaLogo from "@/assets/pypsa-logo.svg"
-import { ApiError, errorMessage } from "@/lib/api/client"
-import { useLogin } from "@/lib/api/queries"
+import { ApiError } from "@/lib/api/errors"
+import { useLogin, toast } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import type { paths } from "@/lib/api/schema"
@@ -65,7 +64,7 @@ export default function LoginPage() {
       } else if (err instanceof ApiError && err.status === 401) {
         setError("Incorrect username or password.")
       } else {
-        setError(errorMessage(err))
+        setError(err instanceof Error ? err.message : String(err))
       }
     }
   }

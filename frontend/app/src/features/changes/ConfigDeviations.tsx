@@ -4,7 +4,7 @@
  * detail Config tab.
  */
 import { GitCompareArrows } from "lucide-react"
-import type { ConfigDeviation } from "@/lib/api/client"
+import type { ConfigDeviation } from "@/lib/api/types"
 
 /** Config values are arbitrary YAML leaves, rendered as compact JSON. */
 function renderValue(value: unknown): string {
