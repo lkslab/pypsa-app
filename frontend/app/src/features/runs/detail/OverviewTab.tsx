@@ -3,6 +3,7 @@ import { Link } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { DetailSkeleton } from "@/components/skeletons"
 import { isTerminalRun, useProjectNetworks, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/types"
 import { RunStatusBadge } from "@/components/run-status"
@@ -30,13 +31,15 @@ export function OverviewTab({
 }) {
   const failed = run.status === "FAILED" || run.status === "CRASHED"
   const terminal = isTerminalRun(run.status)
-  const { data: jobs } = useRunJobs(run.id, !terminal)
-  const { data: listing } = useProjectNetworks(run.project_id)
+  const { data: jobs, isPending: jobsPending } = useRunJobs(run.id, !terminal)
+  const { data: listing, isPending: networksPending } = useProjectNetworks(run.project_id)
   const networks = (listing?.data ?? []).filter((n) => n.run_id === run.id && n.state === "ready")
   const failedJob = run.failed_job
   const job = failedJob
     ? jobs?.jobs?.find((j) => j.snakemake_job_id === failedJob.snakemake_job_id)
     : undefined
+
+  if (jobsPending || networksPending) return <DetailSkeleton />
 
   return (
     <ScrollArea className="h-full">

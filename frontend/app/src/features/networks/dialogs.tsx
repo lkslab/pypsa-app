@@ -18,11 +18,7 @@ import { Separator } from "@/components/ui/separator"
 import { useCreateProject, useUploadNetwork } from "@/lib/api/queries"
 import { stemOf } from "@/lib/stem"
 import { useAuth } from "@/stores/auth"
-
-interface DialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
+import type { DialogProps } from "@/stores/dialogs"
 
 /** A file or URL's stem, the last path segment stemmed the same way the
  *  backend names a single-file registration's project. `undefined` when
@@ -53,12 +49,8 @@ function pickedStem(source: { file: File } | { url: string }): string | undefine
  * workspace. Without one, the dialog creates a project of its own, named
  * after the picked file or URL's stem, and imports into that instead.
  */
-export function UploadNetworkDialog({
-  open,
-  onOpenChange,
-  initialFile,
-  projectId,
-}: DialogProps & { initialFile?: File; projectId?: string }) {
+export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"upload-network">) {
+  const { file: initialFile, projectId } = request
   const { deploymentMode } = useAuth()
   const isLocal = deploymentMode === "local"
   const navigate = useNavigate()
@@ -100,7 +92,7 @@ export function UploadNetworkDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Upload network</DialogTitle>

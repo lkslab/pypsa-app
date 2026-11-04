@@ -3,7 +3,7 @@ import type { ComponentType } from "react"
 import { create } from "zustand"
 import { SETTINGS_SECTION_IDS, type SettingsSectionId } from "@/lib/settings-sections"
 import type { AuthMode, DeploymentMode } from "@/stores/auth"
-import { AgentModelsPanel } from "./AgentModelsPanel"
+import { AgentModelsPanel } from "@/features/admin"
 import { AboutSection, AccountSection, GeneralSection } from "./panes"
 
 export interface SettingsSectionDef {

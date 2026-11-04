@@ -1,5 +1,6 @@
 import { ShieldOff } from "lucide-react"
 import { QueryBoundary } from "@/components/QueryBoundary"
+import { PageSkeleton } from "@/components/skeletons"
 import { Card } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { SectionBar } from "@/workspace"
@@ -38,7 +39,7 @@ export default function AdminPage() {
   // baseline stands over the access-denied state.
   useDocumentTitle(canAdminister ? `Admin · ${resourceLabel(active)}` : undefined)
 
-  if (mode === "loading") return null
+  if (mode === "loading") return <PageSkeleton />
   if (!canAdminister)
     return (
       <Empty className="h-full border-0">

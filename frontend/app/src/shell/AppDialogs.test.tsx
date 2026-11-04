@@ -5,7 +5,7 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useDialogStore } from "@/stores/dialogs"
+import { type DialogRequest, useDialogStore } from "@/stores/dialogs"
 import { renderApp, stubFetch } from "@/test/query-harness"
 import { AppDialogs } from "./AppDialogs"
 
@@ -23,10 +23,24 @@ describe("AppDialogs", () => {
     useDialogStore.setState({ open: { kind: "delete-project", projectId: "A" } })
     renderApp(<AppDialogs />, { stub })
 
-    const [message] = await screen.findAllByText("Project unavailable")
+    // The first test pays the cold import of the lazy dialog chunk, which can pass the 1s default.
+    const [message] = await screen.findAllByText("Project unavailable", undefined, { timeout: 5000 })
     expect(message.closest('[role="dialog"]')).not.toBeNull()
 
     await userEvent.keyboard("{Escape}")
     await waitFor(() => expect(useDialogStore.getState().open).toBeNull())
+  })
+
+  it.each<[DialogRequest, string]>([
+    [{ kind: "cancel-run", id: "r1", label: "pypsa-eur" }, "Cancel run?"],
+    [{ kind: "delete-run", id: "r1", label: "pypsa-eur" }, "Delete run?"],
+    [{ kind: "delete-network", projectId: "A", path: "n1", label: "grid.nc" }, "Delete network?"],
+    [{ kind: "delete-user", id: "u1", label: "maggie" }, "Delete user?"],
+    [{ kind: "delete-session", id: "s1", label: "Grid study" }, "Delete chat?"],
+  ])("opens the confirm for a %j request", async (request, title) => {
+    useDialogStore.setState({ open: request })
+    renderApp(<AppDialogs />, { stub: stubFetch() })
+
+    expect(await screen.findByRole("heading", { name: title })).toBeTruthy()
   })
 })

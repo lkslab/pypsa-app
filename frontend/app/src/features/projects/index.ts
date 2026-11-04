@@ -7,3 +7,5 @@
 export { default as ProjectsListPage } from "./ProjectsListPage"
 export { WorkdirTree } from "./WorkdirTree"
 export { useNewProject } from "./new-project"
+export { createdColumn } from "./columns"
+export { ProjectNameCell } from "./ProjectNameCell"

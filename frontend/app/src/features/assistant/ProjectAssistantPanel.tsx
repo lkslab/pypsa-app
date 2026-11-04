@@ -205,7 +205,7 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
               <DropdownMenuItem
                 onClick={() =>
                   showDialog({
-                    kind: "deleteSession",
+                    kind: "delete-session",
                     id: active.id,
                     label: view?.name ?? active.name,
                   })

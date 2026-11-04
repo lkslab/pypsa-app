@@ -109,8 +109,8 @@ export const RUN_KIND = {
       return [
         ...(isTerminalRun(r.status)
           ? []
-          : [{ label: "Cancel run", icon: Ban, onSelect: () => showDialog({ kind: "cancelRun", id: r.id, label }) }]),
-        { label: "Delete", icon: Trash2, destructive: true, onSelect: () => showDialog({ kind: "deleteRun", id: r.id, label }) },
+          : [{ label: "Cancel run", icon: Ban, onSelect: () => showDialog({ kind: "cancel-run", id: r.id, label }) }]),
+        { label: "Delete", icon: Trash2, destructive: true, onSelect: () => showDialog({ kind: "delete-run", id: r.id, label }) },
       ]
     },
     categoryActions: () => [],

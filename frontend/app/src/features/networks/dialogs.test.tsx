@@ -25,7 +25,7 @@ beforeEach(() => {
 
 const setup = (auth?: RenderAppOptions["auth"]) => {
   const onOpenChange = vi.fn()
-  renderApp(<UploadNetworkDialog open onOpenChange={onOpenChange} projectId={PROJECT_ID} />, { stub: http, auth })
+  renderApp(<UploadNetworkDialog request={{ kind: "upload-network", projectId: PROJECT_ID }} onOpenChange={onOpenChange} />, { stub: http, auth })
   return { onOpenChange }
 }
 
@@ -172,7 +172,7 @@ describe("UploadNetworkDialog with no project", () => {
     const onOpenChange = vi.fn()
     renderApp(
       <>
-        <UploadNetworkDialog open onOpenChange={onOpenChange} />
+        <UploadNetworkDialog request={{ kind: "upload-network" }} onOpenChange={onOpenChange} />
         <LocationProbe />
       </>,
       { stub: http },

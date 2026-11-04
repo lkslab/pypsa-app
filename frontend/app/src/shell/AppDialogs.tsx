@@ -11,7 +11,6 @@ import { lazy, Suspense, type ReactNode } from "react"
 import { QueryBoundary } from "@/components/QueryBoundary"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useDialogStore } from "@/stores/dialogs"
-import { useShellStore } from "./store"
 
 const UploadNetworkDialog = lazy(() =>
   import("@/features/networks/dialogs").then((m) => ({ default: m.UploadNetworkDialog })),
@@ -97,52 +96,40 @@ function DialogBoundary({
 export function AppDialogs() {
   const open = useDialogStore((s) => s.open)
   const close = useDialogStore((s) => s.close)
-  const forgetPin = useShellStore((s) => s.forgetPin)
   const onOpenChange = (o: boolean) => !o && close()
 
   return (
     <Suspense fallback={null}>
-      {open?.kind === "uploadNetwork" && (
+      {open?.kind === "upload-network" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <UploadNetworkDialog
-            open
-            onOpenChange={onOpenChange}
-            initialFile={open.file}
-            projectId={open.projectId}
-          />
+          <UploadNetworkDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
-      {open?.kind === "deleteNetwork" && (
+      {open?.kind === "delete-network" && (
         <DialogBoundary onOpenChange={onOpenChange}>
           <DeleteNetworkConfirm
             request={open}
             onOpenChange={onOpenChange}
-            onDeleted={() => forgetPin("network", open.path, open.projectId)}
           />
         </DialogBoundary>
       )}
-      {open?.kind === "deleteRun" && (
+      {open?.kind === "delete-run" && (
         <DialogBoundary onOpenChange={onOpenChange}>
           <DeleteRunConfirm
             request={open}
             onOpenChange={onOpenChange}
-            onDeleted={() => forgetPin("run", open.id)}
           />
         </DialogBoundary>
       )}
-      {open?.kind === "cancelRun" && (
+      {open?.kind === "cancel-run" && (
         <DialogBoundary onOpenChange={onOpenChange}><CancelRunConfirm request={open} onOpenChange={onOpenChange} /></DialogBoundary>
       )}
-      {open?.kind === "deleteReport" && (
+      {open?.kind === "delete-report" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <DeleteReportConfirm
-            request={open}
-            onOpenChange={onOpenChange}
-            onDeleted={() => forgetPin("report", open.id)}
-          />
+          <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
-      {open?.kind === "insertChart" && (
+      {open?.kind === "insert-chart" && (
         <DialogBoundary onOpenChange={onOpenChange}>
           <InsertChartDialog
             projectId={open.projectId}
@@ -152,56 +139,51 @@ export function AppDialogs() {
           />
         </DialogBoundary>
       )}
-      {open?.kind === "discardTab" && (
+      {open?.kind === "discard-tab" && (
         <DialogBoundary onOpenChange={onOpenChange}>
           <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
-      {open?.kind === "deleteUser" && (
+      {open?.kind === "delete-user" && (
         <DialogBoundary onOpenChange={onOpenChange}><DeleteUserConfirm request={open} onOpenChange={onOpenChange} /></DialogBoundary>
       )}
-      {open?.kind === "deleteSession" && (
+      {open?.kind === "delete-session" && (
         <DialogBoundary onOpenChange={onOpenChange}>
           <DeleteSessionConfirm request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
-      {open?.kind === "createUser" && (
-        <DialogBoundary onOpenChange={onOpenChange}><CreateUserDialog open onOpenChange={onOpenChange} /></DialogBoundary>
+      {open?.kind === "create-user" && (
+        <DialogBoundary onOpenChange={onOpenChange}><CreateUserDialog request={open} onOpenChange={onOpenChange} /></DialogBoundary>
       )}
-      {open?.kind === "resetPassword" && (
+      {open?.kind === "reset-password" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />
+          <ResetPasswordDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
-      {open?.kind === "backendAllowlist" && (
+      {open?.kind === "backend-allowlist" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <BackendAllowlistDialog backendId={open.id} label={open.label} open onOpenChange={onOpenChange} />
+          <BackendAllowlistDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
       {open?.kind === "open-local" && (
-        <DialogBoundary onOpenChange={onOpenChange}><OpenLocalDialog open onOpenChange={onOpenChange} /></DialogBoundary>
+        <DialogBoundary onOpenChange={onOpenChange}><OpenLocalDialog request={open} onOpenChange={onOpenChange} /></DialogBoundary>
       )}
       {open?.kind === "edit-project" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <EditProjectDialog
-            projectId={open.projectId}
-            tab={open.tab}
-            open
-            onOpenChange={onOpenChange}
-          />
+          <EditProjectDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
       {open?.kind === "delete-project" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />
+          <DeleteProjectDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
       {open?.kind === "feedback" && (
-        <DialogBoundary onOpenChange={onOpenChange}><FeedbackDialog open onOpenChange={onOpenChange} /></DialogBoundary>
+        <DialogBoundary onOpenChange={onOpenChange}><FeedbackDialog request={open} onOpenChange={onOpenChange} /></DialogBoundary>
       )}
       {open?.kind === "settings" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <SettingsDialog section={open.section} open onOpenChange={onOpenChange} />
+          <SettingsDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
     </Suspense>

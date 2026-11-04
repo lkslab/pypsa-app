@@ -113,13 +113,13 @@ export const NETWORK_KIND = {
               label: "Delete",
               icon: Trash2,
               destructive: true,
-              onSelect: () => showDialog({ kind: "deleteNetwork", projectId: ctx.projectId, path: n.path, label: n.name }),
+              onSelect: () => showDialog({ kind: "delete-network", projectId: ctx.projectId, path: n.path, label: n.name }),
             },
           ]
         : [],
     categoryActions: (ctx): RowMenuItem[] =>
       ctx.canEdit
-        ? [{ label: "Upload network", icon: Upload, onSelect: () => showDialog({ kind: "uploadNetwork", projectId: ctx.projectId }) }]
+        ? [{ label: "Upload network", icon: Upload, onSelect: () => showDialog({ kind: "upload-network", projectId: ctx.projectId }) }]
         : [],
   },
 } as const satisfies TabKind<NetworkDescriptor, NetworkDescriptor, NetworkEntry>

@@ -2,11 +2,11 @@
  * Admin surfaces: runs mirror of the owner lists, backends, and user
  * management (roles, approval, resets).
  */
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { humanize } from "@/lib/format"
 import { api, unwrap, unwrapVoid } from "../client"
-import type { AdminProjectListResponse, AgentSessionListResponse, BackendResponse, RunListResponse, UserCreate, UserRole } from "../types"
+import type { AdminProjectListResponse, AgentSessionListResponse, BackendResponse, RunListResponse, UserCreate, UserListParams, UserListResponse, UserRole } from "../types"
 import type { paths } from "../schema"
 import { showApiError, type ReadOptions } from "./shared"
 import type { ProjectListParams } from "./projects"
@@ -16,6 +16,7 @@ export const adminKeys = {
   runs: () => ["admin", "runs"],
   runList: (params: RunListParams) => ["admin", "runs", params],
   users: () => ["admin", "users"],
+  userList: (params: UserListParams) => ["admin", "users", params],
   backends: () => ["admin", "backends"],
   sessions: () => ["admin", "sessions"],
   sessionList: (params: AdminSessionListParams) => ["admin", "sessions", params],
@@ -24,8 +25,7 @@ export const adminKeys = {
 
 /**
  * The admin lists take the same params as the owner-facing ones and return the
- * same shapes, so the admin surface reuses useListState and ListTable rather
- * than re-implementing search, sort and paging.
+ * same shapes, so the admin tabs pass these factories to ListPage.
  */
 export const adminRunsQuery = (params: RunListParams) =>
   queryOptions({
@@ -34,19 +34,18 @@ export const adminRunsQuery = (params: RunListParams) =>
       unwrap(await api.GET("/api/v1/admin/runs", { signal, params: { query: params } })),
   })
 
-export function useAdminRuns(params: RunListParams, opts?: ReadOptions) {
-  return useQuery({ ...adminRunsQuery(params), placeholderData: keepPreviousData, ...opts })
-}
+/** Every user, name-sorted: what pickers and the allowlist dialog read. */
+export const USER_LOOKUP: UserListParams = { limit: 200, sort_by: "username", sort_dir: "asc" }
 
-export const adminUsersQuery = () =>
+export const adminUsersQuery = (params: UserListParams = USER_LOOKUP) =>
   queryOptions({
-    queryKey: adminKeys.users(),
-    queryFn: async ({ signal }) =>
-      unwrap(await api.GET("/api/v1/admin/users", { signal, params: { query: { limit: 200 } } })),
+    queryKey: adminKeys.userList(params),
+    queryFn: async ({ signal }): Promise<UserListResponse> =>
+      unwrap(await api.GET("/api/v1/admin/users", { signal, params: { query: params } })),
   })
 
-export function useAdminUsers(opts?: ReadOptions) {
-  return useQuery({ ...adminUsersQuery(), ...opts })
+export function useAdminUsers(params: UserListParams = USER_LOOKUP, opts?: ReadOptions) {
+  return useQuery({ ...adminUsersQuery(params), ...opts })
 }
 
 export const adminBackendsQuery = () =>
@@ -66,10 +65,6 @@ export const adminProjectsQuery = (params: ProjectListParams) =>
     queryFn: async ({ signal }): Promise<AdminProjectListResponse> =>
       unwrap(await api.GET("/api/v1/admin/projects", { signal, params: { query: params } })),
   })
-
-export function useAdminProjects(params: ProjectListParams, opts?: ReadOptions) {
-  return useQuery({ ...adminProjectsQuery(params), placeholderData: keepPreviousData, ...opts })
-}
 
 /** Replace a backend's whole allowlist atomically. */
 export function useSetBackendAllowlist() {
@@ -221,10 +216,6 @@ export const adminSessionsQuery = (params: AdminSessionListParams) =>
     queryFn: async ({ signal }): Promise<AgentSessionListResponse> =>
       unwrap(await api.GET("/api/v1/admin/sessions", { signal, params: { query: params } })),
   })
-
-export function useAdminSessions(params: AdminSessionListParams, opts?: ReadOptions) {
-  return useQuery({ ...adminSessionsQuery(params), placeholderData: keepPreviousData, ...opts })
-}
 
 export function useAdminDeleteSession() {
   const qc = useQueryClient()

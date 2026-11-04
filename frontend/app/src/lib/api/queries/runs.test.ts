@@ -14,7 +14,7 @@ import {
   stubFetch,
   type FetchStub,
 } from "@/test/query-harness"
-import { useCancelRun, useDeleteRun, useRun, useRunJobs } from "./runs"
+import { useCancelRun, useDeleteRun, useRun, useRunConfigDeviations, useRunJobs } from "./runs"
 
 let http: FetchStub
 
@@ -92,6 +92,23 @@ describe("useRun", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(apiRequests(http)).toHaveLength(1)
+  })
+})
+
+describe("useRunConfigDeviations", () => {
+  it("answers null on a 404, so no deviations is data", async () => {
+    http.route("/api/v1/runs/r1/config/deviations", { detail: "none" }, 404)
+    const { result } = renderAppHook(() => useRunConfigDeviations("r1"), { stub: http })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toBeNull()
+  })
+
+  it("still fails on a server error", async () => {
+    http.route("/api/v1/runs/r1/config/deviations", { detail: "boom" }, 500)
+    const { result } = renderAppHook(() => useRunConfigDeviations("r1", { throwOnError: false }), { stub: http })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
   })
 })
 

@@ -114,3 +114,20 @@ describe("ListTable loading", () => {
     for (const row of bodyRows) expect(row.querySelectorAll("td")).toHaveLength(3)
   })
 })
+
+describe("ListTable without sorting", () => {
+  it("renders plain headers and no trailing menu cell", () => {
+    const { container } = setup({
+      columns: [{ ...COLUMNS[0], sortField: "snapshots" }],
+      primarySortField: undefined,
+      sortBy: undefined,
+      sortDir: undefined,
+      onSort: undefined,
+      rowMenu: undefined,
+    })
+
+    expect(screen.getByRole("columnheader", { name: "Name" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Name|Snapshots/ })).not.toBeInTheDocument()
+    expect(container.querySelectorAll("tbody tr")[0].querySelectorAll("td")).toHaveLength(2)
+  })
+})

@@ -1,10 +1,9 @@
 /** A masked password field, used everywhere instead of a bare `type="password"` Input so the reveal toggle and length rule live in one place. */
 import { useState } from "react"
 import { Eye, EyeOff } from "lucide-react"
+import { MIN_PASSWORD, isValidPassword } from "@/components/password-rule"
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
-
-/** The server rejects a shorter password with a 422, so forms gate on it first. */
-export const MIN_PASSWORD = 8
 
 interface PasswordInputProps {
   id?: string
@@ -49,5 +48,41 @@ export function PasswordInput({
         </InputGroupButton>
       </InputGroupAddon>
     </InputGroup>
+  )
+}
+
+interface PasswordFieldProps {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+  autoComplete?: string
+  autoFocus?: boolean
+  error?: string | null
+}
+
+/** A labelled password input that states the length rule, turning it into an error once the value falls short. */
+export function PasswordField({ id, label, value, onChange, autoComplete, autoFocus, error }: PasswordFieldProps) {
+  const tooShort = value.length > 0 && !isValidPassword(value)
+  const hint = `At least ${MIN_PASSWORD} characters.`
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <PasswordInput
+        id={id}
+        value={value}
+        onChange={onChange}
+        autoComplete={autoComplete}
+        autoFocus={autoFocus}
+        aria-invalid={tooShort || !!error}
+      />
+      {tooShort ? (
+        <FieldError>{hint}</FieldError>
+      ) : error ? (
+        <FieldError>{error}</FieldError>
+      ) : (
+        <FieldDescription>{hint}</FieldDescription>
+      )}
+    </Field>
   )
 }

@@ -3,10 +3,10 @@
  * tab. AgentModelsPanel's own behaviour is exercised in its own test file.
  */
 import { Route, Routes } from "react-router"
-import { screen } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import userEvent from "@testing-library/user-event"
-import { LIST_META, ME, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import { LIST_META, ME, VERSION, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import AdminPage from "./AdminPage"
 
 const ADMIN = { ...ME, role: "admin" as const }
@@ -35,6 +35,21 @@ function renderAt(path: string, routes?: (http: FetchStub) => void): FetchStub {
 }
 
 describe("AdminPage", () => {
+  it("shows a skeleton, not an empty document, while auth is loading", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/auth/me", () => new Promise(() => {}))
+    http.route("/api/v1/version/", VERSION)
+    const { container } = renderApp(
+      <Routes>
+        <Route path="admin/:resource" element={<AdminPage />} />
+      </Routes>,
+      { stub: http, route: "/admin/users" },
+    )
+    await waitFor(() => expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull())
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(screen.queryByText(/admin access/i)).not.toBeInTheDocument()
+  })
+
   it("renders a failing tab's server detail through the boundary, and retry refetches", async () => {
     const http = renderAt("/admin/feedback", (h) =>
       h.route("/api/v1/admin/feedback", { detail: "Feedback store is down" }, 500),
@@ -75,6 +90,7 @@ describe("AdminPage", () => {
   it("navigates to /admin/runs and renders the Runs tab when Runs is clicked", async () => {
     const http = renderAt("/admin/users", routeUsers)
     http.route("/api/v1/admin/runs", { data: [], meta: LIST_META })
+    http.route("/api/v1/admin/backends", [])
     await screen.findByRole("tab", { name: "Users" })
     await userEvent.click(screen.getByRole("tab", { name: "Runs" }))
     expect(screen.getByRole("tab", { name: "Runs" })).toHaveAttribute("aria-selected", "true")

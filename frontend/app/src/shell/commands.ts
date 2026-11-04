@@ -105,7 +105,7 @@ export const commands: Command[] = [
     run: (c) => {
       const projectId = useTabStore.getState().activeProjectId
       showDialog({
-        kind: "uploadNetwork",
+        kind: "upload-network",
         projectId: projectId && c.canEditActiveProject ? projectId : undefined,
       })
     },

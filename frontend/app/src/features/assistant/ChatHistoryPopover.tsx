@@ -230,7 +230,7 @@ function HistoryRow({
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
-                  showDialog({ kind: "deleteSession", id: session.id, label: session.name })
+                  showDialog({ kind: "delete-session", id: session.id, label: session.name })
                   onClosePopover()
                 }}
               >

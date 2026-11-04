@@ -1,12 +1,9 @@
-import { Globe, Loader2 } from "lucide-react"
 import { useNavigate } from "react-router"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
-import { ListTable, type ListColumn } from "@/components/list-controls"
-import { ListBody, PAGE_SIZE } from "@/components/list-page"
-import { DateTime } from "@/components/date-time"
-import { useListState, useOffsetGuard } from "@/components/use-list-state"
+import type { ListColumn } from "@/components/list-controls"
+import { ListPage } from "@/components/list-page"
+import { adminProjectsQuery } from "@/lib/api/queries"
 import type { AdminProjectResponse } from "@/lib/api/types"
-import { useAdminProjects } from "@/lib/api/queries"
+import { createdColumn, ProjectNameCell } from "@/features/projects"
 
 const contentsLabel = (p: AdminProjectResponse) =>
   `${p.run_count} runs · ${p.report_count} reports · ${p.session_count} chats`
@@ -33,80 +30,28 @@ const PROJECT_COLUMNS: ListColumn<AdminProjectResponse>[] = [
     cellClassName: "text-sm text-muted-foreground",
     cell: (p) => contentsLabel(p),
   },
-  {
-    value: "created",
-    label: "Created",
-    sortField: "created_at",
-    className: "hidden lg:table-cell",
-    cellClassName: "text-sm text-muted-foreground",
-    cell: (p) => <DateTime value={p.created_at} />,
-  },
+  createdColumn({ className: "hidden lg:table-cell" }),
 ]
 
 export function ProjectsTab() {
   const navigate = useNavigate()
-  const { list, setList, params, toggleSort, filtered, clearFilters } = useListState(
-    "admin:projects",
-    PROJECT_COLUMNS,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: [] },
-  )
-  const { sortBy, sortDir } = list
-  const { data, isLoading, isFetching } = useAdminProjects(params)
-
-  const total = data?.meta.total ?? 0
-  useOffsetGuard(list.offset, total, isLoading, setList)
-
   return (
-    <ListBody
-      list={list}
-      setList={setList}
-      filtered={filtered}
-      clearFilters={clearFilters}
-      total={total}
+    <ListPage
+      storageKey="admin:projects"
+      query={adminProjectsQuery}
+      columns={PROJECT_COLUMNS}
+      sort={{ by: "created_at" }}
       noun="project"
       searchPlaceholder="Search projects…"
-      trailing={isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-    >
-      <ListTable
-        columns={PROJECT_COLUMNS}
-        rows={data?.data}
-        isLoading={isLoading}
-        primaryHeader="Name"
-        primarySortField="name"
-        sortBy={sortBy}
-        sortDir={sortDir}
-        onSort={toggleSort}
-        rowKey={(p) => p.id}
-        onRowClick={(p) => navigate(`/projects/${p.id}`)}
-        rowMenu={() => null}
-        renderPrimaryCell={(p) => (
-          <div className="flex items-center gap-2">
-            {p.instance_visible && (
-              <Globe
-                className="size-3.5 shrink-0 text-muted-foreground"
-                aria-label="Visible to everyone on this instance"
-              />
-            )}
-            <span className="truncate font-medium">{p.name}</span>
-          </div>
-        )}
-        empty={
-          <Empty className="border-0 py-0">
-            <EmptyHeader>
-              <EmptyDescription>No projects on this server.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        }
-        filteredEmpty={
-          filtered ? (
-            <Empty className="border-0 py-0">
-              <EmptyHeader>
-                <EmptyDescription>No projects match this filter.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : undefined
-        }
-      />
-    </ListBody>
+      primary={{
+        header: "Name",
+        sortField: "name",
+        cell: (p) => <ProjectNameCell project={p} showVisibility />,
+      }}
+      rowKey={(p) => p.id}
+      onRowClick={(p) => navigate(`/projects/${p.id}`)}
+      empty={{ title: "No projects on this server." }}
+      filteredEmpty="No projects match this filter."
+    />
   )
 }

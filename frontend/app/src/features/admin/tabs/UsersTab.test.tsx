@@ -107,4 +107,23 @@ describe("UsersTab", () => {
     expect(request).toBeDefined()
     expect(request?.body).toEqual({ role: "member" })
   })
+
+  it("sorts by created_at on the backend and sends the search box as filter_q", async () => {
+    setup("active")
+    await screen.findByText("maggie")
+    const lastUrl = () =>
+      new URL(apiRequests(http).filter((r) => r.path === "/api/v1/admin/users").at(-1)!.url)
+    expect(lastUrl().searchParams.get("sort_by")).toBe("created_at")
+    expect(lastUrl().searchParams.get("sort_dir")).toBe("desc")
+
+    await userEvent.type(screen.getByPlaceholderText("Search users…"), "mag")
+    await waitFor(() => expect(lastUrl().searchParams.get("filter_q")).toContain("mag"))
+  })
+
+  it("offers to clear filters when q matches nothing", async () => {
+    http.route("/api/v1/admin/users", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
+    renderApp(<UsersTab />, { stub: http, route: "/?q=zzz" })
+    expect(await screen.findByText("No users match this filter.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()
+  })
 })

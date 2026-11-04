@@ -70,7 +70,7 @@ export const REPORT_KIND = {
               label: "Delete",
               icon: Trash2,
               destructive: true,
-              onSelect: () => showDialog({ kind: "deleteReport", id: r.id, label: r.name }),
+              onSelect: () => showDialog({ kind: "delete-report", id: r.id, label: r.name }),
             },
           ]
         : [],

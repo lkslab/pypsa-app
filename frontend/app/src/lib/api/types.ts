@@ -1,4 +1,4 @@
-import type { components } from "./schema"
+import type { components, paths } from "./schema"
 
 export type Schemas = components["schemas"]
 export type WireFrame = Schemas["WireFrame"]
@@ -13,6 +13,8 @@ export type NetworkDetail = Schemas["NetworkDetail"]
 export type ProjectNetworkListResponse = Schemas["ProjectNetworkListResponse"]
 export type ComponentDataResponse = Schemas["ComponentDataResponse"]
 export type UserResponse = Schemas["UserResponse"]
+export type UserListResponse = Schemas["UserListResponse"]
+export type UserListParams = NonNullable<paths["/api/v1/admin/users"]["get"]["parameters"]["query"]>
 export type LoginRequest = Schemas["LoginRequest"]
 export type RegisterRequest = Schemas["RegisterRequest"]
 export type SetupRequest = Schemas["SetupRequest"]

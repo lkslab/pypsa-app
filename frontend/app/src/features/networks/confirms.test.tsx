@@ -29,7 +29,7 @@ const setup = ({ withEditor = false } = {}) => {
   renderApp(
     <>
       <DeleteNetworkConfirm
-        request={{ kind: "deleteNetwork", projectId: "p1", path: "n1", label: "grid.nc" }}
+        request={{ kind: "delete-network", projectId: "p1", path: "n1", label: "grid.nc" }}
         onOpenChange={onOpenChange}
       />
       {withEditor && <EditorArea />}
@@ -67,9 +67,10 @@ describe("DeleteNetworkConfirm", () => {
   })
 
   it("deletes the record by path inside its project", async () => {
-    setup()
+    const { onOpenChange } = setup()
     await confirmDelete()
     await waitFor(() => expect(deleted()).toBeDefined())
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(deleted()?.path).toBe("/api/v1/projects/p1/networks")
     expect(deleted()?.url).toContain("path=n1")
   })

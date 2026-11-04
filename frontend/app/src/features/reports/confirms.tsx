@@ -3,18 +3,15 @@ import { useDeleteReport, useReport } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 import { clearStash } from "./drafts"
 
-type DeleteRequest = Extract<DialogRequest, { kind: "deleteReport" }>
-type DiscardRequest = Extract<DialogRequest, { kind: "discardTab" }>
+type DeleteRequest = Extract<DialogRequest, { kind: "delete-report" }>
+type DiscardRequest = Extract<DialogRequest, { kind: "discard-tab" }>
 
 export function DeleteReportConfirm({
   request,
   onOpenChange,
-  onDeleted,
 }: {
   request: DeleteRequest
   onOpenChange: (open: boolean) => void
-  /** Called once the delete resolves, before the dialog closes. */
-  onDeleted?: () => void
 }) {
   const remove = useDeleteReport()
   return (
@@ -23,16 +20,7 @@ export function DeleteReportConfirm({
       description={`“${request.label}” and everything written in it will be permanently deleted.`}
       confirmLabel="Delete report"
       cancelLabel="Keep report"
-      onConfirm={() =>
-        remove
-          .mutateAsync(request.id)
-          .then(() => {
-            clearStash(request.id)
-            onDeleted?.()
-            onOpenChange(false)
-          })
-          .catch(() => {})
-      }
+      action={() => remove.mutateAsync(request.id).then(() => clearStash(request.id))}
       onOpenChange={onOpenChange}
     />
   )
@@ -60,10 +48,9 @@ export function DiscardEditsConfirm({
       ? `${name ? `“${name}”` : "This report"} has edits that could not be saved. Closing the tab discards them.`
       : "Some tabs in this group have edits that could not be saved. Closing them discards those edits."
 
-  const confirm = () => {
+  const confirm = async () => {
     for (const id of reportIds) clearStash(id)
     request.discard()
-    onOpenChange(false)
   }
 
   return (
@@ -72,7 +59,7 @@ export function DiscardEditsConfirm({
       description={description}
       confirmLabel="Discard changes"
       cancelLabel="Keep editing"
-      onConfirm={confirm}
+      action={confirm}
       onOpenChange={onOpenChange}
     />
   )

@@ -100,6 +100,18 @@ describe("SettingsDialog sections", () => {
 })
 
 describe("SettingsDialog account section", () => {
+  it("flags a short non-matching confirmation as a mismatch, not a length problem", async () => {
+    await setup(SERVER_AUTH)
+    const dialog = await open()
+    await userEvent.click(within(dialog).getByRole("button", { name: "Account" }))
+    await userEvent.type(within(dialog).getByLabelText("New password"), "new-password-1")
+    const confirm = within(dialog).getByLabelText("Confirm new password")
+    await userEvent.type(confirm, "abc")
+    expect(within(dialog).getByText("Passwords do not match.")).toBeInTheDocument()
+    expect(confirm).toHaveAttribute("aria-invalid", "true")
+    expect(confirm.closest("[data-slot=field]")).not.toHaveTextContent("At least 8 characters.")
+  })
+
   it("confirms a password change inline, staying open, and clears it on the next edit", async () => {
     await setup(SERVER_AUTH)
     http.route("/api/v1/auth/password", () => new Response(null, { status: 204 }))

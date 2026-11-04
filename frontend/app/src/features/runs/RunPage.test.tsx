@@ -34,6 +34,13 @@ vi.mock("@pierre/diffs/react", () => ({
 installRunPageLifecycle()
 
 describe("RunPage", () => {
+  it("shows a skeleton while auth is still loading", async () => {
+    setup({ authPending: true })
+    await waitFor(() => expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull())
+    expect(screen.queryByText(/runs are not enabled/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+  })
+
   it("says so when the server has runs switched off", async () => {
     setup({ runsEnabled: false })
     expect(await screen.findByText(/runs are not enabled/i)).toBeInTheDocument()
@@ -61,7 +68,7 @@ describe("RunPage", () => {
   it("shows the Overview metadata line with sha, backend, configfile and the project role", async () => {
     setup({ runOverrides: { status: "COMPLETED", configfile: "config/test/config.validator.yaml" } })
     await loaded()
-    expect(screen.getByText("abcdef12")).toBeInTheDocument()
+    expect(await screen.findByText("abcdef12")).toBeInTheDocument()
     expect(screen.getByText("cluster")).toBeInTheDocument()
     expect(screen.getByText("config/test/config.validator.yaml")).toBeInTheDocument()
     // The project fetch behind the role line resolves after the run itself.
@@ -78,13 +85,13 @@ describe("RunPage", () => {
   it("shows exit 1 on Overview for a nonzero exit code", async () => {
     setup({ runOverrides: { status: "COMPLETED", exit_code: 1 } })
     await loaded()
-    expect(screen.getByText("exit 1")).toBeInTheDocument()
+    expect(await screen.findByText("exit 1")).toBeInTheDocument()
   })
 
   it("shows the no-telemetry badge on Overview when telemetry_missing is true", async () => {
     setup({ runOverrides: { status: "COMPLETED", telemetry_missing: true } })
     await loaded()
-    expect(screen.getByText("no telemetry")).toBeInTheDocument()
+    expect(await screen.findByText("no telemetry")).toBeInTheDocument()
   })
 
   it.each([false, null])("hides the no-telemetry badge when telemetry_missing is %s", async (value) => {
@@ -108,7 +115,7 @@ describe("RunPage", () => {
     })
     await loaded()
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByText("Kept the project's newer copy")).toBeInTheDocument()
+    expect(await screen.findByText("Kept the project's newer copy")).toBeInTheDocument()
     expect(screen.getByText("results/base.nc")).toBeInTheDocument()
     expect(screen.getByText("logs/solve.log")).toBeInTheDocument()
   })
@@ -283,7 +290,7 @@ describe("RunPage", () => {
       if (!open) return null
       return (
         <DeleteRunConfirm
-          request={{ kind: "deleteRun", id: RUN_ID, label: "pypsa-eur" }}
+          request={{ kind: "delete-run", id: RUN_ID, label: "pypsa-eur" }}
           onOpenChange={setOpen}
         />
       )

@@ -145,7 +145,7 @@ describe("Sidebar content", () => {
   })
 
   it("renders nothing off a project route", () => {
-    renderSidebar("/settings")
+    renderSidebar("/projects")
     expect(screen.queryByText("Networks")).not.toBeInTheDocument()
     expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
     expect(screen.queryByText("Recent projects")).not.toBeInTheDocument()
@@ -279,7 +279,7 @@ describe("Sidebar collapsed rail", () => {
 
   it("renders no body content when collapsed off a project", () => {
     useShellStore.setState({ desktopExpanded: false })
-    renderSidebar("/settings")
+    renderSidebar("/projects")
     expect(screen.queryByTitle("All projects")).not.toBeInTheDocument()
   })
 })
@@ -289,13 +289,13 @@ describe("Sidebar footer", () => {
     const { unmount } = renderSidebar("/projects/A")
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
     unmount()
-    renderSidebar("/settings")
+    renderSidebar("/projects")
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
   })
 
   it("shows Send feedback in local mode", async () => {
     routeSession({ mode: "local" })
-    renderSidebar("/settings")
+    renderSidebar("/projects")
     expect(await screen.findByRole("button", { name: "Send feedback" })).toBeInTheDocument()
   })
 })

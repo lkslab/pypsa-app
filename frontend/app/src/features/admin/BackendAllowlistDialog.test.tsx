@@ -9,7 +9,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BackendResponse, UserResponse } from "@/lib/api/types"
 import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { BackendAllowlistDialog } from "./BackendAllowlistDialog"
-import { BackendsTab } from "./tabs/BackendsTab"
 
 let http: FetchStub
 
@@ -39,16 +38,6 @@ const ALICE = user("u1", "alice")
 const BOB = user("u2", "bob")
 const CAROL = user("u3", "carol")
 
-describe("BackendsTab access column", () => {
-  it("shows All members for an empty allowlist and N users for a populated one", async () => {
-    http.route("/api/v1/admin/backends", [backend("b1", []), backend("b2", ["u1", "u2"])])
-    renderApp(<BackendsTab />, { stub: http })
-    await screen.findByText("backend-b1")
-    expect(screen.getByText("All members")).toBeInTheDocument()
-    expect(screen.getByText("2 users")).toBeInTheDocument()
-  })
-})
-
 describe("BackendAllowlistDialog", () => {
   const setup = (allowlist: string[] = []) => {
     http.route("/api/v1/admin/backends", [backend("b1", allowlist)])
@@ -58,7 +47,7 @@ describe("BackendAllowlistDialog", () => {
     })
     http.route("/api/v1/admin/backends/b1/allowlist", backend("b1", allowlist), 200)
     const onOpenChange = vi.fn()
-    renderApp(<BackendAllowlistDialog backendId="b1" label="backend-b1" open onOpenChange={onOpenChange} />, {
+    renderApp(<BackendAllowlistDialog request={{ kind: "backend-allowlist", id: "b1", label: "backend-b1" }} onOpenChange={onOpenChange} />, {
       stub: http,
     })
     return { onOpenChange }

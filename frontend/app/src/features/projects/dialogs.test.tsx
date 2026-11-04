@@ -40,12 +40,12 @@ describe("project dialogs while the project is still loading", () => {
   beforeEach(holdProject)
 
   it("keeps the delete gated, since there is no name to type yet", async () => {
-    renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={vi.fn()} />)
+    renderDialog(<DeleteProjectDialog request={{ kind: "delete-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
     expect(await screen.findByRole("button", { name: "Delete project" })).toBeDisabled()
   })
 
   it("holds the edit form back rather than seeding it from nothing", async () => {
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
     await screen.findByText("Project settings")
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument()
   })
@@ -55,7 +55,7 @@ describe("EditProjectDialog", () => {
   it("offers the instance-visible switch to an owner on a server", async () => {
     routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
 
     expect(await screen.findByRole("switch", { name: "Visible to everyone" })).toBeInTheDocument()
   })
@@ -77,7 +77,7 @@ describe("EditProjectDialog", () => {
       path_missing: false,
       name_is_default: false,
     })
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
 
     await screen.findByLabelText("Name")
     expect(screen.queryByRole("switch", { name: "Visible to everyone" })).not.toBeInTheDocument()
@@ -90,7 +90,7 @@ describe("EditProjectDialog", () => {
       effective_role: "owner",
       name: "Untitled project 1",
     })
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
 
     const input = await screen.findByLabelText("Name")
     await waitFor(() => expect(input).toHaveFocus())
@@ -103,7 +103,7 @@ describe("EditProjectDialog", () => {
     const selectSpy = vi.spyOn(HTMLInputElement.prototype, "select")
     routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner", name: "Nordics" })
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
 
     const input = await screen.findByLabelText("Name")
     await waitFor(() => expect(input).toHaveFocus())
@@ -124,7 +124,7 @@ describe("EditProjectDialog", () => {
     routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     const onOpenChange = vi.fn()
-    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={onOpenChange} />)
+    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={onOpenChange} />)
 
     const input = await screen.findByLabelText("Name")
     expect(input).toBeEnabled()
@@ -204,7 +204,7 @@ describe("OpenLocalDialog", () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
     http.route(`/api/v1/projects/register`, PROJECT)
-    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+    renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
     await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
@@ -217,7 +217,7 @@ describe("OpenLocalDialog", () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
     http.route("/api/v1/projects/open-file", { ...PROJECT, id: "p9", name: "base" }, 201)
-    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+    renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
     await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
@@ -232,7 +232,7 @@ describe("OpenLocalDialog", () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
     http.route("/api/v1/projects/open-file", { detail: "boom" }, 500)
-    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+    renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
     await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
@@ -249,7 +249,7 @@ describe("OpenLocalDialog", () => {
   it("closes via Cancel without registering anything", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
-    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+    renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("button", { name: "Cancel" }))
 
@@ -268,7 +268,7 @@ it("keeps the height constraint chain from the dialog down to the file list", as
     parent: "/home",
     entries: manyDirs(300),
   }))
-  renderDialog(<OpenLocalDialog open onOpenChange={vi.fn()} />)
+  renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={vi.fn()} />)
 
   const list = await screen.findByRole("listbox", { name: "Files" })
   const dialog = screen.getByRole("dialog")
@@ -295,7 +295,7 @@ describe("DeleteProjectDialog on a registered project", () => {
     })
     http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
     onDeleteOpenChange = vi.fn<(open: boolean) => void>()
-    renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={onDeleteOpenChange} />)
+    renderDialog(<DeleteProjectDialog request={{ kind: "delete-project", projectId: PROJECT_ID }} onOpenChange={onDeleteOpenChange} />)
     return within(await screen.findByRole("alertdialog"))
   }
 
@@ -349,6 +349,7 @@ describe("DeleteProjectDialog on a registered project", () => {
     seedSlice()
     await confirmDelete(() => http.route(PROJECT_PATH, { message: "Project deleted" }, 200))
     await waitFor(() => expect(useTabStore.getState().projects[PROJECT_ID]).toBeUndefined())
+    await waitFor(() => expect(onDeleteOpenChange).toHaveBeenCalledWith(false))
   })
 
   it("leaves the slice when the delete fails", async () => {

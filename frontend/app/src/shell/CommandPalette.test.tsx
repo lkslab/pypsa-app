@@ -146,7 +146,7 @@ describe("Upload network project scoping", () => {
 
     await runImportNetwork()
 
-    expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: undefined })
+    expect(useDialogStore.getState().open).toEqual({ kind: "upload-network", projectId: undefined })
   })
 
   it("names the active project when the caller can edit it", async () => {
@@ -157,7 +157,7 @@ describe("Upload network project scoping", () => {
 
     await runImportNetwork()
 
-    expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: "p1" })
+    expect(useDialogStore.getState().open).toEqual({ kind: "upload-network", projectId: "p1" })
   })
 })
 

@@ -1,4 +1,4 @@
-import { AgentModelsPanel } from "@/features/settings"
+import { AgentModelsPanel } from "../AgentModelsPanel"
 
 /**
  * The instance-wide assistant connection and its curated model table.

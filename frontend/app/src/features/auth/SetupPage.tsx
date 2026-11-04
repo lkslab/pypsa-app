@@ -4,8 +4,10 @@ import { ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
-import pypsaLogo from "@/assets/pypsa-logo.svg"
+import { PasswordField } from "@/components/password-input"
+import { isValidPassword } from "@/components/password-rule"
+import { useSubmit } from "@/components/use-submit"
+import { AuthLayout } from "./AuthLayout"
 import { useSetup } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
@@ -16,98 +18,66 @@ export default function SetupPage() {
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [error, setError] = useState<string | null>(null)
   const setup = useSetup()
+  const { submit, pending, error } = useSubmit(setup, {
+    // The setup response sets the session cookie, so the new admin lands signed in.
+    onSuccess: () => window.location.assign("/"),
+  })
 
   useDocumentTitle("Set up")
 
   // Only reachable while the users table is empty; otherwise there is nothing to set up.
   if (!setupRequired) return <Navigate to="/" replace />
 
-  const tooShort = password.length > 0 && password.length < MIN_PASSWORD
-  const valid = username.trim() && email.trim() && password.length >= MIN_PASSWORD
+  const valid = username.trim() && email.trim() && isValidPassword(password)
 
-  const submit = async (e: FormEvent) => {
+  const onSubmit = (e: FormEvent) => {
     e.preventDefault()
     if (!valid) return
-    setError(null)
-    try {
-      await setup.mutateAsync({ username, email, password })
-      // The setup response sets the session cookie, so the new admin lands signed in.
-      window.location.assign("/")
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    }
+    void submit({ username, email, password })
   }
 
   return (
-    <div className="grid min-h-svh lg:grid-cols-2">
-      <div className="flex flex-col gap-4 p-6 md:p-10">
-        <div className="flex justify-center gap-2 md:justify-start">
-          <span className="flex items-center gap-2 font-medium">
-            <img src={pypsaLogo} alt="" className="size-8" />
-            PyPSA App
-          </span>
-        </div>
-        <div className="flex flex-1 items-center justify-center">
-          <div className="w-full max-w-xs">
-            <form onSubmit={submit} className="flex flex-col gap-6">
-              <div className="flex flex-col items-center gap-2 text-center">
-                <h1 className="text-2xl font-bold">Create the first admin</h1>
-                <p className="text-sm text-balance text-muted-foreground">
-                  This account administers the deployment.
-                </p>
-              </div>
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="username">Username</FieldLabel>
-                  <Input
-                    id="username"
-                    autoComplete="username"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="email">Email</FieldLabel>
-                  <Input
-                    id="email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <PasswordInput
-                    id="password"
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={setPassword}
-                    aria-invalid={tooShort}
-                  />
-                  {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
-                </Field>
-                {error && <FieldError>{error}</FieldError>}
-                <Field>
-                  <Button type="submit" disabled={setup.isPending || setup.isSuccess || !valid}>
-                    <ShieldCheck className="size-4" />
-                    Create admin account
-                  </Button>
-                </Field>
-              </FieldGroup>
-            </form>
-          </div>
-        </div>
-      </div>
-      <div className="relative hidden bg-muted lg:block">
-        <div className="absolute inset-0 flex items-center justify-center p-24">
-          <img src={pypsaLogo} alt="PyPSA" className="h-full w-full object-contain" />
-        </div>
-      </div>
-    </div>
+    <AuthLayout title="Create the first admin" description="This account administers the deployment.">
+      <form onSubmit={onSubmit} className="flex flex-col gap-6">
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="username">Username</FieldLabel>
+            <Input
+              id="username"
+              autoComplete="username"
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="email">Email</FieldLabel>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </Field>
+          <PasswordField
+            id="password"
+            label="Password"
+            autoComplete="new-password"
+            value={password}
+            onChange={setPassword}
+          />
+          {error && <FieldError>{error}</FieldError>}
+          <Field>
+            <Button type="submit" disabled={pending || setup.isSuccess || !valid}>
+              <ShieldCheck className="size-4" />
+              Create admin account
+            </Button>
+          </Field>
+        </FieldGroup>
+      </form>
+    </AuthLayout>
   )
 }

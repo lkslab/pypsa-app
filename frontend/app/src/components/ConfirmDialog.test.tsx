@@ -1,16 +1,15 @@
 /**
- * Every destructive action in the app ends at this dialog, and it mounts already
- * open because the dialog store decides when it exists. What matters is that the
- * confirm button reaches onConfirm, that cancel does not, and that the dialog
- * holds itself open — buttons out of reach — until the action it started settles.
+ * Every destructive action ends at this dialog. Confirm reaches the action,
+ * cancel does not, and the dialog holds itself open until the action settles.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { ApiError } from "@/lib/api/errors"
 import { describe, expect, it, vi } from "vitest"
 import { ConfirmDialog } from "./ConfirmDialog"
 
 const setup = (props: Partial<Parameters<typeof ConfirmDialog>[0]> = {}) => {
-  const onConfirm = vi.fn()
+  const action = vi.fn(() => Promise.resolve())
   const onOpenChange = vi.fn()
   render(
     <ConfirmDialog
@@ -18,12 +17,12 @@ const setup = (props: Partial<Parameters<typeof ConfirmDialog>[0]> = {}) => {
       description="grid.nc will be removed."
       confirmLabel="Delete network"
       cancelLabel="Keep network"
-      onConfirm={onConfirm}
+      action={action}
       onOpenChange={onOpenChange}
       {...props}
     />,
   )
-  return { onConfirm, onOpenChange }
+  return { action, onOpenChange }
 }
 
 /** A promise the test resolves by hand, standing in for a mutation in flight. */
@@ -46,15 +45,15 @@ describe("ConfirmDialog", () => {
   })
 
   it("runs the action on confirm", async () => {
-    const { onConfirm } = setup()
+    const { action } = setup()
     await userEvent.click(confirmButton())
-    expect(onConfirm).toHaveBeenCalledOnce()
+    expect(action).toHaveBeenCalledOnce()
   })
 
   it("closes without acting on cancel", async () => {
-    const { onConfirm, onOpenChange } = setup()
+    const { action, onOpenChange } = setup()
     await userEvent.click(cancelButton())
-    expect(onConfirm).not.toHaveBeenCalled()
+    expect(action).not.toHaveBeenCalled()
     // Base UI passes event details as a second argument; only the flag matters here.
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
   })
@@ -72,7 +71,7 @@ describe("ConfirmDialog", () => {
 
   it("puts both buttons out of reach and spins while the action is in flight", async () => {
     const { promise, resolve } = deferred()
-    setup({ onConfirm: () => promise })
+    setup({ action: () => promise })
     expect(confirmButton().querySelector("svg")).toBeNull()
 
     await userEvent.click(confirmButton())
@@ -87,15 +86,42 @@ describe("ConfirmDialog", () => {
     expect(confirmButton().querySelector("svg")).toBeNull()
   })
 
-  it("re-enables after the caller swallows the failure, so the confirm can be retried", async () => {
-    setup({ onConfirm: () => Promise.reject(new Error("boom")).catch(() => {}) })
+  it("closes once when the action resolves", async () => {
+    const { onOpenChange } = setup()
     await userEvent.click(confirmButton())
-    await waitFor(() => expect(confirmButton()).toBeEnabled())
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
+    expect(onOpenChange.mock.calls[0]?.[0]).toBe(false)
+  })
+
+  it("stays open on a rejection, shows the detail and re-enables both buttons", async () => {
+    const { onOpenChange } = setup({
+      action: () => Promise.reject(new ApiError(409, "Sole owner of 2 projects")),
+    })
+    await userEvent.click(confirmButton())
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sole owner of 2 projects")
+    expect(confirmButton()).toBeEnabled()
+    expect(cancelButton()).toBeEnabled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it("clears the error line when confirmed again", async () => {
+    const d = deferred()
+    const action = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockReturnValueOnce(d.promise)
+    setup({ action })
+    await userEvent.click(confirmButton())
+    expect(await screen.findByRole("alert")).toHaveTextContent("boom")
+
+    await userEvent.click(confirmButton())
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+    d.resolve()
   })
 
   it("ignores a request to close while the action is in flight", async () => {
     const { promise, resolve } = deferred()
-    const { onOpenChange } = setup({ onConfirm: () => promise })
+    const { onOpenChange } = setup({ action: () => promise })
 
     await userEvent.click(confirmButton())
     await waitFor(() => expect(confirmButton()).toBeDisabled())
@@ -109,7 +135,7 @@ describe("ConfirmDialog", () => {
   })
 
   it("keeps confirm out of reach until the exact phrase is typed", async () => {
-    const { onConfirm } = setup({ confirmPhrase: "grid.nc" })
+    const { action } = setup({ confirmPhrase: "grid.nc" })
     expect(confirmButton()).toBeDisabled()
 
     await userEvent.type(screen.getByRole("textbox"), "grid")
@@ -119,7 +145,7 @@ describe("ConfirmDialog", () => {
     await waitFor(() => expect(confirmButton()).toBeEnabled())
 
     await userEvent.click(confirmButton())
-    expect(onConfirm).toHaveBeenCalledOnce()
+    expect(action).toHaveBeenCalledOnce()
   })
 
   it("keeps confirm out of reach while the caller is still loading its subject", () => {

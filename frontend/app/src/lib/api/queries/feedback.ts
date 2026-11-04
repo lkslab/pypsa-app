@@ -3,13 +3,13 @@
  * report, and the admin listing over both. A rating updates the cached session view optimistically
  * and rolls back on failure.
  */
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, unwrap, unwrapVoid } from "../client"
 import type { ApiError } from "../errors"
 import type { AgentSessionView, FeedbackCreate, FeedbackListResponse, FeedbackResponse, FeedbackTag } from "../types"
 import type { paths } from "../schema"
 import { agentKeys } from "./agent"
-import { showApiError, type ReadOptions } from "./shared"
+import { showApiError } from "./shared"
 
 export const feedbackKeys = {
   list: (params: AdminFeedbackListParams) => ["feedback", params],
@@ -115,7 +115,3 @@ export const adminFeedbackQuery = (params: AdminFeedbackListParams) =>
     queryFn: async ({ signal }): Promise<FeedbackListResponse> =>
       unwrap(await api.GET("/api/v1/admin/feedback", { signal, params: { query: params } })),
   })
-
-export function useAdminFeedback(params: AdminFeedbackListParams, opts?: ReadOptions) {
-  return useQuery({ ...adminFeedbackQuery(params), placeholderData: keepPreviousData, ...opts })
-}

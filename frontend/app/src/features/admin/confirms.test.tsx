@@ -22,7 +22,7 @@ const setup = () => {
   const onOpenChange = vi.fn()
   renderApp(
     <DeleteUserConfirm
-      request={{ kind: "deleteUser", id: "u1", label: "maggie" }}
+      request={{ kind: "delete-user", id: "u1", label: "maggie" }}
       onOpenChange={onOpenChange}
     />,
     { stub: http },
@@ -51,8 +51,9 @@ describe("DeleteUserConfirm", () => {
     http.route("/api/v1/admin/users/u1", { detail: "User still owns 2 project(s)" }, 409)
 
     await userEvent.click(screen.getByRole("button", { name: "Delete user" }))
-    expect(await screen.findByText("User still owns 2 project(s)")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Delete user" })).toBeInTheDocument()
+    expect(await screen.findByRole("alert")).toHaveTextContent("User still owns 2 project(s)")
+    expect(screen.getByRole("button", { name: "Delete user" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Keep user" })).toBeEnabled()
   })
 
   it("sends nothing on cancel", async () => {
@@ -68,7 +69,7 @@ describe("DeleteSessionConfirm", () => {
     const onOpenChange = vi.fn()
     renderApp(
       <DeleteSessionConfirm
-        request={{ kind: "deleteSession", id: "s1", label: "Grid study", admin }}
+        request={{ kind: "delete-session", id: "s1", label: "Grid study", admin }}
         onOpenChange={onOpenChange}
       />,
       { stub: http },

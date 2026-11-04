@@ -5,18 +5,17 @@
  * message nor a snapshot.
  */
 import { useEffect, useState } from "react"
-import { Loader2, ThumbsDown, ThumbsUp } from "lucide-react"
+import { ThumbsDown, ThumbsUp } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import type { BadgeVariant } from "@/components/ui/badge-variants"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
-import { FacetFilter, ListTable, type FacetOption, type ListColumn } from "@/components/list-controls"
-import { ListBody, PAGE_SIZE } from "@/components/list-page"
+import type { FacetOption, ListColumn } from "@/components/list-controls"
+import { ListPage, type FacetDef } from "@/components/list-page"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
-import { useListState, useOffsetGuard } from "@/components/use-list-state"
 import type { FeedbackAdminResponse, MessagePart } from "@/lib/api/types"
-import { useAdminFeedback } from "@/lib/api/queries"
+import { adminFeedbackQuery } from "@/lib/api/queries"
+import { createdColumn } from "@/features/projects"
 import { FEEDBACK_CHIPS } from "./chips"
 
 type FeedbackKind = FeedbackAdminResponse["kind"]
@@ -27,6 +26,8 @@ const KIND_OPTIONS: FacetOption[] = [
   { value: "idea", label: "Idea" },
   { value: "other", label: "Other" },
 ]
+
+const KIND_FACETS: FacetDef<"kind">[] = [{ name: "kind", title: "Kind", options: KIND_OPTIONS }]
 
 const KIND_VARIANT: Record<FeedbackKind, BadgeVariant> = {
   rating: "info",
@@ -80,13 +81,7 @@ const FEEDBACK_COLUMNS: ListColumn<FeedbackAdminResponse>[] = [
     cellClassName: "text-sm text-muted-foreground",
     cell: (f) => f.username,
   },
-  {
-    value: "date",
-    label: "Date",
-    sortField: "created_at",
-    cellClassName: "text-sm text-muted-foreground",
-    cell: (f) => <DateTime value={f.created_at} />,
-  },
+  createdColumn({ label: "Date" }),
 ]
 
 /** One rated or reported turn, rendered as a role label plus its text and
@@ -186,68 +181,27 @@ function FeedbackDetail({
 }
 
 export function FeedbackTab() {
-  const { list, setList, params, toggleSort, filtered, clearFilters } = useListState(
-    "admin:feedback",
-    FEEDBACK_COLUMNS,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["kind"] },
-  )
-  const { kind, sortBy, sortDir } = list
-  const { data, isLoading, isFetching } = useAdminFeedback(params)
   const [selected, setSelected] = useState<FeedbackAdminResponse | null>(null)
-
-  const total = data?.meta.total ?? 0
-  useOffsetGuard(list.offset, total, isLoading, setList)
 
   return (
     <>
-      <ListBody
-        list={list}
-        setList={setList}
-        filtered={filtered}
-        clearFilters={clearFilters}
-        total={total}
+      <ListPage
+        storageKey="admin:feedback"
+        query={adminFeedbackQuery}
+        columns={FEEDBACK_COLUMNS}
+        sort={{ by: "created_at" }}
+        facets={KIND_FACETS}
         noun="item"
-        facets={
-          <FacetFilter
-            title="Kind"
-            options={KIND_OPTIONS}
-            selected={kind}
-            onChange={(v) => setList({ kind: v, offset: 0 })}
-          />
-        }
-        trailing={isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-      >
-        <ListTable
-          columns={FEEDBACK_COLUMNS}
-          rows={data?.data}
-          isLoading={isLoading}
-          primaryHeader="Type"
-          primarySortField="kind"
-          sortBy={sortBy}
-          sortDir={sortDir}
-          onSort={toggleSort}
-          rowKey={(f) => f.id}
-          onRowClick={(f) => setSelected(f)}
-          rowMenu={() => null}
-          renderPrimaryCell={(f) => <Badge variant={KIND_VARIANT[f.kind]}>{humanize(f.kind)}</Badge>}
-          empty={
-            <Empty className="border-0 py-0">
-              <EmptyHeader>
-                <EmptyDescription>No feedback on this server yet.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          }
-          filteredEmpty={
-            filtered ? (
-              <Empty className="border-0 py-0">
-                <EmptyHeader>
-                  <EmptyDescription>No feedback matches this filter.</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : undefined
-          }
-        />
-      </ListBody>
+        primary={{
+          header: "Type",
+          sortField: "kind",
+          cell: (f) => <Badge variant={KIND_VARIANT[f.kind]}>{humanize(f.kind)}</Badge>,
+        }}
+        rowKey={(f) => f.id}
+        onRowClick={setSelected}
+        empty={{ title: "No feedback on this server yet." }}
+        filteredEmpty="No feedback matches this filter."
+      />
       <FeedbackDetail feedback={selected} onClose={() => setSelected(null)} />
     </>
   )

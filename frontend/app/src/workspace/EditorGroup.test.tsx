@@ -85,7 +85,7 @@ describe("EditorGroup", () => {
     renderGroup()
     await pick(1, "Close")
     await waitFor(() =>
-      expect(useDialogStore.getState().open).toMatchObject({ kind: "discardTab", mode: "close", tabs: [{ key: R2.key }] }),
+      expect(useDialogStore.getState().open).toMatchObject({ kind: "discard-tab", mode: "close", tabs: [{ key: R2.key }] }),
     )
     expect(keysOf("g1")).toEqual([R1.key, R2.key])
   })

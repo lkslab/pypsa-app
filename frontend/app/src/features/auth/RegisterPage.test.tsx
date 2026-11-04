@@ -95,4 +95,28 @@ describe("RegisterPage", () => {
     expect(req?.method).toBe("POST")
     expect(req?.body).toEqual({ username: "ada", email: "ada@example.org", password: "hunter22" })
   })
+
+  const fill = async () => {
+    await userEvent.type(screen.getByLabelText("Username"), "ada")
+    await userEvent.type(screen.getByLabelText("Email"), "ada@example.org")
+    await userEvent.type(screen.getByLabelText("Password"), "hunter22")
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }))
+  }
+
+  it("shows the server's detail inline on a 400", async () => {
+    http.route("/api/v1/auth/register", { detail: "Username already registered" }, 400)
+    await setup()
+    await fill()
+    expect(await screen.findByText("Username already registered")).toBeInTheDocument()
+    expect(screen.getByLabelText("Username")).toBeInTheDocument()
+  })
+
+  it("swaps the form for the approval copy on 201", async () => {
+    http.route("/api/v1/auth/register", { message: "ok" }, 201)
+    await setup()
+    await fill()
+    expect(await screen.findByText(/awaiting approval by an administrator/i)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Back to sign in" })).toBeInTheDocument()
+    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument()
+  })
 })

@@ -19,19 +19,11 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import type { DialogProps } from "@/stores/dialogs"
 import { useAdminBackends, useAdminUsers, useSetBackendAllowlist } from "@/lib/api/queries"
 
-export function BackendAllowlistDialog({
-  backendId,
-  label,
-  open,
-  onOpenChange,
-}: {
-  backendId: string
-  label: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+export function BackendAllowlistDialog({ request, onOpenChange }: DialogProps<"backend-allowlist">) {
+  const { id: backendId, label } = request
   const { data: backends, isLoading: backendsLoading } = useAdminBackends()
   const { data: userList, isLoading: usersLoading } = useAdminUsers()
   const setAllowlist = useSetBackendAllowlist()
@@ -78,7 +70,7 @@ export function BackendAllowlistDialog({
   const count = checked?.size ?? 0
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Access to “{label}”</DialogTitle>

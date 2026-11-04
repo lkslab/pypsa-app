@@ -2,8 +2,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { useCancelRun, useDeleteRun } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 
-type CancelRequest = Extract<DialogRequest, { kind: "cancelRun" }>
-type DeleteRequest = Extract<DialogRequest, { kind: "deleteRun" }>
+type CancelRequest = Extract<DialogRequest, { kind: "cancel-run" }>
+type DeleteRequest = Extract<DialogRequest, { kind: "delete-run" }>
 
 export function CancelRunConfirm({
   request,
@@ -19,12 +19,7 @@ export function CancelRunConfirm({
       description={`“${request.label}” will be stopped. Work already done is kept.`}
       confirmLabel="Cancel run"
       cancelLabel="Keep running"
-      onConfirm={() =>
-        cancelRun
-          .mutateAsync(request.id)
-          .then(() => onOpenChange(false))
-          .catch(() => {})
-      }
+      action={() => cancelRun.mutateAsync(request.id)}
       onOpenChange={onOpenChange}
     />
   )
@@ -33,12 +28,9 @@ export function CancelRunConfirm({
 export function DeleteRunConfirm({
   request,
   onOpenChange,
-  onDeleted,
 }: {
   request: DeleteRequest
   onOpenChange: (open: boolean) => void
-  /** Called once the delete resolves, before the dialog closes. */
-  onDeleted?: () => void
 }) {
   const remove = useDeleteRun()
   return (
@@ -47,15 +39,7 @@ export function DeleteRunConfirm({
       description={`“${request.label}”, its record and its outputs are removed permanently.`}
       confirmLabel="Delete run"
       cancelLabel="Keep run"
-      onConfirm={() =>
-        remove
-          .mutateAsync({ id: request.id, admin: request.admin })
-          .then(() => {
-            onDeleted?.()
-            onOpenChange(false)
-          })
-          .catch(() => {})
-      }
+      action={() => remove.mutateAsync({ id: request.id, admin: request.admin })}
       onOpenChange={onOpenChange}
     />
   )

@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { AppDialogs } from "@/shell"
 import { useDialogStore } from "@/stores/dialogs"
 import { useActiveSessions } from "@/features/assistant"
-import { ME, renderApp, stubFetch, apiRequests, type FetchStub } from "@/test/query-harness"
+import { ME, renderApp, stubFetch, apiRequests, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import ProjectsListPage from "./ProjectsListPage"
 
 const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
@@ -291,5 +291,30 @@ describe("ProjectsListPage new project launcher", () => {
     expect(
       apiRequests(http).filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
     ).toHaveLength(0)
+  })
+
+  it("disables the launcher only while the create POST is in flight", async () => {
+    setup({ agent: "ready" })
+    await screen.findByText("Nordics 2040")
+
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    http.route(
+      "/api/v1/projects/",
+      async (request: RecordedRequest) => {
+        if (request.method !== "POST") return { data: [project], meta: { total: 1, offset: 0, limit: 25, count: 1 } }
+        await gate
+        return { ...project, id: NEW_ID, name: "Untitled project 1" }
+      },
+      200,
+    )
+
+    const launcher = screen.getByRole("button", { name: /^new project$/i })
+    expect(launcher).toBeEnabled()
+    await userEvent.click(launcher)
+    await waitFor(() => expect(screen.getByRole("button", { name: /^new project$/i })).toBeDisabled())
+
+    release()
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
   })
 })

@@ -2,25 +2,22 @@ import { describe, expect, it } from "vitest"
 import { capabilities } from "./auth"
 
 describe("capabilities", () => {
-  it("gives an admin in authenticated server mode all three flags", () => {
+  it("gives an admin in authenticated server mode both flags", () => {
     expect(capabilities("authenticated", { role: "admin" }, "server")).toEqual({
-      isAdmin: true,
       canAdminister: true,
       canConfigureModels: true,
     })
   })
 
-  it("gives a plain member no flag", () => {
+  it("gives a plain member neither flag", () => {
     expect(capabilities("authenticated", { role: "member" }, "server")).toEqual({
-      isAdmin: false,
       canAdminister: false,
       canConfigureModels: false,
     })
   })
 
-  it("treats single-user mode as owning everything, with no account to ask", () => {
+  it("gives single-user mode no admin surface, with no account to ask", () => {
     expect(capabilities("single-user", null, "server")).toEqual({
-      isAdmin: true,
       canAdminister: false,
       canConfigureModels: false,
     })
@@ -28,7 +25,6 @@ describe("capabilities", () => {
 
   it("offers no admin surface to an anonymous visitor", () => {
     expect(capabilities("anonymous", null, "server")).toEqual({
-      isAdmin: false,
       canAdminister: false,
       canConfigureModels: false,
     })

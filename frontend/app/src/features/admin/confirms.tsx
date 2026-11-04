@@ -1,9 +1,8 @@
-import { useState } from "react"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { useAdminDeleteSession, useDeleteAgentSession, useDeleteUser } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 
-type DeleteRequest = Extract<DialogRequest, { kind: "deleteUser" }>
+type DeleteRequest = Extract<DialogRequest, { kind: "delete-user" }>
 
 export function DeleteUserConfirm({
   request,
@@ -15,35 +14,21 @@ export function DeleteUserConfirm({
   const remove = useDeleteUser()
   // Memberships and sessions elsewhere follow FK cascades. Content the user
   // created stays, now unattributed. A project they own alone refuses the
-  // delete instead (the 409 below).
+  // delete instead, and the dialog shows the 409 detail.
   const consequence = `“${request.label}”’s memberships and chats are removed. Content they created elsewhere stays, now unattributed, but a project they own alone blocks the delete until it is transferred or deleted.`
-  // A sole-owner refusal's 409 detail renders in the dialog, not a toast, since the dialog stays open.
-  const [refusal, setRefusal] = useState<string | null>(null)
-
   return (
     <ConfirmDialog
       title="Delete user?"
-      description={
-        <>
-          {consequence}
-          {refusal && <span className="mt-2 block text-destructive">{refusal}</span>}
-        </>
-      }
+      description={consequence}
       confirmLabel="Delete user"
       cancelLabel="Keep user"
-      onConfirm={() => {
-        setRefusal(null)
-        return remove
-          .mutateAsync(request.id)
-          .then(() => onOpenChange(false))
-          .catch((err: unknown) => setRefusal(err instanceof Error ? err.message : String(err)))
-      }}
+      action={() => remove.mutateAsync(request.id)}
       onOpenChange={onOpenChange}
     />
   )
 }
 
-type DeleteSessionRequest = Extract<DialogRequest, { kind: "deleteSession" }>
+type DeleteSessionRequest = Extract<DialogRequest, { kind: "delete-session" }>
 
 /** Shared confirm for deleting a chat, own or (`admin: true`) another user's. */
 export function DeleteSessionConfirm({
@@ -62,12 +47,7 @@ export function DeleteSessionConfirm({
       description={`“${request.label}” and its messages are removed permanently.`}
       confirmLabel="Delete chat"
       cancelLabel="Keep chat"
-      onConfirm={() =>
-        remove
-          .mutateAsync(request.id)
-          .then(() => onOpenChange(false))
-          .catch(() => {})
-      }
+      action={() => remove.mutateAsync(request.id)}
       onOpenChange={onOpenChange}
     />
   )
