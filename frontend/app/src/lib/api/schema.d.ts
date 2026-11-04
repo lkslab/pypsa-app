@@ -1289,8 +1289,8 @@ export interface paths {
         };
         /**
          * List Reports
-         * @description Reports visible to the caller, newest first. No file reads: a list
-         *     never carries the markdown body.
+         * @description Reports visible to the caller, newest first. A list never
+         *     carries the markdown body.
          */
         get: operations["list_reports_api_v1_reports__get"];
         put?: never;
@@ -1325,6 +1325,26 @@ export interface paths {
         post?: never;
         /** Delete Report */
         delete: operations["delete_report_api_v1_reports__report_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/append": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Append To Report
+         * @description Append text to the end of the body, composing with any earlier save.
+         */
+        post: operations["append_to_report_api_v1_reports__report_id__append_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3473,6 +3493,14 @@ export interface components {
             username: string;
         };
         /**
+         * ReportAppend
+         * @description Text to append to the end of the report body.
+         */
+        ReportAppend: {
+            /** Markdown */
+            markdown: string;
+        };
+        /**
          * ReportCellEntry
          * @description One cell's last-known outputs, keyed by its code hash so a client can
          *     tell a fresh output from a stale one carried over from an earlier run.
@@ -3484,6 +3512,11 @@ export interface components {
             outputs: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
         };
         /** ReportCreate */
         ReportCreate: {
@@ -3528,7 +3561,7 @@ export interface components {
         };
         /**
          * ReportOutputs
-         * @description The run sidecar's full shape. ``run`` is ``None`` when no run has ever
+         * @description The run's full shape. ``run`` is ``None`` when no run has ever
          *     started; ``cells`` is empty the same way.
          */
         ReportOutputs: {
@@ -3584,7 +3617,7 @@ export interface components {
         };
         /**
          * ReportRun
-         * @description One run's own progress/outcome, the sidecar's ``run`` key.
+         * @description One run's own progress/outcome, the outputs response's ``run`` key.
          */
         ReportRun: {
             /** Cancelling */
@@ -7196,6 +7229,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    append_to_report_api_v1_reports__report_id__append_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report UUID */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportAppend"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResponse"];
                 };
             };
             /** @description Validation Error */

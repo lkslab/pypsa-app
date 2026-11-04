@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseAttrs } from "@/lib/directive-attrs"
+import { parseAttrs } from "@/lib/directive"
 import { CHART_ATTRS, definitionFromAttrs } from "./attrs"
 
 const line = (directive: string) => parseAttrs(directive.slice("::chart{".length, -1))
@@ -80,11 +80,5 @@ describe("definitionFromAttrs", () => {
     expect(definitionFromAttrs({ source: "statistics", form: "bar", networks: "[]", query: "[" }).problem).toBe("query is not valid JSON")
     expect(definitionFromAttrs({ source: "statistics", form: "bar", networks: "[]", query: "[1]" }).problem).toBe("query is not an object")
     expect(definitionFromAttrs({ networks: "[]", title: "T" }).frame).toMatchObject({ title: "T" })
-  })
-})
-
-describe("Python parity", () => {
-  it("unescapes any backslash pair like Python's _unescape", () => {
-    expect(parseAttrs('title="a\\\\b\\nc\\qd"').title).toBe("a\\b\ncqd")
   })
 })

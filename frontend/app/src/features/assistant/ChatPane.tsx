@@ -16,6 +16,7 @@ import {
   type OutgoingMessage,
 } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
+import { SessionReportContext } from "./session-report"
 import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "./drafts"
 
 /**
@@ -146,30 +147,32 @@ export function ChatPane({
   )
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <Conversation>
-        <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-          {messages.map((m, i) => (
-            <ChatMessage
-              key={m.id}
-              view={turnViewOf(m, sessionId)}
-              onRegenerate={getRegenerate(m, i)}
-              onSetVersion={getSetVersion(m, i)}
-              versionPending={i === last && busy}
-              isLast={i === last}
-            />
-          ))}
-        </ConversationContent>
-      </Conversation>
-      <div className="px-6 pb-4">
-        <MonitorCard monitors={view?.monitors ?? []} sessionId={sessionId} />
-        {composer}
-        {noWorkingModel && (
-          <p className="mx-auto mt-2 w-full max-w-3xl text-xs text-muted-foreground">
-            <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
-          </p>
-        )}
+    <SessionReportContext.Provider value={view?.report_id ?? null}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <Conversation>
+          <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
+            {messages.map((m, i) => (
+              <ChatMessage
+                key={m.id}
+                view={turnViewOf(m, sessionId)}
+                onRegenerate={getRegenerate(m, i)}
+                onSetVersion={getSetVersion(m, i)}
+                versionPending={i === last && busy}
+                isLast={i === last}
+              />
+            ))}
+          </ConversationContent>
+        </Conversation>
+        <div className="px-6 pb-4">
+          <MonitorCard monitors={view?.monitors ?? []} sessionId={sessionId} />
+          {composer}
+          {noWorkingModel && (
+            <p className="mx-auto mt-2 w-full max-w-3xl text-xs text-muted-foreground">
+              <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </SessionReportContext.Provider>
   )
 }

@@ -11,8 +11,6 @@ import type { ReportResponse } from "@/lib/api/client"
 
 interface StashedDraft {
   report: ReportResponse
-  /** Why the save failed, so the reopened tab can say so. */
-  error: string
 }
 
 const stash = new Map<string, StashedDraft>()

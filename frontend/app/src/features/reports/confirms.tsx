@@ -1,7 +1,7 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { useDeleteReport, useReport } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
-import { clearStash } from "@/stores/report-drafts"
+import { clearStash } from "./drafts"
 
 type DeleteRequest = Extract<DialogRequest, { kind: "deleteReport" }>
 type DiscardRequest = Extract<DialogRequest, { kind: "discardTab" }>
@@ -27,6 +27,7 @@ export function DeleteReportConfirm({
         remove
           .mutateAsync(request.id)
           .then(() => {
+            clearStash(request.id)
             onDeleted?.()
             onOpenChange(false)
           })

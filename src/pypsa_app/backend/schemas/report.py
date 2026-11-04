@@ -1,6 +1,6 @@
-"""Report schemas: metadata in the row, the markdown body in a workdir file.
+"""Report schemas: metadata and the markdown body in the row.
 
-``ReportRun``/``ReportCellEntry``/``ReportOutputs`` are the run sidecar's shape.
+``ReportRun``/``ReportCellEntry``/``ReportOutputs`` are the run's wire shape.
 """
 
 from datetime import datetime
@@ -48,8 +48,14 @@ class ReportUpdate(BaseModel):
     markdown: str | None = Field(default=None, max_length=REPORT_TEXT_MAX)
 
 
+class ReportAppend(BaseModel):
+    """Text to append to the end of the report body."""
+
+    markdown: str = Field(max_length=REPORT_TEXT_MAX)
+
+
 class ReportRun(BaseModel):
-    """One run's own progress/outcome, the sidecar's ``run`` key."""
+    """One run's own progress/outcome, the outputs response's ``run`` key."""
 
     state: Literal["running", "done", "error", "stopped", "timeout", "superseded"]
     started: datetime
@@ -71,10 +77,11 @@ class ReportCellEntry(BaseModel):
 
     hash: str
     outputs: list[dict[str, Any]]
+    stale: bool = False
 
 
 class ReportOutputs(BaseModel):
-    """The run sidecar's full shape. ``run`` is ``None`` when no run has ever
+    """The run's full shape. ``run`` is ``None`` when no run has ever
     started; ``cells`` is empty the same way."""
 
     run: ReportRun | None

@@ -37,15 +37,14 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.charts import StatisticsChart
+from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
-from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import (
+    ensure_app_dir,
     project_dir,
-    report_file_path,
-    write_report_file,
 )
 from pypsa_app.backend.workflows.profile import PROFILES
 from pypsa_app.backend.workflows.selection import default_workflow_url
@@ -611,7 +610,8 @@ def _chart(networks: list[str]) -> str:
 
 def _report_with(db: Session, project: Project, body: str) -> Report:
     report = add_report(db, project)
-    write_report_file(project, report.id, body)
+    report.markdown = body
+    db.commit()
     return report
 
 
@@ -760,7 +760,7 @@ def test_a_registered_project_reports_a_vanished_directory(
     assert client.get(f"/projects/{project.id}").json()["path_missing"] is True
 
 
-def test_delete_of_a_registered_project_still_removes_its_report_files(
+def test_delete_of_a_registered_project_still_removes_its_app_dir(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     """Delete removes a registered directory's `.pypsa-app/` but not the directory."""
@@ -768,15 +768,12 @@ def test_delete_of_a_registered_project_still_removes_its_report_files(
     project = add_project(db, owner)
     project.path = str(tmp_path)
     db.commit()
-    report = add_report(db, project)
-    write_report_file(project, report.id, "body")
-    path = report_file_path(project, report.id)
-    assert path.is_file()
+    add_report(db, project)
+    assert ensure_app_dir(project).is_dir()
 
     res = TestClient(app).delete(f"/projects/{project.id}")
 
     assert res.status_code == 200
-    assert not path.exists()
     assert not (tmp_path / ".pypsa-app").exists()
     assert tmp_path.exists()
 

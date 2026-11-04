@@ -2,10 +2,11 @@
  * `::chart{...}`, an atom leaf node carrying a whole inline chart definition plus frame attrs,
  * with `chartAttrsFromLine` and `chartLine` as its line parser and serializer.
  */
-import { Node } from "@tiptap/core"
+import { Node, PasteRule } from "@tiptap/core"
+import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { CHART_ATTRS } from "@/features/charts"
-import { formatAttrs, parseAttrs } from "@/lib/directive-attrs"
+import { LEAF_LINE, formatLeafLine, parseAttrs, parseLeafLine } from "@/lib/directive"
 import { ChartNodeView } from "../ChartNodeView"
 
 export interface ChartDirectiveOptions {
@@ -17,18 +18,15 @@ export const CHART_NAME = "chartDirective"
 
 const NAMED_ATTRS: readonly string[] = CHART_ATTRS
 
-const DIRECTIVE_LINE = /^::chart\{(.*)\}$/
-
 /** The attrs of one `::chart{...}` line, null for anything else. */
 export function chartAttrsFromLine(text: string): Record<string, string> | null {
-  const match = DIRECTIVE_LINE.exec(text.trim())
-  return match ? parseAttrs(match[1]) : null
+  const parsed = parseLeafLine(text)
+  return parsed?.name === "chart" ? parsed.attrs : null
 }
 
 /** One directive line from its attrs; a bare `::chart` when there are none. */
 export function chartLine(attrs: Record<string, string>): string {
-  const formatted = formatAttrs(attrs)
-  return formatted ? `::chart{${formatted}}` : "::chart"
+  return formatLeafLine("chart", attrs)
 }
 
 /**
@@ -55,6 +53,26 @@ export function chartLineAttrs(attrs: Record<string, unknown>): Record<string, s
   const params = (attrs.params ?? {}) as Record<string, string>
   for (const [key, value] of Object.entries(params)) flat[key] = value
   return flat
+}
+
+// A whole pasted `::chart{...}` line.
+const PASTE_CHART = /^::chart\{.*\}$/
+
+/** Block tokenizer for `::chart{...}` lines; every other `::name` line is the opaque block's. */
+export const chartTokenizer: MarkdownTokenizer = {
+  name: CHART_NAME,
+  level: "block",
+
+  start(src: string) {
+    const match = /^::chart\b/m.exec(src.slice(1))
+    return match ? match.index + 1 : -1
+  },
+
+  tokenize(src: string): MarkdownToken | undefined {
+    const match = LEAF_LINE.exec(src)
+    if (!match || match[1] !== "chart") return undefined
+    return { type: CHART_NAME, raw: match[0], attributes: parseAttrs(match[2] ?? "") }
+  },
 }
 
 export const ChartDirective = Node.create<ChartDirectiveOptions>({
@@ -87,7 +105,31 @@ export const ChartDirective = Node.create<ChartDirectiveOptions>({
     return ReactNodeViewRenderer(ChartNodeView, { trackNodeViewPosition: true })
   },
 
+  // A plain-text paste skips the markdown path and lands in a paragraph, so reparse it here.
+  addPasteRules() {
+    return [
+      new PasteRule({
+        find: (text: string) => {
+          const match = PASTE_CHART.exec(text)
+          return match ? [{ index: match.index, text: match[0] }] : null
+        },
+        handler: ({ state, chain, range, match }) => {
+          // `find` only sees the pasted substring, so require it to span the whole text block.
+          const $from = state.doc.resolve(range.from)
+          if (range.from !== $from.start() || range.to !== $from.end()) return null
+
+          const parsed = this.editor.markdown?.parse(match[0])
+          const node = parsed?.content?.[0]
+          if (!node) return null
+          chain().deleteRange(range).insertContentAt(range.from, node)
+          return undefined
+        },
+      }),
+    ]
+  },
+
   markdownTokenName: CHART_NAME,
+  markdownTokenizer: chartTokenizer,
 
   parseMarkdown: (token, helpers) =>
     helpers.createNode(CHART_NAME, chartNodeAttrs((token.attributes ?? {}) as Record<string, string>), []),

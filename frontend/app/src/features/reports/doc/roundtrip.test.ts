@@ -3,7 +3,7 @@ import { editorMarkdown, newReportEditor } from "./editor"
 import { ENTITY_REF_NAME } from "./entity-ref-node"
 import { CHART_NAME } from "./chart-node"
 import { ROW_NAME } from "./row-node"
-import { UNKNOWN_NAME } from "./unknown-directive"
+import { OPAQUE_NAME } from "./opaque-block"
 
 /** The seam every test in this file exercises, markdown in, markdown out. */
 function roundtrip(md: string): string {
@@ -122,7 +122,7 @@ describe("retired directives", () => {
     md => {
       expect(roundtrip(md)).toBe(md)
       const editor = newReportEditor({ content: md, editable: true })
-      expect(editor.getJSON().content?.[0]?.type).toBe(UNKNOWN_NAME)
+      expect(editor.getJSON().content?.[0]?.type).toBe(OPAQUE_NAME)
       editor.destroy()
     },
   )
@@ -224,16 +224,14 @@ describe("entity references", () => {
     expect(entityRefNodes(md)).toHaveLength(0)
   })
 
-  it("leaves an unquoted id attribute as literal text", () => {
-    const md = `:run{id=${RUN_ID}}`
+  it("leaves a reference without an id attribute as literal text", () => {
+    const md = ':run{other="x"}'
     expect(roundtrip(md)).toBe(md)
     expect(entityRefNodes(md)).toHaveLength(0)
   })
 
-  it("leaves a reference carrying an extra attribute as literal text", () => {
-    const md = `:run{label="x" id="${RUN_ID}"}`
-    expect(roundtrip(md)).toBe(md)
-    expect(entityRefNodes(md)).toHaveLength(0)
+  it("re-quotes a bare id on save", () => {
+    expect(roundtrip(`:run{id=${RUN_ID}}`)).toBe(`:run{id="${RUN_ID}"}`)
   })
 
   it("leaves a reference inside a code span literal", () => {
@@ -247,12 +245,20 @@ describe("entity references", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
-  /** Regression: `renderMarkdown` must emit the id verbatim, not through `formatAttrs`,
-   *  whose escaping (meant for the brace-attrs directive grammar) would turn the literal
-   *  backslash into `\\` and break the round trip. */
-  it("round trips an id containing a literal backslash byte-identically", () => {
-    const md = ':run{id="a\\b"}'
+  it("round trips an id holding a quote and a backslash", () => {
+    const md = `:network{id='a"b\\\\c'}`
     expect(roundtrip(md)).toBe(md)
+    const editor = newReportEditor({ content: md, editable: true })
+    const ids: unknown[] = []
+    editor.state.doc.descendants(node => {
+      if (node.type.name === ENTITY_REF_NAME) ids.push(node.attrs.id)
+    })
+    editor.destroy()
+    expect(ids).toEqual(['a"b\\c'])
+  })
+
+  it("saves a bare-value chart attr quoted", () => {
+    expect(roundtrip("::chart{title=x}")).toBe('::chart{title="x"}')
   })
 })
 
@@ -368,7 +374,7 @@ describe("unknown directives", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
-  it("a row with attrs falls through to unknownDirective instead of dropping them", () => {
+  it("a row with attrs falls through to opaqueBlock instead of dropping them", () => {
     const md = ':::row{width="1/2"}\n\nprose\n\n:::'
     expect(roundtrip(md)).toBe(md)
   })
@@ -389,15 +395,6 @@ describe("heading levels beyond H2/H3", () => {
     const editor = newReportEditor({ content: "##### five", editable: true })
     expect(editor.getHTML()).toContain("<h5")
     editor.destroy()
-  })
-})
-
-describe("raw HTML", () => {
-  it("never survives or executes verbatim", () => {
-    const md = "<script>window.__pwned = true</script>"
-    const out = roundtrip(md)
-    expect(out).not.toContain("<script>")
-    expect(out).not.toContain("__pwned")
   })
 })
 

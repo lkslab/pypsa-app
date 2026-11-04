@@ -1,7 +1,7 @@
 import type { Root, Text } from "mdast"
 import type { Node } from "unist"
 import { visit } from "unist-util-visit"
-import { parseAttrs } from "@/lib/directive-attrs"
+import { entityRefPattern, parseEntityRef, trailingRefPattern } from "@/lib/directive"
 import { REF_KINDS } from "./kinds"
 
 /**
@@ -25,10 +25,8 @@ declare module "mdast" {
   }
 }
 
-/** A brace body: quoted strings (which may hold `}`) or any non-brace character. */
-const BODY = String.raw`(?:"(?:\\.|[^"\\\n])*"|[^}"\n])*`
-const REF_PATTERN = new RegExp(`:(${REF_KINDS.join("|")})\\{(${BODY})\\}`, "g")
-const TRAILING_REF = new RegExp(String.raw`(?<!\w):[a-z]{0,7}(?:\{${BODY}(?:"(?:\\.|[^"\\\n])*)?)?$`)
+const REF_PATTERN = entityRefPattern(REF_KINDS, "g")
+const TRAILING_REF = trailingRefPattern(REF_KINDS)
 
 /** Split one text node's value on directives that carry a non-empty `id`. `null` when the
  * text has nothing to split, so the caller can leave the original node in place. */
@@ -36,9 +34,9 @@ function splitEntityRefs(value: string): (Text | EntityRefNode)[] | null {
   const nodes: (Text | EntityRefNode)[] = []
   let cursor = 0
   for (const match of value.matchAll(REF_PATTERN)) {
-    const [directive, kind, body] = match
-    const id = parseAttrs(body).id
-    if (!id) continue
+    const ref = parseEntityRef(match[0], REF_KINDS)
+    if (!ref) continue
+    const { raw: directive, kind, id } = ref
     const start = match.index
     if (start > cursor) nodes.push({ type: "text", value: value.slice(cursor, start) })
     nodes.push({ type: "entityRef", data: { hName: "entity-ref", hProperties: { kind, refid: id } } })

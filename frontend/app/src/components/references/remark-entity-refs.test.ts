@@ -47,3 +47,12 @@ describe("a } inside a quoted id", () => {
     expect(hideTrailingRef('see :network{id="a}b"} ok')).toBe('see :network{id="a}b"} ok')
   })
 })
+
+describe("strict refs", () => {
+  it.each([":run{}", ':run{other="x"}'])("leaves %s as text", (src) => {
+    const processor = unified().use(remarkParse).use(remarkEntityRefs)
+    const tree = processor.runSync(processor.parse(`see ${src}`))
+    const para = (tree as unknown as { children: { children: { type: string }[] }[] }).children[0].children
+    expect(para.some((n) => n.type === "entityRef")).toBe(false)
+  })
+})

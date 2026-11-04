@@ -9,7 +9,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { clearDirty, isDirtyKey, useTabStore } from "@/workspace"
-import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
+import { clearStash, peekStash, stashDraft } from "./drafts"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "@/lib/api/client"
 import { useReportDoc } from "./use-report-doc"
@@ -38,7 +38,7 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
 
 function setup(reportId = "r1") {
   const client = testQueryClient()
-  return renderHook(() => useReportDoc(reportId, "solo"), { wrapper: wrapper(client) })
+  return renderHook(() => useReportDoc(reportId), { wrapper: wrapper(client) })
 }
 
 const puts = () => http.requests.filter((r) => r.method === "PUT")
@@ -407,6 +407,8 @@ describe("useReportDoc", () => {
     expect(result.current.saveState).toBe("saved")
     expect(toast.warning).toHaveBeenCalled()
     expect(peekStash("r1")?.report.markdown).toContain("Mine.")
+    const options = vi.mocked(toast.warning).mock.calls[0][1] as { action: { label: string } }
+    expect(options.action.label).toBe("Copy my version")
   })
 
   it("stashes the losing edit with the server's own token, so a restored draft can actually save", async () => {
@@ -430,10 +432,12 @@ describe("useReportDoc", () => {
     first.unmount()
 
     // Reopen, the server now describes the adopted version, and the stash
-    // (still holding `Mine.`) wins the seed.
+    // (still holding `Mine.`) is offered as a draft to restore.
     http.route("/api/v1/reports/r1", theirs)
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
+    expect(result.current.editor?.getText()).toContain("Theirs.")
+    act(() => result.current.draft?.restore())
     expect(result.current.editor?.getText()).toContain("Mine.")
 
     http.reply(report({ markdown: "Mine. More.", updated_at: "2026-08-04T12:00:00" }))
@@ -489,7 +493,7 @@ describe("useReportDoc", () => {
     expect(isDirty()).toBe(false)
   })
 
-  it("restores a stashed edit when the report is opened again", async () => {
+  it("offers a stashed edit as a draft when the report is opened again", async () => {
     // Report tabs unmount on a plain tab switch, so without this the edits
     // would be gone as soon as the user looked at something else.
     http.route("/api/v1/reports/r1", report())
@@ -507,9 +511,8 @@ describe("useReportDoc", () => {
     // The server still describes the report without the edit, as it would.
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
-    expect(result.current.editor?.getText()).toContain("Mine.")
-    expect(result.current.saveState).toBe("error")
-    expect(result.current.saveError).toBe("Report not found")
+    expect(result.current.editor?.getText()).not.toContain("Mine.")
+    expect(result.current.draft?.markdown).toContain("Mine.")
   })
 
   it("arms the beforeunload guard while a save is merely pending, not only once one has failed", async () => {
@@ -550,17 +553,9 @@ describe("useReportDoc", () => {
     expect(puts()).toHaveLength(0)
   })
 
-  it("keeps a just-restored stash over an idle adoption racing it on the same mount", async () => {
-    // A stash from an earlier lost-conflict edit, carrying an older token
-    // (T0). The GET this mount issues returns a strictly newer token (T2) —
-    // the assistant saved again while the tab was closed. The seed effect
-    // restores the stash and sets `handledFetch` to this exact `fetched`
-    // object, which is what stops the idle-adoption effect running in the
-    // same pass from clobbering the just-restored content with the fresher
-    // fetch.
+  it("seeds the fetched copy on remount and offers the stash as a draft", async () => {
     stashDraft("r1", {
-      report: report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T10:30:00" }),
-      error: "This report changed elsewhere. Your edit was not saved.",
+      report: report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T10:30:00" })
     })
     http.route(
       "/api/v1/reports/r1",
@@ -570,26 +565,65 @@ describe("useReportDoc", () => {
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
-    // Adoption must be skipped: the stash wins over the fresher fetch.
-    expect(result.current.editor?.getText()).toContain("Mine, unsaved.")
-    expect(result.current.editor?.getText()).not.toContain("From elsewhere, twice.")
-    expect(result.current.saveState).toBe("error")
-
-    // A retry sends the stash's own (now stale) token, so it 409s against
-    // what the server actually holds — the existing conflict path, not a
-    // silent overwrite, is what must resolve this.
-    http.reply(
-      { detail: "This report changed since you opened it.", report: report({ markdown: "From elsewhere, twice.", updated_at: "2026-08-04T12:00:00" }) },
-      409,
-    )
-    await act(async () => {
-      result.current.retry()
-      await vi.advanceTimersByTimeAsync(100)
-    })
-
-    await waitFor(() => expect(result.current.report?.markdown).toBe("From elsewhere, twice."))
     expect(result.current.editor?.getText()).toContain("From elsewhere, twice.")
     expect(result.current.editor?.getText()).not.toContain("Mine, unsaved.")
+    expect(result.current.draft?.markdown).toBe("Mine, unsaved.")
+    expect(puts()).toHaveLength(0)
+  })
+
+  it("restores the draft into the editor and saves it under the fetched token", async () => {
+    stashDraft("r1", { report: report({ markdown: "Mine, unsaved." }) })
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From elsewhere.", updated_at: "2026-08-04T12:00:00" }),
+    )
+    const { result } = setup()
+    await waitFor(() => expect(result.current.draft).toBeTruthy())
+
+    http.reply(report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T12:05:00" }))
+    await act(async () => {
+      result.current.draft?.restore()
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    expect(result.current.editor?.getText()).toContain("Mine, unsaved.")
+    expect(result.current.draft).toBeNull()
+    expect(peekStash("r1")).toBeUndefined()
+    expect(puts()).toHaveLength(1)
+    expect(JSON.stringify(puts()[0])).toContain("2026-08-04T12:00:00")
+  })
+
+  it("restores the banner's draft even after the stash was overwritten", async () => {
+    stashDraft("r1", { report: report({ markdown: "Mine, unsaved." }) })
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From elsewhere.", updated_at: "2026-08-04T12:00:00" }),
+    )
+    const { result } = setup()
+    await waitFor(() => expect(result.current.draft).toBeTruthy())
+
+    // A later failed save overwrites the stash while the banner is showing.
+    stashDraft("r1", { report: report({ markdown: "Overwritten." }) })
+    http.reply(report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T12:05:00" }))
+    await act(async () => {
+      result.current.draft?.restore()
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    expect(result.current.editor?.getText()).toContain("Mine, unsaved.")
+    expect(result.current.editor?.getText()).not.toContain("Overwritten.")
+  })
+
+  it("discards the draft and clears the stash", async () => {
+    stashDraft("r1", { report: report({ markdown: "Mine, unsaved." }) })
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.draft).toBeTruthy())
+
+    act(() => result.current.draft?.discard())
+
+    expect(result.current.draft).toBeNull()
+    expect(peekStash("r1")).toBeUndefined()
   })
 
   it("adopts a later refetch that arrives after a resolved conflict", async () => {

@@ -18,13 +18,13 @@ from pypsa_app.backend.models import (
     RunStatus,
     StudyRun,
 )
+from pypsa_app.backend.schemas.directive import network_ref
 from pypsa_app.backend.schemas.study import Finding, Verdict
 from pypsa_app.backend.services.networks.scan import scan
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
 from pypsa_app.backend.services.runs.live import run_label
 from pypsa_app.backend.services.runs.record import failed_jobs_of
-from pypsa_app.backend.utils.refs import network_ref
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

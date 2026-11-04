@@ -168,8 +168,7 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
   `stores/auth-provider.tsx` (the `AuthProvider` component) live here rather than under
   `features/auth/` because the shell reads session state the same way it reads panels.
 - `src/lib/` — leaf utilities; nothing under `lib/` imports from `features/`, and only
-  `lib/api/queries/` reaches up into `workspace/`, and `lib/api/queries/reports.ts`
-  into `stores/report-drafts` (listed debt in `src/test/layers.test.ts`) — deliberately, since a
+  `lib/api/queries/` reaches up into `workspace/` — deliberately, since a
   write's consequences reach past the cache (deleting a network closes the tab pointing at it).
   - `lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary; `queries/` is the cached
     reads/writes — one file per domain plus `keys.ts` for cache-key factories — re-exported
@@ -186,10 +185,8 @@ Imports go downward only: `lib`/`hooks` < `components` root, `ui`, `data-table`,
 `stores` < `workspace` < `components/references` < `features` <
 `shell` < `App`/`main`. Type-only imports are not edges. The one permanent upward
 edge is the registry: `workspace/kinds.ts` imports each `features/<kind>/kind.ts` deep, and a
-`kind.ts` imports `@/workspace` as types only and lazy-loads its renderers. Listed debt, by unit:
-#307 (`lib/api/queries/reports` reads
-`stores/report-drafts`, a store that belongs to reports). `stores/` holds only `auth`,
-`auth-provider`, `dialogs` plus that debt.
+`kind.ts` imports `@/workspace` as types only and lazy-loads its renderers.
+`stores/` holds only `auth`, `auth-provider` and `dialogs`.
 Cross-feature imports, and `shell/` importing from a feature, go through the feature's
 barrel (`@/features/<domain>`); imports within a feature are relative. Deep feature paths appear in
 four files only: `App.tsx` (lazy routes and `WorkspaceShell`, which takes the chat panel as a render

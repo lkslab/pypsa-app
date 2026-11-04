@@ -21,9 +21,9 @@ from pypsa_app.backend.schemas.charts import (
     TreeData,
     TreeNode,
 )
+from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.services.charts.cache import cached_payload
 from pypsa_app.backend.services.charts.definition import parse_definition
-from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.titles import default_title

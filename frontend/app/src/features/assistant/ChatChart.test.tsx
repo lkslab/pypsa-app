@@ -3,15 +3,13 @@
  * above, a view-only `ChartPill` with Copy directive and Add to report. The compiling itself is
  * `ChartView`'s job.
  */
+import { MemoryRouter } from "react-router"
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Editor } from "@tiptap/core"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/client"
-import { editorMarkdown, newReportEditor } from "@/features/reports/doc/editor"
-import { registerReportEditor } from "@/features/reports/report-editors"
 import { useTabStore } from "@/workspace"
 import { stubClipboard, stubFetch, testQueryClient } from "@/test/query-harness"
 import { ChatChart } from "./ChatChart"
@@ -59,7 +57,9 @@ function mount() {
   http.route("/api/v1/charts/render", RENDERED)
   const view = render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChatChart part={PART} />
+      <MemoryRouter>
+        <ChatChart part={PART} />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
   return { ...view, http }
@@ -108,23 +108,29 @@ describe("ChatChart", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument()
   })
 
-  it("adds the directive to the focused report's editor", async () => {
+  it("appends the directive to the focused report tab's report", async () => {
     const user = userEvent.setup()
-    const editor: Editor = newReportEditor({ content: "", editable: true })
-    const unregister = registerReportEditor("r1", "g1", editor)
     const entry = { key: "report:r1", desc: { kind: "report" as const, reportId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
     useTabStore.setState({
       activeProjectId: "p1",
       projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" } },
     })
 
-    mount()
+    const { http } = mount()
+    http.route("/api/v1/reports/r1/append", {
+      id: "r1",
+      name: "Overview",
+      markdown: DIRECTIVE,
+      created_at: "2026-08-04T10:00:00",
+      updated_at: "2026-08-04T10:00:00",
+      project_id: "p1",
+      effective_role: "owner",
+    })
     await user.click(await screen.findByRole("button", { name: "Add to report" }))
 
-    expect(editorMarkdown(editor)).toBe(DIRECTIVE)
-    expect(toast.success).toHaveBeenCalledWith("Added to report")
-
-    unregister()
-    editor.destroy()
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Added to report", expect.anything()))
+    expect(http.requests.find((r) => r.path === "/api/v1/reports/r1/append")?.body).toEqual({
+      markdown: DIRECTIVE,
+    })
   })
 })

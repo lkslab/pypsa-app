@@ -1,16 +1,27 @@
-"""The inline `::chart{...}` directive: canonical form, parsing, networks."""
+"""The directive grammar: attrs, leaf lines, entity refs and the chart directive."""
 
 from __future__ import annotations
+
+from uuid import uuid4
 
 import pytest
 
 from pypsa_app.backend.schemas.charts import CHART_VARIANTS, StatisticsChart
-from pypsa_app.backend.services.charts.definition import parse_definition, source_of
-from pypsa_app.backend.services.charts.directive import (
+from pypsa_app.backend.schemas.directive import (
+    ENTITY_REF_KINDS,
     chart_directive,
     directive_networks,
+    format_attrs,
+    leaf_line,
+    network_ref,
+    parse_attrs,
     parse_chart_directives,
+    parse_entity_ref_offsets,
+    parse_leaf_lines,
+    report_ref,
+    run_ref,
 )
+from pypsa_app.backend.services.charts.definition import parse_definition, source_of
 
 
 def _definition(**overrides: object) -> StatisticsChart:
@@ -137,3 +148,78 @@ def test_the_facet_follows_the_query_and_round_trips() -> None:
     assert parsed.attrs["facet"] == "bus_carrier"
     assert 'facet="bus_carrier"' in line
     assert "facet" not in chart_directive(_definition())
+
+
+def test_parses_known_kinds_in_order_with_offsets() -> None:
+    text = 'a :run{id="r1"} b :network{id="n1"} :report{id="p1"} :run{id="r1"}'
+
+    refs = parse_entity_ref_offsets(text)
+
+    assert [ref for _, ref in refs] == [
+        ("run", "r1"),
+        ("network", "n1"),
+        ("report", "p1"),
+        ("run", "r1"),
+    ]
+    assert refs[0][0] == text.index(":run")
+    assert ENTITY_REF_KINDS == {"run", "network", "report"}
+
+
+@pytest.mark.parametrize("text", [':task{id="x"} :run{}', ':run{id=""}', ":run{x=1}"])
+def test_unknown_kind_and_missing_id_stay_literal(text: str) -> None:
+    assert parse_entity_ref_offsets(text) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        'a/"q".record',
+        "a/b\nc.record",
+        "100%25.record",
+        "it's.record",
+        "b\\s.record",
+        "x/y}.record",
+    ],
+)
+def test_network_ref_round_trips_special_characters(path: str) -> None:
+    text = f"see {network_ref(path)} here"
+
+    assert [ref for _, ref in parse_entity_ref_offsets(text)] == [("network", path)]
+
+
+def test_uuid_refs_round_trip() -> None:
+    run_id, report_id = uuid4(), uuid4()
+
+    refs = parse_entity_ref_offsets(f"{run_ref(run_id)} {report_ref(report_id)}")
+
+    assert [r for _, r in refs] == [("run", str(run_id)), ("report", str(report_id))]
+    assert run_ref(run_id) == f':run{{id="{run_id}"}}'
+
+
+def test_attrs_round_trip_quotes_backslashes_and_newlines() -> None:
+    attrs = {"a": 'say "hi"', "b": "it's\\ok\nnext", "c": ""}
+
+    assert parse_attrs(format_attrs(attrs)) == attrs
+
+
+def test_leaf_line_round_trips_bare_values_to_the_quoted_form() -> None:
+    [leaf] = parse_leaf_lines("::note{a=1 b=two}\n", "note")
+
+    assert leaf.attrs == {"a": "1", "b": "two"}
+    assert leaf_line("note", leaf.attrs) == '::note{a="1" b="two"}'
+    assert leaf_line("note", {}) == "::note"
+    assert parse_leaf_lines("x\n::note\n", "note")[0].attrs == {}
+
+
+def test_the_chart_directive_parses_back_to_the_same_attrs() -> None:
+    line = chart_directive(_definition(), {"title": 'a "b"'})
+
+    [parsed] = parse_leaf_lines(line, "chart")
+
+    assert leaf_line("chart", parsed.attrs) == line
+
+
+def test_leaf_lines_accept_crlf_line_endings() -> None:
+    leaves = parse_leaf_lines('a\r\n::chart{id="x"}\r\nb\r\n::chart\r\n', "chart")
+
+    assert [leaf.attrs for leaf in leaves] == [{"id": "x"}, {}]

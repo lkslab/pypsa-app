@@ -1,4 +1,4 @@
-"""The report document: its row + file invariant, its lock and its responses.
+"""The report document: its row, its lock and its responses.
 
 Imports nothing from the run side.
 """
@@ -9,7 +9,7 @@ import logging
 from datetime import UTC
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import (
@@ -19,8 +19,13 @@ from pypsa_app.backend.errors import (
     UnprocessableError,
 )
 from pypsa_app.backend.listing import FieldSpec, apply_filter_to_query, project_coercer
-from pypsa_app.backend.models import Project, ProjectRole, Report, ReportCellRun, utcnow
+from pypsa_app.backend.models import Project, ProjectRole, Report, utcnow
 from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.directive import (
+    directive_networks,
+    parse_chart_directives,
+    parse_entity_ref_offsets,
+)
 from pypsa_app.backend.schemas.report import (
     REPORT_TEXT_MAX,
     ReportListItem,
@@ -32,18 +37,7 @@ from pypsa_app.backend.services.access.policy import (
     resolved_role,
     visible_projects_clause,
 )
-from pypsa_app.backend.services.charts.directive import (
-    directive_networks,
-    parse_chart_directives,
-)
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
-from pypsa_app.backend.workdir.paths import (
-    delete_report_file,
-    delete_report_outputs,
-    read_report_file,
-    write_report_file,
-)
 
 if TYPE_CHECKING:
     import uuid
@@ -98,7 +92,7 @@ def list_visible_reports(
 
 def report_list_item(report: Report, access: Access) -> ReportListItem:
     """A report's list entry, stamped with the access it was resolved under.
-    No file read: a list never needs the markdown body.
+    A list never needs the markdown body.
     """
     return ReportListItem(
         id=report.id,
@@ -111,12 +105,12 @@ def report_list_item(report: Report, access: Access) -> ReportListItem:
 
 
 def report_response(report: Report, access: Access) -> ReportResponse:
-    """A report's full response, its markdown read from the workdir file."""
+    """A report's full response, its markdown from the row."""
     return ReportResponse(
         id=report.id,
         name=report.name,
         project_id=report.project_id,
-        markdown=read_report_file(report.project, report.id),
+        markdown=report.markdown,
         effective_role=resolved_role(access),
         created_at=report.created_at,
         updated_at=report.updated_at,
@@ -124,17 +118,17 @@ def report_response(report: Report, access: Access) -> ReportResponse:
 
 
 def report_network_paths(
-    project: Project, reports: Sequence[Report]
+    reports: Sequence[Report],
 ) -> dict[uuid.UUID, list[str]]:
     """Per report id, the network paths it draws on, in order of appearance.
 
     `::chart` directives carry their networks inline; a malformed one names
     none. A path whose record is gone stays listed: the reference is the
-    report's own.
+    report's own. The markdown is parsed per call, nothing is derived or stored.
     """
     result: dict[uuid.UUID, list[str]] = {}
     for report in reports:
-        body = read_report_file(project, report.id)
+        body = report.markdown
         found: list[tuple[int, str]] = [
             (chart.offset, path)
             for chart in parse_chart_directives(body)
@@ -176,24 +170,22 @@ def load_report(db: Session, report_id: uuid.UUID) -> Report | None:
 
 
 def add_report(db: Session, access: Access, name: str, markdown: str) -> Report:
-    """Add a report row and write its markdown file, without committing.
+    """Add a report row holding its markdown, without committing.
 
-    The one place a report's row and file come into being. The flush assigns
-    the id, so the caller's commit lands both and a rollback drops the row.
+    The flush assigns the id, so the caller's commit lands the row and a
+    rollback drops it.
     """
     require(access, ProjectRole.EDITOR)
-    project = access.project
-    report = Report(project_id=project.id, name=name)
+    report = Report(project_id=access.project.id, name=name, markdown=markdown)
     db.add(report)
     db.flush()
-    write_report_file(project, report.id, markdown)
     return report
 
 
 def create_report(
     db: Session, access: Access, name: str, markdown: str
 ) -> ReportResponse:
-    """Create a report and its file as one unit, returning its response."""
+    """Create a report, returning its response."""
     report = add_report(db, access, name, markdown)
     db.commit()
     db.refresh(report)
@@ -223,7 +215,8 @@ def lock_report(db: Session, report_id: uuid.UUID) -> bool:
     )
 
 
-def _lock_and_refresh(db: Session, report: Report) -> Report:
+def lock_and_refresh(db: Session, report: Report) -> Report:
+    """Take the report's write lock and refresh it, `NotFoundError` when it is gone."""
     if not lock_report(db, report.id):
         db.rollback()
         msg = "Report not found"
@@ -238,7 +231,7 @@ def _write_locked(
     if name is not None:
         report.name = name
     if markdown is not None:
-        write_report_file(report.project, report.id, markdown)
+        report.markdown = markdown
     # A markdown-only save fires no onupdate, so stamp by hand.
     report.updated_at = utcnow()
     db.commit()
@@ -271,7 +264,7 @@ def save_report(
     require(access, ProjectRole.EDITOR)
     if markdown is not None:
         check_length("markdown", markdown)
-    locked = _lock_and_refresh(db, report)
+    locked = lock_and_refresh(db, report)
     if expected is None or not is_current(locked, expected):
         current = ReportConflictError(report_response(locked, access))
         # End the transaction so the lock does not outlive the refusal.
@@ -293,8 +286,8 @@ def edit_report(
     require(access, ProjectRole.EDITOR)
     check_length("old_string", old)
     check_length("new_string", new)
-    locked = _lock_and_refresh(db, report)
-    text = read_report_file(locked.project, locked.id)
+    locked = lock_and_refresh(db, report)
+    text = locked.markdown
     count = int(text == "") if old == "" else text.count(old)
     if count == 0:
         db.rollback()
@@ -311,33 +304,31 @@ def edit_report(
     return report_response(locked, access)
 
 
-def delete_report(db: Session, access: Access, report: Report) -> MessageResponse:
-    """Delete a report's row and run rows, commit, then its file and sidecar.
+def append_report(
+    db: Session, access: Access, report: Report, markdown: str
+) -> ReportResponse:
+    """Append ``markdown`` to the body as a new block, under the row lock.
 
-    File removal is best-effort, a failure is logged and not raised.
+    The body is re-read after the lock, so an append composes with earlier saves.
     """
     require(access, ProjectRole.EDITOR)
-    project = report.project
-    report_id = report.id
-    lock_report(db, report_id)
-    # Explicitly: SQLite does not enforce the FK cascade.
-    db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
+    check_length("markdown", markdown)
+    locked = lock_and_refresh(db, report)
+    stored = locked.markdown
+    body = f"{stored.rstrip('\n')}\n\n{markdown}" if stored else markdown
+    try:
+        check_length("markdown", body)
+    except UnprocessableError:
+        db.rollback()
+        raise
+    _write_locked(db, locked, name=None, markdown=body)
+    return report_response(locked, access)
+
+
+def delete_report(db: Session, access: Access, report: Report) -> MessageResponse:
+    """Delete a report row, the ORM cascade removing its run rows."""
+    require(access, ProjectRole.EDITOR)
+    lock_report(db, report.id)
     db.delete(report)
     db.commit()
-    try:
-        delete_report_file(project, report_id)
-    except OSError:
-        logger.warning(
-            "Could not remove report file after deleting its row",
-            extra={"report_id": str(report_id)},
-            exc_info=True,
-        )
-    try:
-        delete_report_outputs(project, report_id)
-    except OSError:
-        logger.warning(
-            "Could not remove report outputs sidecar after deleting its row",
-            extra={"report_id": str(report_id)},
-            exc_info=True,
-        )
     return MessageResponse(message="Report deleted")

@@ -26,8 +26,8 @@ vi.mock("@/features/assistant", () => ({ requestNewChat: vi.fn() }))
 
 let editor: Editor
 
-function Harness() {
-  const [instance] = useState(() => newReportEditor({ content: "", editable: true, slashMenu: true }))
+function Harness({ projectId }: { projectId?: string }) {
+  const [instance] = useState(() => newReportEditor({ content: "", editable: true, slashMenu: true, projectId }))
   useEffect(() => {
     editor = instance
     return () => instance.destroy()
@@ -41,7 +41,7 @@ function Harness() {
   )
 }
 
-const setup = () => render(<Harness />)
+const setup = (projectId?: string) => render(<Harness projectId={projectId} />)
 
 const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const PROJECT_ID = "p1"
@@ -140,7 +140,7 @@ describe("SlashMenu", () => {
     expect(row?.content?.every((child) => child.type === "paragraph")).toBe(true)
   })
 
-  it("picking Chart with no active project does nothing", async () => {
+  it("picking Chart without a project id does nothing", async () => {
     setup()
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Chart" }))
@@ -150,8 +150,7 @@ describe("SlashMenu", () => {
   })
 
   it("picking Chart opens the insertChart dialog, whose insert writes a ::chart node", async () => {
-    useTabStore.setState({ activeProjectId: PROJECT_ID })
-    setup()
+    setup(PROJECT_ID)
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Chart" }))
 
@@ -166,9 +165,8 @@ describe("SlashMenu", () => {
     expect(editorMarkdown(editor)).toContain(DIRECTIVE)
   })
 
-  it("picking Ask the assistant requests a new chat for the active project, with no prefill", async () => {
-    useTabStore.setState({ activeProjectId: PROJECT_ID })
-    setup()
+  it("picking Ask the assistant requests a new chat for the extension's project, with no prefill", async () => {
+    setup(PROJECT_ID)
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Ask the assistant" }))
 
@@ -176,7 +174,7 @@ describe("SlashMenu", () => {
     expect(editor.getText()).toBe("")
   })
 
-  it("picking Ask the assistant with no active project requests nothing", async () => {
+  it("picking Ask the assistant without a project id requests nothing", async () => {
     setup()
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Ask the assistant" }))

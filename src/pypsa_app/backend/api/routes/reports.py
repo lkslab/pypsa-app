@@ -1,8 +1,7 @@
 """Report CRUD.
 
-The row is metadata plus a concurrency token. The markdown body lives in a
-workdir file the caller only pays for when it's actually asked for
-(`GET /{id}`, the 409 conflict body, and a save that touches the body).
+The row holds the metadata, the markdown body and a concurrency token. A list
+omits the body; `GET /{id}` and the 409 conflict body carry it.
 """
 
 from typing import Annotated
@@ -20,6 +19,7 @@ from pypsa_app.backend.api.deps import (
 from pypsa_app.backend.models import Report, User
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
+    ReportAppend,
     ReportCreate,
     ReportListItem,
     ReportOutputs,
@@ -39,8 +39,8 @@ def list_reports(
     user: Annotated[User, Depends(get_active_user)],
     filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
 ) -> list[ReportListItem]:
-    """Reports visible to the caller, newest first. No file reads: a list
-    never carries the markdown body.
+    """Reports visible to the caller, newest first. A list never
+    carries the markdown body.
     """
     return document.list_visible_reports(db, user, filter_q)
 
@@ -84,6 +84,16 @@ def save_report(
         name=body.name,
         markdown=body.markdown,
     )
+
+
+@router.post("/{report_id}/append")
+def append_to_report(
+    body: ReportAppend,
+    auth: Annotated[Authorized[Report], Depends(require_report)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ReportResponse:
+    """Append text to the end of the body, composing with any earlier save."""
+    return document.append_report(db, auth.access, auth.model, body.markdown)
 
 
 @router.delete("/{report_id}")

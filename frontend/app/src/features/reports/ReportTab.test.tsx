@@ -16,7 +16,7 @@ import type { Editor } from "@tiptap/core"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
-import { clearStash, peekStash } from "@/stores/report-drafts"
+import { clearStash, peekStash, stashDraft } from "./drafts"
 import { OwnerGuard, TabProvider } from "@/workspace"
 import { useTabStore, type TabEntry } from "@/workspace"
 import type { ReportResponse } from "@/lib/api/client"
@@ -282,6 +282,37 @@ describe("ReportTab", () => {
     )
   })
 
+  it("clears the report's stash when the delete is confirmed", async () => {
+    stashDraft(REPORT_ID, { report: report() })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await screen.findByText("Some text.")
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete report" }))
+    await screen.findByRole("alertdialog")
+
+    http.reply({ message: "Report deleted" })
+    http.route("/api/v1/reports/r1", { detail: "Report not found" }, 404)
+    await userEvent.click(screen.getByRole("button", { name: "Delete report" }))
+
+    await waitFor(() => expect(peekStash(REPORT_ID)).toBeUndefined())
+  })
+
+  it("shows a stashed draft as a banner over the fetched copy and discards it", async () => {
+    stashDraft(REPORT_ID, { report: report({ markdown: "Mine, unsaved." }) })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await screen.findByText("Some text.")
+    expect(screen.getByText("Edits from an earlier session were not saved.")).toBeInTheDocument()
+    expect(screen.queryByText("Mine, unsaved.")).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }))
+    expect(screen.queryByText("Edits from an earlier session were not saved.")).not.toBeInTheDocument()
+    expect(peekStash(REPORT_ID)).toBeUndefined()
+  })
+
   it("offers no Run all on a report without cells", async () => {
     http.route("/api/v1/reports/r1", report({ markdown: "## Section\n\n```python\nx = 1\n```" }))
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
@@ -453,7 +484,7 @@ describe("ReportTab", () => {
     const hash = await cellHash("x = 1")
     http.route("/api/v1/reports/r1", report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }))
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
       run: null,
     })
     setup()
@@ -482,7 +513,7 @@ describe("ReportTab", () => {
     const hash = await cellHash("x = 1")
     http.route("/api/v1/reports/r1", report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }))
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
       run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 1, index: 0, reason: null, cancelling: false },
     })
     setup()

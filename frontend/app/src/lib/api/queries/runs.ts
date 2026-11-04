@@ -5,10 +5,10 @@
 import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { api, isNotFound, unwrap, type RunListResponse, type RunStatus } from "../client"
+import { api, isNotFound, unwrap, type RunListResponse, type RunStatus, type RunSummary } from "../client"
 import { invalidateRunLists, keys } from "./keys"
 import { projectFilterQ } from "./projects"
-import { showApiError } from "./shared"
+import { buildFilterQ, showApiError } from "./shared"
 
 export interface RunListParams {
   offset?: number
@@ -16,6 +16,29 @@ export interface RunListParams {
   sort_by?: string
   sort_dir?: "asc" | "desc"
   filter_q?: string
+}
+
+/** The newest `limit` runs of a project matching the search text, for the `@` picker. */
+export async function fetchRunPicks(
+  projectId: string,
+  query: string,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<RunSummary[]> {
+  const { data } = unwrap(
+    await api.GET("/api/v1/runs/", {
+      signal,
+      params: {
+        query: {
+          limit,
+          sort_by: "created_at",
+          sort_dir: "desc",
+          filter_q: buildFilterQ(query, { project: [projectId] }),
+        },
+      },
+    }),
+  )
+  return data
 }
 
 const NON_TERMINAL = new Set(["QUEUED", "RUNNING"])

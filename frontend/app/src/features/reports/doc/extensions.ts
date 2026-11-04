@@ -13,10 +13,8 @@
  * not mean unrecognized HTML survives as literal text, the markdown parser runs source HTML
  * through the browser's own HTML parser and keeps only what the schema recognizes, dropping
  * both the tag and, where the schema has no home for it either, the content of an unmatched
- * element, never executed and never rendered. `HtmlComment` is the one exception: a study
- * report's `<!-- refs: ... -->`/`<!-- z:extra ... -->` marker lines need to survive a human
- * edit, so that one raw-HTML shape gets its own verbatim carrier, the same
- * `unknownDirective` pattern one level up in the directive grammar.
+ * element, never executed and never rendered. `OpaqueBlock` is the exception: raw HTML blocks and
+ * comments are claimed by its tokenizer first and written back verbatim, shown as a chip.
  *
  * `slashMenu` and `atPicker` are the only extensions gated behind an option, since they're
  * interactive machinery with nothing to do in the read-only renderer
@@ -48,9 +46,8 @@ import { ReportCodeBlock } from "./code-block"
 import { ENTITY_REF_NAME, EntityRefNode } from "./entity-ref-node"
 import { ChartDirective } from "./chart-node"
 import { CodeHighlight } from "./highlight"
-import { HtmlComment } from "./html-comment"
+import { OpaqueBlock } from "./opaque-block"
 import { RowContainer } from "./row-node"
-import { UnknownDirective } from "./unknown-directive"
 
 export function reportExtensions(
   opts: { placeholder?: string; slashMenu?: boolean; atPicker?: { projectId: string }; projectId?: string } = {},
@@ -67,12 +64,11 @@ export function reportExtensions(
     CalloutNode,
     ChartDirective.configure({ projectId: opts.projectId }),
     RowContainer,
-    UnknownDirective,
-    HtmlComment,
+    OpaqueBlock,
     EntityRefNode,
     Markdown,
     Placeholder.configure({ placeholder: opts.placeholder }),
-    ...(opts.slashMenu ? [SlashCommand] : []),
+    ...(opts.slashMenu ? [SlashCommand.configure({ projectId: opts.projectId })] : []),
     ...(opts.atPicker ? [AtMention.configure({ projectId: opts.atPicker.projectId })] : []),
   ]
 }
@@ -200,8 +196,12 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
 const SLASH_SUGGESTION_KEY = new PluginKey("slashCommand")
 const AT_SUGGESTION_KEY = new PluginKey("atMention")
 
-const SlashCommand = Extension.create({
+const SlashCommand = Extension.create<{ projectId?: string }>({
   name: "slashCommand",
+
+  addOptions() {
+    return { projectId: undefined }
+  },
 
   addProseMirrorPlugins() {
     return [
@@ -214,7 +214,7 @@ const SlashCommand = Extension.create({
           SLASH_ITEMS.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())),
         command: ({ editor, range, props }) => {
           editor.chain().focus().deleteRange(range).run()
-          props.run(editor)
+          props.run(editor, { projectId: this.options.projectId })
         },
         render: renderSuggestion(SlashMenu),
       }),

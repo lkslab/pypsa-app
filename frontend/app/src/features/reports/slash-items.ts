@@ -21,16 +21,20 @@ import {
 } from "lucide-react"
 import { requestNewChat } from "@/features/assistant"
 import { showDialog } from "@/stores/dialogs"
-import { useTabStore } from "@/workspace"
 import { CALLOUT_NAME } from "./doc/callout"
 import { CELL_LANGUAGE } from "./doc/code-block"
 import { ROW_NAME } from "./doc/row-node"
+
+/** What the editor knows that a slash item may need, from the extension options. */
+export interface SlashContext {
+  projectId?: string
+}
 
 export interface SlashItem {
   id: string
   label: string
   icon: LucideIcon
-  run: (editor: Editor) => void
+  run: (editor: Editor, ctx: SlashContext) => void
 }
 
 /** Replaces the block the selection sits in with `content`, rather than
@@ -103,8 +107,7 @@ export const SLASH_ITEMS: SlashItem[] = [
     id: "chart",
     label: "Chart",
     icon: BarChart3,
-    run: (editor) => {
-      const projectId = useTabStore.getState().activeProjectId
+    run: (editor, { projectId }) => {
       if (!projectId) return
 
       showDialog({
@@ -134,8 +137,7 @@ export const SLASH_ITEMS: SlashItem[] = [
     id: "assistant",
     label: "Ask the assistant",
     icon: MessageSquare,
-    run: () => {
-      const projectId = useTabStore.getState().activeProjectId
+    run: (_editor, { projectId }) => {
       if (projectId) requestNewChat(projectId)
     },
   },

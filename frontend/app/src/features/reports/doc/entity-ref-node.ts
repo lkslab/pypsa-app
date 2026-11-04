@@ -1,26 +1,14 @@
-/**
- * `:run{id="…"}` / `:network{…}` / `:report{…}`, a single-colon inline atom
- * referencing another entity in the project, the inline sibling of the
- * `::name{...}` leaf directive grammar in `unknown-directive.ts`. Runs at
- * marked's inline level, so it never matches inside a code span or a
- * `::chart{...}` block line, both claimed first. The grammar is exactly the
- * backend's `_ENTITY_REF_RE` (single `id="…"` attribute, nothing else): an
- * unknown kind, a missing `id`, an unquoted value or any extra attribute is
- * left for marked's default text handling instead of round-tripping through
- * a canonical rewrite the referee wouldn't recognize either. The React view
- * (`EntityRefNodeView.tsx`) lives one level up, since it needs JSX.
- */
+/** `:run{id="…"}` / `:network{…}` / `:report{…}`, an inline atom referencing another project entity. */
 import { Node } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { EntityRefNodeView } from "../EntityRefNodeView"
 import { REF_KINDS } from "@/components/references/kinds"
+import { entityRefPattern, formatEntityRef, parseEntityRef } from "@/lib/directive"
 
 export const ENTITY_REF_NAME = "entityRef"
 
-const KIND_ALTERNATION = REF_KINDS.join("|")
-const ENTITY_REF_START = new RegExp(`:(${KIND_ALTERNATION})\\{`)
-const ENTITY_REF = new RegExp(`^:(${KIND_ALTERNATION})\\{id="([^"\\n]*)"\\}`)
+const ENTITY_REF_START = entityRefPattern(REF_KINDS)
 
 export const entityRefTokenizer: MarkdownTokenizer = {
   name: ENTITY_REF_NAME,
@@ -32,15 +20,8 @@ export const entityRefTokenizer: MarkdownTokenizer = {
   },
 
   tokenize(src: string): MarkdownToken | undefined {
-    const match = ENTITY_REF.exec(src)
-    if (!match) {
-      return undefined
-    }
-    const [raw, kind, id] = match
-    if (!id) {
-      return undefined
-    }
-    return { type: ENTITY_REF_NAME, raw, attributes: { kind, id } }
+    const ref = parseEntityRef(src, REF_KINDS)
+    return ref ? { type: ENTITY_REF_NAME, raw: ref.raw, attributes: { kind: ref.kind, id: ref.id } } : undefined
   },
 }
 
@@ -98,9 +79,6 @@ export const EntityRefNode = Node.create({
 
   renderMarkdown: node => {
     const attrs = (node.attrs ?? {}) as { kind?: string; id?: string }
-    // Unlike the brace-attrs directive grammar (`formatAttrs`/`parseAttrs`), the id here is
-    // never escaped on parse (see `ENTITY_REF` above, a raw `[^"\n]*` capture), so it must go
-    // back out as-is too, not through `formatAttrs`, which would double an id's own backslash.
-    return `:${attrs.kind}{id="${attrs.id ?? ""}"}`
+    return formatEntityRef(attrs.kind ?? "", attrs.id ?? "")
   },
 })

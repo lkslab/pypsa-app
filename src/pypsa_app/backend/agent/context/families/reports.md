@@ -22,6 +22,5 @@ updated_at. A plain file attach shows a static picture in chat only, never
 a chart. Cite a run, network or report with the ref string a tool result returned:
 `:run{id="..."}`, `:network{id="..."}`, `:report{id="..."}`, written bare
 inside the sentence, never wrapped in backticks or any code formatting,
-never a hand-typed id or a bare name. A network ref's id is its path, with
-`%`, `"` and newline percent-encoded (`%25`, `%22`, `%0A`); copy the ref string
-`list_networks` returns instead of building one.
+never a hand-typed id or a bare name. A network ref's id is its plain path;
+copy the ref string `list_networks` returns instead of building one.

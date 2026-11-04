@@ -38,7 +38,7 @@ import { useCellRun } from "./cell-bindings"
 import { CellRunProvider } from "./cell-run"
 import { ExecGate } from "./ExecGate"
 import { Toc } from "./Toc"
-import { useReportDoc, type SaveState } from "./use-report-doc"
+import { useReportDoc, type ReportDoc, type SaveState } from "./use-report-doc"
 
 /** The per-block hover handle, drag to reorder, or open its menu for the one
  * action it carries today, Delete. `onNodeChange` is the plugin's own way of
@@ -103,6 +103,7 @@ function ReportEditorBody({
   saveState,
   saveError,
   retry,
+  draft,
 }: {
   report: ReportResponse
   editor: Editor
@@ -114,6 +115,7 @@ function ReportEditorBody({
   saveState: SaveState
   saveError: string | null
   retry: () => void
+  draft: ReportDoc["draft"]
 }) {
   const { bindings, run, isRunning, isStarting, isStopping, start, stop } = useCellRun()
   const clearOutputs = useClearReportOutputs()
@@ -181,6 +183,21 @@ function ReportEditorBody({
         )}
       </Toolbar>
 
+      {draft && (
+        <div
+          role="status"
+          className="flex items-center gap-2 border-b bg-muted px-4 py-2 text-sm text-foreground print:hidden"
+        >
+          <span className="flex-1">Edits from an earlier session were not saved.</span>
+          <Button variant="outline" size="xs" disabled={!editable} onClick={draft.restore}>
+            Restore
+          </Button>
+          <Button variant="ghost" size="xs" onClick={draft.discard}>
+            Discard
+          </Button>
+        </div>
+      )}
+
       <div className="@container min-h-0 flex-1 overflow-y-auto">
         <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
           <textarea
@@ -231,18 +248,14 @@ function ReportEditorBody({
 
 export default function ReportEditor({
   reportId,
-  groupId,
   unavailable,
 }: {
   reportId: string
-  /** The editor group holding this tab, so the same report open in both
-   *  split groups registers two distinct editors with chat's registry. */
-  groupId: string
   /** What to render when the report is gone, close the tab, or link back to the list. */
   unavailable: (error: unknown, retry: () => void) => ReactNode
 }) {
-  const { report, editor, saveState, saveError, retry, rename, flush, isLoading, error, refetch } =
-    useReportDoc(reportId, groupId)
+  const { report, editor, saveState, saveError, retry, rename, flush, draft, isLoading, error, refetch } =
+    useReportDoc(reportId)
   const { data: project } = useProject(report?.project_id)
 
   // The input's own text, decoupled from the committed name, a blank field
@@ -301,6 +314,7 @@ export default function ReportEditor({
         saveState={saveState}
         saveError={saveError}
         retry={retry}
+        draft={draft}
       />
     </CellRunProvider>
   )

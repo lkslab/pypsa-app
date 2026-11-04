@@ -3,7 +3,6 @@ import type { UseQueryResult } from "@tanstack/react-query"
 import { RunStatusDot } from "@/components/run-status"
 import type { NetworkEntry, ReportResponse, RunResponse } from "@/lib/api/client"
 import { useProjectNetworks, useReport, useRun } from "@/lib/api/queries"
-import { decodeRefId } from "@/lib/network-path"
 import { runLabel } from "@/lib/run-label"
 import { KINDS as TAB_KINDS, useTabStore, type TabDescriptor, type TabKindId } from "@/workspace"
 import { NetworkCard, ReportCard, RunCard } from "./cards"
@@ -58,15 +57,11 @@ const run: RefKindSpec<RunResponse> = {
 /** A listing entry placed in the project whose listing it came from. */
 export type NetworkRefEntity = NetworkEntry & { projectId: string }
 
-/**
- * A network reference's id is its record path, percent-escaped by the backend for
- * `%`, `"` and newline. The path is looked up in the active project's listing,
- * which every network read is scoped to anyway.
- */
+/** A network reference's id is its record path, looked up in the active project's listing. */
 function useNetworkRef(id: string): RefQuery<NetworkRefEntity> {
   const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
   const { data, isPending } = useProjectNetworks(projectId)
-  const path = decodeRefId(id)
+  const path = id
   const entry = data?.data.find((n) => n.path === path)
   const entity = useMemo(() => (entry && projectId ? { ...entry, projectId } : undefined), [entry, projectId])
   return { data: entity, isPending: !!projectId && isPending }
@@ -79,7 +74,7 @@ const network: RefKindSpec<NetworkRefEntity> = {
   projectId: (n) => n.projectId,
   label: (n) => n.name,
   Icon: () => <TAB_KINDS.network.Icon className="size-3.5" />,
-  target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "network", path: decodeRefId(id), projectId }) },
+  target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "network", path: id, projectId }) },
   Card: NetworkCard,
 }
 

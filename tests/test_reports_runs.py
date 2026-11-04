@@ -29,6 +29,8 @@ from pypsa_app.backend.models import (
     Job,
     Project,
     ProjectRole,
+    Report,
+    ReportCell,
     ReportCellRun,
     ReportRunStatus,
 )
@@ -38,12 +40,7 @@ from pypsa_app.backend.services.projects.delete import delete_project
 from pypsa_app.backend.services.reports import cells, runs
 from pypsa_app.backend.services.reports import document as report_service
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.workdir.paths import (
-    project_dir,
-    read_report_outputs,
-    report_outputs_path,
-    write_report_file,
-)
+from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import reaper
 from runner.calls.runtime import ProcessRuntime
 from tests.helpers.reports import EXEC, doc
@@ -123,7 +120,9 @@ async def worker(app: FastAPI) -> AsyncIterator[None]:
 
 @pytest.fixture
 def project(db: Session) -> Project:
-    return add_project(db, admin_user(db))
+    project = add_project(db, admin_user(db))
+    project_dir(project).mkdir(parents=True, exist_ok=True)
+    return project
 
 
 def _new_report(db: Session, project: Project, markdown: str) -> uuid.UUID:
@@ -156,6 +155,13 @@ async def _wait_terminal(
         await asyncio.sleep(0.05)
     msg = "run never reached a terminal state"
     raise AssertionError(msg)
+
+
+def _cell_rows(report_id: uuid.UUID) -> list[ReportCell]:
+    with new_session() as s:
+        return list(
+            s.scalars(select(ReportCell).where(ReportCell.report_id == report_id))
+        )
 
 
 def _rows(report_id: uuid.UUID) -> list[ReportCellRun]:
@@ -207,7 +213,7 @@ async def _running_cell(report_id: uuid.UUID) -> None:
 
 
 @pytest.mark.usefixtures("worker")
-async def test_a_run_completes_and_the_outputs_match_the_sidecar_on_disk(
+async def test_a_run_completes_and_the_outputs_are_read_back_from_the_rows(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     markdown = doc(PRINT_CELL, EXPR_CELL)
@@ -222,10 +228,9 @@ async def test_a_run_completes_and_the_outputs_match_the_sidecar_on_disk(
     assert outputs["run"]["total"] == 2
     assert outputs["run"]["index"] == 2
 
-    on_disk = read_report_outputs(project, report_id)
-    assert on_disk is not None
-    assert set(on_disk) == {"cells"}
-    assert on_disk["cells"] == outputs["cells"]
+    with new_session() as s:
+        stored = [c.model_dump() for c in cells.read_cells(s, report_id)]
+    assert stored == outputs["cells"]
     expected = cells.extract_cells(markdown)
     assert [c["hash"] for c in outputs["cells"]] == [c["hash"] for c in expected]
     assert all(c["outputs"] for c in outputs["cells"])
@@ -263,7 +268,11 @@ async def test_a_failing_middle_cell_keeps_later_cells_stale(
     baseline_cell3 = baseline["cells"][2]
     assert baseline_cell3["outputs"]
 
-    write_report_file(project, report_id, doc(PRINT_CELL, FAIL_CELL, EXPR_CELL_2))
+    with new_session() as s:
+        row = s.get(Report, report_id)
+        assert row is not None
+        row.markdown = doc(PRINT_CELL, FAIL_CELL, EXPR_CELL_2)
+        s.commit()
     await _start(api, report_id)
     outputs = await _wait_terminal(api, report_id)
 
@@ -324,7 +333,7 @@ async def test_start_run_is_503_when_exec_is_disabled(
 
 
 # ---------------------------------------------------------------------------
-# Starting: the row, its job and the sidecar
+# Starting: the row, its job and the cell rows
 # ---------------------------------------------------------------------------
 
 
@@ -342,7 +351,7 @@ async def test_start_inserts_the_running_row_and_its_open_job(
     assert (job.done_at, job.group_key) == (None, f"report:{report_id}")
 
 
-async def test_start_seeds_the_sidecar_to_the_documents_full_length(
+async def test_start_seeds_the_cell_rows_to_the_documents_full_length(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, doc(PRINT_CELL, EXPR_CELL, EXPR_CELL_2))
@@ -350,9 +359,7 @@ async def test_start_seeds_the_sidecar_to_the_documents_full_length(
     start = await _start(api, report_id, upto=0)
 
     assert start.status_code == 202, start.text
-    data = read_report_outputs(project, report_id)
-    assert data is not None
-    assert len(data["cells"]) == 3
+    assert len(_cell_rows(report_id)) == 3
 
 
 async def test_two_concurrent_starts_leave_exactly_one_running_row(
@@ -497,11 +504,11 @@ async def test_clear_mid_run_empties_the_outputs_and_the_worker_lets_go(
     assert await _outputs(api, report_id) == {"run": None, "cells": []}
     await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert _rows(report_id) == []
-    assert not report_outputs_path(project, report_id).exists()
+    assert _cell_rows(report_id) == []
 
 
 @pytest.mark.usefixtures("worker")
-async def test_deleting_the_report_mid_run_ends_the_job_and_recreates_no_sidecar(
+async def test_deleting_the_report_mid_run_ends_the_job_and_leaves_no_cell_rows(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, doc(SLOW_CELL))
@@ -514,7 +521,7 @@ async def test_deleting_the_report_mid_run_ends_the_job_and_recreates_no_sidecar
     assert res.status_code == 200, res.text
     await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert _rows(report_id) == []
-    assert not report_outputs_path(project, report_id).exists()
+    assert _cell_rows(report_id) == []
 
 
 @pytest.mark.usefixtures("worker")

@@ -18,6 +18,14 @@ import {
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
+/** A project's network listing as a plain read, for the `@` picker. */
+export async function fetchProjectNetworks(projectId: string, signal?: AbortSignal): Promise<NetworkEntry[]> {
+  const { data } = unwrap(
+    await api.GET("/api/v1/projects/{project_id}/networks", { signal, params: { path: { project_id: projectId } } }),
+  )
+  return data
+}
+
 /** How often the listing refetches while any network is still converting. */
 const CONVERTING_POLL_MS = 2000
 

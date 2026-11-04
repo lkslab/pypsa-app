@@ -22,7 +22,7 @@ _MAX_TARGET_BYTES = 4096
 
 @dataclass(frozen=True)
 class GuestStat:
-    """The guest-reported ownership and mode for one path."""
+    """The guest-supplied ownership and mode for one path."""
 
     uid: int
     gid: int
@@ -40,7 +40,7 @@ def _decode_guest_stat(raw: bytes) -> GuestStat | None:
 
 
 def read_guest_stat(path: Path) -> GuestStat | None:
-    """The guest-reported stat recorded on `path`, `None` when it carries none or off
+    """The guest-supplied stat recorded on `path`, `None` when it carries none or off
     Linux."""
     if sys.platform != "linux":
         return None

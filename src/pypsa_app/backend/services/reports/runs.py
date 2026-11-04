@@ -22,7 +22,6 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.errors import (
     ConflictError,
-    NotFoundError,
     UnavailableError,
     UnprocessableError,
 )
@@ -31,6 +30,7 @@ from pypsa_app.backend.models import (
     Project,
     ProjectRole,
     Report,
+    ReportCell,
     ReportCellRun,
     ReportRunStatus,
 )
@@ -45,11 +45,7 @@ from pypsa_app.backend.services.reports.cell_run import CellRunRequest, CellSpec
 from pypsa_app.backend.services.reports.run_sink import REASON_MAX
 from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.paths import (
-    delete_report_outputs,
-    project_dir,
-    read_report_file,
-)
+from pypsa_app.backend.workdir.paths import project_dir
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
@@ -83,7 +79,7 @@ def _run_of(row: ReportCellRun) -> ReportRun:
 
 
 def load_outputs(db: Session, report: Report) -> ReportOutputs:
-    """The newest run's row plus the sidecar's cells, `run` None when no row exists."""
+    """The newest run's row plus the report's cell rows, `run` None without a row."""
     row = db.scalars(
         select(ReportCellRun)
         .where(ReportCellRun.report_id == report.id)
@@ -95,7 +91,7 @@ def load_outputs(db: Session, report: Report) -> ReportOutputs:
     ).first()
     return ReportOutputs(
         run=_run_of(row) if row is not None else None,
-        cells=cells.read_cells(report.project, report.id),
+        cells=cells.read_cells(db, report.id),
     )
 
 
@@ -182,10 +178,21 @@ def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
             reason = _EXEC_DISABLED_REASON
         else:
             report = db.get(Report, row.report_id)
-            if report is not None and row.cells:
+            specs = [
+                {"index": c.position, "hash": c.hash, "code": c.code}
+                for c in db.scalars(
+                    select(ReportCell)
+                    .where(
+                        ReportCell.report_id == row.report_id,
+                        ReportCell.position < row.total,
+                    )
+                    .order_by(ReportCell.position)
+                )
+            ]
+            if report is not None and specs:
                 return BegunCellRun(
                     report.id,
-                    _cell_request(db, report.project, row.cells, payload_exec),
+                    _cell_request(db, report.project, specs, payload_exec),
                 )
             reason = "The run has no report or cells left to run"
         if reason is not None:
@@ -219,13 +226,9 @@ def start_run(
     if exec_payload() is None:
         raise UnavailableError(_EXEC_DISABLED_REASON)
     report_id = report.id
-    if not document.lock_report(db, report_id):
-        db.rollback()
-        msg = "Report not found"
-        raise NotFoundError(msg)
-    project = report.project
+    report = document.lock_and_refresh(db, report)
 
-    specs = cells.extract_cells(read_report_file(project, report_id))
+    specs = cells.extract_cells(report.markdown)
     if not specs:
         msg = "This report has no python cells to run"
         raise UnprocessableError(msg)
@@ -248,7 +251,6 @@ def start_run(
         report_id=report_id,
         status=ReportRunStatus.RUNNING,
         total=total,
-        cells=specs[:total],
         # The db clock, like the reaper's comparisons.
         created_at=db_now(),
     )
@@ -262,7 +264,7 @@ def start_run(
         raise ConflictError(msg) from None
     db.refresh(row)
 
-    cells.seed_cells(project, report_id, specs)
+    cells.seed_cells(db, report, specs)
     run = _run_of(row)
     db.commit()
     return run
@@ -280,15 +282,14 @@ def stop_run(db: Session, access: Access, report: Report) -> ReportOutputs:
 
 
 def clear_outputs(db: Session, access: Access, report: Report) -> MessageResponse:
-    """Stop any running run, delete every run row, then delete the sidecar."""
+    """Stop any running run, then delete every run row and cell row."""
     require(access, ProjectRole.EDITOR)
-    project = report.project
     report_id = report.id
     document.lock_report(db, report_id)
     _stop_running(db, report_id, status=ReportRunStatus.STOPPED)
     db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
+    db.execute(delete(ReportCell).where(ReportCell.report_id == report_id))
     db.commit()
-    delete_report_outputs(project, report_id)
     return MessageResponse(message="Report outputs cleared")
 
 

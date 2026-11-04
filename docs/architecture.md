@@ -287,11 +287,12 @@ Pydantic schemas for API request/response models.
 - `cache.py`: Cache response schemas
 - `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
 - `common.py`: Common response schemas shared across routes
+- `directive.py`: The report directive grammar: attributes, leaf lines and inline refs.
 - `exec.py`: Models for per-call execution: exec limits, records and the project payload.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
 - `project.py`: Project request and response schemas
-- `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
+- `report.py`: Report schemas: metadata and the markdown body in the row.
 - `run.py`: Run response schemas
 - `session_events.py`: The session stream's wire vocabulary, one frame per SSE event keyed by ``event``.
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
@@ -363,7 +364,6 @@ Charts as definitions (source, form, query, networks), rendered to typed payload
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `definition.py`: A chart definition: the one validation point for a `ChartDefinition`.
-- `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart, and the frame as the table payload.
 - `limits.py`: The most rows a chart's statistics result may have before it must be narrowed, and the most panels a facet may draw.
 - `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
@@ -440,8 +440,8 @@ Reports: the report document, its cells, and the runs that execute them.
 - `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
 - `cell_job.py`: The domain of the worker's `cell_run` job: run a begun report run's cells.
 - `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
-- `cells.py`: The `{python}` cells of a report and their outputs sidecar.
-- `document.py`: The report document: its row + file invariant, its lock and its responses.
+- `cells.py`: The `{python}` cells of a report and their stored outputs.
+- `document.py`: The report document: its row, its lock and its responses.
 - `run_sink.py`: The in-process half of a report cell run, folding driver events into its row.
 - `runs.py`: Report cell runs: the run rows and the entry points that start, stop and reap them.
 
@@ -501,7 +501,6 @@ The bundle checks: config-static, citations and cross-field, pure functions.
 ### src/pypsa_app/backend/utils
 
 - `errors.py`: Error sanitization for client-facing job failures.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::chart{...}` directive, plus the parser that finds them in a document.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.

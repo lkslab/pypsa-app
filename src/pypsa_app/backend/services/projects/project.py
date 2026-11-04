@@ -65,7 +65,7 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
     sessions = db.scalars(
         select(AgentSession).where(AgentSession.project_id == project.id)
     ).all()
-    linked = report_network_paths(project, list(reports))
+    linked = report_network_paths(list(reports))
     return ProjectContentsResponse(
         runs=[ProjectRunRef.model_validate(r) for r in runs],
         reports=[

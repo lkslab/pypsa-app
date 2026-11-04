@@ -228,6 +228,10 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: report_service.edit_report(s.db, a, s.report, "", "x"),
         EDITOR,
     ),
+    "document.append_report": (
+        lambda s, a: report_service.append_report(s.db, a, s.report, "x"),
+        EDITOR,
+    ),
     "document.delete_report": (
         lambda s, a: report_service.delete_report(s.db, a, s.report),
         EDITOR,
@@ -561,6 +565,12 @@ def test_the_tracer_sees_a_write_and_the_snapshot_a_file(db: Session) -> None:
         report_service.create_report(db, setup.editor, "T", "x")
 
     assert any(s.lstrip().upper().startswith("INSERT") for s in trace.statements)
+
+    with WriteTrace(setup.project) as trace:
+        root = project_dir(setup.project)
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "traced.txt").write_text("x")
+
     assert trace.files_changed
 
 

@@ -339,7 +339,7 @@
   .report-doc [data-type="chartDirective"],
   .report-doc [data-type="codeCell"],
   .report-doc [data-type="calloutNode"],
-  .report-doc [data-type="unknownDirective"] {
+  .report-doc [data-type="opaqueBlock"] {
     break-inside: avoid;
   }
   h2,

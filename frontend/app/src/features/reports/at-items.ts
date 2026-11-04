@@ -7,10 +7,9 @@
  * anything else logs a warning naming the kind.
  */
 import type { RefKind } from "@/components/references/kinds"
-import { api, unwrap, type RunStatus } from "@/lib/api/client"
-import { buildFilterQ } from "@/lib/api/queries/shared"
+import type { RunStatus } from "@/lib/api/client"
+import { fetchProjectNetworks, fetchProjectReports, fetchRunPicks } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
-import { encodeRefId } from "@/lib/network-path"
 import { runLabel } from "@/lib/run-label"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 
@@ -40,19 +39,7 @@ async function safely(kind: string, promise: Promise<AtItem[]>): Promise<AtItem[
 }
 
 async function fetchRunItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
-  const { data } = unwrap(
-    await api.GET("/api/v1/runs/", {
-      signal,
-      params: {
-        query: {
-          limit: AT_PAGE,
-          sort_by: "created_at",
-          sort_dir: "desc",
-          filter_q: buildFilterQ(query, { project: [projectId] }),
-        },
-      },
-    }),
-  )
+  const data = await fetchRunPicks(projectId, query, AT_PAGE, signal)
   return data.map((r) => ({
     kind: "run",
     id: r.id,
@@ -65,9 +52,7 @@ async function fetchRunItems(projectId: string, query: string, signal?: AbortSig
 }
 
 async function fetchNetworkItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
-  const { data } = unwrap(
-    await api.GET("/api/v1/projects/{project_id}/networks", { signal, params: { path: { project_id: projectId } } }),
-  )
+  const data = await fetchProjectNetworks(projectId, signal)
   // The listing has no server-side search, and only a ready network has a record to cite.
   const needle = query.toLowerCase()
   return data
@@ -75,19 +60,14 @@ async function fetchNetworkItems(projectId: string, query: string, signal?: Abor
     .slice(0, AT_PAGE)
     .map((n) => ({
       kind: "network",
-      id: encodeRefId(n.path),
+      id: n.path,
       label: n.name,
       meta: n.run_id ? "from run" : "uploaded",
     }))
 }
 
 async function fetchReportItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
-  const reports = unwrap(
-    await api.GET("/api/v1/reports/", {
-      signal,
-      params: { query: { filter_q: buildFilterQ("", { project: [projectId] }) } },
-    }),
-  )
+  const reports = await fetchProjectReports(projectId, signal)
   const needle = query.toLowerCase()
   // ponytail: client-side name filter until the reports route grows server-side text fields.
   return reports

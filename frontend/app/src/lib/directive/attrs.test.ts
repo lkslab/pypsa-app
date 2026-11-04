@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatAttrs, parseAttrs } from "./directive-attrs"
+import { formatAttrs, parseAttrs } from "./attrs"
 
 describe("parseAttrs", () => {
   it("parses quoted values", () => {
@@ -40,10 +40,6 @@ describe("parseAttrs", () => {
 
   it("unescapes an escaped newline inside a quoted value", () => {
     expect(parseAttrs('title="line1\\nline2"')).toEqual({ title: "line1\nline2" })
-  })
-
-  it("drops the backslash of any other escape, like the backend", () => {
-    expect(parseAttrs('title="a\\tb"')).toEqual({ title: "atb" })
   })
 
   it("parses a single-quoted value with escapes", () => {

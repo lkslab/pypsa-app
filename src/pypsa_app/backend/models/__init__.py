@@ -38,6 +38,7 @@ from pypsa_app.backend.models.projects import (
 )
 from pypsa_app.backend.models.reports import (
     Report,
+    ReportCell,
     ReportCellRun,
     ReportRunStatus,
 )
@@ -77,6 +78,7 @@ __all__ = [
     "ProjectMember",
     "ProjectRole",
     "Report",
+    "ReportCell",
     "ReportCellRun",
     "ReportRunStatus",
     "Run",

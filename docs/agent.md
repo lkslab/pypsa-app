@@ -159,5 +159,5 @@ last append and about 10 000 frames.
 
 Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
 report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event
-on the row and the outputs sidecar, and the reaper settles a cell run `error` when its job lease lapsed, or `timeout` when its row is
+on the row and the report's `report_cells` rows, and the reaper settles a cell run `error` when its job lease lapsed, or `timeout` when its row is
 older than `report_run_job_timeout` plus 120 s.

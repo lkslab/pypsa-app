@@ -64,24 +64,29 @@ describe("cellHash", () => {
 
 describe("bindCells", () => {
   it("binds a hash match with a stream output to done", () => {
-    const result = bindCells(["h1"], outputs([{ hash: "h1", outputs: [STREAM] }]))
+    const result = bindCells(["h1"], outputs([{ hash: "h1", stale: false, outputs: [STREAM] }]))
     expect(result).toEqual([{ state: "done", outputs: [STREAM] }])
   })
 
   it("binds a hash match with an error output to error", () => {
-    const result = bindCells(["h1"], outputs([{ hash: "h1", outputs: [ERROR] }]))
+    const result = bindCells(["h1"], outputs([{ hash: "h1", stale: false, outputs: [ERROR] }]))
     expect(result[0].state).toBe("error")
   })
 
+  it("binds a stale: true entry stale even on a hash match", () => {
+    const result = bindCells(["h1"], outputs([{ hash: "h1", stale: true, outputs: [STREAM] }]))
+    expect(result[0]).toEqual({ state: "stale", outputs: [STREAM] })
+  })
+
   it("binds a hash match with empty outputs to none", () => {
-    const result = bindCells(["h1"], outputs([{ hash: "h1", outputs: [] }]))
+    const result = bindCells(["h1"], outputs([{ hash: "h1", stale: false, outputs: [] }]))
     expect(result[0]).toEqual({ state: "none", outputs: [] })
   })
 
   it("gives a changed cell (no hash match) its positional entry as stale", () => {
     // The cell's current hash is h1-new, but the sidecar still carries the
     // old h1-old entry at the same document position.
-    const result = bindCells(["h1-new"], outputs([{ hash: "h1-old", outputs: [STREAM] }]))
+    const result = bindCells(["h1-new"], outputs([{ hash: "h1-old", stale: false, outputs: [STREAM] }]))
     expect(result).toEqual([{ state: "stale", outputs: [STREAM] }])
   })
 
@@ -92,8 +97,8 @@ describe("bindCells", () => {
     const result = bindCells(
       ["h2", "h1"],
       outputs([
-        { hash: "h1", outputs: [STREAM] },
-        { hash: "h2", outputs: [ERROR] },
+        { hash: "h1", stale: false, outputs: [STREAM] },
+        { hash: "h2", stale: false, outputs: [ERROR] },
       ]),
     )
     expect(result[0]).toEqual({ state: "error", outputs: [ERROR] })
@@ -104,8 +109,8 @@ describe("bindCells", () => {
     const result = bindCells(
       ["h1", "h1"],
       outputs([
-        { hash: "h1", outputs: [STREAM] },
-        { hash: "h1", outputs: [] },
+        { hash: "h1", stale: false, outputs: [STREAM] },
+        { hash: "h1", stale: false, outputs: [] },
       ]),
     )
     expect(result[0]).toEqual({ state: "done", outputs: [STREAM] })
@@ -129,10 +134,10 @@ describe("bindCells", () => {
       ["h0", "h1", "h2", "h3"],
       outputs(
         [
-          { hash: "h0", outputs: [STREAM] },
-          { hash: "h1", outputs: [] },
-          { hash: "h2", outputs: [] },
-          { hash: "h3", outputs: [] },
+          { hash: "h0", stale: false, outputs: [STREAM] },
+          { hash: "h1", stale: false, outputs: [] },
+          { hash: "h2", stale: false, outputs: [] },
+          { hash: "h3", stale: false, outputs: [] },
         ],
         run({ total: 3, index: 1 }),
       ),
@@ -150,7 +155,7 @@ describe("bindCells", () => {
   it("does not overlay a run that isn't running", () => {
     const result = bindCells(
       ["h1"],
-      outputs([{ hash: "h1", outputs: [STREAM] }], run({ state: "done", total: 1, index: 1 })),
+      outputs([{ hash: "h1", stale: false, outputs: [STREAM] }], run({ state: "done", total: 1, index: 1 })),
     )
     expect(result[0].state).toBe("done")
   })
@@ -162,7 +167,7 @@ describe("bindCells", () => {
     // to completion (and marks entry 0 consumed) before pass 2 looks for
     // fallbacks, so cell 0 must see it as already claimed and stay `none`,
     // not reuse it as a stale positional match.
-    const result = bindCells(["hX", "h0"], outputs([{ hash: "h0", outputs: [STREAM] }]))
+    const result = bindCells(["hX", "h0"], outputs([{ hash: "h0", stale: false, outputs: [STREAM] }]))
     expect(result).toEqual([
       { state: "none", outputs: [] },
       { state: "done", outputs: [STREAM] },
@@ -175,8 +180,8 @@ describe("bindCells", () => {
       ["h0", "h1"],
       outputs(
         [
-          { hash: "h0", outputs: [] },
-          { hash: "h1", outputs: [] },
+          { hash: "h0", stale: false, outputs: [] },
+          { hash: "h1", stale: false, outputs: [] },
         ],
         run({ total: 1, index: 0 }),
       ),
@@ -188,7 +193,7 @@ describe("bindCells", () => {
   it("treats index === total as past the overlay's own range", () => {
     // i(0) < total(1) but index(1) === total(1): nothing is "running" or
     // "queued" under it, so the bound state passes through untouched.
-    const result = bindCells(["h0"], outputs([{ hash: "h0", outputs: [STREAM] }], run({ total: 1, index: 1 })))
+    const result = bindCells(["h0"], outputs([{ hash: "h0", stale: false, outputs: [STREAM] }], run({ total: 1, index: 1 })))
     expect(result[0].state).toBe("done")
   })
 })

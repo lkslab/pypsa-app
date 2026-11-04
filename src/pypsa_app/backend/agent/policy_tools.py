@@ -108,10 +108,8 @@ async def query_policy(
     instead of dumping the whole table. An unresolved technology token
     retries with the taxonomy names it accepts. When a row backs a claim in
     the report, cite it as plain language plus a markdown link to its
-    source, `[instrument or source name](source_url)`, and track its id in
-    an HTML comment right after it, `<!-- refs: <table>.csv <record_id>
-    -->`. Never say "registry" or show a record id or file name in the
-    visible text.
+    source, `[instrument or source name](source_url)`. Never say
+    "registry" or show a record id or file name in the visible text.
     """
     policy = _handle(ctx)
     canonical: str | None = None

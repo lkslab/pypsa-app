@@ -13,7 +13,7 @@ from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.api.ratelimit import build_rate_limiter
 from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.services.charts.directive import (
+from pypsa_app.backend.schemas.directive import (
     directive_networks,
     parse_chart_directives,
 )

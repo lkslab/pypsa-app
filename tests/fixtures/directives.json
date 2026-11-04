@@ -1,0 +1,332 @@
+{
+ "attrs": [
+  {
+   "src": "kind=\"capacity\" network=\"base\"",
+   "attrs": {
+    "kind": "capacity",
+    "network": "base"
+   },
+   "canonical": "kind=\"capacity\" network=\"base\""
+  },
+  {
+   "src": "title='say \"hi\"'",
+   "attrs": {
+    "title": "say \"hi\""
+   },
+   "canonical": "title='say \"hi\"'"
+  },
+  {
+   "src": "flag=raw",
+   "attrs": {
+    "flag": "raw"
+   },
+   "canonical": "flag=\"raw\""
+  },
+  {
+   "src": "kind=\"capacity\" flag=raw",
+   "attrs": {
+    "kind": "capacity",
+    "flag": "raw"
+   },
+   "canonical": "kind=\"capacity\" flag=\"raw\""
+  },
+  {
+   "src": "title=\"say \\\"hi\\\"\"",
+   "attrs": {
+    "title": "say \"hi\""
+   },
+   "canonical": "title='say \"hi\"'"
+  },
+  {
+   "src": "path=\"a\\\\b\"",
+   "attrs": {
+    "path": "a\\b"
+   },
+   "canonical": "path=\"a\\\\b\""
+  },
+  {
+   "src": "title=\"line1\\nline2\"",
+   "attrs": {
+    "title": "line1\nline2"
+   },
+   "canonical": "title=\"line1\\nline2\""
+  },
+  {
+   "src": "title=\"a\\tb\"",
+   "attrs": {
+    "title": "atb"
+   },
+   "canonical": "title=\"atb\""
+  },
+  {
+   "src": "title=\"a\\\\b\\nc\\qd\"",
+   "attrs": {
+    "title": "a\\b\ncqd"
+   },
+   "canonical": "title=\"a\\\\b\\ncqd\""
+  },
+  {
+   "src": "n='[\"a\\'b}\"]' t='x\\\\y'",
+   "attrs": {
+    "n": "[\"a'b}\"]",
+    "t": "x\\y"
+   },
+   "canonical": "n='[\"a\\'b}\"]' t=\"x\\\\y\""
+  },
+  {
+   "src": "t=\"a}b\"",
+   "attrs": {
+    "t": "a}b"
+   },
+   "canonical": "t=\"a}b\""
+  },
+  {
+   "src": "t=\"100%25 done\"",
+   "attrs": {
+    "t": "100%25 done"
+   },
+   "canonical": "t=\"100%25 done\""
+  },
+  {
+   "src": "title=\"\"",
+   "attrs": {
+    "title": ""
+   },
+   "canonical": "title=\"\""
+  },
+  {
+   "src": "b=\"2\" a=\"1\" c=\"3\"",
+   "attrs": {
+    "b": "2",
+    "a": "1",
+    "c": "3"
+   },
+   "canonical": "b=\"2\" a=\"1\" c=\"3\""
+  },
+  {
+   "src": "",
+   "attrs": {},
+   "canonical": ""
+  },
+  {
+   "src": "   ",
+   "attrs": {},
+   "canonical": ""
+  }
+ ],
+ "leaves": [
+  {
+   "line": "::chart",
+   "name": "chart",
+   "attrs": {},
+   "canonical": "::chart"
+  },
+  {
+   "line": "::chart{}",
+   "name": "chart",
+   "attrs": {},
+   "canonical": "::chart"
+  },
+  {
+   "line": "::chart{source=\"sankey\" form=\"sankey\"}",
+   "name": "chart",
+   "attrs": {
+    "source": "sankey",
+    "form": "sankey"
+   },
+   "canonical": "::chart{source=\"sankey\" form=\"sankey\"}"
+  },
+  {
+   "line": "::chart{title=Plain width=1/2}",
+   "name": "chart",
+   "attrs": {
+    "title": "Plain",
+    "width": "1/2"
+   },
+   "canonical": "::chart{title=\"Plain\" width=\"1/2\"}"
+  },
+  {
+   "line": "::chart{title=\"a}b\" caption='x\\'y'}",
+   "name": "chart",
+   "attrs": {
+    "title": "a}b",
+    "caption": "x'y"
+   },
+   "canonical": "::chart{title=\"a}b\" caption=\"x'y\"}"
+  },
+  {
+   "line": "::chart{caption=\"line1\\nline2\"}",
+   "name": "chart",
+   "attrs": {
+    "caption": "line1\nline2"
+   },
+   "canonical": "::chart{caption=\"line1\\nline2\"}"
+  },
+  {
+   "line": "::note{kind=\"tip\"}",
+   "name": "note",
+   "attrs": {
+    "kind": "tip"
+   },
+   "canonical": "::note{kind=\"tip\"}"
+  }
+ ],
+ "refs": [
+  {
+   "text": ":run{id=\"0b9f4a52-6d5e-4a53-9f43-0a1c2d3e4f50\"}",
+   "kind": "run",
+   "id": "0b9f4a52-6d5e-4a53-9f43-0a1c2d3e4f50",
+   "canonical": ":run{id=\"0b9f4a52-6d5e-4a53-9f43-0a1c2d3e4f50\"}"
+  },
+  {
+   "text": ":report{id='7c1e2d3f-0000-4000-8000-000000000001'}",
+   "kind": "report",
+   "id": "7c1e2d3f-0000-4000-8000-000000000001",
+   "canonical": ":report{id=\"7c1e2d3f-0000-4000-8000-000000000001\"}"
+  },
+  {
+   "text": ":network{id=results/a.record}",
+   "kind": "network",
+   "id": "results/a.record",
+   "canonical": ":network{id=\"results/a.record\"}"
+  },
+  {
+   "text": ":network{id=\"results/a.record\"}",
+   "kind": "network",
+   "id": "results/a.record",
+   "canonical": ":network{id=\"results/a.record\"}"
+  },
+  {
+   "text": ":network{id=\"a}b.record\"}",
+   "kind": "network",
+   "id": "a}b.record",
+   "canonical": ":network{id=\"a}b.record\"}"
+  },
+  {
+   "text": ":network{id=\"100%25/a.record\"}",
+   "kind": "network",
+   "id": "100%25/a.record",
+   "canonical": ":network{id=\"100%25/a.record\"}"
+  },
+  {
+   "text": ":network{id='a\"b\\nc.record'}",
+   "kind": "network",
+   "id": "a\"b\nc.record",
+   "canonical": ":network{id='a\"b\\nc.record'}"
+  },
+  {
+   "text": ":network{id=\"a\\\"b\\\\c'd.record\"}",
+   "kind": "network",
+   "id": "a\"b\\c'd.record",
+   "canonical": ":network{id='a\"b\\\\c\\'d.record'}"
+  }
+ ],
+ "literals": [
+  ":other{id=\"x\"}",
+  ":run{}",
+  ":run{id=\"\"}",
+  ":network{name=\"x\"}",
+  ":run{id=\"x\"",
+  ":run {id=\"x\"}"
+ ],
+ "charts": [
+  {
+   "definition": {
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+     "metric": "installed_capacity",
+     "groupby": [
+      "carrier"
+     ]
+    },
+    "networks": [
+     "results/a.record"
+    ]
+   },
+   "frame": {},
+   "attrs": {
+    "source": "statistics",
+    "form": "bar",
+    "networks": "[\"results/a.record\"]",
+    "query": "{\"metric\":\"installed_capacity\",\"groupby\":[\"carrier\"]}"
+   },
+   "line": "::chart{source=\"statistics\" form=\"bar\" networks='[\"results/a.record\"]' query='{\"metric\":\"installed_capacity\",\"groupby\":[\"carrier\"]}'}"
+  },
+  {
+   "definition": {
+    "source": "statistics",
+    "form": "stacked_bar",
+    "query": {
+     "metric": "optimal_capacity",
+     "groupby": [
+      "carrier"
+     ]
+    },
+    "networks": [
+     "a.record",
+     "b.record"
+    ],
+    "facet": "network"
+   },
+   "frame": {
+    "title": "Capacity",
+    "subtitle": "by carrier",
+    "caption": "Say \"hi\"\nsecond line",
+    "credit": "Src",
+    "width": "1/2"
+   },
+   "attrs": {
+    "source": "statistics",
+    "form": "stacked_bar",
+    "networks": "[\"a.record\",\"b.record\"]",
+    "query": "{\"metric\":\"optimal_capacity\",\"groupby\":[\"carrier\"]}",
+    "facet": "network",
+    "title": "Capacity",
+    "subtitle": "by carrier",
+    "caption": "Say \"hi\"\nsecond line",
+    "credit": "Src",
+    "width": "1/2"
+   },
+   "line": "::chart{source=\"statistics\" form=\"stacked_bar\" networks='[\"a.record\",\"b.record\"]' query='{\"metric\":\"optimal_capacity\",\"groupby\":[\"carrier\"]}' facet=\"network\" title=\"Capacity\" subtitle=\"by carrier\" caption='Say \"hi\"\\nsecond line' credit=\"Src\" width=\"1/2\"}"
+  },
+  {
+   "definition": {
+    "source": "sankey",
+    "networks": [
+     "a.record"
+    ]
+   },
+   "frame": {},
+   "attrs": {
+    "source": "sankey",
+    "form": "sankey",
+    "networks": "[\"a.record\"]"
+   },
+   "line": "::chart{source=\"sankey\" form=\"sankey\" networks='[\"a.record\"]'}"
+  },
+  {
+   "definition": {
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+     "metric": "prices"
+    },
+    "networks": [
+     "a}b'c\"d.record"
+    ]
+   },
+   "frame": {
+    "title": "100% of a\\b"
+   },
+   "attrs": {
+    "source": "statistics",
+    "form": "bar",
+    "networks": "[\"a}b'c\\\"d.record\"]",
+    "query": "{\"metric\":\"prices\"}",
+    "title": "100% of a\\b"
+   },
+   "line": "::chart{source=\"statistics\" form=\"bar\" networks='[\"a}b\\'c\\\\\"d.record\"]' query='{\"metric\":\"prices\"}' title=\"100% of a\\\\b\"}"
+  }
+ ]
+}
