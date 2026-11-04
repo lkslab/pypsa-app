@@ -1,5 +1,4 @@
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { ErrorState } from "@/components/list-rows"
 import { useAuth } from "@/stores/auth"
 import { useRun } from "@/lib/api/queries"
 import { DetailSkeleton } from "@/components/skeletons"
@@ -11,7 +10,7 @@ export default function RunPage() {
   const { runsEnabled, mode } = useAuth()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
-  const { data: run, error, refetch } = useRun(runsEnabled ? runId : undefined)
+  const { data: run } = useRun(runsEnabled ? runId : undefined)
 
   if (mode === "loading") return null
   if (!runsEnabled)
@@ -23,17 +22,6 @@ export default function RunPage() {
         </EmptyHeader>
       </Empty>
     )
-
-  // A tab pointing at a run that is gone (deleted elsewhere, a bad link). Only
-  // fires when nothing ever loaded, since a failed poll of a run already on
-  // screen is not gone.
-  if (error && !run) {
-    return (
-      <div className="flex h-full flex-col gap-3 p-6">
-        <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
-      </div>
-    )
-  }
 
   if (!run) return <DetailSkeleton />
 

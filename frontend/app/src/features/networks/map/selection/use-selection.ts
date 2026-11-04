@@ -1,7 +1,7 @@
 /** The selection stage's hook: picks, hover, lasso and search over the glyphs, with the picked set in the map scratch slot. */
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react"
 import { lassoHits, type LngLat, type MapCanvasHandle, type SceneHover, type ScenePick, type Viewport } from "@/components/map"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import { useScratch, useTabEntry } from "@/workspace"
 import type { MapGlyphs } from "../glyphs/glyphs"
 import type { HoverTarget } from "./hover"

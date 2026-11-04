@@ -112,9 +112,13 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   (`components/skeletons.tsx`). `Spinner` renders after a 150 ms delay (`ui/spinner.tsx` `delay` prop).
 - Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one-sentence `EmptyDescription` + one CTA in
   `EmptyContent`; `border-0 py-0` inside a table (`ProjectsListPage.tsx`, `components/NotFound.tsx`).
-- Error: failed reads render `ErrorState` with retry, never an empty state (`list-rows.tsx`). Render
-  crashes hit `ErrorBoundary.tsx`, which shows a generic sentence plus collapsible details, never the
-  raw exception as the headline.
+- Error: read hooks throw and `QueryBoundary.tsx` catches, so a failed read never renders as an empty
+  state. The ladder: a 404 renders `NotFound` (or the caller's `notFound`) and reports through
+  `onNotFound`; any other API error renders its message with a retry that refetches the failed
+  queries; a render crash falls to `ErrorBoundary.tsx`, a generic sentence plus collapsible details,
+  never the raw exception as the headline. Boundaries nest and the nearest wins. Decorative reads
+  (a tab's name, a status chip) opt out with `throwOnError: false` and fall back quietly; surfaces
+  with partial failure (the map, a chart, the config tab) opt out too and render their own inline error.
 - Dialogs: requested via `showDialog({ kind })` (`src/stores/dialogs.ts`), hosted once in
   `shell/AppDialogs.tsx`. Confirms go through `ConfirmDialog.tsx`.
 - Overlays: dialogs, sheets, popovers and menus share one surface, 12px radius, `--shadow-overlay` and
@@ -136,7 +140,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   column is one `size-7` ghost icon `DropdownMenu` with `aria-label`; never multiple inline action buttons.
 - Toolbar right-aligned: `SearchInput w-56 h-8`, `FacetFilter`, ghost sm `Reset` when filtered,
   `ColumnsMenu`. Footer: `text-sm text-muted-foreground` count + `Pager` (`ProjectsListPage.tsx`).
-- States: `TableSkeleton` while loading, `ErrorState` on failure, `empty` and `filteredEmpty` with a
+- States: `TableSkeleton` while loading, `empty` and `filteredEmpty` with a
   clear-filters button (`ProjectsListPage.tsx`).
 - Data grids (`data-table/app-table.tsx`, `features/networks/tables/`): dense `p-2` cells, `tabular-nums`, key
   columns from the registry visible by default, sticky first column, column tooltips.
@@ -156,6 +160,10 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `FieldError` replaces the `FieldDescription` it contradicts rather than stacking under it.
 - Validation: field-scoped errors inline via `FieldError` + `aria-invalid`, expanding the section that
   holds the field. Everything else through `showApiError` (`src/lib/api/queries/`).
+- Three doors for a failure: a failed read goes to the nearest `QueryBoundary`, a failed write to
+  `showApiError` as a toast, a field-scoped rejection inline in `FieldError`. A 403 reads the same
+  inline and in a toast, since both show the server's message. Components outside `lib/api/` import
+  `toast` from `@/lib/api/queries`, never from `sonner`.
 - Success: `toast.success` from the mutation hook in `queries/` when nothing visible changes (create,
   delete, password change) or the change affects who can see or do what (visibility, role). In-place
   edits and toggles whose result is on screen (rename, assign, promote, settings saved) do not toast.

@@ -1,21 +1,16 @@
 /** useSessionView, driven by a hand-scripted ScriptedEventSource. */
-import { act, renderHook, waitFor } from "@testing-library/react"
+import { act, waitFor } from "@testing-library/react"
 import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type {
-  AgentMessageResponse,
-  AgentSessionSummary,
-  AgentSessionView,
-  MonitorResponse,
-  ProjectListResponse,
-  ProjectResponse,
-  Resource,
-  WireFrame,
-} from "@/lib/api/client"
-import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import type { AgentMessageResponse, AgentSessionSummary, AgentSessionView, MonitorResponse, ProjectListResponse, ProjectResponse, Resource, WireFrame } from "@/lib/api/types"
+import { apiRequests, recordInvalidations, renderAppHook, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource, settledFrame } from "@/test/scripted-event-source"
-import { FLUSH_MS, REOPEN_MS, useSessionView } from "./agent"
-import { keys } from "./keys"
+import { FLUSH_MS, useSessionView } from "./agent"
+import { adminKeys } from "./admin"
+import { agentKeys } from "./agent"
+import { projectKeys } from "./projects"
+import { reportKeys } from "./reports"
+import { runKeys } from "./runs"
 
 const SESSION = "s1"
 const PROJECT = "p1"
@@ -98,8 +93,9 @@ const source = () => ScriptedEventSource.instances.at(-1)!
 const viewGets = () => http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH).length
 
 function mount(sessionId: string | undefined, projectId?: string) {
-  return renderHook(({ id }) => useSessionView(id, projectId), {
-    wrapper: wrapper(client),
+  return renderAppHook(({ id }) => useSessionView(id, projectId), {
+    client,
+    stub: http,
     initialProps: { id: sessionId },
   })
 }
@@ -149,7 +145,7 @@ describe("useSessionView", () => {
     mount(undefined)
     await act(async () => {})
     expect(ScriptedEventSource.instances).toHaveLength(0)
-    expect(http.requests).toHaveLength(0)
+    expect(apiRequests(http)).toHaveLength(0)
   })
 
   it("fetches the view on open and applies the buffered frames after its seq", async () => {
@@ -248,10 +244,10 @@ describe("useSessionView", () => {
     answers[0]({ detail: "boom" })
     await act(() => vi.waitFor(() => expect(source().closed).toBe(true)))
     // The buffer stays held: the pre-disconnect view is not moved past the gap.
-    expect(client.getQueryData<AgentSessionView>(keys.agentSession(SESSION))?.seq).toBe("5-0")
+    expect(client.getQueryData<AgentSessionView>(agentKeys.session(SESSION))?.seq).toBe("5-0")
     expect(ScriptedEventSource.instances).toHaveLength(1)
 
-    act(() => vi.advanceTimersByTime(REOPEN_MS))
+    act(() => vi.advanceTimersByTime(1000))
     expect(ScriptedEventSource.instances).toHaveLength(2)
     vi.useRealTimers()
     await waitFor(() => expect(result.current.data?.name).toBe("after reopen"))
@@ -259,22 +255,48 @@ describe("useSessionView", () => {
     expect(result.current.data?.seq).toBe("9-0")
   })
 
+  it("holds a frame on the reconnected source until that open's snapshot lands", async () => {
+    const { result } = await mounted()
+    const answers: ((body: unknown) => void)[] = []
+    http.route(VIEW_PATH, () => new Promise<unknown>((resolve) => answers.push(resolve)), 500)
+    act(() => source().open())
+    await waitFor(() => expect(viewGets()).toBe(3))
+    http.route(VIEW_PATH, () => new Promise<unknown>((resolve) => answers.push(resolve)))
+    vi.useFakeTimers()
+    answers[0]({ detail: "boom" })
+    await act(() => vi.waitFor(() => expect(source().closed).toBe(true)))
+    act(() => vi.advanceTimersByTime(1000))
+    expect(ScriptedEventSource.instances).toHaveLength(2)
+    vi.useRealTimers()
+
+    act(() => source().open())
+    await waitFor(() => expect(viewGets()).toBe(4))
+    act(() => source().emit(delta("gap"), "9-0"))
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, FLUSH_MS * 3))
+    })
+    expect(textOf(result.current.data)).toBe("")
+
+    answers[1](view({ seq: "8-0", messages: [row("m1", { parts_seq: "8-0" })] }))
+    await waitFor(() => expect(textOf(result.current.data)).toBe("gap"))
+  })
+
   it("reopens nothing when the open's fetch is rejected after an unmount", async () => {
     const answers: ((body: unknown) => void)[] = []
     http.route(VIEW_PATH, () => new Promise<unknown>((resolve) => answers.push(resolve)), 500)
     // Unobserved after the unmount, the query would otherwise be collected before its error is readable.
-    client.setQueryDefaults(keys.agentSession(SESSION), { gcTime: Infinity })
+    client.setQueryDefaults(agentKeys.session(SESSION), { gcTime: Infinity })
     const { unmount } = mount(SESSION)
     await waitFor(() => expect(viewGets()).toBe(2))
     vi.useFakeTimers()
 
     unmount()
     // The unmount aborts the open's fetch, so the late rejection lands on a query nobody reads.
-    await act(() => vi.waitFor(() => expect(client.getQueryState(keys.agentSession(SESSION))?.fetchStatus).toBe("idle")))
+    await act(() => vi.waitFor(() => expect(client.getQueryState(agentKeys.session(SESSION))?.fetchStatus).toBe("idle")))
     answers[1]({ detail: "boom" })
     await act(async () => {})
-    expect(client.getQueryState(keys.agentSession(SESSION))?.status).toBe("pending")
-    act(() => vi.advanceTimersByTime(REOPEN_MS))
+    expect(client.getQueryState(agentKeys.session(SESSION))?.status).toBe("pending")
+    act(() => vi.advanceTimersByTime(1000))
     expect(ScriptedEventSource.instances).toHaveLength(1)
   })
 
@@ -287,7 +309,7 @@ describe("useSessionView", () => {
     act(() => source().emit(delta("live"), "5-0"))
 
     // An invalidation under the key while the open's snapshot is in flight cancels it and fetches again.
-    void client.invalidateQueries({ queryKey: keys.agentSession(SESSION) })
+    void client.invalidateQueries({ queryKey: agentKeys.session(SESSION) })
     await waitFor(() => expect(viewGets()).toBe(4))
     answers[0](view({ name: "cancelled" }))
     await act(async () => {})
@@ -374,7 +396,7 @@ describe("useSessionView", () => {
 
     act(() => source().emit(toolResult("t1", ["reports", "workflow"]), "6-0"))
     await waitFor(() =>
-      expect(seen).toEqual([keys.report("r1"), keys.reports(), keys.workflowStatus(PROJECT)]),
+      expect(seen).toEqual([reportKeys.detail("r1"), reportKeys.lists(), projectKeys.detail(PROJECT)]),
     )
 
     // A reconnect may redeliver the same tool result; the effects fired already.
@@ -384,7 +406,7 @@ describe("useSessionView", () => {
 
     act(() => source().emit(toolResult("t2", ["runs"]), "8-0"))
     await waitFor(() => expect(seen).toHaveLength(5))
-    expect(seen.slice(3)).toEqual([keys.runs(), keys.adminRuns()])
+    expect(seen.slice(3)).toEqual([runKeys.lists(), adminKeys.runs()])
   })
 
   it("renames the view and the session list on a session frame", async () => {
@@ -395,7 +417,7 @@ describe("useSessionView", () => {
       project_id: PROJECT,
       updated_at: "2026-01-01T00:00:00Z",
     }
-    seed(keys.agentSessionsList(undefined), [summary])
+    seed(agentKeys.sessionList(undefined), [summary])
     const { result } = await mounted()
 
     act(() =>
@@ -411,31 +433,28 @@ describe("useSessionView", () => {
     await waitFor(() => expect(result.current.data?.name).toBe("Renamed"))
     expect(result.current.data?.report_id).toBe("r2")
     expect(result.current.data?.skills).toEqual(["study"])
-    expect(client.getQueryData<AgentSessionSummary[]>(keys.agentSessionsList(undefined))?.[0].name).toBe(
+    expect(client.getQueryData<AgentSessionSummary[]>(agentKeys.sessionList(undefined))?.[0].name).toBe(
       "Renamed",
     )
   })
 
-  it("patches the project row and list on a project frame and leaves the workflow status alone", async () => {
+  it("patches the project row and list on a project frame and nothing else", async () => {
     const list: ProjectListResponse = { data: [project()], meta: { count: 1, limit: 50, offset: 0, total: 1 } }
-    const workflow = { status: "idle" }
-    seed(keys.project(PROJECT), project())
-    seed(keys.projectsList({}), list)
-    seed(keys.workflowStatus(PROJECT), workflow)
+    seed(projectKeys.detail(PROJECT), project())
+    seed(projectKeys.list({}), list)
     await mounted()
 
     act(() => source().emit({ event: "project", project_id: PROJECT, name: "Named" }))
     await waitFor(() =>
-      expect(client.getQueryData<ProjectResponse>(keys.project(PROJECT))).toMatchObject({
+      expect(client.getQueryData<ProjectResponse>(projectKeys.detail(PROJECT))).toMatchObject({
         name: "Named",
         name_is_default: false,
       }),
     )
-    expect(client.getQueryData<ProjectListResponse>(keys.projectsList({}))?.data[0]).toMatchObject({
+    expect(client.getQueryData<ProjectListResponse>(projectKeys.list({}))?.data[0]).toMatchObject({
       name: "Named",
       name_is_default: false,
     })
-    expect(client.getQueryData(keys.workflowStatus(PROJECT))).toBe(workflow)
   })
 
   it("drops a malformed frame and keeps the stream open", async () => {
@@ -449,12 +468,12 @@ describe("useSessionView", () => {
     expect(source().closed).toBe(false)
   })
 
-  it("reopens a fatally closed stream after REOPEN_MS, and the reopen refetches", async () => {
+  it("reopens a fatally closed stream after 1 s, and the reopen refetches", async () => {
     await mounted()
     vi.useFakeTimers()
 
     act(() => source().fail())
-    act(() => vi.advanceTimersByTime(REOPEN_MS - 1))
+    act(() => vi.advanceTimersByTime(999))
     expect(ScriptedEventSource.instances).toHaveLength(1)
 
     act(() => vi.advanceTimersByTime(1))
@@ -471,7 +490,7 @@ describe("useSessionView", () => {
     vi.useFakeTimers()
     act(() => source().fail())
     unmount()
-    act(() => vi.advanceTimersByTime(REOPEN_MS))
+    act(() => vi.advanceTimersByTime(1000))
     expect(ScriptedEventSource.instances).toHaveLength(1)
   })
 
@@ -479,7 +498,7 @@ describe("useSessionView", () => {
     await mounted()
     vi.useFakeTimers()
     act(() => source().drop())
-    act(() => vi.advanceTimersByTime(REOPEN_MS))
+    act(() => vi.advanceTimersByTime(1000))
     expect(ScriptedEventSource.instances).toHaveLength(1)
     expect(source().closed).toBe(false)
   })

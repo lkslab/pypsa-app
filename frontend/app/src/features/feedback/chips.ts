@@ -2,7 +2,7 @@
  * The five reasons a thumbs-down rating may carry, in the order they appear
  * as chips in the popover.
  */
-import type { FeedbackTag } from "@/lib/api/client"
+import type { FeedbackTag } from "@/lib/api/types"
 
 export const FEEDBACK_CHIPS: readonly { id: FeedbackTag; label: string }[] = [
   { id: "not_factual", label: "Not factual" },

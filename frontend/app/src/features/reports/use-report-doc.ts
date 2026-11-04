@@ -24,14 +24,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
-import { toast } from "sonner"
 import type { Editor } from "@tiptap/core"
-import { errorMessage, type ReportResponse } from "@/lib/api/client"
-import { ReportConflictError, useReport, useSaveReport } from "@/lib/api/queries"
+import type { ReportResponse } from "@/lib/api/types"
+import { ReportConflictError, useReport, useSaveReport, toast } from "@/lib/api/queries"
 import { canEdit } from "@/lib/roles"
 import { clearDirty, markDirty } from "@/workspace"
 import { tabHref, tabKey } from "@/workspace"
 import { copyToClipboard } from "@/lib/clipboard"
+import { useAtItems } from "./at-items"
 import { clearStash, peekStash, stashDraft } from "./drafts"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 
@@ -61,13 +61,17 @@ export interface ReportDoc {
   flush: () => Promise<boolean>
   /** Edits from an earlier session that were never saved, offered rather than applied. */
   draft: { markdown: string; restore: () => void; discard: () => void } | null
-  isLoading: boolean
-  error: unknown
-  refetch: () => void
 }
 
 export function useReportDoc(reportId: string | undefined): ReportDoc {
-  const { data: fetched, isLoading, error, refetch } = useReport(reportId)
+  const { data: fetched } = useReport(reportId)
+  const atItems = useAtItems(fetched && canEdit(fetched.effective_role) ? fetched.project_id : "")
+  // The suggestion plugin reads the current function through this ref (via `getItems`), so no request
+  // is issued per keystroke and a list landing later is seen by the next one.
+  const atItemsRef = useRef(atItems)
+  useEffect(() => {
+    atItemsRef.current = atItems
+  })
   const save = useSaveReport()
   const navigate = useNavigate()
 
@@ -190,7 +194,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
         }
         // This branch runs even after the tab unmounted, which is what makes the
         // stash sufficient, every path that can lose edits comes through here.
-        const message = errorMessage(thrown)
+        const message = thrown instanceof Error ? thrown.message : String(thrown)
         setSaveError(message)
         const latest = current.current
         if (latest) stashDraft(meta.id, { report: { ...latest, markdown } })
@@ -294,7 +298,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
       editable: canEdit(fetched.effective_role),
       placeholder: PLACEHOLDER,
       slashMenu: true,
-      atPicker: { projectId: fetched.project_id },
+      atPicker: { getItems: () => atItemsRef.current },
       projectId: fetched.project_id,
       onUpdate: () => schedule(),
     })
@@ -430,5 +434,5 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     void flush()
   }, [flush])
 
-  return { report: meta, editor, saveState, saveError, retry, rename, flush, draft, isLoading, error, refetch }
+  return { report: meta, editor, saveState, saveError, retry, rename, flush, draft }
 }

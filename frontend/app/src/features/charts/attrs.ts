@@ -1,7 +1,7 @@
 /**
  * A chart node's attrs read as a definition and a frame, mirroring the backend's `chart_directive`.
  */
-import type { ChartDefinition } from "@/lib/api/client"
+import type { ChartDefinition } from "@/lib/api/types"
 
 /** The editorial attrs around a chart; none is part of what is drawn. */
 export interface ChartFrameAttrs {

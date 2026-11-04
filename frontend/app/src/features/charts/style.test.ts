@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ChartRenderResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { hashColor } from "@/lib/registry/carriers"
 import { CARRIER_TOKENS, chartTheme } from "@/lib/registry/chart-tokens"
 import { liftForDark } from "@/lib/registry/colour"

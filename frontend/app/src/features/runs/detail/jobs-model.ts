@@ -1,5 +1,5 @@
 import type { BadgeVariant } from "@/components/ui/badge-variants"
-import type { RuleAggregate, RunJob, RunJobsResponse } from "@/lib/api/client"
+import type { RuleAggregate, RunJob, RunJobsResponse } from "@/lib/api/types"
 import { parseServerDate } from "@/lib/format"
 import { encodeUrlPath } from "@/lib/url-path"
 

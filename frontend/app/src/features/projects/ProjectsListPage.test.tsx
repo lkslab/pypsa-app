@@ -3,20 +3,15 @@
  * that the list is readable, a row leads to the project, and the delete says
  * what it takes with it before it will run.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation } from "react-router"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { AppDialogs } from "@/shell"
-import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { useActiveSessions } from "@/features/assistant"
-import { ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { ME, renderApp, stubFetch, apiRequests, type FetchStub } from "@/test/query-harness"
 import ProjectsListPage from "./ProjectsListPage"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
 
@@ -48,7 +43,9 @@ const contents = {
       network_paths: [],
     },
   ],
-  sessions: [{ id: "s1", name: "Chat about costs", model: null, project_id: "p1", updated_at: "2026-01-01T00:00:00Z" }],
+  sessions: [
+    { id: "s1", name: "Chat about costs", model: null, project_id: "p1", updated_at: "2026-01-01T00:00:00Z" },
+  ],
 }
 
 let http: FetchStub
@@ -69,8 +66,6 @@ const setup = ({
   agent = "unconfigured" as "unconfigured" | "ready",
   mode = "server" as "server" | "local",
 } = {}) => {
-  http.route("/api/v1/version/", { ...VERSION, mode, agent })
-  http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/projects/", {
     data: projects,
     meta: { total: projects.length, offset: 0, limit: 25, count: projects.length },
@@ -78,27 +73,42 @@ const setup = ({
   http.route(`/api/v1/projects/${PROJECT_ID}`, project)
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, contents)
   http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
-    data: [{ path: "networks/base.record", name: "base.nc", state: "ready", origin: "upload", version: "v1" }],
+    data: [
+      { path: "networks/base.record", name: "base.nc", state: "ready", origin: "upload", version: "v1" },
+    ],
   })
 
-  const Wrapper = wrapper(testQueryClient(), ["/projects"])
-  render(
-    <Wrapper>
-      <AuthProvider>
-        <Routes>
-          <Route path="/projects" element={<ProjectsListPage />} />
-          <Route path="/projects/:projectId" element={<div>project detail</div>} />
-        </Routes>
-        <AppDialogs />
-        <LocationProbe />
-      </AuthProvider>
-    </Wrapper>,
+  renderApp(
+    <>
+      <Routes>
+        <Route path="/projects" element={<ProjectsListPage />} />
+        <Route path="/projects/:projectId" element={<div>project detail</div>} />
+      </Routes>
+      <AppDialogs />
+      <LocationProbe />
+    </>,
+    { stub: http, route: "/projects", auth: { me: ME, version: { mode, agent } } },
   )
 }
 
 const location = () => screen.getByTestId("location").textContent
 
 describe("ProjectsListPage", () => {
+  it("renders the server detail of a failed list through the boundary, and retry refetches", async () => {
+    http.route("/api/v1/projects/", { detail: "Database unavailable" }, 500)
+    renderApp(<ProjectsListPage />, { stub: http, route: "/projects" })
+    expect(await screen.findByText("Database unavailable")).toBeInTheDocument()
+    // The page's own boundary caught it, so the header survives.
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument()
+
+    http.route("/api/v1/projects/", {
+      data: [project],
+      meta: { total: 1, offset: 0, limit: 25, count: 1 },
+    })
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    expect(await screen.findByText("Nordics 2040")).toBeInTheDocument()
+  })
+
   it("lists the projects the API returns", async () => {
     setup()
     expect(await screen.findByText("Nordics 2040")).toBeInTheDocument()
@@ -139,7 +149,7 @@ describe("ProjectsListPage", () => {
     await userEvent.click(confirm)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "DELETE" && r.path === `/api/v1/projects/${PROJECT_ID}`),
+        apiRequests(http).some((r) => r.method === "DELETE" && r.path === `/api/v1/projects/${PROJECT_ID}`),
       ).toBe(true),
     )
   })
@@ -175,9 +185,7 @@ describe("ProjectsListPage", () => {
     setup({ projects: [] })
 
     expect(await screen.findByText("No projects yet")).toBeInTheDocument()
-    expect(
-      screen.getByText(/A project keeps the networks, runs, reports and chats/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/A project keeps the networks, runs, reports and chats/)).toBeInTheDocument()
     // The header action and the empty state's own call to action, and nothing else.
     expect(screen.getAllByRole("button", { name: /^new project$/i })).toHaveLength(2)
   })
@@ -221,9 +229,7 @@ describe("ProjectsListPage in local mode", () => {
     await screen.findByText("wf")
 
     expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: /more ways to create a project/i }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /more ways to create a project/i })).not.toBeInTheDocument()
   })
 })
 
@@ -236,21 +242,21 @@ describe("ProjectsListPage new project launcher", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
 
   const workflowPosts = () =>
-    http.requests.filter(
-      (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workflow`,
-    )
+    apiRequests(http).filter((r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workflow`)
 
   it("creates the project without a name, the backend assigning the placeholder", async () => {
     setup({ projects: [] })
     // The header action and the empty state's own call to action share a name.
     const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
+    // The empty state shows before the provider reads the viewer, which would take the queued reply.
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
 
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1", name_is_default: true })
 
     await userEvent.click(launcher)
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
-    const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+    const post = apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
     expect(post?.body).toEqual({})
     expect(useDialogStore.getState().open).toBeNull()
   })
@@ -267,7 +273,7 @@ describe("ProjectsListPage new project launcher", () => {
     // No workflow is cloned at creation, so the workflow endpoint is never hit.
     expect(workflowPosts()).toHaveLength(0)
     expect(
-      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+      apiRequests(http).filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
     ).toHaveLength(1)
   })
 
@@ -283,7 +289,7 @@ describe("ProjectsListPage new project launcher", () => {
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     expect(useActiveSessions.getState().activeSessions[NEW_ID]).toBeUndefined()
     expect(
-      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
+      apiRequests(http).filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
     ).toHaveLength(0)
   })
 })

@@ -1,12 +1,12 @@
 /**
  * Reports: the document itself, its save/conflict handling, and creation.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { queryClient } from "../query-client"
-import { api, isNotFound, unwrap, type ReportListItem, type ReportResponse, type ReportUpdate } from "../client"
-import { keys } from "./keys"
-import { buildFilterQ, showApiError } from "./shared"
+import { api, unwrap } from "../client"
+import type { ReportResponse, ReportUpdate } from "../types"
+import { projectKeys } from "./projects"
+import { buildFilterQ, gated, showApiError, type ReadOptions } from "./shared"
 
 /** A save refused because someone else saved first. Carries what the server has now. */
 export class ReportConflictError extends Error {
@@ -19,27 +19,49 @@ export class ReportConflictError extends Error {
   }
 }
 
-/** Every report of a project, as a plain read for the `@` picker. */
-export async function fetchProjectReports(projectId: string, signal?: AbortSignal): Promise<ReportListItem[]> {
-  return unwrap(
-    await api.GET("/api/v1/reports/", {
-      signal,
-      params: { query: { filter_q: buildFilterQ("", { project: [projectId] }) } },
-    }),
-  )
+export const reportKeys = {
+  lists: () => ["reports"] as const,
+  list: (projectId: string | undefined) => ["reports", projectId] as const,
+  /** Every open report's own query, across every id: a session not yet bound
+   * to a report cannot say which one its save_report or edit_report wrote. */
+  root: () => ["report"] as const,
+  detail: (reportId: string | undefined) => ["report", reportId] as const,
+  outputs: (reportId: string | undefined) => ["report", reportId, "outputs"] as const,
 }
 
-export function useReport(reportId: string | undefined) {
-  return useQuery({
-    queryKey: keys.report(reportId),
-    queryFn: async () =>
+export const projectReportsQuery = (projectId: string | undefined) =>
+  queryOptions({
+    queryKey: reportKeys.list(projectId),
+    queryFn: async ({ signal }) =>
       unwrap(
-        await api.GET("/api/v1/reports/{report_id}", { params: { path: { report_id: reportId! } } }),
+        await api.GET("/api/v1/reports/", {
+          signal,
+          params: { query: { filter_q: buildFilterQ("", { project: [projectId!] }) } },
+        }),
+      ),
+    enabled: !!projectId,
+  })
+
+/** Every report of a project. */
+export function useProjectReports(projectId: string | undefined, opts?: ReadOptions) {
+  const query = projectReportsQuery(projectId)
+  return useQuery({ ...query, ...gated(query, opts) })
+}
+
+export const reportQuery = (reportId: string | undefined) =>
+  queryOptions({
+    queryKey: reportKeys.detail(reportId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/v1/reports/{report_id}", { signal, params: { path: { report_id: reportId! } } }),
       ),
     enabled: !!reportId,
     staleTime: 60_000,
-    retry: (count, error) => !isNotFound(error) && count < 1,
   })
+
+export function useReport(reportId: string | undefined, opts?: ReadOptions) {
+  const query = reportQuery(reportId)
+  return useQuery({ ...query, ...gated(query, opts) })
 }
 
 /**
@@ -48,17 +70,25 @@ export function useReport(reportId: string | undefined) {
  * `"running"`, so a finished cell shows up well under a second after it lands.
  * Any other state (or no run at all) stops polling.
  */
-export function useReportOutputs(reportId: string | undefined) {
-  return useQuery({
-    queryKey: keys.reportOutputs(reportId),
-    queryFn: async () =>
+export const reportOutputsQuery = (reportId: string | undefined) =>
+  queryOptions({
+    queryKey: reportKeys.outputs(reportId),
+    queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/reports/{report_id}/outputs", {
+          signal,
           params: { path: { report_id: reportId! } },
         }),
       ),
     enabled: !!reportId,
-    refetchInterval: (query) => (query.state.data?.run?.state === "running" ? 750 : false),
+  })
+
+export function useReportOutputs(reportId: string | undefined, opts?: ReadOptions) {
+  const query = reportOutputsQuery(reportId)
+  return useQuery({
+    ...query,
+    refetchInterval: (q) => (q.state.data?.run?.state === "running" ? 750 : false),
+    ...gated(query, opts),
   })
 }
 
@@ -86,8 +116,8 @@ export function useSaveReport() {
       return unwrap(result)
     },
     onSuccess: (report) => {
-      qc.setQueryData(keys.report(report.id), report)
-      qc.invalidateQueries({ queryKey: keys.reports() })
+      qc.setQueryData(reportKeys.detail(report.id), report)
+      qc.invalidateQueries({ queryKey: reportKeys.lists() })
     },
   })
 }
@@ -107,7 +137,7 @@ export function useRunReport() {
         }),
       ),
     onSuccess: (_data, { reportId }) => {
-      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+      qc.invalidateQueries({ queryKey: reportKeys.outputs(reportId) })
     },
     onError: showApiError,
   })
@@ -125,7 +155,7 @@ export function useStopReportRun() {
         }),
       ),
     onSuccess: (_data, reportId) => {
-      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+      qc.invalidateQueries({ queryKey: reportKeys.outputs(reportId) })
     },
     onError: showApiError,
   })
@@ -141,7 +171,7 @@ export function useClearReportOutputs() {
         }),
       ),
     onSuccess: (_data, reportId) => {
-      qc.invalidateQueries({ queryKey: keys.reportOutputs(reportId) })
+      qc.invalidateQueries({ queryKey: reportKeys.outputs(reportId) })
     },
     onError: showApiError,
   })
@@ -155,8 +185,8 @@ export function useDeleteReport() {
     onSuccess: (_data, id) => {
       toast.success("Report deleted")
       // Reset, not remove: a mounted pane refetches and meets the 404.
-      qc.resetQueries({ queryKey: keys.report(id) })
-      qc.invalidateQueries({ queryKey: keys.reports() })
+      qc.resetQueries({ queryKey: reportKeys.detail(id) })
+      qc.invalidateQueries({ queryKey: reportKeys.lists() })
     },
     onError: showApiError,
   })
@@ -173,6 +203,7 @@ export function useDeleteReport() {
  * meets a contents list that already knows the report.
  */
 export async function createProjectReport(
+  qc: QueryClient,
   projectId: string,
   name = "New report",
 ): Promise<ReportResponse | undefined> {
@@ -182,9 +213,9 @@ export async function createProjectReport(
         body: { name, project_id: projectId, markdown: "" },
       }),
     )
-    queryClient.setQueryData(keys.report(report.id), report)
-    void queryClient.invalidateQueries({ queryKey: keys.reports() })
-    await queryClient.invalidateQueries({ queryKey: keys.projectContents(projectId) })
+    qc.setQueryData(reportKeys.detail(report.id), report)
+    void qc.invalidateQueries({ queryKey: reportKeys.lists() })
+    await qc.invalidateQueries({ queryKey: projectKeys.contents(projectId) })
     toast.success("Report created")
     return report
   } catch (error) {
@@ -205,8 +236,8 @@ export function useAppendReport() {
         }),
       ),
     onSuccess: (report) => {
-      qc.setQueryData(keys.report(report.id), report)
-      qc.invalidateQueries({ queryKey: keys.reports() })
+      qc.setQueryData(reportKeys.detail(report.id), report)
+      qc.invalidateQueries({ queryKey: reportKeys.lists() })
     },
   })
 }

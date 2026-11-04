@@ -6,17 +6,12 @@
  * have to, the probe badges, the visible Add model id field, the starring
  * warning and the no-default notice carrying the bootstrap refusal.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { toast } from "sonner"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { AgentConnectionTestResult, AgentModelsResponse } from "@/lib/api/client"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { beforeEach, describe, expect, it } from "vitest"
+import type { AgentConnectionTestResult, AgentModelsResponse } from "@/lib/api/types"
+import { apiRequests, renderApp, stubFetch, toasts, type FetchStub } from "@/test/query-harness"
 import { AgentModelsPanel } from "./AgentModelsPanel"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 const LLM_PATH = "/api/v1/settings/agent-llm"
 const MODELS_PATH = "/api/v1/settings/agent-models"
@@ -36,10 +31,38 @@ const MODELS: AgentModelsResponse = {
   error: null,
   bootstrap_refusal: null,
   models: [
-    { id: "openai/gpt-4o", context_length: 128000, enabled: true, default: true, available: true, ...PROBE_NONE },
-    { id: "openai/gpt-4o-mini", context_length: 128000, enabled: false, default: false, available: true, ...PROBE_NONE },
-    { id: "anthropic/claude-3", context_length: 200000, enabled: false, default: false, available: true, ...PROBE_NONE },
-    { id: "mistral-large", context_length: null, enabled: true, default: false, available: false, ...PROBE_NONE },
+    {
+      id: "openai/gpt-4o",
+      context_length: 128000,
+      enabled: true,
+      default: true,
+      available: true,
+      ...PROBE_NONE,
+    },
+    {
+      id: "openai/gpt-4o-mini",
+      context_length: 128000,
+      enabled: false,
+      default: false,
+      available: true,
+      ...PROBE_NONE,
+    },
+    {
+      id: "anthropic/claude-3",
+      context_length: 200000,
+      enabled: false,
+      default: false,
+      available: true,
+      ...PROBE_NONE,
+    },
+    {
+      id: "mistral-large",
+      context_length: null,
+      enabled: true,
+      default: false,
+      available: false,
+      ...PROBE_NONE,
+    },
   ],
 }
 
@@ -52,20 +75,13 @@ const withRow = (id: string, patch: Partial<AgentModelsResponse["models"][number
 let http: FetchStub
 
 beforeEach(() => {
-  vi.mocked(toast.warning).mockClear()
   http = stubFetch()
 })
 
 function setup(models: AgentModelsResponse = MODELS, override: Partial<typeof settings> = {}) {
   http.route(LLM_PATH, { ...settings, ...override })
   http.route(MODELS_PATH, models)
-  const client = testQueryClient()
-  const Wrapper = wrapper(client)
-  render(
-    <Wrapper>
-      <AgentModelsPanel />
-    </Wrapper>,
-  )
+  const { client } = renderApp(<AgentModelsPanel />, { stub: http })
   return { client }
 }
 
@@ -93,8 +109,8 @@ describe("AgentModelsPanel connection form", () => {
     await userEvent.type(screen.getByLabelText("Base URL"), "x")
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
-    const put = http.requests.find((r) => r.method === "PUT")
+    await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PUT")).toBe(true))
+    const put = apiRequests(http).find((r) => r.method === "PUT")
     expect(put?.path).toBe(LLM_PATH)
     expect(put?.body).toEqual({ base_url: "https://api.openai.com/v1x" })
   })
@@ -105,8 +121,8 @@ describe("AgentModelsPanel connection form", () => {
     await userEvent.type(screen.getByLabelText("API key"), "sk-new")
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
 
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
-    const put = http.requests.find((r) => r.method === "PUT")
+    await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PUT")).toBe(true))
+    const put = apiRequests(http).find((r) => r.method === "PUT")
     expect(put?.body).toEqual({ api_key: "sk-new" })
   })
 })
@@ -133,7 +149,7 @@ describe("AgentModelsPanel test connection", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Reachable · 12 models listed")
     expect(screen.getByRole("status")).not.toHaveTextContent("gpt-4o")
     expect(screen.getByRole("status")).toHaveClass("text-muted-foreground")
-    const post = http.requests.find((r) => r.path === TEST_PATH)
+    const post = apiRequests(http).find((r) => r.path === TEST_PATH)
     expect(post?.method).toBe("POST")
     expect(post?.body).toEqual({ base_url: "https://api.openai.com/v1", api_key: "sk-typed" })
   })
@@ -144,7 +160,7 @@ describe("AgentModelsPanel test connection", () => {
     await screen.findByDisplayValue("https://api.openai.com/v1")
     await userEvent.click(testButton())
     await screen.findByRole("status")
-    expect(http.requests.find((r) => r.path === TEST_PATH)?.body).toEqual({
+    expect(apiRequests(http).find((r) => r.path === TEST_PATH)?.body).toEqual({
       base_url: "https://api.openai.com/v1",
     })
   })
@@ -169,8 +185,14 @@ describe("AgentModelsPanel test connection", () => {
   })
 
   it.each([
-    [{ ...TEST_OK, outcome: "unreachable", model_count: null, status_code: null, message: "timed out" }, "Unreachable: timed out"],
-    [{ ...TEST_OK, outcome: "key_rejected", model_count: null, status_code: 401, message: "bad key" }, "Key rejected (401): bad key"],
+    [
+      { ...TEST_OK, outcome: "unreachable", model_count: null, status_code: null, message: "timed out" },
+      "Unreachable: timed out",
+    ],
+    [
+      { ...TEST_OK, outcome: "key_rejected", model_count: null, status_code: 401, message: "bad key" },
+      "Key rejected (401): bad key",
+    ],
   ] as const)("renders the %# failure line in warning colour", async (result, line) => {
     setup()
     http.route(TEST_PATH, result)
@@ -205,13 +227,19 @@ describe("AgentModelsPanel test connection", () => {
 
     http.route(TEST_PATH, { detail: "boom" }, 500)
     await userEvent.click(testButton())
-    await waitFor(() => expect(http.requests.filter((r) => r.path === TEST_PATH)).toHaveLength(2))
+    await waitFor(() => expect(apiRequests(http).filter((r) => r.path === TEST_PATH)).toHaveLength(2))
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
   })
 
   it("shows the test result from Save and still toasts saved", async () => {
     setup()
-    const failing = { ...TEST_OK, outcome: "key_rejected", model_count: null, status_code: 403, message: "nope" }
+    const failing = {
+      ...TEST_OK,
+      outcome: "key_rejected",
+      model_count: null,
+      status_code: 403,
+      message: "nope",
+    }
     http.route(LLM_PATH, (r) => (r.method === "PUT" ? { ...settings, test: failing } : settings))
     await screen.findByDisplayValue("https://api.openai.com/v1")
     await userEvent.type(screen.getByLabelText("API key"), "sk-new")
@@ -219,7 +247,9 @@ describe("AgentModelsPanel test connection", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Key rejected (403): nope")
     expect(screen.getByRole("status")).toHaveClass("text-warning")
-    expect(toast.success).toHaveBeenCalledWith("Assistant settings saved")
+    expect(toasts()).toContainEqual(
+      expect.objectContaining({ kind: "success", message: "Assistant settings saved" }),
+    )
     expect(screen.getByLabelText("API key")).toHaveValue("")
   })
 
@@ -307,16 +337,17 @@ describe("AgentModelsPanel model table", () => {
     setup(withRow("mistral-large", { probe_status: "refused", probe_message: "model not found" }))
     await userEvent.click(await screen.findByRole("button", { name: "Make mistral-large the default" }))
 
-    await waitFor(() => expect(toast.warning).toHaveBeenCalled())
-    expect(vi.mocked(toast.warning).mock.calls[0][0]).toContain("mistral-large")
-    expect(vi.mocked(toast.warning).mock.calls[0][0]).toContain("model not found")
+    await waitFor(() => expect(toasts().filter((t) => t.kind === "warning")).toHaveLength(1))
+    const warning = toasts().find((t) => t.kind === "warning")
+    expect(warning?.message).toContain("mistral-large")
+    expect(warning?.message).toContain("model not found")
   })
 
   it("does not warn when starring a model that was not refused", async () => {
     setup()
     await userEvent.click(await screen.findByRole("button", { name: "Make mistral-large the default" }))
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
-    expect(toast.warning).not.toHaveBeenCalled()
+    await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PATCH")).toBe(true))
+    expect(toasts().filter((t) => t.kind === "warning")).toEqual([])
   })
 
   it("adds a typed model id the endpoint does not list, then clears the field", async () => {
@@ -331,8 +362,11 @@ describe("AgentModelsPanel model table", () => {
     await userEvent.type(field, "  gpt-5.6-sol ")
     await userEvent.click(add)
 
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
-    expect(http.requests.find((r) => r.method === "PATCH")?.body).toEqual({ id: "gpt-5.6-sol", enabled: true })
+    await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PATCH")).toBe(true))
+    expect(apiRequests(http).find((r) => r.method === "PATCH")?.body).toEqual({
+      id: "gpt-5.6-sol",
+      enabled: true,
+    })
     await waitFor(() => expect(field).toHaveValue(""))
   })
 
@@ -341,10 +375,10 @@ describe("AgentModelsPanel model table", () => {
     await screen.findByText("gpt-4o")
     await userEvent.type(screen.getByLabelText("Search models"), "gpt-5.6-sol")
     expect(screen.queryByRole("button", { name: /^Enable gpt-5/ })).toBeNull()
-    expect(http.requests.some((r) => r.method === "PATCH")).toBe(false)
+    expect(apiRequests(http).some((r) => r.method === "PATCH")).toBe(false)
 
     await userEvent.type(screen.getByLabelText("Add model id"), "gpt-5.6-sol{Enter}")
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
+    await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PATCH")).toBe(true))
   })
 
   it("shows the bootstrap refusal while no model is the default", async () => {
@@ -382,8 +416,8 @@ describe("AgentModelsPanel model table", () => {
     const toggle = screen.getByRole("switch", { name: "Enable openai/gpt-4o-mini" })
     await userEvent.click(toggle)
 
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
-    const patch = http.requests.find((r) => r.method === "PATCH")
+    await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PATCH")).toBe(true))
+    const patch = apiRequests(http).find((r) => r.method === "PATCH")
     expect(patch?.body).toEqual({ id: "openai/gpt-4o-mini", enabled: true })
   })
 
@@ -393,8 +427,8 @@ describe("AgentModelsPanel model table", () => {
     const star = screen.getByRole("button", { name: "Make mistral-large the default" })
     await userEvent.click(star)
 
-    await waitFor(() => expect(http.requests.some((r) => r.method === "PATCH")).toBe(true))
-    const patch = http.requests.find((r) => r.method === "PATCH")
+    await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PATCH")).toBe(true))
+    const patch = apiRequests(http).find((r) => r.method === "PATCH")
     expect(patch?.body).toEqual({ id: "mistral-large", default: true })
   })
 

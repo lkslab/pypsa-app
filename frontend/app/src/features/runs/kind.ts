@@ -2,7 +2,7 @@ import { createElement, lazy } from "react"
 import { Ban, Play, Trash2 } from "lucide-react"
 import { DateTime } from "@/components/date-time"
 import { RunStatusDot } from "@/components/run-status"
-import { isNotFound, type RunListResponse, type RunResponse } from "@/lib/api/client"
+import type { RunListResponse, RunResponse } from "@/lib/api/types"
 import { isTerminalRun, useProjectRuns, useRun } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { runLabel } from "@/lib/run-label"
@@ -71,14 +71,14 @@ export const RUN_KIND = {
   content: lazy(() => import("./RunPage")),
   Icon: Play,
   useName: (desc) => {
-    const { data: run } = useRun(desc.runId)
+    const { data: run } = useRun(desc.runId, { throwOnError: false })
     return run && runLabel(run.configfile, run.workflow)
   },
   useOwner: (desc) => {
     // A server with runs off has nothing to answer with, so the pane shows its own notice.
     const { runsEnabled } = useAuth()
-    const { data, error } = useRun(runsEnabled ? desc.runId : undefined)
-    return { projectId: data?.project_id, missing: isNotFound(error) }
+    const { data } = useRun(runsEnabled ? desc.runId : undefined)
+    return { projectId: data?.project_id }
   },
   Glyph: RunStatusGlyph,
   references: true,
@@ -88,8 +88,8 @@ export const RUN_KIND = {
     empty: "The assistant starts runs.",
     useList: (projectId) => {
       const { runsEnabled } = useAuth()
-      const { data, isError } = useProjectRuns(projectId, runsEnabled)
-      return { items: data?.data, isError, unavailable: !runsEnabled }
+      const { data } = useProjectRuns(projectId, { enabled: runsEnabled })
+      return { items: data?.data, unavailable: !runsEnabled }
     },
     rowOf: (r, projectId) => ({
       desc: { kind: "run", runId: r.id, projectId },

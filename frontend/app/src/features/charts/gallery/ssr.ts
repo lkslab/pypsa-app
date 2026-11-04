@@ -1,6 +1,6 @@
 /** Server-side SVG rendering of a gallery fixture: the same compile path as the app, minus the DOM. Node tooling only. */
 import * as echarts from "echarts"
-import type { ChartRenderResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { BASEMAPS } from "../basemaps"
 import { compileChart } from "../compilers"

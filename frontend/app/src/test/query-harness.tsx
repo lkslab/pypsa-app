@@ -4,15 +4,32 @@
  * the request that went out and on the cache keys that were invalidated, which
  * is where the interesting behaviour of that module lives.
  */
-import type { ReactNode } from "react"
+import type { ReactElement, ReactNode } from "react"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { vi } from "vitest"
+import {
+  render,
+  renderHook,
+  type RenderHookOptions,
+  type RenderHookResult,
+  type RenderResult,
+} from "@testing-library/react"
+import { afterEach, vi } from "vitest"
+import { QueryBoundary } from "@/components/QueryBoundary"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { queryClientOptions } from "@/lib/api/query-client"
+import { AuthProvider } from "@/stores/auth-provider"
 import type {
   MapGeoResponse,
   MapSourcesResponse,
+  NetworkEntry,
+  ProjectContentsResponse,
+  ProjectResponse,
   SourceValuesResponse,
-} from "@/lib/api/client"
+  UserResponse,
+  VersionResponse,
+} from "@/lib/api/types"
+export { clickToastAction, toasts } from "./toast-spy"
 import type { components, paths } from "@/lib/api/schema"
 
 type SchemaKey = keyof paths & string
@@ -49,11 +66,8 @@ type BodyOfKey<K extends SchemaKey> = [SuccessBody<paths[K]["get"]>] extends [ne
 export type ApiPath<S extends string> = [MatchKey<S>] extends [never] ? never : S
 
 /** The schema-permitted response body for a concrete path, `never` for a typo. */
-export type RouteBody<S extends string> = MatchKey<S> extends infer K
-  ? K extends SchemaKey
-    ? BodyOfKey<K>
-    : never
-  : never
+export type RouteBody<S extends string> =
+  MatchKey<S> extends infer K ? (K extends SchemaKey ? BodyOfKey<K> : never) : never
 
 /**
  * A map response with nothing to draw, for tests that mount a network tab
@@ -139,6 +153,18 @@ export const ME: components["schemas"]["UserResponse"] = {
   role: "member",
   status: "active",
   created_at: "2026-01-01T00:00:00Z",
+}
+
+export const PROJECT: ProjectResponse = {
+  id: "p1",
+  name: "Project",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  effective_role: "editor",
+  instance_visible: false,
+  name_is_default: false,
+  path_missing: false,
+  via_admin: false,
 }
 
 /** Pagination meta for an empty first page; spread and override `total`/`count`. */
@@ -261,7 +287,8 @@ export interface FetchStub {
    * Standing response for a path, for the queries a component makes on mount.
    * Bodies are checked against the OpenAPI schema of the matched path; an
    * explicit status (error bodies) or a function body (endpoints that answer
-   * differently per query param, e.g. the filesystem browser) opts out.
+   * differently per query param, e.g. the filesystem browser) opts out. A string
+   * body is served as `text/plain` (pass a status, the schema check is JSON-only).
    */
   route: {
     <S extends string>(path: S & ApiPath<S>, body: RouteBody<S>): void
@@ -269,17 +296,28 @@ export interface FetchStub {
     (path: string, body: (request: RecordedRequest) => unknown, status?: number): void
   }
   last: () => RecordedRequest | undefined
+  /** Requests no route or queued reply answered; the test fails when non-empty. */
+  unrouted: RecordedRequest[]
+  hasRoute: (path: string) => boolean
 }
 
-/**
- * What an unrouted path answers. A project's network listing is read by the tab
- * strip, the title and the explorer alike, so a bare `{}` would crash every test
- * that mounts one without caring about networks; an empty listing is the neutral reply.
- */
-const unroutedBody = (path: string): unknown =>
-  /^\/api\/v1\/projects\/[^/]+\/networks$/.test(path) ? { data: [] } : {}
+/** Stubs of the running test, checked by the `afterEach` below. */
+const stubs: FetchStub[] = []
+
+/** Throws when a stub of the running test answered a request no route covered. */
+export function assertNoUnroutedRequests(): void {
+  const leaked = stubs.splice(0).flatMap((stub) => stub.unrouted)
+  if (leaked.length > 0) {
+    throw new Error(
+      `unrouted requests on the fetch stub:\n${leaked.map((r) => `  ${r.method} ${r.path}`).join("\n")}`,
+    )
+  }
+}
+
+afterEach(assertNoUnroutedRequests)
 
 export function stubFetch(): FetchStub {
+  const unrouted: RecordedRequest[] = []
   const requests: RecordedRequest[] = []
   const queued: { body: unknown; status: number }[] = []
   const routes = new Map<string, { body: unknown; status: number }>()
@@ -299,26 +337,69 @@ export function stubFetch(): FetchStub {
       const recorded = { method: request.method, path, url: request.url, body }
       requests.push(recorded)
 
-      const next = queued.shift() ?? routes.get(path) ?? { body: unroutedBody(path), status: 200 }
+      let next = queued.shift() ?? routes.get(path)
+      if (!next) {
+        unrouted.push(recorded)
+        next = {
+          body: { detail: `unrouted in test: ${request.method} ${path}` },
+          status: 404,
+        }
+      }
       const resolved =
         typeof next.body === "function"
           ? await (next.body as (request: RecordedRequest) => unknown)(recorded)
           : next.body
-      return new Response(next.status === 204 ? null : JSON.stringify(resolved), {
+      // A string body is a text endpoint's payload (a config snapshot); everything else is JSON.
+      const isText = typeof resolved === "string"
+      return new Response(next.status === 204 ? null : isText ? resolved : JSON.stringify(resolved), {
         status: next.status,
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": isText ? "text/plain" : "application/json",
+        },
       })
     }),
   )
 
-  return {
+  const stub: FetchStub = {
     requests,
+    unrouted,
     reply: (body, status = 200) => queued.push({ body, status }),
     route: (path: string, body: unknown, status = 200) => {
       routes.set(path, { body, status })
     },
     last: () => requests.at(-1),
+    hasRoute: (path) => routes.has(path),
   }
+  stubs.push(stub)
+  return stub
+}
+
+/** The requests a test made itself: everything but the `AuthProvider`'s `/version/` and `/auth/me` reads. */
+export function apiRequests(stub: FetchStub): RecordedRequest[] {
+  return stub.requests.filter((r) => r.path !== "/api/v1/version/" && r.path !== "/api/v1/auth/me")
+}
+
+/** Routes `/version/` and `/auth/me` so the real `AuthProvider` resolves; `me: null` answers 401. */
+export function routeAuth(
+  stub: FetchStub,
+  opts: { version?: Partial<VersionResponse>; me?: UserResponse | null } = {},
+): void {
+  stub.route("/api/v1/version/", { ...VERSION, ...opts.version })
+  const me = opts.me === undefined ? ME : opts.me
+  if (me === null) stub.route("/api/v1/auth/me", { detail: "Not authenticated" }, 401)
+  else stub.route("/api/v1/auth/me", me)
+}
+
+/** Routes a project's detail, network listing and contents. */
+export function routeProject(
+  stub: FetchStub,
+  project: ProjectResponse,
+  opts: { networks?: NetworkEntry[]; contents?: ProjectContentsResponse } = {},
+): void {
+  const base = `/api/v1/projects/${project.id}`
+  stub.route(base, project, 200)
+  stub.route(`${base}/networks`, { data: opts.networks ?? [] }, 200)
+  stub.route(`${base}/contents`, opts.contents ?? EMPTY_CONTENTS, 200)
 }
 
 /**
@@ -329,10 +410,16 @@ export function stubFetch(): FetchStub {
  * clobber this one, so call `stubClipboard` after setup/render, right
  * before the click that exercises it.
  */
-export function stubClipboard(): { writeText: ReturnType<typeof vi.fn>; restore: () => void } {
+export function stubClipboard(): {
+  writeText: ReturnType<typeof vi.fn>
+  restore: () => void
+} {
   const writeText = vi.fn(() => Promise.resolve())
   const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  })
   const restore = () => {
     if (original) Object.defineProperty(navigator, "clipboard", original)
     else Reflect.deleteProperty(navigator, "clipboard")
@@ -340,22 +427,82 @@ export function stubClipboard(): { writeText: ReturnType<typeof vi.fn>; restore:
   return { writeText, restore }
 }
 
+/** The app's query client options without retries or caching, so tests see each failure once. */
 export function testQueryClient(): QueryClient {
   return new QueryClient({
+    ...queryClientOptions,
     defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
+      ...queryClientOptions.defaultOptions,
+      queries: {
+        ...queryClientOptions.defaultOptions?.queries,
+        retry: false,
+        gcTime: 0,
+      },
       mutations: { retry: false },
     },
   })
 }
 
-export function wrapper(client: QueryClient, initialEntries: string[] = ["/"]) {
-  // The app always runs under a router, and mutation hooks navigate on success.
-  return ({ children }: { children: ReactNode }) => (
-    <MemoryRouter initialEntries={initialEntries}>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    </MemoryRouter>
-  )
+export interface RenderAppOptions {
+  /** The initial location, or a history whose last entry is current. */
+  route?: string | string[]
+  stub?: FetchStub
+  client?: QueryClient
+  auth?: Parameters<typeof routeAuth>[1]
+}
+
+interface AppRig {
+  client: QueryClient
+  stub: FetchStub
+  tree: (children: ReactNode) => ReactElement
+}
+
+function appRig({ route = "/", stub, client, auth }: RenderAppOptions): AppRig {
+  const entries = typeof route === "string" ? [route] : route
+  const current = entries.at(-1) ?? "/"
+  const rigClient = client ?? testQueryClient()
+  const rigStub = stub ?? stubFetch()
+  // A test that routed both paths itself keeps its own bodies.
+  if (auth || !(rigStub.hasRoute("/api/v1/version/") && rigStub.hasRoute("/api/v1/auth/me"))) {
+    routeAuth(rigStub, auth)
+  }
+  return {
+    client: rigClient,
+    stub: rigStub,
+    tree: (children) => (
+      <QueryClientProvider client={rigClient}>
+        <AuthProvider>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={entries}>
+              <QueryBoundary resetKey={current}>{children}</QueryBoundary>
+            </MemoryRouter>
+          </TooltipProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    ),
+  }
+}
+
+/** Renders `ui` under the app's providers over a fetch stub with auth routed. */
+export function renderApp(
+  ui: ReactElement,
+  opts: RenderAppOptions = {},
+): RenderResult & { client: QueryClient; stub: FetchStub } {
+  const { client, stub, tree } = appRig(opts)
+  return { ...render(tree(ui)), client, stub }
+}
+
+/** `renderApp` for a hook. */
+export function renderAppHook<Result, Props>(
+  hook: (props: Props) => Result,
+  opts: RenderAppOptions & { initialProps?: Props } = {},
+): RenderHookResult<Result, Props> & { client: QueryClient; stub: FetchStub } {
+  const { client, stub, tree } = appRig(opts)
+  const options: RenderHookOptions<Props> = {
+    wrapper: ({ children }) => tree(children),
+    initialProps: opts.initialProps,
+  }
+  return { ...renderHook(hook, options), client, stub }
 }
 
 /** The query keys that were invalidated, in order, for assertions. */

@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
 import { useListState, useOffsetGuard } from "@/components/use-list-state"
-import type { FeedbackAdminResponse, MessagePart } from "@/lib/api/client"
+import type { FeedbackAdminResponse, MessagePart } from "@/lib/api/types"
 import { useAdminFeedback } from "@/lib/api/queries"
 import { FEEDBACK_CHIPS } from "./chips"
 
@@ -192,7 +192,7 @@ export function FeedbackTab() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["kind"] },
   )
   const { kind, sortBy, sortDir } = list
-  const { data, isLoading, isFetching, error, refetch } = useAdminFeedback(params)
+  const { data, isLoading, isFetching } = useAdminFeedback(params)
   const [selected, setSelected] = useState<FeedbackAdminResponse | null>(null)
 
   const total = data?.meta.total ?? 0
@@ -221,9 +221,6 @@ export function FeedbackTab() {
           columns={FEEDBACK_COLUMNS}
           rows={data?.data}
           isLoading={isLoading}
-          error={error}
-          errorLabel="feedback"
-          onRetry={() => void refetch()}
           primaryHeader="Type"
           primarySortField="kind"
           sortBy={sortBy}

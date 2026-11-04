@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { FileText } from "lucide-react"
 import { isTerminalRun, useNetworkDetail, useProjectNetworks, useRun } from "@/lib/api/queries"
-import type { ReportResponse, RunResponse } from "@/lib/api/client"
+import type { ReportResponse, RunResponse } from "@/lib/api/types"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunProgress, RunStatusDot } from "@/components/run-status"
 import { formatDate, formatDuration, formatRelative } from "@/lib/format"
@@ -68,8 +68,10 @@ export function RunCard({ entity: run }: { entity: RunResponse }) {
 }
 
 export function NetworkCard({ entity: entry }: { entity: NetworkRefEntity }) {
-  const sourceRun = useRun(entry.run_id ?? undefined)
-  const { data: network } = useNetworkDetail(entry.projectId, entry.state === "ready" ? entry.path : undefined)
+  const sourceRun = useRun(entry.run_id ?? undefined, { throwOnError: false })
+  const { data: network } = useNetworkDetail(entry.projectId, entry.state === "ready" ? entry.path : undefined, {
+    throwOnError: false,
+  })
   const snapshots = network?.dimensions?.timesteps.count
   const buses = network?.components_count?.Bus
   const totalComponents = network?.components_count

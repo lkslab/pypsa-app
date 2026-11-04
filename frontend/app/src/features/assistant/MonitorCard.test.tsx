@@ -1,13 +1,13 @@
 /** MonitorCard's outer shell is the shared `EmbedCard`. A single clone monitor
- * keeps the row header-less and needs no router or query provider. */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen } from "@testing-library/react"
+ * keeps the row header-less. */
+import { act, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router"
-import { afterEach, describe, expect, it, vi } from "vitest"
-import type { MonitorResponse } from "@/lib/api/client"
-import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { MonitorResponse } from "@/lib/api/types"
+import { LIST_META, RUN, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { MonitorCard } from "./MonitorCard"
+
+const render = (ui: React.ReactElement) => renderApp(ui, { stub: http })
 
 const MONITOR: MonitorResponse = {
   id: "m1",
@@ -17,6 +17,12 @@ const MONITOR: MonitorResponse = {
   state: "armed",
   subject_id: "s1",
 }
+
+let http: FetchStub
+
+beforeEach(() => {
+  http = stubFetch()
+})
 
 afterEach(() => {
   vi.useRealTimers()
@@ -110,13 +116,9 @@ describe("MonitorCard", () => {
   })
 
   it("counts monitors by kind in the summary", () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <MonitorCard monitors={[{ ...MONITOR, id: "m1", kind: "run" }, { ...MONITOR, id: "m2" }]} sessionId="sess-7" />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    http.route("/api/v1/runs/s1", { ...RUN, id: "s1" })
+    render(<MonitorCard monitors={[{ ...MONITOR, id: "m1", kind: "run" }, { ...MONITOR, id: "m2" }]} sessionId="sess-7" />)
     expect(screen.getByText("Waiting on 1 run and 1 clone")).toBeInTheDocument()
   })
 })
@@ -148,14 +150,10 @@ describe("MonitorCard run rows", () => {
     status: (typeof RUN)["status"] = "RUNNING",
     sessionId = "sess-runs",
   ) => {
-    const http = stubFetch()
-    http.route("/api/v1/runs/", { data: [{ ...RUN, id: "run-1", status, configfile: "cfg.yaml" }], meta: LIST_META })
-    const Wrapper = wrapper(testQueryClient())
-    return render(
-      <Wrapper>
-        <MonitorCard monitors={monitors} sessionId={sessionId} />
-      </Wrapper>,
-    )
+    const run = { ...RUN, id: "run-1", status, configfile: "cfg.yaml" }
+    http.route("/api/v1/runs/", { data: [run], meta: LIST_META })
+    http.route("/api/v1/runs/run-1", run)
+    return render(<MonitorCard monitors={monitors} sessionId={sessionId} />)
   }
 
   it("links a run row to its run tab and shows the runs view's badge", async () => {
@@ -166,12 +164,12 @@ describe("MonitorCard run rows", () => {
     expect(screen.getByText("Running")).toBeInTheDocument()
   })
 
-  it("renders a task row inert, with no link and no badge", async () => {
+  it("renders a clone row inert, with no link and no badge", async () => {
     mountWithRuns([RUN_MONITOR, CLONE_MONITOR])
 
-    const task = await screen.findByText("Import network")
-    expect(task.closest("a")).toBeNull()
-    // Only the run row is a link; the task carries no status badge.
+    const clone = await screen.findByText("Import network")
+    expect(clone.closest("a")).toBeNull()
+    // Only the run row is a link; the clone carries no status badge.
     expect(await screen.findAllByRole("link")).toHaveLength(1)
   })
 

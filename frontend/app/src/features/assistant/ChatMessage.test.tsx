@@ -2,35 +2,14 @@
  * How a single turn renders each part kind. The chip's own status logic lives
  * in RunChip.test; here we only assert the parts reach the right renderer.
  */
-import { render, screen } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { MessagePart, ReportResponse } from "@/lib/api/client"
-import { AuthContext, type AuthState } from "@/stores/auth"
+import type { MessagePart, ReportResponse } from "@/lib/api/types"
 import { useTabStore } from "@/workspace"
-import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, RUN, renderApp, stubFetch, type FetchStub, type RenderAppOptions } from "@/test/query-harness"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
-
-const AUTH: AuthState = {
-  mode: "authenticated",
-  deploymentMode: "server",
-  user: null,
-  version: null,
-  runsEnabled: true,
-  agent: "unconfigured",
-  agentModels: [],
-  execEnabled: false,
-  setupRequired: false,
-  registrationEnabled: false,
-  passwordLoginEnabled: true,
-  oidcEnabled: false,
-  oidcProviderName: null,
-  isAdmin: false,
-  canAdminister: false,
-  canConfigureModels: false,
-  sharing: { instanceVisible: false, memberLookup: false },
-}
 
 // A chart part renders through ChatChart, which mounts an
 // EChart. Stand in for the real module the same way EChart.test.tsx does,
@@ -45,11 +24,13 @@ function assistantTurn(parts: MessagePart[]): TurnView {
   return { id: "m1", sessionId: "s1", role: "assistant", parts, status: "complete" }
 }
 
-function renderTurn(view: TurnView) {
-  return render(
-    <ChatMessage view={view} />,
-    { wrapper: wrapper(testQueryClient()) },
-  )
+let http: FetchStub
+
+function renderTurn(view: TurnView, opts: RenderAppOptions = {}) {
+  return renderApp(<ChatMessage view={view} />, {
+    stub: http,
+    ...opts,
+  })
 }
 
 function eventTurn(parts: MessagePart[]): TurnView {
@@ -59,6 +40,7 @@ function eventTurn(parts: MessagePart[]): TurnView {
 let restoreClipboard: (() => void) | undefined
 
 beforeEach(() => {
+  http = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "p1" })
 })
 
@@ -70,7 +52,6 @@ afterEach(() => {
 
 describe("ChatMessage parts", () => {
   it("renders a user row's skill part as a chip before its text", () => {
-    stubFetch()
     renderTurn({
       id: "u1",
       sessionId: "s1",
@@ -90,7 +71,6 @@ describe("ChatMessage parts", () => {
   })
 
   it("renders a skill-only user row as just the chip", () => {
-    stubFetch()
     renderTurn({
       id: "u2",
       sessionId: "s1",
@@ -103,14 +83,12 @@ describe("ChatMessage parts", () => {
   })
 
   it("renders nothing for an unknown part type", () => {
-    stubFetch()
     renderTurn(assistantTurn([{ type: "mystery" } as unknown as MessagePart]))
 
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 
   it("renders a change-card part with file rows and no link", () => {
-    stubFetch()
     renderTurn(
       assistantTurn([
         {
@@ -131,7 +109,6 @@ describe("ChatMessage parts", () => {
   })
 
   it("renders the compaction marker after the text and the change card", () => {
-    stubFetch()
     renderTurn(
       assistantTurn([
         { type: "compaction" },
@@ -153,14 +130,12 @@ describe("ChatMessage parts", () => {
   })
 
   it("renders no compaction marker without the part", () => {
-    stubFetch()
     renderTurn(assistantTurn([{ type: "text", text: "Plain reply" }]))
     expect(screen.queryByText("Context compacted")).not.toBeInTheDocument()
   })
 
   it("renders a change-card part as plain text without an active project", () => {
     useTabStore.setState({ projects: {}, activeProjectId: undefined })
-    stubFetch()
     renderTurn(
       assistantTurn([
         {
@@ -181,7 +156,6 @@ describe("reply logo", () => {
   const streamingTurn: TurnView = { ...assistantTurn([]), status: "streaming" }
 
   it("mounts a completed turn at rest with no pulse", () => {
-    stubFetch()
     renderTurn(assistantTurn([{ type: "text", text: "Done." }]))
 
     expect(screen.queryByRole("status")).toBeNull()
@@ -189,7 +163,6 @@ describe("reply logo", () => {
   })
 
   it("pulses the dots while thinking", () => {
-    stubFetch()
     renderTurn(streamingTurn)
 
     expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument()
@@ -197,7 +170,6 @@ describe("reply logo", () => {
   })
 
   it("shows a static Thinking label instead of the pulse under reduced motion", () => {
-    stubFetch()
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(prefers-reduced-motion: reduce)",
       media: query,
@@ -227,7 +199,7 @@ describe("event-role message", () => {
   }
 
   it("shows no text line at all when a run-ref is present, only the chip", async () => {
-    const fetch = stubFetch()
+    const fetch = http
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED" })
     renderTurn(eventTurn)
@@ -239,7 +211,8 @@ describe("event-role message", () => {
   })
 
   it("does not render as a user or assistant message bubble", () => {
-    stubFetch()
+    http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    http.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED" })
     const { container } = renderTurn(eventTurn)
     expect(container.querySelector('[data-from="user"]')).toBeNull()
     expect(container.querySelector('[data-slot="ai-message"]')).toBeNull()
@@ -248,7 +221,6 @@ describe("event-role message", () => {
 
 describe("event text line with no ref part", () => {
   it("still renders the first line when nothing else covers it", () => {
-    stubFetch()
     renderTurn(eventTurn([{ type: "text", text: "Plain status update\nmore detail" } as MessagePart]))
 
     expect(screen.getByText("Plain status update")).toBeInTheDocument()
@@ -259,7 +231,6 @@ describe("clone-ref chip", () => {
   const PROJECT_ID = "55555555-5555-5555-5555-555555555555"
 
   it("renders Failed, the duration and the error detail for a failed clone", () => {
-    stubFetch()
     renderTurn(
       eventTurn([
         {
@@ -284,7 +255,6 @@ describe("clone-ref chip", () => {
 
 describe("tool entries", () => {
   it("renders an ordinary tool entry unchanged", async () => {
-    stubFetch()
     const user = userEvent.setup()
     renderTurn({
       id: "m3",
@@ -337,12 +307,10 @@ describe("tool entries", () => {
   }
 
   it("nests tagged children under their parent from persisted parts", async () => {
-    stubFetch()
     await expectNested(assistantTurn(nested))
   })
 
   it("nests tagged children under their parent from a live streaming view", async () => {
-    stubFetch()
     await expectNested({
       id: "live",
       sessionId: "s1",
@@ -353,7 +321,6 @@ describe("tool entries", () => {
   })
 
   it("keeps a call whose parent is missing at the top level", async () => {
-    stubFetch()
     const user = userEvent.setup()
     const { container } = renderTurn(
       assistantTurn([call({ id: "c9", name: "read_file", agent: "diagnostician", parent_id: "gone" })]),
@@ -379,7 +346,7 @@ describe("inline reference chips in text", () => {
   }
 
   it("renders a :run directive inline as a link named by its configfile", async () => {
-    const fetch = stubFetch()
+    const fetch = http
     fetch.route(`/api/v1/runs/${RUN_ID}`, {
       ...RUN,
       id: RUN_ID,
@@ -396,7 +363,7 @@ describe("inline reference chips in text", () => {
   })
 
   it("renders :network and :report directives inline with their names", async () => {
-    const fetch = stubFetch()
+    const fetch = http
     fetch.route("/api/v1/projects/p1/networks", {
       data: [{ path: NETWORK_PATH, name: "Base network", state: "ready", origin: "workflow" }],
     })
@@ -412,7 +379,7 @@ describe("inline reference chips in text", () => {
   })
 
   it("renders a report-ref part as a single report chip", async () => {
-    const fetch = stubFetch()
+    const fetch = http
     fetch.route(`/api/v1/reports/${REPORT_ID}`, REPORT)
     renderTurn(assistantTurn([{ type: "report-ref", report_id: REPORT_ID, name: "Overview" }]))
 
@@ -421,7 +388,6 @@ describe("inline reference chips in text", () => {
   })
 
   it("leaves an unknown-kind directive and an id-less run directive as literal text", () => {
-    stubFetch()
     renderTurn(assistantTurn([{ type: "text", text: 'Task :task{id="x"} and empty :run{} stay literal.' }]))
 
     expect(screen.getByText(/:task\{id="x"\}/)).toBeInTheDocument()
@@ -431,7 +397,7 @@ describe("inline reference chips in text", () => {
 
   it("renders an unresolved run id as not-found text inline", async () => {
     const badId = "deadbeef-0000-0000-0000-000000000000"
-    const fetch = stubFetch()
+    const fetch = http
     fetch.route(`/api/v1/runs/${badId}`, { detail: "not found" }, 404)
     renderTurn(assistantTurn([{ type: "text", text: `See :run{id="${badId}"} for details.` }]))
 
@@ -439,7 +405,6 @@ describe("inline reference chips in text", () => {
   })
 
   it("hides a trailing half-written :run directive while streaming", () => {
-    stubFetch()
     renderTurn({
       id: "m1",
       sessionId: "s1",
@@ -453,7 +418,6 @@ describe("inline reference chips in text", () => {
   })
 
   it("shows the same trailing fragment literally once the turn is complete", () => {
-    stubFetch()
     renderTurn({
       id: "m1",
       sessionId: "s1",
@@ -466,7 +430,7 @@ describe("inline reference chips in text", () => {
   })
 
   it("renders a code span holding exactly one directive as a chip", async () => {
-    const fetch = stubFetch()
+    const fetch = http
     fetch.route(`/api/v1/runs/${RUN_ID}`, {
       ...RUN,
       id: RUN_ID,
@@ -482,7 +446,6 @@ describe("inline reference chips in text", () => {
   })
 
   it("leaves a directive inside a mixed-content code span literal", () => {
-    stubFetch()
     const span = `:run{id="${RUN_ID}"} in a sentence`
     renderTurn(assistantTurn([{ type: "text", text: `Use \`${span}\` in code.` }]))
 
@@ -491,7 +454,6 @@ describe("inline reference chips in text", () => {
   })
 
   it("leaves a directive inside a fenced block literal", () => {
-    stubFetch()
     renderTurn(
       assistantTurn([{ type: "text", text: `Example:\n\n\`\`\`\n:run{id="${RUN_ID}"}\n\`\`\`\n` }]),
     )
@@ -501,7 +463,6 @@ describe("inline reference chips in text", () => {
   })
 
   it("leaves a code span with an id-less or a second directive literal", () => {
-    stubFetch()
     const pair = `:run{id="${RUN_ID}"}:run{id="${RUN_ID}"}`
     renderTurn(assistantTurn([{ type: "text", text: `Try \`:run{}\` or \`${pair}\`.` }]))
 
@@ -513,7 +474,6 @@ describe("inline reference chips in text", () => {
 
 describe("turn thumbs", () => {
   it("shows no thumbs on a streaming assistant turn", () => {
-    stubFetch()
     renderTurn({
       id: "m1",
       sessionId: "s1",
@@ -527,36 +487,23 @@ describe("turn thumbs", () => {
   })
 
   it("shows no thumbs on a user turn", () => {
-    stubFetch()
-    render(
-      <ChatMessage
-        view={{ id: "m1", sessionId: "s1", role: "user", status: "complete", parts: [{ type: "text", text: "Hi" }] }}
-      />,
-      { wrapper: wrapper(testQueryClient()) },
-    )
+    renderTurn({ id: "m1", sessionId: "s1", role: "user", status: "complete", parts: [{ type: "text", text: "Hi" }] })
 
     expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Bad answer" })).not.toBeInTheDocument()
   })
 
   it("shows thumbs on a complete assistant turn", () => {
-    stubFetch()
     renderTurn(assistantTurn([{ type: "text", text: "The answer" }]))
 
     expect(screen.getByRole("button", { name: "Good answer" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Bad answer" })).toBeInTheDocument()
   })
 
-  it("renders no footer at all in local mode for an otherwise-empty complete turn", () => {
-    stubFetch()
-    render(
-      <AuthContext.Provider value={{ ...AUTH, deploymentMode: "local" }}>
-        <ChatMessage view={assistantTurn([])} />
-      </AuthContext.Provider>,
-      { wrapper: wrapper(testQueryClient()) },
-    )
+  it("renders no footer at all in local mode for an otherwise-empty complete turn", async () => {
+    renderTurn(assistantTurn([]), { auth: { version: { mode: "local" } } })
 
-    expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument())
     expect(document.querySelector('[data-slot="ai-turn-actions"]')).toBeNull()
   })
 })

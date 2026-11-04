@@ -6,14 +6,13 @@
  * so `Range` gets the same stubs the other report tests carry.
  */
 import { useEffect, useState } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
-import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { queryClient } from "@/lib/api/query-client"
 import { useDialogStore } from "@/stores/dialogs"
+import { renderApp, stubFetch } from "@/test/query-harness"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import { requestNewChat } from "@/features/assistant"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
@@ -33,15 +32,13 @@ function Harness({ projectId }: { projectId?: string }) {
     return () => instance.destroy()
   }, [instance])
   return (
-    <QueryClientProvider client={queryClient}>
-      <div className="report-doc">
-        <EditorContent editor={instance} />
-      </div>
-    </QueryClientProvider>
+    <div className="report-doc">
+      <EditorContent editor={instance} />
+    </div>
   )
 }
 
-const setup = (projectId?: string) => render(<Harness projectId={projectId} />)
+const setup = (projectId?: string) => renderApp(<Harness projectId={projectId} />, { stub: stubFetch() })
 
 const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const PROJECT_ID = "p1"
@@ -65,7 +62,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  queryClient.clear()
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useDialogStore.setState({ open: null })
   vi.clearAllMocks()

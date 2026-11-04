@@ -14,7 +14,6 @@
  */
 import { useMemo, useRef, useState } from "react"
 import { ChevronRight, Loader2, Plus, RefreshCw, Star } from "lucide-react"
-import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,12 +27,7 @@ import { SearchInput } from "@/components/list-controls"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import type {
-  AgentConnectionTestRequest,
-  AgentConnectionTestResult,
-  AgentLLMSettingsUpdate,
-  AgentModelEntry,
-} from "@/lib/api/client"
+import type { AgentConnectionTestRequest, AgentConnectionTestResult, AgentLLMSettingsUpdate, AgentModelEntry } from "@/lib/api/types"
 import {
   showApiError,
   useAgentLLMSettings,
@@ -41,6 +35,7 @@ import {
   useTestAgentConnection,
   useUpdateAgentLLMSettings,
   useUpdateAgentModel,
+  toast,
 } from "@/lib/api/queries"
 import { compactTokens, formatRelative } from "@/lib/format"
 import { splitModelId } from "@/lib/model-names"

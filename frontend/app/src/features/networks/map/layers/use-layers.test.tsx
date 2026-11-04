@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import type { MapGlyphs } from "../glyphs/glyphs"
 import { useLayers, type LayersInput } from "./use-layers"
 

@@ -3,7 +3,7 @@ import { useState } from "react"
 import { Link } from "react-router"
 import { EmbedCard } from "@/components/embed-card"
 import { RunStatusBadge } from "@/components/run-status"
-import type { MonitorResponse } from "@/lib/api/client"
+import type { MonitorResponse } from "@/lib/api/types"
 import { useResolvedRun } from "@/lib/api/queries"
 import { formatClock } from "@/lib/format"
 import { tabHref } from "@/workspace"
@@ -98,7 +98,7 @@ export function MonitorCard({
  * until the queries answer.
  */
 function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
-  const { status, projectId } = useResolvedRun(monitor.subject_id, monitor.run_status)
+  const { status, projectId } = useResolvedRun(monitor.subject_id, monitor.run_status, { throwOnError: false })
 
   const content = (
     <>

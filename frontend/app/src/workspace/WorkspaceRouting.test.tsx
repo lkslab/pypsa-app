@@ -3,23 +3,29 @@
  * a run tab like any other artifact, and an unresolvable route keeps its URL
  * and shows "not found".
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react"
-import { createMemoryRouter, RouterProvider } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { act, screen, waitFor, within } from "@testing-library/react"
+import { Route, Routes, useLocation, useNavigate, type NavigateFunction, type Location } from "react-router"
 import { beforeEach, describe, expect, it } from "vitest"
 import { EditorArea } from "./EditorArea"
-import type { RunSummary } from "@/lib/api/client"
-import { AuthContext, type AuthState } from "@/stores/auth"
+import type { RunSummary } from "@/lib/api/types"
 import { useTabStore } from "./store"
 import {
   editorTabStrip,
   EMPTY_CONTENTS,
+  EMPTY_MAP_GEO,
+  EMPTY_MAP_SOURCES,
+  NETWORK_ENTRY,
+  LIST_META,
   RUN as RUN_DETAIL,
+  PROJECT,
+  RUN_JOBS,
+  renderApp,
+  routeProject,
   stubFetch,
-  testQueryClient,
   type FetchStub,
 } from "@/test/query-harness"
 import { openTab } from "./actions"
+import { AppShell } from "@/shell/AppShell"
 import { UrlSync } from "./UrlSync"
 import WorkspaceShell from "./WorkspaceShell"
 // Warm the run tab's lazy chunk, whose on-demand transform would blow the findBy budget.
@@ -40,48 +46,17 @@ const RUN: RunSummary = {
   monitored: false,
 }
 
-const AUTH: AuthState = {
-  mode: "authenticated",
-  deploymentMode: "server",
-  user: null,
-  version: null,
-  runsEnabled: true,
-  agent: "unconfigured",
-  agentModels: [],
-  execEnabled: false,
-  setupRequired: false,
-  registrationEnabled: false,
-  passwordLoginEnabled: true,
-  oidcEnabled: false,
-  oidcProviderName: null,
-  isAdmin: false,
-  canAdminister: false,
-  canConfigureModels: false,
-  sharing: { instanceVisible: false, memberLookup: false },
-}
-
 let fetchStub: FetchStub
 let runsEnabled = true
 
 beforeEach(() => {
   runsEnabled = true
   fetchStub = stubFetch()
-  fetchStub.route("/api/v1/projects/A", {
-    id: "A",
-    name: "Alpha",
-    effective_role: "owner",
-    instance_visible: false,
-    via_admin: false,
-    path_missing: false,
-    name_is_default: false,
-    workflow_url: "https://github.com/PyPSA/pypsa-eur",
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  })
-  fetchStub.route("/api/v1/projects/A/contents", {
-    ...EMPTY_CONTENTS,
-    runs: [RUN],
-  })
+  routeProject(
+    fetchStub,
+    { ...PROJECT, id: "A", name: "Alpha", effective_role: "owner", workflow_url: "https://github.com/PyPSA/pypsa-eur" },
+    { contents: { ...EMPTY_CONTENTS, runs: [RUN] } },
+  )
   fetchStub.route("/api/v1/projects/A/workflow", {
     status: "ready",
     error: null,
@@ -89,34 +64,58 @@ beforeEach(() => {
     workflow_sha: null,
     branch: null,
   })
+  fetchStub.route("/api/v1/projects/A/networks/detail", { ...NETWORK_ENTRY, effective_role: "owner" })
+  fetchStub.route("/api/v1/projects/A/networks/map", EMPTY_MAP_GEO)
+  fetchStub.route("/api/v1/projects/A/networks/map/sources", EMPTY_MAP_SOURCES)
+  fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
+    columns: [],
+    component: "Carrier",
+    data: [],
+    dtypes: {},
+    index: [],
+    limit: 50,
+    offset: 0,
+    total: 0,
+  })
+  fetchStub.route("/api/v1/projects/", { data: [], meta: LIST_META })
+  // Project Z does not exist: everything under it answers the way the server does.
+  for (const sub of ["", "/networks", "/contents"]) {
+    fetchStub.route(`/api/v1/projects/Z${sub}`, { detail: "Project not found" }, 404)
+  }
   useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
-function renderAt(path: string, shell = false) {
-  const router = createMemoryRouter(
-    [
-      {
-        path: "/projects/:projectId/*",
-        element: shell ? (
-          <WorkspaceShell chat={() => null} />
-        ) : (
-          <>
-            <UrlSync />
-            <EditorArea />
-          </>
-        ),
-      },
-    ],
-    { initialEntries: [path] },
+/** What the tests drive and read of the router: navigate, and where it currently is. */
+interface RouterProbe {
+  navigate: NavigateFunction
+  state: { location: Location }
+}
+
+function renderAt(path: string, shell = false, withAppShell = false): RouterProbe {
+  const probe = {} as RouterProbe
+  function Probe() {
+    probe.navigate = useNavigate()
+    const location = useLocation()
+    probe.state = { location }
+    return null
+  }
+  const element = shell ? (
+    <WorkspaceShell chat={() => null} />
+  ) : (
+    <>
+      <UrlSync />
+      <EditorArea />
+    </>
   )
-  render(
-    <QueryClientProvider client={testQueryClient()}>
-      <AuthContext.Provider value={{ ...AUTH, runsEnabled }}>
-        <RouterProvider router={router} />
-      </AuthContext.Provider>
-    </QueryClientProvider>,
+  const page = <Route path="/projects/:projectId/*" element={element} />
+  renderApp(
+    <>
+      <Probe />
+      <Routes>{withAppShell ? <Route element={<AppShell />}>{page}</Route> : page}</Routes>
+    </>,
+    { route: path, stub: fetchStub, auth: { version: { runs_enabled: runsEnabled } } },
   )
-  return router
+  return probe
 }
 
 describe("workspace page routing", () => {
@@ -192,18 +191,19 @@ describe("workspace page routing", () => {
   })
 
   it("closes the tab of a run that 404s and falls back to the remaining tab", async () => {
+    fetchStub.route("/api/v1/runs/r1", { ...RUN_DETAIL, id: "r1", project_id: "A" })
     fetchStub.route("/api/v1/runs/r9", { detail: "Run not found" }, 404)
     const router = renderAt("/projects/A")
-    act(() => useTabStore.getState().open({ kind: "network", path: "n1", projectId: "A" }))
+    act(() => useTabStore.getState().open({ kind: "run", runId: "r1", projectId: "A" }))
     await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
       await router.navigate("/projects/A/runs/r9")
     })
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/networks/n1"))
+    await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/runs/r1"))
     expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1)
-    expect(useTabStore.getState().projects.A.groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
+    expect(useTabStore.getState().projects.A.groups[0].entries.map((e) => e.key)).toEqual(["run:r1"])
   })
 
   it("opens a foreign descriptor in its own project", async () => {
@@ -257,6 +257,40 @@ describe("workspace page routing", () => {
     expect(localStorage.getItem("pypsa-workspace") ?? "").not.toContain('"Z"')
   })
 
+  it("lets the workspace boundary handle a project 404 beneath the app shell", async () => {
+    fetchStub.route("/api/v1/projects/Z", { detail: "Project not found" }, 404)
+    useTabStore.setState({
+      projects: {
+        Z: {
+          groups: [
+            {
+              id: "g1",
+              entries: [{ key: "network:n1", desc: { kind: "network", path: "n1", projectId: "Z" }, state: { fields: {}, scratch: {} } }],
+              activeKey: "network:n1",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
+    })
+    fetchStub.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    renderAt("/projects/Z", true, true)
+
+    // The workspace boundary's link variant, not the app-wide outline page.
+    const link = await screen.findByRole("link", { name: "Go to projects" })
+    expect(link.className).toContain("underline")
+    await waitFor(() => expect(useTabStore.getState().projects.Z).toBeUndefined())
+    expect(screen.getByRole("navigation", { name: /breadcrumb/i })).toBeInTheDocument()
+  })
+
+  it("resets the workspace boundary when the project changes", async () => {
+    fetchStub.route("/api/v1/projects/Z", { detail: "Project not found" }, 404)
+    const router = renderAt("/projects/Z", true)
+    expect(await screen.findByText(/not found/i)).toBeInTheDocument()
+    await act(() => router.navigate("/projects/A"))
+    await waitFor(() => expect(screen.queryByText(/not found/i)).not.toBeInTheDocument())
+  })
+
   it("still canonicalizes the bare project route to the focused tab", async () => {
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
@@ -273,6 +307,7 @@ describe("workspace page routing", () => {
 
   it("keeps a deep link's fields when it is redirected to the artifact's home project", async () => {
     fetchStub.route("/api/v1/runs/r9", { ...RUN_DETAIL, id: "r9", project_id: "B" })
+    fetchStub.route("/api/v1/runs/r9/jobs", RUN_JOBS)
     const router = renderAt("/projects/A")
 
     await act(async () => {

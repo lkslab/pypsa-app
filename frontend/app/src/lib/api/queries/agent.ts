@@ -3,6 +3,7 @@
  */
 import {
   CancelledError,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -12,38 +13,76 @@ import {
 } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
-import {
-  api,
-  unwrap,
-  unwrapVoid,
-  type AgentSessionCreate,
-  type AgentSessionSummary,
-  type AgentSessionView,
-  type SkillName,
-  type ProjectListResponse,
-  type ProjectResponse,
-  type WireFrame,
-} from "../client"
-import { apply, effectKeys, merge } from "../session-view"
-import { keys } from "./keys"
-import { projectFilterQ } from "./projects"
-import { showApiError } from "./shared"
+import { api, unwrap, unwrapVoid } from "../client"
+import type { AgentSessionCreate, AgentSessionSummary, AgentSessionView, SkillName, ProjectListResponse, ProjectResponse, Resource, WireFrame } from "../types"
+import type { paths } from "../schema"
+import { apply, merge } from "../session-view"
+import { openStream } from "../stream"
+import { adminKeys } from "./admin"
+import { networkKeys } from "./networks"
+import { projectFilterQ, projectKeys } from "./projects"
+import { reportKeys } from "./reports"
+import { runKeys } from "./runs"
+import { gated, showApiError, type ReadOptions } from "./shared"
+
+export const agentKeys = {
+  sessions: () => ["agent-sessions"],
+  sessionList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
+  // Off the list prefix: the session's stream keeps the view current, so a list
+  // invalidation never refetches it.
+  session: (id: string | undefined) => ["agent-session", id],
+}
+
+export interface ToolEffectContext {
+  sessionId: string
+  projectId?: string
+  boundReportId?: string | null
+}
+
+export type QueryKeys = readonly (readonly unknown[])[]
+
+/** The query keys each touched resource stales, given the turn's session, project and bound report. */
+const resourceKeys = {
+  runs: () => [runKeys.lists(), adminKeys.runs()],
+  session: (ctx) => [agentKeys.session(ctx.sessionId)],
+  "project-contents": (ctx) => (ctx.projectId ? [projectKeys.contents(ctx.projectId)] : []),
+  workflow: (ctx) => (ctx.projectId ? [projectKeys.detail(ctx.projectId)] : []),
+  workdir: (ctx) => (ctx.projectId ? [projectKeys.workdirRoot(ctx.projectId)] : []),
+  networks: (ctx) => (ctx.projectId ? [networkKeys.list(ctx.projectId)] : []),
+  reports: (ctx) => [ctx.boundReportId ? reportKeys.detail(ctx.boundReportId) : reportKeys.root(), reportKeys.lists()],
+} satisfies Record<Resource, (ctx: ToolEffectContext) => QueryKeys>
+
+/** The union of each touched resource's keys, deduplicated by key identity. */
+export function effectKeys(touched: readonly Resource[], ctx: ToolEffectContext): QueryKeys {
+  const seen = new Set<string>()
+  const out: (readonly unknown[])[] = []
+  for (const resource of touched) {
+    for (const key of resourceKeys[resource](ctx)) {
+      const id = JSON.stringify(key)
+      if (seen.has(id)) continue
+      seen.add(id)
+      out.push(key)
+    }
+  }
+  return out
+}
 
 /** The session list, optionally narrowed by a filter AST (the project facet). */
-export function useAgentSessions(filterQ?: string, enabled = true) {
-  return useQuery({
-    queryKey: keys.agentSessionsList(filterQ),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/agent/sessions/", { params: { query: { filter_q: filterQ } } })),
-    enabled,
+export const agentSessionsQuery = (filterQ?: string) =>
+  queryOptions({
+    queryKey: agentKeys.sessionList(filterQ),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/agent/sessions/", { signal, params: { query: { filter_q: filterQ } } })),
     staleTime: 5000,
   })
+
+export function useAgentSessions(filterQ?: string, opts?: ReadOptions) {
+  const query = agentSessionsQuery(filterQ)
+  return useQuery({ ...query, ...gated(query, opts) })
 }
 
 /** How long stream frames coalesce before one cache write, so a streaming reply does not re-render per delta. */
 export const FLUSH_MS = 100
-/** How long a fatally closed stream waits before a fresh EventSource. */
-export const REOPEN_MS = 5000
 
 const FRAME_NAMES = [
   "message",
@@ -64,7 +103,7 @@ interface StampedFrame {
 /** The view query's options, which the open's fetch must reuse or `fetchQuery` drops `merge`. */
 function sessionViewQuery(sessionId: string | undefined) {
   return {
-    queryKey: keys.agentSession(sessionId),
+    queryKey: agentKeys.session(sessionId),
     queryFn: async ({ signal }: QueryFunctionContext) =>
       unwrap(
         await api.GET("/api/v1/agent/sessions/{session_id}", {
@@ -99,12 +138,10 @@ export function useSessionView(
     const options = sessionViewQuery(sessionId)
     const { queryKey } = options
     let disposed = false
-    let source: EventSource | null = null
     // Frames held back while an open's snapshot is in flight, and the batch one flush writes.
     let buffer: StampedFrame[] = []
     let batch: StampedFrame[] = []
     let flushTimer: ReturnType<typeof setTimeout> | null = null
-    let reopenTimer: ReturnType<typeof setTimeout> | null = null
     // Opens seen and the latest one whose snapshot landed; frames buffer while they differ.
     let opened = 0
     let synced = 0
@@ -162,7 +199,7 @@ export function useSessionView(
         return snapshot(generation)
       })
 
-    const onOpen = (es: EventSource) => {
+    const onOpen = () => {
       // Frames from before a reconnect do not wait on its snapshot.
       flush()
       const generation = ++opened
@@ -174,83 +211,42 @@ export function useSessionView(
             // A later open supersedes this one and applies the buffer after its own snapshot.
             if (disposed || generation !== opened) return
             synced = generation
+            handle.markSynced()
             const frames = buffer
             buffer = []
             deliver(frames)
           },
           () => {
             // Without a snapshot the buffer must not apply, or the view jumps past a gap the stream never replays.
-            if (disposed || generation !== opened || source !== es) return
-            es.close()
-            reopenTimer ??= setTimeout(open, REOPEN_MS)
+            if (disposed || generation !== opened) return
+            handle.reconnect()
           },
         )
     }
 
-    const open = () => {
-      reopenTimer = null
-      const es = new EventSource(`/api/v1/agent/sessions/${sessionId}/stream`, { withCredentials: true })
-      source = es
-      es.onopen = () => onOpen(es)
-      // A drop the browser retries itself needs nothing; a closed source gets a fresh one.
-      es.onerror = () => {
-        if (es.readyState !== EventSource.CLOSED || disposed) return
-        reopenTimer = setTimeout(open, REOPEN_MS)
+    const onEvent = (name: string, data: string, id: string) => {
+      let frame: WireFrame
+      try {
+        frame = JSON.parse(data) as WireFrame
+      } catch (error) {
+        console.error(`Dropped a malformed ${name} frame from the session stream.`, error)
+        return
       }
-      for (const name of FRAME_NAMES) {
-        es.addEventListener(name, (e: MessageEvent<string>) => {
-          let frame: WireFrame
-          try {
-            frame = JSON.parse(e.data) as WireFrame
-          } catch (error) {
-            console.error(`Dropped a malformed ${name} frame from the session stream.`, error)
-            return
-          }
-          receive({ id: e.lastEventId, frame })
-        })
-      }
+      receive({ id, frame })
     }
-    open()
+
+    const handle = openStream(`/api/v1/agent/sessions/${sessionId}/stream`, { events: FRAME_NAMES, onOpen, onEvent })
 
     return () => {
       disposed = true
-      source?.close()
+      handle?.close()
       if (flushTimer) clearTimeout(flushTimer)
-      if (reopenTimer) clearTimeout(reopenTimer)
       buffer = []
       batch = []
     }
   }, [sessionId, qc])
 
   return query
-}
-
-export interface CreateAgentSessionOptions {
-  /** Files the new session under a project, scoping what the agent can reach. */
-  projectId: string
-  /** Where the caller opens the session. The assistant has no page of its own. */
-  onCreated: (session: AgentSessionView) => void
-}
-
-export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessionOptions) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (name?: string) =>
-      // An omitted name takes the server's default. The generated type marks
-      // fields with a default as required, so the partial body needs the cast.
-      unwrap(
-        await api.POST("/api/v1/agent/sessions/", {
-          body: { ...(name ? { name } : {}), project_id: projectId } as AgentSessionCreate,
-        }),
-      ),
-    onSuccess: (session) => {
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-      qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
-      onCreated(session)
-      toast.success("Chat started")
-    },
-    onError: showApiError,
-  })
 }
 
 /**
@@ -286,19 +282,18 @@ export async function createAgentSession(
     updated_at: session.updated_at,
   }
   qc.setQueryData<AgentSessionSummary[]>(
-    keys.agentSessionsList(projectFilterQ(projectId)),
+    agentKeys.sessionList(projectFilterQ(projectId)),
     (old) => old && [summary, ...old],
   )
-  void qc.invalidateQueries({ queryKey: keys.agentSessions() })
-  void qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
+  void qc.invalidateQueries({ queryKey: agentKeys.sessions() })
+  void qc.invalidateQueries({ queryKey: projectKeys.contents(projectId) })
   return session
 }
 
 /** Partial session patch. `name` takes no null, a rename cannot clear it. */
-export interface AgentSessionPatch {
-  model?: string | null
-  name?: string
-}
+export type AgentSessionPatch = NonNullable<
+  paths["/api/v1/agent/sessions/{session_id}"]["patch"]["requestBody"]
+>["content"]["application/json"]
 
 export function useUpdateAgentSession(sessionId: string) {
   const qc = useQueryClient()
@@ -311,8 +306,8 @@ export function useUpdateAgentSession(sessionId: string) {
         }),
       ),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-      qc.invalidateQueries({ queryKey: keys.projectRoot() })
+      qc.invalidateQueries({ queryKey: agentKeys.sessions() })
+      qc.invalidateQueries({ queryKey: projectKeys.root() })
     },
     onError: showApiError,
   })
@@ -322,16 +317,16 @@ export function useDeleteAgentSession() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) =>
-      unwrap(
+      unwrapVoid(
         await api.DELETE("/api/v1/agent/sessions/{session_id}", {
           params: { path: { session_id: id } },
         }),
       ),
     onSuccess: (_data, id) => {
       toast.success("Chat deleted")
-      qc.removeQueries({ queryKey: keys.agentSession(id) })
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-      qc.invalidateQueries({ queryKey: keys.projectRoot() })
+      qc.removeQueries({ queryKey: agentKeys.session(id) })
+      qc.invalidateQueries({ queryKey: agentKeys.sessions() })
+      qc.invalidateQueries({ queryKey: projectKeys.root() })
     },
     onError: showApiError,
   })
@@ -404,7 +399,7 @@ export function useCancelAgentSession(sessionId: string) {
  */
 export function applySessionTitle(qc: QueryClient, sessionId: string, sessionTitle: string): void {
   if (!sessionTitle) return
-  qc.setQueriesData<AgentSessionSummary[]>({ queryKey: keys.agentSessions() }, (old) =>
+  qc.setQueriesData<AgentSessionSummary[]>({ queryKey: agentKeys.sessions() }, (old) =>
     old?.map((s) => (s.id === sessionId ? { ...s, name: sessionTitle } : s)),
   )
 }
@@ -415,12 +410,11 @@ export function applySessionTitle(qc: QueryClient, sessionId: string, sessionTit
  */
 export function applyProjectName(qc: QueryClient, projectId: string, projectName: string): void {
   if (!projectName || !projectId) return
-  qc.setQueryData<ProjectResponse>(keys.project(projectId), (old) =>
+  qc.setQueryData<ProjectResponse>(projectKeys.detail(projectId), (old) =>
     old ? { ...old, name: projectName, name_is_default: false } : old,
   )
-  // The ["projects"] prefix also matches workflow-status queries
-  // (keys.workflowStatus), so the shape is checked before mapping rows.
-  qc.setQueriesData<ProjectListResponse>({ queryKey: keys.projects() }, (old) =>
+  // The ["projects"] prefix matches every cached list, so the shape is checked before mapping rows.
+  qc.setQueriesData<ProjectListResponse>({ queryKey: projectKeys.lists() }, (old) =>
     old && Array.isArray(old.data)
       ? {
           ...old,

@@ -19,6 +19,7 @@ import {
   Table,
   X,
 } from "lucide-react"
+import type { QueryClient } from "@tanstack/react-query"
 import type { ComponentType } from "react"
 import { createProjectReport } from "@/lib/api/queries"
 import { KEYS } from "@/lib/keys"
@@ -58,6 +59,8 @@ export interface CommandCtx {
   toggleSidebar: () => void
   /** Make a chat session the project's active one, supplied by the palette. */
   selectSession: (projectId: string, sessionId: string) => void
+  /** The app's client, supplied by the palette. */
+  queryClient: QueryClient
 }
 
 /** The focused group and its active tab — what the Editor commands act on. */
@@ -125,10 +128,10 @@ export const commands: Command[] = [
     // A report lives inside a project, so outside a workspace there is nothing
     // to create it into.
     enabled: (c) => inWorkspace(c),
-    run: () => {
+    run: (c) => {
       const projectId = useTabStore.getState().activeProjectId
       if (!projectId) return
-      void createProjectReport(projectId).then((report) => {
+      void createProjectReport(c.queryClient, projectId).then((report) => {
         if (report) openTab({ kind: "report", reportId: report.id, projectId })
       })
     },

@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ArrowDownToLine, Copy, RefreshCw } from "lucide-react"
+import { ArrowDownToLine, Copy } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Toolbar } from "@/workspace"
-import { useEventSource } from "@/lib/api/sse"
+import { useLogStream } from "@/lib/api/queries"
 import { copyToClipboard } from "@/lib/clipboard"
 import { useScratch } from "@/workspace"
 import { STREAM_LABEL } from "./log-stream-label"
 
 /** Mounted only while the logs tab is showing, so the stream opens with it. */
 export function LogViewer({ runId, cancelling = false }: { runId: string; cancelling?: boolean }) {
-  const { lines, status, dropped, reconnect } = useEventSource(`/api/v1/runs/${runId}/logs`)
+  const { lines, status, dropped } = useLogStream(`/api/v1/runs/${runId}/logs`)
   // Autoscroll resets to on every time the section mounts, unlike query and
   // wrap, which persist in the tab so a viewer's filter survives a section switch.
   const [autoscroll, setAutoscroll] = useState(true)
@@ -87,16 +87,6 @@ export function LogViewer({ runId, cancelling = false }: { runId: string; cancel
           className="h-6 w-44 text-xs"
         />
       </Toolbar>
-
-      {status === "error" && (
-        <div className="flex shrink-0 items-center gap-3 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
-          <span>The log stream stopped. Output since then is missing.</span>
-          <Button variant="outline" size="xs" className="ml-auto" onClick={reconnect}>
-            <RefreshCw className="size-3" />
-            Reconnect
-          </Button>
-        </div>
-      )}
 
       <div
         ref={scrollRef}

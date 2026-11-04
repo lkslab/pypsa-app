@@ -3,29 +3,19 @@
  * report, and the admin listing over both. A rating updates the cached session view optimistically
  * and rolls back on failure.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  api,
-  unwrap,
-  unwrapVoid,
-  type AgentSessionView,
-  type ApiError,
-  type FeedbackCreate,
-  type FeedbackListResponse,
-  type FeedbackResponse,
-  type FeedbackTag,
-} from "../client"
-import { keys } from "./keys"
-import { showApiError } from "./shared"
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { api, unwrap, unwrapVoid } from "../client"
+import type { ApiError } from "../errors"
+import type { AgentSessionView, FeedbackCreate, FeedbackListResponse, FeedbackResponse, FeedbackTag } from "../types"
+import type { paths } from "../schema"
+import { agentKeys } from "./agent"
+import { showApiError, type ReadOptions } from "./shared"
 
-export interface AdminFeedbackListParams {
-  offset?: number
-  limit?: number
-  sort_by?: string
-  sort_dir?: "asc" | "desc"
-  filter_q?: string
-  after?: string
+export const feedbackKeys = {
+  list: (params: AdminFeedbackListParams) => ["feedback", params],
 }
+
+export type AdminFeedbackListParams = NonNullable<paths["/api/v1/admin/feedback"]["get"]["parameters"]["query"]>
 
 /** Writes `rating` onto one row of the cached session view, snapshotting the previous view for rollback. */
 function writeRating(
@@ -34,8 +24,8 @@ function writeRating(
   messageId: string,
   rating: 1 | -1 | null,
 ): AgentSessionView | undefined {
-  const previous = qc.getQueryData<AgentSessionView>(keys.agentSession(sessionId))
-  qc.setQueryData<AgentSessionView>(keys.agentSession(sessionId), (old) =>
+  const previous = qc.getQueryData<AgentSessionView>(agentKeys.session(sessionId))
+  qc.setQueryData<AgentSessionView>(agentKeys.session(sessionId), (old) =>
     old
       ? { ...old, messages: old.messages?.map((m) => (m.id === messageId ? { ...m, rating } : m)) }
       : old,
@@ -48,7 +38,7 @@ function restoreRating(
   sessionId: string,
   previous: AgentSessionView | undefined,
 ) {
-  if (previous) qc.setQueryData(keys.agentSession(sessionId), previous)
+  if (previous) qc.setQueryData(agentKeys.session(sessionId), previous)
 }
 
 export function useRateMessage(sessionId: string) {
@@ -67,7 +57,7 @@ export function useRateMessage(sessionId: string) {
         }),
       ),
     onMutate: async ({ messageId, rating }) => {
-      await qc.cancelQueries({ queryKey: keys.agentSession(sessionId) })
+      await qc.cancelQueries({ queryKey: agentKeys.session(sessionId) })
       return { previous: writeRating(qc, sessionId, messageId, rating) }
     },
     onError: (error, _vars, context) => {
@@ -75,7 +65,7 @@ export function useRateMessage(sessionId: string) {
       showApiError(error)
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
+      qc.invalidateQueries({ queryKey: agentKeys.session(sessionId) })
     },
   })
 }
@@ -95,7 +85,7 @@ export function useClearRating(sessionId: string) {
         }),
       ),
     onMutate: async ({ messageId }) => {
-      await qc.cancelQueries({ queryKey: keys.agentSession(sessionId) })
+      await qc.cancelQueries({ queryKey: agentKeys.session(sessionId) })
       return { previous: writeRating(qc, sessionId, messageId, null) }
     },
     onError: (error, _vars, context) => {
@@ -103,7 +93,7 @@ export function useClearRating(sessionId: string) {
       showApiError(error)
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
+      qc.invalidateQueries({ queryKey: agentKeys.session(sessionId) })
     },
   })
 }
@@ -119,10 +109,13 @@ export function useSendFeedback() {
 }
 
 /** Every feedback row (ratings and reports alike), admin only. */
-export function useAdminFeedback(params: AdminFeedbackListParams) {
-  return useQuery<FeedbackListResponse>({
-    queryKey: keys.adminFeedbackList(params),
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/feedback", { params: { query: params } })),
-    placeholderData: keepPreviousData,
+export const adminFeedbackQuery = (params: AdminFeedbackListParams) =>
+  queryOptions({
+    queryKey: feedbackKeys.list(params),
+    queryFn: async ({ signal }): Promise<FeedbackListResponse> =>
+      unwrap(await api.GET("/api/v1/admin/feedback", { signal, params: { query: params } })),
   })
+
+export function useAdminFeedback(params: AdminFeedbackListParams, opts?: ReadOptions) {
+  return useQuery({ ...adminFeedbackQuery(params), placeholderData: keepPreviousData, ...opts })
 }

@@ -1,5 +1,5 @@
 import { Fragment, type ComponentType, type ReactNode } from "react"
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, RefreshCw, Search } from "lucide-react"
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -19,7 +19,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IconButton } from "@/components/icon-button"
 import { SkeletonRows } from "@/components/skeletons"
-import { errorMessage } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
 /**
@@ -251,16 +250,13 @@ export const PINNED_CELL =
 
 /**
  * The table shell every list surface draws: sortable header, loading skeletons,
- * one error row, one empty state, then the rows. The caller owns what a row
+ * one empty state, then the rows. The caller owns what a row
  * means — its primary cell, its menu and what a click does.
  */
 export function ListTable<T>({
   columns,
   rows,
   isLoading,
-  error,
-  errorLabel,
-  onRetry,
   primaryHeader,
   primaryHint,
   primarySortField,
@@ -277,11 +273,6 @@ export function ListTable<T>({
   columns: ListColumn<T>[]
   rows: T[] | undefined
   isLoading: boolean
-  error: unknown
-  /** Plural noun for the error row, e.g. "networks". */
-  errorLabel: string
-  /** Refetch, offered in the error row. */
-  onRetry?: () => void
   primaryHeader: string
   /** Tooltip on the primary header, same purpose as `ListColumn.hint`. */
   primaryHint?: string
@@ -330,22 +321,7 @@ export function ListTable<T>({
         </TableHeader>
         <TableBody>
           {isLoading && <SkeletonRows rows={5} columns={span} />}
-          {!!error && (
-            <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={span} className="px-4 py-12 text-center">
-                <p className="text-destructive">
-                  Could not load {errorLabel}: {errorMessage(error)}
-                </p>
-                {onRetry && (
-                  <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>
-                    <RefreshCw className="size-3.5" />
-                    Try again
-                  </Button>
-                )}
-              </TableCell>
-            </TableRow>
-          )}
-          {!isLoading && !error && rows?.length === 0 && (
+          {!isLoading && rows?.length === 0 && (
             <TableRow className="hover:bg-transparent">
               <TableCell colSpan={span} className="px-4 py-12">
                 {filteredEmpty ?? empty}

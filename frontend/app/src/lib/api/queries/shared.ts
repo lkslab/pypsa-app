@@ -5,6 +5,25 @@
  */
 import { toast } from "sonner"
 
+/** The one door to sonner: components outside lib/api import `toast` from the barrel. */
+export { toast }
+
+/** The trailing options every read hook takes, spread last into its `useQuery`. */
+export interface ReadOptions {
+  enabled?: boolean
+  throwOnError?: boolean
+}
+
+/**
+ * `opts` spread last, except that `enabled` can only narrow the read: the
+ * query's own gate (an id present, a listing loaded) never gets lifted by a
+ * caller. `ready` is a further gate the hook computes itself.
+ */
+export const gated = (query: { enabled?: unknown }, opts?: ReadOptions, ready = true) => ({
+  ...opts,
+  enabled: ready && query.enabled !== false && (opts?.enabled ?? true),
+})
+
 export type FilterAst =
   | { type: "text"; value: string }
   | { type: "in"; field: string; values: string[] }

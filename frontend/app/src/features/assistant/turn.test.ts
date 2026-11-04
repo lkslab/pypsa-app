@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { AgentMessageResponse, MessageFailure } from "@/lib/api/client"
+import type { AgentMessageResponse, MessageFailure } from "@/lib/api/types"
 import { isSettingsRefusal, liveReply, toTurnView, turnViewOf } from "./turn"
 
 const message = (status: AgentMessageResponse["status"], extra: Partial<AgentMessageResponse> = {}): AgentMessageResponse => ({

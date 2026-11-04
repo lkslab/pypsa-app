@@ -1,7 +1,7 @@
 /** The scene and the legend, each memoised on its own inputs, both empty without a payload so the canvas stays mounted. */
 import { useMemo } from "react"
 import type { Scene } from "@/components/map"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import { EMPTY_GLYPHS, type MapGlyphs } from "../glyphs/glyphs"
 import { buildLegend, type Legend } from "./legend"
 import { buildScene, type LayerEncoding, type SceneInput } from "./scene"

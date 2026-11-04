@@ -4,9 +4,9 @@ import { useTabStore } from "./store"
 import type { TabEntry } from "./types"
 
 /**
- * Settles whose tab this is. An artifact that 404s closes its tab, one that
- * names another project moves to it. Either way the pane renders nothing in
- * the meantime, and an unknown owner leaves the pane to show its own loading.
+ * Settles whose tab this is. An artifact that names another project moves to
+ * it and the pane renders nothing in the meantime; an unknown owner leaves the
+ * pane to show its own loading. A 404 throws to the tab's boundary.
  */
 export function OwnerGuard({
   groupId,
@@ -17,13 +17,12 @@ export function OwnerGuard({
   entry: TabEntry
   children: ReactNode
 }) {
-  const { projectId, missing } = kindOf(entry.desc).useOwner(entry.desc)
+  const { projectId } = kindOf(entry.desc).useOwner(entry.desc)
   const foreign = !!projectId && projectId !== entry.desc.projectId
 
   useEffect(() => {
-    if (missing) useTabStore.getState().close(groupId, entry.key)
-    else if (foreign) useTabStore.getState().relocate(groupId, entry.key, projectId)
-  }, [missing, foreign, projectId, groupId, entry.key])
+    if (foreign) useTabStore.getState().relocate(groupId, entry.key, projectId)
+  }, [foreign, projectId, groupId, entry.key])
 
-  return missing || foreign ? null : children
+  return foreign ? null : children
 }

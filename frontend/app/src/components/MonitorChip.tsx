@@ -5,7 +5,7 @@ const CHIP_CLASS =
   "inline-flex w-fit items-center gap-1.5 rounded-md border bg-card px-2 py-0.5 text-xs hover:bg-accent disabled:pointer-events-none disabled:opacity-60"
 
 /**
- * A settled monitor's outcome as an inline chip - a run, task or subagent
+ * A settled monitor's outcome as an inline chip, a run or clone
  * reference in the event stream. `to` links out, `onClick` opens something in
  * place, and a chip with neither is a plain span. An optional `detail` line
  * stacks below the chip.

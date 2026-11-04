@@ -2,6 +2,7 @@ import "./animation-event"
 import "@testing-library/jest-dom/vitest"
 import { cleanup } from "@testing-library/react"
 import { afterEach, vi } from "vitest"
+import { resetToasts, type ToastOptions } from "./toast-spy"
 
 // jsdom ships no matchMedia, and the theme store and several layout components
 // ask for it the moment they load.
@@ -99,6 +100,18 @@ vi.mock("@deck.gl/mapbox", () => {
   return { MapboxOverlay: FakeMapboxOverlay }
 })
 
+// Toasts are recorded, not rendered; assert on them with `toasts()` from the harness.
+vi.mock("sonner", async () => {
+  const { recordToast } = await import("./toast-spy")
+  const toast = Object.assign(() => undefined, {
+    success: (message: unknown, options?: ToastOptions) => recordToast("success", message, options),
+    error: (message: unknown, options?: ToastOptions) => recordToast("error", message, options),
+    warning: (message: unknown, options?: ToastOptions) => recordToast("warning", message, options),
+    info: (message: unknown, options?: ToastOptions) => recordToast("info", message, options),
+  })
+  return { toast, Toaster: () => null }
+})
+
 // The api client builds same-origin relative URLs, which the browser resolves and
 // Node's Request refuses. Resolve them here so tests exercise the real client.
 const NodeRequest = globalThis.Request
@@ -110,6 +123,7 @@ globalThis.Request = class extends NodeRequest {
 
 afterEach(() => {
   cleanup()
+  resetToasts()
   localStorage.clear()
   vi.useRealTimers()
 })

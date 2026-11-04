@@ -1,6 +1,6 @@
 import { FileDiff } from "lucide-react"
 import { EmbedCard } from "@/components/embed-card"
-import type { ChangeCardPart } from "@/lib/api/client"
+import type { ChangeCardPart } from "@/lib/api/types"
 
 /** At most this many file rows show, the rest fold into a "+N more" line. */
 const MAX_ROWS = 5

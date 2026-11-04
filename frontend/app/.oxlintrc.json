@@ -48,6 +48,14 @@
           {
             "group": ["@/features/*/**"],
             "message": "import from the feature barrel @/features/<domain>"
+          },
+          {
+            "group": ["@/lib/api/client", "@/lib/api/stream", "@/lib/api/query-client", "@/lib/api/queries/*"],
+            "message": "hooks from @/lib/api/queries, errors from @/lib/api/errors, types from @/lib/api/types"
+          },
+          {
+            "group": ["sonner"],
+            "message": "toast through @/lib/api/queries"
           }
         ]
       }
@@ -80,6 +88,16 @@
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {
         "typescript/consistent-type-imports": "off",
+        "eslint/no-restricted-imports": "off"
+      }
+    },
+    {
+      // The data layer owns the client, the stream, the query client and sonner;
+      // everyone else reaches them through the barrel. src/App.tsx is off in the
+      // override below and so holds the one query-client import. The test harness builds its
+      // client from the same options, so it is the one other file off.
+      "files": ["src/lib/api/**", "src/components/ui/sonner.tsx", "src/test/query-harness.tsx"],
+      "rules": {
         "eslint/no-restricted-imports": "off"
       }
     },

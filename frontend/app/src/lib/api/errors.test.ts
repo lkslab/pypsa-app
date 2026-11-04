@@ -1,10 +1,11 @@
 /**
- * Every failed request reaches the user through errorMessage, so this is where
- * a raw FastAPI validation blob turns into a sentence instead of being toasted
- * verbatim.
+ * Every failed request reaches the user through ApiError.message, so this is
+ * where a raw FastAPI validation blob turns into a sentence instead of being
+ * toasted verbatim.
  */
 import { describe, expect, it } from "vitest"
-import { ApiError, errorMessage, unwrap, unwrapVoid } from "./client"
+import { unwrap, unwrapVoid } from "./client"
+import { ApiError, isNotFound } from "./errors"
 
 function catchError(fn: () => unknown): unknown {
   try {
@@ -15,9 +16,9 @@ function catchError(fn: () => unknown): unknown {
   throw new Error("expected a throw")
 }
 
-describe("errorMessage", () => {
+describe("ApiError", () => {
   it("keeps a server detail, which is the most specific thing available", () => {
-    expect(errorMessage(new ApiError(400, "Workflow repository is not reachable"))).toBe(
+    expect(new ApiError(400, "Workflow repository is not reachable").message).toBe(
       "Workflow repository is not reachable",
     )
   })
@@ -30,7 +31,7 @@ describe("errorMessage", () => {
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).detail).toBe("")
     expect((error as ApiError).code).toBeUndefined()
-    expect(errorMessage(error)).toBe("That request was not accepted.")
+    expect((error as ApiError).message).toBe("That request was not accepted.")
   })
 
   it("keeps the code and body of a refusal", () => {
@@ -56,13 +57,26 @@ describe("errorMessage", () => {
   })
 
   it("explains the statuses a user can act on", () => {
-    expect(errorMessage(new ApiError(403, ""))).toMatch(/permission/i)
-    expect(errorMessage(new ApiError(413, ""))).toMatch(/too large/i)
-    expect(errorMessage(new ApiError(409, ""))).toMatch(/changed this first/i)
+    expect(new ApiError(403, "").message).toMatch(/permission/i)
+    expect(new ApiError(413, "").message).toMatch(/too large/i)
+    expect(new ApiError(409, "").message).toMatch(/changed this first/i)
   })
 
-  it("passes ordinary errors and strings through", () => {
-    expect(errorMessage(new Error("network down"))).toBe("network down")
-    expect(errorMessage("plain")).toBe("plain")
+  it("falls back to a generic sentence when the status has no entry", () => {
+    expect(new ApiError(503, "").message).toBe("The server had a problem. Try again in a moment.")
+    expect(new ApiError(418, "").message).toBe("That request was not accepted.")
+  })
+
+  it("prefers the detail over the status table", () => {
+    expect(new ApiError(403, "Your account is pending approval").message).toBe("Your account is pending approval")
+  })
+})
+
+describe("isNotFound", () => {
+  it("is true only for a 404 ApiError", () => {
+    expect(isNotFound(new ApiError(404, ""))).toBe(true)
+    expect(isNotFound(new ApiError(403, ""))).toBe(false)
+    expect(isNotFound(new Error("404"))).toBe(false)
+    expect(isNotFound(undefined)).toBe(false)
   })
 })

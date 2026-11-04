@@ -37,8 +37,7 @@ import { StarterKit } from "@tiptap/starter-kit"
 import { ReactRenderer } from "@tiptap/react"
 import Suggestion, { type SuggestionFloatingUiOptions, type SuggestionProps } from "@tiptap/suggestion"
 import { AtMenu } from "../AtMenu"
-import type { AtItem } from "../at-items"
-import { fetchAtItems } from "../at-items"
+import type { AtItem, AtPickerOptions } from "../at-items"
 import { SlashMenu } from "../SlashMenu"
 import { SLASH_ITEMS, type SlashItem } from "../slash-items"
 import { CalloutNode } from "./callout"
@@ -50,7 +49,7 @@ import { OpaqueBlock } from "./opaque-block"
 import { RowContainer } from "./row-node"
 
 export function reportExtensions(
-  opts: { placeholder?: string; slashMenu?: boolean; atPicker?: { projectId: string }; projectId?: string } = {},
+  opts: { placeholder?: string; slashMenu?: boolean; atPicker?: AtPickerOptions; projectId?: string } = {},
 ): Extensions {
   return [
     StarterKit.configure({
@@ -69,7 +68,7 @@ export function reportExtensions(
     Markdown,
     Placeholder.configure({ placeholder: opts.placeholder }),
     ...(opts.slashMenu ? [SlashCommand.configure({ projectId: opts.projectId })] : []),
-    ...(opts.atPicker ? [AtMention.configure({ projectId: opts.atPicker.projectId })] : []),
+    ...(opts.atPicker ? [AtMention.configure({ getItems: opts.atPicker.getItems })] : []),
   ]
 }
 
@@ -244,11 +243,11 @@ export const clampToViewport: FloatingUiMiddleware = {
  *  Unlike the slash menu's empty-block gate, this uses `Suggestion`'s own default
  *  `shouldShow`, any text position, with `@` at the start of the block or after
  *  whitespace. */
-const AtMention = Extension.create<{ projectId: string }>({
+const AtMention = Extension.create<AtPickerOptions>({
   name: "atMention",
 
   addOptions() {
-    return { projectId: "" }
+    return { getItems: () => () => [] }
   },
 
   addProseMirrorPlugins() {
@@ -258,10 +257,7 @@ const AtMention = Extension.create<{ projectId: string }>({
         editor: this.editor,
         char: "@",
         allowSpaces: false,
-        // Three list requests per keystroke otherwise; this waits for a pause in typing
-        // and its own `signal` aborts a still-in-flight request once a later one supersedes it.
-        debounce: 150,
-        items: ({ query, signal }) => fetchAtItems(this.options.projectId, query, signal),
+        items: ({ query }) => this.options.getItems()(query),
         floatingUi: { middleware: [clampToViewport] },
         command: ({ editor, range, props }) => {
           editor

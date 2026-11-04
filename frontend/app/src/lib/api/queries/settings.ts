@@ -2,25 +2,28 @@
  * The assistant's LLM configuration, the instance-wide connection and its
  * curated model catalogue.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import {
-  api,
-  unwrap,
-  type AgentConnectionTestRequest,
-  type AgentLLMSettingsUpdate,
-  type AgentModelUpdate,
-} from "../client"
-import { keys } from "./keys"
-import { showApiError } from "./shared"
+import { api, unwrap } from "../client"
+import type { AgentConnectionTestRequest, AgentLLMSettingsUpdate, AgentModelUpdate } from "../types"
+import { authKeys } from "./auth"
+import { showApiError, type ReadOptions } from "./shared"
+
+export const settingsKeys = {
+  agentLLM: () => ["settings", "agent-llm"],
+  agentModels: () => ["settings", "agent-models"],
+}
 
 /** The assistant's LLM config. */
-export function useAgentLLMSettings() {
-  return useQuery({
-    queryKey: keys.agentLLMSettings(),
-    queryFn: async () => unwrap(await api.GET("/api/v1/settings/agent-llm")),
+export const agentLLMSettingsQuery = () =>
+  queryOptions({
+    queryKey: settingsKeys.agentLLM(),
+    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/settings/agent-llm", { signal })),
     staleTime: 60_000,
   })
+
+export function useAgentLLMSettings(opts?: ReadOptions) {
+  return useQuery({ ...agentLLMSettingsQuery(), ...opts })
 }
 
 /**
@@ -36,11 +39,11 @@ export function useUpdateAgentLLMSettings() {
     onSuccess: () => {
       toast.success("Assistant settings saved")
       // The settings form itself reflects the saved values once it refetches.
-      qc.invalidateQueries({ queryKey: keys.agentLLMSettings() })
+      qc.invalidateQueries({ queryKey: settingsKeys.agentLLM() })
       // A base URL change drops every curated model and a key change re-probes the
       // starred one, so the table must reload too.
-      qc.invalidateQueries({ queryKey: keys.agentModels() })
-      qc.invalidateQueries({ queryKey: keys.version() })
+      qc.invalidateQueries({ queryKey: settingsKeys.agentModels() })
+      qc.invalidateQueries({ queryKey: authKeys.version() })
     },
     onError: showApiError,
   })
@@ -60,15 +63,16 @@ export function useTestAgentConnection() {
  * refresh, so the first settings-page open and the refresh button
  * fetch the endpoint and bootstrap an empty table; plain reads never do.
  */
-export function useAgentModels() {
-  return useQuery({
-    queryKey: keys.agentModels(),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh: true } } }),
-      ),
+export const agentModelsQuery = () =>
+  queryOptions({
+    queryKey: settingsKeys.agentModels(),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/settings/agent-models", { signal, params: { query: { refresh: true } } })),
     staleTime: 60_000,
   })
+
+export function useAgentModels(opts?: ReadOptions) {
+  return useQuery({ ...agentModelsQuery(), ...opts })
 }
 
 /** Enable, disable or star one model. */
@@ -78,9 +82,9 @@ export function useUpdateAgentModel() {
     mutationFn: async (body: AgentModelUpdate) =>
       unwrap(await api.PATCH("/api/v1/settings/agent-models", { body })),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.agentLLMSettings() })
-      qc.invalidateQueries({ queryKey: keys.agentModels() })
-      qc.invalidateQueries({ queryKey: keys.version() })
+      qc.invalidateQueries({ queryKey: settingsKeys.agentLLM() })
+      qc.invalidateQueries({ queryKey: settingsKeys.agentModels() })
+      qc.invalidateQueries({ queryKey: authKeys.version() })
     },
     onError: showApiError,
   })

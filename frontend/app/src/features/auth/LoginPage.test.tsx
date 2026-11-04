@@ -6,67 +6,66 @@
  * button that hands off to the backend's redirect dance, and a set of inline
  * errors the callback bounces back as `?error=`.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { useAuth } from "@/stores/auth"
+import { ME, VERSION, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import LoginPage from "./LoginPage"
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-
-const authState = {
-  mode: "anonymous",
-  setupRequired: false,
-  registrationEnabled: false,
-  passwordLoginEnabled: true,
-  oidcEnabled: false,
-  oidcProviderName: null as string | null,
+type AuthSettings = {
+  registration_enabled?: boolean
+  oidc_enabled?: boolean
+  oidc_provider_name?: string | null
+  password_login_enabled?: boolean
 }
-vi.mock("@/stores/auth", () => ({
-  useAuth: () => authState,
-}))
 
 let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
-  authState.mode = "anonymous"
-  authState.setupRequired = false
-  authState.registrationEnabled = false
-  authState.passwordLoginEnabled = true
-  authState.oidcEnabled = false
-  authState.oidcProviderName = null
 })
 
 afterEach(() => vi.unstubAllGlobals())
 
-const setup = (initialEntries?: string[]) => {
-  const Wrapper = wrapper(testQueryClient(), initialEntries)
-  render(
-    <Wrapper>
+/** Reports the resolved auth mode, so a test can wait for the page to see the server's answer. */
+function Mode() {
+  return <p>mode:{useAuth().mode}</p>
+}
+
+/** Anonymous (`/auth/me` answers 401) with the server's auth settings; resolves once the provider has settled. */
+const setup = async (settings: AuthSettings = {}, route = "/login") => {
+  renderApp(
+    <>
       <LoginPage />
-    </Wrapper>,
+      <Mode />
+    </>,
+    {
+      stub: http,
+      route,
+      auth: { me: null, version: { auth: { ...VERSION.auth, ...settings } } },
+    },
   )
+  await screen.findByText("mode:anonymous")
 }
 
 describe("LoginPage", () => {
-  it("renders the identifier and password fields", () => {
-    setup()
+  it("renders the identifier and password fields", async () => {
+    await setup()
     expect(screen.getByLabelText("Username or email")).toBeInTheDocument()
     expect(screen.getByLabelText("Password")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument()
   })
 
   it("posts the credentials to /auth/login", async () => {
-    setup()
+    http.route("/api/v1/auth/login", ME)
+    await setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
     await waitFor(() => {
-      const req = http.requests.find((r) => r.path === "/api/v1/auth/login")
+      const req = apiRequests(http).find((r) => r.path === "/api/v1/auth/login")
       expect(req).toBeDefined()
       expect(req?.method).toBe("POST")
       expect(req?.body).toEqual({ identifier: "ada", password: "hunter2" })
@@ -74,8 +73,12 @@ describe("LoginPage", () => {
   })
 
   it("tells an unapproved account it is awaiting approval, without leaving the form", async () => {
-    http.route("/api/v1/auth/login", { detail: "Your account is pending approval", code: "account_pending" }, 403)
-    setup()
+    http.route(
+      "/api/v1/auth/login",
+      { detail: "Your account is pending approval", code: "account_pending" },
+      403,
+    )
+    await setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
@@ -86,18 +89,18 @@ describe("LoginPage", () => {
 
   it("does not claim awaiting approval for a 403 without the account_pending code", async () => {
     http.route("/api/v1/auth/login", { detail: "pending" }, 403)
-    setup()
+    await setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
-    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/login")).toBe(true))
+    await waitFor(() => expect(apiRequests(http).some((r) => r.path === "/api/v1/auth/login")).toBe(true))
     expect(screen.queryByText(/awaiting approval/i)).not.toBeInTheDocument()
   })
 
   it("shows a generic message on bad credentials", async () => {
     http.route("/api/v1/auth/login", { detail: "Invalid credentials" }, 401)
-    setup()
+    await setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "nope")
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
@@ -105,50 +108,38 @@ describe("LoginPage", () => {
     expect(await screen.findByText(/incorrect username or password/i)).toBeInTheDocument()
   })
 
-  it("hides the register link when registration is disabled", () => {
-    authState.registrationEnabled = false
-    setup()
+  it("hides the register link when registration is disabled", async () => {
+    await setup({ registration_enabled: false })
     expect(screen.queryByRole("link", { name: /sign up/i })).not.toBeInTheDocument()
   })
 
-  it("offers the register link when registration is enabled", () => {
-    authState.registrationEnabled = true
-    setup()
+  it("offers the register link when registration is enabled", async () => {
+    await setup({ registration_enabled: true })
     expect(screen.getByRole("link", { name: /sign up/i })).toBeInTheDocument()
   })
 
-  it("hides the SSO button when oidc is off", () => {
-    authState.oidcEnabled = false
-    setup()
+  it("hides the SSO button when oidc is off", async () => {
+    await setup({ oidc_enabled: false })
     expect(screen.queryByRole("button", { name: /sign in with/i })).not.toBeInTheDocument()
   })
 
-  it("shows the SSO button with the provider name when oidc is on", () => {
-    authState.oidcEnabled = true
-    authState.oidcProviderName = "Okta"
-    setup()
+  it("shows the SSO button with the provider name when oidc is on", async () => {
+    await setup({ oidc_enabled: true, oidc_provider_name: "Okta" })
     expect(screen.getByRole("button", { name: "Sign in with Okta" })).toBeInTheDocument()
   })
 
   it("hands off to the backend's oidc login route with the encoded next", async () => {
-    authState.oidcEnabled = true
-    authState.oidcProviderName = "Okta"
     const assign = vi.fn()
     vi.stubGlobal("location", { ...window.location, assign })
-    setup(["/login?next=%2Fprojects%2F1"])
+    await setup({ oidc_enabled: true, oidc_provider_name: "Okta" }, "/login?next=%2Fprojects%2F1")
 
     await userEvent.click(screen.getByRole("button", { name: "Sign in with Okta" }))
 
-    expect(assign).toHaveBeenCalledWith(
-      "/api/v1/auth/oidc/login?next=" + encodeURIComponent("/projects/1"),
-    )
+    expect(assign).toHaveBeenCalledWith("/api/v1/auth/oidc/login?next=" + encodeURIComponent("/projects/1"))
   })
 
-  it("hides the password form, forgot-password hint and register link when password login is disabled", () => {
-    authState.passwordLoginEnabled = false
-    authState.oidcEnabled = true
-    authState.oidcProviderName = "Okta"
-    setup()
+  it("hides the password form, forgot-password hint and register link when password login is disabled", async () => {
+    await setup({ password_login_enabled: false, oidc_enabled: true, oidc_provider_name: "Okta" })
     expect(screen.queryByLabelText("Username or email")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument()
     expect(screen.queryByText(/forgot your password/i)).not.toBeInTheDocument()
@@ -165,12 +156,12 @@ describe("LoginPage", () => {
     ["something_new", /sign-in failed/i],
     ["__proto__", /sign-in failed/i],
   ])("renders the inline error for ?error=%s", async (code, expected) => {
-    setup([`/login?error=${code}`])
+    await setup({}, `/login?error=${code}`)
     expect(await screen.findByText(expected)).toBeInTheDocument()
   })
 
   it("falls back to the generic message for an unknown code, including inherited Object.prototype names", async () => {
-    setup(["/login?error=__proto__"])
+    await setup({}, "/login?error=__proto__")
     expect(await screen.findByText(/sign-in failed/i)).toBeInTheDocument()
   })
 })

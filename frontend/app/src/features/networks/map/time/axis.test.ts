@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse, Step } from "@/lib/api/client"
+import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse, Step } from "@/lib/api/types"
 import {
   ALL,
   axisOf,

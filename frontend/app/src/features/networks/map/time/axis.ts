@@ -7,8 +7,8 @@
  * Pure module, no side effects.
  */
 
-import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse, Step } from "@/lib/api/client"
-import type { TimeWindow } from "@/lib/api/queries/networks"
+import type { MapSteps, MapSnapshotsResponse, SourceValuesResponse, Step } from "@/lib/api/types"
+import type { TimeWindow } from "@/lib/api/queries"
 
 export type { Step }
 

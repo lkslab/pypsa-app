@@ -3,17 +3,13 @@
  * a populated one counts as "N users". Editing checks/unchecks users locally,
  * Clear resets in place without saving, and Save PUTs the whole set atomically.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { BackendResponse, UserResponse } from "@/lib/api/client"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import type { BackendResponse, UserResponse } from "@/lib/api/types"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { BackendAllowlistDialog } from "./BackendAllowlistDialog"
 import { BackendsTab } from "./tabs/BackendsTab"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
@@ -46,12 +42,7 @@ const CAROL = user("u3", "carol")
 describe("BackendsTab access column", () => {
   it("shows All members for an empty allowlist and N users for a populated one", async () => {
     http.route("/api/v1/admin/backends", [backend("b1", []), backend("b2", ["u1", "u2"])])
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <BackendsTab />
-      </Wrapper>,
-    )
+    renderApp(<BackendsTab />, { stub: http })
     await screen.findByText("backend-b1")
     expect(screen.getByText("All members")).toBeInTheDocument()
     expect(screen.getByText("2 users")).toBeInTheDocument()
@@ -65,20 +56,17 @@ describe("BackendAllowlistDialog", () => {
       data: [ALICE, BOB, CAROL],
       meta: { count: 3, limit: 200, offset: 0, total: 3 },
     })
+    http.route("/api/v1/admin/backends/b1/allowlist", backend("b1", allowlist), 200)
     const onOpenChange = vi.fn()
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <BackendAllowlistDialog backendId="b1" label="backend-b1" open onOpenChange={onOpenChange} />
-      </Wrapper>,
-    )
+    renderApp(<BackendAllowlistDialog backendId="b1" label="backend-b1" open onOpenChange={onOpenChange} />, {
+      stub: http,
+    })
     return { onOpenChange }
   }
 
   const putBody = () =>
-    http.requests.find((r) => r.method === "PUT" && r.path === "/api/v1/admin/backends/b1/allowlist")?.body as
-      | { user_ids: string[] }
-      | undefined
+    apiRequests(http).find((r) => r.method === "PUT" && r.path === "/api/v1/admin/backends/b1/allowlist")
+      ?.body as { user_ids: string[] } | undefined
 
   it("pre-checks the allowlisted users", async () => {
     setup(["u1", "u2"])

@@ -1,14 +1,13 @@
 /**
  * The chat toggle lives in the shell header, so it survives the panel unmounting.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { ProjectAssistantPanel, useActiveSessions } from "@/features/assistant"
-import { AuthProvider } from "@/stores/auth-provider"
 import { DEFAULT_FRAME, UrlSync, WorkspaceFrame, useTabStore } from "@/workspace"
-import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, VERSION, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
 import { AppShell } from "./AppShell"
@@ -94,31 +93,26 @@ const routes = ({ agent = "ready", sessions = [] }: SetupOptions = {}) => {
   for (const s of sessions) http.route(viewPath(s.id), view(s), 200)
 }
 
-const renderShell = (path: string) => {
-  const Wrapper = wrapper(testQueryClient(), [path])
-  return render(
-    <Wrapper>
-      <AuthProvider>
-        <Routes>
-          <Route element={<AppShell />}>
-            <Route
-              path="projects/:projectId/*"
-              element={
-                <>
-                  <UrlSync />
-                  <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
-                    <div>editor area</div>
-                  </WorkspaceFrame>
-                </>
-              }
-            />
-            <Route path="networks" element={<div>networks page</div>} />
-          </Route>
-        </Routes>
-      </AuthProvider>
-    </Wrapper>,
+const renderShell = (path: string) =>
+  renderApp(
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route
+          path="projects/:projectId/*"
+          element={
+            <>
+              <UrlSync />
+              <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
+                <div>editor area</div>
+              </WorkspaceFrame>
+            </>
+          }
+        />
+        <Route path="networks" element={<div>networks page</div>} />
+      </Route>
+    </Routes>,
+    { route: path, stub: http },
   )
-}
 
 /** Every chat toggle on screen, open or closed state. */
 const toggles = () => screen.queryAllByRole("button", { name: /(hide|show) chat/i })

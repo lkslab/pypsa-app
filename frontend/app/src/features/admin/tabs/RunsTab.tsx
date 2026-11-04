@@ -8,7 +8,7 @@ import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/components/use-list-state"
-import type { RunSummary } from "@/lib/api/client"
+import type { RunSummary } from "@/lib/api/types"
 import { useAdminRuns } from "@/lib/api/queries"
 import { RunStatusBadge } from "@/components/run-status"
 import { tabHref } from "@/workspace"
@@ -33,7 +33,7 @@ export function RunsTab() {
     { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["status", "backend"] },
   )
   const { status, backend, sortBy, sortDir } = list
-  const { data, isLoading, isFetching, error, refetch } = useAdminRuns(params)
+  const { data, isLoading, isFetching } = useAdminRuns(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(list.offset, total, isLoading, setList)
@@ -72,9 +72,6 @@ export function RunsTab() {
         columns={visibleColumns}
         rows={data?.data}
         isLoading={isLoading}
-        error={error}
-        errorLabel="runs"
-        onRetry={() => void refetch()}
         primaryHeader="Workflow"
         primarySortField="workflow"
         sortBy={sortBy}

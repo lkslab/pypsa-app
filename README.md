@@ -164,17 +164,20 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
 - `src/components/` — cross-feature UI. `ui/` is shadcn primitives;
   `components/run-status` (`RunStatusBadge`/`RunStatusDot`/`RunProgress`) with `lib/run-status`
   (`RUN_STATUS_LABEL`) is the one place run state is worded and coloured.
-- `src/stores/` — zustand client state: auth and the dialog requests (the tab store is `workspace/store.ts`). `stores/auth.ts` (session state, session bootstrap) and
-  `stores/auth-provider.tsx` (the `AuthProvider` component) live here rather than under
+- `src/stores/` — zustand client state: auth and the dialog requests (the tab store is `workspace/store.ts`). `stores/auth.ts` (session state) and
+  `stores/auth-provider.tsx` (the `AuthProvider` component, which bootstraps the session from `useVersion`/`useMe`) live here rather than under
   `features/auth/` because the shell reads session state the same way it reads panels.
-- `src/lib/` — leaf utilities; nothing under `lib/` imports from `features/`, and only
-  `lib/api/queries/` reaches up into `workspace/` — deliberately, since a
-  write's consequences reach past the cache (deleting a network closes the tab pointing at it).
+- `src/lib/` — leaf utilities; nothing under `lib/` imports from `features/`.
   - `lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary; `queries/` is the cached
-    reads/writes — one file per domain plus `keys.ts` for cache-key factories — re-exported
+    reads/writes — one file per domain, each with its own key factory — re-exported
     through the `queries/index.ts` barrel, which is what everything outside `lib/api/` imports
-    (`@/lib/api/queries`). One call site is sanctioned to bypass it with the raw `api` client:
-    `stores/auth.ts` (session bootstrap, decided before the query cache exists).
+    (`@/lib/api/queries`: hooks, `toast`; errors from `@/lib/api/errors`, types from
+    `@/lib/api/types`). `client.ts`, `stream.ts` and `query-client.ts` are internal
+    (`query-client.ts` is imported by `App.tsx` and the test harness). Mutations declare their invalidations
+    and imperative creators take the `qc` they are given, so no write reaches into `workspace/`.
+    `fetch(`, `new EventSource(` and `useMutation(` appear only under `lib/api/`; the shape rule
+    in `layers.test.ts` enforces this, along with the list of files allowed to opt a read out of
+    the error boundary with `throwOnError: false`.
   - `lib/storage.ts` is the one sanctioned direct-`localStorage` path (`readString`/`writeString`/
     `readJson`/`writeJson`): raw `localStorage` throws in a private window or on a full quota, so
     these helpers catch that and degrade to `null` / a no-op. zustand's `persist` middleware is the
@@ -215,8 +218,9 @@ picks an invalidation key itself.
 
 **Lint gate:** `npm run lint` runs `oxlint --deny-warnings` — zero warnings tolerated.
 `.oxlintrc.json`'s `no-restricted-imports` rule bans `@/features/*/**` (its message points at the
-barrel); overrides exempt test files and the four files that legitimately
-import deep feature paths (listed above).
+barrel), `@/lib/api/client|stream|query-client|queries/*` and `sonner`; it is off for
+`src/lib/api/**`, `src/components/ui/sonner.tsx`, `src/test/query-harness.tsx`, test files and
+the four files that legitimately import deep feature paths (listed above).
 
 **Fast Refresh:** component files export only components; constants/hooks/helpers live in
 sibling `.ts` files (e.g. `ui/*-variants.ts`, `reports/use-report-doc.ts`, `workspace/section-context.ts`

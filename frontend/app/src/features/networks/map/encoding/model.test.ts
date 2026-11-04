@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { MapSourcesResponse, SourceEntry } from "@/lib/api/client"
+import type { MapSourcesResponse, SourceEntry } from "@/lib/api/types"
 import {
   anyTimeVarying,
   channelLabel,

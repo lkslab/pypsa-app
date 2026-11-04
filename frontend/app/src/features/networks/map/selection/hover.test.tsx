@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import { MapHoverCard } from "./hover"
 import type { BusTable } from "../data/tables"
 

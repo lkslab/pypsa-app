@@ -4,23 +4,26 @@
  * invalidation key or catches an ApiError itself. Mutations declare their own
  * invalidations, their success toast and `onError: showApiError`.
  *
- * One call deliberately stays outside, because react-query's cache is
- * not what it needs:
- *   - session bootstrap (stores/auth.ts) branches on auth_enabled, and 401 for
- *     an anonymous session in server mode, to decide the app's mode before any of
- *     this exists.
- * Anything else that talks to the backend belongs under this directory.
+ * Nothing that talks to the backend lives outside lib/api/: `fetch(`,
+ * `new EventSource(` and `useMutation(` appear only under it, and the client, the
+ * stream and the query client stay internal. oxlint and layers.test.ts enforce
+ * this, and that only the listed files opt a read out of the error boundary.
+ * Components import `toast` from here too, never from sonner.
  *
  * Deletes reset the detail query and never touch the workspace. The rest of lib/ is a leaf.
  *
+ * The rule: every read is a `queryOptions()` factory plus a `use<Thing>` hook
+ * that wraps it, and keys colocate per domain, each file exporting its
+ * `<domain>Keys` (one root literal per domain, no root shared between files).
+ * Mutations name the keys they stale through those factories, never a literal.
+ * The only bypasses are the ones the lint rules permit; keys.test.ts
+ * checks the key side structurally.
+ *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
- * feedback, settings, charts), keys.ts for the cache-key factories every hook and mutation draws
- * from (plus the invalidations that pair an owner list with its admin mirror),
- * and shared.ts for the filter AST and the error toast. This barrel is the
- * module's public surface: every caller imports `@/lib/api/queries` rather
- * than a file underneath it.
+ * feedback, settings, charts), and shared.ts for the filter AST and the error
+ * toast. This barrel is the module's public surface: every caller imports
+ * `@/lib/api/queries` rather than a file underneath it.
  */
-export * from "./keys"
 export * from "./shared"
 export * from "./auth"
 export * from "./networks"

@@ -10,7 +10,7 @@ import type {
   XAXisComponentOption,
   YAXisComponentOption,
 } from "echarts"
-import type { ChartRenderResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartStyle } from "../style"
 import type { CompileOptions, TablePayload } from "./types"
 

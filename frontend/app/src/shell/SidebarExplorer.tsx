@@ -1,5 +1,7 @@
 /** The current project's explorer, one foldable category per explorer kind. */
+import { useQueryClient } from "@tanstack/react-query"
 import { Fragment, useMemo, useState, type ReactNode } from "react"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { ChevronDown, ChevronRight, CircleAlert, Plus } from "lucide-react"
 import { EmptyList } from "@/components/list-rows"
 import { Badge } from "@/components/ui/badge"
@@ -92,7 +94,7 @@ function CategoryBadge({ badge }: { badge: NonNullable<ExplorerSectionModel["bad
 
 const sameRef = (a: LinkRef | null, b: LinkRef) => a?.kind === b.kind && a.id === b.id
 
-export function SidebarExplorer({ expanded }: { expanded: boolean }) {
+function ExplorerBody({ expanded }: { expanded: boolean }) {
   const projectId = useProjectId()
   const { data: project } = useProject(projectId)
   const pins = useShellStore((s) => (projectId ? s.pins[projectId] : undefined))
@@ -117,6 +119,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
       ? { kind: activeDesc.kind, id: kindOf(activeDesc).key(activeDesc), mode: "tab" }
       : null
 
+  const queryClient = useQueryClient()
   const editable = !!project && canEdit(project.effective_role)
   const sections = useMemo(
     () =>
@@ -128,13 +131,14 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
             foldedKinds,
             canEdit: editable,
             open: openTab,
+            queryClient,
             activeKey,
             source,
           })
         : [],
     // `lists` is rebuilt each render; its contents change only with the queries.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectId, ...lists.flatMap((l) => [l.items, l.isError, l.unavailable]), pins, foldedKinds, editable, activeKey, live, activeDesc],
+    [projectId, ...lists.flatMap((l) => [l.items, l.unavailable]), pins, foldedKinds, editable, queryClient, activeKey, live, activeDesc],
   )
 
   if (!expanded || !projectId) return null
@@ -197,9 +201,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           badge={section.badge && <CategoryBadge badge={section.badge} />}
           actions={section.actions}
         >
-          {section.body.state === "error" ? (
-            <EmptyList>Could not load {section.label.toLowerCase()}.</EmptyList>
-          ) : section.body.state === "empty" ? (
+          {section.body.state === "empty" ? (
             <EmptyList>{section.body.message}</EmptyList>
           ) : (
             // One keyed array, so a row moving between pinned and unpinned keeps its focus.
@@ -214,5 +216,14 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
         </Category>
       ))}
     </div>
+  )
+}
+
+export function SidebarExplorer({ expanded }: { expanded: boolean }) {
+  const projectId = useProjectId()
+  return (
+    <QueryBoundary resetKey={projectId} notFound={null}>
+      <ExplorerBody expanded={expanded} />
+    </QueryBoundary>
   )
 }

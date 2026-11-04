@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ChartRenderResponse, ComponentDataResponse, NetworkDetail } from "@/lib/api/client"
+import type { ChartRenderResponse, ComponentDataResponse, NetworkDetail } from "@/lib/api/types"
 import { CARRIER_ALIASES, buildCarrierMap, carrierColor, carrierName, hashColor } from "./carriers"
 import { CARRIER_TOKENS } from "./chart-tokens"
 import { liftForDark } from "./colour"

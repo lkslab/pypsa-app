@@ -3,37 +3,34 @@
  * elsewhere stays, unattributed. A project they own alone refuses the delete
  * with a 409. These tests pin that wording and the refusal path.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { DeleteSessionConfirm, DeleteUserConfirm } from "./confirms"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  http.route("/api/v1/admin/users/u1", { message: "deleted" }, 200)
+  http.route("/api/v1/agent/sessions/s1", null, 204)
+  http.route("/api/v1/admin/sessions/s1", null, 204)
 })
 
 const setup = () => {
   const onOpenChange = vi.fn()
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <DeleteUserConfirm
-        request={{ kind: "deleteUser", id: "u1", label: "maggie" }}
-        onOpenChange={onOpenChange}
-      />
-    </Wrapper>,
+  renderApp(
+    <DeleteUserConfirm
+      request={{ kind: "deleteUser", id: "u1", label: "maggie" }}
+      onOpenChange={onOpenChange}
+    />,
+    { stub: http },
   )
   return { onOpenChange }
 }
 
-const deleted = () => http.requests.find((r) => r.method === "DELETE")
+const deleted = () => apiRequests(http).find((r) => r.method === "DELETE")
 
 describe("DeleteUserConfirm", () => {
   it("states what deleting the account removes and keeps", () => {
@@ -51,7 +48,7 @@ describe("DeleteUserConfirm", () => {
 
   it("renders the sole-owner refusal detail verbatim on a 409", async () => {
     setup()
-    http.reply({ detail: "User still owns 2 project(s)" }, 409)
+    http.route("/api/v1/admin/users/u1", { detail: "User still owns 2 project(s)" }, 409)
 
     await userEvent.click(screen.getByRole("button", { name: "Delete user" }))
     expect(await screen.findByText("User still owns 2 project(s)")).toBeInTheDocument()
@@ -69,14 +66,12 @@ describe("DeleteUserConfirm", () => {
 describe("DeleteSessionConfirm", () => {
   const setupSession = (admin?: boolean) => {
     const onOpenChange = vi.fn()
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <DeleteSessionConfirm
-          request={{ kind: "deleteSession", id: "s1", label: "Grid study", admin }}
-          onOpenChange={onOpenChange}
-        />
-      </Wrapper>,
+    renderApp(
+      <DeleteSessionConfirm
+        request={{ kind: "deleteSession", id: "s1", label: "Grid study", admin }}
+        onOpenChange={onOpenChange}
+      />,
+      { stub: http },
     )
     return { onOpenChange }
   }

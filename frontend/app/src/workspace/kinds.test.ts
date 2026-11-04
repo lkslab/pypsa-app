@@ -1,17 +1,13 @@
+import { QueryClient } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkEntry, RunListResponse, RunResponse } from "@/lib/api/client"
-import { createProjectReport } from "@/lib/api/queries"
+import type { NetworkEntry, RunListResponse, RunResponse } from "@/lib/api/types"
 import { useDialogStore } from "@/stores/dialogs"
+import { EMPTY_CONTENTS, stubFetch } from "@/test/query-harness"
 import { pushFields, resolveLocation, resolveTab, tabHref, tabKey } from "./codec"
 import { parseProjectTabs } from "./persistence"
 import { allFields, KINDS, kindOf, type FieldName, type TabDescriptor } from "./kinds"
 import { nonDefault } from "./field-probe"
 import type { ExplorerCtx, ExplorerKind, SectionDef, TabEntry, TabKind } from "./types"
-
-vi.mock("@/lib/api/queries", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api/queries")>()),
-  createProjectReport: vi.fn(),
-}))
 
 const run = (status: RunResponse["status"]): RunResponse => ({
   id: "r1",
@@ -367,7 +363,7 @@ describe("registry", () => {
 })
 
 describe("explorer contract", () => {
-  const ctx = (canEdit: boolean, open = vi.fn()): ExplorerCtx => ({ projectId: "p1", canEdit, open })
+  const ctx = (canEdit: boolean, open = vi.fn()): ExplorerCtx => ({ projectId: "p1", canEdit, open, queryClient: new QueryClient() })
   const net = (over: Partial<NetworkEntry>) =>
     ({ path: "results/networks/base.nc", name: "base", state: "ready", origin: "workflow", ...over }) as NetworkEntry
   const listedRun = (status: string) => ({ ...run("RUNNING"), status }) as RunListResponse["data"][number]
@@ -409,13 +405,15 @@ describe("explorer contract", () => {
     })
 
     it("opens the report it creates", async () => {
-      vi.mocked(createProjectReport).mockResolvedValue({ id: "new1" } as never)
+      const http = stubFetch()
+      http.route("/api/v1/reports/", { id: "new1", name: "New report", project_id: "p1" }, 201)
+      http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
       const open = vi.fn()
       const [create] = explorer.categoryActions(ctx(true, open))
       expect(create.label).toBe("New report")
       create.onSelect()
       await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ kind: "report", reportId: "new1", projectId: "p1" }))
-      expect(createProjectReport).toHaveBeenCalledWith("p1")
+      expect(http.requests.find((r) => r.method === "POST")?.body).toMatchObject({ project_id: "p1" })
     })
   })
 

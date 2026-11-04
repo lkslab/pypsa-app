@@ -7,7 +7,7 @@ import { X } from "lucide-react"
 import { Toolbar } from "@/workspace"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { MapGeoResponse, MapSourcesResponse } from "@/lib/api/client"
+import type { MapGeoResponse, MapSourcesResponse } from "@/lib/api/types"
 import { EncodingChips, MoreEditor } from "./editor"
 import type { MapEncoding } from "./use-encoding"
 

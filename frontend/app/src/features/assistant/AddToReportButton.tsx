@@ -6,9 +6,8 @@
 import { useContext } from "react"
 import { useNavigate } from "react-router"
 import { FilePlus2 } from "lucide-react"
-import { toast } from "sonner"
 import { IconButton } from "@/components/icon-button"
-import { showApiError, useAppendReport } from "@/lib/api/queries"
+import { showApiError, useAppendReport, toast } from "@/lib/api/queries"
 import { tabHref, useFocusedDescriptor } from "@/workspace"
 import { SessionReportContext } from "./session-report"
 

@@ -6,12 +6,11 @@
  * the typed text.
  */
 import { type ReactNode, useState } from "react"
-import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import { Input } from "@/components/ui/input"
-import type { UserPublicResponse } from "@/lib/api/client"
-import { lookupMember, showApiError, useMemberLookup } from "@/lib/api/queries"
+import type { UserPublicResponse } from "@/lib/api/types"
+import { lookupMember, showApiError, useMemberLookup, toast } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 
@@ -36,7 +35,7 @@ export function MemberPicker({ projectId, onPick, disabled, beforeAdd }: MemberP
 function LookupPicker({ projectId, onPick, disabled }: MemberPickerProps) {
   const [query, setQuery] = useState("")
   const [pickedId, setPickedId] = useState<string | null>(null)
-  const { data } = useMemberLookup(projectId, query, true)
+  const { data } = useMemberLookup(projectId, query)
   const users = data?.data ?? []
   const options = users.map((u) => ({ value: u.id, label: u.username }))
 

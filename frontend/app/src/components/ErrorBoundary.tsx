@@ -10,7 +10,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
  * error, so a boundary keyed by location retries on navigation.
  */
 export class ErrorBoundary extends Component<
-  { children: ReactNode; resetKey?: unknown },
+  {
+    children: ReactNode
+    resetKey?: unknown
+    /** Replaces the default disclosure; `reset` clears the caught error. */
+    fallback?: (error: Error, reset: () => void) => ReactNode
+  },
   { error: Error | null; resetKey?: unknown }
 > {
   state: { error: Error | null; resetKey?: unknown } = { error: null }
@@ -31,23 +36,29 @@ export class ErrorBoundary extends Component<
     const { error } = this.state
     if (!error) return this.props.children
 
-    return (
-      <div className="flex h-full flex-col items-start gap-3 p-6">
-        <p className="text-sm">This view could not be displayed.</p>
-        <Collapsible>
-          <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="-ml-3" />}>
-            Show details
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <pre className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">
-              {error.message}
-            </pre>
-          </CollapsibleContent>
-        </Collapsible>
-        <Button variant="outline" size="sm" onClick={() => this.setState({ error: null })}>
-          Reload view
-        </Button>
-      </div>
-    )
+    const reset = () => this.setState({ error: null })
+    return this.props.fallback ? this.props.fallback(error, reset) : <ErrorDisclosure error={error} reset={reset} />
   }
+}
+
+/** The default fallback: a plain line, the exception text behind a disclosure, a reload. */
+export function ErrorDisclosure({ error, reset }: { error: Error; reset: () => void }) {
+  return (
+    <div className="flex h-full flex-col items-start gap-3 p-6">
+      <p className="text-sm">This view could not be displayed.</p>
+      <Collapsible>
+        <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="-ml-3" />}>
+          Show details
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <pre className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+            {error.message}
+          </pre>
+        </CollapsibleContent>
+      </Collapsible>
+      <Button variant="outline" size="sm" onClick={reset}>
+        Reload view
+      </Button>
+    </div>
+  )
 }

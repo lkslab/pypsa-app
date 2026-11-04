@@ -3,7 +3,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { EChart, type ECharts } from "@/components/chart"
-import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/client"
+import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/types"
 import { useChartRender } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/lib/theme"
@@ -51,7 +51,7 @@ export function ChartView({
   /** The live instance and the payload it draws, as they change. */
   onChart?: (chart: ECharts | null, payload: ChartRenderResponse | null) => void
 }) {
-  const { data, error, isPending } = useChartRender(projectId, definition)
+  const { data, error, isPending } = useChartRender(projectId, definition, { throwOnError: false })
   const isDark = useIsDark()
   const [ref, width] = useSlotWidth()
   const [chart, setChart] = useState<ECharts | null>(null)

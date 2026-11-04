@@ -1,6 +1,6 @@
 /** The channel tables: one source's values payload joined to its members at a frame. */
 
-import type { SourceValuesResponse } from "@/lib/api/client"
+import type { SourceValuesResponse } from "@/lib/api/types"
 import { frameValues } from "../time/axis"
 
 /** A small per-bus table: one row per (bus, carrier), joined to a single source's values. */

@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/icon-button"
 import { Spinner } from "@/components/ui/spinner"
-import { EmptyList, ErrorState, Row } from "@/components/list-rows"
+import { EmptyList, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { encodeUrlPath } from "@/lib/url-path"
@@ -112,10 +112,9 @@ function DirNode({
   live: boolean
   expansion: Expansion
 }) {
-  const { data, isLoading, error, refetch } = useWorkdirDir(projectId, path, live)
+  const { data, isLoading } = useWorkdirDir(projectId, path, live)
 
   if (isLoading) return <Spinner className="py-2" />
-  if (error) return <ErrorState error={error} onRetry={() => refetch()} />
   if (!data || data.entries.length === 0)
     return <EmptyList>{path === "" ? "No files yet." : "Empty"}</EmptyList>
 

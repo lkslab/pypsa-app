@@ -1,13 +1,9 @@
 /** Status drives which lifecycle action a row offers, pending gets Approve/Reject, active gets Disable, disabled gets Enable, and each must hit its matching endpoint. */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { beforeEach, describe, expect, it } from "vitest"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { UsersTab } from "./UsersTab"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
@@ -26,16 +22,15 @@ const user = (status: "pending" | "active" | "disabled", role: "admin" | "member
 })
 
 const setup = (status: "pending" | "active" | "disabled", role: "admin" | "member" = "member") => {
+  const row = user(status, role)
+  for (const action of ["approve", "disable", "enable"])
+    http.route(`/api/v1/admin/users/u1/${action}`, row, 200)
+  http.route("/api/v1/admin/users/u1/role", row, 200)
   http.route("/api/v1/admin/users", {
-    data: [user(status, role)],
+    data: [row],
     meta: { count: 1, limit: 200, offset: 0, total: 1 },
   })
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <UsersTab />
-    </Wrapper>,
-  )
+  renderApp(<UsersTab />, { stub: http })
 }
 
 const openMenu = async () => {
@@ -43,8 +38,8 @@ const openMenu = async () => {
   await userEvent.click(screen.getByRole("button", { name: "User actions" }))
 }
 
-const posted = (path: string) => http.requests.find((r) => r.method === "POST" && r.path === path)
-const patched = (path: string) => http.requests.find((r) => r.method === "PATCH" && r.path === path)
+const posted = (path: string) => apiRequests(http).find((r) => r.method === "POST" && r.path === path)
+const patched = (path: string) => apiRequests(http).find((r) => r.method === "PATCH" && r.path === path)
 
 describe("UsersTab", () => {
   it("approves a pending user", async () => {

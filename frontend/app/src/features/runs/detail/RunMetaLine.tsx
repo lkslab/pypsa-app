@@ -3,7 +3,7 @@ import { Calendar, FileText, GitBranch, MessageSquare, Server } from "lucide-rea
 import { Badge } from "@/components/ui/badge"
 import { DateTime } from "@/components/date-time"
 import { isTerminalRun } from "@/lib/api/queries"
-import type { RunResponse } from "@/lib/api/client"
+import type { RunResponse } from "@/lib/api/types"
 import { ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showChat } from "@/workspace"

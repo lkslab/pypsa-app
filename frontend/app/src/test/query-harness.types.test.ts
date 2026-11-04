@@ -49,17 +49,10 @@ export function routeTypeContract(stub: FetchStub): void {
   stub.route("/api/v1/projects/p1/files", (request) => ({ echoed: request.url }))
 }
 
-it("serves a routed body and falls through to {} for unrouted paths", async () => {
+it("serves a routed body", async () => {
   const http = stubFetch()
   http.route("/api/v1/projects/p1/networks", { data: [] })
 
   const routed = await fetch("http://localhost/api/v1/projects/p1/networks")
   expect(await routed.json()).toEqual({ data: [] })
-
-  const unrouted = await fetch("http://localhost/api/v1/unrouted")
-  expect(await unrouted.json()).toEqual({})
-
-  // A project's network listing is read everywhere, so it defaults to an empty one.
-  const listing = await fetch("http://localhost/api/v1/projects/p7/networks")
-  expect(await listing.json()).toEqual({ data: [] })
 })

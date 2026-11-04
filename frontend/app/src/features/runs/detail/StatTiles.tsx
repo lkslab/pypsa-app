@@ -1,6 +1,6 @@
 import { format } from "date-fns"
 import { isTerminalRun } from "@/lib/api/queries"
-import type { RunJobsResponse, RunResponse } from "@/lib/api/client"
+import type { RunJobsResponse, RunResponse } from "@/lib/api/types"
 import { formatDuration, formatMb, formatSeconds, parseServerDate, percentOf } from "@/lib/format"
 import { useTick } from "@/lib/use-tick"
 import { cn } from "@/lib/utils"

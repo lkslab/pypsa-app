@@ -1,10 +1,10 @@
 /** The admin feedback list: ratings and reports side by side, a row opens the
  * conversation snapshot (ratings) or the report's context (everything else). */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import type { FeedbackAdminResponse } from "@/lib/api/client"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import type { FeedbackAdminResponse } from "@/lib/api/types"
 import { FeedbackTab } from "./FeedbackTab"
 
 let http: FetchStub
@@ -82,12 +82,7 @@ const setup = (data: FeedbackAdminResponse[] = [rating, bugReport]) => {
     data,
     meta: { count: data.length, limit: 25, offset: 0, total: data.length },
   })
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <FeedbackTab />
-    </Wrapper>,
-  )
+  renderApp(<FeedbackTab />, { stub: http })
 }
 
 describe("FeedbackTab", () => {
@@ -111,7 +106,9 @@ describe("FeedbackTab", () => {
     await userEvent.click(await screen.findByText("Bug"))
 
     await waitFor(() => {
-      const last = http.requests.filter((r) => r.path === "/api/v1/admin/feedback").at(-1)
+      const last = apiRequests(http)
+        .filter((r) => r.path === "/api/v1/admin/feedback")
+        .at(-1)
       expect(last).toBeDefined()
       const filterQ = new URL(last!.url).searchParams.get("filter_q")
       expect(filterQ).toBeTruthy()

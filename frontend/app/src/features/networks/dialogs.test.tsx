@@ -3,36 +3,29 @@
  * get out of the way. An import runs for minutes, so a dialog that waits for it
  * holds the whole UI hostage — the closing is the behaviour under test here.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
-import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth-provider"
 import type { components } from "@/lib/api/schema"
-import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { NETWORK_ENTRY, PROJECT, VERSION, apiRequests, renderApp, routeProject, stubFetch, toasts, type FetchStub, type RenderAppOptions } from "@/test/query-harness"
 import { UploadNetworkDialog } from "./dialogs"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
-beforeEach(() => {
-  http = stubFetch()
-})
-
 const PROJECT_ID = "p1"
 
-const setup = () => {
+beforeEach(() => {
+  http = stubFetch()
+  routeProject(http, { ...PROJECT, id: PROJECT_ID })
+  // An import answers with the stored entry, and the project the upload lands in is re-read after it.
+  http.route(`/api/v1/projects/${PROJECT_ID}/networks/upload`, NETWORK_ENTRY, 202)
+  http.route(`/api/v1/projects/${PROJECT_ID}/networks/upload-url`, NETWORK_ENTRY, 202)
+})
+
+const setup = (auth?: RenderAppOptions["auth"]) => {
   const onOpenChange = vi.fn()
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <UploadNetworkDialog open onOpenChange={onOpenChange} projectId={PROJECT_ID} />
-    </Wrapper>,
-  )
+  renderApp(<UploadNetworkDialog open onOpenChange={onOpenChange} projectId={PROJECT_ID} />, { stub: http, auth })
   return { onOpenChange }
 }
 
@@ -75,10 +68,10 @@ describe("UploadNetworkDialog", () => {
       expect(onOpenChange).toHaveBeenCalledWith(false)
       await waitFor(() =>
         expect(
-          http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url"),
+          apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url"),
         ).toBe(true),
       )
-      const post = http.requests.find(
+      const post = apiRequests(http).find(
         (r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url",
       )
       expect(post?.body).toEqual({ url })
@@ -97,9 +90,10 @@ describe("UploadNetworkDialog", () => {
     // Method and path only: the fetch stub cannot read a FormData body.
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
+        apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
+    await waitFor(() => expect(toasts().map((t) => t.message)).toContain("Upload received"))
   })
 
   it.each(["grid.h5", "grid.xlsx"])("also accepts a %s upload", async (name) => {
@@ -113,7 +107,7 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
+        apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -129,7 +123,7 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
+        apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -139,9 +133,9 @@ describe("UploadNetworkDialog", () => {
     const file = new File(["plain"], "notes.txt", { type: "text/plain" })
     fireEvent.change(fileInput(), { target: { files: [file] } })
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    await waitFor(() => expect(toasts().filter((t) => t.kind === "error")).toHaveLength(1))
     expect(importButton()).toBeDisabled()
-    expect(http.requests.some((r) => r.method === "POST")).toBe(false)
+    expect(apiRequests(http).some((r) => r.method === "POST")).toBe(false)
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 
@@ -162,7 +156,7 @@ describe("UploadNetworkDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
 
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
-    expect(http.requests.some((r) => r.method === "POST")).toBe(false)
+    expect(apiRequests(http).some((r) => r.method === "POST")).toBe(false)
   })
 })
 
@@ -173,13 +167,15 @@ describe("UploadNetworkDialog", () => {
  */
 describe("UploadNetworkDialog with no project", () => {
   const setupNoProject = () => {
+    http.route("/api/v1/projects/p9/networks/upload", NETWORK_ENTRY, 202)
+    http.route("/api/v1/projects/p9/networks/upload-url", NETWORK_ENTRY, 202)
     const onOpenChange = vi.fn()
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
+    renderApp(
+      <>
         <UploadNetworkDialog open onOpenChange={onOpenChange} />
         <LocationProbe />
-      </Wrapper>,
+      </>,
+      { stub: http },
     )
     return { onOpenChange }
   }
@@ -194,20 +190,20 @@ describe("UploadNetworkDialog with no project", () => {
     await userEvent.click(importButton())
 
     await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      const post = apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
       expect(post?.body).toEqual({ name: "grid" })
     })
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/projects/p9"))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload"),
+        apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload"),
       ).toBe(true),
     )
     // The project is created, and only then imported into, never the other
     // way around, which would have nothing to import into yet.
-    const projectIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    const importIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload")
+    const projectIdx = apiRequests(http).findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+    const importIdx = apiRequests(http).findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload")
     expect(importIdx).toBeGreaterThan(projectIdx)
   })
 
@@ -221,24 +217,24 @@ describe("UploadNetworkDialog with no project", () => {
     await userEvent.click(importButton())
 
     await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      const post = apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
       expect(post?.body).toEqual({ name: "grid" })
     })
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/projects/p9"))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload-url"),
+        apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload-url"),
       ).toBe(true),
     )
     // Filed under the project the dialog just created for it, and only after
     // that project existed to be filed under.
-    const projectIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    const importIdx = http.requests.findIndex(
+    const projectIdx = apiRequests(http).findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+    const importIdx = apiRequests(http).findIndex(
       (r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload-url",
     )
     expect(importIdx).toBeGreaterThan(projectIdx)
-    expect(http.requests[importIdx]?.body).toEqual({ url: "https://example.org/data/grid.nc" })
+    expect(apiRequests(http)[importIdx]?.body).toEqual({ url: "https://example.org/data/grid.nc" })
   })
 
   it("leaves the project unnamed when a URL reduces to nothing but slashes", async () => {
@@ -251,7 +247,7 @@ describe("UploadNetworkDialog with no project", () => {
     fireEvent.submit(input.closest("form")!)
 
     await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      const post = apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
       expect(post?.body).toEqual({})
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
@@ -264,7 +260,7 @@ describe("UploadNetworkDialog with no project", () => {
     await userEvent.click(importButton())
 
     await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      const post = apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
       expect(post?.body).toEqual({})
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
@@ -277,7 +273,7 @@ describe("UploadNetworkDialog with no project", () => {
     await userEvent.click(importButton())
 
     await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+      const post = apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
       expect(post?.body).toEqual({ name: "My Grid" })
     })
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
@@ -287,17 +283,7 @@ describe("UploadNetworkDialog with no project", () => {
 /** Local mode uploads like a server; Open from disk is the in-place alternative. */
 describe("UploadNetworkDialog in local mode", () => {
   const setupLocal = () => {
-    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
-    const onOpenChange = vi.fn()
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <AuthProvider>
-          <UploadNetworkDialog open onOpenChange={onOpenChange} projectId={PROJECT_ID} />
-        </AuthProvider>
-      </Wrapper>,
-    )
-    return { onOpenChange }
+    return setup({ version: { mode: "local", auth: { ...VERSION.auth, enabled: false }, runs_enabled: true } })
   }
 
   it("posts a picked file to the project upload route", async () => {
@@ -308,7 +294,7 @@ describe("UploadNetworkDialog in local mode", () => {
     await userEvent.click(importButton())
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
+        apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })

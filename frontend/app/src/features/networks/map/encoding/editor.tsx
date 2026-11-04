@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Toggle } from "@/components/ui/toggle"
-import type { MapSourcesResponse } from "@/lib/api/client"
+import type { MapSourcesResponse } from "@/lib/api/types"
 import {
   channelLabel,
   pickerGroups,

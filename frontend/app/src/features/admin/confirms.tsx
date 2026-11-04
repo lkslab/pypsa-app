@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { errorMessage } from "@/lib/api/client"
 import { useAdminDeleteSession, useDeleteAgentSession, useDeleteUser } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 
@@ -37,7 +36,7 @@ export function DeleteUserConfirm({
         return remove
           .mutateAsync(request.id)
           .then(() => onOpenChange(false))
-          .catch((err: unknown) => setRefusal(errorMessage(err)))
+          .catch((err: unknown) => setRefusal(err instanceof Error ? err.message : String(err)))
       }}
       onOpenChange={onOpenChange}
     />

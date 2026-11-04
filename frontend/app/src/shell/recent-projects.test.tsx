@@ -1,15 +1,15 @@
 /**
  * useRecentProjects: the switcher's menu and the off-project sidebar body
  * share this resolution. Exercised through the real useProjects query and
- * the layout store (the shared harness's stubFetch/testQueryClient), not a
+ * the layout store (the shared harness's strict stubFetch), not a
  * wholesale @/lib/api/queries mock, so RECENTS_CAP truncation is pinned
  * against a real request/response shape rather than a mocked hook.
  */
-import { renderHook, waitFor } from "@testing-library/react"
+import { waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import { useTabStore } from "@/workspace"
 import { useShellStore } from "./store"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { renderAppHook, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useRecentProjects } from "./recent-projects"
 
 let http: FetchStub
@@ -44,7 +44,7 @@ describe("useRecentProjects", () => {
     routeProjects(ids)
     useShellStore.setState({ recentProjects: ids })
 
-    const { result } = renderHook(() => useRecentProjects(), { wrapper: wrapper(testQueryClient()) })
+    const { result } = renderAppHook(() => useRecentProjects(), { stub: http })
 
     await waitFor(() => expect(result.current.isPending).toBe(false))
     expect(result.current.projects.map((p) => p.id)).toEqual(["P1", "P2", "P3", "P4", "P5"])
@@ -56,7 +56,7 @@ describe("useRecentProjects", () => {
     useShellStore.setState({ recentProjects: ["P1", "P2", "P3", "P4", "P5"] })
     useTabStore.setState({ activeProjectId: "P9" })
 
-    const { result } = renderHook(() => useRecentProjects(), { wrapper: wrapper(testQueryClient()) })
+    const { result } = renderAppHook(() => useRecentProjects(), { stub: http })
 
     await waitFor(() => expect(result.current.isPending).toBe(false))
     // P9 (the URL project, not yet in recents) leads, still capped at five.
@@ -67,7 +67,7 @@ describe("useRecentProjects", () => {
     routeProjects(["P1"])
     useShellStore.setState({ recentProjects: ["P1", "Deleted"] })
 
-    const { result } = renderHook(() => useRecentProjects(), { wrapper: wrapper(testQueryClient()) })
+    const { result } = renderAppHook(() => useRecentProjects(), { stub: http })
 
     await waitFor(() => expect(result.current.isPending).toBe(false))
     expect(result.current.projects.map((p) => p.id)).toEqual(["P1"])

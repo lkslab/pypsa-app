@@ -35,7 +35,8 @@ import {
 } from "@/components/ui/sidebar"
 import { isMac, KEYS } from "@/lib/keys"
 import { readJson, writeJson } from "@/lib/storage"
-import { logout, useAuth } from "@/stores/auth"
+import { useLogout } from "@/lib/api/queries"
+import { useAuth } from "@/stores/auth"
 import { openSettings, showDialog } from "@/stores/dialogs"
 import { useShellStore } from "./store"
 import { ProjectSwitcher } from "./ProjectSwitcher"
@@ -121,6 +122,7 @@ function LogoLink() {
 
 function AccountMenu() {
   const { mode, user } = useAuth()
+  const logout = useLogout()
   if (mode !== "authenticated" || !user) return null
 
   return (
@@ -161,7 +163,7 @@ function AccountMenu() {
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={logout}>
+          <DropdownMenuItem onClick={() => logout.mutate()}>
             <LogOut className="size-4" />
             Log out
           </DropdownMenuItem>

@@ -1,16 +1,13 @@
 /** Render test for the explorer, one test per surface. */
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { Route, Routes, useLocation, useNavigate } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { queryClient } from "@/lib/api/query-client"
-import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/workspace"
 import { UrlSync } from "@/workspace"
 import { useShellStore } from "./store"
-import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, PROJECT, RUN, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { AppDialogs } from "./AppDialogs"
 import { SidebarExplorer } from "./SidebarExplorer"
 
@@ -52,26 +49,6 @@ const runRow = (
   status: (typeof RUN)["status"] = "COMPLETED",
 ) => ({ ...RUN, id, project_id: "A", configfile, created_at, status })
 
-const AUTH: AuthState = {
-  mode: "authenticated",
-  deploymentMode: "server",
-  user: null,
-  version: null,
-  runsEnabled: true,
-  agent: "unconfigured",
-  agentModels: [],
-  execEnabled: false,
-  setupRequired: false,
-  registrationEnabled: false,
-  passwordLoginEnabled: true,
-  oidcEnabled: false,
-  oidcProviderName: null,
-  isAdmin: false,
-  canAdminister: false,
-  canConfigureModels: false,
-  sharing: { instanceVisible: false, memberLookup: false },
-}
-
 let fetchStub: FetchStub
 
 beforeEach(() => {
@@ -82,6 +59,7 @@ beforeEach(() => {
   useShellStore.setState({ foldedKinds: [], pins: {} })
   useDialogStore.setState({ open: null })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
+  fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
   fetchStub.route(NETWORKS, { data: [] })
 })
@@ -99,15 +77,13 @@ const path = () => screen.getByTestId("path").textContent
 
 function renderExplorer(initialPath = "/projects/A", expanded = true, runsEnabled = false) {
   useTabStore.setState({ activeProjectId: initialPath.match(/^\/projects\/([^/]+)/)?.[1] ?? null })
-  return render(
-    <AuthContext.Provider value={{ ...AUTH, runsEnabled }}>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <QueryClientProvider client={testQueryClient()}>
-          <SidebarExplorer expanded={expanded} />
-          <Probe />
-        </QueryClientProvider>
-      </MemoryRouter>
-    </AuthContext.Provider>,
+  return renderApp(
+    <>
+      <header>Sidebar header</header>
+      <SidebarExplorer expanded={expanded} />
+      <Probe />
+    </>,
+    { route: initialPath, stub: fetchStub, auth: { version: { runs_enabled: runsEnabled } } },
   )
 }
 
@@ -124,11 +100,21 @@ const titlesInOrder = (titles: string[]): string[] =>
     .filter((t) => titles.includes(t))
 
 describe("SidebarExplorer", () => {
+  it("renders a failed list as an error state inside the explorer, the header staying", async () => {
+    fetchStub.route(NETWORKS, { detail: "Listing unavailable" }, 500)
+    renderExplorer()
+
+    expect(await screen.findByText("Listing unavailable")).toBeInTheDocument()
+    expect(screen.getByText("Sidebar header")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
+  })
+
   it("renders the headings in order with their counts", async () => {
     routeNetworks([network("n1", "Net one"), network("n2", "Net two")])
     renderWithRuns([runRow("r1", "config/a.yaml")])
 
-    const headings = await screen.findAllByRole("button", { name: /^(Networks|Reports|Runs)$/ })
+    await screen.findByRole("button", { name: "Runs" }) // runs_enabled arrives with the routed version
+    const headings = screen.getAllByRole("button", { name: /^(Networks|Reports|Runs)$/ })
     expect(headings.map((h) => h.textContent)).toEqual(["Reports", "Networks", "Runs"])
     await screen.findByText("Net two")
     expect(screen.getByRole("button", { name: "Networks" }).parentElement).toHaveTextContent("Networks2")
@@ -207,9 +193,8 @@ describe("SidebarExplorer", () => {
     expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: "A" })
   })
 
-  // createProjectReport invalidates through the singleton query client, so this test mounts against it.
+  // createProjectReport invalidates on the client SidebarExplorer hands it, the one renderApp mounts.
   it("creates a report from the Reports action and opens it as a tab", async () => {
-    queryClient.clear()
     // Starting with no active project lets UrlSync create the slice, as landing on a project does.
     useTabStore.setState({ projects: {}, activeProjectId: null })
     fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
@@ -226,28 +211,24 @@ describe("SidebarExplorer", () => {
       },
       200,
     )
-    render(
-      <MemoryRouter initialEntries={["/projects/A"]}>
-        <QueryClientProvider client={queryClient}>
-          <Routes>
-            <Route
-              path="projects/:projectId/*"
-              element={
-                <>
-                  <SidebarExplorer expanded />
-                  <UrlSync />
-                </>
-              }
-            />
-          </Routes>
-        </QueryClientProvider>
-      </MemoryRouter>,
+    renderApp(
+      <Routes>
+        <Route
+          path="projects/:projectId/*"
+          element={
+            <>
+              <SidebarExplorer expanded />
+              <UrlSync />
+            </>
+          }
+        />
+      </Routes>,
+      { route: "/projects/A", stub: fetchStub },
     )
 
     await userEvent.click(await screen.findByRole("button", { name: "New report" }))
 
     await waitFor(() => expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]))
-    queryClient.clear()
   })
 
   it("moves a pinned row above the separator and keeps the pin across a rehydrate", async () => {
@@ -273,15 +254,12 @@ describe("SidebarExplorer", () => {
     routeNetworks([network("n1", "Base case", { origin: "upload" })])
     useShellStore.getState().togglePin("A", "network", "n1")
     expect(localStorage.getItem("pypsa-sidebar")).toContain("n1")
-    render(
-      <AuthContext.Provider value={{ ...AUTH, runsEnabled: false }}>
-        <MemoryRouter initialEntries={["/projects/A"]}>
-          <QueryClientProvider client={testQueryClient()}>
-            <SidebarExplorer expanded />
-            <AppDialogs />
-          </QueryClientProvider>
-        </MemoryRouter>
-      </AuthContext.Provider>,
+    renderApp(
+      <>
+        <SidebarExplorer expanded />
+        <AppDialogs />
+      </>,
+      { route: "/projects/A", stub: fetchStub, auth: { version: { runs_enabled: false } } },
     )
 
     const row = await screen.findByRole("button", { name: /base case/i })
@@ -318,6 +296,8 @@ describe("SidebarExplorer", () => {
 
   it("shows none of the previous project's runs after a project switch", async () => {
     fetchStub.route("/api/v1/projects/B/contents", EMPTY_CONTENTS)
+    fetchStub.route("/api/v1/projects/B/networks", { data: [] })
+    fetchStub.route("/api/v1/projects/B", { ...PROJECT, id: "B", name: "Beta" })
     fetchStub.route("/api/v1/runs/", { data: [runRow("r1", "config/a.yaml")], meta: { ...LIST_META, total: 1, count: 1 } })
     // B's runs never answer, so only a placeholder could fill its list.
     const stubbed = globalThis.fetch
@@ -340,15 +320,12 @@ describe("SidebarExplorer", () => {
         </button>
       )
     }
-    render(
-      <AuthContext.Provider value={AUTH}>
-        <MemoryRouter initialEntries={["/projects/A"]}>
-          <QueryClientProvider client={testQueryClient()}>
-            <SidebarExplorer expanded />
-            <Switch />
-          </QueryClientProvider>
-        </MemoryRouter>
-      </AuthContext.Provider>,
+    renderApp(
+      <>
+        <SidebarExplorer expanded />
+        <Switch />
+      </>,
+      { route: "/projects/A", stub: fetchStub, auth: { version: { runs_enabled: true } } },
     )
     await screen.findByText("a.yaml")
 

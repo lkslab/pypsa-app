@@ -1,14 +1,14 @@
 /**
- * Data layer for the report editor's `@` reference picker. Project-scoped
- * run, network and report candidates from their existing list endpoints, in
- * one `Promise.all`. A failed request drops that kind rather than the whole
- * picker, so a flaky list endpoint still leaves the other two usable; an
- * aborted one (the caller refetching on a later keystroke) drops silently,
- * anything else logs a warning naming the kind.
+ * Data layer for the report editor's `@` reference picker. Project-scoped run,
+ * network and report candidates read through the shared list hooks and
+ * filtered client-side on their labels, so typing after `@` issues no request
+ * of its own. A kind whose list has no data (loading or failed) contributes
+ * nothing, so one flaky list still leaves the other two usable.
  */
+import { useCallback } from "react"
 import type { RefKind } from "@/components/references/kinds"
-import type { RunStatus } from "@/lib/api/client"
-import { fetchProjectNetworks, fetchProjectReports, fetchRunPicks } from "@/lib/api/queries"
+import type { RunStatus } from "@/lib/api/types"
+import { useProjectNetworks, useProjectReports, useProjectRuns } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
@@ -21,80 +21,65 @@ export interface AtItem {
   status?: RunStatus
 }
 
+/** What the editor's `@` extension needs: a getter for the current `useAtItems` function.
+ *  A getter rather than a ref object, since tiptap deep-clones plain-object options. */
+export interface AtPickerOptions {
+  getItems: () => (query: string) => AtItem[]
+}
+
 /** Rows per kind on a bare `@` and after filtering. */
 export const AT_PAGE = 5
 
-function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === "AbortError"
-}
-
-/** Runs one kind's fetch for `fetchAtItems`: drops it to `[]` on any failure, the caller's
- *  contract, but only warns (naming `kind`) for a real failure, not the routine abort of a
- *  superseded request. */
-async function safely(kind: string, promise: Promise<AtItem[]>): Promise<AtItem[]> {
-  return promise.catch((err: unknown) => {
-    if (!isAbortError(err)) console.warn(`@ picker: ${kind} items failed`, err)
-    return []
-  })
-}
-
-async function fetchRunItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
-  const data = await fetchRunPicks(projectId, query, AT_PAGE, signal)
-  return data.map((r) => ({
-    kind: "run",
-    id: r.id,
-    // A list row is a `RunSummary`, not the `RunResponse` `KINDS.run.label` expects (it
-    // lacks `networks`), so this stays its own one-liner rather than reusing that spec.
-    label: r.configfile ?? runLabel(undefined, r.workflow),
-    meta: RUN_STATUS_LABEL[r.status],
-    status: r.status,
-  }))
-}
-
-async function fetchNetworkItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
-  const data = await fetchProjectNetworks(projectId, signal)
-  // The listing has no server-side search, and only a ready network has a record to cite.
-  const needle = query.toLowerCase()
-  return data
-    .filter((n) => n.state === "ready" && n.name.toLowerCase().includes(needle))
-    .slice(0, AT_PAGE)
-    .map((n) => ({
-      kind: "network",
-      id: n.path,
-      label: n.name,
-      meta: n.run_id ? "from run" : "uploaded",
-    }))
-}
-
-async function fetchReportItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
-  const reports = await fetchProjectReports(projectId, signal)
-  const needle = query.toLowerCase()
-  // ponytail: client-side name filter until the reports route grows server-side text fields.
-  return reports
-    .filter((r) => r.name.toLowerCase().includes(needle))
-    .slice(0, AT_PAGE)
-    .map((r) => ({
-      kind: "report",
-      id: r.id,
-      // A list row is a `ReportListItem`, not the `ReportResponse` `KINDS.report.label`
-      // expects (it lacks `markdown`), so this stays its own one-liner.
-      label: r.name,
-      meta: formatRelative(r.updated_at),
-    }))
-}
-
 /**
- * Grouped run, network, report candidates for the `@` picker, scoped to
- * `projectId` and filtered by `query`. Runs and networks filter server-side
- * on their text fields. Reports have none, so the whole project's reports are
- * fetched once and filtered by name here. `signal` aborts all three in step
- * with the suggestion plugin's own debounced refetch.
+ * Returns a function from the typed `query` to the grouped run, network, report
+ * candidates for `projectId`, `AT_PAGE` rows per kind. The three reads opt out of
+ * the first-read throw: a failed list drops its kind rather than the editor.
  */
-export async function fetchAtItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
-  const [runs, networks, reports] = await Promise.all([
-    safely("run", fetchRunItems(projectId, query, signal)),
-    safely("network", fetchNetworkItems(projectId, query, signal)),
-    safely("report", fetchReportItems(projectId, query, signal)),
-  ])
-  return [...runs, ...networks, ...reports]
+export function useAtItems(projectId: string): (query: string) => AtItem[] {
+  const opts = { throwOnError: false }
+  const runs = useProjectRuns(projectId, opts).data?.data
+  const networks = useProjectNetworks(projectId, opts).data?.data
+  const reports = useProjectReports(projectId, opts).data
+
+  return useCallback(
+    (query) => {
+      const needle = query.toLowerCase()
+      const hit = (label: string) => label.toLowerCase().includes(needle)
+      const runItems = (runs ?? [])
+        .map((r) => ({
+          // A list row is a `RunSummary`, not the `RunResponse` `KINDS.run.label` expects (it
+          // lacks `networks`), so this stays its own one-liner rather than reusing that spec.
+          kind: "run" as const,
+          id: r.id,
+          label: r.configfile ?? runLabel(undefined, r.workflow),
+          meta: RUN_STATUS_LABEL[r.status],
+          status: r.status,
+        }))
+        .filter((r) => hit(r.label))
+        .slice(0, AT_PAGE)
+      // Only a ready network has a record to cite.
+      const networkItems = (networks ?? [])
+        .filter((n) => n.state === "ready" && hit(n.name))
+        .slice(0, AT_PAGE)
+        .map((n) => ({
+          kind: "network" as const,
+          id: n.path,
+          label: n.name,
+          meta: n.run_id ? "from run" : "uploaded",
+        }))
+      const reportItems = (reports ?? [])
+        .filter((r) => hit(r.name))
+        .slice(0, AT_PAGE)
+        .map((r) => ({
+          // A list row is a `ReportListItem`, not the `ReportResponse` `KINDS.report.label`
+          // expects (it lacks `markdown`), so this stays its own one-liner.
+          kind: "report" as const,
+          id: r.id,
+          label: r.name,
+          meta: formatRelative(r.updated_at),
+        }))
+      return [...runItems, ...networkItems, ...reportItems]
+    },
+    [runs, networks, reports],
+  )
 }

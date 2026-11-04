@@ -7,22 +7,22 @@
  * the persisted desktop chat preference is never read or written.
  */
 import { useState } from "react"
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea } from "./EditorArea"
 import { useAuth } from "@/stores/auth"
-import { AuthProvider } from "@/stores/auth-provider"
 import {
   editorTabStrip,
   EMPTY_CONTENTS,
+  EMPTY_MAP_GEO,
+  EMPTY_MAP_SOURCES,
+  NETWORK_ENTRY,
   LIST_META,
-  ME,
-  VERSION,
+  PROJECT,
+  renderApp,
+  routeProject,
   stubFetch,
-  testQueryClient,
   type FetchStub,
 } from "@/test/query-harness"
 import { openTab as openTabDoor } from "./actions"
@@ -107,22 +107,23 @@ beforeEach(() => {
   mobileFlag.set(false)
   onLayoutChanged = undefined
   fetchStub = stubFetch()
-  fetchStub.route("/api/v1/projects/A", {
-    id: "A",
-    name: "Alpha",
-    effective_role: "owner",
-    instance_visible: false,
-    via_admin: false,
-    path_missing: false,
-    name_is_default: false,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  })
+  routeProject(fetchStub, { ...PROJECT, id: "A", name: "Alpha", effective_role: "owner" })
   fetchStub.route("/api/v1/projects/", { data: [], meta: { ...LIST_META, limit: 100 } })
-  fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
   fetchStub.route("/api/v1/reports/", [])
-  fetchStub.route("/api/v1/auth/me", ME)
-  fetchStub.route("/api/v1/version/", { ...VERSION, agent: "ready" as const })
+  // The network tabs the tests open mount the real network pane.
+  fetchStub.route("/api/v1/projects/A/networks/detail", { ...NETWORK_ENTRY, effective_role: "owner" })
+  fetchStub.route("/api/v1/projects/A/networks/map", EMPTY_MAP_GEO)
+  fetchStub.route("/api/v1/projects/A/networks/map/sources", EMPTY_MAP_SOURCES)
+  fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
+    columns: [],
+    component: "Carrier",
+    data: [],
+    dtypes: {},
+    index: [],
+    limit: 50,
+    offset: 0,
+    total: 0,
+  })
   useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME } })
   useTabStore.getState().setActiveProject("A")
 })
@@ -149,45 +150,29 @@ const renderFrame = ({
   chat = true,
   agent = "ready" as AgentState,
   path = "/projects/A",
-  client = testQueryClient(),
-}: { chat?: boolean; agent?: AgentState; path?: string; client?: QueryClient } = {}) => {
-  fetchStub.route("/api/v1/version/", { ...VERSION, agent })
-  const result = render(
-    <MemoryRouter initialEntries={[path]}>
-      <QueryClientProvider client={client}>
-        <AuthProvider>
-          <AgentProbe />
-          <WorkspaceFrame
-            chat={chat ? ({ fill }) => <ChatStub fill={fill} /> : undefined}
-          >
-            <EditorArea />
-          </WorkspaceFrame>
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
+}: { chat?: boolean; agent?: AgentState; path?: string } = {}) =>
+  renderApp(
+    <>
+      <AgentProbe />
+      <WorkspaceFrame chat={chat ? ({ fill }) => <ChatStub fill={fill} /> : undefined}>
+        <EditorArea />
+      </WorkspaceFrame>
+    </>,
+    { route: path, stub: fetchStub, auth: { version: { agent } } },
   )
-  return { ...result, client }
-}
 
 /** The frame plus a standalone header toggle beside it, as the shell composes them. */
-const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, path = "/projects/A" } = {}) => {
-  fetchStub.route("/api/v1/version/", { ...VERSION, agent })
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <QueryClientProvider client={testQueryClient()}>
-        <AuthProvider>
-          <AgentProbe />
-          <ChatToggle />
-          <WorkspaceFrame
-            chat={chat ? ({ fill }) => <ChatStub fill={fill} /> : undefined}
-          >
-            <EditorArea />
-          </WorkspaceFrame>
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
+const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, path = "/projects/A" } = {}) =>
+  renderApp(
+    <>
+      <AgentProbe />
+      <ChatToggle />
+      <WorkspaceFrame chat={chat ? ({ fill }) => <ChatStub fill={fill} /> : undefined}>
+        <EditorArea />
+      </WorkspaceFrame>
+    </>,
+    { route: path, stub: fetchStub, auth: { version: { agent } } },
   )
-}
 
 const chat = () => screen.queryByTestId("chat-pane")
 /** The chat's DOM node, in the document whether or not it is showing. */

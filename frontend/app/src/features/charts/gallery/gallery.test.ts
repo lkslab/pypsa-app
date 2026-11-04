@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/client"
+import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/types"
 import { renderFixtureSvg } from "./ssr"
 
 type Source = ChartDefinition["source"]

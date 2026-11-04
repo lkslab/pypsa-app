@@ -8,8 +8,7 @@
  */
 import { useEffect, useRef } from "react"
 import { useNavigate } from "react-router"
-import { toast } from "sonner"
-import { isTerminalRun, useActiveRunSummaries } from "@/lib/api/queries"
+import { isTerminalRun, useActiveRunSummaries, toast } from "@/lib/api/queries"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { tabHref } from "@/workspace"
 
@@ -33,7 +32,7 @@ function notify(title: string, body: string, onClick: () => void) {
 }
 
 export function useRunCompletionNotices(enabled = true) {
-  const runs = useActiveRunSummaries(enabled)
+  const runs = useActiveRunSummaries({ enabled })
   const navigate = useNavigate()
   // Runs seen mid-flight. Seeded on the first poll so a page load does not
   // announce everything that finished while the app was closed.

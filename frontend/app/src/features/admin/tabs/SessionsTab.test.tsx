@@ -1,14 +1,10 @@
 /** The admin sessions list is identity and placement only, the backend route never returns messages and this tab must never ask for them either. */
-import { render, screen } from "@testing-library/react"
+import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { beforeEach, describe, expect, it } from "vitest"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
 import { SessionsTab } from "./SessionsTab"
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
@@ -32,12 +28,7 @@ const setup = () => {
     data: [session],
     meta: { count: 1, limit: 25, offset: 0, total: 1 },
   })
-  const Wrapper = wrapper(testQueryClient())
-  render(
-    <Wrapper>
-      <SessionsTab />
-    </Wrapper>,
-  )
+  renderApp(<SessionsTab />, { stub: http })
 }
 
 describe("SessionsTab", () => {
@@ -51,7 +42,7 @@ describe("SessionsTab", () => {
   it("never fetches a session's messages", async () => {
     setup()
     await screen.findByText("Grid study")
-    expect(http.requests.some((r) => r.path.includes("/messages"))).toBe(false)
+    expect(apiRequests(http).some((r) => r.path.includes("/messages"))).toBe(false)
   })
 
   it("raises a delete confirm instead of deleting outright", async () => {
@@ -66,7 +57,7 @@ describe("SessionsTab", () => {
       label: "Grid study",
       admin: true,
     })
-    expect(http.requests.some((r) => r.method === "DELETE")).toBe(false)
+    expect(apiRequests(http).some((r) => r.method === "DELETE")).toBe(false)
   })
 
   it("offers a search box, now that the backend applies filter_q", async () => {
@@ -77,12 +68,7 @@ describe("SessionsTab", () => {
 
   it("shows an empty state with no sessions", async () => {
     http.route("/api/v1/admin/sessions", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
-    const Wrapper = wrapper(testQueryClient())
-    render(
-      <Wrapper>
-        <SessionsTab />
-      </Wrapper>,
-    )
+    renderApp(<SessionsTab />, { stub: http })
     expect(await screen.findByText("No assistant sessions")).toBeInTheDocument()
   })
 })

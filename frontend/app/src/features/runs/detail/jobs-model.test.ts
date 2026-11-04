@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { RunJobsResponse } from "@/lib/api/client"
+import type { RunJobsResponse } from "@/lib/api/types"
 import { RUN_JOBS } from "@/test/query-harness"
 import {
   axisTicks,

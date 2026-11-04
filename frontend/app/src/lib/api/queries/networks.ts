@@ -2,85 +2,118 @@
  * Networks of a project, keyed by project-relative record path, their components,
  * and the map geometry.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import type { paths } from "../schema"
-import {
-  api,
-  isNotFound,
-  unwrap,
-  type MapTarget,
-  type NetworkEntry,
-  type ProjectNetworkListResponse,
-  type SourceEntry,
-  type Step,
-} from "../client"
-import { keys } from "./keys"
-import { showApiError } from "./shared"
+import { api, unwrap } from "../client"
+import type { MapTarget, NetworkEntry, ProjectNetworkListResponse, SourceEntry, Step } from "../types"
+import { gated, showApiError, type ReadOptions } from "./shared"
 
-/** A project's network listing as a plain read, for the `@` picker. */
-export async function fetchProjectNetworks(projectId: string, signal?: AbortSignal): Promise<NetworkEntry[]> {
-  const { data } = unwrap(
-    await api.GET("/api/v1/projects/{project_id}/networks", { signal, params: { path: { project_id: projectId } } }),
-  )
-  return data
+/** The version a cached read of a record is keyed on; null while the record has none. */
+type Version = string | null
+
+export const networkKeys = {
+  /** A project's network listing. */
+  list: (projectId: string | undefined) => ["project-networks", projectId] as const,
+  /** Every network read of one project, for dropping a whole project's caches. */
+  project: (projectId: string | undefined) => ["network-data", projectId] as const,
+  /** Every read of one record across its versions, for dropping a deleted record's caches. */
+  record: (projectId: string | undefined, path: string | undefined) => ["network-data", projectId, path] as const,
+  /** Every read of one version of one network record; a reconversion moves `version`, so it gets a fresh key. */
+  data: (projectId: string | undefined, path: string | undefined, version: Version) =>
+    ["network-data", projectId, path, version] as const,
+  detail: (projectId: string | undefined, path: string | undefined, version: Version) =>
+    [...networkKeys.data(projectId, path, version), "detail"] as const,
+  components: (
+    projectId: string | undefined,
+    path: string | undefined,
+    version: Version,
+    component: string | undefined,
+    params: ComponentParams,
+  ) => [...networkKeys.data(projectId, path, version), "components", component, params] as const,
+  mapGeo: (projectId: string | undefined, path: string | undefined, version: Version, carrier: string | undefined) =>
+    [...networkKeys.data(projectId, path, version), "map-geo", carrier ?? ""] as const,
+  mapSnapshots: (projectId: string | undefined, path: string | undefined, version: Version) =>
+    [...networkKeys.data(projectId, path, version), "map-snapshots"] as const,
+  mapSources: (projectId: string | undefined, path: string | undefined, version: Version, carrier: string | undefined) =>
+    [...networkKeys.data(projectId, path, version), "map-sources", carrier ?? ""] as const,
+  /** One source's values at one step and window, the whole request as one hashed object. */
+  mapValues: (params: MapValuesKey) =>
+    [...networkKeys.data(params.projectId, params.path, params.version), "map-values", params] as const,
 }
 
 /** How often the listing refetches while any network is still converting. */
 const CONVERTING_POLL_MS = 2000
 
-/**
- * A project's networks, one entry per record or pending source file. Polls while
- * any entry converts, and drops the cached reads of an entry whose `version`
- * moved, so a reconverted record never shows its old content. The comparison
- * runs in the fetch itself, against the previous cached listing, so every
- * subscriber shares one check.
- */
-export function useProjectNetworks(projectId: string | undefined, enabled = true) {
-  const qc = useQueryClient()
-  return useQuery<ProjectNetworkListResponse>({
-    queryKey: keys.projectNetworks(projectId),
-    queryFn: async () => {
-      const next = unwrap(
-        await api.GET("/api/v1/projects/{project_id}/networks", { params: { path: { project_id: projectId! } } }),
-      )
-      const before = qc.getQueryData<ProjectNetworkListResponse>(keys.projectNetworks(projectId))
-      if (before) {
-        const previous = new Map(before.data.map((n) => [n.path, n.version]))
-        for (const n of next.data) {
-          if (previous.has(n.path) && previous.get(n.path) !== n.version) {
-            qc.invalidateQueries({ queryKey: keys.networkData(projectId, n.path) })
-          }
-        }
-      }
-      return next
-    },
-    enabled: enabled && !!projectId,
+export const projectNetworksQuery = (projectId: string | undefined) =>
+  queryOptions({
+    queryKey: networkKeys.list(projectId),
+    queryFn: async ({ signal }): Promise<ProjectNetworkListResponse> =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/networks", {
+          signal,
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: !!projectId,
     staleTime: 10_000,
-    refetchInterval: (query) =>
-      query.state.data?.data.some((n) => n.state === "converting") ? CONVERTING_POLL_MS : false,
+  })
+
+/** A project's networks, one entry per record or pending source file. Polls while any entry converts. */
+export function useProjectNetworks(projectId: string | undefined, opts?: ReadOptions) {
+  const query = projectNetworksQuery(projectId)
+  return useQuery({
+    ...query,
+    refetchInterval: (q) =>
+      q.state.data?.data.some((n) => n.state === "converting") ? CONVERTING_POLL_MS : false,
+    ...gated(query, opts),
   })
 }
 
 /** One entry of a project's listing, or undefined while it loads or when the path names none. */
-export function useProjectNetwork(projectId: string | undefined, path: string | undefined): NetworkEntry | undefined {
-  const { data } = useProjectNetworks(projectId)
+export function useProjectNetwork(
+  projectId: string | undefined,
+  path: string | undefined,
+  opts?: ReadOptions,
+): NetworkEntry | undefined {
+  const { data } = useProjectNetworks(projectId, opts)
   return data?.data.find((n) => n.path === path)
 }
 
-/** One record's own detail, for the network page header and dimensions. */
-export function useNetworkDetail(projectId: string | undefined, path: string | undefined) {
-  return useQuery({
-    queryKey: keys.networkDetail(projectId, path),
-    queryFn: async () =>
+/**
+ * The listing's view of one record: its `version` keys every read of the record,
+ * and the reads wait for the listing, so a reconverted record fetches under a new
+ * key instead of showing its old content. A failed listing throws from the read's
+ * own component (or not, with `throwOnError: false`), since the gated read would
+ * otherwise sit idle with no error.
+ */
+function useRecordVersion(projectId: string | undefined, path: string | undefined, opts?: ReadOptions) {
+  const listing = useProjectNetworks(projectId, opts?.throwOnError === undefined ? undefined : { throwOnError: opts.throwOnError })
+  const version = listing.data?.data.find((n) => n.path === path)?.version ?? null
+  return { ready: listing.isSuccess, version }
+}
+
+export const networkDetailQuery = (projectId: string | undefined, path: string | undefined, version: Version) =>
+  queryOptions({
+    queryKey: networkKeys.detail(projectId, path, version),
+    queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/detail", {
+          signal,
           params: { path: { project_id: projectId! }, query: { path: path! } },
         }),
       ),
     enabled: !!projectId && !!path,
     staleTime: 60_000,
-    retry: (count, error) => !isNotFound(error) && count < 1,
+  })
+
+/** One record's own detail, for the network page header and dimensions. */
+export function useNetworkDetail(projectId: string | undefined, path: string | undefined, opts?: ReadOptions) {
+  const { ready, version } = useRecordVersion(projectId, path, opts)
+  const query = networkDetailQuery(projectId, path, version)
+  return useQuery({
+    ...query,
+    ...gated(query, opts, ready),
   })
 }
 
@@ -99,8 +132,8 @@ export function useDeleteNetwork() {
       ),
     onSuccess: (_data, { projectId, path }) => {
       toast.success("Network deleted")
-      qc.invalidateQueries({ queryKey: keys.projectNetworks(projectId) })
-      qc.resetQueries({ queryKey: keys.networkData(projectId, path) })
+      qc.invalidateQueries({ queryKey: networkKeys.list(projectId) })
+      qc.resetQueries({ queryKey: networkKeys.record(projectId, path) })
     },
     onError: showApiError,
   })
@@ -137,7 +170,7 @@ export function useUploadNetwork() {
       )
     },
     onSuccess: (entry, source) => {
-      qc.invalidateQueries({ queryKey: keys.projectNetworks(source.projectId) })
+      qc.invalidateQueries({ queryKey: networkKeys.list(source.projectId) })
       // No "Open network" action: the record path is unknown until the
       // reconcile publishes it.
       toast.success("Upload received", {
@@ -160,17 +193,19 @@ export interface ComponentParams {
   name_eq?: string
 }
 
-export function useComponentData(
+export const componentDataQuery = (
   projectId: string | undefined,
   path: string | undefined,
+  version: Version,
   component: string | undefined,
   params: ComponentParams,
-) {
-  return useQuery({
-    queryKey: keys.components(projectId, path, component, params),
-    queryFn: async () =>
+) =>
+  queryOptions({
+    queryKey: networkKeys.components(projectId, path, version, component, params),
+    queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/components/{component_name}", {
+          signal,
           params: {
             path: { project_id: projectId!, component_name: component! },
             query: { ...params, path: path! },
@@ -178,9 +213,19 @@ export function useComponentData(
         }),
       ),
     enabled: !!projectId && !!path && !!component,
-    placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
+
+export function useComponentData(
+  projectId: string | undefined,
+  path: string | undefined,
+  component: string | undefined,
+  params: ComponentParams,
+  opts?: ReadOptions,
+) {
+  const { ready, version } = useRecordVersion(projectId, path, opts)
+  const query = componentDataQuery(projectId, path, version, component, params)
+  return useQuery({ ...query, placeholderData: keepPreviousData, ...gated(query, opts, ready) })
 }
 
 // ---------- Map ----------
@@ -191,18 +236,34 @@ export function useComponentData(
  * shape mid-session, so a stale cache is never wrong, only refetched by
  * carrier switches and cache eviction.
  */
-export function useMapGeo(projectId: string | undefined, path: string | undefined, carrier: string | undefined) {
-  return useQuery({
-    queryKey: keys.mapGeo(projectId, path, carrier),
-    queryFn: async () =>
+export const mapGeoQuery = (
+  projectId: string | undefined,
+  path: string | undefined,
+  version: Version,
+  carrier: string | undefined,
+) =>
+  queryOptions({
+    queryKey: networkKeys.mapGeo(projectId, path, version, carrier),
+    queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map", {
+          signal,
           params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
         }),
       ),
     enabled: !!projectId && !!path,
     staleTime: Infinity,
   })
+
+export function useMapGeo(
+  projectId: string | undefined,
+  path: string | undefined,
+  carrier: string | undefined,
+  opts?: ReadOptions,
+) {
+  const { ready, version } = useRecordVersion(projectId, path, opts)
+  const query = mapGeoQuery(projectId, path, version, carrier)
+  return useQuery({ ...query, ...gated(query, opts, ready) })
 }
 
 /**
@@ -210,18 +271,24 @@ export function useMapGeo(projectId: string | undefined, path: string | undefine
  * the horizon, cached forever like useMapGeo - the axis itself never changes
  * shape mid-session.
  */
-export function useMapSnapshots(projectId: string | undefined, path: string | undefined, enabled: boolean) {
-  return useQuery({
-    queryKey: keys.mapSnapshots(projectId, path),
-    queryFn: async () =>
+export const mapSnapshotsQuery = (projectId: string | undefined, path: string | undefined, version: Version) =>
+  queryOptions({
+    queryKey: networkKeys.mapSnapshots(projectId, path, version),
+    queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/snapshots", {
+          signal,
           params: { path: { project_id: projectId! }, query: { path: path! } },
         }),
       ),
-    enabled: !!projectId && !!path && enabled,
+    enabled: !!projectId && !!path,
     staleTime: Infinity,
   })
+
+export function useMapSnapshots(projectId: string | undefined, path: string | undefined, opts?: ReadOptions) {
+  const { ready, version } = useRecordVersion(projectId, path, opts)
+  const query = mapSnapshotsQuery(projectId, path, version)
+  return useQuery({ ...query, ...gated(query, opts, ready) })
 }
 
 type ValuesQuery = NonNullable<paths["/api/v1/projects/{project_id}/networks/map/values"]["get"]["parameters"]["query"]>
@@ -231,10 +298,11 @@ export interface TimeWindow {
   end: NonNullable<ValuesQuery["end"]>
 }
 
-/** Everything one `map/values` request varies on; `keys.mapValues` hashes it whole. */
+/** Everything one `map/values` request varies on; `networkKeys.mapValues` hashes it whole. */
 export interface MapValuesKey {
   projectId: string | undefined
   path: string | undefined
+  version: Version
   /** The carrier a statistic is keyed on; an attribute has none. */
   carrier: string | undefined
   target: MapTarget
@@ -248,56 +316,55 @@ function sameSource(a: MapValuesKey, b: MapValuesKey): boolean {
   return (
     a.projectId === b.projectId &&
     a.path === b.path &&
+    a.version === b.version &&
     a.carrier === b.carrier &&
     a.target === b.target &&
     a.source?.ref === b.source?.ref
   )
 }
 
-/** The map source catalog for one network and bus carrier, cached forever like `useMapGeo`. */
-export function useMapSources(projectId: string | undefined, path: string | undefined, carrier: string | undefined) {
-  return useQuery({
-    queryKey: keys.mapSources(projectId, path, carrier),
-    queryFn: async () =>
+export const mapSourcesQuery = (
+  projectId: string | undefined,
+  path: string | undefined,
+  version: Version,
+  carrier: string | undefined,
+) =>
+  queryOptions({
+    queryKey: networkKeys.mapSources(projectId, path, version, carrier),
+    queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/sources", {
+          signal,
           params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
         }),
       ),
     enabled: !!projectId && !!path,
     staleTime: Infinity,
   })
-}
 
-/** One source's values for a target at a step and window, bridging a time move but never a source change with `placeholderData`. */
-export function useMapValues(
+/** The map source catalog for one network and bus carrier, cached forever like `useMapGeo`. */
+export function useMapSources(
   projectId: string | undefined,
   path: string | undefined,
   carrier: string | undefined,
-  target: MapTarget,
-  source: Pick<SourceEntry, "ref" | "kind"> | undefined,
-  step: Step | undefined,
-  window: TimeWindow | null,
-  enabled: boolean,
+  opts?: ReadOptions,
 ) {
-  const params: MapValuesKey = {
-    projectId,
-    path,
-    carrier: source?.kind === "statistic" ? carrier || undefined : undefined,
-    target,
-    source: source && { ref: source.ref, kind: source.kind },
-    step,
-    window,
-  }
-  return useQuery({
-    queryKey: keys.mapValues(params),
-    queryFn: async () =>
+  const { ready, version } = useRecordVersion(projectId, path, opts)
+  const query = mapSourcesQuery(projectId, path, version, carrier)
+  return useQuery({ ...query, ...gated(query, opts, ready) })
+}
+
+export const mapValuesQuery = (params: MapValuesKey, target: MapTarget, step: Step | undefined, window: TimeWindow | null) =>
+  queryOptions({
+    queryKey: networkKeys.mapValues(params),
+    queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/values", {
+          signal,
           params: {
-            path: { project_id: projectId! },
+            path: { project_id: params.projectId! },
             query: {
-              path: path!,
+              path: params.path!,
               carrier: params.carrier,
               target,
               source: params.source!.ref,
@@ -308,9 +375,37 @@ export function useMapValues(
           },
         }),
       ),
-    enabled: !!projectId && !!path && !!params.source && enabled,
+    enabled: !!params.projectId && !!params.path && !!params.source,
     staleTime: Infinity,
+  })
+
+/** One source's values for a target at a step and window, bridging a time move but never a source change with `placeholderData`. */
+export function useMapValues(
+  projectId: string | undefined,
+  path: string | undefined,
+  carrier: string | undefined,
+  target: MapTarget,
+  source: Pick<SourceEntry, "ref" | "kind"> | undefined,
+  step: Step | undefined,
+  window: TimeWindow | null,
+  opts?: ReadOptions,
+) {
+  const { ready, version } = useRecordVersion(projectId, path, opts)
+  const params: MapValuesKey = {
+    projectId,
+    path,
+    version,
+    carrier: source?.kind === "statistic" ? carrier || undefined : undefined,
+    target,
+    source: source && { ref: source.ref, kind: source.kind },
+    step,
+    window,
+  }
+  const query = mapValuesQuery(params, target, step, window)
+  return useQuery({
+    ...query,
     placeholderData: (previousData, previousQuery) =>
-      previousQuery && sameSource(previousQuery.queryKey[4], params) ? previousData : undefined,
+      previousQuery && sameSource(previousQuery.queryKey[5], params) ? previousData : undefined,
+    ...gated(query, opts, ready),
   })
 }

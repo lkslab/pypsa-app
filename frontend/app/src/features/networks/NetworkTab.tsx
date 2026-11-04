@@ -1,4 +1,3 @@
-import { ErrorState } from "@/components/list-rows"
 import { useNetworkDetail } from "@/lib/api/queries"
 import { KINDS, TabPage, useDescriptor } from "@/workspace"
 
@@ -6,16 +5,10 @@ import { KINDS, TabPage, useDescriptor } from "@/workspace"
 export default function NetworkTab() {
   const desc = useDescriptor("network")
   const { path, projectId } = desc
-  const { error, refetch } = useNetworkDetail(projectId, path)
+  // Read only to throw a failed detail to the boundary.
+  useNetworkDetail(projectId, path)
 
   if (!path) return null
-  if (error) {
-    return (
-      <div className="flex h-full flex-col gap-3 p-6">
-        <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
-      </div>
-    )
-  }
 
   return <TabPage kind={KINDS.network} entity={desc} />
 }

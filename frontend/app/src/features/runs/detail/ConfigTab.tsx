@@ -20,7 +20,7 @@ import { useAuth } from "@/stores/auth"
 import { useIsDark } from "@/lib/theme"
 import { useScratch } from "@/workspace"
 import type { ConfigLens } from "../scratch"
-import { ApiError } from "@/lib/api/client"
+import { isNotFound } from "@/lib/api/errors"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useProjectRuns, useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ConfigDeviations } from "@/features/changes"
@@ -39,10 +39,10 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
   const isDark = useIsDark()
   const [{ lens, compareId }, setConfigState] = useScratch("config")
 
-  const current = useRunConfig(runId)
-  const deviations = useRunConfigDeviations(runId)
-  const compared = useRunConfig(compareId || undefined)
-  const { data: runs } = useProjectRuns(projectId, runsEnabled)
+  const current = useRunConfig(runId, { throwOnError: false })
+  const deviations = useRunConfigDeviations(runId, { throwOnError: false })
+  const compared = useRunConfig(compareId || undefined, { throwOnError: false })
+  const { data: runs } = useProjectRuns(projectId, { enabled: runsEnabled })
 
   const candidates = (runs?.data ?? []).filter(
     (r) => r.has_config_snapshot && r.id !== runId,
@@ -72,7 +72,7 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
 
   if (current.isLoading) return <DetailSkeleton />
 
-  if (current.error instanceof ApiError && current.error.status === 404)
+  if (isNotFound(current.error))
     return (
       <Empty className="h-full border-0">
         <EmptyHeader>

@@ -8,19 +8,17 @@
  * `__reportEditor` in test mode) rather than simulated typing, the same
  * jsdom gap the CodeMirror editor this replaces needed stubbed.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
 import type { Editor } from "@tiptap/core"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { clearStash, peekStash, stashDraft } from "./drafts"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { OwnerGuard, TabProvider } from "@/workspace"
 import { useTabStore, type TabEntry } from "@/workspace"
-import type { ReportResponse } from "@/lib/api/client"
-import { ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import type { ReportResponse } from "@/lib/api/types"
+import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { cellHash } from "./cell-bindings"
 import { DeleteReportConfirm } from "./confirms"
 import { CELL_LANGUAGE } from "./doc/code-block"
@@ -29,10 +27,6 @@ import ReportTab from "./ReportTab"
 Range.prototype.getClientRects = () =>
   ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never
 Range.prototype.getBoundingClientRect = () => new DOMRect()
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
 
 let http: FetchStub
 
@@ -76,9 +70,13 @@ function Harness() {
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <OwnerGuard groupId="g1" entry={entry}>
-        <ReportTab />
-      </OwnerGuard>
+      <QueryBoundary notFound={null} onNotFound={() => useTabStore.getState().close("g1", entry.key)}>
+        <OwnerGuard groupId="g1" entry={entry}>
+          <QueryBoundary>
+            <ReportTab />
+          </QueryBoundary>
+        </OwnerGuard>
+      </QueryBoundary>
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={(o) => !o && close()} />
       )}
@@ -87,7 +85,11 @@ function Harness() {
 }
 
 const seedTab = () => {
-  const entry: TabEntry = { key: TAB_KEY, desc: { kind: "report", reportId: REPORT_ID, projectId: PROJECT_ID }, state: { fields: {}, scratch: {} } }
+  const entry: TabEntry = {
+    key: TAB_KEY,
+    desc: { kind: "report", reportId: REPORT_ID, projectId: PROJECT_ID },
+    state: { fields: {}, scratch: {} },
+  }
   useTabStore.setState({
     activeProjectId: PROJECT_ID,
     projects: {
@@ -98,15 +100,7 @@ const seedTab = () => {
 
 const setup = () => {
   seedTab()
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={testQueryClient()}>
-        <AuthProvider>
-          <Harness />
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  renderApp(<Harness />, { stub: http })
 }
 
 const liveEditor = () => (globalThis as Record<string, unknown>).__reportEditor as Editor
@@ -116,9 +110,12 @@ beforeAll(() => import("./sections"), 30_000)
 
 beforeEach(() => {
   http = stubFetch()
-  http.route("/api/v1/version/", VERSION)
-  http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/projects/p1", project)
+  // The `@` picker's lists load beside the report; empty ones keep them out of the way.
+  http.route("/api/v1/runs/", { data: [], meta: { total: 0, count: 0, offset: 0, limit: 500 } })
+  http.route("/api/v1/projects/p1/networks", { data: [] })
+  http.route("/api/v1/reports/", [])
+  http.route(OUTPUTS_ROUTE, { cells: [], run: null })
   clearStash(REPORT_ID)
   useDialogStore.setState({ open: null })
   useTabStore.setState({ projects: {}, activeProjectId: null, dirty: {} })
@@ -154,7 +151,7 @@ describe("ReportTab", () => {
     http.reply(report({ updated_at: "2026-08-04T10:05:00" }))
     await vi.advanceTimersByTimeAsync(900)
 
-    const put = http.requests.find((r) => r.method === "PUT")
+    const put = apiRequests(http).find((r) => r.method === "PUT")
     expect(put).toBeTruthy()
     expect(put?.body).toMatchObject({ updated_at: "2026-08-04T10:00:00" })
     expect((put!.body as { markdown: string }).markdown).toContain("More.")
@@ -198,7 +195,7 @@ describe("ReportTab", () => {
 
     http.reply(report({ name: "Overview!", updated_at: "2026-08-04T10:05:00" }))
     await vi.advanceTimersByTimeAsync(900)
-    const put = http.requests.find((r) => r.method === "PUT")
+    const put = apiRequests(http).find((r) => r.method === "PUT")
     expect(put).toBeTruthy()
     expect(put?.body).toMatchObject({ name: "Overview!" })
     vi.useRealTimers()
@@ -242,14 +239,14 @@ describe("ReportTab", () => {
     expect(title).toHaveValue("  ")
 
     await vi.advanceTimersByTimeAsync(900)
-    expect(http.requests.some((r) => r.method === "PUT")).toBe(false)
+    expect(apiRequests(http).some((r) => r.method === "PUT")).toBe(false)
 
     // Typing a real name afterwards still commits normally.
     fireEvent.change(title, { target: { value: "New name" } })
     http.reply(report({ name: "New name", updated_at: "2026-08-04T10:05:00" }))
     await vi.advanceTimersByTimeAsync(900)
 
-    const put = http.requests.find((r) => r.method === "PUT")
+    const put = apiRequests(http).find((r) => r.method === "PUT")
     expect(put?.body).toMatchObject({ name: "New name" })
     vi.useRealTimers()
   })
@@ -333,57 +330,68 @@ describe("ReportTab", () => {
     liveEditor()
       .chain()
       .focus("end")
-      .insertContent({ type: "codeBlock", attrs: { language: "{python}" }, content: [{ type: "text", text: "x = 1" }] })
+      .insertContent({
+        type: "codeBlock",
+        attrs: { language: "{python}" },
+        content: [{ type: "text", text: "x = 1" }],
+      })
       .run()
 
     expect(await screen.findByRole("button", { name: "Run all" })).toBeInTheDocument()
   })
 
   it("Run all flushes the pending edit, then starts a run", async () => {
-    http.route("/api/v1/reports/r1", withCell)
+    // The click's own flush PUTs the report, then `start` posts the run.
+    http.route("/api/v1/reports/r1", (r) =>
+      r.method === "PUT" ? report({ updated_at: "2026-08-04T10:05:00" }) : withCell,
+    )
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
+    http.route(
+      RUN_ROUTE,
+      {
+        state: "running",
+        started: "2026-08-04T10:05:00",
+        finished: null,
+        total: 1,
+        index: 0,
+        reason: null,
+        cancelling: false,
+      },
+      202,
+    )
     setup()
 
     await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
     liveEditor().chain().focus("end").insertContent(" More.").run()
 
-    // Queued for the PUT the click's own flush fires, then the run POST that
-    // follows it, in that order, since `start` awaits `flush` before it
-    // fires the run mutation.
-    http.reply(report({ updated_at: "2026-08-04T10:05:00" }))
-    http.reply(
-      { state: "running", started: "2026-08-04T10:05:00", finished: null, total: 1, index: 0, reason: null, cancelling: false },
-      202,
-    )
-
     await userEvent.click(await screen.findByRole("button", { name: "Run all" }))
 
-    await waitFor(() => expect(http.requests.some((r) => r.path === RUN_ROUTE)).toBe(true))
-    const putIndex = http.requests.findIndex((r) => r.method === "PUT")
-    const runIndex = http.requests.findIndex((r) => r.path === RUN_ROUTE)
+    await waitFor(() => expect(apiRequests(http).some((r) => r.path === RUN_ROUTE)).toBe(true))
+    const putIndex = apiRequests(http).findIndex((r) => r.method === "PUT")
+    const runIndex = apiRequests(http).findIndex((r) => r.path === RUN_ROUTE)
     expect(putIndex).toBeGreaterThanOrEqual(0)
     expect(runIndex).toBeGreaterThan(putIndex)
-    expect((http.requests[putIndex].body as { markdown: string }).markdown).toContain("More.")
-    expect(http.requests[runIndex].body).not.toHaveProperty("upto")
+    expect((apiRequests(http)[putIndex].body as { markdown: string }).markdown).toContain("More.")
+    expect(apiRequests(http)[runIndex].body).not.toHaveProperty("upto")
   })
 
   it("does not post a run when the flush's save failed", async () => {
+    // The click's own flush fires this PUT, and it fails outright (a network
+    // drop or a 500 look the same to `send`), so `start` must never go on to
+    // post the run, the "Not saved" chip is the user's feedback for that.
     http.route("/api/v1/reports/r1", withCell)
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
     setup()
 
     await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
     liveEditor().chain().focus("end").insertContent(" More.").run()
+    http.route("/api/v1/reports/r1", { detail: "boom" }, 500)
 
-    // The click's own flush fires this PUT, and it fails outright (a network
-    // drop or a 500 look the same to `send`), so `start` must never go on to
-    // post the run, the "Not saved" chip is the user's feedback for that.
-    http.reply({ detail: "boom" }, 500)
     await userEvent.click(await screen.findByRole("button", { name: "Run all" }))
 
     await screen.findByText("Not saved")
-    expect(http.requests.some((r) => r.method === "PUT")).toBe(true)
-    expect(http.requests.some((r) => r.path === RUN_ROUTE)).toBe(false)
+    expect(apiRequests(http).some((r) => r.method === "PUT")).toBe(true)
+    expect(apiRequests(http).some((r) => r.path === RUN_ROUTE)).toBe(false)
   })
 
   it("a double-click on Run all posts only one run", async () => {
@@ -391,7 +399,15 @@ describe("ReportTab", () => {
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
     http.route(
       RUN_ROUTE,
-      { state: "running", started: "2026-08-04T10:05:00", finished: null, total: 1, index: 0, reason: null, cancelling: false },
+      {
+        state: "running",
+        started: "2026-08-04T10:05:00",
+        finished: null,
+        total: 1,
+        index: 0,
+        reason: null,
+        cancelling: false,
+      },
       202,
     )
     setup()
@@ -404,15 +420,23 @@ describe("ReportTab", () => {
     fireEvent.click(button)
     fireEvent.click(button)
 
-    await waitFor(() => expect(http.requests.some((r) => r.path === RUN_ROUTE)).toBe(true))
-    expect(http.requests.filter((r) => r.path === RUN_ROUTE)).toHaveLength(1)
+    await waitFor(() => expect(apiRequests(http).some((r) => r.path === RUN_ROUTE)).toBe(true))
+    expect(apiRequests(http).filter((r) => r.path === RUN_ROUTE)).toHaveLength(1)
   })
 
   it("disables Run all once the outputs route reports a running run", async () => {
     http.route("/api/v1/reports/r1", withCell)
     http.route(OUTPUTS_ROUTE, {
       cells: [],
-      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 2, index: 0, reason: null, cancelling: false },
+      run: {
+        state: "running",
+        started: "2026-08-04T10:00:00Z",
+        finished: null,
+        total: 2,
+        index: 0,
+        reason: null,
+        cancelling: false,
+      },
     })
     setup()
 
@@ -442,7 +466,9 @@ describe("ReportTab", () => {
     http.reply({ cells: [], run: null })
     await userEvent.click(screen.getByRole("button", { name: "Stop" }))
 
-    await waitFor(() => expect(http.requests.some((r) => r.method === "POST" && r.path === STOP_ROUTE)).toBe(true))
+    await waitFor(() =>
+      expect(apiRequests(http).some((r) => r.method === "POST" && r.path === STOP_ROUTE)).toBe(true),
+    )
   })
 
   it("shows the running cell once the driver reports it started", async () => {
@@ -476,13 +502,16 @@ describe("ReportTab", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Clear outputs" }))
 
     await waitFor(() =>
-      expect(http.requests.some((r) => r.method === "DELETE" && r.path === OUTPUTS_ROUTE)).toBe(true),
+      expect(apiRequests(http).some((r) => r.method === "DELETE" && r.path === OUTPUTS_ROUTE)).toBe(true),
     )
   })
 
   it("gives a viewer no run controls anywhere, outputs still rendering", async () => {
     const hash = await cellHash("x = 1")
-    http.route("/api/v1/reports/r1", report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }))
+    http.route(
+      "/api/v1/reports/r1",
+      report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }),
+    )
     http.route(OUTPUTS_ROUTE, {
       cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
       run: null,
@@ -511,10 +540,21 @@ describe("ReportTab", () => {
 
   it("gives a viewer no run pill or Stop even mid-run, outputs still rendering", async () => {
     const hash = await cellHash("x = 1")
-    http.route("/api/v1/reports/r1", report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }))
+    http.route(
+      "/api/v1/reports/r1",
+      report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }),
+    )
     http.route(OUTPUTS_ROUTE, {
       cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
-      run: { state: "running", started: "2026-08-04T10:00:00Z", finished: null, total: 1, index: 0, reason: null, cancelling: false },
+      run: {
+        state: "running",
+        started: "2026-08-04T10:00:00Z",
+        finished: null,
+        total: 1,
+        index: 0,
+        reason: null,
+        cancelling: false,
+      },
     })
     setup()
 

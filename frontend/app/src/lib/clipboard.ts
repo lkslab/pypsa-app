@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "@/lib/api/queries"
 
 /** Copies text to the clipboard, toasting the outcome, and reports success. */
 export async function copyToClipboard(

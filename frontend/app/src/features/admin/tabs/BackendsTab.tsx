@@ -13,7 +13,7 @@ import { AppTable, type AppTableColumn } from "@/components/data-table/app-table
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { useIsMobile } from "@/hooks/use-mobile"
-import type { BackendResponse } from "@/lib/api/client"
+import type { BackendResponse } from "@/lib/api/types"
 import { useAdminBackends } from "@/lib/api/queries"
 import { showDialog } from "@/stores/dialogs"
 

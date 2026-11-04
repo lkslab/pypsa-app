@@ -3,7 +3,6 @@ import { useMemo, useRef, useState } from "react"
 import { boundsOf, MapCanvas, type Bounds, type LngLat, type MapCanvasHandle } from "@/components/map"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
-import { errorMessage } from "@/lib/api/client"
 import { useMapGeo, useMapSources, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/lib/theme"
@@ -28,9 +27,9 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   const [carrier, setCarrier] = useTabField("carrier")
   const [geometry, setGeometry] = useTabField("geometry")
   const [viewport, setViewport] = useTabField("v")
-  const { data: version } = useVersion()
-  const { data: geo, isLoading, error } = useMapGeo(projectId, path, carrier)
-  const { data: sources, error: sourcesError } = useMapSources(projectId, path, carrier)
+  const { data: version } = useVersion({ throwOnError: false })
+  const { data: geo, isLoading, error } = useMapGeo(projectId, path, carrier, { throwOnError: false })
+  const { data: sources, error: sourcesError } = useMapSources(projectId, path, carrier, { throwOnError: false })
   const { colorFor, nameFor } = useCarrierColors(projectId, path)
   const isDark = useIsDark()
 
@@ -149,7 +148,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
                   className="bg-popover shadow-sm ring-1 ring-foreground/10"
                 >
                   <AlertDescription>
-                    {firstError ? errorMessage(firstError) : `${geo!.dropped} buses without coordinates are not on the map`}
+                    {firstError ? firstError instanceof Error ? firstError.message : String(firstError) : `${geo!.dropped} buses without coordinates are not on the map`}
                   </AlertDescription>
                 </Alert>
               </div>

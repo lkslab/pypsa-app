@@ -3,10 +3,18 @@
  * job rows a finalize step writes on the render where `live` flips to false,
  * without waiting for a remount.
  */
-import { act, renderHook, waitFor } from "@testing-library/react"
+import { act, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { RUN, RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { useRun, useRunJobs } from "./runs"
+import {
+  RUN,
+  RUN_JOBS,
+  apiRequests,
+  recordInvalidations,
+  renderAppHook,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
+import { useCancelRun, useDeleteRun, useRun, useRunJobs } from "./runs"
 
 let http: FetchStub
 
@@ -15,78 +23,99 @@ beforeEach(() => {
   http.route("/api/v1/runs/r1/jobs", RUN_JOBS)
 })
 
+const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
+
 afterEach(() => {
   vi.useRealTimers()
 })
 
 describe("useRunJobs", () => {
   it("fetches the run's jobs once when not live", async () => {
-    const client = testQueryClient()
-    const { result } = renderHook(() => useRunJobs("r1", false), { wrapper: wrapper(client) })
+    const { result } = renderAppHook(() => useRunJobs("r1", false), { stub: http })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.requests).toHaveLength(1)
-    expect(http.last()).toMatchObject({ method: "GET", path: "/api/v1/runs/r1/jobs" })
+    expect(apiRequests(http)).toHaveLength(1)
+    expect(apiRequests(http).at(-1)).toMatchObject({ method: "GET", path: "/api/v1/runs/r1/jobs" })
     expect(result.current.data).toEqual(RUN_JOBS)
   })
 
   it("polls every 5s while live", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const client = testQueryClient()
-    const { result } = renderHook(() => useRunJobs("r1", true), { wrapper: wrapper(client) })
+    const { result } = renderAppHook(() => useRunJobs("r1", true), { stub: http })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.requests).toHaveLength(1)
+    expect(apiRequests(http)).toHaveLength(1)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
-    expect(http.requests).toHaveLength(2)
+    expect(apiRequests(http)).toHaveLength(2)
   })
 
   it("refetches exactly once when live flips to terminal", async () => {
-    const client = testQueryClient()
-    const { result, rerender } = renderHook(({ live }) => useRunJobs("r1", live), {
-      wrapper: wrapper(client),
+    const { result, rerender } = renderAppHook(({ live }) => useRunJobs("r1", live), {
+      stub: http,
       initialProps: { live: true },
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.requests).toHaveLength(1)
+    expect(apiRequests(http)).toHaveLength(1)
 
     rerender({ live: false })
-    await waitFor(() => expect(http.requests).toHaveLength(2))
+    await waitFor(() => expect(apiRequests(http)).toHaveLength(2))
 
     // Settled: no further request follows the one refetch.
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(http.requests).toHaveLength(2)
+    expect(apiRequests(http)).toHaveLength(2)
   })
 
   it("does not fetch without an id", () => {
-    const client = testQueryClient()
-    const { result } = renderHook(() => useRunJobs(undefined, false), { wrapper: wrapper(client) })
+    const { result } = renderAppHook(() => useRunJobs(undefined, false), { stub: http })
 
     expect(result.current.fetchStatus).toBe("idle")
-    expect(http.requests).toHaveLength(0)
+    expect(apiRequests(http)).toHaveLength(0)
   })
 })
 
 describe("useRun", () => {
   it("fetches the run once", async () => {
-    const client = testQueryClient()
     http.route("/api/v1/runs/r1", RUN)
-    const { result } = renderHook(() => useRun("r1"), { wrapper: wrapper(client) })
+    const { result } = renderAppHook(() => useRun("r1"), { stub: http })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.data).toEqual(RUN)
   })
 
   it("does not retry a 404 - a deleted run is a definitive answer, not a transient error", async () => {
-    const client = testQueryClient()
     http.route("/api/v1/runs/r1", { detail: "not found" }, 404)
-    const { result } = renderHook(() => useRun("r1"), { wrapper: wrapper(client) })
+    const { result } = renderAppHook(() => useRun("r1", { throwOnError: false }), { stub: http })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(http.requests).toHaveLength(1)
+    expect(apiRequests(http)).toHaveLength(1)
+  })
+})
+
+describe("useDeleteRun", () => {
+  it("mirrors the network delete, admin branch included", async () => {
+    http.route("/api/v1/admin/runs/r1", { message: "Run deleted" })
+    const { result, client } = renderAppHook(() => useDeleteRun(), { stub: http })
+    const invalidated = recordInvalidations(client)
+    result.current.mutate({ id: "r1", admin: true })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(apiRequests(http).at(-1)?.path).toBe("/api/v1/admin/runs/r1")
+    expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
+  })
+})
+
+describe("useCancelRun", () => {
+  it("POSTs the cancel and refreshes the list and the run", async () => {
+    http.route("/api/v1/runs/r1/cancel", { message: "Run cancelled" })
+    const { result, client } = renderAppHook(() => useCancelRun(), { stub: http })
+    const invalidated = recordInvalidations(client)
+    result.current.mutate("r1")
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(apiRequests(http).at(-1)).toMatchObject({ method: "POST", path: "/api/v1/runs/r1/cancel" })
+    // A cancelled run changes status in the admin list as much as in the owner's.
+    expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`, `["run","r1"]`])
   })
 })

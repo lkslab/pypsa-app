@@ -1,69 +1,37 @@
 /**
- * useWorkflowStatus: polls while cloning, and invalidates the project query
- * exactly when a poll observes the clone land (cloning -> ready), since that
- * is the only point the project row's own workflow_url/workflow_sha change.
+ * useMemberLookup: fires only past two characters, trims the search it keys and
+ * sends, and a caller's `enabled` can narrow the read but never widen it.
  */
-import { renderHook, waitFor } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { keys } from "./keys"
-import { useWorkflowStatus } from "./projects"
+import { waitFor } from "@testing-library/react"
+import { describe, expect, it } from "vitest"
+import { apiRequests, renderAppHook, stubFetch } from "@/test/query-harness"
+import { projectKeys, useMemberLookup } from "./projects"
 
-const PROJECT_ID = "p1"
+const LOOKUP = "/api/v1/projects/p1/members/lookup"
 
-let http: FetchStub
-
-beforeEach(() => {
-  http = stubFetch()
-})
-
-afterEach(() => {
-  vi.useRealTimers()
-})
-
-describe("useWorkflowStatus", () => {
-  it("invalidates the project once a poll observes cloning flip to ready", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    http.route(`/api/v1/projects/${PROJECT_ID}/workflow`, {
-      status: "cloning",
-      error: null,
-      workflow_url: null,
-      workflow_sha: null,
-      branch: null,
-    })
-    const client = testQueryClient()
-    const invalidations = recordInvalidations(client)
-    const { result } = renderHook(() => useWorkflowStatus(PROJECT_ID), { wrapper: wrapper(client) })
-
-    await waitFor(() => expect(result.current.data?.status).toBe("cloning"))
-    expect(invalidations).not.toContainEqual(keys.project(PROJECT_ID))
-
-    http.route(`/api/v1/projects/${PROJECT_ID}/workflow`, {
-      status: "ready",
-      error: null,
-      workflow_url: "https://github.com/example/repo",
-      workflow_sha: "abc123",
-      branch: "main",
-    })
-    await vi.advanceTimersByTimeAsync(2000)
-
-    await waitFor(() => expect(result.current.data?.status).toBe("ready"))
-    expect(invalidations).toContainEqual(keys.project(PROJECT_ID))
+describe("useMemberLookup", () => {
+  it("does not fetch a one-character search", async () => {
+    const stub = stubFetch()
+    const { result } = renderAppHook(() => useMemberLookup("p1", " a "), { stub })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(result.current.fetchStatus).toBe("idle")
+    expect(apiRequests(stub)).toHaveLength(0)
   })
 
-  it("does not invalidate the project when it loads straight into ready", async () => {
-    http.route(`/api/v1/projects/${PROJECT_ID}/workflow`, {
-      status: "ready",
-      error: null,
-      workflow_url: "https://github.com/example/repo",
-      workflow_sha: "abc123",
-      branch: "main",
-    })
-    const client = testQueryClient()
-    const invalidations = recordInvalidations(client)
-    const { result } = renderHook(() => useWorkflowStatus(PROJECT_ID), { wrapper: wrapper(client) })
+  it("fetches the trimmed search under the member list's prefix", async () => {
+    const stub = stubFetch()
+    stub.route(LOOKUP, { data: [] })
+    const { result, client } = renderAppHook(() => useMemberLookup("p1", " al "), { stub })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(new URL(apiRequests(stub)[0].url).searchParams.get("q")).toBe("al")
+    expect(client.getQueryData(projectKeys.memberLookup("p1", "al"))).toEqual({ data: [] })
+  })
 
-    await waitFor(() => expect(result.current.data?.status).toBe("ready"))
-    expect(invalidations).not.toContainEqual(keys.project(PROJECT_ID))
+  it("stays idle when the caller disables it", async () => {
+    const stub = stubFetch()
+    const { result } = renderAppHook(() => useMemberLookup("p1", "alice", { enabled: false }), { stub })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(result.current.fetchStatus).toBe("idle")
+    expect(apiRequests(stub)).toHaveLength(0)
   })
 })

@@ -6,7 +6,7 @@
  */
 
 import type { LngLat } from "@/components/map"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/types"
 import type { BranchTable, BusTable } from "../data/tables"
 import type { MapData } from "../data/use-data"
 import type { MapEncoding } from "../encoding/use-encoding"

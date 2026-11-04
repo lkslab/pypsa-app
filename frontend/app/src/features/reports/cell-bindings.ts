@@ -4,7 +4,7 @@
  */
 import { createContext, useContext } from "react"
 import type { Editor } from "@tiptap/core"
-import type { ReportCellEntry, ReportOutputs, ReportRun } from "@/lib/api/client"
+import type { ReportCellEntry, ReportOutputs, ReportRun } from "@/lib/api/types"
 import { isCellLanguage } from "./doc/code-block"
 
 export type CellState = "none" | "queued" | "running" | "done" | "stale" | "error"

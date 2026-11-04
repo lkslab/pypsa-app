@@ -132,6 +132,93 @@ const isRegistryEdge = (e: Edge) =>
   e.from === "workspace/kinds.ts" &&
   /^features\/[^/]+\/kind$/.test(noExt(e.to));
 
+const testFiles = walk(SRC)
+  .map((file) => relative(SRC, file).split(sep).join("/"))
+  .filter((rel) => /\.test\.[^/]+$/.test(rel));
+
+const underApi = (rel: string) => under(rel, "lib/api");
+
+/** Files that opt a read out of the error boundary, each a decorative observer or a partial-failure surface. */
+const ALLOWED_THROW_OPT_OUT = [
+  // Name and status lookups for tabs, chips and glyphs: a failed lookup falls back to the path or id.
+  "features/networks/kind.ts",
+  "features/runs/kind.ts",
+  "features/reports/kind.ts",
+  "features/runs/RunStatusGlyph.tsx",
+  "features/runs/RunChip.tsx",
+  "components/references/kinds.tsx",
+  // Overlays and partial-failure surfaces that render their own inline state beside the working part.
+  "features/networks/map/MapView.tsx",
+  "features/networks/map/data/use-data.ts",
+  "features/networks/map/time/use-time.ts",
+  "features/charts/ChartView.tsx",
+  "features/runs/detail/ConfigTab.tsx",
+  "features/reports/at-items.ts",
+  // The session bootstrap decides the app's mode, so it reads the error itself.
+  "stores/auth-provider.tsx",
+  // Decorative observers: a failed read there must not take the page down.
+  "shell/AppShell.tsx", // breadcrumb name of the current project
+  "features/assistant/MonitorCard.tsx", // run status on a monitor card
+  "components/references/cards.tsx", // source-run and network cards inside a reference
+];
+
+const THROW_OPT_OUT = /\bthrowOnError:\s*false\b/;
+
+/** Sources outside lib/api/ that opt out of the boundary but are not listed. */
+export function unlistedOptOuts(files: Record<string, string>, allowed: string[]): string[] {
+  return Object.entries(files)
+    .filter(([rel, text]) => !underApi(rel) && THROW_OPT_OUT.test(text) && !allowed.includes(rel))
+    .map(([rel]) => rel);
+}
+
+/** Listed files that no longer contain the opt-out. */
+export function staleOptOuts(files: Record<string, string>, allowed: string[]): string[] {
+  return allowed.filter((rel) => !THROW_OPT_OUT.test(files[rel] ?? ""));
+}
+
+/** `fetch(`, `new EventSource(` and `useMutation(` outside lib/api/. */
+export function shapeViolations(rel: string, text: string): string[] {
+  if (underApi(rel)) return [];
+  return [/\bfetch\(/, /\bnew EventSource\(/, /\buseMutation\s*[<(]/]
+    .filter((re) => re.test(text))
+    .map((re) => `${rel}: ${re.source}`);
+}
+
+const HOOK_ERROR_PATTERNS: [string, RegExp][] = [
+  ["isError", /\bisError\b/],
+  ["error destructured from a hook", /\{(?:[^{}]|\{[^{}]*\})*\berror\b(?:[^{}]|\{[^{}]*\})*\}\s*=\s*use[A-Z]\w*\(/s],
+  ["error read off a hook result", /\buse[A-Z]\w*\((?:[^()]|\([^()]*\))*\)\.error\b/s],
+];
+
+/** Boundary-owned components never read a query's error themselves, unless listed. */
+export function hookErrorReads(rel: string, text: string, allowed: string[]): string[] {
+  if (!(under(rel, "features") || under(rel, "shell")) || allowed.includes(rel)) return [];
+  return HOOK_ERROR_PATTERNS.filter(([, re]) => re.test(text)).map(([name]) => `${rel}: ${name}`);
+}
+
+const TEST_MOCKS = [/vi\.mock\(\s*["']@\/lib\/api/, /vi\.mock\(\s*["']@\/stores\/auth/, /vi\.mock\(\s*["']sonner["']/];
+
+/** Tests mount through renderApp and route fetch; they never mock the data layer, the session or sonner. */
+export function forbiddenMocks(rel: string, text: string): string[] {
+  if (rel === "test/setup.ts") return [];
+  return TEST_MOCKS.filter((re) => re.test(text)).map((re) => `${rel}: ${re.source}`);
+}
+
+const API_INTERNALS = /^lib\/api\/(client|stream|queries\/[^/]+)$/;
+
+/** Value or type imports that reach past the barrel into lib/api internals. */
+export function internalImports(rel: string, text: string): string[] {
+  return parseEdges(rel, text)
+    .filter((e) => {
+      const to = noExt(e.to);
+      if (to === "lib/api/query-client") return rel !== "App.tsx";
+      return !underApi(rel) && API_INTERNALS.test(to);
+    })
+    .map((e) => `${rel}:${e.line} -> @/${e.to}`);
+}
+
+const sourceTexts = Object.fromEntries(sources.map((rel) => [rel, readFileSync(join(SRC, rel), "utf8")]));
+
 const edges = collectEdges();
 const valueEdges = edges.filter((e) => !e.typeOnly);
 
@@ -255,5 +342,79 @@ describe("frontend layers", () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+});
+
+describe("data-layer rules", () => {
+  it("keeps fetch, EventSource and useMutation under lib/api/", () => {
+    expect(Object.entries(sourceTexts).flatMap(([rel, text]) => shapeViolations(rel, text))).toEqual([]);
+  });
+
+  it("opts out of the error boundary only in the listed files, and every listed file does", () => {
+    expect(unlistedOptOuts(sourceTexts, ALLOWED_THROW_OPT_OUT)).toEqual([]);
+    expect(staleOptOuts(sourceTexts, ALLOWED_THROW_OPT_OUT)).toEqual([]);
+  });
+
+  it("reads no query error in features/ and shell/ outside the opt-out list", () => {
+    const bad = Object.entries(sourceTexts).flatMap(([rel, text]) => hookErrorReads(rel, text, ALLOWED_THROW_OPT_OUT));
+    expect(bad).toEqual([]);
+  });
+
+  it("mocks neither the data layer, the session nor sonner in tests", () => {
+    const bad = testFiles.flatMap((rel) => forbiddenMocks(rel, readFileSync(join(SRC, rel), "utf8")));
+    expect(bad).toEqual([]);
+  });
+
+  it("imports lib/api internals from nowhere outside lib/api/", () => {
+    expect(Object.entries(sourceTexts).flatMap(([rel, text]) => internalImports(rel, text))).toEqual([]);
+  });
+
+  describe("helpers", () => {
+    it("flags a fetch call outside lib/api and not inside it", () => {
+      expect(shapeViolations("features/x/A.tsx", "await fetch('/a')")).toHaveLength(1);
+      expect(shapeViolations("features/x/A.tsx", "new EventSource(u); useMutation({})")).toHaveLength(2);
+      expect(shapeViolations("features/x/A.tsx", "useMutation<A, B>({})")).toHaveLength(1);
+      expect(shapeViolations("features/x/A.tsx", "qc.refetch(); fetchQuery()")).toEqual([]);
+      expect(shapeViolations("lib/api/stream.ts", "new EventSource(u)")).toEqual([]);
+    });
+
+    it("flags an unlisted opt-out and a listed file without one", () => {
+      const files = { "features/x/A.tsx": "useRun(id, { throwOnError: false })", "features/x/B.tsx": "useRun(id)" };
+      expect(unlistedOptOuts(files, [])).toEqual(["features/x/A.tsx"]);
+      expect(unlistedOptOuts(files, ["features/x/A.tsx"])).toEqual([]);
+      expect(staleOptOuts(files, ["features/x/B.tsx"])).toEqual(["features/x/B.tsx"]);
+      expect(unlistedOptOuts({ "lib/api/queries/x.ts": "throwOnError: false" }, [])).toEqual([]);
+    });
+
+    it("flags isError and an error read off a hook result", () => {
+      const list: string[] = [];
+      expect(hookErrorReads("features/x/A.tsx", "const { isError } = x", list)).toHaveLength(1);
+      expect(hookErrorReads("shell/A.tsx", "const { data,\n  error: e } = useRun(id)", list)).toHaveLength(1);
+      expect(hookErrorReads("shell/A.tsx", "const e = useRun(id, { a: 1 }).error", list)).toHaveLength(1);
+      expect(hookErrorReads("features/x/A.tsx", "const { data } = useRun(id)", list)).toEqual([]);
+      expect(hookErrorReads("features/x/A.tsx", "const { error } = useRun(id)", ["features/x/A.tsx"])).toEqual([]);
+      expect(hookErrorReads("stores/a.tsx", "const { error } = useRun(id)", list)).toEqual([]);
+    });
+
+    it("flags a mock of the data layer, the session or sonner, except in setup", () => {
+      // Built from parts so this file does not trip the rule it tests.
+      const mock = (mod: string) => `vi.${"mock"}("${mod}", () => ({}))`;
+      expect(forbiddenMocks("a.test.tsx", mock("@/lib/api/client"))).toHaveLength(1);
+      expect(forbiddenMocks("a.test.tsx", mock("@/stores/auth"))).toHaveLength(1);
+      expect(forbiddenMocks("a.test.fixtures.ts", mock("sonner"))).toHaveLength(1);
+      expect(forbiddenMocks("test/setup.ts", mock("sonner"))).toEqual([]);
+    });
+
+    it("flags an internal lib/api import outside lib/api and a query-client import outside App", () => {
+      // Built from parts so this file does not trip the rule it tests.
+      const imp = (mod: string, name: string) => `import { ${name} } fr${"om"} "@/lib/api/${mod}"`;
+      expect(internalImports("features/x/A.tsx", imp("client", "api"))).toHaveLength(1);
+      expect(internalImports("features/x/A.tsx", imp("queries/runs", "type K"))).toHaveLength(1);
+      expect(internalImports("features/x/A.tsx", 'import { useStream } from "@/lib/api/stream"')).toHaveLength(1);
+      expect(internalImports("features/x/A.tsx", 'import { useRun } from "@/lib/api/queries"')).toEqual([]);
+      expect(internalImports("lib/api/queries/a.ts", imp("client", "api"))).toEqual([]);
+      expect(internalImports("shell/A.tsx", 'import { queryClient } from "@/lib/api/query-client"')).toHaveLength(1);
+      expect(internalImports("App.tsx", 'import { queryClient } from "@/lib/api/query-client"')).toEqual([]);
+    });
   });
 });

@@ -2,11 +2,10 @@
  * The shell header breadcrumbs. The root crumb derives from the pathname and
  * the active project's name is the one trailing crumb.
  */
-import { render, screen } from "@testing-library/react"
+import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
-import { testQueryClient, stubFetch } from "@/test/query-harness"
+import { Route, Routes } from "react-router"
+import { LIST_META, PROJECT as BASE_PROJECT, renderApp, routeProject, stubFetch } from "@/test/query-harness"
 import { beforeEach, describe, expect, it } from "vitest"
 import { useTabStore } from "@/workspace/store"
 import { useShellStore } from "./store"
@@ -17,26 +16,10 @@ beforeEach(() => {
   useShellStore.setState(useShellStore.getInitialState())
 })
 
-const PROJECT = {
-  id: "A",
-  name: "Acme",
-  effective_role: "owner",
-  instance_visible: false,
-  via_admin: false,
-  path_missing: false,
-  name_is_default: false,
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
-}
+const PROJECT = { ...BASE_PROJECT, id: "A", name: "Acme" }
 
-function renderCrumbs(path: string) {
-  return render(
-    <QueryClientProvider client={testQueryClient()}>
-      <MemoryRouter initialEntries={[path]}>
-        <ShellBreadcrumbs />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
+function renderCrumbs(path: string, stub = stubFetch()) {
+  return renderApp(<ShellBreadcrumbs />, { route: path, stub })
 }
 
 describe("ShellBreadcrumbs", () => {
@@ -66,8 +49,8 @@ describe("ShellBreadcrumbs", () => {
   it("shows the project name as the current page once it resolves, absent before", async () => {
     useTabStore.setState({ activeProjectId: "A" })
     const http = stubFetch()
-    http.route("/api/v1/projects/A", () => PROJECT)
-    renderCrumbs("/projects/A")
+    http.route("/api/v1/projects/A", PROJECT)
+    renderCrumbs("/projects/A", http)
     expect(screen.queryByText("Acme")).not.toBeInTheDocument()
     const page = await screen.findByText("Acme")
     expect(page).toHaveAttribute("aria-current", "page")
@@ -86,8 +69,8 @@ describe("ShellBreadcrumbs", () => {
   it("lets the project crumb shrink and truncate while the root keeps its width", async () => {
     useTabStore.setState({ activeProjectId: "A" })
     const http = stubFetch()
-    http.route("/api/v1/projects/A", () => ({ ...PROJECT, name: "A very long project name that would overflow" }))
-    renderCrumbs("/projects/A")
+    http.route("/api/v1/projects/A", { ...PROJECT, name: "A very long project name that would overflow" })
+    renderCrumbs("/projects/A", http)
     const item = (await screen.findByText(/very long project name/)).closest("li")
     expect(item?.className).toContain("min-w-0")
     expect(item?.className).not.toContain("grow")
@@ -97,17 +80,16 @@ describe("ShellBreadcrumbs", () => {
 
 describe("AppShell chat toggle", () => {
   const renderShell = () => {
-    stubFetch()
-    return render(
-      <QueryClientProvider client={testQueryClient()}>
-        <MemoryRouter initialEntries={["/projects/p1"]}>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route path="/projects/:projectId/*" element={null} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
+    const stub = stubFetch()
+    stub.route("/api/v1/projects/", { data: [BASE_PROJECT], meta: { ...LIST_META, count: 1, total: 1 } })
+    routeProject(stub, BASE_PROJECT)
+    return renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="/projects/:projectId/*" element={null} />
+        </Route>
+      </Routes>,
+      { route: "/projects/p1", stub },
     )
   }
 

@@ -6,7 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { DateTime } from "@/components/date-time"
 import { RunStatusBadge } from "@/components/run-status"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import type { RunJob, RunResponse } from "@/lib/api/client"
+import type { RunJob, RunResponse } from "@/lib/api/types"
 import { formatMb, formatSeconds } from "@/lib/format"
 import { causeClassBadge, formatWildcards, jobDurationNow, jobLogHref, requestedMb } from "./jobs-model"
 

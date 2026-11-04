@@ -4,86 +4,93 @@
  * /version resolves, so the page must not read that boot state as "registration
  * is off" and bounce to /login before the real answer arrives.
  */
-import { render, screen } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { beforeEach, describe, expect, it } from "vitest"
+import { useAuth } from "@/stores/auth"
+import { VERSION, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import RegisterPage from "./RegisterPage"
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-}))
-
-const authState: {
-  mode: "loading" | "error" | "anonymous" | "authenticated" | "single-user"
-  setupRequired: boolean
-  registrationEnabled: boolean
-  version: { auth?: { registration_approval: boolean } } | null
-} = {
-  mode: "loading",
-  setupRequired: false,
-  registrationEnabled: false,
-  version: null,
-}
-vi.mock("@/stores/auth", () => ({
-  useAuth: () => authState,
-}))
+const VERSION_PATH = "/api/v1/version/"
 
 let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
-  authState.mode = "loading"
-  authState.setupRequired = false
-  authState.registrationEnabled = false
-  authState.version = null
 })
 
-const setup = () => {
-  const Wrapper = wrapper(testQueryClient(), ["/register"])
-  render(
-    <Wrapper>
+/** Reports the resolved auth mode, so a test can wait for the page to see the server's answer. */
+function Mode() {
+  return <p>mode:{useAuth().mode}</p>
+}
+
+/** Mounts the page for an anonymous visitor (`/auth/me` answers 401) of a server with open registration. */
+const setup = async () => {
+  renderApp(
+    <>
       <RegisterPage />
-    </Wrapper>,
+      <Mode />
+    </>,
+    {
+      stub: http,
+      route: "/register",
+      auth: {
+        me: null,
+        version: { auth: { ...VERSION.auth, registration_enabled: true, registration_approval: true } },
+      },
+    },
   )
+  await screen.findByText("mode:anonymous")
 }
 
 describe("RegisterPage", () => {
-  it("renders nothing and does not redirect while the auth store is still loading", () => {
-    authState.mode = "loading"
-    setup()
+  it("renders nothing and does not redirect while the auth store is still loading", async () => {
+    http.route(VERSION_PATH, () => new Promise(() => {}))
+    http.route("/api/v1/auth/me", { detail: "Not authenticated" }, 401)
+    renderApp(
+      <>
+        <RegisterPage />
+        <Mode />
+      </>,
+      { stub: http, route: "/register" },
+    )
+    await waitFor(() => expect(http.requests.some((r) => r.path === VERSION_PATH)).toBe(true))
+    expect(screen.getByText("mode:loading")).toBeInTheDocument()
     expect(screen.queryByRole("heading")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument()
   })
 
-  it("renders nothing and does not redirect when the session is unreachable", () => {
-    authState.mode = "error"
-    setup()
+  it("renders nothing and does not redirect when the session is unreachable", async () => {
+    http.route(VERSION_PATH, { detail: "down" }, 500)
+    http.route("/api/v1/auth/me", { detail: "Not authenticated" }, 401)
+    renderApp(
+      <>
+        <RegisterPage />
+        <Mode />
+      </>,
+      { stub: http, route: "/register" },
+    )
+    await screen.findByText("mode:error")
     expect(screen.queryByRole("heading")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument()
   })
 
-  it("renders the form once loaded, anonymous, with registration enabled", () => {
-    authState.mode = "anonymous"
-    authState.registrationEnabled = true
-    authState.version = { auth: { registration_approval: true } }
-    setup()
+  it("renders the form once loaded, anonymous, with registration enabled", async () => {
+    await setup()
     expect(screen.getByRole("heading", { name: "Create an account" })).toBeInTheDocument()
     expect(screen.getByLabelText("Username")).toBeInTheDocument()
   })
 
   it("posts the credentials to /auth/register", async () => {
-    authState.mode = "anonymous"
-    authState.registrationEnabled = true
-    authState.version = { auth: { registration_approval: true } }
-    setup()
+    http.route("/api/v1/auth/register", () => ({ message: "ok" }))
+    await setup()
 
     await userEvent.type(screen.getByLabelText("Username"), "ada")
     await userEvent.type(screen.getByLabelText("Email"), "ada@example.org")
     await userEvent.type(screen.getByLabelText("Password"), "hunter22")
     await userEvent.click(screen.getByRole("button", { name: "Create account" }))
 
-    const req = http.requests.find((r) => r.path === "/api/v1/auth/register")
+    const req = apiRequests(http).find((r) => r.path === "/api/v1/auth/register")
     expect(req).toBeDefined()
     expect(req?.method).toBe("POST")
     expect(req?.body).toEqual({ username: "ada", email: "ada@example.org", password: "hunter22" })

@@ -4,19 +4,17 @@
  * whole tree to a blank document. The project workspace stands in for the first,
  * the admin page's rejected dynamic import for the second.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Suspense } from "react"
 import { useNavigate } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AuthProvider } from "@/stores/auth-provider"
 import {
   LIST_META,
   ME,
+  renderApp,
   stubFetch,
-  testQueryClient,
   VERSION,
-  wrapper,
   type FetchStub,
 } from "@/test/query-harness"
 import { AppRoutes } from "./App"
@@ -60,16 +58,14 @@ const setup = (entries: string[]) => {
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
 
-  const Wrapper = wrapper(testQueryClient(), entries)
-  return render(
-    <Wrapper>
-      <AuthProvider>
-        <Suspense fallback={null}>
-          <AppRoutes />
-        </Suspense>
-        <BackButton />
-      </AuthProvider>
-    </Wrapper>,
+  return renderApp(
+    <>
+      <Suspense fallback={null}>
+        <AppRoutes />
+      </Suspense>
+      <BackButton />
+    </>,
+    { stub: http, route: entries },
   )
 }
 

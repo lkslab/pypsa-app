@@ -4,11 +4,11 @@
  * reply streams. `ChatMessage` is mocked so each render can be counted per
  * message id without caring what it draws.
  */
-import { act, render, waitFor } from "@testing-library/react"
+import { act, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { useSessionView } from "@/lib/api/queries"
-import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { LIST_META, VERSION, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { partsText, type TurnView } from "./turn"
 
@@ -92,17 +92,10 @@ function Host() {
 
 const setup = () => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: [] })
-  http.route("/api/v1/auth/me", ME)
   http.route(VIEW_PATH, view(), 200)
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
 
-  const client = testQueryClient()
-  const Wrapper = wrapper(client)
-  return render(
-    <Wrapper>
-      <Host />
-    </Wrapper>,
-  )
+  return renderApp(<Host />, { stub: http })
 }
 
 describe("ChatPane render cost", () => {
