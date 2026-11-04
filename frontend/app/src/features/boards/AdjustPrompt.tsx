@@ -5,12 +5,16 @@
  * so the agent redraws the same plot with changed parameters and replaces the
  * entry (lkslab/pypsa-app#495). The agent is the only way to change a figure.
  */
-import { useId, useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { adjustMessage } from "./board-text"
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { ADJUST_PLACEHOLDERS, adjustMessage } from "./board-text";
 
 export function AdjustPrompt({
   title,
@@ -18,26 +22,42 @@ export function AdjustPrompt({
   entryId,
   onSubmit,
 }: {
-  title: string
+  title: string;
   /** What the board belongs to, by name, as the agent lists it. */
-  board: string
-  entryId: string
-  onSubmit: (message: string) => void
+  board: string;
+  entryId: string;
+  onSubmit: (message: string) => void;
 }) {
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState("")
-  const inputId = useId()
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [placeholder, setPlaceholder] = useState<string>(
+    ADJUST_PLACEHOLDERS[0],
+  );
+  const inputId = useId();
 
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        setOpen(next)
-        if (next) setText("")
+        setOpen(next);
+        if (next) {
+          setText("");
+          setPlaceholder(
+            ADJUST_PLACEHOLDERS[
+              Math.floor(Math.random() * ADJUST_PLACEHOLDERS.length)
+            ],
+          );
+        }
       }}
     >
       <PopoverTrigger
-        render={<Button variant="outline" size="sm" title="Ask the assistant for a changed version" />}
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            title="Ask the assistant for a changed version"
+          />
+        }
       >
         Adjust
       </PopoverTrigger>
@@ -45,11 +65,11 @@ export function AdjustPrompt({
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
-            e.preventDefault()
-            const change = text.trim()
-            if (!change) return
-            onSubmit(adjustMessage(title, board, entryId, change))
-            setOpen(false)
+            e.preventDefault();
+            const change = text.trim();
+            if (!change) return;
+            onSubmit(adjustMessage(title, board, entryId, change));
+            setOpen(false);
           }}
         >
           <Field>
@@ -58,7 +78,7 @@ export function AdjustPrompt({
               id={inputId}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Only the winter weeks"
+              placeholder={placeholder}
               autoFocus
             />
           </Field>
@@ -70,5 +90,5 @@ export function AdjustPrompt({
         </form>
       </PopoverContent>
     </Popover>
-  )
+  );
 }
