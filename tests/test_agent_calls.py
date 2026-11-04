@@ -19,10 +19,10 @@ from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.monitors import WORKFLOW_CLONE_NAME
-from pypsa_app.backend.settings import settings
 from recordstats import ComponentNotFoundError
 from tests.helpers.agent import deps_for
 from tests.helpers.agent_monitors import add_session
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_member, add_project, add_user
 
 if TYPE_CHECKING:
@@ -253,11 +253,9 @@ async def test_an_admin_override_audits_each_call_on_a_closed_project(
 
 
 async def test_an_admin_read_of_an_instance_visible_project_is_not_audited(
-    engine_db: Session,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
+    engine_db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", True)
+    settings_override(mode="server", sharing_instance_visible_enabled=True)
     admin = add_user(engine_db, role=UserRole.ADMIN)
     project = add_project(engine_db, add_user(engine_db), instance_visible=True)
     session = add_session(engine_db, admin, project)

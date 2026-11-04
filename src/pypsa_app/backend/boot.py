@@ -16,6 +16,7 @@ from pypsa_app.backend.auth import session
 from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import CacheProbe, get_cache_service
 from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
+from pypsa_app.backend.infrastructure import check_server_infrastructure
 from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.observability.health import (
@@ -200,7 +201,9 @@ def build_worker(app: FastAPI) -> "Worker | None":
     from pypsa_app.worker.jobs import Runtime  # noqa: PLC0415
 
     return host_build_worker(
-        Runtime(app.state.session_log, _local_exec()), nudge=app.state.job_nudge
+        Runtime(app.state.session_log, _local_exec()),
+        nudge=app.state.job_nudge,
+        factory=app.state.worker_factory,
     )
 
 
@@ -256,6 +259,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        check_server_infrastructure(settings)
         logger.info(
             "Starting PyPSA Web App API %s against %s",
             __version__,

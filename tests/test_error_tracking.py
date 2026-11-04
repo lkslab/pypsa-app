@@ -104,7 +104,9 @@ def test_capture_exception_once_for_unexpected_error_never_for_domain_error(
         msg = "nope"
         raise UnprocessableError(msg)
 
-    app = app_factory((router, ""), sentry_dsn="https://key@example.com/1")
+    app = app_factory(
+        (router, ""), sentry_dsn="https://key@example.com/1", mode="server"
+    )
     client = TestClient(app, raise_server_exceptions=False)
 
     client.get("/oops")

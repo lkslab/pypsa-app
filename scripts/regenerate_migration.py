@@ -27,7 +27,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine
 
 from pypsa_app.backend.migrations import verify_schema
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.settings import current, install_overrides
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ALEMBIC_INI = _REPO_ROOT / "alembic.ini"
@@ -98,8 +98,11 @@ def _generate_and_check(versions_dir: Path, next_id: str) -> Path:
     """Autogenerate the fresh revision and prove it applies to an empty database."""
     with tempfile.TemporaryDirectory() as tmp:
         # Point env.py at an empty throwaway sqlite before alembic loads it, so
-        # autogenerate diffs against nothing and emits the whole schema.
-        settings.database_url = f"sqlite:///{Path(tmp) / 'generate.db'}"
+        # autogenerate diffs against nothing and emits the whole schema. Server mode
+        # is the only one that accepts a database URL.
+        install_overrides(
+            mode="server", database_url=f"sqlite:///{Path(tmp) / 'generate.db'}"
+        )
         cfg = Config(str(_ALEMBIC_INI))
         cfg.set_main_option("version_locations", str(versions_dir))
         command.revision(
@@ -118,11 +121,13 @@ def _generate_and_check(versions_dir: Path, next_id: str) -> Path:
 
         # Self-check: apply the fresh revision to a second empty database and
         # verify it reproduces the models exactly.
-        settings.database_url = f"sqlite:///{Path(tmp) / 'verify.db'}"
+        install_overrides(
+            mode="server", database_url=f"sqlite:///{Path(tmp) / 'verify.db'}"
+        )
         check_cfg = Config(str(_ALEMBIC_INI))
         check_cfg.set_main_option("version_locations", str(versions_dir))
         command.upgrade(check_cfg, "head")
-        engine = create_engine(settings.database_url)
+        engine = create_engine(current().database_url)
         try:
             verify_schema(engine)
         finally:

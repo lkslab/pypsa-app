@@ -36,7 +36,6 @@ from pypsa_app.backend.services.networks.reconcile import (
 )
 from pypsa_app.backend.services.networks.scan import scan
 from pypsa_app.backend.services.networks.verdicts import read_verdicts, set_verdict
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import read_stamp
 from pypsa_app.backend.workdir.uploads import (
@@ -56,6 +55,7 @@ from tests.helpers.networks import (
     tiny,
     write_nc,
 )
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_project
 from tests.helpers.workdir import add_live_run
 
@@ -164,16 +164,15 @@ def test_a_disk_full_write_walks_the_ladder_and_sticks_failed(
 ) -> None:
     db, project, root = env
     write_nc(root / "study.nc")
-    monkeypatch.setattr(reconcile_module, "CONVERSION_RETRY_DELAYS", (0.0, 0.0))
     raising(monkeypatch, UnavailableError("disk full"))
 
     for expected in (1, 2):
-        reconcile(project)
+        reconcile(project, retry_delays=(0.0, 0.0))
         verdict = verdicts(db, project)["study.nc"]
         assert (verdict.transient, verdict.attempts) == (True, expected)
         assert verdict.detail == "disk full; it will be retried"
         assert verdict.retry_at is not None
-    reconcile(project)
+    reconcile(project, retry_delays=(0.0, 0.0))
 
     verdict = verdicts(db, project)["study.nc"]
     assert not verdict.transient
@@ -319,11 +318,11 @@ def test_a_staged_url_downloads_then_converts(env, tmp_path: Path) -> None:
     ids=["redirect", "oversize", "error-status"],
 )
 def test_a_refused_download_writes_its_detail_and_drops_the_staging(
-    env, monkeypatch: pytest.MonkeyPatch, response, limit_mb, detail
+    env, response, limit_mb, detail
 ) -> None:
     db, project, root = env
     if limit_mb is not None:
-        monkeypatch.setattr(settings, "max_upload_size_mb", limit_mb)
+        settings_override(mode="server", max_upload_size_mb=limit_mb)
     stage_url(project, "https://example.com/grid.nc")
 
     with respx.mock as mock:
@@ -365,19 +364,18 @@ def test_a_transient_upload_failure_keeps_the_staging_for_the_retry(
     env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     db, project, root = env
-    monkeypatch.setattr(reconcile_module, "CONVERSION_RETRY_DELAYS", (0.0, 0.0))
     stage_file(project, write_nc(tmp_path / "grid.nc"))
 
     with monkeypatch.context() as mp:
         raising(mp, UnavailableError("disk full"))
-        reconcile(project)
+        reconcile(project, retry_delays=(0.0, 0.0))
 
     verdict = verdicts(db, project)["networks/grid.nc"]
     assert (verdict.transient, verdict.attempts) == (True, 1)
     assert len(list_staged_uploads(project)) == 1
     assert not (root / "networks" / "grid.nc").exists()
 
-    reconcile(project)
+    reconcile(project, retry_delays=(0.0, 0.0))
 
     assert (root / "networks" / "grid.record").is_dir()
     assert list_staged_uploads(project) == []
@@ -403,7 +401,7 @@ def test_a_download_still_receiving_is_not_claimed_again(env) -> None:
     partial_upload_path(path).write_bytes(b"half")
     (upload,) = list_staged_uploads(project)
 
-    reconcile_module._reconcile_upload(project, upload)
+    reconcile_module._reconcile_upload(project, upload, (0.0, 0.0))
 
     assert verdicts(db, project) == {}
     assert partial_upload_path(path).read_bytes() == b"half"
@@ -455,14 +453,13 @@ def test_entry_opens_no_follow_up_for_work_the_pass_saw(
     env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     db, project, _root = env
-    monkeypatch.setattr(reconcile_module, "CONVERSION_RETRY_DELAYS", (0.0, 0.0))
     stage_file(project, write_nc(tmp_path / "grid.nc"))
     jobs.enqueue(db, "reconcile", project.id, group_key=None)
     db.commit()
 
     with monkeypatch.context() as mp:
         raising(mp, UnavailableError("disk full"))
-        assert entry(project.id) == 0
+        assert entry(project.id, retry_delays=(0.0, 0.0)) == 0
 
     assert jobs.open_job(db, "reconcile", project.id) is None
 
@@ -554,11 +551,9 @@ def test_deleting_a_failed_upload_clears_its_verdict(env) -> None:
         delete_network(access, "networks/grid.nc")
 
 
-def test_a_chunked_oversize_download_fails_for_good_with_its_detail(
-    env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_chunked_oversize_download_fails_for_good_with_its_detail(env) -> None:
     db, project, root = env
-    monkeypatch.setattr(settings, "max_upload_size_mb", 1)
+    settings_override(mode="server", max_upload_size_mb=1)
     stage_url(project, "https://example.com/grid.nc")
 
     with respx.mock as mock:
@@ -649,6 +644,7 @@ def test_a_second_claimant_with_a_stale_scan_is_refused(env) -> None:
         mtime_ns=stat.st_mtime_ns,
         origin=SourceOrigin.CONVERTED,
         by_stat=True,
+        retry_delays=reconcile_module.CONVERSION_RETRY_DELAYS,
     )
     second = reconcile_module._claim(
         project,
@@ -657,6 +653,7 @@ def test_a_second_claimant_with_a_stale_scan_is_refused(env) -> None:
         mtime_ns=stat.st_mtime_ns,
         origin=SourceOrigin.CONVERTED,
         by_stat=True,
+        retry_delays=reconcile_module.CONVERSION_RETRY_DELAYS,
     )
 
     assert first is not None

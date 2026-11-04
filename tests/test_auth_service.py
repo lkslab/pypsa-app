@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import (
@@ -30,6 +29,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.services.accounts import auth as auth_service
+from tests.helpers.settings import settings_override
 
 GOOD_PASSWORD = "correct-horse"
 
@@ -132,10 +132,8 @@ def test_setup_succeeds_when_only_the_system_user_exists(db: Session) -> None:
 # --- register -------------------------------------------------------------------
 
 
-def test_register_disabled_raises_403(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", False)
+def test_register_disabled_raises_403(db: Session) -> None:
+    settings_override(mode="server", auth_registration_enabled=False)
 
     with pytest.raises(ForbiddenError) as exc_info:
         auth_service.register(
@@ -149,10 +147,11 @@ def test_register_disabled_raises_403(
 
 
 def test_register_enabled_creates_a_pending_user_when_approval_is_on(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
-    monkeypatch.setattr(settings_module.settings, "auth_registration_approval", True)
+    settings_override(
+        mode="server", auth_registration_enabled=True, auth_registration_approval=True
+    )
 
     result = auth_service.register(
         db,
@@ -167,11 +166,10 @@ def test_register_enabled_creates_a_pending_user_when_approval_is_on(
     assert _owned_project(db, result.user) is None
 
 
-def test_register_creates_an_active_user_when_approval_is_off(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
-    monkeypatch.setattr(settings_module.settings, "auth_registration_approval", False)
+def test_register_creates_an_active_user_when_approval_is_off(db: Session) -> None:
+    settings_override(
+        mode="server", auth_registration_enabled=True, auth_registration_approval=False
+    )
 
     result = auth_service.register(
         db,
@@ -184,10 +182,8 @@ def test_register_creates_an_active_user_when_approval_is_off(
     assert result.admin_emails == []
 
 
-def test_register_duplicate_username_is_409(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
+def test_register_duplicate_username_is_409(db: Session) -> None:
+    settings_override(mode="server", auth_registration_enabled=True)
     _seed_user(db, "taken", email="taken@example.com")
 
     with pytest.raises(ConflictError) as exc_info:
@@ -201,10 +197,8 @@ def test_register_duplicate_username_is_409(
     assert exc_info.value.status_code == 409
 
 
-def test_register_duplicate_email_is_409(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
+def test_register_duplicate_email_is_409(db: Session) -> None:
+    settings_override(mode="server", auth_registration_enabled=True)
     _seed_user(db, "taken", email="dup@example.com")
 
     with pytest.raises(ConflictError) as exc_info:
@@ -218,10 +212,8 @@ def test_register_duplicate_email_is_409(
     assert exc_info.value.status_code == 409
 
 
-def test_register_returns_admin_emails_string_only(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
+def test_register_returns_admin_emails_string_only(db: Session) -> None:
+    settings_override(mode="server", auth_registration_enabled=True)
     _seed_user(db, "boss", role=UserRole.ADMIN, email="boss@example.com")
     _seed_user(db, "mute-admin", role=UserRole.ADMIN, email=None)
 
@@ -235,11 +227,9 @@ def test_register_returns_admin_emails_string_only(
     assert result.admin_emails == ["boss@example.com"]
 
 
-def test_register_with_no_admin_emails_is_empty(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_register_with_no_admin_emails_is_empty(db: Session) -> None:
     """The seeded system admin has no email, so no admins have one here."""
-    monkeypatch.setattr(settings_module.settings, "auth_registration_enabled", True)
+    settings_override(mode="server", auth_registration_enabled=True)
 
     result = auth_service.register(
         db,

@@ -20,7 +20,7 @@ from pypsa_app.backend.services.projects.workflow import (
     clone_workflow,
     workflow_status,
 )
-from pypsa_app.backend.settings import Settings, settings
+from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.profile import PROFILES
 from pypsa_app.backend.workflows.selection import (
@@ -29,6 +29,7 @@ from pypsa_app.backend.workflows.selection import (
 )
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.jobs import run_clone
+from tests.helpers.settings import settings_override
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -92,21 +93,19 @@ def test_an_unknown_string_is_a_422_naming_pypsa_eur() -> None:
     assert "http(s)" in exc_info.value.detail
 
 
-def test_omitted_workflow_resolves_the_default_catalog_id(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings, "default_workflow", "pypsa-eur")
+def test_omitted_workflow_resolves_the_default_catalog_id() -> None:
+    settings_override(default_workflow="pypsa-eur")
     assert resolve_workflow_selection(None, None) == (
         PYPSA_EUR.repo_url,
         PYPSA_EUR.pinned_ref,
     )
 
 
-def test_omitted_workflow_resolves_a_default_url_with_its_default_ref(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings, "default_workflow", "https://example.com/default.git")
-    monkeypatch.setattr(settings, "default_workflow_ref", "cafebabe")
+def test_omitted_workflow_resolves_a_default_url_with_its_default_ref() -> None:
+    settings_override(
+        default_workflow="https://example.com/default.git",
+        default_workflow_ref="cafebabe",
+    )
     assert resolve_workflow_selection(None, None) == (
         "https://example.com/default.git",
         "cafebabe",

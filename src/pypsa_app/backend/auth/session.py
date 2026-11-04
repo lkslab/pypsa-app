@@ -2,7 +2,6 @@
 
 import logging
 import secrets
-from functools import lru_cache
 from typing import Any, cast
 from uuid import UUID
 
@@ -10,6 +9,7 @@ import redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 
 # A store outage that a caller may choose to tolerate. redis-py's ConnectionError
@@ -143,13 +143,9 @@ class SessionStore:
             return False
 
 
-# The process's session store, built lazily on first use.
-@lru_cache(maxsize=1)
-def get_session_store() -> SessionStore:
-    """The process's session store, connected on first use.
+store: Holder[SessionStore] = Holder(SessionStore)
 
-    Same shape as get_engine and get_cache_service. It used to be a global that
-    main.py assigned into during startup, so every caller depended on boot order
-    and anything that skipped the lifespan got a RuntimeError.
-    """
-    return SessionStore()
+
+def get_session_store() -> SessionStore:
+    """The process's session store, connected on first use."""
+    return store.current()

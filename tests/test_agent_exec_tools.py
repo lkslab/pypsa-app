@@ -3,7 +3,6 @@
 import re
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from pydantic_ai import ModelRetry
@@ -40,6 +39,7 @@ from tests.helpers.agent_services import (
     stub_service,
     stub_workflow,
 )
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_member, add_user
 from tests.helpers.workdir import add_live_run
 from tests.runner.fakes import write_fake_pixi
@@ -560,9 +560,7 @@ async def test_local_exec_dry_runs_with_the_configured_pixi(
     (tmp_path / "bin").mkdir()
     log = tmp_path / "argv.log"
     pixi = write_fake_pixi(tmp_path / "bin", argv_log=log)
-    monkeypatch.setattr(
-        boot, "settings", SimpleNamespace(exec_active=True, pixi_path=str(pixi))
-    )
+    settings_override(mode="server", exec_runtime="unsafe-process", pixi_path=str(pixi))
     monkeypatch.setattr(boot, "pixi_store_dir", lambda: tmp_path / "store")
     workdir = _project_path(deps)
     (workdir / "pixi.lock").write_text("version: 6\n")

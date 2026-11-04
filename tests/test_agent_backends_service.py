@@ -27,6 +27,7 @@ from pypsa_app.backend.services.runs.backends_file import load_backends_file
 from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.settings import settings
+from tests.helpers.settings import settings_override
 from tests.helpers.users import editor_access
 from tests.runner.slurm_shim import write_slurm_profile, write_slurm_shims
 
@@ -188,9 +189,9 @@ async def test_add_backend_refuses_an_existing_name(
 
 
 async def test_add_backend_refuses_in_server_mode(
-    app: FastAPI, db: Session, shim_dir: Path, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
-    monkeypatch.setattr(settings, "mode", "server")
+    settings_override(mode="server")
 
     with pytest.raises(ForbiddenError):
         await add_backend(db, ACCESS, alias="z3")

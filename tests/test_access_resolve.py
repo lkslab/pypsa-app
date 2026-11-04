@@ -13,7 +13,7 @@ from pypsa_app.backend.services.access.resolve import (
     resolve_access,
 )
 from pypsa_app.backend.services.accounts.auth import AccountDisabledError
-from pypsa_app.backend.settings import settings
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_member, add_project, add_user
 
 
@@ -104,13 +104,12 @@ def test_an_admin_read_of_a_closed_project_is_audited_once(
 def test_an_admin_on_an_instance_visible_project(
     engine_db: Session,
     caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
     *,
     enabled: bool,
     write: bool,
     logged: int,
 ) -> None:
-    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", enabled)
+    settings_override(mode="server", sharing_instance_visible_enabled=enabled)
     admin = add_user(engine_db, role=UserRole.ADMIN)
     project = add_project(engine_db, add_user(engine_db), instance_visible=True)
 

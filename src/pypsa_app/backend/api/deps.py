@@ -32,6 +32,7 @@ from pypsa_app.backend.services.agent.session_log import SessionLog
 from pypsa_app.backend.services.networks.records import require_network
 from pypsa_app.backend.services.reports.document import load_report
 from pypsa_app.backend.services.runs.queries import load_run
+from pypsa_app.backend.settings import settings
 
 
 def get_db() -> Generator[Session]:
@@ -139,6 +140,14 @@ def require_record(
 
 
 RecordDir = Annotated[FsPath, Depends(require_record)]
+
+
+def get_scratch_dir() -> FsPath:
+    """The installed settings' scratch directory for per-request temp files."""
+    return settings.scratch_path
+
+
+ScratchDir = Annotated[FsPath, Depends(get_scratch_dir)]
 
 
 def require_editable_session(

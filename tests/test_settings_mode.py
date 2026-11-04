@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from pypsa_app.backend.boot import check_server_infrastructure
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
@@ -154,8 +155,9 @@ def test_full_valid_server_settings_construct() -> None:
 def test_each_server_requirement_missing_fails(drop: str, match: str) -> None:
     kwargs = server_kwargs()
     del kwargs[drop]
-    with pytest.raises(ValueError, match=match):
-        Settings(**kwargs)
+    settings = Settings(**kwargs)
+    with pytest.raises(RuntimeError, match=match):
+        check_server_infrastructure(settings)
 
 
 @pytest.mark.parametrize("field", NEWLY_SERVER_ONLY)
@@ -178,8 +180,9 @@ def test_run_lifecycle_caps_have_the_specified_defaults() -> None:
 
 
 def test_database_url_still_required_postgres_in_server() -> None:
-    with pytest.raises(ValueError, match="DATABASE_URL must be a postgresql URL"):
-        Settings(**server_kwargs(database_url="sqlite:////tmp/x.db"))
+    settings = Settings(**server_kwargs(database_url="sqlite:////tmp/x.db"))
+    with pytest.raises(RuntimeError, match="DATABASE_URL must be a postgresql URL"):
+        check_server_infrastructure(settings)
 
 
 def test_local_mode_with_only_data_dir_resolves_db_path_under_it(
@@ -188,6 +191,11 @@ def test_local_mode_with_only_data_dir_resolves_db_path_under_it(
     s = Settings(data_dir=str(tmp_path))
     assert s.database_url == f"sqlite:///{s.data_dir_path}/pypsa-app.db"
     assert s.mode == "local"
+
+
+def test_scratch_path_sits_under_data_dir(tmp_path: Path) -> None:
+    s = Settings(data_dir=str(tmp_path))
+    assert s.scratch_path == s.data_dir_path / "scratch"
 
 
 def test_auth_enabled_tracks_mode() -> None:

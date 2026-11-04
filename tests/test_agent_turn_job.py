@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.agent import turn_job
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.inloop import JobSignals
@@ -25,11 +24,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.agent.status import settle_message
-from pypsa_app.worker import loop
 from pypsa_app.worker.jobs.turn import run_turn
 from tests.helpers.agent import enqueue_turn, session_frames
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.fakellm_server import make_fakellm_ready
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_project, add_user
 from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
@@ -47,10 +46,9 @@ WAIT = 15.0
 def ready(
     engine_db: Session,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     fakellm_server: str,
 ) -> Session:
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    settings_override(data_dir=str(tmp_path))
     make_fakellm_ready(fakellm_server)
     return engine_db
 
@@ -60,8 +58,9 @@ def log() -> MemorySessionLog:
     return MemorySessionLog()
 
 
-def _worker(log: MemorySessionLog) -> Any:
+def _worker(log: MemorySessionLog, turn_stop_grace: float | None = None) -> Any:
     return serving_worker(
+        turn_stop_grace=turn_stop_grace,
         kinds=frozenset({"turn"}),
         log=log,
         exec=None,
@@ -219,12 +218,11 @@ async def test_a_stopping_worker_lets_a_short_turn_finish_within_the_grace(
 
 
 async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
-    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
+    ready: Session, log: MemorySessionLog
 ) -> None:
-    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.3)
     reply = _enqueue(ready, "!hold 30")
 
-    async with _worker(log) as worker:
+    async with _worker(log, turn_stop_grace=0.3) as worker:
         await _streaming_text(log, reply)
         worker.request_stop()
         row = await _settled(reply.id)
@@ -237,7 +235,6 @@ async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
 async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
     ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.5)
     titling = asyncio.Event()
 
     async def hung_title(*_args: Any, **_kwargs: Any) -> None:
@@ -247,7 +244,7 @@ async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
     monkeypatch.setattr(turn_job, "title_turn", hung_title)
     reply = _enqueue(ready, "What is the peak load?")
 
-    async with _worker(log) as worker:
+    async with _worker(log, turn_stop_grace=0.5) as worker:
         await asyncio.wait_for(titling.wait(), WAIT)
         worker.request_stop()
         row = await _settled(reply.id)
@@ -309,9 +306,9 @@ async def test_a_title_error_is_logged_and_the_turn_stays_complete(
 
 
 async def test_a_turn_past_its_timeout_ends_in_error_with_the_timeout_failure(
-    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
+    ready: Session, log: MemorySessionLog
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "agent_turn_timeout", 1)
+    settings_override(mode="server", agent_turn_timeout=1)
     reply = _enqueue(ready, "!hold 30")
 
     async with _worker(log):

@@ -10,11 +10,11 @@ import hashlib
 import json
 import threading
 from collections import OrderedDict
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.schemas.charts import ChartPayload
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import record_version
@@ -70,9 +70,7 @@ class _Lru:
                 self._store.popitem(last=False)
 
 
-@lru_cache(maxsize=1)
-def _get_lru() -> _Lru:
-    return _Lru(max_size=_MAX_ENTRIES)
+lru: Holder[_Lru] = Holder(lambda: _Lru(max_size=_MAX_ENTRIES))
 
 
 def cached_payload(
@@ -90,20 +88,20 @@ def cached_payload(
         msg = "Network not found"
         raise NotFoundError(msg) from exc
     key = cache_key(definition_dump, record_paths, versions)
-    lru = _get_lru()
+    local = lru.current()
 
-    hit = lru.get(key)
+    hit = local.get(key)
     if hit is not None:
         return hit
 
     cached = get_cache_service().get(key)
     if cached is not None:
         payload = ChartPayload.model_validate(cached)
-        lru.set(key, payload)
+        local.set(key, payload)
         return payload
 
     payload = compute()
-    lru.set(key, payload)
+    local.set(key, payload)
     get_cache_service().set(
         key, payload.model_dump(mode="json"), ttl=settings.chart_cache_ttl
     )

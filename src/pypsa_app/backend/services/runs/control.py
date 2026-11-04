@@ -19,7 +19,7 @@ from pypsa_app.backend.models import ProjectRole, Run, RunStatus
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.runs.callback import send_pending
-from pypsa_app.backend.services.runs.compute import compute_backend_for
+from pypsa_app.backend.services.runs.compute import resolve_backend
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
 from pypsa_app.backend.workdir.paths import project_dir
@@ -46,7 +46,7 @@ async def stop_job(run_id: uuid.UUID) -> None:
             run = db.get(Run, run_id)
             if run is None or run.project is None or run.backend is None:
                 return
-            backend = compute_backend_for(run.backend)
+            backend = resolve_backend(run.backend)
             workdir = str(project_dir(run.project))
         try:
             await backend.cancel(str(run_id), workdir)
@@ -65,7 +65,7 @@ async def _best_effort_backend_delete(
     if target is None:
         return
     try:
-        backend = compute_backend_for(target.backend)
+        backend = resolve_backend(target.backend)
         try:
             await backend.delete(str(run_id), target.workdir)
         finally:

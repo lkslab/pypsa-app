@@ -11,7 +11,6 @@ from pydantic import ValidationError
 from pypsa_app.backend.settings import Settings, current, install, settings
 from tests.helpers.settings import settings_override
 
-_ORIGINAL = current()
 _installed: list[Settings] = []
 
 
@@ -40,16 +39,8 @@ def test_install_makes_the_holder_forward() -> None:
     assert settings.mode is other.mode
 
 
-def test_setattr_lands_on_the_installed_instance(tmp_path: Path) -> None:
-    setattr(settings, "data_dir", str(tmp_path))
-
-    assert current().data_dir == str(tmp_path)
-
-
-def test_override_keeps_patched_explicit_fields(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(settings, "worker_runs", 7)
+def test_override_keeps_earlier_explicit_fields(tmp_path: Path) -> None:
+    settings_override(worker_runs=7)
     instance = settings_override(data_dir=str(tmp_path / "d"))
 
     assert current() is instance
@@ -57,17 +48,14 @@ def test_override_keeps_patched_explicit_fields(
     assert instance.data_dir == str(tmp_path / "d")
 
 
-def test_override_validation_error_propagates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    with pytest.raises(ValidationError, match="DATABASE_URL must be a postgresql URL"):
-        settings_override(mode="server")
+def test_override_validation_error_propagates() -> None:
+    with pytest.raises(ValidationError, match=r"REDIS_URL.*MODE=local"):
+        settings_override(redis_url="redis://localhost:6379/0")
 
 
 @pytest.mark.xdist_group("settings_holder_restore")
 def test_autouse_fixture_restores_installed_instance_part_one() -> None:
-    _installed.append(Settings())
+    _installed.append(Settings(worker_runs=7))
     install(_installed[0])
     assert current() is _installed[0]
 
@@ -75,4 +63,19 @@ def test_autouse_fixture_restores_installed_instance_part_one() -> None:
 @pytest.mark.xdist_group("settings_holder_restore")
 def test_autouse_fixture_restores_installed_instance_part_two() -> None:
     assert current() is not _installed[0]
-    assert current() is _ORIGINAL
+    assert "worker_runs" not in current().model_fields_set
+
+
+def test_installed_settings_reject_attribute_writes() -> None:
+    with pytest.raises(ValidationError):
+        current().mode = "server"
+    with pytest.raises(AttributeError):
+        settings.mode = "server"
+
+
+def test_derived_database_url_is_not_an_explicit_field() -> None:
+    instance = settings_override(data_dir="/tmp/derived")
+
+    assert "database_url" not in instance.model_fields_set
+    assert instance.database_url.startswith("sqlite:///")
+    assert "database_url" not in settings_override().model_fields_set

@@ -9,18 +9,26 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.networks.reconcile import reconcile
+from pypsa_app.backend.services.networks.reconcile import (
+    CONVERSION_RETRY_DELAYS,
+    reconcile,
+)
 from pypsa_app.backend.services.networks.scan import enqueue_reconcile, scan
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
 
-def entry(project_id: uuid.UUID) -> int:
+def entry(
+    project_id: uuid.UUID,
+    *,
+    retry_delays: Sequence[float] = CONVERSION_RETRY_DELAYS,
+) -> int:
     """Reconcile the project's networks and close the job, 0 meaning it is settled."""
     with new_session() as db:
         project = db.get(Project, project_id)
@@ -40,7 +48,7 @@ def entry(project_id: uuid.UUID) -> int:
             db.commit()
             return 0
         db.expunge(project)
-    seen = reconcile(project)
+    seen = reconcile(project, retry_delays=retry_delays)
     with new_session() as db:
         jobs.mark_done(db, "reconcile", project_id)
         db.commit()

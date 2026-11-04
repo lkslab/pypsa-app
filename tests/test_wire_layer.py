@@ -13,6 +13,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.encoding import table_data
 from pypsa_app.backend.settings import Settings
+from tests.helpers.worker import IdleWorker
 from tests.test_app_wiring import build_authenticated
 
 
@@ -98,7 +99,7 @@ def test_every_openapi_component_originates_in_the_wire_layer(
         oidc_client_secret="secret",
         backends_file=str(backends),
     )
-    local = create_app(Settings(mode="local"))
+    local = create_app(Settings(mode="local"), worker_factory=IdleWorker)
     names = {
         name
         for app in (server, local)

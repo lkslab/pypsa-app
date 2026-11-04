@@ -13,7 +13,7 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.agent import model as model_module
 from pypsa_app.backend.agent.diagnostician import Diagnosis
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.subagents import (
@@ -63,6 +63,7 @@ from tests.helpers.agent import (
 )
 from tests.helpers.agent_llm import patch_build_model
 from tests.helpers.agent_services import stub_service
+from tests.helpers.settings import settings_override
 from tests.helpers.workdir import materialize
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
@@ -225,10 +226,8 @@ async def _model(
 
 
 @pytest.fixture
-def workdir(
-    engine_db, _rows: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Path:
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+def workdir(engine_db, _rows: None, tmp_path: Path) -> Path:
+    settings_override(data_dir=str(tmp_path))
     project = engine_db.get(Project, PROJECT_ID)
     project.workflow_sha = "a" * 40
     engine_db.commit()
@@ -499,7 +498,7 @@ async def test_delegate_gate(
 
 @pytest.mark.parametrize("exec_on", [True, False])
 async def test_the_diagnosticians_own_tools_need_exec(
-    *, exec_on: bool, tmp_path: Path
+    *, exec_on: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A child run offers its tools only while the spec's gates hold."""
     deps = bare_deps(
@@ -507,8 +506,13 @@ async def test_the_diagnosticians_own_tools_need_exec(
         project=ProjectDirInfo(project_id="p1", workdir=str(tmp_path)),
     )
     model = TestModel(call_tools=[])
+    patch_build_model(monkeypatch, model)
     spec = REGISTRY["diagnostician"]
-    await spec.agent.run("why", deps=SubagentDeps(turn=deps), model=model)
+    await spec.agent.run(
+        "why",
+        deps=SubagentDeps(turn=deps),
+        model=model_module.build_model(deps.model),
+    )
     offered = {t.name for t in model.last_model_request_parameters.function_tools}
     assert offered == (
         {"get_run_status", "read_file", "run_shell", "edit_file", "dry_run"}

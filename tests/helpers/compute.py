@@ -11,15 +11,12 @@ import posixpath
 import time
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.runs import control, dispatch
+from pypsa_app.backend.services.runs import compute
 from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
-from pypsa_app.worker.jobs import run as run_job
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    import pytest
 
     from runner.control import Stream
     from runner.models import JobCreate
@@ -215,17 +212,10 @@ class BlockingCollectBackend(FakeComputeBackend):
         return await super().collect(job_id, workdir, pull)
 
 
-def install_fake_backend(
-    monkeypatch: pytest.MonkeyPatch, fake: FakeComputeBackend
-) -> FakeComputeBackend:
-    """Patch every place a backend row resolves to a ``ComputeBackend``.
+def install_fake_backend(fake: FakeComputeBackend) -> FakeComputeBackend:
+    """Resolve every backend row to ``fake`` until the test ends.
 
-    The run body resolves through ``run_job.compute_backend_for``, the cancel and
-    delete services through ``control.compute_backend_for`` and run creation through
-    ``dispatch.compute_backend_for``, so a test driving them needs the same fake
-    behind each.
+    The fake bypasses a row's inactivity check, which lives in ``compute_backend_for``.
     """
-    monkeypatch.setattr(run_job, "compute_backend_for", lambda _row: fake)
-    monkeypatch.setattr(control, "compute_backend_for", lambda _row: fake)
-    monkeypatch.setattr(dispatch, "compute_backend_for", lambda _row: fake)
+    compute.resolver.install(lambda _row: fake)
     return fake

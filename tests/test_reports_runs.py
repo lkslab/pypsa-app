@@ -44,6 +44,7 @@ from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import reaper
 from runner.calls.runtime import ProcessRuntime
 from tests.helpers.reports import EXEC, doc
+from tests.helpers.settings import settings_override
 from tests.helpers.streaming_asgi import StreamingASGITransport
 from tests.helpers.users import (
     add_member,
@@ -285,9 +286,8 @@ async def test_report_run_timeout_override_ends_timeout(
     api: httpx.AsyncClient,
     db: Session,
     project: Project,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "report_run_timeout", 1)
+    settings_override(report_run_timeout=1)
     report_id = _new_report(db, project, doc(LONG_SLEEP_CELL))
 
     await _start(api, report_id)
@@ -748,7 +748,7 @@ def test_the_report_lock_serialises_a_save_against_a_run_start(
     engine_db: Session, app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A run start waits on the report lock, then reads the document the save wrote."""
-    app_factory()
+    app_factory(mode="server")
     monkeypatch.setattr(runs, "exec_payload", lambda: dict(EXEC))
     user = admin_user(engine_db)
     project = add_project(engine_db, user)

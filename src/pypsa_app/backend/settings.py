@@ -60,6 +60,7 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
         env_ignore_empty=True,
+        frozen=True,
     )
 
     # Application
@@ -159,6 +160,11 @@ class Settings(BaseSettings):
     def runs_path(self) -> Path:
         """Root of the app-side per-run console log storage."""
         return self.data_dir_path / "runs"
+
+    @property
+    def scratch_path(self) -> Path:
+        """Directory for short-lived per-request temp files such as exports."""
+        return self.data_dir_path / "scratch"
 
     # Observability
     log_format: Literal["text", "json"] | None = Field(
@@ -752,26 +758,6 @@ class Settings(BaseSettings):
                 if field in self.model_fields_set:
                     msg = f"{field.upper()} is a server-mode setting and MODE=local"
                     raise ValueError(msg)
-            return self
-
-        # Server mode requires the full stack. Auth is always on and the first-run
-        # setup page provisions the initial admin, so no auth method is set in env.
-        if not self.database_url.startswith("postgresql"):
-            msg = "DATABASE_URL must be a postgresql URL for MODE=server"
-            raise ValueError(msg)
-        if not self.redis_url:
-            msg = "REDIS_URL is required for MODE=server"
-            raise ValueError(msg)
-        needs_exec_host = self.exec_runtime != "disabled"
-        if (needs_exec_host or self.exec_host_url) and not (
-            self.exec_host_url and self.exec_host_secret
-        ):
-            msg = (
-                "EXEC_HOST_URL and EXEC_HOST_SECRET are required when "
-                "EXEC_RUNTIME is not 'disabled', and EXEC_HOST_SECRET whenever "
-                "EXEC_HOST_URL is set"
-            )
-            raise ValueError(msg)
         return self
 
     @model_validator(mode="after")
@@ -798,7 +784,10 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
         if self.database_url == DERIVED_DATABASE_URL:
-            self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
+            # A frozen model rejects attribute assignment, so write the dict.
+            self.__dict__["database_url"] = (
+                f"sqlite:///{self.data_dir_path}/pypsa-app.db"
+            )
             # A derived value is never an explicit field.
             self.__pydantic_fields_set__.discard("database_url")
         return self
@@ -857,6 +846,16 @@ def install(instance: Settings) -> None:
     _installed = instance
 
 
+def install_overrides(**overrides: object) -> Settings:
+    """Install a Settings that keeps the explicit fields of the installed one
+    and applies the overrides. A validation error propagates."""
+    cur = current()
+    explicit = {name: getattr(cur, name) for name in cur.model_fields_set}
+    instance = Settings(**(explicit | overrides))
+    install(instance)
+    return instance
+
+
 class _SettingsProxy:
     """Forwards attribute access to the installed settings."""
 
@@ -864,12 +863,6 @@ class _SettingsProxy:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(current(), name)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        setattr(current(), name, value)
-
-    def __delattr__(self, name: str) -> None:
-        delattr(current(), name)
 
 
 settings = cast("Settings", _SettingsProxy())

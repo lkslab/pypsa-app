@@ -9,7 +9,6 @@ is for stamps nobody compares across processes.
 import asyncio
 import enum
 from datetime import datetime, timedelta
-from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import DateTime, Engine, Select, create_engine, event, text
@@ -21,6 +20,7 @@ from sqlalchemy.sql.visitors import InternalTraversal
 
 from pypsa_app.backend import jobs_nudge
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import (
     DB_MAX_OVERFLOW,
     DB_POOL_RECYCLE,
@@ -35,24 +35,33 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, _record: Any) -> None:
     dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
 
-@lru_cache(maxsize=1)
-def get_engine() -> Engine:
-    """The process's engine. SQLite gets no pool; Postgres gets the tuned one."""
-    if settings.database_url.startswith("sqlite"):
+def build_engine(url: str) -> Engine:
+    """SQLite gets no pool; Postgres gets the tuned one."""
+    if url.startswith("sqlite"):
         engine = create_engine(
-            settings.database_url,
+            url,
             connect_args={"check_same_thread": False, "timeout": 30},
         )
         event.listen(engine, "connect", _enable_sqlite_foreign_keys)
         return engine
     return create_engine(
-        settings.database_url,
+        url,
         pool_pre_ping=True,
         pool_size=DB_POOL_SIZE,
         max_overflow=DB_MAX_OVERFLOW,
         pool_timeout=DB_POOL_TIMEOUT,
         pool_recycle=DB_POOL_RECYCLE,
     )
+
+
+engine: Holder[Engine] = Holder(
+    lambda: build_engine(settings.database_url), on_reset=lambda e: e.dispose()
+)
+
+
+def get_engine() -> Engine:
+    """The process's engine."""
+    return engine.current()
 
 
 def _publish_pending(session: Session) -> None:
@@ -66,8 +75,7 @@ def _drop_pending(session: Session, _previous_transaction: object) -> None:
     session.info.pop(jobs_nudge.PENDING_KEY, None)
 
 
-@lru_cache(maxsize=1)
-def _session_factory() -> sessionmaker[Session]:
+def _build_session_factory() -> sessionmaker[Session]:
     factory = sessionmaker(autocommit=False, autoflush=False, bind=get_engine())
     event.listen(factory, "after_commit", _publish_pending)
     # after_rollback does not fire for a transaction that never flushed.
@@ -75,9 +83,12 @@ def _session_factory() -> sessionmaker[Session]:
     return factory
 
 
+session_factory: Holder[sessionmaker[Session]] = Holder(_build_session_factory)
+
+
 def new_session() -> Session:
     """Open a session. Close it, or use it as a context manager."""
-    return _session_factory()()
+    return session_factory.current()()
 
 
 def check_database() -> Check:

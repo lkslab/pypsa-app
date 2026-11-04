@@ -13,7 +13,6 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional, get_db
 from pypsa_app.backend.auth import authenticate
 from pypsa_app.backend.auth.session import SessionStore
@@ -81,10 +80,9 @@ def _kv_store() -> tuple[SessionStore, _FakeRedisKV]:
 
 
 @pytest.fixture
-def migrated_db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A migrated sqlite database, isolated per test."""
-    url = f"sqlite:///{tmp_path}/test.db"
-    monkeypatch.setattr(settings_module.settings, "database_url", url)
+def migrated_db(tmp_path) -> None:
+    """A migrated sqlite database in server mode, isolated per test."""
+    settings_override(mode="server", database_url=f"sqlite:///{tmp_path}/test.db")
     run_migrations()
 
 
@@ -100,10 +98,8 @@ def _make_user(username: str, role: UserRole) -> "UUID":  # noqa: F821
 # --- SessionStore.touch half-life rule --------------------------------------
 
 
-def test_touch_does_not_refresh_when_ttl_is_above_half(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "session_ttl", 1000)
+def test_touch_does_not_refresh_when_ttl_is_above_half() -> None:
+    settings_override(mode="server", session_ttl=1000)
     store, fake = _store_with(ttl=600)  # above half of 1000
 
     store.touch("some-session")
@@ -111,10 +107,8 @@ def test_touch_does_not_refresh_when_ttl_is_above_half(
     assert fake.expire_call is None
 
 
-def test_touch_refreshes_when_ttl_is_below_half(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "session_ttl", 1000)
+def test_touch_refreshes_when_ttl_is_below_half() -> None:
+    settings_override(mode="server", session_ttl=1000)
     store, fake = _store_with(ttl=400)  # below half of 1000
 
     store.touch("some-session")
@@ -123,11 +117,9 @@ def test_touch_refreshes_when_ttl_is_below_half(
 
 
 @pytest.mark.parametrize("missing_ttl", [-2, -1])
-def test_touch_ignores_a_missing_or_persistent_session(
-    monkeypatch: pytest.MonkeyPatch, missing_ttl: int
-) -> None:
+def test_touch_ignores_a_missing_or_persistent_session(missing_ttl: int) -> None:
     """-2 is no key, -1 is a key with no expiry. Neither is ours to extend."""
-    monkeypatch.setattr(settings_module.settings, "session_ttl", 1000)
+    settings_override(mode="server", session_ttl=1000)
     store, fake = _store_with(ttl=missing_ttl)
 
     store.touch("some-session")
@@ -143,10 +135,8 @@ def test_refresh_session_is_gone() -> None:
 # --- SessionStore per-user session index ------------------------------------
 
 
-def test_delete_user_sessions_revokes_all(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "session_ttl", 1000)
+def test_delete_user_sessions_revokes_all() -> None:
+    settings_override(mode="server", session_ttl=1000)
 
     store, _ = _kv_store()
     uid = uuid.uuid4()
@@ -160,10 +150,8 @@ def test_delete_user_sessions_revokes_all(
     assert store.get_user_id(second) is None
 
 
-def test_delete_user_sessions_respects_except(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "session_ttl", 1000)
+def test_delete_user_sessions_respects_except() -> None:
+    settings_override(mode="server", session_ttl=1000)
 
     store, _ = _kv_store()
     uid = uuid.uuid4()
@@ -177,11 +165,9 @@ def test_delete_user_sessions_respects_except(
     assert store.get_user_id(drop) is None
 
 
-def test_delete_session_prunes_the_user_index(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_delete_session_prunes_the_user_index() -> None:
     """A logged-out session leaves no stale id for delete_user_sessions to chase."""
-    monkeypatch.setattr(settings_module.settings, "session_ttl", 1000)
+    settings_override(mode="server", session_ttl=1000)
 
     store, fake = _kv_store()
     uid = uuid.uuid4()
@@ -195,10 +181,7 @@ def test_delete_session_prunes_the_user_index(
 # --- resolve_current_user over a session id ---------------------------------
 
 
-def test_authenticated_request_slides_expiry(
-    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
+def test_authenticated_request_slides_expiry(migrated_db, fake_session_store) -> None:
     uid = _make_user("alice", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)
     fake_session_store.set_ttl(session_id, 10)  # well under the half-life
@@ -212,9 +195,8 @@ def test_authenticated_request_slides_expiry(
 
 
 def test_authenticated_request_does_not_slide_a_fresh_session(
-    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
+    migrated_db, fake_session_store
 ) -> None:
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
     uid = _make_user("alice", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)  # starts at full TTL
 
@@ -225,9 +207,8 @@ def test_authenticated_request_does_not_slide_a_fresh_session(
 
 
 def test_role_change_is_visible_on_the_next_request(
-    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
+    migrated_db, fake_session_store
 ) -> None:
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
     uid = _make_user("bob", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)
 
@@ -253,41 +234,33 @@ def test_session_store_needs_redis() -> None:
         SessionStore()
 
 
-def test_no_session_id_is_signed_out(
-    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
+def test_no_session_id_is_signed_out(migrated_db, fake_session_store) -> None:
     with new_session() as db:
         assert authenticate.resolve_current_user(db, None) is None
 
 
-def test_unknown_session_id_is_signed_out(
-    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
+def test_unknown_session_id_is_signed_out(migrated_db, fake_session_store) -> None:
     with new_session() as db:
         assert authenticate.resolve_current_user(db, "no-such-session") is None
 
 
-def test_auth_off_resolves_the_system_user_whatever_the_id(
-    migrated_db, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_auth_off_resolves_the_system_user_whatever_the_id(tmp_path) -> None:
+    settings_override(mode="local", data_dir=str(tmp_path))
+    run_migrations()
     system = _make_user("system", UserRole.ADMIN)
-    with new_session() as s:
-        expected = s.get(User, system)
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: expected)
     with new_session() as db:
-        assert authenticate.resolve_current_user(db, None) is expected
-        assert authenticate.resolve_current_user(db, "junk") is expected
+        for session_id in (None, "junk"):
+            resolved = authenticate.resolve_current_user(db, session_id)
+            assert resolved is not None
+            assert resolved.id == system
 
 
 def test_dependency_caches_the_id_and_rereads_the_row(
-    migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
+    migrated_db, fake_session_store
 ) -> None:
     """The middleware resolves first and closes its db; the route dep resolves
     again with its own. The route must get a live row from its own session, not
     the detached one the middleware left behind."""
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
     uid = _make_user("carol", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)
     seen: list[User | None] = []

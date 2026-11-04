@@ -15,6 +15,7 @@ from typing import Any, Protocol
 import redis
 import redis.asyncio as aioredis
 
+from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import JOB_KINDS, JobKind, Settings
 from pypsa_app.backend.settings import current as current_settings
 
@@ -174,26 +175,20 @@ class RedisJobNudge:
 
 
 def build_job_nudge(settings: Settings) -> JobNudge:
-    """Redis in server mode, where `redis_url` is required, memory in local mode."""
-    if settings.redis_enabled:
-        # Settings validation already requires redis_url in server mode.
-        assert settings.redis_url  # noqa: S101
+    """Redis when `redis_url` is set, memory otherwise."""
+    if settings.redis_url:
         return RedisJobNudge(settings.redis_url)
     return MemoryJobNudge()
 
 
-_installed: JobNudge | None = None
+nudge: Holder[JobNudge] = Holder(lambda: build_job_nudge(current_settings()))
 
 
 def current() -> JobNudge:
     """The installed nudge, built from the settings on first use."""
-    global _installed  # noqa: PLW0603
-    if _installed is None:
-        _installed = build_job_nudge(current_settings())
-    return _installed
+    return nudge.current()
 
 
-def install(nudge: JobNudge) -> None:
+def install(value: JobNudge) -> None:
     """Make this nudge the process-wide one."""
-    global _installed  # noqa: PLW0603
-    _installed = nudge
+    nudge.install(value)

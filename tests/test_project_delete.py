@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -41,12 +40,12 @@ from pypsa_app.backend.models.base import utcnow
 from pypsa_app.backend.services.projects import delete
 from pypsa_app.backend.services.projects.project import create_project
 from pypsa_app.backend.workdir.paths import project_dir
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_user, editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
     from sqlalchemy.orm import Session
 
 
@@ -57,10 +56,10 @@ def _count(db: Session, model: type, column, value: uuid.UUID) -> int:
 
 
 async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
-    engine_db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session, tmp_path: Path
 ) -> None:
     db = engine_db
-    monkeypatch.setattr(settings_module.settings, "projects_root", str(tmp_path / "p"))
+    settings_override(mode="server", projects_root=str(tmp_path / "p"))
     owner = add_user(db)
     project = create_project(db, owner, "doomed")
     pid = project.id

@@ -16,10 +16,8 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi.testclient import TestClient
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
-from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ErrorCode, ForbiddenError
 from pypsa_app.backend.main import create_app
@@ -48,9 +46,11 @@ from tests.helpers.compute import (
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.settings import settings_override
 from tests.helpers.users import editor_access
 from tests.helpers.waiting import wait_for
 from tests.helpers.workdir import add_live_run
+from tests.helpers.worker import IdleWorker
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -88,12 +88,9 @@ def add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
 def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
     """A fake compute backend for the run job to submit through.
 
-    Patches ``compute_backend_for`` since submission happens
-    inside the run job. A terminal status lets each submission return without entering
-    the monitor loop.
+    A terminal status lets each submission return without entering the monitor loop.
     """
     return install_fake_backend(
-        monkeypatch,
         FakeComputeBackend(
             [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
         ),
@@ -225,13 +222,8 @@ def local_app(tmp_path, nc_file, monkeypatch: pytest.MonkeyPatch):
     shim.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
 
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-    monkeypatch.setattr(
-        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
-    )
-    _auth_disabled_user_id.cache_clear()
-    with TestClient(create_app()) as client:
+    settings_override(mode="local", data_dir=str(tmp_path))
+    with TestClient(create_app(worker_factory=IdleWorker)) as client:
         yield client
 
 

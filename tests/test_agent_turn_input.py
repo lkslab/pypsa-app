@@ -34,7 +34,7 @@ from pypsa_app.backend.services.agent.turn_input import (
     build_turn_input,
 )
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.helpers.agent import networks_payload, seed_turn
@@ -110,38 +110,31 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
     return test_user, session, msg
 
 
-def test_build_turn_input_local_mode_follows_the_deployment_mode(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "mode", "local")
+def test_build_turn_input_local_mode_follows_the_deployment_mode(db: Session) -> None:
+    settings_override(mode="local")
     _ready_model(db)
     assert _build(db, seed_turn(db)).local_mode is True
 
 
-def test_build_turn_input_exec_absent_when_disabled(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_build_turn_input_exec_absent_when_disabled(db: Session) -> None:
     # Server mode leaves exec off unless explicitly enabled.
-    monkeypatch.setattr(settings, "mode", "server")
+    settings_override(mode="server")
     _ready_model(db)
     request = _build(db, seed_turn(db))
     assert request.exec is None
 
 
-def test_build_turn_input_exec_present_when_enabled(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Local mode defaults exec on.
-    monkeypatch.setattr(settings, "mode", "local")
-    monkeypatch.setattr(settings, "agent_exec_python", "/usr/bin/python3")
-    monkeypatch.setattr(settings, "agent_exec_timeout", 120)
-    monkeypatch.setattr(settings, "agent_exec_output_cap", 32768)
-    monkeypatch.setattr(settings, "agent_dryrun_timeout", 300)
-    monkeypatch.setattr(settings, "report_run_timeout", 900)
-    monkeypatch.setattr(
-        settings,
-        "default_workflow",
-        "https://github.com/PyPSA/pypsa-eur",
+def test_build_turn_input_exec_present_when_enabled(db: Session) -> None:
+    # Server mode with an explicit exec runtime turns exec on.
+    settings_override(
+        mode="server",
+        exec_runtime="unsafe-process",
+        agent_exec_python="/usr/bin/python3",
+        agent_exec_timeout=120,
+        agent_exec_output_cap=32768,
+        agent_dryrun_timeout=300,
+        report_run_timeout=900,
+        default_workflow="https://github.com/PyPSA/pypsa-eur",
     )
     _ready_model(db)
     request = _build(db, seed_turn(db))
@@ -421,18 +414,14 @@ def test_build_turn_input_passes_the_session_project(db: Session) -> None:
     }
 
 
-def test_build_turn_input_carries_the_timeout(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "agent_turn_timeout", 123)
+def test_build_turn_input_carries_the_timeout(db: Session) -> None:
+    settings_override(mode="server", agent_turn_timeout=123)
     _ready_model(db)
     assert _build(db, seed_turn(db)).timeout == 123.0
 
 
-def test_build_turn_input_carries_the_session_skills(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "mode", "local")
+def test_build_turn_input_carries_the_session_skills(db: Session) -> None:
+    settings_override(mode="local")
     _ready_model(db)
     message = seed_turn(db, skills=["study"])
 
@@ -465,9 +454,7 @@ def test_open_spec_leaves_the_session_skills_for_the_input(db: Session) -> None:
     assert _build(db, opened).skills == ("study",)
 
 
-def test_build_turn_input_defaults_to_no_skills(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "mode", "local")
+def test_build_turn_input_defaults_to_no_skills(db: Session) -> None:
+    settings_override(mode="local")
     _ready_model(db)
     assert _build(db, seed_turn(db)).skills == ()

@@ -21,11 +21,11 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.networks.verdicts import read_verdicts
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_member, add_project, add_user
 
 
@@ -164,7 +164,7 @@ def test_an_input_that_cannot_be_built_is_refused(engine_db: Session) -> None:
 
 
 def test_a_turn_over_an_unjudged_non_network_file_begins_and_queues_the_verdict(
-    engine_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    engine_db: Session, tmp_path: Path
 ) -> None:
     """The listing's reconcile enqueue must not wait on the claim's write lock."""
     if engine_db.get_bind().dialect.name == "sqlite":
@@ -175,7 +175,7 @@ def test_a_turn_over_an_unjudged_non_network_file_begins_and_queues_the_verdict(
             lambda conn, _: conn.execute("PRAGMA busy_timeout = 500"),
         )
         get_engine().dispose()
-    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    settings_override(mode="server", data_dir=str(tmp_path))
     _ready(engine_db)
     message = _queued(engine_db)
     project = message.session.project

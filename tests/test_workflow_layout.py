@@ -7,7 +7,6 @@ import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.layout import (
     LAYOUT_FILE,
     escape_pattern,
@@ -15,6 +14,7 @@ from pypsa_app.backend.workdir.layout import (
 )
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.tree import read_workflow_layout
+from tests.helpers.settings import settings_override
 
 
 def test_empty_file_is_a_declared_empty_layout() -> None:
@@ -64,8 +64,8 @@ def test_escape_pattern_only_escapes_wildcard_paths() -> None:
 
 
 @pytest.fixture
-def workdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, Path]:
-    monkeypatch.setattr(settings, "projects_root", str(tmp_path / "projects"))
+def workdir(tmp_path: Path) -> tuple[Project, Path]:
+    settings_override(mode="server", projects_root=str(tmp_path / "projects"))
     project = Project(id=uuid.uuid4(), name="p")
     root = project_dir(project)
     root.mkdir(parents=True)

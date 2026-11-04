@@ -255,8 +255,16 @@ def completion_chunks(reply: Reply, model: str) -> Iterator[str]:
 
 
 class _Handler(BaseHTTPRequestHandler):
+    # The test server hangs a `FakeEndpoint` on `server.endpoint`, the standalone and
+    # compose servers have none.
+    def _endpoint(self) -> Any:
+        return getattr(self.server, "endpoint", None)
+
     def _send_json(self, payload: dict, status: int = 200) -> None:
-        data = json.dumps(payload).encode("utf-8")
+        self._send_text(json.dumps(payload), status)
+
+    def _send_text(self, text: str, status: int) -> None:
+        data = text.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -266,6 +274,17 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/health":
             self._send_json({"status": "ok"})
+            return
+        endpoint = self._endpoint()
+        if self.path == "/v1/models" and endpoint is not None:
+            endpoint.calls["n"] += 1
+            endpoint.calls["auth"].append(self.headers.get("Authorization"))
+            if endpoint.models_status != 200:
+                error = endpoint.models_error
+                body = json.dumps({"error": {"message": error}}) if error else ""
+                self._send_text(body, endpoint.models_status)
+                return
+            self._send_json({"object": "list", "data": endpoint.models})
             return
         if self.path == "/v1/models":
             model_entry = {"id": MODEL_ID, "object": "model", "owned_by": "fakellm"}
@@ -288,6 +307,15 @@ class _Handler(BaseHTTPRequestHandler):
         body = json.loads(raw)
         messages = body["messages"]
         model = body.get("model") or MODEL_ID
+        endpoint = self._endpoint()
+        if endpoint is not None:
+            if body.get("max_tokens") == 1:
+                endpoint.calls["probes"].append(model)
+                endpoint.calls["auth"].append(self.headers.get("Authorization"))
+            refusal = endpoint.probes.get(model)
+            if refusal is not None:
+                self._send_text(refusal, endpoint.probe_status)
+                return
         reply = reply_for(messages)
 
         if body.get("stream"):

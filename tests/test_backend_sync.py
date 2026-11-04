@@ -29,6 +29,7 @@ from pypsa_app.backend.services.runs.backends_file import (
 from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.settings import settings
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture
@@ -224,9 +225,8 @@ _CLUSTER_ENTRY = "- {name: cluster, type: slurm-ssh, host: cluster.invalid}\n"
 
 
 def test_load_configured_backends_syncs_the_sentinel_and_the_file_in_local_mode(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
-    monkeypatch.setattr(settings, "mode", "local")
     settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
 
     rows = load_configured_backends(db)
@@ -239,9 +239,8 @@ def test_load_configured_backends_syncs_the_sentinel_and_the_file_in_local_mode(
 
 
 def test_load_configured_backends_retires_an_entry_removed_from_the_file(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
-    monkeypatch.setattr(settings, "mode", "local")
     settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
     load_configured_backends(db)
 
@@ -255,10 +254,9 @@ def test_load_configured_backends_retires_an_entry_removed_from_the_file(
 
 
 def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
-    monkeypatch.setattr(settings, "mode", "server")
-    monkeypatch.setattr(settings, "exec_runtime", "disabled")
+    settings_override(mode="server", exec_runtime="disabled")
 
     rows = load_configured_backends(db)
 
@@ -266,10 +264,9 @@ def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
 
 
 def test_load_configured_backends_fails_on_an_explicit_missing_file(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
-    monkeypatch.setattr(settings, "mode", "server")
-    monkeypatch.setattr(settings, "backends_file", "/nowhere/backends.yaml")
+    settings_override(mode="server", backends_file="/nowhere/backends.yaml")
 
     with pytest.raises(UnavailableError, match="does not exist"):
         load_configured_backends(db)

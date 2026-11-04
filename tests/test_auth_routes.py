@@ -13,7 +13,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from limits.aio.storage import MemoryStorage
 
-import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.ratelimit import build_rate_limiter
@@ -31,14 +30,21 @@ from pypsa_app.backend.services.accounts.password_login import (
     set_password_login_override,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
+from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 
 GOOD_PASSWORD = "correct-horse"
+# oidc_only needs a complete OIDC configuration to parse.
+_OIDC = {
+    "oidc_issuer_url": "https://idp.example.com",
+    "oidc_client_id": "client",
+    "oidc_client_secret": "secret",
+}
 
 
 @pytest.fixture
 def build_app(
     tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> Callable[..., FastAPI]:
     """Build a FastAPI app on an isolated sqlite DB with the real auth flow.
@@ -49,15 +55,11 @@ def build_app(
     """
 
     def _make(**overrides: object) -> FastAPI:
-        url = f"sqlite:///{tmp_path}/test.db"
-        monkeypatch.setattr(settings_module.settings, "database_url", url)
-        monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-        monkeypatch.setattr(settings_module.settings, "base_url", "http://localhost")
-        monkeypatch.setattr(settings_module.settings, "mode", "server")
-        for name, value in overrides.items():
-            monkeypatch.setattr(settings_module.settings, name, value)
+        config: dict[str, object] = {"mode": "server", **overrides}
+        if config["mode"] == "server":
+            config["database_url"] = f"sqlite:///{tmp_path}/test.db"
+        settings_override(data_dir=str(tmp_path), **config)
         run_migrations()
-        monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
 
         app = FastAPI()
         install_exception_handlers(app)
@@ -265,11 +267,10 @@ def test_register_creates_an_active_user_when_approval_is_off(
 
 
 def test_login_tier_429s_before_password_verification(
-    build_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch
+    build_app: Callable[..., FastAPI],
 ) -> None:
     """The sixth login attempt is a 429 while the first five are 401s."""
-    monkeypatch.setattr(settings_module.settings, "ratelimit_login", "5/minute")
-    app = build_app()
+    app = build_app(ratelimit_login="5/minute")
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=MemoryStorage()
     )
@@ -815,7 +816,7 @@ def test_version_oidc_provider_name_is_none_when_oidc_off(
 def test_password_login_disabled_under_oidc_only(
     build_app: Callable[..., FastAPI],
 ) -> None:
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
 
     res = TestClient(app).get("/version/")
 
@@ -825,7 +826,7 @@ def test_password_login_disabled_under_oidc_only(
 def test_set_password_login_override_writes_and_deletes_the_row(
     build_app: Callable[..., FastAPI],
 ) -> None:
-    build_app(oidc_only=True)
+    build_app(**_OIDC, oidc_only=True)
     key = runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE
     with new_session() as db:
         assert password_login_enabled(db) is False
@@ -852,7 +853,7 @@ def test_password_login_enabled_ignores_override_without_oidc_only(
 def test_password_login_override_reenables_it(
     build_app: Callable[..., FastAPI],
 ) -> None:
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
     with new_session() as db:
         runtime_settings.set_value(
             db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
@@ -866,7 +867,7 @@ def test_password_login_override_reenables_it(
 def test_setup_not_required_under_oidc_only_with_no_users(
     build_app: Callable[..., FastAPI],
 ) -> None:
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
 
     res = TestClient(app).get("/version/")
 
@@ -876,7 +877,7 @@ def test_setup_not_required_under_oidc_only_with_no_users(
 
 
 def test_setup_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
 
     res = TestClient(app).post(
         "/auth/setup",
@@ -892,7 +893,7 @@ def test_setup_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
 
 
 def test_register_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
-    app = build_app(oidc_only=True, auth_registration_enabled=True)
+    app = build_app(**_OIDC, oidc_only=True, auth_registration_enabled=True)
 
     res = TestClient(app).post(
         "/auth/register",
@@ -907,7 +908,7 @@ def test_register_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> Non
 
 
 def test_login_403s_under_oidc_only(build_app: Callable[..., FastAPI]) -> None:
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
     _seed_user("alice", email="alice@example.com")
 
     res = TestClient(app).post(
@@ -921,7 +922,7 @@ def test_password_change_403s_under_oidc_only(
     build_app: Callable[..., FastAPI],
 ) -> None:
     """Password login enabled at login time, then turned off before the change."""
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
     with new_session() as db:
         runtime_settings.set_value(
             db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
@@ -950,7 +951,7 @@ def test_password_change_403s_under_oidc_only(
 def test_override_reenables_the_password_routes(
     build_app: Callable[..., FastAPI],
 ) -> None:
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
     with new_session() as db:
         runtime_settings.set_value(
             db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
@@ -972,7 +973,7 @@ def test_logout_and_me_untouched_under_oidc_only(
     build_app: Callable[..., FastAPI],
 ) -> None:
     """Logout and /me stay reachable even though password login is off."""
-    app = build_app(oidc_only=True)
+    app = build_app(**_OIDC, oidc_only=True)
     with new_session() as db:
         runtime_settings.set_value(
             db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
@@ -1020,6 +1021,6 @@ def _paths(app: FastAPI) -> set[str]:
 
 
 def test_auth_router_is_absent_when_auth_disabled() -> None:
-    app = create_app(Settings())
+    app = create_app(Settings(), worker_factory=IdleWorker)
 
     assert not any(p.startswith(f"{API_V1_PREFIX}/auth/setup") for p in _paths(app))

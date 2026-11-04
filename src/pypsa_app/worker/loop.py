@@ -1,33 +1,23 @@
 """The worker loop that claims jobs, runs each in a child process or in-loop task and
 keeps the leases alive.
 
-Each pass starts the tick when its interval elapsed and the previous tick finished,
-renews held leases every ``HEARTBEAT_INTERVAL`` (``INLOOP_HEARTBEAT_INTERVAL`` for
-in-loop tasks), reaps exited children and claims jobs while a kind has free capacity.
-Every database call runs in a worker thread on its own short session.
+``run``, ``clone``, ``settle`` and ``reconcile`` jobs run in a child process.
+``turn``, ``cell_run`` and ``delivery`` jobs (``INLOOP_KINDS``) run as an asyncio task
+of a ``runners`` entry. A worker without a runner for an in-loop kind never claims it,
+and a runner that raises leaves its job row to the reaper.
 
 A renewal that returns None means the job is done (the child is left to exit), the
 lease lapsed on a row still this instance's (re-acquired), or another instance
 re-claimed it (child terminated). A child that exits with its job open has its lease
 released for the next claim, and a failed spawn leaves the lease to expire.
 
-``run``, ``clone``, ``settle`` and ``reconcile`` jobs run in a child process.
-``turn``, ``cell_run`` and ``delivery`` jobs (``INLOOP_KINDS``) run as an asyncio task
-of a ``runners`` entry, which gets the job and its ``JobSignals``. ``cancel`` is set
-when a renewal sees the cancel flag, ``stop`` when the worker stops. A worker without
-a runner for an in-loop kind never claims it. A runner that raises is logged and its
-job row is left to the reaper. A lost lease cancels the task.
+``request_stop`` releases every held lease at once as a handover (the claim's attempt
+is given back), so another worker can adopt within one claim interval. A run child
+stopped this way writes nothing after ``WorkerStopping``, so the adopter resumes from
+the control directory and the run is never cancelled on the backend.
 
-``request_stop`` stops claiming, terminates every child, releases every held lease at
-once as a handover (the claim's attempt is given back) and waits for the children, so
-another worker can adopt within one claim interval.
-A run child stopped this way writes nothing after ``WorkerStopping``, so the adopter
-resumes from the control directory and the run is never cancelled on the backend.
-In-loop tasks get ``stop`` and ``TURN_STOP_GRACE`` to finish, then are cancelled.
-
-Between passes the loop waits ``claim_interval`` on the job nudge, which a commit
-enqueueing a kind with free capacity ends early. The poll stays the source of truth,
-and a nudge that lands mid-pass ends the next wait at once.
+A nudge that lands mid-pass ends the next wait at once, the poll stays the source of
+truth.
 """
 
 from __future__ import annotations
@@ -36,7 +26,6 @@ import asyncio
 import contextlib
 import logging
 import sys
-import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -50,7 +39,8 @@ from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.process.command import spawn_service
 from pypsa_app.worker.jobs import CARRIER, INLOOP_KINDS
-from pypsa_app.worker.tick import TickHealth, tick_once
+from pypsa_app.worker.tick import REAL_PHASES, TickHealth, TickPhases, tick_once
+from pypsa_app.worker.timing import REAL, Timing
 
 if TYPE_CHECKING:
     import uuid
@@ -63,25 +53,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CLAIM_INTERVAL = 1.0
-HEARTBEAT_INTERVAL = 10.0
-# In-loop tasks renew faster, so a cancel reaches a turn within seconds.
-INLOOP_HEARTBEAT_INTERVAL = 2.0
-# How long a stop waits for terminated children to exit before killing them. With
-# KILL_AFTER and BACKGROUND_GRACE the whole stop stays under the supervisor's 25 s
-# sigint timeout and the compose 30 s stop_grace_period.
-STOP_GRACE = 12.0
-# How long a terminated child gets before it is killed, and a killed one to be reaped.
-KILL_AFTER = 5.0
-# How long a stop waits for in-loop tasks before cancelling them.
-# With TASK_CANCEL_WAIT and BACKGROUND_GRACE the whole stop stays under 25 s.
-TURN_STOP_GRACE = 16.0
-# How long a cancelled task gets to settle, a turn's INTERRUPTED write is shielded.
-TASK_CANCEL_WAIT = 3.0
-# How long a stop waits for in-flight background work (callbacks, tick side effects).
-BACKGROUND_GRACE = 4.0
-# How long a child whose job finished gets to exit on its own after the renewal
-# saw the job done (it is sending its callback).
-DONE_GRACE = 30.0
 
 
 class ChildProcess(Protocol):
@@ -154,6 +125,8 @@ class Worker:
         spawner: Spawner | None = None,
         claim_interval: float = CLAIM_INTERVAL,
         nudge: JobNudge | None = None,
+        timing: Timing = REAL,
+        phases: TickPhases = REAL_PHASES,
     ) -> None:
         self._runners: Mapping[JobKind, InLoopRunner] = runners or {}
         self.capped = frozenset(c for c in kinds if caps.get(c, 0) > 0)
@@ -169,6 +142,8 @@ class Worker:
         self._log = log
         self._spawner = spawner or spawn_child
         self._claim_interval = claim_interval
+        self._timing = timing
+        self._phases = phases
         self._nudge = nudge or jobs_nudge.current()
         self._held: dict[uuid.UUID, _Held | _TaskHeld] = {}
         self._stopping = asyncio.Event()
@@ -193,13 +168,13 @@ class Worker:
 
     async def run(self) -> None:
         """Serve until stopped, then release every lease and wait for the children."""
-        now = time.monotonic()
+        now = self._timing.monotonic()
         next_tick = now + self._tick_interval
-        next_heartbeat = now + HEARTBEAT_INTERVAL
-        next_inloop = now + INLOOP_HEARTBEAT_INTERVAL
+        next_heartbeat = now + self._timing.heartbeat_interval
+        next_inloop = now + self._timing.inloop_heartbeat_interval
         try:
             while not self._stopping.is_set():
-                now = time.monotonic()
+                now = self._timing.monotonic()
                 if now >= next_tick and (
                     self._tick_task is None or self._tick_task.done()
                 ):
@@ -207,10 +182,15 @@ class Worker:
                     next_tick = now + self._tick_interval
                 if now >= next_heartbeat:
                     await self._renew_children()
-                    next_heartbeat = time.monotonic() + HEARTBEAT_INTERVAL
+                    next_heartbeat = (
+                        self._timing.monotonic() + self._timing.heartbeat_interval
+                    )
                 if now >= next_inloop:
                     await self._renew_tasks()
-                    next_inloop = time.monotonic() + INLOOP_HEARTBEAT_INTERVAL
+                    next_inloop = (
+                        self._timing.monotonic()
+                        + self._timing.inloop_heartbeat_interval
+                    )
                 await self._enforce_deadlines()
                 await self._reap()
                 await self._claim()
@@ -245,7 +225,11 @@ class Worker:
             task.add_done_callback(self._background.discard)
 
         await tick_once(
-            self.tick_health, track, log=self._log, reconcile=self._reconcile
+            self.tick_health,
+            track,
+            log=self._log,
+            reconcile=self._reconcile,
+            phases=self._phases,
         )
 
     # -- claiming ---------------------------------------------------------
@@ -334,7 +318,7 @@ class Worker:
     def _terminate(self, held: _Held) -> None:
         if held.terminating or held.waiter.done():
             return
-        held.kill_at = time.monotonic() + KILL_AFTER
+        held.kill_at = self._timing.monotonic() + self._timing.kill_after
         with contextlib.suppress(ProcessLookupError):
             held.child.terminate()
 
@@ -391,7 +375,9 @@ class Worker:
                 state = await self._renew_state(held)
                 if state == "done":
                     if held.leave_until is None:
-                        held.leave_until = time.monotonic() + DONE_GRACE
+                        held.leave_until = (
+                            self._timing.monotonic() + self._timing.done_grace
+                        )
                 elif state == "lost":
                     logger.warning(
                         "Lease lost, terminating the job child",
@@ -406,7 +392,7 @@ class Worker:
                 )
 
     async def _enforce_deadlines(self) -> None:
-        now = time.monotonic()
+        now = self._timing.monotonic()
         for held in self._children():
             if held.waiter.done():
                 continue
@@ -465,38 +451,36 @@ class Worker:
 
     # -- stopping ---------------------------------------------------------
 
-    @staticmethod
-    async def _wait_children(held: list[_Held]) -> None:
+    async def _wait_children(self, held: list[_Held]) -> None:
         waiters = [item.waiter for item in held]
         if not waiters:
             return
-        _, pending = await asyncio.wait(waiters, timeout=STOP_GRACE)
+        _, pending = await asyncio.wait(waiters, timeout=self._timing.stop_grace)
         if pending:
             for item in held:
                 if not item.waiter.done():
                     with contextlib.suppress(ProcessLookupError):
                         item.child.kill()
-            await asyncio.wait(pending, timeout=KILL_AFTER)
+            await asyncio.wait(pending, timeout=self._timing.kill_after)
 
     async def _wait_tasks(self, tasks: list[_TaskHeld]) -> None:
-        """Give tasks ``TURN_STOP_GRACE`` after ``stop``, then cancel the rest.
-
-        The leases keep renewing meanwhile, so a cancel still reaches a draining task.
-        """
+        """Give tasks ``turn_stop_grace`` after ``stop``, then cancel the rest."""
         if not tasks:
             return
-        deadline = time.monotonic() + TURN_STOP_GRACE
+        deadline = self._timing.monotonic() + self._timing.turn_stop_grace
         pending = {t.task for t in tasks}
-        while pending and (left := deadline - time.monotonic()) > 0:
+        while pending and (left := deadline - self._timing.monotonic()) > 0:
             _, pending = await asyncio.wait(
-                pending, timeout=min(left, INLOOP_HEARTBEAT_INTERVAL)
+                pending, timeout=min(left, self._timing.inloop_heartbeat_interval)
             )
             if pending:
                 await self._renew_tasks()
         for task in pending:
             task.cancel()
         if pending:
-            _, stuck = await asyncio.wait(pending, timeout=TASK_CANCEL_WAIT)
+            _, stuck = await asyncio.wait(
+                pending, timeout=self._timing.task_cancel_wait
+            )
             if stuck:
                 logger.warning(
                     "Job tasks ignored cancellation, abandoning them",
@@ -539,5 +523,5 @@ class Worker:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     asyncio.gather(*self._background, return_exceptions=True),
-                    timeout=BACKGROUND_GRACE,
+                    timeout=self._timing.background_grace,
                 )

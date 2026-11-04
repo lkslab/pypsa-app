@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.agent import calls
 from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
@@ -24,6 +23,7 @@ from pypsa_app.backend.workdir.paths import project_dir
 from runner.calls.call import Call, ExecResult
 from runner.errors import VmBusyError
 from tests.helpers.agent import EXEC_CONFIG, FakeEnvs, deps_for, local_exec
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_project, add_user
 from tests.helpers.workdir import materialize
 
@@ -149,8 +149,8 @@ class BusyExecutor:
 
 
 @pytest.fixture
-def project_row(engine_db, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+def project_row(engine_db, tmp_path: Path) -> Project:
+    settings_override(data_dir=str(tmp_path))
     row = add_project(engine_db, add_user(engine_db))
     row.workflow_sha = "a" * 40
     engine_db.commit()

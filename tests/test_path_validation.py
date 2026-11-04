@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI  # noqa: TC002
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.errors import DomainError, ForbiddenError, NotFoundError
 from pypsa_app.backend.utils.errors import sanitize_error
 from pypsa_app.backend.utils.validation import validate_path
+from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 
 
 def test_path_outside_the_data_dir_is_refused(tmp_path: Path) -> None:
@@ -61,12 +62,9 @@ def test_a_real_file_passes_through(tmp_path: Path) -> None:
     assert validate_path(path, base_dir=tmp_path, must_exist=True) == path.resolve()
 
 
-def test_local_mode_admits_a_path_outside_the_data_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_local_mode_admits_a_path_outside_the_data_dir(tmp_path: Path) -> None:
     """A registered network file lives where the user keeps it, not in data_dir."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
+    settings_override(mode="local", data_dir=str(tmp_path / "data"))
     outside = tmp_path / "elsewhere" / "study.nc"
     outside.parent.mkdir()
     outside.write_bytes(b"x")
@@ -74,11 +72,8 @@ def test_local_mode_admits_a_path_outside_the_data_dir(
     assert validate_path(outside, must_exist=True) == outside.resolve()
 
 
-def test_server_mode_still_contains_the_default_to_the_data_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "server")
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path / "data"))
+def test_server_mode_still_contains_the_default_to_the_data_dir(tmp_path: Path) -> None:
+    settings_override(mode="server", data_dir=str(tmp_path / "data"))
 
     with pytest.raises(ForbiddenError) as raised:
         validate_path(tmp_path / "elsewhere" / "study.nc")
@@ -104,7 +99,7 @@ def test_the_real_app_translates_it_to_the_carried_status() -> None:
     from pypsa_app.backend.main import create_app
     from pypsa_app.backend.settings import Settings
 
-    app: FastAPI = create_app(Settings())
+    app: FastAPI = create_app(Settings(), worker_factory=IdleWorker)
     assert DomainError in app.exception_handlers
 
     # Called directly rather than through a test route: when the SPA is built

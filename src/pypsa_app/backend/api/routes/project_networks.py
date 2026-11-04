@@ -16,6 +16,7 @@ from pypsa_app.backend.api.deps import (
     Authorized,
     NetworkPath,
     RecordDir,
+    ScratchDir,
     get_db,
     require_project,
 )
@@ -182,7 +183,9 @@ def get_network_map_values(
     "/{project_id}/networks/export",  # noqa: FAST003
     dependencies=[Depends(rate_limit_expensive)],
 )
-def export_network(record: RecordDir, path: NetworkPath) -> FileResponse:
+def export_network(
+    record: RecordDir, path: NetworkPath, scratch_dir: ScratchDir
+) -> FileResponse:
     """Build the network on demand and hand it back as netCDF.
 
     Nothing is cached, so a reconverted record is never served stale, and the
@@ -190,7 +193,7 @@ def export_network(record: RecordDir, path: NetworkPath) -> FileResponse:
     request and unlinked once the response has streamed; nothing netcdf is
     stored.
     """
-    return export_response(record, path)
+    return export_response(record, path, scratch_dir=scratch_dir)
 
 
 @router.delete("/{project_id}/networks")

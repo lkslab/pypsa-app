@@ -24,11 +24,9 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
-from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.workdir.paths import project_dir
-from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse
-from tests.helpers.compute import FakeComputeBackend
+from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project, add_user, admin_user, authenticate_as
@@ -128,7 +126,7 @@ def test_create_submits_through_the_mocked_client(
     client = FakeComputeBackend(
         [JobStatusResponse(job_id="ignored", state="exited", exit_code=0)]
     )
-    monkeypatch.setattr(run_job, "compute_backend_for", lambda _backend: client)
+    install_fake_backend(client)
 
     res = TestClient(app).post(
         "/runs/",
@@ -171,7 +169,7 @@ def test_cancel_marks_cancelled_when_backend_reports_conflict(
     run = add_run(db, project, status=RunStatus.RUNNING)
     client = AsyncMock()
     client.cancel.side_effect = ConflictError("already gone")
-    monkeypatch.setattr(control, "compute_backend_for", lambda _row: client)
+    install_fake_backend(client)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
 
@@ -188,7 +186,7 @@ def test_cancel_of_an_already_failed_run_keeps_it_failed_and_stops_nothing(
     run.status_reason = "boom"
     db.commit()
     client = AsyncMock()
-    monkeypatch.setattr(control, "compute_backend_for", lambda _row: client)
+    install_fake_backend(client)
 
     res = TestClient(app).post(f"/runs/{run.id}/cancel")
 

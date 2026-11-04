@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import database
 from pypsa_app.backend.database import (
     DatabaseProbe,
@@ -21,13 +20,12 @@ from pypsa_app.backend.database import (
     try_advisory_xact_lock,
 )
 from pypsa_app.backend.models import Instance, ProjectMember, ProjectRole
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture
-def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(
-        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/probe.db"
-    )
+def _isolated_database(tmp_path: Path) -> None:
+    settings_override(data_dir=str(tmp_path))
 
 
 @pytest.mark.usefixtures("_isolated_database")
@@ -121,3 +119,11 @@ def test_advisory_lock_excludes_until_commit(engine_db) -> None:
         a.commit()
         assert try_advisory_xact_lock(b, SweepLock.REAPER)
         b.commit()
+
+
+def test_db_engine_is_the_process_engine(db_engine) -> None:
+    from pypsa_app.backend.database import get_engine, new_session
+
+    with new_session() as session:
+        assert session.get_bind() is db_engine
+    assert get_engine() is db_engine

@@ -81,7 +81,7 @@ def test_render(case: BenchCase, record_case: tuple[str, Path]) -> None:
         measure(
             f"render.{case.name}.{scale}",
             lambda: _render(case, path),
-            setup=chart_cache._get_lru.cache_clear,
+            setup=chart_cache.lru.reset,
             repeat=_REPEAT[scale],
         )
     )
@@ -95,7 +95,7 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
         measure(
             f"multi.statistics_bar.{k}.{scale}",
             lambda: render_cached(_definition(_MULTI, ids), [path] * k, ids),
-            setup=chart_cache._get_lru.cache_clear,
+            setup=chart_cache.lru.reset,
             repeat=_REPEAT[scale],
         )
     )
@@ -113,7 +113,7 @@ def test_facet_render(k: int, record_case: tuple[str, Path]) -> None:
         measure(
             f"multi.facet_network.{k}.{scale}",
             lambda: _facet_render(k, path),
-            setup=chart_cache._get_lru.cache_clear,
+            setup=chart_cache.lru.reset,
             repeat=_REPEAT[scale],
         )
     )
@@ -131,7 +131,7 @@ def test_facet_computes_once(
         return compute_statistics(query, records)
 
     monkeypatch.setattr(statistics_source, "compute_statistics", spy)
-    chart_cache._get_lru.cache_clear()
+    chart_cache.lru.reset()
     _facet_render(4, path)
     assert calls == [4]
 
@@ -151,7 +151,7 @@ def test_multi_compute(k: int, record_case: tuple[str, Path]) -> None:
 
 def test_cache_hit(record_case: tuple[str, Path]) -> None:
     scale, path = record_case
-    chart_cache._get_lru.cache_clear()
+    chart_cache.lru.reset()
     _render(_MULTI, path)
     check_budget(
         measure(
@@ -169,13 +169,14 @@ def test_cache_hit(record_case: tuple[str, Path]) -> None:
 def test_redis_hit(
     record_case: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from pypsa_app.backend import cache as cache_module
     from pypsa_app.backend.cache import CacheService
-    from pypsa_app.backend.settings import settings
+    from tests.helpers.settings import settings_override
 
     scale, path = record_case
-    monkeypatch.setattr(settings, "redis_url", os.environ["TEST_REDIS_URL"])
+    settings_override(mode="server", redis_url=os.environ["TEST_REDIS_URL"])
     service = CacheService()
-    monkeypatch.setattr(chart_cache, "get_cache_service", lambda: service)
+    cache_module.service.install(service)
     written: list[str] = []
     real_set = service.set
 
@@ -184,7 +185,7 @@ def test_redis_hit(
         return real_set(key, value, ttl)
 
     monkeypatch.setattr(service, "set", spy_set)
-    chart_cache._get_lru.cache_clear()
+    chart_cache.lru.reset()
     _render(_MULTI, path)
     # A swallowed Redis write would leave every timed render a full compute.
     assert written
@@ -193,7 +194,7 @@ def test_redis_hit(
         measure(
             f"cache.redis_hit.{scale}",
             lambda: _render(_MULTI, path),
-            setup=chart_cache._get_lru.cache_clear,
+            setup=chart_cache.lru.reset,
             repeat=_HIT_REPEAT,
         )
     )

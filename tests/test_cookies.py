@@ -7,11 +7,7 @@ from fastapi import Response
 
 from pypsa_app.backend.api import cookies
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
-
-
-class _Store:
-    def create_session(self, user_id: uuid.UUID) -> str:
-        return "sid"
+from tests.conftest import FakeSessionStore
 
 
 @pytest.mark.parametrize(
@@ -27,11 +23,11 @@ def test_cookies_are_secure_off_localhost(base_url: str, *, secure: bool) -> Non
     assert cookies.cookie_secure(base_url) is secure
 
 
-def test_attach_session_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cookies, "get_session_store", lambda: _Store())
+def test_attach_session_cookie(fake_session_store: FakeSessionStore) -> None:
     res = cookies.attach_session_cookie(Response(), uuid.uuid4())
     header = res.headers["set-cookie"].lower()
-    assert f"{SESSION_COOKIE_NAME}=sid" in header
+    (sid,) = fake_session_store._sessions
+    assert f"{SESSION_COOKIE_NAME}={sid}".lower() in header
     assert "httponly" in header
     assert "samesite=lax" in header
     assert "max-age" not in header

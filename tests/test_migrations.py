@@ -18,7 +18,6 @@ from pytest_alembic.tests import (  # noqa: F401
 )
 from sqlalchemy import Engine, inspect, select, text
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import (
@@ -27,6 +26,8 @@ from pypsa_app.backend.migrations import (
     verify_schema,
 )
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
+from tests.helpers.settings import settings_override
+from tests.helpers.worker import IdleWorker
 
 _ALEMBIC_DIR = Path(__file__).parent.parent / "src/pypsa_app/backend/alembic"
 
@@ -136,33 +137,29 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
 
 def test_run_migrations_resets_on_unknown_revision_when_enabled(
-    db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    db_engine: Engine,
 ) -> None:
     run_migrations()
     with db_engine.begin() as conn:
         conn.execute(text("ALTER TABLE users ADD COLUMN stray INTEGER"))
         conn.execute(text("UPDATE alembic_version SET version_num = 'deadbeef'"))
-    monkeypatch.setattr(settings_module.settings, "db_reset_on_drift", True)
+    settings_override(mode="server", db_reset_on_drift=True)
 
     run_migrations()  # no raise: drops and rebuilds from scratch
 
     verify_schema(db_engine)  # clean schema, stray column gone
 
 
-def _point_settings_at(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _point_settings_at(tmp_path) -> None:
     """Local mode on a fresh sqlite under tmp_path, as the lifespan tests do."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
-    monkeypatch.setattr(
-        settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
-    )
+    settings_override(mode="local", data_dir=str(tmp_path))
 
 
 def test_startup_refuses_a_drifted_database(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    tmp_path,
 ) -> None:
     """Entering the lifespan over a drifted sqlite raises before serving."""
-    _point_settings_at(tmp_path, monkeypatch)
+    _point_settings_at(tmp_path)
 
     run_migrations()
     from pypsa_app.backend.database import get_engine
@@ -171,20 +168,17 @@ def test_startup_refuses_a_drifted_database(
         conn.execute(text("ALTER TABLE users ADD COLUMN stray INTEGER"))
 
     with pytest.raises(SchemaDriftError):
-        with TestClient(create_app()):
+        with TestClient(create_app(worker_factory=IdleWorker)):
             pass
 
 
 def test_startup_boots_over_a_clean_database(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    tmp_path,
 ) -> None:
-    _point_settings_at(tmp_path, monkeypatch)
+    _point_settings_at(tmp_path)
 
-    with TestClient(create_app()) as client:
-        # Not the overall status, the test harness stubs out the local serve
-        # loops for every test, so `worker` never reports healthy here. What
-        # this test cares about is that the boot guard let a clean schema
-        # through.
+    with TestClient(create_app(worker_factory=IdleWorker)) as client:
+        # IdleWorker runs no serve loops, so overall status never reads healthy here.
         body = client.get("/health").json()
         assert body["checks"]["database"]["status"] == "healthy"
 

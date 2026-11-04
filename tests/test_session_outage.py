@@ -10,7 +10,9 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from pypsa_app.backend.auth import authenticate
+from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.errors import UnavailableError
+from tests.helpers.settings import settings_override
 
 
 class BrokenStore:
@@ -30,9 +32,9 @@ class BrokenStore:
     ],
     ids=["redis-connection-error", "redis-timeout", "os-error"],
 )
-def test_store_outage_is_503(exc: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
-    monkeypatch.setattr(authenticate, "get_session_store", lambda: BrokenStore(exc))
+def test_store_outage_is_503(exc: Exception) -> None:
+    settings_override(mode="server")
+    session_module.store.install(BrokenStore(exc))
 
     with pytest.raises(UnavailableError) as raised:
         authenticate.resolve_current_user(None, "some-session-id")  # type: ignore[arg-type]
@@ -46,14 +48,21 @@ def test_redis_connection_error_is_not_the_builtin() -> None:
     assert not issubclass(RedisConnectionError, OSError)
 
 
-def test_expired_session_is_not_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_expired_session_is_not_an_outage() -> None:
     """A store that answers "no such session" signs the caller out, quietly."""
 
     class EmptyStore:
         def get_user_id(self, session_id: str) -> None:
             return None
 
-    monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
-    monkeypatch.setattr(authenticate, "get_session_store", lambda: EmptyStore())
+    settings_override(mode="server")
+    session_module.store.install(EmptyStore())
 
     assert authenticate.resolve_current_user(None, "expired") is None  # type: ignore[arg-type]
+
+
+def test_fake_session_store_is_what_the_app_resolves(fake_session_store) -> None:
+    from pypsa_app.backend.api import cookies
+
+    assert cookies.get_session_store() is fake_session_store
+    assert authenticate.get_session_store() is fake_session_store

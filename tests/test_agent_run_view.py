@@ -7,19 +7,18 @@ import uuid
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import Run, RunJob, RunJobStatus, RunStatus
 from pypsa_app.backend.services.agent.run_view import build_run_view
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from tests.helpers.agent_monitors import add_run, add_session
+from tests.helpers.settings import settings_override
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
-    import pytest
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession, Project
@@ -230,9 +229,9 @@ def test_the_view_caps_recent_jobs_newest_first(engine_db: Session) -> None:
 
 
 def test_the_view_tails_the_console_when_asked(
-    engine_db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+    settings_override(mode="server", data_dir=str(tmp_path))
     session, project = _setup(engine_db)
     run = _run(engine_db, session, project, status=RunStatus.RUNNING)
 
