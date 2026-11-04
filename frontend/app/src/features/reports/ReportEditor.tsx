@@ -161,7 +161,7 @@ function ReportEditorBody({
                 <DropdownMenuItem
                   variant="destructive"
                   disabled={!editable}
-                  onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
+                  onClick={() => showDialog({ kind: "delete-report", id: report.id, label: report.name })}
                 >
                   <Trash2 className="size-4" />
                   Delete report

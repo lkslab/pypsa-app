@@ -3,7 +3,7 @@
  * Each item transforms the current block in place (empty, by the menu's own
  * `shouldShow` gate), except `row`, which has no native command
  * and is built from an explicit replace, `chart`, which defers its replace
- * to the `insertChart` dialog's `insert` callback, and `assistant`, which
+ * to the `insert-chart` dialog's `insert` callback, and `assistant`, which
  * touches no editor content at all.
  */
 import type { Editor } from "@tiptap/core"
@@ -111,7 +111,7 @@ export const SLASH_ITEMS: SlashItem[] = [
       if (!projectId) return
 
       showDialog({
-        kind: "insertChart",
+        kind: "insert-chart",
         projectId,
         insert: (directive) => {
           // Re-resolved at apply time, not captured in `run`: the dialog awaits a fetch and a

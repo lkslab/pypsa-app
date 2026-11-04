@@ -147,7 +147,7 @@ describe("ProjectSwitcher on a project route", () => {
 
 describe("ProjectSwitcher off a project route", () => {
   it("invites opening a project on the trigger, still offering all projects and new project", async () => {
-    renderSwitcher(true, "/settings")
+    renderSwitcher(true, "/projects")
 
     const trigger = await screen.findByRole("button", { name: "Open a project" })
     await userEvent.click(trigger)
@@ -197,7 +197,7 @@ describe("ProjectSwitcher collapsed", () => {
   })
 
   it("shows the dashed tile off a project route", async () => {
-    renderSwitcher(false, "/settings")
+    renderSwitcher(false, "/projects")
 
     const trigger = await screen.findByRole("button", { name: "Open a project" })
     expect(within(trigger).queryByText("AL")).not.toBeInTheDocument()

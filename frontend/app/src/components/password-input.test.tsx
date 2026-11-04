@@ -2,7 +2,8 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
-import { PasswordInput } from "./password-input"
+import { PasswordField, PasswordInput } from "./password-input"
+import { isValidPassword } from "./password-rule"
 
 /** A real <label> ties the field to a name, the same way FieldLabel does in callers. */
 function setup(props: Partial<React.ComponentProps<typeof PasswordInput>> = {}) {
@@ -41,5 +42,29 @@ describe("PasswordInput", () => {
 
     await user.type(input, "x")
     expect(onChange).toHaveBeenCalledWith("x")
+  })
+})
+
+describe("PasswordField", () => {
+  const field = (value: string, error?: string | null) =>
+    render(<PasswordField id="pw" label="Password" value={value} onChange={() => {}} error={error} />)
+
+  it("describes the rule, then errors below 8 characters, then shows the given error", () => {
+    const { rerender } = field("")
+    expect(screen.getByText("At least 8 characters.")).not.toHaveAttribute("role", "alert")
+    expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid", "true")
+
+    rerender(<PasswordField id="pw" label="Password" value="short" onChange={() => {}} />)
+    expect(screen.getByRole("alert")).toHaveTextContent("At least 8 characters.")
+    expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true")
+
+    rerender(<PasswordField id="pw" label="Password" value="long enough" onChange={() => {}} error="Passwords do not match." />)
+    expect(screen.getByRole("alert")).toHaveTextContent("Passwords do not match.")
+    expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("isValidPassword needs 8 characters", () => {
+    expect(isValidPassword("1234567")).toBe(false)
+    expect(isValidPassword("12345678")).toBe(true)
   })
 })

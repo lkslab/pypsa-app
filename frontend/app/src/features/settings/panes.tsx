@@ -4,7 +4,8 @@ import { Loader2, Monitor, Moon, Sun } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
+import { PasswordField, PasswordInput } from "@/components/password-input"
+import { isValidPassword } from "@/components/password-rule"
 import { useChangePassword } from "@/lib/api/queries"
 import { humanize } from "@/lib/format"
 import { useAuth } from "@/stores/auth"
@@ -45,8 +46,7 @@ export function AccountSection() {
   const change = useChangePassword()
 
   const mismatch = confirm.length > 0 && next !== confirm
-  const tooShort = next.length > 0 && next.length < MIN_PASSWORD
-  const valid = current.length > 0 && next.length >= MIN_PASSWORD && next === confirm
+  const valid = current.length > 0 && isValidPassword(next) && next === confirm
 
   /** Wraps a setter so the success line goes on the next edit. */
   const edit = (set: (v: string) => void) => (v: string) => {
@@ -81,17 +81,13 @@ export function AccountSection() {
           onChange={edit(setCurrent)}
         />
       </Field>
-      <Field>
-        <FieldLabel htmlFor="new-password">New password</FieldLabel>
-        <PasswordInput
-          id="new-password"
-          autoComplete="new-password"
-          value={next}
-          onChange={edit(setNext)}
-          aria-invalid={tooShort}
-        />
-        {tooShort && <FieldError>At least {MIN_PASSWORD} characters.</FieldError>}
-      </Field>
+      <PasswordField
+        id="new-password"
+        label="New password"
+        autoComplete="new-password"
+        value={next}
+        onChange={edit(setNext)}
+      />
       <Field>
         <FieldLabel htmlFor="confirm-password">Confirm new password</FieldLabel>
         <PasswordInput

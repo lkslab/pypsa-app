@@ -136,4 +136,11 @@ describe("FeedbackTab", () => {
     await userEvent.click(await screen.findByText("Interrupted turn"))
     expect(await screen.findByText("Hi")).toBeInTheDocument()
   })
+
+  it("offers to clear filters when q matches nothing", async () => {
+    http.route("/api/v1/admin/feedback", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
+    renderApp(<FeedbackTab />, { stub: http, route: "/?q=zzz" })
+    expect(await screen.findByText("No feedback matches this filter.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()
+  })
 })

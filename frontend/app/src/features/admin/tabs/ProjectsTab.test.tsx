@@ -101,4 +101,11 @@ describe("ProjectsTab", () => {
     setup([])
     expect(await screen.findByText(/no projects/i)).toBeInTheDocument()
   })
+
+  it("offers to clear filters when q matches nothing", async () => {
+    http.route("/api/v1/admin/projects", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
+    renderApp(<ProjectsTab />, { stub: http, route: "/?q=zzz" })
+    expect(await screen.findByText("No projects match this filter.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()
+  })
 })

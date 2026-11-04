@@ -43,8 +43,6 @@ export interface AuthState {
   oidcEnabled: boolean
   /** Login button label for SSO, e.g. "Sign in with Okta". Null when OIDC is off. */
   oidcProviderName: string | null
-  /** May act on other people's networks and runs. True in single-user mode, which owns everything. */
-  isAdmin: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister: boolean
   /** May change the assistant's models: a system admin on a server, anyone on a local install. */
@@ -67,7 +65,6 @@ export const AuthContext = createContext<AuthState>({
   passwordLoginEnabled: true,
   oidcEnabled: false,
   oidcProviderName: null,
-  isAdmin: false,
   canAdminister: false,
   canConfigureModels: false,
   sharing: { instanceVisible: false, memberLookup: false },
@@ -81,10 +78,9 @@ export function capabilities(
   mode: AuthMode,
   user: Pick<UserResponse, "role"> | null,
   deploymentMode: DeploymentMode,
-): Pick<AuthState, "isAdmin" | "canAdminister" | "canConfigureModels"> {
+): Pick<AuthState, "canAdminister" | "canConfigureModels"> {
   const admin = user?.role === "admin"
   return {
-    isAdmin: mode === "single-user" || admin,
     canAdminister: mode === "authenticated" && admin,
     canConfigureModels: deploymentMode === "local" || (mode === "authenticated" && admin),
   }

@@ -2,19 +2,12 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import type { SettingsSectionId } from "@/lib/settings-sections"
+import type { DialogProps } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
 import { resolveSection, SETTINGS_SECTIONS, useLastSettingsSection } from "./sections"
 
-export function SettingsDialog({
-  section,
-  open,
-  onOpenChange,
-}: {
-  section?: SettingsSectionId
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+export function SettingsDialog({ request, onOpenChange }: DialogProps<"settings">) {
+  const { section } = request
   const { deploymentMode, mode } = useAuth()
   const sections = SETTINGS_SECTIONS.filter((s) => s.available({ deploymentMode, mode }))
   const { last, set: setLast } = useLastSettingsSection()
@@ -32,7 +25,7 @@ export function SettingsDialog({
   const currentButton = useRef<HTMLButtonElement>(null)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="xl" initialFocus={currentButton}>
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>

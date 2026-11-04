@@ -13,29 +13,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { MIN_PASSWORD, PasswordInput } from "@/components/password-input"
+import { PasswordField } from "@/components/password-input"
+import { isValidPassword } from "@/components/password-rule"
 import type { UserRole } from "@/lib/api/types"
 import { humanize } from "@/lib/format"
 import { USER_ROLES, useCreateUser, useResetUserPassword } from "@/lib/api/queries"
-import type { DialogRequest } from "@/stores/dialogs"
+import type { DialogProps } from "@/stores/dialogs"
 
-interface DialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
-
-export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
+export function CreateUserDialog({ onOpenChange }: DialogProps<"create-user">) {
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [role, setRole] = useState<UserRole>("member")
   const create = useCreateUser()
 
-  const tooShort = password.length > 0 && password.length < MIN_PASSWORD
-  const valid = username.trim() && password.length >= MIN_PASSWORD
+  const valid = username.trim() && isValidPassword(password)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -47,7 +42,7 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Create user</DialogTitle>
@@ -75,21 +70,13 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
               placeholder="user@example.org"
             />
           </Field>
-          <Field>
-            <FieldLabel htmlFor="create-user-password">Password</FieldLabel>
-            <PasswordInput
-              id="create-user-password"
-              autoComplete="new-password"
-              value={password}
-              onChange={setPassword}
-              aria-invalid={tooShort}
-            />
-            {tooShort ? (
-              <FieldError>At least {MIN_PASSWORD} characters.</FieldError>
-            ) : (
-              <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
-            )}
-          </Field>
+          <PasswordField
+            id="create-user-password"
+            label="Password"
+            autoComplete="new-password"
+            value={password}
+            onChange={setPassword}
+          />
           <Field>
             <FieldLabel>Role</FieldLabel>
             <ToggleGroup
@@ -123,18 +110,11 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
   )
 }
 
-type ResetRequest = Extract<DialogRequest, { kind: "resetPassword" }>
-
-export function ResetPasswordDialog({
-  request,
-  open,
-  onOpenChange,
-}: DialogProps & { request: ResetRequest }) {
+export function ResetPasswordDialog({ request, onOpenChange }: DialogProps<"reset-password">) {
   const [password, setPassword] = useState("")
   const reset = useResetUserPassword()
 
-  const tooShort = password.length > 0 && password.length < MIN_PASSWORD
-  const valid = password.length >= MIN_PASSWORD
+  const valid = isValidPassword(password)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -146,29 +126,21 @@ export function ResetPasswordDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Reset password</DialogTitle>
           <DialogDescription>Set a new password for “{request.label}”.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <Field>
-            <FieldLabel htmlFor="reset-password">New password</FieldLabel>
-            <PasswordInput
-              id="reset-password"
-              autoComplete="new-password"
-              autoFocus
-              value={password}
-              onChange={setPassword}
-              aria-invalid={tooShort}
-            />
-            {tooShort ? (
-              <FieldError>At least {MIN_PASSWORD} characters.</FieldError>
-            ) : (
-              <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
-            )}
-          </Field>
+          <PasswordField
+            id="reset-password"
+            label="New password"
+            autoComplete="new-password"
+            autoFocus
+            value={password}
+            onChange={setPassword}
+          />
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>
               Cancel

@@ -87,6 +87,16 @@ describe("LoginPage", () => {
     expect(screen.getByLabelText("Password")).toBeInTheDocument()
   })
 
+  it("keeps the sign-in button disabled after success, since the page hard-navigates", async () => {
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() })
+    http.route("/api/v1/auth/login", ME)
+    await setup()
+    await userEvent.type(screen.getByLabelText("Username or email"), "ada")
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2")
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled())
+  })
+
   it("does not claim awaiting approval for a 403 without the account_pending code", async () => {
     http.route("/api/v1/auth/login", { detail: "pending" }, 403)
     await setup()
@@ -105,7 +115,7 @@ describe("LoginPage", () => {
     await userEvent.type(screen.getByLabelText("Password"), "nope")
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
-    expect(await screen.findByText(/incorrect username or password/i)).toBeInTheDocument()
+    expect(await screen.findByText("Incorrect username or password.")).toBeInTheDocument()
   })
 
   it("hides the register link when registration is disabled", async () => {

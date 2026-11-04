@@ -1,5 +1,5 @@
 /** The outputs tab: the networks a run produced and the project workdir tree. */
-import { screen } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { RUN_ID, PROJECT_ID, http, loaded, setup, installRunPageLifecycle } from "../RunPage.test.fixtures"
 
@@ -49,5 +49,24 @@ describe("RunPage outputs tab", () => {
 
     await screen.findByText("Workdir files")
     expect(screen.queryByText("Networks from this run")).not.toBeInTheDocument()
+  })
+
+  it("shows a skeleton until the network list resolves", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { status: "COMPLETED" } })
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, async () => {
+      await gate
+      return { data: [] }
+    })
+
+    await loaded()
+    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
+
+    await waitFor(() => expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull())
+    expect(screen.queryByText("Workdir files")).not.toBeInTheDocument()
+    release()
+    expect(await screen.findByText("Workdir files")).toBeInTheDocument()
   })
 })

@@ -145,14 +145,14 @@ describe("SlashMenu", () => {
     expect(useDialogStore.getState().open).toBeNull()
   })
 
-  it("picking Chart opens the insertChart dialog, whose insert writes a ::chart node", async () => {
+  it("picking Chart opens the insert-chart dialog, whose insert writes a ::chart node", async () => {
     setup(PROJECT_ID)
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Chart" }))
 
-    await waitFor(() => expect(useDialogStore.getState().open?.kind).toBe("insertChart"))
+    await waitFor(() => expect(useDialogStore.getState().open?.kind).toBe("insert-chart"))
     const request = useDialogStore.getState().open
-    if (request?.kind !== "insertChart") throw new Error("expected an insertChart request")
+    if (request?.kind !== "insert-chart") throw new Error("expected an insert-chart request")
     expect(request.projectId).toBe(PROJECT_ID)
 
     // Re-resolved at apply time, so a doc replace while the dialog was open is survived.

@@ -184,7 +184,7 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
     other sanctioned path; nothing else touches `localStorage` directly.
 
 **Import rules:** `src/test/layers.test.ts` holds the layer order and fails on a violation.
-Imports go downward only: `lib`/`hooks` < `components` root, `ui`, `data-table`, `chart` <
+Imports go downward only: `lib`/`hooks` < `components` root, `ui`, `chart` <
 `stores` < `workspace` < `components/references` < `features` <
 `shell` < `App`/`main`. Type-only imports are not edges. The one permanent upward
 edge is the registry: `workspace/kinds.ts` imports each `features/<kind>/kind.ts` deep, and a

@@ -11,15 +11,15 @@ describe("dialog store", () => {
   })
 
   it("holds one dialog at a time — a second request replaces the first", () => {
-    showDialog({ kind: "uploadNetwork" })
+    showDialog({ kind: "upload-network" })
     showDialog({ kind: "open-local" })
     expect(useDialogStore.getState().open).toEqual({ kind: "open-local" })
   })
 
   it("carries the subject with the request, so the confirm needs no other source", () => {
-    showDialog({ kind: "deleteNetwork", projectId: "p1", path: "networks/grid.record", label: "grid" })
+    showDialog({ kind: "delete-network", projectId: "p1", path: "networks/grid.record", label: "grid" })
     expect(useDialogStore.getState().open).toEqual({
-      kind: "deleteNetwork",
+      kind: "delete-network",
       projectId: "p1",
       path: "networks/grid.record",
       label: "grid",
@@ -27,7 +27,7 @@ describe("dialog store", () => {
   })
 
   it("closes", () => {
-    showDialog({ kind: "uploadNetwork" })
+    showDialog({ kind: "upload-network" })
     useDialogStore.getState().close()
     expect(useDialogStore.getState().open).toBeNull()
   })

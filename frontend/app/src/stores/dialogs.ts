@@ -13,22 +13,22 @@ export type DialogRequest =
    * files the new network under that project when opened inside a workspace.
    * Omitted otherwise, the dialog creates a project of its own to import into.
    */
-  | { kind: "uploadNetwork"; file?: File; projectId?: string }
-  | { kind: "deleteNetwork"; projectId: string; path: string; label: string }
-  | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
-  | { kind: "cancelRun"; id: string; label: string }
-  | { kind: "deleteReport"; id: string; label: string }
+  | { kind: "upload-network"; file?: File; projectId?: string }
+  | { kind: "delete-network"; projectId: string; path: string; label: string }
+  | { kind: "delete-run"; id: string; label: string; admin?: boolean }
+  | { kind: "cancel-run"; id: string; label: string }
+  | { kind: "delete-report"; id: string; label: string }
   /** The Chart slash item's picker; `insert` replaces the block the item was invoked on, bound to the caller's editor. */
-  | { kind: "insertChart"; projectId: string; insert: (directive: string) => void }
+  | { kind: "insert-chart"; projectId: string; insert: (directive: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. `discard` is the close the workspace deferred. */
-  | { kind: "discardTab"; tabs: { key: string; desc: TabDescriptor }[]; mode: "close" | "closeOthers"; discard: () => void }
-  | { kind: "deleteUser"; id: string; label: string }
+  | { kind: "discard-tab"; tabs: { key: string; desc: TabDescriptor }[]; mode: "close" | "closeOthers"; discard: () => void }
+  | { kind: "delete-user"; id: string; label: string }
   /** `admin` picks the /admin endpoint and cache, for the same dialog. */
-  | { kind: "deleteSession"; id: string; label: string; admin?: boolean }
-  | { kind: "createUser" }
-  | { kind: "resetPassword"; id: string; label: string }
+  | { kind: "delete-session"; id: string; label: string; admin?: boolean }
+  | { kind: "create-user" }
+  | { kind: "reset-password"; id: string; label: string }
   /** Admin-only: edit which users may use a compute backend. */
-  | { kind: "backendAllowlist"; id: string; label: string }
+  | { kind: "backend-allowlist"; id: string; label: string }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }
   /**
@@ -41,6 +41,12 @@ export type DialogRequest =
   | { kind: "feedback" }
   /** Omitted, `section` reopens the last one used this session, General at first. */
   | { kind: "settings"; section?: SettingsSectionId }
+
+/** What a hosted dialog receives from `AppDialogs`: its request and the close handler. */
+export type DialogProps<K extends DialogRequest["kind"]> = {
+  request: Extract<DialogRequest, { kind: K }>
+  onOpenChange: (open: boolean) => void
+}
 
 interface DialogStore {
   open: DialogRequest | null

@@ -276,20 +276,20 @@ export function ListTable<T>({
   primaryHeader: string
   /** Tooltip on the primary header, same purpose as `ListColumn.hint`. */
   primaryHint?: string
-  primarySortField: string
-  sortBy: string
-  sortDir: "asc" | "desc"
-  onSort: (field: string) => void
   rowKey: (row: T) => string
   renderPrimaryCell: (row: T) => ReactNode
-  rowMenu: (row: T) => ReactNode
+  rowMenu?: (row: T) => ReactNode
   onRowClick?: (row: T) => void
   empty: ReactNode
   /** Shown instead of `empty` when filters are what emptied the list. */
   filteredEmpty?: ReactNode
-}) {
-  // Primary column + the optional ones + the row-menu column.
-  const span = columns.length + 2
+} & (
+  | { primarySortField: string; sortBy: string; sortDir: "asc" | "desc"; onSort: (field: string) => void }
+  | { primarySortField?: undefined; sortBy?: undefined; sortDir?: undefined; onSort?: undefined }
+)) {
+  // Primary column, the optional ones, and the row-menu column when there is one.
+  const span = columns.length + (rowMenu ? 2 : 1)
+  const sort = onSort && { by: sortBy, dir: sortDir, on: onSort }
 
   return (
     <Card className="gap-0 py-0">
@@ -298,16 +298,20 @@ export function ListTable<T>({
           <TableRow className="group/row">
             <TableHead className={cn("px-4 py-3", PINNED_CELL)}>
               <HeaderHint hint={primaryHint}>
-                <SortButton field={primarySortField} sortBy={sortBy} sortDir={sortDir} onSort={onSort}>
-                  {primaryHeader}
-                </SortButton>
+                {sort && primarySortField ? (
+                  <SortButton field={primarySortField} sortBy={sort.by} sortDir={sort.dir} onSort={sort.on}>
+                    {primaryHeader}
+                  </SortButton>
+                ) : (
+                  primaryHeader
+                )}
               </HeaderHint>
             </TableHead>
             {columns.map((col) => (
               <TableHead key={col.value} className={cn("px-4 py-3", col.className)}>
                 <HeaderHint hint={col.hint}>
-                  {col.sortField ? (
-                    <SortButton field={col.sortField} sortBy={sortBy} sortDir={sortDir} onSort={onSort}>
+                  {sort && col.sortField ? (
+                    <SortButton field={col.sortField} sortBy={sort.by} sortDir={sort.dir} onSort={sort.on}>
                       {col.label}
                     </SortButton>
                   ) : (
@@ -316,7 +320,7 @@ export function ListTable<T>({
                 </HeaderHint>
               </TableHead>
             ))}
-            <TableHead className="w-10 px-4 py-3" />
+            {rowMenu && <TableHead className="w-10 px-4 py-3" />}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -352,12 +356,14 @@ export function ListTable<T>({
                   {col.cell(row)}
                 </TableCell>
               ))}
-              <TableCell
-                className="w-10 shrink-0 whitespace-nowrap px-4 py-2"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {rowMenu(row)}
-              </TableCell>
+              {rowMenu && (
+                <TableCell
+                  className="w-10 shrink-0 whitespace-nowrap px-4 py-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {rowMenu(row)}
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>

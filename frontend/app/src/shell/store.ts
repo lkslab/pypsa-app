@@ -27,8 +27,6 @@ export interface ShellState {
   toggleFold: (kind: TabKindId) => void
   /** Pin or unpin; a pin past PINS_CAP drops the oldest. */
   togglePin: (projectId: string, kind: TabKindId, id: string) => void
-  /** Strip a deleted id from one project's pins, or from every project's without `projectId`. */
-  forgetPin: (kind: TabKindId, id: string, projectId?: string) => void
   /** Put a project at the head of recents, deduped and capped. */
   visitProject: (projectId: string) => void
 }
@@ -105,17 +103,6 @@ export const useShellStore = create<ShellState>()(
           const ids = s.pins[projectId]?.[kind] ?? []
           const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id].slice(-PINS_CAP)
           return { pins: withPins(s.pins, projectId, kind, next) }
-        }),
-
-      forgetPin: (kind, id, projectId) =>
-        set((s) => {
-          let pins = s.pins
-          for (const [pid, byKind] of Object.entries(s.pins)) {
-            const ids = byKind[kind]
-            if ((projectId !== undefined && pid !== projectId) || !ids?.includes(id)) continue
-            pins = withPins(pins, pid, kind, ids.filter((x) => x !== id))
-          }
-          return pins === s.pins ? s : { pins }
         }),
 
       visitProject: (projectId) =>

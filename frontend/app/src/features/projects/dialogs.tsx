@@ -35,20 +35,16 @@ import {
   useUpdateProject,
 } from "@/lib/api/queries"
 import { canOwn } from "@/lib/roles"
+import type { DialogProps } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
 import { removeProject } from "@/workspace"
 import { MembersPanel } from "./MembersPanel"
-
-interface DialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
 
 /**
  * Adopt a checkout, or open a network file as a new project. Both are synchronous
  * and offline, so unlike a clone this waits for its answer before closing.
  */
-export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
+export function OpenLocalDialog({ onOpenChange }: DialogProps<"open-local">) {
   const registerProject = useRegisterProject()
   const openFile = useOpenNetworkFile()
   const busy = registerProject.isPending || openFile.isPending
@@ -60,7 +56,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="lg" className="flex h-viewport-80 flex-col">
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
@@ -87,16 +83,12 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
  * The shell mounts the form only once the project is there, so an edit made
  * while it was still loading cannot freeze empty values into the draft.
  */
-export function EditProjectDialog({
-  projectId,
-  tab,
-  open,
-  onOpenChange,
-}: DialogProps & { projectId: string; tab?: "general" | "members" }) {
+export function EditProjectDialog({ request, onOpenChange }: DialogProps<"edit-project">) {
+  const { projectId, tab } = request
   const { data: project } = useProject(projectId)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Project settings</DialogTitle>
@@ -282,13 +274,8 @@ function EditProjectForm({
   )
 }
 
-export function DeleteProjectDialog({
-  projectId,
-  onOpenChange,
-}: {
-  projectId: string
-  onOpenChange: (open: boolean) => void
-}) {
+export function DeleteProjectDialog({ request, onOpenChange }: DialogProps<"delete-project">) {
+  const { projectId } = request
   const { data: project } = useProject(projectId)
   const { data: contents } = useProjectContents(projectId)
   const { data: networks } = useProjectNetworks(projectId)
@@ -326,15 +313,7 @@ export function DeleteProjectDialog({
       confirmPhrase={project?.name}
       // No project yet means no phrase to type, which would leave the gate open.
       disabled={!project}
-      onConfirm={() =>
-        remove
-          .mutateAsync(projectId)
-          .then(() => {
-            removeProject(projectId)
-            onOpenChange(false)
-          })
-          .catch(() => {})
-      }
+      action={() => remove.mutateAsync(projectId).then(() => removeProject(projectId))}
       onOpenChange={onOpenChange}
       size="md"
     >

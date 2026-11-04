@@ -86,7 +86,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Shared widgets: `components/list-controls.tsx` (SearchInput, FacetFilter, ColumnsMenu, SortButton,
   ListTable, Pager), `list-rows.tsx` (Row, Empty, ErrorState, InfoRow, TitleAction), `skeletons.tsx`,
   `date-time.tsx`, `ConfirmDialog.tsx`, `workspace/SectionBar.tsx`, `workspace/Toolbar.tsx`,
-  `workspace/TabPage.tsx`, `data-table/app-table.tsx`.
+  `workspace/TabPage.tsx`.
 - No new primitives in `ui/`, no hand-written ones. Add via the shadcn registry. Never edit `ui/` files
   beyond authoring variants (`*-variants.ts` plus the prop pass-through in the component); override
   structural primitives with `className` or `[data-slot]` rules in `src/index.css` (input-fill block at its end).
@@ -142,7 +142,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `ColumnsMenu`. Footer: `text-sm text-muted-foreground` count + `Pager` (`ProjectsListPage.tsx`).
 - States: `TableSkeleton` while loading, `empty` and `filteredEmpty` with a
   clear-filters button (`ProjectsListPage.tsx`).
-- Data grids (`data-table/app-table.tsx`, `features/networks/tables/`): dense `p-2` cells, `tabular-nums`, key
+- Data grids (`components/list-controls.tsx` ListTable, `features/networks/tables/`): dense `p-2` cells, `tabular-nums`, key
   columns from the registry visible by default, sticky first column, column tooltips.
 - Checkboxes only when bulk actions exist.
 

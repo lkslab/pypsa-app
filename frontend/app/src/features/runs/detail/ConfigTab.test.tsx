@@ -2,7 +2,7 @@
 import { screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { RUN } from "@/test/query-harness"
-import { RUN_ID, loaded, scratchState, setup, installRunPageLifecycle } from "../RunPage.test.fixtures"
+import { RUN_ID, loaded, scratchState, setup, routeConfig, installRunPageLifecycle } from "../RunPage.test.fixtures"
 
 // @pierre/diffs highlights via Shiki and virtualizes, neither of which jsdom can
 // run, so stand-ins echo the props the config tab wires up.
@@ -102,17 +102,19 @@ describe("RunPage config tab", () => {
     expect(screen.queryByRole("button", { name: /deviations/i })).not.toBeInTheDocument()
   })
 
-  it("falls back to the raw view instead of hanging when deviations 500", async () => {
+  it("shows the boundary error with a retry when the snapshot read fails", async () => {
     setup({
       runOverrides: { status: "COMPLETED" },
-      config: "run:\n  co2limit: 0",
-      deviations: { status: 500, detail: "boom" },
+      config: { status: 500, detail: "Snapshot store is down" },
     })
-    await openConfigTab()
+    const userEvent = await openConfigTab()
 
-    // A non-404 error degrades the lens to raw, never a perpetual spinner.
+    expect(await screen.findByText("Snapshot store is down")).toBeInTheDocument()
+    expect(screen.queryByText("No config snapshot")).not.toBeInTheDocument()
+
+    routeConfig(RUN_ID, "run:\n  co2limit: 0")
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
-    expect(screen.queryByRole("button", { name: /deviations/i })).not.toBeInTheDocument()
   })
 
   it("shows the empty state for a run without a snapshot", async () => {
@@ -180,5 +182,25 @@ describe("RunPage config tab", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /single file/i }))
     expect(await screen.findByRole("button", { name: "Deviations" })).toBeInTheDocument()
+  })
+
+  it("keeps Single file reachable when the compared run 404s and is not in the runs list", async () => {
+    setup({
+      config: "run:\n  co2limit: 0",
+      runOverrides: { status: "COMPLETED" },
+      // A deleted or snapshot-less run is never listed as snapshotted.
+      runsList: [summary({ id: RUN_ID })],
+      // The compare choice persists in the tab's scratch state, so a stale id can outlive its run.
+      scratch: { config: { compareId: OTHER_ID } },
+    })
+    routeConfig(OTHER_ID, { status: 404, detail: "gone" })
+    const userEvent = await openConfigTab()
+
+    expect(await screen.findByText(/compared run has no config snapshot/i)).toBeInTheDocument()
+    expect(screen.queryByText("No config snapshot")).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /single file/i }))
+    expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
+    expect(screen.queryByText(/compared run has no config snapshot/i)).not.toBeInTheDocument()
   })
 })

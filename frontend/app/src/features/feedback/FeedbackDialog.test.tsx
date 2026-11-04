@@ -15,7 +15,7 @@ let http: FetchStub
 
 function renderDialog(mode: "server" | "local" = "server", path = "/projects/p1") {
   http.route("/api/v1/feedback", { id: "f1" }, 200)
-  return renderApp(<FeedbackDialog open onOpenChange={() => {}} />, {
+  return renderApp(<FeedbackDialog request={{ kind: "feedback" }} onOpenChange={() => {}} />, {
     stub: http,
     route: path,
     auth: { version: { version: "2026.9.0", pypsa_version: "0.35", mode } },
@@ -103,7 +103,7 @@ describe("FeedbackDialog", () => {
     useTabStore.setState({ activeProjectId: null })
     useActiveSessions.setState({ activeSessions: { p1: "session-1234-5678" } })
     const user = userEvent.setup()
-    renderDialog("server", "/settings")
+    renderDialog("server", "/projects")
 
     await user.type(screen.getByRole("textbox"), "Off-project report")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))

@@ -12,7 +12,7 @@ export default function RunPage() {
   // call skipped: a server with runs off has nothing to answer with.
   const { data: run } = useRun(runsEnabled ? runId : undefined)
 
-  if (mode === "loading") return null
+  if (mode === "loading") return <DetailSkeleton />
   if (!runsEnabled)
     return (
       <Empty className="h-full border-0">

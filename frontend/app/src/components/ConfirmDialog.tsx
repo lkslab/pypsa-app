@@ -17,9 +17,8 @@ import { Input } from "@/components/ui/input"
  * The one confirm step in this app. It mounts open, because the dialog store
  * decides when it exists, so callers only supply the words and the action.
  *
- * The dialog owns the wait: `onConfirm` hands back the write, and until that
- * settles nothing here closes or is clickable, so a confirmed delete is never
- * confirmed twice and the words stay up until the server has answered.
+ * The dialog owns the write. Until `action` settles nothing is clickable, so a
+ * delete is never confirmed twice. A reject keeps it open with the error shown.
  *
  * `confirmPhrase` adds a type-it-out gate, for the deletes that take more with
  * them than the thing named in the title. `children` lists what goes with it.
@@ -34,7 +33,7 @@ export function ConfirmDialog({
   disabled = false,
   size = "sm",
   children,
-  onConfirm,
+  action,
   onOpenChange,
 }: {
   title: string
@@ -50,16 +49,17 @@ export function ConfirmDialog({
   size?: "sm" | "md"
   /** Shown between the description and the confirm phrase. */
   children?: React.ReactNode
-  onConfirm: () => Promise<unknown> | void
+  /** The write. Resolving closes the dialog, rejecting shows the message and stays open. */
+  action: () => Promise<unknown>
   onOpenChange: (open: boolean) => void
 }) {
   const [typed, setTyped] = useState("")
   const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const inputId = useId()
   const gated = !!confirmPhrase && typed.trim() !== confirmPhrase
 
-  // The caller closes on success, so the dialog is usually gone before the write
-  // settles. The ref keeps that from becoming a state update on nothing.
+  // The store can unmount the dialog before the write settles.
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -70,11 +70,16 @@ export function ConfirmDialog({
 
   const confirm = async () => {
     setPending(true)
+    setError(null)
     try {
-      await onConfirm()
+      await action()
+    } catch (e) {
+      if (mounted.current) setError(e instanceof Error ? e.message : String(e))
+      return
     } finally {
       if (mounted.current) setPending(false)
     }
+    onOpenChange(false)
   }
 
   return (
@@ -84,6 +89,11 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
         </AlertDialogHeader>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
         {children}
         {confirmPhrase && (
           <Field>

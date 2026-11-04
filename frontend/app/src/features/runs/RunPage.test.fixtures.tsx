@@ -123,14 +123,19 @@ export const setup = ({
   runFails = false,
   runsList = [] as Partial<typeof RUN>[],
   mode = "server" as "server" | "local",
+  /** Holds the `/auth/me` read open, so the auth mode stays "loading". */
+  authPending = false,
   state = {} as Record<string, unknown>,
   activeProjectId = PROJECT_ID,
   config = { status: 404, detail: "No config snapshot" } as Snapshot,
   deviations = { status: 404, detail: "none" } as ConfigDeviationsResponse | { status: number; detail: string },
   /** Snapshots of the runs a compare picks, by run id. */
   otherConfigs = {} as Record<string, string>,
+  /** The tab entry's scratch state, as a persisted compare choice would leave it. */
+  scratch = {} as Record<string, unknown>,
 } = {}) => {
   routeAuth(http, { version: { mode, runs_enabled: runsEnabled }, me: { ...ME, username } })
+  if (authPending) http.route("/api/v1/auth/me", () => new Promise(() => {}))
   if (runFails) {
     http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Database unavailable" }, 500)
   } else if (runMissing) {
@@ -153,7 +158,7 @@ export const setup = ({
   useTabStore.setState({
     projects: {
       [activeProjectId]: {
-        groups: [{ id: "g1", entries: [{ key, desc: { kind: "run", runId: RUN_ID, projectId: activeProjectId }, state: { fields: state, scratch: {} } }], activeKey: key }],
+        groups: [{ id: "g1", entries: [{ key, desc: { kind: "run", runId: RUN_ID, projectId: activeProjectId }, state: { fields: state, scratch } }], activeKey: key }],
         focusedGroupId: "g1",
       },
     },

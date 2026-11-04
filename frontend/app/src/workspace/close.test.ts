@@ -41,7 +41,7 @@ describe("closeTab", () => {
     // Still open: the confirm decides, not the guard.
     expect(openKeys()).toContain(REPORT)
     expect(useDialogStore.getState().open).toMatchObject({
-      kind: "discardTab",
+      kind: "discard-tab",
       mode: "close",
       tabs: [{ key: REPORT, desc: { kind: "report", reportId: "r1" } }],
     })
@@ -52,7 +52,7 @@ describe("closeTab", () => {
     markDirty(REPORT)
     closeTab(groupId(), REPORT)
     const request = useDialogStore.getState().open
-    if (request?.kind !== "discardTab") throw new Error("expected discardTab")
+    if (request?.kind !== "discard-tab") throw new Error("expected discard-tab")
     request.discard()
 
     expect(openKeys()).not.toContain(REPORT)
@@ -78,7 +78,7 @@ describe("closeOthers", () => {
 
     expect(openKeys()).toContain(REPORT)
     expect(useDialogStore.getState().open).toMatchObject({
-      kind: "discardTab",
+      kind: "discard-tab",
       mode: "closeOthers",
       tabs: [{ key: REPORT }],
     })

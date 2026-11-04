@@ -23,7 +23,7 @@ export function closeTab(groupId: string, key: string) {
     return
   }
   showDialog({
-    kind: "discardTab",
+    kind: "discard-tab",
     tabs: [{ key, desc: entry.desc }],
     mode: "close",
     discard: () => useTabStore.getState().close(groupId, key),
@@ -40,7 +40,7 @@ export function closeOthers(groupId: string, key: string) {
     return
   }
   showDialog({
-    kind: "discardTab",
+    kind: "discard-tab",
     tabs: dirty.map((e) => ({ key: e.key, desc: e.desc })),
     mode: "closeOthers",
     discard: () => useTabStore.getState().closeOthers(groupId, key),

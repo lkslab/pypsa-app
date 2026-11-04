@@ -7,6 +7,7 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, 
 import { toast } from "sonner"
 import type { paths } from "../schema"
 import { api, unwrap } from "../client"
+import { isNotFound } from "../errors"
 import { openStream } from "../stream"
 import type { RunStatus } from "../types"
 import { adminKeys } from "./admin"
@@ -178,13 +179,20 @@ export function useRunConfig(id: string | undefined, opts?: ReadOptions) {
 export const runConfigDeviationsQuery = (id: string | undefined) =>
   queryOptions({
     queryKey: runKeys.configDeviations(id),
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await api.GET("/api/v1/runs/{run_id}/config/deviations", {
-          signal,
-          params: { path: { run_id: id! } },
-        }),
-      ),
+    queryFn: async ({ signal }) => {
+      try {
+        return await unwrap(
+          await api.GET("/api/v1/runs/{run_id}/config/deviations", {
+            signal,
+            params: { path: { run_id: id! } },
+          }),
+        )
+      } catch (error) {
+        // No snapshot, pin or default config: "no deviations" is an answer.
+        if (isNotFound(error)) return null
+        throw error
+      }
+    },
     enabled: !!id,
     staleTime: Infinity,
   })

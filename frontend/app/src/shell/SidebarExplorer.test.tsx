@@ -8,7 +8,6 @@ import { groupsOf, useTabStore } from "@/workspace"
 import { UrlSync } from "@/workspace"
 import { useShellStore } from "./store"
 import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, PROJECT, RUN, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
-import { AppDialogs } from "./AppDialogs"
 import { SidebarExplorer } from "./SidebarExplorer"
 
 const PROJECTS = "/api/v1/projects/"
@@ -173,7 +172,7 @@ describe("SidebarExplorer", () => {
     const row = await screen.findByRole("button", { name: /base case/i })
     await userEvent.click(await within(row).findByRole("button", { name: "Row actions" }))
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
-    const request = { kind: "deleteNetwork", projectId: "A", path: "n1", label: "Base case" }
+    const request = { kind: "delete-network", projectId: "A", path: "n1", label: "Base case" }
     expect(useDialogStore.getState().open).toEqual(request)
     expect(groupsOf(useTabStore.getState())[0]?.entries ?? []).toEqual([])
 
@@ -190,7 +189,7 @@ describe("SidebarExplorer", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Upload network" }))
 
-    expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: "A" })
+    expect(useDialogStore.getState().open).toEqual({ kind: "upload-network", projectId: "A" })
   })
 
   // createProjectReport invalidates on the client SidebarExplorer hands it, the one renderApp mounts.
@@ -247,29 +246,6 @@ describe("SidebarExplorer", () => {
     localStorage.setItem("pypsa-sidebar", persisted)
     await act(() => useShellStore.persist.rehydrate())
     expect(titlesInOrder(["Net one", "Net two", "Net three"])[0]).toBe("Net three")
-  })
-
-  it("drops a deleted network's pin from storage once the confirm resolves", async () => {
-    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "owner"))
-    routeNetworks([network("n1", "Base case", { origin: "upload" })])
-    useShellStore.getState().togglePin("A", "network", "n1")
-    expect(localStorage.getItem("pypsa-sidebar")).toContain("n1")
-    renderApp(
-      <>
-        <SidebarExplorer expanded />
-        <AppDialogs />
-      </>,
-      { route: "/projects/A", stub: fetchStub, auth: { version: { runs_enabled: false } } },
-    )
-
-    const row = await screen.findByRole("button", { name: /base case/i })
-    await userEvent.click(await within(row).findByRole("button", { name: "Row actions" }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
-    await userEvent.type(await screen.findByRole("textbox"), "Base case")
-    await userEvent.click(screen.getByRole("button", { name: "Delete network" }))
-
-    await waitFor(() => expect(localStorage.getItem("pypsa-sidebar")).not.toContain("n1"))
-    expect(useShellStore.getState().pins.A?.network ?? []).toEqual([])
   })
 
   it("fills a hovered run's network and fades the others", async () => {

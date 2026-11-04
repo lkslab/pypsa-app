@@ -68,19 +68,6 @@ describe("pins", () => {
     expect(ids[0]).toBe("r2")
     expect(ids.at(-1)).toBe(`r${PINS_CAP + 1}`)
   })
-
-  it("forgets an id in one project, or in every project without one", () => {
-    store().togglePin("A", "run", "r1")
-    store().togglePin("B", "run", "r1")
-    store().togglePin("B", "run", "r2")
-    store().forgetPin("run", "r1", "A")
-    expect(store().pins).toEqual({ B: { run: ["r1", "r2"] } })
-    store().forgetPin("run", "r1")
-    expect(store().pins).toEqual({ B: { run: ["r2"] } })
-    const before = store().pins
-    store().forgetPin("run", "nope")
-    expect(store().pins).toBe(before)
-  })
 })
 
 describe("palette open flag", () => {

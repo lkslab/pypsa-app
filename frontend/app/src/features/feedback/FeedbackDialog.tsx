@@ -25,6 +25,7 @@ import { copyToClipboard } from "@/lib/clipboard"
 import { buildIssueLink, type IssueContext, type ReportKind } from "@/lib/links"
 import { useSendFeedback, toast } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
+import type { DialogProps } from "@/stores/dialogs"
 import { useProjectId } from "@/workspace"
 import { useProjectSessions } from "@/features/assistant"
 
@@ -60,13 +61,7 @@ function browserName(userAgent: string): string {
   return userAgent.slice(0, 40)
 }
 
-export function FeedbackDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
   const { pathname: route } = useLocation()
   const { deploymentMode: mode, version } = useAuth()
   const activeProjectId = useProjectId()
@@ -139,7 +134,7 @@ export function FeedbackDialog({
 
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(next) => {
         onOpenChange(next)
         if (!next) reset()

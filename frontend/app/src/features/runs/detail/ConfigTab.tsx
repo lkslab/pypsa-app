@@ -10,8 +10,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { ErrorState } from "@/components/list-rows"
-import { Spinner } from "@/components/ui/spinner"
+import { QueryBoundary } from "@/components/QueryBoundary"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Toolbar } from "@/workspace"
@@ -20,10 +19,9 @@ import { useAuth } from "@/stores/auth"
 import { useIsDark } from "@/lib/theme"
 import { useScratch } from "@/workspace"
 import type { ConfigLens } from "../scratch"
-import { isNotFound } from "@/lib/api/errors"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useProjectRuns, useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
-import { ConfigDeviations } from "@/features/changes"
+import { ConfigDeviations } from "./ConfigDeviations"
 
 const runLabel = (r: { workflow: string; id: string }) => `${r.workflow} · ${r.id.slice(0, 8)}`
 
@@ -35,13 +33,35 @@ const runLabel = (r: { workflow: string; id: string }) => `${r.workflow} · ${r.
  * Runs from before snapshots existed answer 404 and get an empty state instead.
  */
 export function ConfigTab({ runId, projectId }: { runId: string; projectId: string }) {
+  return (
+    <QueryBoundary
+      resetKey={runId}
+      notFound={
+        <Empty className="h-full border-0">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <FileText />
+            </EmptyMedia>
+            <EmptyTitle>No config snapshot</EmptyTitle>
+            <EmptyDescription>
+              Runs created before snapshots were introduced don&apos;t have one.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      }
+    >
+      <ConfigBody runId={runId} projectId={projectId} />
+    </QueryBoundary>
+  )
+}
+
+function ConfigBody({ runId, projectId }: { runId: string; projectId: string }) {
   const { runsEnabled } = useAuth()
   const isDark = useIsDark()
   const [{ lens, compareId }, setConfigState] = useScratch("config")
 
-  const current = useRunConfig(runId, { throwOnError: false })
-  const deviations = useRunConfigDeviations(runId, { throwOnError: false })
-  const compared = useRunConfig(compareId || undefined, { throwOnError: false })
+  const current = useRunConfig(runId)
+  const deviations = useRunConfigDeviations(runId)
   const { data: runs } = useProjectRuns(projectId, { enabled: runsEnabled })
 
   const candidates = (runs?.data ?? []).filter(
@@ -61,52 +81,15 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
 
   const options = diffOptions(isDark)
 
-  // Diffing walks both configs, so recompute only when a side actually changes.
-  const fileDiff = useMemo(() => {
-    if (!compareId || current.data === undefined || compared.data === undefined) return null
-    return parseDiffFromFile(
-      { name: comparedLabel, contents: compared.data, lang: "yaml" },
-      { name: currentLabel, contents: current.data, lang: "yaml" },
-    )
-  }, [compareId, current.data, compared.data, comparedLabel, currentLabel])
+  if (current.data === undefined) return <DetailSkeleton />
 
-  if (current.isLoading) return <DetailSkeleton />
-
-  if (isNotFound(current.error))
-    return (
-      <Empty className="h-full border-0">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <FileText />
-          </EmptyMedia>
-          <EmptyTitle>No config snapshot</EmptyTitle>
-          <EmptyDescription>
-            Runs created before snapshots were introduced don&apos;t have one.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
-
-  if (current.error || current.data === undefined)
-    return (
-      <div className="p-6">
-        <ErrorState
-          error={current.error ?? "no snapshot returned"}
-          onRetry={() => void current.refetch()}
-          className="rounded-lg border p-6"
-        />
-      </div>
-    )
-
-  // Any deviations failure (a 404 with nothing to compare, or a server error)
-  // degrades the lens to absent so the raw snapshot is all there is, rather than
-  // hanging the deviations view on a spinner it can never fill.
-  const showLens = deviations.error == null
-  const showDeviations = !compareId && showLens && lens === "deviations"
+  // No deviations (a 404 answers null) leaves the raw snapshot as all there is.
+  const showLens = deviations.data != null
+  const showDeviations = !compareId && lens === "deviations" && (showLens || deviations.isPending)
 
   return (
     <div className="flex h-full flex-col">
-      {(showLens || candidates.length > 0) && (
+      {(showLens || candidates.length > 0 || compareId) && (
         <Toolbar>
           {/* A compare run drives the view on its own, so the lens waits its turn. */}
           {showLens && !compareId && (
@@ -135,33 +118,43 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
                 className="h-7 w-64 text-xs"
                 aria-label="Compare with another run"
               />
-              {compareId && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setConfigState({ compareId: "" })}
-                >
-                  Single file
-                </Button>
-              )}
             </>
+          )}
+          {/* Outside the candidates check: a compared run that 404s is never among them. */}
+          {compareId && (
+            <Button variant="ghost" size="xs" onClick={() => setConfigState({ compareId: "" })}>
+              Single file
+            </Button>
           )}
         </Toolbar>
       )}
       <div className="min-h-0 flex-1 overflow-auto text-xs">
-        {fileDiff ? (
-          <FileDiff fileDiff={fileDiff} options={{ ...options, diffStyle: "split" }} />
-        ) : compareId && compared.isLoading ? (
-          <div className="p-6">
-            <Spinner />
-          </div>
+        {compareId ? (
+          // Its own boundary, so a failed compared run leaves the toolbar to clear or repick.
+          <QueryBoundary
+            resetKey={compareId}
+            notFound={
+              <Empty className="h-full border-0">
+                <EmptyHeader>
+                  <EmptyTitle>Compared run has no config snapshot</EmptyTitle>
+                  <EmptyDescription>Pick another run, or return to the single file.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            }
+          >
+            <ComparedDiff
+              compareId={compareId}
+              current={current.data}
+              comparedLabel={comparedLabel}
+              currentLabel={currentLabel}
+              options={options}
+            />
+          </QueryBoundary>
         ) : showDeviations ? (
           deviations.data ? (
             <ConfigDeviations deviations={deviations.data.deviations} baseSha={deviations.data.base_sha} />
           ) : (
-            <div className="p-6">
-              <Spinner />
-            </div>
+            <DetailSkeleton />
           )
         ) : (
           <File file={{ name: "config.yaml", contents: current.data }} options={options} />
@@ -169,4 +162,31 @@ export function ConfigTab({ runId, projectId }: { runId: string; projectId: stri
       </div>
     </div>
   )
+}
+
+function ComparedDiff({
+  compareId,
+  current,
+  comparedLabel,
+  currentLabel,
+  options,
+}: {
+  compareId: string
+  current: string
+  comparedLabel: string
+  currentLabel: string
+  options: ReturnType<typeof diffOptions>
+}) {
+  const compared = useRunConfig(compareId)
+  // Diffing walks both configs, so recompute only when a side actually changes.
+  const fileDiff = useMemo(() => {
+    if (compared.data === undefined) return null
+    return parseDiffFromFile(
+      { name: comparedLabel, contents: compared.data, lang: "yaml" },
+      { name: currentLabel, contents: current, lang: "yaml" },
+    )
+  }, [compared.data, current, comparedLabel, currentLabel])
+
+  if (!fileDiff) return <DetailSkeleton />
+  return <FileDiff fileDiff={fileDiff} options={{ ...options, diffStyle: "split" }} />
 }

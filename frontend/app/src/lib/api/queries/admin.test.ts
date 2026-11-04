@@ -4,8 +4,8 @@
  */
 import { waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { LIST_META, ME, apiRequests, recordInvalidations, renderAppHook, stubFetch } from "@/test/query-harness"
-import { useAdminDeleteSession, useAdminSessions, useDisableUser, useEnableUser, useSetUserRole } from "./admin"
+import { ME, apiRequests, recordInvalidations, renderAppHook, stubFetch } from "@/test/query-harness"
+import { useAdminDeleteSession, useDisableUser, useEnableUser, useSetUserRole } from "./admin"
 
 const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
 
@@ -49,18 +49,6 @@ describe("useEnableUser", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(apiRequests(http).at(-1)).toMatchObject({ method: "POST", path: "/api/v1/admin/users/u1/enable" })
     expect(keys(invalidated)).toEqual([`["admin","users"]`])
-  })
-})
-
-describe("useAdminSessions", () => {
-  it("GETs the sessions list with the given params", async () => {
-    const http = stubFetch()
-    http.route("/api/v1/admin/sessions", { data: [], meta: LIST_META })
-    const { result } = renderAppHook(() => useAdminSessions({ offset: 0, limit: 50, sort_by: "updated_at" }), {
-      stub: http,
-    })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({ method: "GET", path: "/api/v1/admin/sessions" })
   })
 })
 

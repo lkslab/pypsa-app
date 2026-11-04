@@ -31,7 +31,7 @@ describe("RunPage sections", () => {
   it("shows a Bundle badge for a study run", async () => {
     setup({ runOverrides: { status: "COMPLETED", study_id: "s1" } })
     await loaded()
-    expect(screen.getByText("Bundle")).toBeInTheDocument()
+    expect(await screen.findByText("Bundle")).toBeInTheDocument()
   })
 
   it("shows no Bundle badge for a plain run", async () => {

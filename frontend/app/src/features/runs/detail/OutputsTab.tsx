@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { DetailSkeleton } from "@/components/skeletons"
 import { WorkdirTree } from "@/features/projects"
 import { useProjectNetworks } from "@/lib/api/queries"
 import { tabHref } from "@/workspace"
@@ -15,7 +16,8 @@ export function OutputsTab({
   runId: string
   live: boolean
 }) {
-  const { data: listing } = useProjectNetworks(projectId)
+  const { data: listing, isPending } = useProjectNetworks(projectId)
+  if (isPending) return <DetailSkeleton />
   const networks = (listing?.data ?? []).filter((n) => n.run_id === runId && n.state === "ready")
   return (
     <ScrollArea className="h-full">

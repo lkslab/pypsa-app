@@ -77,7 +77,7 @@ function Harness() {
           </QueryBoundary>
         </OwnerGuard>
       </QueryBoundary>
-      {open?.kind === "deleteReport" && (
+      {open?.kind === "delete-report" && (
         <DeleteReportConfirm request={open} onOpenChange={(o) => !o && close()} />
       )}
     </TabProvider>
@@ -294,6 +294,25 @@ describe("ReportTab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete report" }))
 
     await waitFor(() => expect(peekStash(REPORT_ID)).toBeUndefined())
+  })
+
+  it("keeps the delete confirm open with the error when the delete fails", async () => {
+    stashDraft(REPORT_ID, { report: report() })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await screen.findByText("Some text.")
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete report" }))
+    await screen.findByRole("alertdialog")
+
+    http.reply({ detail: "Database unavailable" }, 500)
+    await userEvent.click(screen.getByRole("button", { name: "Delete report" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Database unavailable")
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    expect(useTabStore.getState().projects[PROJECT_ID]?.groups[0].entries).toHaveLength(1)
+    expect(peekStash(REPORT_ID)).toBeDefined()
   })
 
   it("shows a stashed draft as a banner over the fetched copy and discards it", async () => {

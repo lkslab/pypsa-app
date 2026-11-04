@@ -21,7 +21,6 @@ export function layerOf(path: string): number | null {
   if (under(p, "components/map") || under(p, "stores")) return 2;
   if (
     under(p, "components/ui") ||
-    under(p, "components/data-table") ||
     under(p, "components/chart") ||
     /^components\/[^/]+$/.test(p)
   )
@@ -152,7 +151,6 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/networks/map/data/use-data.ts",
   "features/networks/map/time/use-time.ts",
   "features/charts/ChartView.tsx",
-  "features/runs/detail/ConfigTab.tsx",
   "features/reports/at-items.ts",
   // The session bootstrap decides the app's mode, so it reads the error itself.
   "stores/auth-provider.tsx",
@@ -184,10 +182,11 @@ export function shapeViolations(rel: string, text: string): string[] {
     .map((re) => `${rel}: ${re.source}`);
 }
 
+// useSubmit is exempt: its `error` is the form's mapped error line, not a query error.
 const HOOK_ERROR_PATTERNS: [string, RegExp][] = [
   ["isError", /\bisError\b/],
-  ["error destructured from a hook", /\{(?:[^{}]|\{[^{}]*\})*\berror\b(?:[^{}]|\{[^{}]*\})*\}\s*=\s*use[A-Z]\w*\(/s],
-  ["error read off a hook result", /\buse[A-Z]\w*\((?:[^()]|\([^()]*\))*\)\.error\b/s],
+  ["error destructured from a hook", /\{(?:[^{}]|\{[^{}]*\})*\berror\b(?:[^{}]|\{[^{}]*\})*\}\s*=\s*use(?!Submit\b)[A-Z]\w*\(/s],
+  ["error read off a hook result", /\buse(?!Submit\b)[A-Z]\w*\((?:[^()]|\([^()]*\))*\)\.error\b/s],
 ];
 
 /** Boundary-owned components never read a query's error themselves, unless listed. */
@@ -229,7 +228,6 @@ describe("layerOf", () => {
     ["components/ui/button.tsx", 1],
     ["components/NotFound", 1],
     ["components/use-list-state.ts", 1],
-    ["components/data-table/x.tsx", 1],
     ["components/chart/x.tsx", 1],
     ["lib/theme", 0],
     ["components/map/scene.ts", 2],
@@ -393,6 +391,8 @@ describe("data-layer rules", () => {
       expect(hookErrorReads("shell/A.tsx", "const e = useRun(id, { a: 1 }).error", list)).toHaveLength(1);
       expect(hookErrorReads("features/x/A.tsx", "const { data } = useRun(id)", list)).toEqual([]);
       expect(hookErrorReads("features/x/A.tsx", "const { error } = useRun(id)", ["features/x/A.tsx"])).toEqual([]);
+      expect(hookErrorReads("features/x/A.tsx", "const { error } = useSubmit(fn)", list)).toEqual([]);
+      expect(hookErrorReads("features/x/A.tsx", "const { error } = useQuery(fn)", list)).toHaveLength(1);
       expect(hookErrorReads("stores/a.tsx", "const { error } = useRun(id)", list)).toEqual([]);
     });
 

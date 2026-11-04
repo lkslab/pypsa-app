@@ -401,7 +401,7 @@ describe("explorer contract", () => {
       expect(explorer.categoryActions(ctx(false))).toEqual([])
       const [del] = explorer.actions(report, ctx(true))
       del.onSelect()
-      expect(shown()).toEqual({ kind: "deleteReport", id: "rep1", label: "Plan" })
+      expect(shown()).toEqual({ kind: "delete-report", id: "rep1", label: "Plan" })
     })
 
     it("opens the report it creates", async () => {
@@ -448,7 +448,7 @@ describe("explorer contract", () => {
       const [del] = explorer.actions(net({ origin: "upload" }), ctx(true))
       del.onSelect()
       expect(shown()).toEqual({
-        kind: "deleteNetwork",
+        kind: "delete-network",
         projectId: "p1",
         path: "results/networks/base.nc",
         label: "base",
@@ -458,7 +458,7 @@ describe("explorer contract", () => {
     it("uploads into the project for editors only", () => {
       expect(explorer.categoryActions(ctx(false))).toEqual([])
       explorer.categoryActions(ctx(true))[0].onSelect()
-      expect(shown()).toEqual({ kind: "uploadNetwork", projectId: "p1" })
+      expect(shown()).toEqual({ kind: "upload-network", projectId: "p1" })
     })
   })
 
@@ -482,9 +482,9 @@ describe("explorer contract", () => {
       const [del] = explorer.actions(listedRun("COMPLETED"), ctx(true))
       expect(explorer.actions(listedRun("COMPLETED"), ctx(true))).toHaveLength(1)
       del.onSelect()
-      expect(shown()).toEqual({ kind: "deleteRun", id: "r1", label: "test.yaml" })
+      expect(shown()).toEqual({ kind: "delete-run", id: "r1", label: "test.yaml" })
       explorer.actions(listedRun("QUEUED"), ctx(true))[0].onSelect()
-      expect(shown()).toEqual({ kind: "cancelRun", id: "r1", label: "test.yaml" })
+      expect(shown()).toEqual({ kind: "cancel-run", id: "r1", label: "test.yaml" })
     })
 
     it("gives viewers nothing", () => {
