@@ -215,6 +215,7 @@ _SETTINGS: dict[str, tuple[str, ...]] = {
         "sector.district_heating.geothermal_geology.min_temperature",
         "sector.district_heating.geothermal_geology.hydrothermal_max_depth",
         "sector.district_heating.geothermal_geology.depths",
+        "sector.enhanced_geothermal.min_temperature",
     ),
     "emission_history": ("co2_budget.emissions_scope", "energy.base_emissions_year"),
     "energy_balance": ("energy.energy_totals_year",),

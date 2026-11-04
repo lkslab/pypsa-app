@@ -20,6 +20,7 @@ from pypsa_app.backend.services.agent.figures.candidates import (
     STAGE_FIT_INPUTS,
     TOPIC_PLOT_SLUGS,
     TURN_NETWORKS,
+    TURN_RESULTS_FLOOR,
     Candidate,
     CandidateInput,
     TopicPin,
@@ -413,6 +414,118 @@ def test_an_input_plots_inputs_are_the_countries() -> None:
         specs_text="schema_version: 1\nkeys:\n  countries: {value: [ES, PT]}\n",
     )
     assert settled[0].inputs_open == 0.0
+
+
+INDUSTRY_PLOT_IDS = (
+    "capacity_mix",
+    "compare_system_cost",
+    "region_map",
+    "industrial_sites",
+    "emission_history",
+    "energy_balance",
+    "industry_heat_demand",
+    "geothermal_temperature",
+)
+
+
+def _study_rows(networks: int) -> list[CandidateInput]:
+    """Every results plot on `networks` solved networks (newest first) and
+    every input plot of the study's run, as a post-oracle turn reads them."""
+    results = [
+        _row(slug, f"runs/{i}/elec.nc", run_id=f"run-{i}")
+        for i in range(networks)
+        for slug in SLUGS
+    ]
+    inputs = [_input(slug, "run-0") for slug in INPUT_SLUGS]
+    return [*results, *inputs]
+
+
+def test_a_turn_keeps_every_drawable_input_plot_under_the_cap() -> None:
+    """Replays the shape of the 2026-10-30 11:05-11:13 decisions (two solved
+    networks, the industry topic): the results plots' catalogue order no
+    longer pushes the rest-prior input maps past the cap."""
+    rows = _study_rows(2)
+    assert len(rows) > MAX_CANDIDATES
+    candidates = _build(
+        rows, topic="industrial-decarbonisation", topic_plot_ids=INDUSTRY_PLOT_IDS
+    )
+    assert len(candidates) == MAX_CANDIDATES
+    inputs = [c for c in candidates if c.family == "inputs"]
+    assert sorted(c.slug for c in inputs) == sorted(INPUT_SLUGS)
+    assert "i13-geothermal-temperature" in {c.slug for c in inputs}
+    results = [c for c in candidates if c.family == "results"]
+    assert len(results) == MAX_CANDIDATES - len(INPUT_SLUGS) >= TURN_RESULTS_FLOOR
+    # the results places go to the highest-sorted results rows: the topic's
+    assert {c.slug for c in results} == {
+        "14-capacity-by-region",
+        "02-annual-energy-flows",
+        "06-cost-treemap",
+        "10-price-by-region",
+    }
+    assert {c.prior for c in results} == {PRIOR_TOPIC}
+    # the order (topic, first look, catalogue) and the aliases are unchanged
+    uncapped = _build(
+        rows,
+        cap=len(rows),
+        topic="industrial-decarbonisation",
+        topic_plot_ids=INDUSTRY_PLOT_IDS,
+    )
+    kept = {c.row_id for c in candidates}
+    assert [c.row_id for c in candidates] == [
+        c.row_id for c in uncapped if c.row_id in kept
+    ]
+    assert [c.alias for c in candidates] == [
+        f"f{i}" for i in range(1, MAX_CANDIDATES + 1)
+    ]
+
+
+def test_the_input_reserve_holds_at_most_the_cap_less_the_results_floor() -> None:
+    rows = [
+        *_study_rows(3),
+        # a pinned plot is a row per pin: more input rows than the catalogue
+        _input("i16-technology-costs", "run-0", with_definition=True),
+    ]
+    pins = (STEAM, FIRING)
+    candidates = _build(rows, topic="t", topic_plot_ids=pins, cap=10)
+    assert len(candidates) == 10
+    assert sum(c.family == "inputs" for c in candidates) == 10 - TURN_RESULTS_FLOOR
+    assert sum(c.family == "results" for c in candidates) == TURN_RESULTS_FLOOR
+    # the inputs kept are the highest-sorted ones: the pins, then the first look
+    assert [c.slug for c in candidates if c.family == "inputs"][:4] == [
+        "i16-technology-costs",
+        "i16-technology-costs",
+        "i02-wind-capacity-factor-cells",
+        "i06-transmission-grid",
+    ]
+
+
+def test_fewer_drawable_inputs_leave_their_places_to_the_results() -> None:
+    rows = [
+        *[_row(slug, f"runs/{i}/elec.nc") for i in range(2) for slug in SLUGS],
+        _input("i06-transmission-grid"),
+        _input("i13-geothermal-temperature"),
+    ]
+    candidates = _build(rows)
+    assert len(candidates) == MAX_CANDIDATES
+    assert sum(c.family == "inputs" for c in candidates) == 2
+    assert sum(c.family == "results" for c in candidates) == MAX_CANDIDATES - 2
+
+
+def test_seed_and_event_decisions_share_the_cap_by_order_alone() -> None:
+    rows = _study_rows(2)
+    networks = ["runs/0/elec.nc", "runs/1/elec.nc"]
+    event = _build(rows, mode="event", networks=networks, with_inputs=True)
+    assert len(event) == MAX_CANDIDATES
+    # by prior and catalogue order the results rows come first; the
+    # rest-prior input maps fall past the cap
+    assert "i13-geothermal-temperature" not in {c.slug for c in event}
+    assert (
+        event
+        == _build(rows, mode="event", networks=networks, cap=len(rows))[:MAX_CANDIDATES]
+    )
+    seed = _build(rows, mode="seed", networks=["runs/0/elec.nc"], with_inputs=False)
+    assert len(seed) == len(SLUGS)
+    assert all(c.family == "results" for c in seed)
 
 
 def test_an_industry_topic_lifts_the_industrial_sites() -> None:

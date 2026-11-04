@@ -116,6 +116,8 @@ sector:
       depths: [1.0, 2.0, 3.0, 4.0]
       min_temperature: 70.0
       hydrothermal_max_depth: 3.0
+  enhanced_geothermal:
+    min_temperature: 150.0
 co2_budget:
   emissions_scope: CO2
 energy:

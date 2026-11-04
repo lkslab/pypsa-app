@@ -176,10 +176,12 @@ INPUT_PLOTS: Final = (
         13,
         "i13-geothermal-temperature",
         "Rock temperature at depth",
-        "How hot the rock is 3 km below the countries under discussion: where "
-        "it passes 70 °C hydrothermal wells can feed heat networks, and the "
-        "hot basins (the Upper Rhine, the Molasse, Pannonia, Tuscany) are where "
-        "the model finds cheap geothermal heat and power.",
+        "How hot the rock is below the countries under discussion: at 3 km, "
+        "where it passes 70 °C hydrothermal wells can feed heat networks; at "
+        "5 km, where it reaches 150 °C enhanced geothermal can supply power and "
+        "industrial process heat; the hot basins (the Upper Rhine, the Molasse, "
+        "Pannonia, Tuscany) are where the model finds cheap geothermal heat and "
+        "power.",
         "geothermal_temperature",
         options={"depth_km": 3},
     ),

@@ -146,6 +146,26 @@ def test_temperature_bands_start_at_the_models_floor() -> None:
     assert all(5.8 < r[0] < 15.1 and 47.2 < r[1] < 55.1 for r in spec["data"]["rows"])
 
 
+def test_the_egs_depth_starts_its_bands_at_the_egs_floor() -> None:
+    """The 5 km view is the enhanced-geothermal one (the industry topic pins
+    it before a geothermal sensitivity): its bands and note read against the
+    150 °C wellhead floor, not the 70 °C hydrothermal one."""
+    spec = _map(
+        layer="geothermal_temperature", depth_km=5, window={"countries": ["DE"]}
+    )
+    labels = [p["label"] for p in _visual(spec)["pieces"]]
+    assert labels[0] == "under 150 °C"
+    notes = " ".join(spec["notes"])
+    assert "reach 150 °C" in notes
+    assert "enhanced_geothermal.min_temperature" in notes
+    assert "geothermal_geology.min_temperature" not in notes
+    assert "industrial process heat" in notes
+    shallow = _map(
+        layer="geothermal_temperature", depth_km=2, window={"countries": ["DE"]}
+    )
+    assert next(p["label"] for p in _visual(shallow)["pieces"]) == "under 70 °C"
+
+
 def test_a_wide_window_draws_coarser_cells() -> None:
     narrow = _map(layer="geothermal_temperature", window={"bbox": [8, 49, 12, 52]})
     wide = _map(layer="geothermal_temperature", window={"bbox": [-5, 45, 20, 56]})

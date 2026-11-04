@@ -194,8 +194,13 @@ _DH_MISSING: Final = {
     "ignore": ": the model gives them no district heating "
     "(dh_areas.handle_missing_countries: ignore)",
 }
-# The temperature bands start at the model's least usable heat, in steps.
+# The temperature bands start at the model's least usable heat, in steps: the
+# hydrothermal floor for the shallow depths, the enhanced-geothermal (EGS)
+# floor from `_EGS_DEPTH_KM` down, where the model drills for power and
+# industrial process heat (the schema's depth 5 is "enhanced geothermal").
 _MIN_HEAT_C: Final = 70.0
+_MIN_EGS_C: Final = 150.0
+_EGS_DEPTH_KM: Final = 5
 _TEMP_STEP: Final = 30.0
 _ADM1_COUNTRIES: Final = ("BA", "MD", "UA", "XK")
 # Below the choropleth default (0.92): the towns, roads and rivers under the
@@ -1657,13 +1662,21 @@ def _dh_areas(
 def _geothermal_temperature(
     files: StoreFiles, depth_km: int, window: Window, zoom: int, focus: windows.Focus
 ) -> _Drawn:
-    """The rock temperature at a depth per cell over the focus land."""
+    """The rock temperature at a depth per cell over the focus land, its
+    bands from the hydrothermal floor, or from the EGS floor at the EGS
+    depth."""
     grid = heat.temperature_grid(files.data, depth_km, window, focus.on_land)
     settings = files.settings
-    floor = float(
-        settings.get("sector.district_heating.geothermal_geology.min_temperature")
-        or _MIN_HEAT_C
-    )
+    egs = depth_km >= _EGS_DEPTH_KM
+    if egs:
+        floor = float(
+            settings.get("sector.enhanced_geothermal.min_temperature") or _MIN_EGS_C
+        )
+    else:
+        floor = float(
+            settings.get("sector.district_heating.geothermal_geology.min_temperature")
+            or _MIN_HEAT_C
+        )
     items = [
         (lon, lat, value, False, f"{value:.0f} °C at {depth_km} km")
         for lon, lat, value in grid.items
@@ -1689,6 +1702,12 @@ def _geothermal_temperature(
             f"ground: {min(values):.0f}-{max(values):.0f} °C"
         ),
         (
+            f"{warm:.0f}% of the cells reach {floor:g} °C, the least enhanced "
+            "geothermal takes the rock at: where its wells can feed power and "
+            "industrial process heat (enhanced_geothermal.min_temperature)"
+        )
+        if egs
+        else (
             f"{warm:.0f}% of the cells reach {floor:g} °C, the least the model "
             "takes geothermal heat at without a heat pump "
             "(geothermal_geology.min_temperature)"

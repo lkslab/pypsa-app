@@ -40,6 +40,13 @@ if TYPE_CHECKING:
 MAX_CANDIDATES: Final = 24
 # Solved networks a plain turn looks at, newest first.
 TURN_NETWORKS: Final = 3
+# Results rows a plain turn keeps at least: the rest of the cap is reserved
+# for the input plots, so a post-oracle turn with two or three networks still
+# carries every drawable one (the catalogue's 17 and a pinned variant fit in
+# the 18 left). Without the reserve the results plots' catalogue order put
+# the rest-prior input maps past the cap (the Germany industry-heat study of
+# 2026-10-30: the rock temperature was no candidate when geothermal came up).
+TURN_RESULTS_FLOOR: Final = 6
 
 # Priors by where a plot comes from.
 PRIOR_TOPIC: Final = 0.75
@@ -326,7 +333,10 @@ def build_candidates(  # noqa: PLR0913
     input order within a plot. A plot the topic pins (`TopicPin` entries) is
     one candidate per pin, its query fixed and its fingerprint the pinned
     definition's, and not a candidate as the row stands. `cap` keeps the
-    highest.
+    highest; in turn mode the input rows hold `cap - TURN_RESULTS_FLOOR`
+    places of it first (in the same order), the results rows the rest, and
+    only when fewer inputs are drawable do the results take their places.
+    Seed and event decisions share the cap by order alone.
     """
     if networks is None and mode == "turn":
         networks = _turn_networks(inputs)
@@ -366,6 +376,7 @@ def build_candidates(  # noqa: PLR0913
             scope_order[r[0].scope_id],
         )
     )
+    rows = _capped(rows, cap, reserve_inputs=mode == "turn")
     return [
         Candidate(
             row_id=entry.row_id,
@@ -387,8 +398,28 @@ def build_candidates(  # noqa: PLR0913
             scope_kind=entry.scope_kind,
             query=query,
         )
-        for i, (entry, query, fp) in enumerate(rows[:cap], start=1)
+        for i, (entry, query, fp) in enumerate(rows, start=1)
     ]
+
+
+def _capped[T: tuple[CandidateInput, Any, Any]](
+    rows: list[T], cap: int, *, reserve_inputs: bool
+) -> list[T]:
+    """The first `cap` of the sorted `rows`; with `reserve_inputs` the input
+    rows take up to `cap - TURN_RESULTS_FLOOR` places before the results rows
+    are counted, the order of `rows` kept."""
+    if len(rows) <= cap:
+        return rows
+    if not reserve_inputs:
+        return rows[:cap]
+    reserve = max(cap - TURN_RESULTS_FLOOR, 0)
+    inputs = [i for i, row in enumerate(rows) if row[0].family == "inputs"]
+    kept = set(inputs[:reserve])
+    for i in range(len(rows)):
+        if len(kept) >= cap:
+            break
+        kept.add(i)
+    return [row for i, row in enumerate(rows) if i in kept]
 
 
 __all__ = [
@@ -406,6 +437,7 @@ __all__ = [
     "STAGE_FIT_INPUTS",
     "TOPIC_PLOT_SLUGS",
     "TURN_NETWORKS",
+    "TURN_RESULTS_FLOOR",
     "Candidate",
     "CandidateInput",
     "build_candidates",
