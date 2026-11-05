@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -48,11 +48,9 @@ from pypsa_app.backend.services.agent.turn_sink import (
     ToolResult,
     TurnSignal,
 )
-from runner.calls.call import Call, ExecResult
 from runner.calls.runtime import CallSurface
-from tests.helpers.agent import (
+from tests.support.agent import (
     EXEC_CONFIG,
-    FakeEnvs,
     bare_deps,
     local_exec,
     make_turn,
@@ -61,10 +59,12 @@ from tests.helpers.agent import (
     tool_description,
     tool_names,
 )
-from tests.helpers.agent_llm import patch_build_model
-from tests.helpers.agent_services import stub_service
-from tests.helpers.settings import settings_override
-from tests.helpers.workdir import materialize
+from tests.support.agent_llm import patch_build_model
+from tests.support.agent_services import stub_service
+from tests.support.fakes.envs import FakeEnvs
+from tests.support.fakes.executor import RecordingExecutor
+from tests.support.settings import settings_override
+from tests.support.workdir import materialize
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
 PROJECT_ID = uuid.UUID("dead0000-0000-0000-0000-000000000000")
@@ -88,22 +88,6 @@ FAILED_RUN = AgentRunStatusResponse(
     dispatched_by_session=True,
 )
 IDLE = AgentLiveRunResponse(run_id=None, status=None, name=None, cancellable=False)
-
-
-class RecordingExecutor:
-    """Records every exec."""
-
-    pixi = "pixi"
-
-    def __init__(self) -> None:
-        self.runs: list[tuple[list[str], str]] = []
-
-    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
-        self.runs.append((call.argv, call.job))
-        yield "Job stats: all fine"
-        yield ExecResult(
-            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
-        )
 
 
 def final_tool(info: AgentInfo, kind: str) -> str:
@@ -349,7 +333,8 @@ async def test_dry_run_is_a_dryrun_job_of_snakemake_n(
     executor = RecordingExecutor()
     await _run(workdir, executor, monkeypatch)
 
-    ((argv, job),) = executor.runs
+    [call] = executor.calls
+    argv, job = call.argv, call.job
     assert argv[:5] == [
         "pixi",
         "run",

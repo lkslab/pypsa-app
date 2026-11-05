@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -29,10 +29,10 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.git import git, mark_checkout
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.users import (
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.git import git, mark_checkout
+from tests.support.jobs import drain_jobs
+from tests.support.users import (
     add_member,
     add_user,
     admin_user,
@@ -43,8 +43,8 @@ JSON = {"Accept": "application/json"}
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((runs_router, "/runs"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((runs_router, "/runs"),)
 
 
 def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
@@ -192,7 +192,7 @@ def remote_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     return b
 
 
-def _wait_terminal(run_id: uuid.UUID) -> Run:
+def _settled_run(run_id: uuid.UUID) -> Run:
     """Execute the queued run job, then read the settled row."""
     drain_jobs(kinds=("run",))
     with new_session() as session:
@@ -232,7 +232,7 @@ def test_registered_project_runs_its_directory_in_place(
     assert res.status_code == 201, res.text
     # The run records the tree it ran, not a git URL it never had.
     assert res.json()["workflow"] == str(repo)
-    row = _wait_terminal(uuid.UUID(res.json()["id"]))
+    row = _settled_run(uuid.UUID(res.json()["id"]))
     assert row.git_sha == head
     assert row.git_dirty is True
     assert "edited" in (repo / "Snakefile").read_text()

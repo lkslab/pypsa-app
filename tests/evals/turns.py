@@ -8,7 +8,7 @@ import httpx
 
 from pypsa_app.backend.models import OPEN_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.turn_api import subject_of
+from tests.support.turn_api import subject_of
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 

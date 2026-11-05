@@ -24,9 +24,9 @@ from tests.backend.agent.loop.helpers import (
     _request,
     _stub_networks,
 )
-from tests.helpers.agent import collect_events, make_turn, of, tool_calls
-from tests.helpers.agent_llm import patch_build_model
-from tests.helpers.agent_services import stub_service
+from tests.support.agent import collect_events, make_turn, of, tool_calls
+from tests.support.agent_llm import patch_build_model
+from tests.support.agent_services import stub_service
 
 
 async def test_provider_error_becomes_error_event(

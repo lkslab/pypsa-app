@@ -23,8 +23,9 @@ from runner.events import (
     parse_events,
     serialize,
 )
+from runner.plugin.snakemake_logger_plugin_pypsa_app import EVENT_NAMES
 from runner.plugin.snakemake_logger_plugin_pypsa_app.events import EVENT_TYPES
-from tests.helpers.events import (
+from tests.support.events import (
     TS,
     benchmark,
     error,
@@ -70,6 +71,13 @@ class TestParseEvents:
 
     def test_run_event_lists_the_plugin_event_types(self):
         assert typing.get_args(RunEvent) == EVENT_TYPES
+
+    def test_event_names_match_the_run_event_discriminators(self):
+        discriminators = {
+            typing.get_args(typing.get_type_hints(model)["event"])[0]
+            for model in typing.get_args(RunEvent)
+        }
+        assert discriminators == EVENT_NAMES
 
     def test_every_kind_is_covered(self):
         assert {type(event) for event in EVENTS} == {

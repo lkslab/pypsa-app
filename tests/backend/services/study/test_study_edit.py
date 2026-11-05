@@ -11,8 +11,8 @@ from pypsa_app.backend.errors import ForbiddenError, UnprocessableError
 from pypsa_app.backend.models import AgentSession, Project, ProjectRole, Study, User
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.study import edit
-from tests.helpers.knowledge import FIXTURE_TREE
-from tests.helpers.study import (
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.study import (
     GOOD_SPECS,
     bundle_doc,
     local_git_repo,
@@ -20,23 +20,23 @@ from tests.helpers.study import (
     settle_all,
     study_for,
 )
-from tests.helpers.users import editor_access
+from tests.support.users import editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
 
 
 @pytest.fixture
 def env(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> tuple[Session, User, Project, AgentSession, Study]:
     user = db.scalar(select(User).where(User.username == "system"))
     project = registered_project(db, user, local_git_repo(tmp_path))

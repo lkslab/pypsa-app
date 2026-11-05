@@ -5,12 +5,11 @@ targets, no verify network) and must still pass.
 """
 
 import json
-import time
 from typing import Any
 
 import httpx
 
-from tests.integration.conftest import (
+from tests.integration.helpers import (
     OPEN_MESSAGE_STATUSES,
     POLL_INTERVAL,
     RUN_TIMEOUT,
@@ -21,6 +20,7 @@ from tests.integration.conftest import (
     session_messages,
     tool_result,
 )
+from tests.support.waiting import wait_for
 
 # fakellm has no YAML parser, so each payload is JSON.
 SPECS = {
@@ -88,31 +88,30 @@ def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
     assert turn.status == "complete", turn
     assert tool_result(turn)["name"], turn
 
-    deadline = time.monotonic() + RUN_TIMEOUT
-    verdict: str | None = None
-    resumed_message: dict[str, Any] | None = None
-    while time.monotonic() < deadline:
+    last: list[str] = []
+
+    def verdict_text() -> str | None:
         messages = session_messages(api, session_id)
+        last[:] = [f"{m['role']}:{m['status']}" for m in messages]
         for index, message in enumerate(messages):
             text = _message_text(message)
             if "Bundle verdict:" not in text:
                 continue
-            verdict = text
-            resumed_message = next(
+            reply = next(
                 (m for m in messages[index + 1 :] if m["role"] == "assistant"), None
             )
-            break
-        if (
-            verdict is not None
-            and resumed_message is not None
-            and resumed_message["status"] not in OPEN_MESSAGE_STATUSES
-        ):
-            break
-        time.sleep(POLL_INTERVAL)
+            if reply is not None and reply["status"] not in OPEN_MESSAGE_STATUSES:
+                return text
+            return None
+        return None
 
-    assert verdict is not None, f"no bundle verdict in session {session_id}"
-    assert resumed_message is not None, (
-        f"no assistant message followed the verdict in session {session_id}"
+    verdict = wait_for(
+        verdict_text,
+        timeout=RUN_TIMEOUT,
+        interval=POLL_INTERVAL,
+        message=lambda: (
+            f"no settled assistant message followed the bundle verdict in session "
+            f"{session_id}, last statuses {last}"
+        ),
     )
-    assert resumed_message["status"] not in OPEN_MESSAGE_STATUSES, resumed_message
     assert "Bundle verdict: pass" in verdict, verdict

@@ -8,7 +8,12 @@ from runner import control
 from runner.errors import RunnerBusyError, TransportError, VmBusyError, VmStartError
 from runner.exechost.wire import ERROR_STATUS, ErrorBody, error_body, exception_for
 from runner.transport import CommandResult
-from tests.runner.exechost.helpers import SpawningTransport, backend, client, workdir
+from tests.runner.exechost.helpers import (
+    backend,
+    workdir,
+)
+from tests.support.fakes.exec_host import exec_host_http
+from tests.support.fakes.transport import FakeTransport
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -16,16 +21,16 @@ if TYPE_CHECKING:
     from runner.models import JobCreate
 
 
-def _git_ready(transport: SpawningTransport) -> None:
+def _git_ready(transport: FakeTransport) -> None:
     transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
     transport.responses["status --porcelain"] = CommandResult(0, "", "")
 
 
 async def test_put_twice_is_201_then_200(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
-    transport = SpawningTransport()
+    transport = FakeTransport(live_on_spawn=True)
     _git_ready(transport)
-    async with client(backend(transport), projects_root=tmp_path) as http:
+    async with exec_host_http(backend(transport), projects_root=tmp_path) as http:
         first = await http.put("/jobs/job-1", json={"workdir_path": wd})
         second = await http.put("/jobs/job-1", json={"workdir_path": wd})
 
@@ -37,10 +42,10 @@ async def test_put_twice_is_201_then_200(tmp_path: Path) -> None:
 
 async def test_status_tail_cancel_delete_round_trip(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
-    transport = SpawningTransport()
+    transport = FakeTransport(live_on_spawn=True)
     _git_ready(transport)
     console = str(control.control_file(wd, "job-1", control.CONSOLE_LOG))
-    async with client(backend(transport), projects_root=tmp_path) as http:
+    async with exec_host_http(backend(transport), projects_root=tmp_path) as http:
         await http.put("/jobs/job-1", json={"workdir_path": wd})
         transport.files[console] = b"hello\n"
         status = await http.get("/jobs/job-1", params={"workdir": wd})
@@ -59,7 +64,7 @@ async def test_status_tail_cancel_delete_round_trip(tmp_path: Path) -> None:
 
 async def test_unknown_job_is_404(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
-    async with client(projects_root=tmp_path) as http:
+    async with exec_host_http(projects_root=tmp_path) as http:
         response = await http.get("/jobs/nope", params={"workdir": wd})
 
     assert response.status_code == 404
@@ -68,13 +73,13 @@ async def test_unknown_job_is_404(tmp_path: Path) -> None:
 
 async def test_running_sibling_is_409(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
-    transport = SpawningTransport()
+    transport = FakeTransport(live_on_spawn=True)
     _git_ready(transport)
     sibling = str(control.control_file(wd, "job-0", control.RUN_SCRIPT))
     transport.files[sibling] = b"#!/bin/bash\n"
     transport.files[sibling.rsplit("/", 1)[0] + f"/{control.PID_FILE}"] = b"1"
     transport.alive_jobs.add("job-0")
-    async with client(backend(transport), projects_root=tmp_path) as http:
+    async with exec_host_http(backend(transport), projects_root=tmp_path) as http:
         response = await http.put("/jobs/job-1", json={"workdir_path": wd})
 
     assert response.status_code == 409
@@ -91,7 +96,7 @@ async def test_runner_busy_is_503(tmp_path: Path) -> None:
         async def start(self) -> None: ...
         async def stop(self) -> None: ...
 
-    async with client(Busy(), projects_root=tmp_path) as http:  # type: ignore[arg-type]
+    async with exec_host_http(Busy(), projects_root=tmp_path) as http:  # type: ignore[arg-type]
         response = await http.put("/jobs/job-1", json={"workdir_path": wd})
 
     assert response.status_code == 503
@@ -112,9 +117,9 @@ def test_error_body_round_trips_through_exception_for() -> None:
 
 
 async def test_health_reports_a_degraded_transport(tmp_path: Path) -> None:
-    transport = SpawningTransport()
+    transport = FakeTransport(live_on_spawn=True)
     transport.probe_detail = "KVM is not available on this host"
-    async with client(backend(transport), projects_root=tmp_path) as http:
+    async with exec_host_http(backend(transport), projects_root=tmp_path) as http:
         response = await http.get("/health")
 
     assert response.status_code == 200

@@ -40,8 +40,8 @@ from pypsa_app.backend.models.base import utcnow
 from pypsa_app.backend.services.projects import delete
 from pypsa_app.backend.services.projects.project import create_project
 from pypsa_app.backend.workdir.paths import project_dir
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_user, editor_access
+from tests.support.settings import settings_override
+from tests.support.users import add_user, editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path

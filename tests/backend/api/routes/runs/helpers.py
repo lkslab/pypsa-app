@@ -15,7 +15,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.workdir.paths import project_dir
-from tests.helpers.git import mark_checkout
+from tests.support.git import mark_checkout
 
 
 def backend(db: Session) -> ComputeBackendRow:

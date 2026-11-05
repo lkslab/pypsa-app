@@ -1,25 +1,13 @@
 """Unit tests for the FederatedIdentity model, uniqueness and cascade delete.
 
-Calls the ORM directly against a migrated sqlite via app_factory, matching
-the pattern in tests/backend/services/accounts/test_auth_service.py.
+Calls the ORM directly through the `db` world session.
 """
-
-from collections.abc import Iterator
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
-
-
-@pytest.fixture
-def db(app_factory) -> Iterator[Session]:
-    """A migrated sqlite session. app_factory seeds a password-less system admin."""
-    app_factory()
-    with new_session() as session:
-        yield session
 
 
 def _seed_user(db: Session, username: str) -> User:

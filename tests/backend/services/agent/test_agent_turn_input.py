@@ -8,7 +8,6 @@ import uuid
 
 import pypsa
 import pytest
-from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import (
@@ -37,20 +36,21 @@ from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.selection import default_workflow_url
-from tests.helpers.agent import networks_payload, seed_turn
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
-from tests.helpers.networks import add_network
-from tests.helpers.settings import settings_override
-from tests.helpers.study import GOOD_SPECS, settle_all, study_for
-from tests.helpers.users import admin_user
+from tests.support.agent import networks_payload, seed_turn
+from tests.support.agent_llm import seed_agent_models
+from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
+from tests.support.networks import add_network
+from tests.support.settings import settings_override
+from tests.support.study import GOOD_SPECS, settle_all, study_for
+from tests.support.users import admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
+def settings_overrides() -> dict[str, object]:
+    """Local mode, which has no postgres leg."""
+    return {"mode": "local"}
 
 
 def _build(db: Session, message: AgentMessage) -> TurnInput:

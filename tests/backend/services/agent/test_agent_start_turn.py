@@ -5,10 +5,9 @@ queued row and its `turn` job commit together and the worker takes it from there
 import uuid
 
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import (
@@ -24,21 +23,16 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn, start_turn
-from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import evaluate_monitors
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.users import add_project, admin_user
-
-AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+from tests.support.agent import evaluate_monitors
+from tests.support.agent_llm import seed_agent_models
+from tests.support.jobs import drain_jobs
+from tests.support.users import add_project, admin_user
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
-        (agent_router, AGENT_PREFIX),
-        mode="server",
-    )
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server"}
 
 
 def _ready() -> None:
@@ -81,7 +75,7 @@ def _job(message_id: uuid.UUID) -> Job | None:
         )
 
 
-def test_a_started_turn_commits_its_queued_row_and_its_job(app: FastAPI) -> None:
+def test_a_started_turn_commits_its_queued_row_and_its_job(engine_db: Session) -> None:
     _ready()
     session_id = _new_session()
 
@@ -95,7 +89,7 @@ def test_a_started_turn_commits_its_queued_row_and_its_job(app: FastAPI) -> None
     assert job.group_key == f"session:{session_id}"
 
 
-def test_a_turn_that_fails_to_open_adds_nothing(app: FastAPI) -> None:
+def test_a_turn_that_fails_to_open_adds_nothing(engine_db: Session) -> None:
     """No assistant is configured yet, so the open step refuses."""
     session_id = _new_session()
     opened: list[uuid.UUID] = []
@@ -107,12 +101,12 @@ def test_a_turn_that_fails_to_open_adds_nothing(app: FastAPI) -> None:
     assert _job(opened[0]) is None
 
 
-def test_a_nothing_to_open_returns_none(app: FastAPI) -> None:
+def test_a_nothing_to_open_returns_none(engine_db: Session) -> None:
     assert start_turn(lambda _id: False) is None
 
 
 async def test_a_delivery_turn_queues_its_row_and_job_the_same_way(
-    app: FastAPI,
+    engine_db: Session,
 ) -> None:
     _ready()
     session_id = _new_session()

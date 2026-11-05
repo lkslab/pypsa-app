@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from tests.integration.conftest import REQUEST_TIMEOUT
+from tests.integration.helpers import REQUEST_TIMEOUT
 
 OIDC_USER_EMAIL = "oidc-user@example.com"
 OIDC_USER_PASSWORD = "oidc-password"

@@ -38,8 +38,8 @@ from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs
-from tests.helpers.agent import make_turn, of, tool_calls
-from tests.helpers.agent_llm import patch_build_model
+from tests.support.agent import make_turn, of, tool_calls
+from tests.support.agent_llm import patch_build_model
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "context"
 
@@ -65,6 +65,7 @@ class _Probe:
 
     def __init__(self) -> None:
         self.gate = asyncio.Event()
+        self.full = asyncio.Event()  # set once four children are inside `look`
 
     def delegations(self) -> int:
         """How many `delegate` calls the parent's first response makes."""
@@ -81,7 +82,12 @@ async def look(ctx: RunContext[SubagentDeps], where: str) -> str:
     try:
         if PROBE.parent == "forever":
             await PROBE.gate.wait()
-        await asyncio.sleep(0.02)
+        if PROBE.parent == "fan_out":
+            if PROBE.inside >= 4:
+                PROBE.full.set()
+            async with asyncio.timeout(10):
+                await PROBE.full.wait()
+        await asyncio.sleep(0)
     except asyncio.CancelledError:
         PROBE.cancelled = True
         raise

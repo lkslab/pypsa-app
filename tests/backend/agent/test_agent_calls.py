@@ -20,10 +20,10 @@ from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.monitors import WORKFLOW_CLONE_NAME
 from recordstats import ComponentNotFoundError
-from tests.helpers.agent import deps_for
-from tests.helpers.agent_monitors import add_session
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_member, add_project, add_user
+from tests.support.agent import deps_for
+from tests.support.agent_monitors import add_session
+from tests.support.settings import settings_override
+from tests.support.users import add_member, add_project, add_user
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

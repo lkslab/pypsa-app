@@ -29,9 +29,9 @@ from pypsa_app.backend.schemas.session_events import (
     ToolResultFrame,
     WireFrame,
 )
-from tests.helpers.agent import queue_turn
-from tests.helpers.agent_monitors import add_session
-from tests.helpers.users import add_project, add_user
+from tests.support.agent import queue_turn
+from tests.support.agent_monitors import add_session
+from tests.support.users import add_project, add_user
 
 _PART = TextPart(type="text", text="hi")
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)

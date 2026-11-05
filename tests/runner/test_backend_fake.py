@@ -31,7 +31,7 @@ from runner.models import JobCreate
 from runner.pixi import PixiLayout
 from runner.plugin import plugin_files
 from runner.transport import CommandResult, VmHealth
-from tests.runner.fakes import FakeTransport
+from tests.support.fakes.transport import FakeTransport
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
@@ -70,48 +70,12 @@ def _console_path() -> str:
     return str(control.control_file(WORKDIR, JOB_ID, control.CONSOLE_LOG))
 
 
-class _RecordingTransport(FakeTransport):
-    """Records each `run` call's `cwd`, and simulates the wrapper writing its
-    own pid and going live the instant it is spawned, so `create` never has
-    to poll.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.run_cwds: list[str | None] = []
-
-    async def run(
-        self,
-        cmd: str,
-        *,
-        cwd: str | None = None,
-        timeout: float | None = None,  # noqa: ASYNC109 matches Transport.run's signature
-    ) -> CommandResult:
-        self.run_cwds.append(cwd)
-        return await super().run(cmd, cwd=cwd, timeout=timeout)
-
-    async def spawn_detached(
-        self,
-        script: str,
-        *,
-        job_id: str,
-        workdir: str,
-        max_duration: float | None = None,
-    ) -> None:
-        await super().spawn_detached(
-            script, job_id=job_id, workdir=workdir, max_duration=max_duration
-        )
-        pid_path = script.rsplit("/", 1)[0] + f"/{control.PID_FILE}"
-        self.files[pid_path] = b"4242"
-        self.alive_jobs.add(job_id)
-
-
-class _FailsOnceSpawnTransport(_RecordingTransport):
+class _FailsOnceSpawnTransport(FakeTransport):
     """`spawn_detached` raises once (a busy host, a boot failure, ...),
-    then behaves like `_RecordingTransport` on every later call."""
+    then goes live like `FakeTransport(live_on_spawn=True)` on every later call."""
 
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(live_on_spawn=True)
         self.spawn_attempts = 0
 
     async def spawn_detached(
@@ -156,7 +120,7 @@ class _FixedEnvs:
 
 class TestCreate:
     async def test_script_uses_the_store_manifest_when_there_is_a_store(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config(), _FixedEnvs())
@@ -167,7 +131,7 @@ class TestCreate:
         assert "--manifest-path /store/h/pixi.toml --no-install" in script
 
     async def test_issues_git_commands_with_workdir_as_cwd(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
@@ -177,7 +141,7 @@ class TestCreate:
         assert transport.run_cwds == [WORKDIR, WORKDIR, WORKDIR]
 
     async def test_git_probes_carry_the_hardening(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
@@ -189,7 +153,7 @@ class TestCreate:
         assert all("credential.helper" in c for c in probes)
 
     async def test_writes_the_three_control_files(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
@@ -202,13 +166,15 @@ class TestCreate:
             *(f"{cdir}/{control.PLUGIN_DIR}/{relpath}" for relpath in plugin_files()),
             f"{cdir}/{control.RUN_SCRIPT}",
         }
-        # `_RecordingTransport.spawn_detached` also drops a pid file, standing
-        # in for the wrapper process actually starting. `create` itself only
-        # ever writes the files above.
-        assert set(transport.files) == {*expected, f"{cdir}/{control.PID_FILE}"}
+        # `live_on_spawn` also drops a pid file and a heartbeat, `create` writes only the files above.
+        assert set(transport.files) == {
+            *expected,
+            f"{cdir}/{control.PID_FILE}",
+            f"{cdir}/{control.HEARTBEAT_FILE}",
+        }
 
     async def test_git_json_records_sha_and_dirty(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(
             0, " M changed.py\n", ""
@@ -222,7 +188,7 @@ class TestCreate:
         assert status.git_dirty is True
 
     async def test_second_create_is_idempotent(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
@@ -241,7 +207,7 @@ class TestCreate:
         `create` must forward it to `spawn_detached` or the cap is silently
         dead on every backend that acts on it (the microVM transport).
         """
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
@@ -255,7 +221,7 @@ class TestCreate:
     async def test_app_dir_configfile_is_staged_into_the_control_dir(self) -> None:
         """A run VM shadows `.pypsa-app` except the run's own control dir, so
         a configfile elsewhere under it is copied in and the copy is run."""
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         source = ".pypsa-app/sessions/s1/runs/1/config.yaml"
@@ -271,7 +237,7 @@ class TestCreate:
         assert source not in script
 
     async def test_workflow_configfile_is_passed_through(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
@@ -283,7 +249,7 @@ class TestCreate:
         assert "--configfile config/fail.yaml" in transport.files[_marker()].decode()
 
     async def test_missing_app_dir_configfile_raises_launch_error(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         backend = ShellBackend(transport, _config())
@@ -297,7 +263,7 @@ class TestCreate:
         assert transport.files == {}
 
     async def test_empty_app_dir_configfile_is_still_staged(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         source = ".pypsa-app/sessions/s1/runs/1/config.yaml"
@@ -310,7 +276,7 @@ class TestCreate:
         assert transport.files[str(staged)] == b""
 
     async def test_oversized_app_dir_configfile_raises_launch_error(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         source = ".pypsa-app/sessions/s1/runs/1/config.yaml"
@@ -323,7 +289,7 @@ class TestCreate:
             )
 
     async def test_git_probe_failure_raises_launch_error(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(
             128, "", "fatal: ambiguous argument 'HEAD'"
         )
@@ -438,7 +404,7 @@ class TestCreateQueued:
 
 class TestCreateWorkdirBusyGuard:
     async def test_raises_when_a_sibling_job_is_running(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
@@ -453,7 +419,7 @@ class TestCreateWorkdirBusyGuard:
         assert _marker() not in transport.files
 
     async def test_raises_when_a_sibling_job_is_queued(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
         transport.alive_jobs.add(SIBLING_ID)
         backend = ShellBackend(transport, _config())
@@ -462,7 +428,7 @@ class TestCreateWorkdirBusyGuard:
             await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
 
     async def test_proceeds_when_the_sibling_has_already_exited(self) -> None:
-        transport = _RecordingTransport()
+        transport = FakeTransport(live_on_spawn=True)
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
         transport.responses["status --porcelain"] = CommandResult(0, "", "")
         transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"

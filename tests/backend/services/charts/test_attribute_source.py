@@ -24,7 +24,7 @@ from pypsa_app.backend.services.charts.sources.attribute import (
 from pypsa_app.backend.workdir.record import write_network_record
 from recordstats import AttributeNotFoundError, RecordStatsError
 from tests.backend.services.charts.helpers import render_payload
-from tests.helpers.networks import (
+from tests.support.networks import (
     dispatch_network,
     drop_record_rows,
     solved,

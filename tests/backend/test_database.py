@@ -20,7 +20,7 @@ from pypsa_app.backend.database import (
     try_advisory_xact_lock,
 )
 from pypsa_app.backend.models import Instance, ProjectMember, ProjectRole
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 
 @pytest.fixture

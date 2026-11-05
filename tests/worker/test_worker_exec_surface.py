@@ -5,7 +5,7 @@ import pytest
 from pypsa_app.worker import __main__ as worker_main
 from runner.errors import TransportError
 from runner.exechost.client import ExecHostClient
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 URL = "http://exec-host:8000"
 SECRET = "s3cret-s3cret-s3cret"

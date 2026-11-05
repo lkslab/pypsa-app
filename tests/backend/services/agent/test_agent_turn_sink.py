@@ -3,7 +3,6 @@ frames after it, and the terminal writes."""
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -66,9 +65,10 @@ from pypsa_app.backend.services.agent.turn_sink import (
     interrupt_turn,
     place,
 )
-from tests.helpers.agent import session_frames
-from tests.helpers.agent_monitors import add_run, add_session, arm_run
-from tests.helpers.users import add_project, add_user
+from tests.support.agent import session_frames
+from tests.support.agent_monitors import add_run, add_session, arm_run
+from tests.support.users import add_project, add_user
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -192,8 +192,14 @@ def _stored(row: AgentMessage) -> list[Any]:
     return AgentMessageParts.model_validate(row.parts).parts
 
 
-async def _settle_window() -> None:
-    await asyncio.sleep(WINDOW * 10)
+async def _settle_window(sink: TurnSink) -> None:
+    """Wait until the sink's pump has flushed everything put so far."""
+    await async_wait_for(
+        lambda: True if sink._task is None or sink._task.done() else None,
+        timeout=5,
+        interval=WINDOW,
+        message="the sink never flushed its queue",
+    )
 
 
 def test_place_is_the_identity_rule() -> None:
@@ -223,7 +229,7 @@ async def test_a_delta_after_a_flush_gets_its_own_frame_but_joins_the_text_part(
     turn: _Turn, sink: TurnSink, log: MemorySessionLog, engine_db: Session
 ) -> None:
     sink.put(TextDelta("a"))
-    await _settle_window()
+    await _settle_window(sink)
     sink.put(TextDelta("b"))
 
     await sink.finish("complete")
@@ -238,7 +244,7 @@ async def test_a_part_after_text_starts_a_new_text_part(
     sink.put(TextDelta("think"))
     sink.put(_call())
     sink.put(TextDelta("tail"))
-    await _settle_window()
+    await _settle_window(sink)
 
     row = turn.row(engine_db)
     assert [p.type for p in _stored(row)] == ["text", "tool-call", "text"]
@@ -541,7 +547,7 @@ async def test_monitors_changed_publishes_the_current_monitor_list(
     engine_db.commit()
     sink.put(_call())
     sink.put(MonitorsChanged())
-    await _settle_window()
+    await _settle_window(sink)
 
     wire = await _wire(log, turn)
     assert [f.event for f in wire] == ["part", "monitors"]
@@ -572,7 +578,7 @@ async def test_parts_seq_is_the_id_of_the_last_live_frame_of_the_flush(
     sink.put(_call())
     sink.put(TextDelta("x"))
     sink.put(TitleProposed("T", None))
-    await _settle_window()
+    await _settle_window(sink)
 
     row = turn.row(engine_db)
     assert row.parts["version"] == 1
@@ -582,7 +588,7 @@ async def test_parts_seq_is_the_id_of_the_last_live_frame_of_the_flush(
     assert row.parts_seq == ids[1][0]
 
     sink.put(History([{"k": 1}]))
-    await _settle_window()
+    await _settle_window(sink)
 
     assert turn.row(engine_db).parts_seq == ids[1][0]
     await sink.aclose()
@@ -592,14 +598,14 @@ async def test_a_settled_row_makes_the_next_flush_report_gone(
     turn: _Turn, sink: TurnSink, engine_db: Session
 ) -> None:
     sink.put(TextDelta("x"))
-    await _settle_window()
+    await _settle_window(sink)
     assert not sink.gone.is_set()
     assert settle_message(engine_db, turn.id, MessageStatus.CANCELLED)
     engine_db.commit()
     assert not turn.job_done(engine_db)
 
     sink.put(_call())
-    await _settle_window()
+    await _settle_window(sink)
 
     assert sink.gone.is_set()
     assert turn.job_done(engine_db)
@@ -668,7 +674,7 @@ async def test_a_flush_folds_only_the_entries_it_took(
     sink = TurnSink(log, turn.session.id, turn.id, parts=(), window=WINDOW)
     sink.put(_call())
     sink.put(TitleProposed("T", None))
-    await _settle_window()
+    await _settle_window(sink)
 
     ids = await _ids(log, turn)
     assert [event for _, event in ids] == ["part", "session", "text-delta"]

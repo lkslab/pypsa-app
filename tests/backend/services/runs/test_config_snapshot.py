@@ -9,7 +9,7 @@ import uuid
 import httpx
 import pytest
 import respx
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,7 +24,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.runs.config_snapshot import fetch_config_snapshot
-from tests.helpers.users import add_project
+from tests.support.users import add_project
 
 WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 CONFIGFILE = "config/test/config.validator.yaml"
@@ -82,8 +82,8 @@ def test_fetch_returns_none_without_a_configfile() -> None:
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((runs_router, "/runs"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((runs_router, "/runs"),)
 
 
 def _backend(db: Session) -> ComputeBackendRow:

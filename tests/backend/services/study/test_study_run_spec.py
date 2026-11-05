@@ -23,7 +23,7 @@ from pypsa_app.backend.workflows.profile import (
     WorkflowProfile,
     get_profile,
 )
-from tests.helpers.study import make_bundle, make_change
+from tests.support.study import make_bundle, make_change
 
 MODEL = "pypsa-eur"
 

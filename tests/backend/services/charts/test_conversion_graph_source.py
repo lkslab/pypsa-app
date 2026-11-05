@@ -13,7 +13,7 @@ from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.sources import conversion_graph as graph
 from pypsa_app.backend.workdir.record import write_network_record
 from tests.backend.services.charts.helpers import render_payload
-from tests.helpers.networks import sited_network
+from tests.support.networks import sited_network
 
 if TYPE_CHECKING:
     from pathlib import Path

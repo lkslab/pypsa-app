@@ -36,8 +36,8 @@ from pypsa_app.backend.workdir.paths import (
     study_run_config_file,
     study_run_configfile,
 )
-from tests.helpers.knowledge import FIXTURE_TREE
-from tests.helpers.study import (
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.study import (
     CORE_SPECS,
     FIXTURE_URL,
     GOOD_SPECS,
@@ -48,12 +48,11 @@ from tests.helpers.study import (
     settle_all,
     study_for,
 )
-from tests.helpers.users import editor_access
+from tests.support.users import editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
 # What the pypsa-eur profile renders to for the fixture workdir's config.
@@ -82,8 +81,9 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
 
 
 def _study(
@@ -124,7 +124,7 @@ def _unprofiled(
 
 
 async def test_submit_dispatches_a_run_with_the_folded_config(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, study = _study(db, tmp_path)
     backend = add_backend(db)
@@ -150,7 +150,7 @@ async def test_submit_dispatches_a_run_with_the_folded_config(
 
 
 async def test_a_config_change_wins_over_the_profiles_base_config(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     extra = {
         "key": "solving.solver.name",
@@ -170,7 +170,7 @@ async def test_a_config_change_wins_over_the_profiles_base_config(
 
 
 async def test_the_study_run_row_carries_the_snapshot_verify_and_trigger(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, study = _study(db, tmp_path)
     access = editor_access(project, user)
@@ -210,7 +210,7 @@ async def test_the_study_run_row_carries_the_snapshot_verify_and_trigger(
 
 
 async def test_the_second_submission_without_a_trigger_is_refused(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
     access = editor_access(project, user)
@@ -223,9 +223,7 @@ async def test_the_second_submission_without_a_trigger_is_refused(
     assert len(db.scalars(select(Run)).all()) == 1
 
 
-async def test_a_failing_gate_dispatches_nothing(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
+async def test_a_failing_gate_dispatches_nothing(db: Session, tmp_path: Path) -> None:
     cited = {"book": "generation_conversion", "card": "nope", "rung": "L1"}
     user, project, session, _ = _study(db, tmp_path, bundle_doc(justified_by=cited))
 
@@ -239,9 +237,7 @@ async def test_a_failing_gate_dispatches_nothing(
     ).exists()
 
 
-async def test_no_draft_dispatches_nothing(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
+async def test_no_draft_dispatches_nothing(db: Session, tmp_path: Path) -> None:
     user, project, session, study = _study(db, tmp_path)
     study.bundle = None
     db.commit()
@@ -252,9 +248,7 @@ async def test_no_draft_dispatches_nothing(
     assert db.scalars(select(Run)).all() == []
 
 
-async def test_a_non_local_backend_is_refused(
-    app: FastAPI, db: Session, tmp_path: Path
-) -> None:
+async def test_a_non_local_backend_is_refused(db: Session, tmp_path: Path) -> None:
     user, project, session, _ = _study(db, tmp_path)
     backend = add_backend(db, name="remote", local=False)
 
@@ -262,7 +256,7 @@ async def test_a_non_local_backend_is_refused(
         await submit_bundle(db, editor_access(project, user), session, backend)
 
 
-async def test_a_viewer_is_refused(app: FastAPI, db: Session, tmp_path: Path) -> None:
+async def test_a_viewer_is_refused(db: Session, tmp_path: Path) -> None:
     user, project, session, _ = _study(db, tmp_path)
 
     with pytest.raises(ForbiddenError):
@@ -275,7 +269,7 @@ async def test_a_viewer_is_refused(app: FastAPI, db: Session, tmp_path: Path) ->
 
 
 async def test_a_provisioned_project_without_a_checkout_is_workflow_not_ready(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
     project = Project(name="p", workflow_url=FIXTURE_URL)
@@ -295,7 +289,7 @@ async def test_a_provisioned_project_without_a_checkout_is_workflow_not_ready(
 
 
 async def test_a_registered_project_with_a_missing_directory_is_refused(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
     project.path = str(tmp_path / "gone")
@@ -306,7 +300,7 @@ async def test_a_registered_project_with_a_missing_directory_is_refused(
 
 
 async def test_pull_is_the_layout_files_pull_plus_anchored_verify_paths(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     repo = local_git_repo(tmp_path)
     (repo / "pypsa-app.yaml").write_text("pull: [logs/**]\nkeep: [/resources/]\n")
@@ -323,7 +317,7 @@ async def test_pull_is_the_layout_files_pull_plus_anchored_verify_paths(
 
 
 async def test_without_a_layout_file_the_run_pulls_everything(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
 
@@ -336,7 +330,7 @@ async def test_without_a_layout_file_the_run_pulls_everything(
 
 
 async def test_an_unprofiled_project_has_no_targets_or_verify(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, _ = _unprofiled(db, tmp_path)
 
@@ -355,7 +349,7 @@ async def test_an_unprofiled_project_has_no_targets_or_verify(
 
 
 async def test_an_unprofiled_project_renders_the_invocations_entries(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, _ = _unprofiled(
         db,
@@ -377,7 +371,7 @@ async def test_an_unprofiled_project_renders_the_invocations_entries(
 
 
 async def test_the_study_run_row_rides_the_runs_own_commit(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user, project, _, study = _study(db, tmp_path)
     access = editor_access(project, user)
@@ -402,7 +396,7 @@ async def test_the_study_run_row_rides_the_runs_own_commit(
 
 
 async def test_a_failed_dispatch_leaves_neither_the_run_nor_its_row(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user, project, _, study = _study(db, tmp_path)
     run_id = uuid.uuid4()
@@ -439,7 +433,7 @@ async def test_a_failed_dispatch_leaves_neither_the_run_nor_its_row(
 
 
 async def test_session_submit_returns_the_run_and_arms_a_monitor(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
     add_backend(db)
@@ -466,7 +460,7 @@ async def test_session_submit_returns_the_run_and_arms_a_monitor(
 
 
 async def test_session_submit_with_no_bundle_yet_is_refused(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     user, project, session, study = _study(db, tmp_path)
     study.bundle = None
@@ -480,7 +474,7 @@ async def test_session_submit_with_no_bundle_yet_is_refused(
 
 
 async def test_session_submit_on_a_cluster_only_install_is_the_local_only_refusal(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
     add_backend(db, name="remote", local=False)
@@ -492,7 +486,7 @@ async def test_session_submit_on_a_cluster_only_install_is_the_local_only_refusa
 
 
 async def test_session_submit_beside_a_cluster_lands_on_local(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
     local = add_backend(db)
@@ -506,7 +500,7 @@ async def test_session_submit_beside_a_cluster_lands_on_local(
 
 
 async def test_session_submit_naming_a_cluster_is_the_local_only_refusal(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     user, project, session, _ = _study(db, tmp_path)
     add_backend(db)
@@ -520,7 +514,7 @@ async def test_session_submit_naming_a_cluster_is_the_local_only_refusal(
 
 @pytest.mark.parametrize("workflow_error", [None, "clone failed"])
 async def test_a_project_mid_clone_or_with_a_failed_clone_is_workflow_not_ready(
-    app: FastAPI, db: Session, tmp_path: Path, workflow_error: str | None
+    db: Session, tmp_path: Path, workflow_error: str | None
 ) -> None:
     """The enqueue records `workflow_url` before any checkout (mid-clone or failed),
     so it can't gate."""

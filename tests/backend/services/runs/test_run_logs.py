@@ -11,21 +11,14 @@ import asyncio
 import uuid
 from typing import TYPE_CHECKING
 
-import pytest
-
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services.runs import logs, storage
+from tests.support.log_polls import LogPolls
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    import pytest
     from sqlalchemy.orm import Session
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    """A migrated database plus the admin user; no HTTP router needed."""
-    return app_factory()
 
 
 def _run(db: Session, *, status: RunStatus) -> Run:
@@ -91,9 +84,10 @@ async def test_console_sse_delivers_a_line_written_after_the_first_empty_read(
     once is still delivered, once the row turns terminal."""
     run = _run(db, status=RunStatus.RUNNING)
     monkeypatch.setattr(logs, "LOG_POLL_INTERVAL", 0.01)
+    polls = LogPolls(monkeypatch)
 
     async def _mutate() -> None:
-        await asyncio.sleep(0.05)
+        await polls.until(1)
         storage.append_console(run.id, "late line\n")
         await asyncio.to_thread(_flip_terminal, run.id, RunStatus.COMPLETED)
 
@@ -118,10 +112,9 @@ async def test_console_text_drains_a_multi_chunk_backlog_found_at_the_terminal_c
     run = _run(db, status=RunStatus.RUNNING)
     monkeypatch.setattr(logs, "_CHUNK_SIZE", 8)
     backlog = b"0123456789ABCDEFGHIJ"  # 20 bytes: more than two 8-byte chunks
-    real_row_terminal = logs._row_terminal
     appended = False
 
-    def _row_terminal_with_late_backlog(run_id: uuid.UUID) -> bool:
+    def _late_backlog(run_id: uuid.UUID) -> None:
         # Simulates the flow appending its final output and committing the
         # terminal status in the narrow window between the tail loop's empty
         # read and this very status check.
@@ -130,9 +123,8 @@ async def test_console_text_drains_a_multi_chunk_backlog_found_at_the_terminal_c
             appended = True
             storage.append_console(run_id, backlog.decode())
             _flip_terminal(run_id, RunStatus.COMPLETED)
-        return real_row_terminal(run_id)
 
-    monkeypatch.setattr(logs, "_row_terminal", _row_terminal_with_late_backlog)
+    LogPolls(monkeypatch, before=_late_backlog)
 
     chunks = [chunk async for chunk in logs.console_text(run.id)]
 
@@ -144,12 +136,13 @@ async def test_console_text_streams_bytes_incrementally_and_stops_on_terminal(
 ) -> None:
     run = _run(db, status=RunStatus.RUNNING)
     monkeypatch.setattr(logs, "LOG_POLL_INTERVAL", 0.01)
+    polls = LogPolls(monkeypatch)
     storage.append_console(run.id, "first\n")
 
     async def _mutate() -> None:
-        await asyncio.sleep(0.05)
+        await polls.until(1)
         storage.append_console(run.id, "second\n")
-        await asyncio.sleep(0.05)
+        await polls.until(2)
         await asyncio.to_thread(_flip_terminal, run.id, RunStatus.COMPLETED)
 
     task = asyncio.create_task(_mutate())

@@ -17,8 +17,8 @@ from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.workdir.record import write_network_record
 from recordstats import FlatRecordRequired, open_record
 from tests.backend.services.charts.helpers import render_payload
-from tests.helpers.networks import sited_network
 from tests.recordstats.fixtures import group_of
+from tests.support.networks import sited_network
 
 if TYPE_CHECKING:
     from pathlib import Path

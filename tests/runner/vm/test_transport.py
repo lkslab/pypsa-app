@@ -27,7 +27,7 @@ from runner.vm import host as host_module
 from runner.vm import transport as transport_module
 from runner.vm.host import LABEL_JOB, LABEL_KIND, LABEL_WORKDIR
 from runner.vm.transport import vm_name
-from tests.runner.vm.fake_sdk import FakeImage, FakeSandbox, FakeSandboxSDK
+from tests.support.fakes.sdk import FakeImage, FakeSandbox, FakeSandboxSDK
 
 if TYPE_CHECKING:
     from collections.abc import Callable

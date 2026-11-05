@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import ast
 import importlib
-import inspect
 import subprocess
 import sys
 import uuid
-from typing import TYPE_CHECKING
 
 import pytest
 
@@ -26,10 +24,8 @@ from pypsa_app.worker.jobs import (
     child_entry,
     runners,
 )
-from tests.helpers.settings import settings_override
-
-if TYPE_CHECKING:
-    from types import ModuleType
+from tests.structure.walker import SRC_ROOT, calls_named, parse
+from tests.support.settings import settings_override
 
 
 def test_kinds_cover_the_job_kinds_and_leases() -> None:
@@ -72,21 +68,7 @@ def test_child_main_reaches_the_entry(
     assert seen == [ref_id]
 
 
-def _calls_named(module: ModuleType, name: str) -> list[ast.Call]:
-    tree = ast.parse(inspect.getsource(module))
-    return [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and (
-            (isinstance(node.func, ast.Name) and node.func.id == name)
-            or (isinstance(node.func, ast.Attribute) and node.func.attr == name)
-        )
-    ]
-
-
-def _imports_build_worker_from_host(module: ModuleType) -> bool:
-    tree = ast.parse(inspect.getsource(module))
+def _imports_build_worker_from_host(tree: ast.Module) -> bool:
     return any(
         isinstance(node, ast.ImportFrom)
         and node.module == "pypsa_app.worker.host"
@@ -99,9 +81,9 @@ def _imports_build_worker_from_host(module: ModuleType) -> bool:
     "module_name", ["pypsa_app.backend.boot", "pypsa_app.worker.__main__"]
 )
 def test_only_the_host_builds_a_worker(module_name: str) -> None:
-    module = __import__(module_name, fromlist=["_"])
-    assert _calls_named(module, "Worker") == []
-    assert _imports_build_worker_from_host(module)
+    tree = parse(SRC_ROOT / f"{module_name.replace('.', '/')}.py")
+    assert calls_named(tree, "Worker") == []
+    assert _imports_build_worker_from_host(tree)
 
 
 def test_build_worker_serves_the_task_capacity_kinds() -> None:

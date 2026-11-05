@@ -35,7 +35,7 @@ from tests.backend.api.routes.agent.helpers import (
     _create_session,
     _session_row,
 )
-from tests.helpers.agent import capture_opened_turns
+from tests.support.agent import capture_opened_turns
 
 
 def _link_run(

@@ -14,9 +14,13 @@ from __future__ import annotations
 import ast
 import sys
 from collections import Counter
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-TESTS_ROOT = Path(__file__).resolve().parents[1]
+from tests.structure.walker import TESTS_ROOT, bindings, dotted, parse, py_files
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
 IN_TREE = ("pypsa_app", "runner", "recordstats")
 EXTERNAL_MODULES = frozenset(
     {"os", "time", "asyncio", "socket", "smtplib", "shutil", "tempfile", "httpx"}
@@ -165,33 +169,6 @@ GRANDFATHERED: dict[tuple[str, str], int] = {
 }
 
 
-def _dotted(node: ast.AST) -> str | None:
-    parts: list[str] = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if isinstance(node, ast.Name):
-        parts.append(node.id)
-        return ".".join(reversed(parts))
-    return None
-
-
-def _bindings(tree: ast.AST) -> dict[str, str]:
-    bound: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname:
-                    bound[alias.asname] = alias.name
-                else:
-                    root = alias.name.split(".")[0]
-                    bound[root] = root
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            for alias in node.names:
-                bound[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-    return bound
-
-
 def _resolve(base: str, bound: dict[str, str]) -> str | None:
     head, _, rest = base.partition(".")
     if head not in bound:
@@ -203,7 +180,7 @@ def _target(call: ast.Call, bound: dict[str, str]) -> tuple[str, str] | None:
     func = call.func
     if not isinstance(func, ast.Attribute):
         return None
-    dotted_func = _dotted(func) or ""
+    dotted_func = dotted(func) or ""
     args = call.args
     if func.attr in ("setitem", "delitem") or dotted_func.endswith("patch.dict"):
         if not args:
@@ -211,7 +188,7 @@ def _target(call: ast.Call, bound: dict[str, str]) -> tuple[str, str] | None:
         first = args[0]
         if isinstance(first, ast.Constant) and isinstance(first.value, str):
             return _split(first.value)
-        base = _dotted(first)
+        base = dotted(first)
         resolved = _resolve(base, bound) if base else None
         return _split(resolved) if resolved else None
     if func.attr in ("setattr", "delattr") or dotted_func.endswith("patch.object"):
@@ -229,7 +206,7 @@ def _target(call: ast.Call, bound: dict[str, str]) -> tuple[str, str] | None:
         attr = args[1]
         if not (isinstance(attr, ast.Constant) and isinstance(attr.value, str)):
             return None
-        base = _dotted(first)
+        base = dotted(first)
         resolved = _resolve(base, bound) if base else None
         return (resolved, attr.value) if resolved else None
     if dotted_func.endswith("mock.patch") or dotted_func == "patch":
@@ -256,9 +233,9 @@ def _bare_patch(call: ast.Call, bound: dict[str, str]) -> bool:
 def patch_sites(root: Path = TESTS_ROOT) -> list[tuple[Path, int, str, str]]:
     """Every patch call under `root` as `(file, line, module, attr)`."""
     sites: list[tuple[Path, int, str, str]] = []
-    for path in sorted(root.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        bound = _bindings(tree)
+    for path in py_files(root):
+        tree = parse(path)
+        bound = bindings(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

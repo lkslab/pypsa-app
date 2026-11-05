@@ -10,7 +10,6 @@ The lifespan assertion (a real `create_app` run syncing the rows) lives in
 """
 
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -30,12 +29,13 @@ from pypsa_app.backend.services.runs.backends_file import (
 from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.settings import settings
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
+def settings_overrides() -> dict[str, object]:
+    """Local mode, which has no postgres leg."""
+    return {"mode": "local"}
 
 
 def add_backend(
@@ -66,9 +66,7 @@ def slurm_spec(name: str = "cluster") -> SlurmSshBackendSpec:
 # --- sync_backends -----------------------------------------------------------
 
 
-def test_sync_backends_carries_the_default_flag_both_ways(
-    app: FastAPI, db: Session
-) -> None:
+def test_sync_backends_carries_the_default_flag_both_ways(db: Session) -> None:
     plain = slurm_spec("plain")
     flagged = slurm_spec("flagged")
     flagged.default = True
@@ -81,9 +79,7 @@ def test_sync_backends_carries_the_default_flag_both_ways(
     assert (rows["plain"].is_default, rows["flagged"].is_default) == (True, False)
 
 
-def test_default_backend_prefers_the_flagged_row_over_the_sentinel(
-    app: FastAPI, db: Session
-) -> None:
+def test_default_backend_prefers_the_flagged_row_over_the_sentinel(db: Session) -> None:
     local = add_backend(db, LOCAL_BACKEND_NAME)
     a = add_backend(db, "a", type_=BackendType.SLURM_SSH)
     b = add_backend(db, "b", type_=BackendType.SLURM_SSH)
@@ -96,7 +92,7 @@ def test_default_backend_prefers_the_flagged_row_over_the_sentinel(
     assert default_backend([a]) is a
 
 
-def test_sync_backends_inserts_the_local_spec(app: FastAPI, db: Session) -> None:
+def test_sync_backends_inserts_the_local_spec(db: Session) -> None:
     rows = sync_backends(db, [LocalBackendSpec()])
 
     assert [r.name for r in rows] == [LOCAL_BACKEND_NAME]
@@ -104,7 +100,7 @@ def test_sync_backends_inserts_the_local_spec(app: FastAPI, db: Session) -> None
     assert rows[0].is_active is True
 
 
-def test_sync_backends_inserts_a_slurm_ssh_spec(app: FastAPI, db: Session) -> None:
+def test_sync_backends_inserts_a_slurm_ssh_spec(db: Session) -> None:
     rows = sync_backends(db, [slurm_spec()])
 
     assert [r.name for r in rows] == ["cluster"]
@@ -112,9 +108,7 @@ def test_sync_backends_inserts_a_slurm_ssh_spec(app: FastAPI, db: Session) -> No
     assert rows[0].is_active is True
 
 
-def test_sync_backends_deactivates_a_row_no_longer_configured(
-    app: FastAPI, db: Session
-) -> None:
+def test_sync_backends_deactivates_a_row_no_longer_configured(db: Session) -> None:
     add_backend(db, "stale")
 
     rows = sync_backends(db, [slurm_spec("fresh")])
@@ -124,9 +118,7 @@ def test_sync_backends_deactivates_a_row_no_longer_configured(
     assert by_name["fresh"].is_active is True
 
 
-def test_sync_backends_reactivates_a_row_configured_again(
-    app: FastAPI, db: Session
-) -> None:
+def test_sync_backends_reactivates_a_row_configured_again(db: Session) -> None:
     add_backend(db, "cluster", is_active=False)
 
     rows = sync_backends(db, [slurm_spec("cluster")])
@@ -135,16 +127,14 @@ def test_sync_backends_reactivates_a_row_configured_again(
     assert rows[0].type == BackendType.SLURM_SSH
 
 
-def test_sync_backends_commits(app: FastAPI, db: Session) -> None:
+def test_sync_backends_commits(db: Session) -> None:
     sync_backends(db, [slurm_spec("cluster")])
 
     with_fresh_read = db.scalars(select(ComputeBackendRow)).all()
     assert [r.name for r in with_fresh_read] == ["cluster"]
 
 
-def test_sync_backends_second_sync_of_local_spec_reuses_the_row(
-    app: FastAPI, db: Session
-) -> None:
+def test_sync_backends_second_sync_of_local_spec_reuses_the_row(db: Session) -> None:
     first = sync_backends(db, [LocalBackendSpec()])
     second = sync_backends(db, [LocalBackendSpec()])
 
@@ -156,9 +146,7 @@ def test_sync_backends_second_sync_of_local_spec_reuses_the_row(
 # --- is_local_backend ----------------------------------------------------------
 
 
-def test_is_local_backend_true_only_for_the_local_type(
-    app: FastAPI, db: Session
-) -> None:
+def test_is_local_backend_true_only_for_the_local_type(db: Session) -> None:
     local = add_backend(db, "local", type_=BackendType.LOCAL)
     slurm = add_backend(db, "slurm", type_=BackendType.SLURM_SSH)
 
@@ -186,9 +174,9 @@ def test_compute_backend_for_refuses_an_inactive_row_with_503() -> None:
 
 
 def test_compute_backend_for_slurm_ssh_raises_unavailable_when_not_declared(
-    app: FastAPI,
+    engine_db: Session,
 ) -> None:
-    """`app` (via `app_factory`) points `settings.data_dir` at an empty
+    """`engine_db` points `settings.data_dir` at an empty
     `tmp_path`, so no `backends.yaml` exists and the row's name matches
     nothing.
     """
@@ -201,7 +189,7 @@ def test_compute_backend_for_slurm_ssh_raises_unavailable_when_not_declared(
 
 
 def test_compute_backend_for_slurm_ssh_returns_the_adapter_when_declared(
-    app: FastAPI,
+    engine_db: Session,
 ) -> None:
     settings.backends_file_path.write_text("""\
 backends:
@@ -226,7 +214,7 @@ _CLUSTER_ENTRY = "- {name: cluster, type: slurm-ssh, host: cluster.invalid}\n"
 
 
 def test_load_configured_backends_syncs_the_sentinel_and_the_file_in_local_mode(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
 
@@ -240,7 +228,7 @@ def test_load_configured_backends_syncs_the_sentinel_and_the_file_in_local_mode(
 
 
 def test_load_configured_backends_retires_an_entry_removed_from_the_file(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     settings.backends_file_path.write_text("backends:\n" + _CLUSTER_ENTRY)
     load_configured_backends(db)
@@ -255,7 +243,7 @@ def test_load_configured_backends_retires_an_entry_removed_from_the_file(
 
 
 def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     settings_override(mode="server", exec_runtime="disabled")
 
@@ -265,7 +253,7 @@ def test_load_configured_backends_has_no_sentinel_without_an_exec_runtime(
 
 
 def test_load_configured_backends_fails_on_an_explicit_missing_file(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     settings_override(mode="server", backends_file="/nowhere/backends.yaml")
 

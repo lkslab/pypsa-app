@@ -17,7 +17,7 @@ from runner.errors import VmBusyError
 from runner.vm.handle import VmExec
 from runner.vm.host import KIND_CALL, KIND_RUN, LABEL_KIND, VmCap, VmHost
 from runner.vm.mounts import STOP_TIMEOUT
-from tests.runner.vm.fake_sdk import FakeExecEvent, FakeSandboxSDK
+from tests.support.fakes.sdk import FakeExecEvent, FakeSandboxSDK
 
 if TYPE_CHECKING:
     from collections.abc import Callable

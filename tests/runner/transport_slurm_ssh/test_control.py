@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import getpass
 import os
 import shutil
@@ -24,8 +23,8 @@ from runner.transports.slurm_ssh import (
     parse_profile_resources,
 )
 from runner.transports.ssh import SshTarget
-from tests.runner.slurm_shim import write_slurm_profile
 from tests.runner.transport_slurm_ssh.helpers import JOB_ID, _rctl, needs_gnu_rsync
+from tests.support.slurm_shim import write_slurm_profile
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -65,11 +64,16 @@ async def test_terminate_scancels_the_mirrors_jobs_and_signals_the_group(
 @pytest.fixture
 def term_proof_group() -> subprocess.Popen[bytes]:
     proc = subprocess.Popen(
-        ["bash", "-c", "trap '' TERM; sleep 30 & wait"], start_new_session=True
+        ["bash", "-c", "trap '' TERM; sleep 30 & echo trapped; wait"],
+        start_new_session=True,
+        stdout=subprocess.PIPE,
     )
+    assert proc.stdout is not None
+    assert proc.stdout.readline() == b"trapped\n"
     yield proc
     proc.kill()
     proc.wait()
+    proc.stdout.close()
 
 
 async def test_terminate_force_kills_a_term_ignoring_group(
@@ -82,7 +86,6 @@ async def test_terminate_force_kills_a_term_ignoring_group(
     await transport.write_file(
         str(control.control_file(str(workdir), JOB_ID, "pid")), str(proc.pid)
     )
-    await asyncio.sleep(0.3)
 
     assert await transport.terminate(JOB_ID, str(workdir), force=True) is True
 

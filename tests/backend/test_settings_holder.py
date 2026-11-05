@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from pypsa_app.backend.settings import Settings, current, install, settings
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 _installed: list[Settings] = []
 

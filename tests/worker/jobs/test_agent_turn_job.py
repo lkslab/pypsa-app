@@ -25,13 +25,13 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.worker.jobs.turn import run_turn
-from tests.helpers.agent import enqueue_turn, session_frames
-from tests.helpers.agent_monitors import add_session
-from tests.helpers.fakellm_server import make_fakellm_ready
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_project, add_user
-from tests.helpers.waiting import async_wait_for
-from tests.helpers.worker import serving_worker
+from tests.support.agent import enqueue_turn, session_frames
+from tests.support.agent_monitors import add_session
+from tests.support.fakes.fakellm_endpoint import make_fakellm_ready
+from tests.support.settings import settings_override
+from tests.support.users import add_project, add_user
+from tests.support.waiting import async_wait_for
+from tests.support.worker import serving_worker
 
 if TYPE_CHECKING:
     import uuid
@@ -112,10 +112,13 @@ async def _events(log: MemorySessionLog, reply: AgentMessage) -> list[str]:
 
 async def _streaming_text(log: MemorySessionLog, reply: AgentMessage) -> None:
     """Wait until the turn's first text reached the log, so it is mid-stream."""
-    deadline = asyncio.get_running_loop().time() + WAIT
-    while "text-delta" not in await _events(log, reply):
-        assert asyncio.get_running_loop().time() < deadline, "no text streamed"
-        await asyncio.sleep(0.05)
+
+    async def streamed() -> bool | None:
+        return "text-delta" in await _events(log, reply) or None
+
+    await async_wait_for(
+        streamed, timeout=WAIT, interval=0.05, message="no text streamed"
+    )
 
 
 def _text(row: AgentMessage) -> str:
@@ -239,7 +242,7 @@ async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
 
     async def hung_title(*_args: Any, **_kwargs: Any) -> None:
         titling.set()
-        await asyncio.sleep(60)
+        await asyncio.Event().wait()
 
     monkeypatch.setattr(turn_job, "title_turn", hung_title)
     reply = _enqueue(ready, "What is the peak load?")
@@ -264,7 +267,7 @@ async def test_a_cancel_during_the_extras_keeps_the_turn_complete(
 
     async def hung_title(*_args: Any, **_kwargs: Any) -> None:
         titling.set()
-        await asyncio.sleep(60)
+        await asyncio.Event().wait()
 
     monkeypatch.setattr(turn_job, "title_turn", hung_title)
     reply = _enqueue(ready, "What is the peak load?")
@@ -441,8 +444,9 @@ async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
     await _streaming_text(log, reply)
 
     signals.stop.set()
-    await asyncio.sleep(0.2)
-    assert not runner.done()
+    # The grace is not over: the turn keeps running for as long as we look.
+    done, _pending = await asyncio.wait({runner}, timeout=0.2)
+    assert not done
     runner.cancel()
     with pytest.raises(asyncio.CancelledError):
         await runner

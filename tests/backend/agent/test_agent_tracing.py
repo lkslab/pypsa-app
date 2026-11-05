@@ -19,8 +19,8 @@ from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import Failed, Usage
-from tests.helpers.agent import collect_events, make_turn
-from tests.helpers.agent_llm import patch_build_model
+from tests.support.agent import collect_events, make_turn
+from tests.support.agent_llm import patch_build_model
 
 
 @pytest.fixture(autouse=True)

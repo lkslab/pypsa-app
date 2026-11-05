@@ -14,7 +14,6 @@ import json
 import os
 import re
 import subprocess
-import time
 import uuid
 from typing import TYPE_CHECKING
 
@@ -31,17 +30,18 @@ from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.flows import create_project, create_project_full, local_git_origin
-from tests.helpers.git import mark_checkout
-from tests.helpers.jobs import drain_jobs, run_clone
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.flows import create_project, create_project_full, local_git_origin
+from tests.support.git import mark_checkout
+from tests.support.jobs import drain_jobs, run_clone
+from tests.support.settings import settings_override
+from tests.support.workdir import poll_run_status, wait_ready
+from tests.support.worker import IdleWorker
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
 
 
 def provisioned_dir(project_id) -> Path:
@@ -58,8 +58,8 @@ WORKFLOW = "https://github.com/PyPSA/pypsa-eur"
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((runs_router, "/runs"), (projects_router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((runs_router, "/runs"), (projects_router, "/projects"))
 
 
 def add_backend(app: FastAPI, db) -> ComputeBackendRow:
@@ -297,19 +297,6 @@ def clone_stub(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(workdir_git, "clone_repo", _fake_clone)
 
 
-def _wait_ready(client: TestClient, project_id: str) -> dict:
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        drain_jobs()
-        res = client.get(f"/projects/{project_id}/workflow")
-        assert res.status_code == 200, res.text
-        body = res.json()
-        if body["status"] == "ready" and body["workflow_sha"]:
-            return body
-        time.sleep(0.05)
-    raise AssertionError("workflow never became ready")
-
-
 def test_clone_workflow_clones_and_reports_ready(
     app: FastAPI, clone_stub: None
 ) -> None:
@@ -323,7 +310,7 @@ def test_clone_workflow_clones_and_reports_ready(
     assert res.status_code == 202, res.text
     assert res.json()["status"] == "cloning"
 
-    status = _wait_ready(client, project_id)
+    status = wait_ready(client, project_id)
     assert status["workflow_url"] == WORKFLOW
     assert re.fullmatch(r"[0-9a-f]{40}", status["workflow_sha"])
 
@@ -333,7 +320,7 @@ def test_workflow_checkout_carries_an_app_dir(app: FastAPI, clone_stub: None) ->
     project_id = create_project(client)
 
     client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
-    _wait_ready(client, project_id)
+    wait_ready(client, project_id)
 
     # The checkout is the project dir itself, no workflow/ level anywhere.
     assert (provisioned_dir(project_id) / ".git").is_dir()
@@ -349,7 +336,7 @@ def test_checkout_edit_shows_up_in_the_listing(app: FastAPI, clone_stub: None) -
     client = TestClient(app)
     project_id = create_project(client)
     client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
-    _wait_ready(client, project_id)
+    wait_ready(client, project_id)
 
     res = client.post(
         f"/projects/{project_id}/workdir/files",
@@ -368,7 +355,7 @@ def test_second_clone_workflow_is_409(app: FastAPI, clone_stub: None) -> None:
     client = TestClient(app)
     project_id = create_project(client)
     client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
-    _wait_ready(client, project_id)
+    wait_ready(client, project_id)
 
     res = client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     assert res.status_code == 409, res.text
@@ -405,7 +392,7 @@ def test_run_creation_succeeds_after_workflow_cloned(
     client = TestClient(app)
     project_id = create_project(client)
     client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
-    _wait_ready(client, project_id)
+    wait_ready(client, project_id)
 
     # No workflow in the body. The earlier clone is the only source.
     res = client.post("/runs/", json={"project_id": project_id})
@@ -671,28 +658,16 @@ def _submit(client: TestClient, project_id: str) -> str:
     return res.json()["id"]
 
 
-def _poll(client: TestClient, run_id: str, target: str) -> str:
-    status = ""
-    for _ in range(100):
-        res = client.get(f"{API}/runs/{run_id}", headers=JSON)
-        assert res.status_code == 200, res.text
-        status = res.json()["status"]
-        if status == target:
-            return status
-        time.sleep(0.05)
-    return status
-
-
 def test_second_run_never_moves_the_pin(local_app: TestClient) -> None:
     project_id = create_project_full(local_app)
     first = _submit(local_app, project_id)
-    _poll(local_app, first, "COMPLETED")
+    poll_run_status(local_app, first, "COMPLETED")
 
     # Force a divergent pin so a second write would be visible.
     _pin_project(project_id, "pinned-first")
 
     second = _submit(local_app, project_id)
-    _poll(local_app, second, "COMPLETED")
+    poll_run_status(local_app, second, "COMPLETED")
 
     project = local_app.get(f"{API}/projects/{project_id}", headers=JSON)
     assert project.json()["workflow_sha"] == "pinned-first"

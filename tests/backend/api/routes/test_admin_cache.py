@@ -8,7 +8,7 @@ route, not the full ladder every route already gets elsewhere.
 import uuid
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -20,8 +20,8 @@ from pypsa_app.backend.models import User, UserRole, UserStatus
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((admin_router, "/admin"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((admin_router, "/admin"),)
 
 
 def add_user(

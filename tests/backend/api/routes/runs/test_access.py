@@ -16,7 +16,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.backend.api.routes.runs.helpers import add_run
-from tests.helpers.users import (
+from tests.support.users import (
     add_member,
     add_project,
     add_user,

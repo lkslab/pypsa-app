@@ -3,15 +3,13 @@
 """
 
 import uuid
-from datetime import UTC, datetime
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.feedback import router as feedback_router
 from pypsa_app.backend.database import new_session
@@ -25,7 +23,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.accounts import users as users_service
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.users import (
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -45,12 +43,16 @@ CONTEXT = {
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server"}
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return (
         (agent_router, AGENT_PREFIX),
         (feedback_router, API_V1_PREFIX),
-        (admin_router, "/admin"),
-        mode="server",
     )
 
 
@@ -349,77 +351,3 @@ def test_post_feedback_with_kind_rating_is_rejected(
     )
 
     assert res.status_code == 422
-
-
-# --- GET /admin/feedback ----------------------------------------------------
-
-
-def test_admin_get_feedback_is_403_for_a_member(
-    client: TestClient, db: Session
-) -> None:
-    authenticate_as(client.app, add_user(db))
-
-    res = client.get("/admin/feedback")
-
-    assert res.status_code == 403
-
-
-def test_admin_get_feedback_filters_by_kind(client: TestClient, db: Session) -> None:
-    user = add_user(db)
-    authenticate_as(client.app, user)
-    client.post(
-        f"{API_V1_PREFIX}/feedback",
-        json={"kind": "bug", "comment": "b", "context": CONTEXT},
-    )
-    client.post(
-        f"{API_V1_PREFIX}/feedback",
-        json={"kind": "idea", "comment": "i", "context": CONTEXT},
-    )
-    authenticate_as(client.app, admin_user(db))
-
-    res = client.get(
-        "/admin/feedback",
-        params={"filter_q": '{"type": "in", "field": "kind", "values": ["bug"]}'},
-    )
-
-    assert res.status_code == 200
-    assert [row["kind"] for row in res.json()["data"]] == ["bug"]
-
-
-def test_admin_get_feedback_honours_after(client: TestClient, db: Session) -> None:
-    user = add_user(db)
-    authenticate_as(client.app, user)
-    client.post(
-        f"{API_V1_PREFIX}/feedback",
-        json={"kind": "bug", "comment": "before", "context": CONTEXT},
-    )
-    cutoff = datetime.now(UTC)
-    client.post(
-        f"{API_V1_PREFIX}/feedback",
-        json={"kind": "idea", "comment": "after", "context": CONTEXT},
-    )
-    authenticate_as(client.app, admin_user(db))
-
-    res = client.get("/admin/feedback", params={"after": cutoff.isoformat()})
-
-    assert res.status_code == 200
-    assert [row["comment"] for row in res.json()["data"]] == ["after"]
-
-
-def test_admin_get_feedback_pages_with_offset_and_limit(
-    client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    authenticate_as(client.app, user)
-    for i in range(3):
-        client.post(
-            f"{API_V1_PREFIX}/feedback",
-            json={"kind": "bug", "comment": f"c{i}", "context": CONTEXT},
-        )
-    authenticate_as(client.app, admin_user(db))
-
-    res = client.get("/admin/feedback", params={"offset": 1, "limit": 1})
-
-    assert res.status_code == 200
-    body = res.json()
-    assert body["meta"] == {"total": 3, "offset": 1, "limit": 1, "count": 1}

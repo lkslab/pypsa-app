@@ -15,7 +15,7 @@ import redis
 
 from pypsa_app.backend import cache as cache_module
 from pypsa_app.backend.cache import CacheProbe, CacheService, DummyCacheService
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 
 @pytest.fixture

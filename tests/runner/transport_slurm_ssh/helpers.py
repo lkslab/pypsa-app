@@ -12,7 +12,7 @@ import pytest
 
 from runner import control
 from runner.pixi import PIXI_VERSION, lock_hash
-from tests.runner.fakes import write_fake_pixi
+from tests.support.pixi import write_fake_pixi
 
 JOB_ID = "job-1"
 

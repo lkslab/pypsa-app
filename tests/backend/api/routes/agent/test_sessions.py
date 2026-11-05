@@ -39,8 +39,8 @@ from tests.backend.api.routes.agent.helpers import (
     _session_row,
     add_user,
 )
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.users import add_member, authenticate_as, editor_access
+from tests.support.agent_llm import seed_agent_models
+from tests.support.users import add_member, authenticate_as, editor_access
 
 
 @pytest.fixture

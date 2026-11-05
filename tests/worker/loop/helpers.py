@@ -6,14 +6,16 @@ import asyncio
 import contextlib
 import itertools
 import uuid
+import weakref
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from pypsa_app.backend import jobs
+from pypsa_app.backend import jobs, jobs_nudge
 from pypsa_app.backend.database import db_now, new_session
+from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.liveness import as_instance
 from pypsa_app.backend.models import (
     Job,
@@ -22,7 +24,7 @@ from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.worker.loop import JobSignals, Worker
 from pypsa_app.worker.tick import REAL_PHASES, TickPhases
 from pypsa_app.worker.timing import REAL, Timing
-from tests.helpers.waiting import async_wait_for
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -112,7 +114,7 @@ def _worker(
     timing: Timing = TIMING,
     phases: TickPhases = REAL_PHASES,
 ) -> Worker:
-    return Worker(
+    worker = Worker(
         kinds=kinds,
         caps=caps or {"run": 2, "task": 2},
         tick_interval=tick_interval,
@@ -124,6 +126,15 @@ def _worker(
         timing=timing,
         phases=phases,
     )
+    _PASSES[worker] = 0
+    real_sleep = worker._sleep
+
+    async def counted() -> None:
+        _PASSES[worker] += 1
+        await real_sleep()
+
+    worker._sleep = counted  # type: ignore[method-assign]
+    return worker
 
 
 @contextlib.asynccontextmanager
@@ -172,13 +183,52 @@ def _mark_done(kind: JobKind, ref_id: uuid.UUID) -> None:
         db.commit()
 
 
-async def _until(
-    predicate: Callable[[], object],
-    what: str,
-    timeout: float = 5.0,  # noqa: ASYNC109 poll deadline
-):
+_PASSES: weakref.WeakKeyDictionary[Worker, int] = weakref.WeakKeyDictionary()
+
+
+async def _passes(worker: Worker, n: int = 6) -> None:
+    """Wait until ``worker``'s loop has run ``n`` more passes (each ends in its
+    claim wait), the observable behind "gave the loop time to act"."""
+    target = _PASSES[worker] + n
+    await async_wait_for(
+        lambda: _PASSES[worker] >= target or None,
+        timeout=10.0,
+        interval=0.01,
+        message=f"the loop ran {n} more passes",
+    )
+
+
+async def _parked(worker: Worker) -> None:
+    """Wait until ``worker`` has finished its first pass and entered its claim wait."""
+    await async_wait_for(
+        lambda: _PASSES[worker] >= 1 or None,
+        timeout=10.0,
+        interval=0.01,
+        message="the loop reached its claim wait",
+    )
+
+
+async def _nudge_waiter() -> object:
+    """The waiter the loop currently parks on, to tell it from a later one.
+    `_sleep` registers it one loop iteration after the pass counter moves."""
+    nudge = jobs_nudge.current()
+    assert isinstance(nudge, MemoryJobNudge)
     return await async_wait_for(
-        lambda: predicate() or None, timeout=timeout, interval=0.02, message=what
+        lambda: nudge._waiter, timeout=5.0, interval=0.01, message="the loop parked"
+    )
+
+
+async def _nudge_seen(before: object) -> None:
+    """Wait until the loop has consumed the nudge published after `before` and
+    parked again without a claim: only then does `wait` register a fresh waiter.
+    On a regression the new waiter appears after the full pass, claim included."""
+    nudge = jobs_nudge.current()
+    assert isinstance(nudge, MemoryJobNudge)
+    await async_wait_for(
+        lambda: (nudge._waiter is not None and nudge._waiter != before) or None,
+        timeout=5.0,
+        interval=0.01,
+        message="the nudge is consumed",
     )
 
 

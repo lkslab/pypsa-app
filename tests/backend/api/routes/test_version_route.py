@@ -6,17 +6,17 @@ map lens ride along with sane defaults.
 """
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.settings import Settings
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((version_router, "/version"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((version_router, "/version"),)
 
 
 def test_version_carries_default_basemap_style_urls(app: FastAPI) -> None:

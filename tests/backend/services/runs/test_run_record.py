@@ -10,10 +10,9 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
-import time
 import uuid
 from datetime import timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 import pytest
 
@@ -32,6 +31,7 @@ from pypsa_app.backend.services.runs.failures import failed_jobs_block
 from pypsa_app.backend.services.runs.record import (
     TAIL_HEADER,
     FailedJobLogs,
+    _EventProjector,
     apply_events,
     failed_job_of,
     failed_jobs_of,
@@ -42,16 +42,18 @@ from pypsa_app.backend.services.study.settle import settle_study_run
 from runner.events import (
     JobError,
     Rulegraph,
+    RunEvent,
     Section,
     WorkflowStarted,
     parse_events,
 )
 from runner.plugin.snakemake_logger_plugin_pypsa_app import (
+    EVENT_NAMES,
     LogHandler,
     LogHandlerSettings,
 )
-from tests.helpers import evidence
-from tests.helpers.events import (
+from tests.support import evidence
+from tests.support.events import (
     TS,
     benchmark,
     error,
@@ -60,23 +62,17 @@ from tests.helpers.events import (
     job_started,
     progress,
 )
-from tests.helpers.study import failed_run_with_job
+from tests.support.study import failed_run_with_job
+from tests.support.waiting import fs_clock_past
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
 T1 = TS + timedelta(minutes=1)
 T5 = TS + timedelta(minutes=5)
 T6 = TS + timedelta(minutes=6)
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    """A migrated database plus the admin user; no HTTP router needed."""
-    return app_factory()
 
 
 def _run(db: Session, **kwargs: object) -> Run:
@@ -182,6 +178,33 @@ class TestApplyEventsHappyPath:
 
         (job,) = job_rows(db, run.id)
         assert job.started_at.isoformat() == "2025-01-01T10:00:00"
+
+
+class TestEventNameParity:
+    def test_recorder_handles_every_event_name_but_the_header(self) -> None:
+        missing = [
+            name
+            for name in sorted(EVENT_NAMES - {"workflow_started"})
+            if not callable(getattr(_EventProjector, f"_apply_{name}", None))
+        ]
+        assert missing == []
+
+    def test_apply_dispatches_every_event_type_to_its_handler(
+        self, db: Session
+    ) -> None:
+        projector = _EventProjector(db, _run(db))
+        handled: list[str] = []
+        names = {
+            cls.__dataclass_fields__["event"].default: cls
+            for cls in get_args(RunEvent)
+            if cls is not WorkflowStarted
+        }
+        for name in names:
+            setattr(projector, f"_apply_{name}", lambda _e, n=name: handled.append(n))
+        # The match arms test class identity only, so field-less instances route.
+        projector.apply([object.__new__(cls) for cls in names.values()])
+        assert handled == list(names)
+        assert set(names) == EVENT_NAMES - {"workflow_started"}
 
 
 class TestSchemaHeader:
@@ -813,7 +836,7 @@ class TestApplyEventsEvidence:
 
 
 def test_every_event_kind_through_the_plugin_into_rows(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real handler -> JSONL -> `parse_events` -> `apply_events`: rows,
     progress, rulegraph, cache, benchmark and `run.error` in one sequence."""
@@ -823,9 +846,6 @@ def test_every_event_kind_through_the_plugin_into_rows(
     cached = cache_root / "abc"
     cached.write_text("cached")
     (tmp_path / "out.txt").symlink_to(cached)
-    # A hit needs the cache file's ctime strictly before the `job_started`
-    # reference, and both come from the same coarse filesystem clock.
-    time.sleep(0.01)
     bench = tmp_path / "bench.tsv"
     bench.write_text("s\tmax_rss\tcpu_time\tio_in\tio_out\n12.5\t100.0\t10.0\t1.5\t-\n")
 
@@ -839,6 +859,7 @@ def test_every_event_kind_through_the_plugin_into_rows(
         return log_record
 
     events_path = tmp_path / "events.jsonl"
+
     handler = LogHandler(
         common_settings=object(),  # type: ignore[arg-type]
         settings=LogHandlerSettings(
@@ -864,6 +885,9 @@ def test_every_event_kind_through_the_plugin_into_rows(
         record("job_error", msg="Error in rule prepare:", jobid=2, log=[]),
         record("progress", done=1, total=2),
     ]:
+        if log_record.event == "job_started":  # type: ignore[attr-defined]
+            # ctime cannot be backdated, so touch events until mtime passes it.
+            fs_clock_past(cached.stat().st_ctime_ns, events_path)
         handler.emit(log_record)
     handler.close()
 
@@ -892,7 +916,7 @@ def test_every_event_kind_through_the_plugin_into_rows(
 
 
 def test_plugin_to_bundle_verdict_chain(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Plugin `job_error` line -> `parse_events` -> `apply_events` ->
     `failed_jobs_block` and bundle settlement, on the Zenodo-504 failure."""

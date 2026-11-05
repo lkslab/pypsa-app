@@ -11,7 +11,7 @@ import logging
 import uuid
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -22,8 +22,8 @@ from pypsa_app.backend.models import Project, ProjectRole, UserStatus
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.access.policy import Access
 from pypsa_app.backend.services.projects.members import lookup_users
-from tests.helpers.settings import settings_override
-from tests.helpers.users import (
+from tests.support.settings import settings_override
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -38,8 +38,11 @@ def _owner_access() -> Access:
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((projects_router, "/projects"), (members_router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return (
+        (projects_router, "/projects"),
+        (members_router, "/projects"),
+    )
 
 
 def test_viewer_lists_members_and_a_stranger_gets_404(

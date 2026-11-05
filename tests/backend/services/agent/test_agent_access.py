@@ -12,7 +12,7 @@ from pypsa_app.backend.services.agent.access import (
     load_turn_session,
     turn_scope,
 )
-from tests.helpers.users import add_project, add_user
+from tests.support.users import add_project, add_user
 
 
 def test_turn_scope_resolves_access_on_a_fresh_session(engine_db: Session) -> None:

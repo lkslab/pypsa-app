@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy import select
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ErrorCode, UnprocessableError
 from pypsa_app.backend.jobs import TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import (
@@ -29,12 +28,12 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, project_dir
 from pypsa_app.worker.jobs.clone import entry
-from tests.helpers.agent import evaluate_monitors
-from tests.helpers.agent_monitors import add_session
-from tests.helpers.git import git
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.networks import write_nc
-from tests.helpers.users import add_project, add_user, editor_access
+from tests.support.agent import evaluate_monitors
+from tests.support.agent_monitors import add_session
+from tests.support.git import git
+from tests.support.jobs import drain_jobs
+from tests.support.networks import write_nc
+from tests.support.users import add_project, add_user, editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -42,13 +41,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.schemas.project import WorkflowStatusResponse
-
-
-@pytest.fixture
-def db(app_factory) -> Session:
-    app_factory()
-    with new_session() as session:
-        yield session
 
 
 @pytest.fixture(autouse=True)

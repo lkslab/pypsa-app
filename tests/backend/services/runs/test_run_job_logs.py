@@ -26,7 +26,7 @@ from pypsa_app.backend.services.runs.job_logs import (
     enrich_failed_jobs,
 )
 from pypsa_app.backend.services.runs.record import FailedJobLogs
-from tests.helpers import evidence
+from tests.support import evidence
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

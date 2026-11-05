@@ -16,8 +16,8 @@ from runner.calls.policy import MountPolicy
 from runner.control import APP_DIR
 from runner.errors import VmBusyError
 from runner.vm import VmCap
-from tests.helpers.vm_env import NO_NESTED_EGRESS
-from tests.helpers.waiting import async_wait_for
+from tests.support.vm_env import NO_NESTED_EGRESS
+from tests.support.waiting import async_wait_for
 
 pytestmark = [
     pytest.mark.kvm,

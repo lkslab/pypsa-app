@@ -20,7 +20,7 @@ from pypsa_app.backend.services.map.values import (
 from tests.backend.services.map.helpers import (
     _dispatch_network,
 )
-from tests.helpers.networks import (
+from tests.support.networks import (
     RecordedNetwork,
     solved,
     write_record_network,
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import httpx
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
 
 
 # --- HTTP wiring: GET .../map/sources and GET .../map/values --------------
@@ -43,8 +43,8 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((networks_router, "/projects"),)
 
 
 @dataclass(frozen=True)

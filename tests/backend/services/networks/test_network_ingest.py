@@ -45,12 +45,12 @@ from pypsa_app.backend.workdir.uploads import (
     partial_upload_path,
     stage_upload,
 )
-from tests.helpers.flows import local_git_origin
-from tests.helpers.git import git
-from tests.helpers.jobs import drain_jobs, run_clone
-from tests.helpers.networks import dtype_clash_network, listing, settled, upload
-from tests.helpers.settings import settings_override
-from tests.helpers.users import (
+from tests.support.flows import local_git_origin
+from tests.support.git import git
+from tests.support.jobs import drain_jobs, run_clone
+from tests.support.networks import dtype_clash_network, listing, settled, upload
+from tests.support.settings import settings_override
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -58,21 +58,21 @@ from tests.helpers.users import (
     authenticate_as,
     editor_access,
 )
-from tests.helpers.workdir import add_live_run
+from tests.support.workdir import add_live_run
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     import pypsa
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
 
 FORMATS = [".nc", ".h5", ".xlsx"]
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return (
         (local_router, "/projects"),
         (projects_router, "/projects"),
         (networks_router, "/projects"),

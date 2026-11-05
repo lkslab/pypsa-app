@@ -14,7 +14,7 @@ from runner.exechost.app import build_surfaces, create_app
 from runner.exechost.settings import ExecHostSettings
 from runner.transports.process import ProcessTransport
 from runner.vm import MicroVMRuntime, MicroVMTransport, VmCap, VmHost
-from tests.runner.vm.fake_sdk import install_fake_sdk
+from tests.support.fakes.sdk import install_fake_sdk
 
 if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pypsa_app.backend import process_state
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs import compute
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 
 
 def _row() -> ComputeBackendRow:

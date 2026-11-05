@@ -15,7 +15,7 @@ from runner.calls.policy import MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
 from runner.vm import mounts
-from tests.helpers.git import mark_checkout
+from tests.support.git import mark_checkout
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -43,15 +43,17 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.settings import API_V1_PREFIX
 from runner.calls.runtime import ProcessRuntime
 from tests.evals.exec_cases import seed_exec_project
-from tests.helpers.knowledge import FIXTURE_TREE
-from tests.helpers.worker import serving_worker
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.worker import serving_worker
+from tests.support.worlds import *  # noqa: F403
+from tests.support.worlds import install_engine
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
+    from sqlalchemy import Engine
     from sqlalchemy.orm import Session
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -82,23 +84,30 @@ def eval_model_env() -> tuple[str, str, str]:
 
 
 @pytest.fixture
-def app(app_factory) -> "FastAPI":
-    """The agent router plus the projects router, in local mode.
+def db_engine(tmp_path: Path, settings_overrides: dict[str, object]) -> "Engine":
+    """Sqlite only: evals measure the model; a postgres leg reruns paid cases."""
+    return install_engine("sqlite", tmp_path, settings_overrides)
+
+
+@pytest.fixture
+def settings_overrides() -> dict[str, object]:
+    """The fixture knowledge tree and this interpreter for `run_python`.
 
     The bundled knowledge tree is package data a bare checkout may not carry;
     every other in-process agent test points at this fixture tree instead.
-    The projects and charts routers are mounted so a case can re-render a created chart.
     `agent_exec_python` is this interpreter so `run_python` has pypsa.
     """
-    app = app_factory(
+    return {"knowledge_dir": str(FIXTURE_TREE), "agent_exec_python": sys.executable}
+
+
+@pytest.fixture
+def routers() -> "tuple[tuple[APIRouter, str], ...]":
+    """The agent router, plus projects and charts so a case can re-render a chart."""
+    return (
         (agent_router, AGENT_PREFIX),
         (projects_router, f"{API_V1_PREFIX}/projects"),
         (charts_router, API_V1_PREFIX),
-        knowledge_dir=str(FIXTURE_TREE),
-        agent_exec_python=sys.executable,
     )
-    app.state.session_log = MemorySessionLog()
-    return app
 
 
 @pytest.fixture
@@ -184,7 +193,7 @@ def project(
     db.commit()
 
     owner = db.scalar(select(User).where(User.username == "system"))
-    assert owner is not None, "app_factory always seeds the 'system' admin"
+    assert owner is not None, "engine_db always seeds the 'system' admin"
     workdir = tmp_path / "project"
     workdir.mkdir()
     project_row = Project(name="eval-prompts", path=str(workdir))

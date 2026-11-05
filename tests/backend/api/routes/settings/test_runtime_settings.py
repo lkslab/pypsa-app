@@ -3,7 +3,7 @@ in-process `fakellm_endpoint`.
 """
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes import settings as settings_routes
@@ -12,16 +12,9 @@ from pypsa_app.backend.models import AgentModel, RuntimeSetting
 from pypsa_app.backend.services import llm, runtime_settings
 from pypsa_app.backend.services.llm import catalogue
 from tests.backend.api.routes.settings.helpers import API
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.fakellm_server import FakeEndpoint
-from tests.helpers.users import add_user, anonymous, authenticate_as
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    """A server-mode app with only the settings router, an admin authenticated
-    by default (app_factory's own synthetic user)."""
-    return app_factory((settings_routes.router, "/settings"))
+from tests.support.agent_llm import seed_agent_models
+from tests.support.fakes.fakellm_endpoint import FakeEndpoint
+from tests.support.users import add_user, anonymous, authenticate_as
 
 
 def _by_id(body: dict) -> dict[str, dict]:
@@ -48,24 +41,36 @@ def _body_for(method: str) -> dict | None:
     return None
 
 
-@pytest.mark.parametrize(("method", "path"), SETTINGS_ROUTES)
-def test_settings_routes_refuse_anonymous(method: str, path: str, app: FastAPI) -> None:
-    anonymous(app)
+class TestAuthorization:
+    """The settings router alone at `/settings`, with the default settings."""
 
-    res = TestClient(app).request(method, path, json=_body_for(method))
+    @pytest.fixture
+    def settings_overrides(self) -> dict[str, object]:
+        return {}
 
-    assert res.status_code == 401
+    @pytest.fixture
+    def routers(self) -> tuple[tuple[APIRouter, str], ...]:
+        return ((settings_routes.router, "/settings"),)
 
+    @pytest.mark.parametrize(("method", "path"), SETTINGS_ROUTES)
+    def test_settings_routes_refuse_anonymous(
+        self, method: str, path: str, app: FastAPI
+    ) -> None:
+        anonymous(app)
 
-@pytest.mark.parametrize(("method", "path"), SETTINGS_ROUTES)
-def test_settings_routes_refuse_a_signed_in_non_admin(
-    method: str, path: str, app: FastAPI, db
-) -> None:
-    authenticate_as(app, add_user(db))
+        res = TestClient(app).request(method, path, json=_body_for(method))
 
-    res = TestClient(app).request(method, path, json=_body_for(method))
+        assert res.status_code == 401
 
-    assert res.status_code == 403
+    @pytest.mark.parametrize(("method", "path"), SETTINGS_ROUTES)
+    def test_settings_routes_refuse_a_signed_in_non_admin(
+        self, method: str, path: str, app: FastAPI, db
+    ) -> None:
+        authenticate_as(app, add_user(db))
+
+        res = TestClient(app).request(method, path, json=_body_for(method))
+
+        assert res.status_code == 403
 
 
 # --- connection GET/PUT (local mode, synthetic admin) -----------------------

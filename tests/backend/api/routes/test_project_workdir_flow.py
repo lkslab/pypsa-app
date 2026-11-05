@@ -39,23 +39,22 @@ from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse
-from tests.helpers.compute import (
+from tests.support.fakes.compute import (
     FakeComputeBackend,
     install_fake_backend,
 )
-from tests.helpers.flows import create_project, create_project_full, local_git_origin
-from tests.helpers.git import mark_checkout
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.settings import settings_override
-from tests.helpers.users import editor_access
-from tests.helpers.waiting import wait_for
-from tests.helpers.workdir import add_live_run
-from tests.helpers.worker import IdleWorker
+from tests.support.flows import create_project, create_project_full, local_git_origin
+from tests.support.git import mark_checkout
+from tests.support.jobs import drain_jobs
+from tests.support.settings import settings_override
+from tests.support.users import editor_access
+from tests.support.workdir import add_live_run, poll_run_status
+from tests.support.worker import IdleWorker
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
 
 
@@ -74,8 +73,11 @@ OTHER_WORKFLOW = "https://github.com/PyPSA/pypsa-earth"
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((runs_router, "/runs"), (projects_router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return (
+        (runs_router, "/runs"),
+        (projects_router, "/projects"),
+    )
 
 
 def add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
@@ -254,23 +256,11 @@ def _submit(client: TestClient, project_id: str) -> str:
     return res.json()["id"]
 
 
-def _poll(client: TestClient, run_id: str, target: str) -> str:
-    def reached() -> str | None:
-        drain_jobs(kinds=("run",))
-        res = client.get(f"{API}/runs/{run_id}", headers=JSON)
-        assert res.status_code == 200, res.text
-        return target if res.json()["status"] == target else None
-
-    return wait_for(
-        reached, timeout=30, interval=0.05, message=f"run {run_id} never {target}"
-    )
-
-
 def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
     project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
 
-    assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
+    assert poll_run_status(local_app, run_id, "COMPLETED") == "COMPLETED"
     detail = local_app.get(f"{API}/runs/{run_id}", headers=JSON).json()
     clone = provisioned_dir(project_id)
     head_sha = subprocess.run(
@@ -289,7 +279,7 @@ def test_a_settled_run_already_holds_its_networks(local_app: TestClient) -> None
     project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
 
-    _poll(local_app, run_id, "COMPLETED")
+    poll_run_status(local_app, run_id, "COMPLETED")
 
     record = provisioned_dir(project_id) / "results" / "networks" / "solved.record"
     assert record.is_dir()
@@ -312,7 +302,7 @@ def test_a_failing_conversion_never_fails_the_run(
     project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
 
-    assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
+    assert poll_run_status(local_app, run_id, "COMPLETED") == "COMPLETED"
 
 
 def test_second_run_on_the_same_project_completes_after_the_first(
@@ -322,14 +312,14 @@ def test_second_run_on_the_same_project_completes_after_the_first(
     first = _submit(local_app, project_id)
     second = _submit(local_app, project_id)
 
-    assert _poll(local_app, first, "COMPLETED") == "COMPLETED"
-    assert _poll(local_app, second, "COMPLETED") == "COMPLETED"
+    assert poll_run_status(local_app, first, "COMPLETED") == "COMPLETED"
+    assert poll_run_status(local_app, second, "COMPLETED") == "COMPLETED"
 
 
 def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> None:
     project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
-    _poll(local_app, run_id, "COMPLETED")
+    poll_run_status(local_app, run_id, "COMPLETED")
 
     # A file the run would have produced in the shared workdir.
     sentinel = provisioned_dir(project_id) / "results" / "out.csv"
@@ -573,7 +563,7 @@ def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
 def test_run_output_download_serves_a_workdir_file(local_app: TestClient) -> None:
     project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
-    _poll(local_app, run_id, "COMPLETED")
+    poll_run_status(local_app, run_id, "COMPLETED")
     _write_workdir_file(project_id, "results/output.csv", b"data")
 
     dl = local_app.get(f"{API}/runs/{run_id}/outputs/results/output.csv", headers=JSON)

@@ -24,7 +24,7 @@ from pypsa_app.backend.services.agent.turn_sink import (
     ToolResult,
     TurnSignal,
 )
-from tests.helpers.agent_llm import patch_build_model
+from tests.support.agent_llm import patch_build_model
 
 
 def _model(tool: str = "write_file") -> FunctionModel:
@@ -104,7 +104,7 @@ async def test_closing_the_event_stream_cancels_a_running_tool(
 ) -> None:
     from pypsa_app.backend.agent import loop
     from pypsa_app.backend.schemas.turn import ModelConfig
-    from tests.helpers.agent import bare_deps, make_turn
+    from tests.support.agent import bare_deps, make_turn
 
     started = asyncio.Event()
     cancelled: list[bool] = []

@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.listing.ast import (
     AndNode,
@@ -183,14 +182,12 @@ def test_apply_filter_translates_filter_errors_to_422() -> None:
 
 
 @pytest.fixture
-def db(app_factory) -> Session:
-    app_factory()
-    with new_session() as session:
-        session.add(
-            User(username="alice", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
-        )
-        session.commit()
-        yield session
+def db(engine_db: Session) -> Session:
+    engine_db.add(
+        User(username="alice", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
+    )
+    engine_db.commit()
+    return engine_db
 
 
 def test_name_to_id_resolves_and_the_query_selects_the_row(db: Session) -> None:

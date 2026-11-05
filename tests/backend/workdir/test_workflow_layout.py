@@ -14,7 +14,7 @@ from pypsa_app.backend.workdir.layout import (
 )
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.tree import read_workflow_layout
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 
 def test_empty_file_is_a_declared_empty_layout() -> None:

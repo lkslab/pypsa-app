@@ -2,7 +2,7 @@
 
 Exercised end-to-end through a TestClient, in-process HTTP against the real
 routes (the bare-app pattern of tests/backend/api/routes/test_auth_routes.py),
-with the IdP faked at the httpx transport via respx (tests/helpers/oidc.py) and sessions
+with the IdP faked at the httpx transport via respx (tests/support/oidc.py) and sessions
 via the fake_session_store fixture, which also backs the OIDC flow-state
 store (its redis_client).
 """
@@ -35,21 +35,21 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
-from tests.conftest import FakeSessionStore
-from tests.helpers.oidc import (
+from tests.support.fakes.session_store import FakeSessionStore
+from tests.support.oidc import (
     CLIENT_ID,
     CLIENT_SECRET,
     DISCOVERY_URL,
     ISSUER,
 )
-from tests.helpers.oidc import generate_rsa_key as _generate_rsa_key
-from tests.helpers.oidc import id_token_claims as _id_token_claims
-from tests.helpers.oidc import jwks_for as _jwks_for
-from tests.helpers.oidc import mock_discovery as _mock_discovery
-from tests.helpers.oidc import mock_jwks as _mock_jwks
-from tests.helpers.oidc import mock_token as _mock_token
-from tests.helpers.oidc import sign as _sign
-from tests.helpers.settings import settings_override
+from tests.support.oidc import generate_rsa_key as _generate_rsa_key
+from tests.support.oidc import id_token_claims as _id_token_claims
+from tests.support.oidc import jwks_for as _jwks_for
+from tests.support.oidc import mock_discovery as _mock_discovery
+from tests.support.oidc import mock_jwks as _mock_jwks
+from tests.support.oidc import mock_token as _mock_token
+from tests.support.oidc import sign as _sign
+from tests.support.settings import settings_override
 
 DEFAULT_SUBJECT = "user-123"
 DEFAULT_EMAIL = "user@example.com"

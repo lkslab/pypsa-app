@@ -23,20 +23,20 @@ from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.services.projects.local import register_project_dir
-from tests.helpers.git import git
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.waiting import wait_for
+from tests.support.git import git
+from tests.support.jobs import drain_jobs
+from tests.support.waiting import wait_for
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
+def routers() -> tuple[tuple[APIRouter, str], ...]:
     # Local router first, matching main._include_routers, so /browse isn't
     # swallowed by GET /{project_id}.
-    return app_factory(
+    return (
         (local_router, "/projects"),
         (projects_router, "/projects"),
         (project_networks_router, "/projects"),

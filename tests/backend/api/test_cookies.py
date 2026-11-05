@@ -7,7 +7,7 @@ from fastapi import Response
 
 from pypsa_app.backend.api import cookies
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
-from tests.conftest import FakeSessionStore
+from tests.support.fakes.session_store import FakeSessionStore
 
 
 @pytest.mark.parametrize(

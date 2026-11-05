@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import httpx
 
-from tests.integration.conftest import FIXTURE_WORKFLOW_URL, ensure_workflow
+from tests.integration.helpers import FIXTURE_WORKFLOW_URL, ensure_workflow
 
 
 def test_new_registered_user_owns_no_project(member: httpx.Client) -> None:

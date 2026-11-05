@@ -10,8 +10,8 @@ from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.models import User, UserStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
-from tests.helpers.agent import run_context
-from tests.helpers.agent_services import stub_service
+from tests.support.agent import run_context
+from tests.support.agent_services import stub_service
 
 BASE_RUN = uuid.UUID("0000000a-0000-0000-0000-000000000001")
 

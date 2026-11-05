@@ -6,7 +6,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.runner.exechost.helpers import SECRET, client
+from tests.runner.exechost.helpers import (
+    SECRET,
+)
+from tests.support.fakes.exec_host import exec_host_http
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -22,7 +25,7 @@ if TYPE_CHECKING:
     ],
 )
 async def test_bad_bearer_is_401(headers: dict[str, str], tmp_path: Path) -> None:
-    async with client(headers=headers, projects_root=tmp_path) as http:
+    async with exec_host_http(headers=headers, projects_root=tmp_path) as http:
         response = await http.get("/jobs/j", params={"workdir": str(tmp_path / "w")})
         call = await http.post(
             "/calls/stream",
@@ -40,7 +43,7 @@ async def test_bad_bearer_is_401(headers: dict[str, str], tmp_path: Path) -> Non
 
 
 async def test_health_needs_no_bearer(tmp_path: Path) -> None:
-    async with client(headers={}, projects_root=tmp_path) as http:
+    async with exec_host_http(headers={}, projects_root=tmp_path) as http:
         response = await http.get("/health")
 
     assert response.status_code == 200
@@ -48,7 +51,7 @@ async def test_health_needs_no_bearer(tmp_path: Path) -> None:
 
 
 async def test_correct_bearer_passes(tmp_path: Path) -> None:
-    async with client(projects_root=tmp_path) as http:
+    async with exec_host_http(projects_root=tmp_path) as http:
         response = await http.get("/jobs/j", params={"workdir": str(tmp_path / "w")})
 
     assert response.status_code == 404

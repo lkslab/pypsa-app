@@ -43,7 +43,7 @@ from pypsa_app.backend.schemas.turn import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.charts.presets import presets_prose
-from tests.helpers.agent import (
+from tests.support.agent import (
     EXEC_CONFIG,
     EXEC_TOOLS,
     backticked_tool_mentions,
@@ -57,8 +57,8 @@ from tests.helpers.agent import (
     tool_description,
     tool_names,
 )
-from tests.helpers.agent_llm import patch_build_model
-from tests.helpers.knowledge import fixture_knowledge, fixture_policy
+from tests.support.agent_llm import patch_build_model
+from tests.support.knowledge import fixture_knowledge, fixture_policy
 
 CHARTS_TEXT = Template(TREE.family("charts")).substitute(
     catalog=charts_tools.catalog(), presets=presets_prose()

@@ -11,9 +11,9 @@ from pypsa_app.backend.models import Run, RunJob, RunJobStatus, RunStatus
 from pypsa_app.backend.services.agent.run_view import build_run_view
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
-from tests.helpers.agent_monitors import add_run, add_session
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_project, add_user
+from tests.support.agent_monitors import add_run, add_session
+from tests.support.settings import settings_override
+from tests.support.users import add_project, add_user
 
 if TYPE_CHECKING:
     from pathlib import Path

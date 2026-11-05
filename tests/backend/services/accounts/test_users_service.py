@@ -1,21 +1,19 @@
 """Unit tests for the users service: list/stats/create/role/approve/reset/
 disable/enable/delete.
 
-Calls the service functions directly against a Session, migrated sqlite via
-app_factory (no routers). The HTTP behavior these functions drive is covered
+Calls the service functions directly against the `db` world's migrated
+session (no routers). The HTTP behavior these functions drive is covered
 end-to-end by tests/backend/api/routes/test_admin_user_routes.py and
 tests/backend/api/routes/test_admin_authorization.py.
 """
 
 import uuid
-from collections.abc import Iterator
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.password import hash_password, verify_password
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
     Project,
@@ -28,17 +26,9 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.schemas.common import FilteredListParams
 from pypsa_app.backend.services.accounts import users as users_service
-from tests.helpers.users import add_member, add_project
+from tests.support.users import add_member, add_project, admin_user
 
 GOOD_PASSWORD = "correct-horse"
-
-
-@pytest.fixture
-def db(app_factory) -> Iterator[Session]:
-    """A migrated sqlite session. app_factory seeds a password-less system admin."""
-    app_factory()
-    with new_session() as session:
-        yield session
 
 
 def _seed_user(
@@ -61,10 +51,6 @@ def _seed_user(
     db.commit()
     db.refresh(user)
     return user
-
-
-def _system_admin(db: Session) -> User:
-    return db.query(User).filter_by(username="system").one()
 
 
 def _params(filter_q: str | None = None) -> FilteredListParams:
@@ -122,7 +108,7 @@ def test_list_users_page_text_search_matches_username_and_email(db: Session) -> 
 
 
 def test_create_user_duplicate_username_is_409(db: Session) -> None:
-    actor = _system_admin(db)
+    actor = admin_user(db)
     _seed_user(db, "taken", email="taken@example.com")
 
     with pytest.raises(ConflictError) as exc_info:
@@ -138,7 +124,7 @@ def test_create_user_duplicate_username_is_409(db: Session) -> None:
 
 
 def test_create_user_duplicate_email_is_409(db: Session) -> None:
-    actor = _system_admin(db)
+    actor = admin_user(db)
     _seed_user(db, "taken", email="dup@example.com")
 
     with pytest.raises(ConflictError) as exc_info:
@@ -154,7 +140,7 @@ def test_create_user_duplicate_email_is_409(db: Session) -> None:
 
 
 def test_create_user_succeeds_with_member_role_and_is_active(db: Session) -> None:
-    actor = _system_admin(db)
+    actor = admin_user(db)
 
     user = users_service.create_user(
         db,
@@ -168,7 +154,7 @@ def test_create_user_succeeds_with_member_role_and_is_active(db: Session) -> Non
 
 
 def test_create_user_leaves_zero_projects(db: Session) -> None:
-    actor = _system_admin(db)
+    actor = admin_user(db)
 
     user = users_service.create_user(
         db,
@@ -191,7 +177,7 @@ def test_create_user_leaves_zero_projects(db: Session) -> None:
 
 
 def test_update_role_demoting_the_sole_admin_raises_409(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     other = _seed_user(db, "alice", email="alice@example.com")
 
     with pytest.raises(ConflictError) as exc_info:
@@ -201,7 +187,7 @@ def test_update_role_demoting_the_sole_admin_raises_409(db: Session) -> None:
 
 
 def test_update_role_demoting_an_admin_with_a_spare_succeeds(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     other_admin = _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
 
     updated = users_service.update_role(db, other_admin, UserRole.MEMBER, actor=admin)
@@ -210,7 +196,7 @@ def test_update_role_demoting_an_admin_with_a_spare_succeeds(db: Session) -> Non
 
 
 def test_update_role_actor_demoting_self_raises_422(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
 
     with pytest.raises(UnprocessableError) as exc_info:
@@ -223,7 +209,7 @@ def test_update_role_actor_demoting_self_raises_422(db: Session) -> None:
 
 
 def test_approve_user_on_non_pending_raises_422(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
 
     with pytest.raises(UnprocessableError):
@@ -231,7 +217,7 @@ def test_approve_user_on_non_pending_raises_422(db: Session) -> None:
 
 
 def test_approve_user_on_pending_sets_active_and_keeps_role(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "waiter", status=UserStatus.PENDING, email="w@example.com")
 
     approved = users_service.approve_user(db, user, actor=admin)
@@ -246,7 +232,7 @@ def test_approve_user_on_pending_sets_active_and_keeps_role(db: Session) -> None
 def test_reset_password_changes_hash_and_revokes_sessions(
     db: Session, fake_session_store
 ) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     old_hash = user.password_hash
     session_id = fake_session_store.create_session(user.id)
@@ -261,7 +247,7 @@ def test_reset_password_changes_hash_and_revokes_sessions(
 def test_reset_password_commits_despite_a_transient_store_error(
     db: Session, fake_session_store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
 
     def _raise(*args: object, **kwargs: object) -> int:
@@ -279,7 +265,7 @@ def test_reset_password_commits_despite_a_transient_store_error(
 
 
 def test_disable_user_sole_admin_raises_409(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     other = _seed_user(db, "alice", email="alice@example.com")
 
     with pytest.raises(ConflictError) as exc_info:
@@ -289,7 +275,7 @@ def test_disable_user_sole_admin_raises_409(db: Session) -> None:
 
 
 def test_disable_user_self_raises_422(db: Session) -> None:
-    _system_admin(db)
+    admin_user(db)
     other_admin = _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
 
     with pytest.raises(UnprocessableError) as exc_info:
@@ -301,7 +287,7 @@ def test_disable_user_self_raises_422(db: Session) -> None:
 def test_disable_user_sets_disabled_and_revokes_sessions(
     db: Session, fake_session_store
 ) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     session_id = fake_session_store.create_session(user.id)
 
@@ -312,7 +298,7 @@ def test_disable_user_sets_disabled_and_revokes_sessions(
 
 
 def test_enable_user_on_non_disabled_raises_422(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
 
     with pytest.raises(UnprocessableError):
@@ -322,7 +308,7 @@ def test_enable_user_on_non_disabled_raises_422(db: Session) -> None:
 def test_enable_user_from_disabled_returns_to_active_with_role_unchanged(
     db: Session,
 ) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(
         db, "alice", role=UserRole.ADMIN, status=UserStatus.DISABLED, email="a@e.com"
     )
@@ -337,7 +323,7 @@ def test_enable_user_from_disabled_returns_to_active_with_role_unchanged(
 
 
 def test_delete_user_self_raises_422(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
 
     with pytest.raises(UnprocessableError) as exc_info:
         users_service.delete_user(db, admin, actor=admin)
@@ -346,7 +332,7 @@ def test_delete_user_self_raises_422(db: Session) -> None:
 
 
 def test_delete_user_removes_row_and_reports_it(db: Session) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     user_id = user.id
 
@@ -359,7 +345,7 @@ def test_delete_user_removes_row_and_reports_it(db: Session) -> None:
 def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
     db: Session,
 ) -> None:
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     one = add_project(db, user, name="one")
     two = add_project(db, user, name="two")
@@ -382,7 +368,7 @@ def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
     The deleted user's own membership row disappears too, but only the DB's
     ON DELETE CASCADE carries that (no ORM relationship does).
     """
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, user, name="shared")
     add_member(db, project, admin, ProjectRole.OWNER)
@@ -412,7 +398,7 @@ def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
 ) -> None:
     """user holds an OWNER row alongside admin's, so the delete leaves the
     project untouched."""
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, admin, name="shared")
     add_member(db, project, user, ProjectRole.OWNER)
@@ -428,7 +414,7 @@ def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
 ) -> None:
     """The project row itself carries no creator; alice's only stake in it is
     her OWNER membership row, and that alone is enough to block the delete."""
-    admin = _system_admin(db)
+    admin = admin_user(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = Project(name="shared")
     db.add(project)

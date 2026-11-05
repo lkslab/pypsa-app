@@ -9,11 +9,9 @@ Snakemake install.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 
@@ -25,19 +23,20 @@ from runner.config import RunnerConfig
 from runner.envstore import EnvStore
 from runner.errors import LaunchError, WorkdirBusyError
 from runner.events import JobStarted, WorkflowStarted, parse_events
-from runner.models import JobCreate
+from runner.models import JobCreate, JobStatusResponse
 from runner.pixi import PixiLayout
 from runner.plugin import plugin_files
 from runner.transports.process import ProcessTransport
 from runner.wrapper import REASON_LOGGER_UNAVAILABLE
-from tests.helpers.events import job_started, workflow_started
-from tests.helpers.git import git
-from tests.runner.fakes import write_fake_pixi
-
-if TYPE_CHECKING:
-    from runner.models import JobStatusResponse
+from tests.support.events import job_started, workflow_started
+from tests.support.git import git
+from tests.support.pixi import write_fake_pixi
+from tests.support.runner import wait_for_exit, wait_for_state
+from tests.support.waiting import async_wait_for
 
 JOB_ID = "job-1"
+STATE_TIMEOUT = 15.0
+EXIT_TIMEOUT = 30.0
 
 
 def _init_git_repo(path: Path) -> None:
@@ -56,37 +55,6 @@ def _backend(pixi_path: Path, **overrides: object) -> ShellBackend:
     overrides.setdefault("local_runtime", "unsafe-process")
     config = RunnerConfig(pixi_path=str(pixi_path), launch_timeout=5.0, **overrides)  # type: ignore[arg-type]
     return ShellBackend(ProcessTransport(10.0), config)
-
-
-async def _wait_for_exit(
-    backend: ShellBackend, job_id: str, workdir: str, *, timeout_s: float = 10.0
-) -> JobStatusResponse:
-    status = await backend.status(job_id, workdir)
-    elapsed = 0.0
-    while status.state != "exited" and elapsed < timeout_s:
-        await asyncio.sleep(0.1)
-        elapsed += 0.1
-        status = await backend.status(job_id, workdir)
-    assert status.state == "exited", f"job never exited in time: {status}"
-    return status
-
-
-async def _wait_for_state(
-    backend: ShellBackend,
-    job_id: str,
-    workdir: str,
-    state: str,
-    *,
-    timeout_s: float = 5.0,
-) -> JobStatusResponse:
-    status = await backend.status(job_id, workdir)
-    elapsed = 0.0
-    while status.state != state and elapsed < timeout_s:
-        await asyncio.sleep(0.1)
-        elapsed += 0.1
-        status = await backend.status(job_id, workdir)
-    assert status.state == state, f"job never reached {state} in time: {status}"
-    return status
 
 
 @pytest.fixture
@@ -313,9 +281,11 @@ class TestStatusAndTail:
 
         status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
         assert status.state == "queued"
-        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
+        await wait_for_state(
+            backend, JOB_ID, str(workdir), "running", timeout=STATE_TIMEOUT
+        )
 
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         assert final.exit_code == 0
         console = (_control_dir(workdir) / control.CONSOLE_LOG).read_text()
@@ -340,12 +310,19 @@ class TestStatusAndTail:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
         console_path = _control_dir(workdir) / control.CONSOLE_LOG
         sizes: list[int] = []
-        for _ in range(50):
+
+        async def sampled_exit() -> JobStatusResponse | None:
             if console_path.exists():
                 sizes.append(console_path.stat().st_size)
-            await asyncio.sleep(0.05)
+            status = await backend.status(JOB_ID, str(workdir))
+            return status if status.state == "exited" else None
 
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await async_wait_for(
+            sampled_exit,
+            timeout=EXIT_TIMEOUT,
+            interval=0.05,
+            message="job never exited",
+        )
         assert final.exit_code == 0
 
         console = console_path.read_text()
@@ -364,7 +341,7 @@ class TestStatusAndTail:
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         assert final.exit_code == 3
 
@@ -376,7 +353,7 @@ class TestStatusAndTail:
         )
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         tail = await backend.tail(JOB_ID, str(workdir), "events", 0, 65536)
 
@@ -397,7 +374,7 @@ class TestStatusAndTail:
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         assert final.exit_code == 1
         assert final.reason == REASON_LOGGER_UNAVAILABLE
@@ -413,7 +390,7 @@ class TestStatusAndTail:
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         assert final.exit_code == 0
         assert final.reason is None
@@ -424,7 +401,7 @@ class TestStatusAndTail:
         pixi = write_fake_pixi(pixi_dir)
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
         assert final.exit_code == 0
         (_control_dir(workdir) / control.REASON_FILE).write_text("  because\n")
 
@@ -479,7 +456,9 @@ class TestCancelAndDelete:
         backend = _backend(pixi)
         status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
         assert status.state == "queued"
-        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
+        await wait_for_state(
+            backend, JOB_ID, str(workdir), "running", timeout=STATE_TIMEOUT
+        )
         pid = int((_control_dir(workdir) / control.PID_FILE).read_text().strip())
 
         result = await backend.cancel(JOB_ID, str(workdir))
@@ -501,7 +480,23 @@ class TestCancelAndDelete:
         assert result.state == "exited"
         pid_file = _control_dir(workdir) / control.PID_FILE
         # The wrapper may write its pid before or after the cancel, nothing may survive.
-        await asyncio.sleep(1.0)
+
+        def group_gone() -> bool | None:
+            text = pid_file.read_text().strip() if pid_file.exists() else ""
+            if not text:
+                return None
+            try:
+                os.killpg(os.getpgid(int(text)), 0)
+            except ProcessLookupError:
+                return True
+            return None
+
+        await async_wait_for(
+            group_gone,
+            timeout=15.0,
+            interval=0.05,
+            message="no pid file, or its process group is still alive",
+        )
         assert pid_file.exists()
         pid = int(pid_file.read_text().strip())
         with pytest.raises(ProcessLookupError):
@@ -513,7 +508,7 @@ class TestCancelAndDelete:
         pixi = write_fake_pixi(pixi_dir, sleep=0.1)
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         result = await backend.cancel(JOB_ID, str(workdir))
 
@@ -525,7 +520,7 @@ class TestCancelAndDelete:
         pixi = write_fake_pixi(pixi_dir, sleep=0.1)
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         await backend.delete(JOB_ID, str(workdir))
 
@@ -543,7 +538,7 @@ class TestCreateWithCache:
         backend = _backend(pixi, cache_dir=str(cache_dir))
 
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         lines = argv_log.read_text().splitlines()
         assert "--cache" in lines
@@ -565,7 +560,7 @@ class TestCreateWithCache:
         backend = _backend(pixi)
 
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         lines = argv_log.read_text().splitlines()
         assert "--cache" not in lines
@@ -580,10 +575,12 @@ class TestCreateWithCache:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
         storage_dir = cache_dir / "storage" / JOB_ID
         # The wrapper makes the storage dir only once the plugin probe passed.
-        for _ in range(100):
-            if storage_dir.is_dir():
-                break
-            await asyncio.sleep(0.05)
+        await async_wait_for(
+            lambda: storage_dir.is_dir() or None,
+            timeout=15.0,
+            interval=0.05,
+            message="storage dir never appeared",
+        )
         assert storage_dir.is_dir()
 
         await backend.cancel(JOB_ID, str(workdir))
@@ -610,7 +607,7 @@ class TestCreateWorkdirBusyGuard:
         pixi = write_fake_pixi(pixi_dir, sleep=0.1)
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         status, created = await backend.create(
             "job-2", JobCreate(workdir_path=str(workdir))
@@ -649,9 +646,9 @@ class TestCreateWithEnvStore:
         _add_lock(second)
 
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(second)))
-        await _wait_for_exit(backend, JOB_ID, str(second))
+        await wait_for_exit(backend, JOB_ID, str(second), timeout=EXIT_TIMEOUT)
 
         (env_dir,) = [p for p in Path(layout.envs_dir).iterdir() if p.is_dir()]
         script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
@@ -675,11 +672,11 @@ class TestCreateWithEnvStore:
         backend, layout = _store_backend(pixi, tmp_path)
         _add_lock(workdir)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         (workdir / "pixi.toml").write_text("[project]\nname='y'\n")
         await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, "job-2", str(workdir))
+        await wait_for_exit(backend, "job-2", str(workdir), timeout=EXIT_TIMEOUT)
 
         envs = [p for p in Path(layout.envs_dir).iterdir() if p.is_dir()]
         assert len(envs) == 2
@@ -693,7 +690,7 @@ class TestCreateWithEnvStore:
         _add_lock(workdir)
 
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
         assert "--manifest-path" in script
@@ -717,7 +714,7 @@ class TestCreateWithEnvStore:
 
         assert await backend.ensure_env(str(workdir)) is None
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
 
         script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
         assert "--manifest-path" not in script

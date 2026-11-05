@@ -3,9 +3,9 @@
 import ast
 import subprocess
 import sys
-from pathlib import Path
 
 import recordstats
+from tests.structure.walker import SRC_ROOT, parse
 
 
 def test_exports_agree_and_door_imports_light() -> None:
@@ -35,7 +35,7 @@ def test_setting_the_cache_capacity_loads_no_engine() -> None:
 
 
 def test_type_checking_block_mirrors_the_exports() -> None:
-    tree = ast.parse(Path(recordstats.__file__).read_text())
+    tree = parse(SRC_ROOT / "recordstats" / "__init__.py")
     guard = next(
         node
         for node in tree.body

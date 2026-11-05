@@ -39,21 +39,15 @@ from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.worker import tick
-from tests.helpers.agent import capture_opened_turns
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.agent import capture_opened_turns
+from tests.support.jobs import drain_jobs
+from tests.support.settings import settings_override
+from tests.support.worker import IdleWorker
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.services.runs.callback import PendingCallback
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
 
 
 def add_user(db: Session) -> User:
@@ -372,39 +366,47 @@ async def test_tick_settles_and_delivers_a_run_monitor(
 # --- lifespan wiring ---------------------------------------------------------
 
 
-def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
-    """create_app's lifespan runs the in-process worker as a task, stops it on shutdown,
-    and syncs the configured backends into the DB.
-    """
-    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+class TestLifespanInLocalMode:
+    """create_app boots in local mode; server mode needs valkey for its rate limits."""
 
-    real_app = create_app(worker_factory=IdleWorker)
-    with TestClient(real_app):
-        running = real_app.state.worker_task
-        assert running is not None
-        assert not running.done()
+    @pytest.fixture
+    def settings_overrides(self) -> dict[str, object]:
+        return {"mode": "local"}
 
-    assert running.done()
-    assert real_app.state.worker_task is None
-    assert isinstance(real_app.state.worker.tick_health, tick.TickHealth)
-    assert isinstance(real_app.state.session_log, MemorySessionLog)
-    assert [probe.name for probe in real_app.state.health_probes] == [
-        "database",
-        "cache",
-        "worker",
-        "exec_host",
-        "reconcile",
-    ]
+    def test_lifespan_runs_the_worker_and_exposes_its_state(
+        self, engine_db: Session
+    ) -> None:
+        """create_app's lifespan runs the in-process worker as a task, stops it on
+        shutdown, and syncs the configured backends into the DB.
+        """
 
-    with new_session() as fresh:
-        local_row = fresh.scalar(
-            select(ComputeBackendRow).where(
-                ComputeBackendRow.name == LOCAL_BACKEND_NAME
+        real_app = create_app(worker_factory=IdleWorker)
+        with TestClient(real_app):
+            running = real_app.state.worker_task
+            assert running is not None
+            assert not running.done()
+
+        assert running.done()
+        assert real_app.state.worker_task is None
+        assert isinstance(real_app.state.worker.tick_health, tick.TickHealth)
+        assert isinstance(real_app.state.session_log, MemorySessionLog)
+        assert [probe.name for probe in real_app.state.health_probes] == [
+            "database",
+            "cache",
+            "worker",
+            "exec_host",
+            "reconcile",
+        ]
+
+        with new_session() as fresh:
+            local_row = fresh.scalar(
+                select(ComputeBackendRow).where(
+                    ComputeBackendRow.name == LOCAL_BACKEND_NAME
+                )
             )
-        )
-    assert local_row is not None
-    assert local_row.is_active is True
-    assert local_row.type == BackendType.LOCAL
+        assert local_row is not None
+        assert local_row.is_active is True
+        assert local_row.type == BackendType.LOCAL
 
 
 # --- ReconcileProbe ----------------------------------------------------------

@@ -13,7 +13,8 @@ import pytest
 
 from runner.errors import TransportError
 from runner.transports.ssh import SshSession, SshTarget, ssh_control_root
-from tests.runner.slurm_shim import write_slurm_shims
+from tests.support.slurm_shim import write_slurm_shims
+from tests.support.waiting import async_wait_for
 
 _MUX_NAME_RE = r"m[0-9a-f]{12}"
 
@@ -197,10 +198,12 @@ class TestRun:
         )
         session = SshSession(make_target(), tmp_path / "control")
         task = asyncio.ensure_future(session.run("true"))
-        for _ in range(100):
-            if pid_file.exists() and pid_file.read_text().strip():
-                break
-            await asyncio.sleep(0.05)
+        await async_wait_for(
+            lambda: (pid_file.exists() and pid_file.read_text().strip()) or None,
+            timeout=15.0,
+            interval=0.05,
+            message="child pid file never appeared",
+        )
         pid = int(pid_file.read_text())
 
         task.cancel()

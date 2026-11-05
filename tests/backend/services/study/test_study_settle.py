@@ -23,7 +23,7 @@ from pypsa_app.backend.services.study.settle import (
     settle_study_run,
 )
 from pypsa_app.backend.workdir.paths import project_dir
-from tests.helpers.study import (
+from tests.support.study import (
     MODEL,
     failed_run_with_job,
     local_git_repo,
@@ -31,7 +31,7 @@ from tests.helpers.study import (
     study_for,
     study_run,
 )
-from tests.helpers.users import add_user
+from tests.support.users import add_user
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -39,11 +39,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
-
-
-@pytest.fixture
-def app(app_factory):
-    return app_factory()
 
 
 SOLVED = "results/networks/solved.nc"

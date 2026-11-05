@@ -24,12 +24,12 @@ from pypsa_app.backend.services.agent.results import (
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError
-from tests.helpers.agent import (
+from tests.support.agent import (
     EXEC_TOOLS,
     run_context,
     tool_names,
 )
-from tests.helpers.agent_services import (
+from tests.support.agent_services import (
     STARTED,
     Stub,
     stub_service,

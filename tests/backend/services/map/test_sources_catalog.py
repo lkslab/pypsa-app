@@ -27,7 +27,7 @@ from recordstats import (
 from tests.backend.services.map.helpers import (
     _catalog_network,
 )
-from tests.helpers.networks import (
+from tests.support.networks import (
     solved,
 )
 

@@ -29,8 +29,10 @@ from runner.transports.slurm_ssh import (
     SlurmSshTransport,
     install_srun_args,
 )
-from tests.runner.fakes import write_fake_pixi
 from tests.runner.transport_slurm_ssh.helpers import JOB_ID, EnvRig, _rctl
+from tests.support.pixi import write_fake_pixi
+from tests.support.runner import wait_for_state
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,12 +81,7 @@ async def test_second_create_while_the_first_runs_is_refused(
     shell: ShellBackend, workdir: Path
 ) -> None:
     await shell.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    for _ in range(100):
-        if (await shell.status(JOB_ID, str(workdir))).state == "running":
-            break
-        await asyncio.sleep(0.2)
-    else:
-        pytest.fail("the first run never reached running")
+    await wait_for_state(shell, JOB_ID, str(workdir), "running", timeout=20.0)
 
     try:
         with pytest.raises(WorkdirBusyError):
@@ -174,13 +171,25 @@ async def test_ensure_env_waits_for_another_writers_ready(
     lock = rig.remote_root / "envs" / f"{rig.hash}.lock"
     lock.mkdir(parents=True)
 
+    transport = make_transport()
+    refused: list[str] = []
+    take_lock = transport._take_lock
+
+    async def spy(lock_path: str, token: str) -> bool:
+        taken = await take_lock(lock_path, token)
+        if not taken:
+            refused.append(lock_path)
+        return taken
+
+    transport._take_lock = spy  # type: ignore[method-assign]
+
     async def finish_elsewhere() -> None:
-        await asyncio.sleep(0.3)
+        await async_wait_for(lambda: refused or None, timeout=10.0, interval=0.05)
         rig.env_dir.mkdir(parents=True)
         (rig.env_dir / "ready").write_text(str(rig.hash))
 
     other = asyncio.create_task(finish_elsewhere())
-    ref = await make_transport().ensure_env(str(rig.workdir))
+    ref = await transport.ensure_env(str(rig.workdir))
     await other
 
     assert ref.hash == rig.hash

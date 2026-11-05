@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from tests.structure.walker import SRC_ROOT as SRC
+from tests.structure.walker import TESTS_ROOT, imports_of
 
-from tests.structure.test_layering import imports_of
-
-SUITE = Path(__file__).resolve().parents[1] / "recordstats"
-SRC = Path(__file__).resolve().parents[2] / "src"
+SUITE = TESTS_ROOT / "recordstats"
 FORBIDDEN = {
     path.name
     for path in SRC.iterdir()

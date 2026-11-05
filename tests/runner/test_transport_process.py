@@ -1,3 +1,9 @@
+"""`ProcessTransport` cases a fake cannot mirror: real processes, modes and pid files.
+
+The file operations it shares with `FakeTransport` run over both in
+`tests/support/fakes/test_transport.py`.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +18,7 @@ from runner import control
 from runner.errors import TransportError
 from runner.transports.local_files import LocalFiles
 from runner.transports.process import ProcessTransport
+from tests.support.waiting import async_wait_for
 
 JOB_ID = "job-1"
 
@@ -49,56 +56,7 @@ class TestWriteFile:
         assert not path.stat().st_mode & stat.S_IXUSR
 
 
-class TestReadRange:
-    async def test_missing_file_is_empty(self, transport, tmp_path):
-        data = await transport.read_range(str(tmp_path / "missing"), 0, 10)
-        assert data == b""
-
-    async def test_offset_past_eof_is_empty(self, transport, tmp_path):
-        path = tmp_path / "file.txt"
-        path.write_bytes(b"hello")
-        data = await transport.read_range(str(path), 100, 10)
-        assert data == b""
-
-    async def test_reads_requested_range(self, transport, tmp_path):
-        path = tmp_path / "file.txt"
-        path.write_bytes(b"0123456789")
-        data = await transport.read_range(str(path), 2, 3)
-        assert data == b"234"
-
-
-class TestFileSize:
-    async def test_none_for_missing(self, transport, tmp_path):
-        assert await transport.file_size(str(tmp_path / "missing")) is None
-
-    async def test_returns_size(self, transport, tmp_path):
-        path = tmp_path / "file.txt"
-        path.write_bytes(b"12345")
-        assert await transport.file_size(str(path)) == 5
-
-
-class TestListDir:
-    async def test_missing_directory_is_empty(self, transport, tmp_path):
-        assert await transport.list_dir(str(tmp_path / "missing")) == []
-
-    async def test_lists_child_names(self, transport, tmp_path):
-        (tmp_path / "a").mkdir()
-        (tmp_path / "b").write_text("x")
-
-        names = await transport.list_dir(str(tmp_path))
-
-        assert set(names) == {"a", "b"}
-
-
 class TestSpawnDetachedIsAliveAndTerminate:
-    @staticmethod
-    async def _wait_for_pid_file(pid_path) -> None:
-        for _ in range(50):
-            if pid_path.exists() and pid_path.read_text().strip():
-                return
-            await asyncio.sleep(0.1)
-        pytest.fail("pid file never appeared")
-
     async def test_spawn_returns_immediately_and_pid_file_appears(
         self, transport, tmp_path
     ):
@@ -115,14 +73,19 @@ class TestSpawnDetachedIsAliveAndTerminate:
         elapsed = time.monotonic() - start
         assert elapsed < 2
 
-        await self._wait_for_pid_file(pid_path)
+        await async_wait_for(
+            lambda: (pid_path.exists() and pid_path.read_text().strip()) or None,
+            timeout=15.0,
+            message="pid file never appeared",
+        )
 
         assert await transport.is_alive(JOB_ID, str(workdir)) is True
         assert await transport.terminate(JOB_ID, str(workdir), force=True) is True
-        for _ in range(50):
-            if not await transport.is_alive(JOB_ID, str(workdir)):
-                break
-            await asyncio.sleep(0.1)
+
+        async def gone() -> bool | None:
+            return (not await transport.is_alive(JOB_ID, str(workdir))) or None
+
+        await async_wait_for(gone, timeout=15.0, message="process never died")
         assert await transport.is_alive(JOB_ID, str(workdir)) is False
 
     async def test_terminate_is_false_when_pid_file_is_missing(
@@ -133,31 +96,6 @@ class TestSpawnDetachedIsAliveAndTerminate:
 
         assert await transport.terminate(JOB_ID, str(workdir)) is False
         assert await transport.is_alive(JOB_ID, str(workdir)) is False
-
-
-class TestAge:
-    async def test_missing_path_is_none(self, transport, tmp_path):
-        assert await transport.age(str(tmp_path / "missing")) is None
-
-    async def test_fresh_file_is_under_a_second(self, transport, tmp_path):
-        path = tmp_path / "heartbeat"
-        path.write_text("")
-
-        age = await transport.age(str(path))
-
-        assert age is not None
-        assert 0 <= age < 1
-
-    async def test_backdated_file_reports_its_age(self, transport, tmp_path):
-        path = tmp_path / "heartbeat"
-        path.write_text("")
-        past = time.time() - 120
-        os.utime(path, (past, past))
-
-        age = await transport.age(str(path))
-
-        assert age is not None
-        assert 119 < age < 125
 
 
 class TestIsAliveWithoutPidFile:

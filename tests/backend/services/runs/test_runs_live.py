@@ -11,7 +11,7 @@ from pypsa_app.backend.services.runs.live import (
     live_run,
     require_workdir_writable,
 )
-from tests.helpers.workdir import add_live_run
+from tests.support.workdir import add_live_run
 
 
 def test_live_run_is_none_when_idle_or_terminal(store_env) -> None:

@@ -27,7 +27,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
-from tests.helpers.timing import FakeClock, fast_timing
+from tests.support.timing import FakeClock, fast_timing
+from tests.support.waiting import async_wait_for
 from tests.worker.loop.helpers import (
     INTERVAL,
     TIMING,
@@ -39,9 +40,12 @@ from tests.worker.loop.helpers import (
     _job,
     _lease_expired,
     _mark_done,
+    _nudge_seen,
+    _nudge_waiter,
+    _parked,
+    _passes,
     _reap_only,
     _running,
-    _until,
     _worker,
 )
 
@@ -51,10 +55,15 @@ async def test_an_enqueue_wakes_the_worker_before_the_poll(engine_db) -> None:
     worker = _worker(spawner, claim_interval=60.0)
 
     async with _running(worker):
-        await asyncio.sleep(0.2)
+        await _parked(worker)
         await asyncio.to_thread(_enqueue, "run")
         committed = time.monotonic()
-        await _until(lambda: spawner.children, "the run is claimed", timeout=5.0)
+        await async_wait_for(
+            lambda: spawner.children or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the run is claimed",
+        )
         assert time.monotonic() - committed < 0.1
 
 
@@ -66,10 +75,11 @@ async def test_a_nudge_for_an_unserved_kind_runs_no_claim_query(
     )
 
     async with _running(worker):
-        await asyncio.sleep(0.2)
+        await _parked(worker)
         calls = _count_claims(monkeypatch)
+        before = await _nudge_waiter()
         await asyncio.to_thread(_enqueue, "turn")
-        await asyncio.sleep(0.3)
+        await _nudge_seen(before)
         assert calls == []
 
 
@@ -81,19 +91,25 @@ async def test_a_nudge_for_a_full_kind_runs_no_claim_query(
     _enqueue("run")
 
     async with _running(worker):
-        await _until(lambda: spawner.children, "the first run is claimed")
+        await async_wait_for(
+            lambda: spawner.children or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the first run is claimed",
+        )
         worker._claim_interval = 60.0
-        await asyncio.sleep(0.2)
+        await _passes(worker, 1)
         calls = _count_claims(monkeypatch)
+        before = await _nudge_waiter()
         await asyncio.to_thread(_enqueue, "run")
-        await asyncio.sleep(0.3)
+        await _nudge_seen(before)
         assert calls == []
 
 
 async def test_request_stop_ends_a_long_claim_wait(engine_db) -> None:
     worker = _worker(FakeSpawner(), claim_interval=60.0)
     task = asyncio.create_task(worker.run())
-    await asyncio.sleep(0.2)
+    await _parked(worker)
 
     worker.request_stop()
 
@@ -129,8 +145,13 @@ async def test_claims_only_listed_kinds_and_never_above_a_cap(engine_db) -> None
     worker = _worker(spawner, kinds=frozenset({"run"}), caps={"run": 2, "task": 5})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 2, "two runs claimed")
-        await asyncio.sleep(INTERVAL * 6)
+        await async_wait_for(
+            lambda: len(spawner.children) == 2 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="two runs claimed",
+        )
+        await _passes(worker, 6)
         assert len(spawner.children) == 2
         assert worker.held == {"run": 2}
         assert {c.ref_id for c in spawner.children} == set(runs[:2])
@@ -140,7 +161,12 @@ async def test_claims_only_listed_kinds_and_never_above_a_cap(engine_db) -> None
         first = spawner.children[0]
         _mark_done("run", first.ref_id)
         first.finish(0)
-        await _until(lambda: len(spawner.children) == 3, "freed slot is refilled")
+        await async_wait_for(
+            lambda: len(spawner.children) == 3 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="freed slot is refilled",
+        )
         assert spawner.children[2].ref_id == runs[2]
 
 
@@ -151,8 +177,13 @@ async def test_a_kind_capped_at_zero_is_never_claimed(engine_db) -> None:
     worker = _worker(spawner, caps={"run": 1, "task": 0})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "the run is claimed")
-        await asyncio.sleep(INTERVAL * 6)
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the run is claimed",
+        )
+        await _passes(worker, 6)
 
     assert [c.ref_id for c in spawner.children] == [run_ref]
     assert _job(task_ref, "clone").claimed_by is None
@@ -167,9 +198,19 @@ async def test_a_child_exiting_with_its_job_open_releases_the_lease(
     worker = _worker(spawner, caps={"run": 1, "task": 0})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         spawner.children[0].finish(1)
-        await _until(lambda: len(spawner.children) == 2, "re-claimed after release")
+        await async_wait_for(
+            lambda: len(spawner.children) == 2 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="re-claimed after release",
+        )
 
     assert [c.attempts for c in spawner.children] == [1, 2]
     assert {c.ref_id for c in spawner.children} == {ref}
@@ -181,11 +222,21 @@ async def test_a_child_exiting_with_its_job_done_is_not_reclaimed(engine_db) -> 
     worker = _worker(spawner, caps={"run": 1, "task": 0})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         _mark_done("run", ref)
         spawner.children[0].finish(0)
-        await _until(lambda: worker.held == {"run": 0}, "reaped")
-        await asyncio.sleep(INTERVAL * 6)
+        await async_wait_for(
+            lambda: worker.held == {"run": 0} or None,
+            timeout=5.0,
+            interval=0.02,
+            message="reaped",
+        )
+        await _passes(worker, 6)
 
     assert len(spawner.children) == 1
 
@@ -196,15 +247,30 @@ async def test_a_lease_reclaimed_elsewhere_terminates_the_child(engine_db) -> No
     worker = _worker(spawner, caps={"run": 1, "task": 0})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         child = spawner.children[0]
         with new_session() as db:
             job = jobs.open_job(db, "run", ref)
             assert job is not None
             job.claimed_by = uuid.uuid4()
             db.commit()
-        await _until(lambda: child.terminated, "the child is terminated")
-        await _until(lambda: worker.held["run"] == 0, "the child is reaped")
+        await async_wait_for(
+            lambda: child.terminated or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the child is terminated",
+        )
+        await async_wait_for(
+            lambda: worker.held["run"] == 0 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the child is reaped",
+        )
 
     assert len(spawner.children) == 1
     assert _job(ref).claimed_by is not None
@@ -229,12 +295,22 @@ async def test_a_lapsed_lease_still_ours_is_reacquired_and_the_child_kept(
     me = uuid.uuid4()
 
     async with _running(worker, me):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         child = spawner.children[0]
         job_id = _job(ref).id
         _expire_lease(job_id)
-        await _until(lambda: not _lease_expired(job_id), "the lease is re-acquired")
-        await asyncio.sleep(INTERVAL * 4)
+        await async_wait_for(
+            lambda: not _lease_expired(job_id) or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the lease is re-acquired",
+        )
+        await _passes(worker, 4)
         assert not child.terminated
         assert worker.held["run"] == 1
 
@@ -254,13 +330,23 @@ async def test_a_lapsed_own_job_is_not_claimed_again_with_free_capacity(
     me = uuid.uuid4()
 
     async with _running(worker, me):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         child = spawner.children[0]
         job_id = _job(ref).id
         _expire_lease(job_id)
-        await asyncio.sleep(INTERVAL * 6)
+        await _passes(worker, 6)
         assert len(spawner.children) == 1
-        await _until(lambda: not _lease_expired(job_id), "the lease is re-acquired")
+        await async_wait_for(
+            lambda: not _lease_expired(job_id) or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the lease is re-acquired",
+        )
         assert len(spawner.children) == 1
         assert not child.terminated
         assert worker.held["run"] == 1
@@ -273,11 +359,16 @@ async def test_a_lapsed_lease_with_a_done_job_leaves_the_child(engine_db) -> Non
     worker = _worker(spawner, caps={"run": 1, "task": 0})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         child = spawner.children[0]
         _expire_lease(_job(ref).id)
         _mark_done("run", ref)
-        await asyncio.sleep(INTERVAL * 8)
+        await _passes(worker, 8)
         assert not child.terminated
         assert worker.held["run"] == 1
 
@@ -294,10 +385,20 @@ async def test_a_done_jobs_grace_is_not_pushed_back_by_later_renewals(
     )
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         child = spawner.children[0]
         _mark_done("run", ref)
-        await _until(lambda: child.terminated, "the grace fires")
+        await async_wait_for(
+            lambda: child.terminated or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the grace fires",
+        )
 
 
 async def test_a_failed_spawn_leaves_the_lease_to_expire(engine_db) -> None:
@@ -310,8 +411,13 @@ async def test_a_failed_spawn_leaves_the_lease_to_expire(engine_db) -> None:
 
     worker = _worker(failing, caps={"run": 1, "task": 0})  # type: ignore[arg-type]
     async with _running(worker):
-        await _until(lambda: attempts, "a spawn is attempted")
-        await asyncio.sleep(INTERVAL * 10)
+        await async_wait_for(
+            lambda: attempts or None,
+            timeout=5.0,
+            interval=0.02,
+            message="a spawn is attempted",
+        )
+        await _passes(worker, 10)
 
     assert attempts == [1]
     assert not _lease_expired(_job(ref).id)
@@ -339,8 +445,18 @@ async def test_a_slow_tick_does_not_delay_renewals(
     )
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
-        await _until(lambda: len(renewals) >= 4, "renewals keep coming")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
+        await async_wait_for(
+            lambda: len(renewals) >= 4 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="renewals keep coming",
+        )
         release.set()
     gaps = [b - a for a, b in itertools.pairwise(renewals)]
     assert max(gaps) < INTERVAL * 6
@@ -377,16 +493,34 @@ async def test_a_worker_on_a_fake_clock_renews_as_the_clock_advances(
     monkeypatch.setattr(worker, "_sleep", counting_sleep)
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         assert renewals == []
         clock.advance(10.0)
-        await _until(lambda: len(renewals) == 1, "the heartbeat is due")
+        await async_wait_for(
+            lambda: len(renewals) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the heartbeat is due",
+        )
         assert renewals == [10.0]
-        await _until(
-            lambda: len(sleeps) > sleeps_at_renewal[0], "the loop scheduled the next"
+        await async_wait_for(
+            lambda: len(sleeps) > sleeps_at_renewal[0] or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the loop scheduled the next",
         )
         clock.advance(10.0)
-        await _until(lambda: len(renewals) == 2, "the next heartbeat is due")
+        await async_wait_for(
+            lambda: len(renewals) == 2 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the next heartbeat is due",
+        )
 
 
 async def test_stop_is_prompt_with_a_tick_in_flight(
@@ -404,7 +538,12 @@ async def test_stop_is_prompt_with_a_tick_in_flight(
     )
     task = asyncio.create_task(worker.run())
     try:
-        await _until(started.is_set, "tick started")
+        await async_wait_for(
+            lambda: started.is_set() or None,
+            timeout=5.0,
+            interval=0.02,
+            message="tick started",
+        )
         worker.request_stop()
         await asyncio.wait_for(task, timeout=2)
     finally:
@@ -425,12 +564,22 @@ async def test_a_job_finishing_between_the_owner_read_and_reclaim_is_left(
         return real(db, job_id, claimed_by, *args, **kwargs)
 
     async with _running(worker, me):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         child = spawner.children[0]
         monkeypatch.setattr(jobs, "reclaim", finishing)
         _expire_lease(_job(ref).id)
-        await _until(lambda: _job(ref).done_at is not None, "the job finishes")
-        await asyncio.sleep(INTERVAL * 8)
+        await async_wait_for(
+            lambda: _job(ref).done_at is not None or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the job finishes",
+        )
+        await _passes(worker, 8)
         assert not child.terminated
         assert worker.held["run"] == 1
 
@@ -441,14 +590,24 @@ async def test_a_done_job_leaves_its_child_alone(engine_db) -> None:
     worker = _worker(spawner, caps={"run": 1, "task": 0})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         child = spawner.children[0]
         _mark_done("run", ref)
-        await asyncio.sleep(INTERVAL * 10)
+        await _passes(worker, 10)
         assert not child.terminated
         assert worker.held["run"] == 1
         child.finish(0)
-        await _until(lambda: worker.held["run"] == 0, "the child exits by itself")
+        await async_wait_for(
+            lambda: worker.held["run"] == 0 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the child exits by itself",
+        )
 
     assert not child.terminated
 
@@ -459,11 +618,16 @@ async def test_a_cancel_flag_on_a_run_child_is_left_to_the_child(engine_db) -> N
     worker = _worker(spawner, caps={"run": 1, "task": 0})
 
     async with _running(worker):
-        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
         with new_session() as db:
             jobs.request_cancel(db, "run", ref)
             db.commit()
-        await asyncio.sleep(INTERVAL * 10)
+        await _passes(worker, 10)
         assert not spawner.children[0].terminated
 
 
@@ -474,12 +638,20 @@ async def test_request_stop_terminates_and_releases_before_children_exit(
     spawner = FakeSpawner(exit_on_terminate=False)
     worker = _worker(spawner)
     task = asyncio.create_task(worker.run())
-    await _until(lambda: len(spawner.children) == 2, "both claimed")
+    await async_wait_for(
+        lambda: len(spawner.children) == 2 or None,
+        timeout=5.0,
+        interval=0.02,
+        message="both claimed",
+    )
     job_ids = [_job(refs[0]).id, _job(refs[1], "clone").id]
 
     worker.request_stop()
-    await _until(
-        lambda: all(_lease_expired(j) for j in job_ids), "leases released at once"
+    await async_wait_for(
+        lambda: all(_lease_expired(j) for j in job_ids) or None,
+        timeout=5.0,
+        interval=0.02,
+        message="leases released at once",
     )
     assert all(c.terminated for c in spawner.children)
     assert not task.done()
@@ -508,7 +680,12 @@ async def test_a_child_that_exited_during_stop_is_released_once(
     monkeypatch.setattr(jobs, "release", spy)
     worker = _worker(spawner)
     task = asyncio.create_task(worker.run())
-    await _until(lambda: len(spawner.children) == 2, "both claimed")
+    await async_wait_for(
+        lambda: len(spawner.children) == 2 or None,
+        timeout=5.0,
+        interval=0.02,
+        message="both claimed",
+    )
 
     worker.request_stop()
     await asyncio.wait_for(task, timeout=5)
@@ -523,7 +700,12 @@ async def test_stop_refunds_only_the_attempt_of_a_live_child(engine_db) -> None:
     spawner = FakeSpawner()
     worker = _worker(spawner)
     task = asyncio.create_task(worker.run())
-    await _until(lambda: len(spawner.children) == 2, "both claimed")
+    await async_wait_for(
+        lambda: len(spawner.children) == 2 or None,
+        timeout=5.0,
+        interval=0.02,
+        message="both claimed",
+    )
     crashed = next(c for c in spawner.children if c.ref_id == crashed_ref)
 
     crashed.finish(1)
@@ -541,7 +723,12 @@ async def test_stop_kills_a_child_that_ignores_terminate(
     spawner = FakeSpawner(exit_on_terminate=False)
     worker = _worker(spawner, timing=replace(TIMING, stop_grace=0.2))
     task = asyncio.create_task(worker.run())
-    await _until(lambda: len(spawner.children) == 1, "claimed")
+    await async_wait_for(
+        lambda: len(spawner.children) == 1 or None,
+        timeout=5.0,
+        interval=0.02,
+        message="claimed",
+    )
 
     worker.request_stop()
     await asyncio.wait_for(task, timeout=5)
@@ -582,16 +769,26 @@ async def test_a_second_worker_adopts_a_stopped_workers_run_within_a_claim_inter
     a_id, b_id = uuid.uuid4(), uuid.uuid4()
 
     async with _running(worker_a, a_id) as task_a:
-        await _until(lambda: len(spawner_a.children) == 1, "A holds the run")
+        await async_wait_for(
+            lambda: len(spawner_a.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="A holds the run",
+        )
         async with _running(worker_b, b_id):
-            await asyncio.sleep(INTERVAL * 6)
+            await _passes(worker_b, 6)
             assert spawner_b.children == []
             assert _job(run_id).claimed_by == a_id
 
             worker_a.request_stop()
             await asyncio.wait_for(task_a, timeout=5)
             stopped_at = asyncio.get_running_loop().time()
-            await _until(lambda: len(spawner_b.children) == 1, "B adopts the run")
+            await async_wait_for(
+                lambda: len(spawner_b.children) == 1 or None,
+                timeout=5.0,
+                interval=0.02,
+                message="B adopts the run",
+            )
             elapsed = asyncio.get_running_loop().time() - stopped_at
 
     # One claim pass plus the DB round trips, not the 60 s lease.
@@ -623,9 +820,19 @@ async def test_the_tick_runs_at_its_own_interval(
     )
 
     async with _running(worker):
-        await _until(lambda: len(ticks) >= 3, "three ticks", timeout=5)
+        await async_wait_for(
+            lambda: len(ticks) >= 3 or None,
+            timeout=5,
+            interval=0.02,
+            message="three ticks",
+        )
         _enqueue("run")
-        await _until(lambda: len(spawner.children) == 1, "claims continue")
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claims continue",
+        )
 
     gaps = [b - a for a, b in itertools.pairwise(ticks)]
     assert all(gap >= 0.15 for gap in gaps)
@@ -644,7 +851,12 @@ async def test_a_raising_reap_fails_the_tick_but_the_worker_keeps_ticking(
     worker = _worker(FakeSpawner(), tick_interval=0.05, phases=_reap_only(failing_reap))
 
     async with _running(worker):
-        await _until(lambda: len(calls) >= 3, "three ticks")
+        await async_wait_for(
+            lambda: len(calls) >= 3 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="three ticks",
+        )
 
     assert worker.tick_health.consecutive_failures >= 2
     assert worker.tick_health.passes == 0
@@ -661,7 +873,7 @@ async def test_no_tick_before_its_interval(
     )
 
     async with _running(worker):
-        await asyncio.sleep(INTERVAL * 6)
+        await _passes(worker, 6)
 
     assert ticks == []
 

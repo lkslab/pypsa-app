@@ -11,8 +11,8 @@ from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs
-from tests.helpers.agent import bare_deps, deps_for, make_turn, run_context, tool_names
-from tests.helpers.agent_services import stub_service
+from tests.support.agent import bare_deps, deps_for, make_turn, run_context, tool_names
+from tests.support.agent_services import stub_service
 
 
 @pytest.mark.parametrize("local_mode", [True, False])

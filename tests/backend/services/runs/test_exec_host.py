@@ -13,7 +13,7 @@ from pypsa_app.backend.services.runs.exec_host import (
 )
 from pypsa_app.backend.settings import Settings
 from runner.models import HealthResponse
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 EXEC_HOST_URL = "http://exec-host:8000"
 

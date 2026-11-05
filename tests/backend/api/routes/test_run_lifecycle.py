@@ -9,7 +9,7 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -26,15 +26,15 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.git import mark_checkout
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.users import add_project, add_user, admin_user, authenticate_as
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.git import mark_checkout
+from tests.support.jobs import drain_jobs
+from tests.support.users import add_project, add_user, admin_user, authenticate_as
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((runs_router, "/runs"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((runs_router, "/runs"),)
 
 
 def add_backend(

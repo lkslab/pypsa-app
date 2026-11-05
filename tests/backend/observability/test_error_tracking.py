@@ -4,7 +4,7 @@ import builtins
 import uuid
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.errors import UnprocessableError
@@ -18,7 +18,7 @@ from pypsa_app.backend.observability.tracking import (
 )
 from pypsa_app.backend.settings import Settings
 from pypsa_app.worker.scope import job_scope
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -86,12 +86,13 @@ def test_sentry_dsn_under_mode_local_is_rejected_as_a_server_mode_setting() -> N
         Settings(sentry_dsn="https://key@example.com/1")
 
 
-def test_capture_exception_once_for_unexpected_error_never_for_domain_error(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = []
-    monkeypatch.setattr("sentry_sdk.capture_exception", calls.append)
+@pytest.fixture
+def settings_overrides() -> dict[str, object]:
+    return {"sentry_dsn": "https://key@example.com/1", "mode": "server"}
 
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
     router = APIRouter()
 
     @router.get("/oops")
@@ -104,9 +105,15 @@ def test_capture_exception_once_for_unexpected_error_never_for_domain_error(
         msg = "nope"
         raise UnprocessableError(msg)
 
-    app = app_factory(
-        (router, ""), sentry_dsn="https://key@example.com/1", mode="server"
-    )
+    return ((router, ""),)
+
+
+def test_capture_exception_once_for_unexpected_error_never_for_domain_error(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    monkeypatch.setattr("sentry_sdk.capture_exception", calls.append)
+
     client = TestClient(app, raise_server_exceptions=False)
 
     client.get("/oops")

@@ -207,7 +207,7 @@ markers = [
 # model, so both stay out of a plain run. `pytest tests/integration -m
 # integration` (or tests/evals -m eval) re-selects one, because a
 # command-line -m overrides this one.
-addopts = "-m 'not integration and not eval and not scale and not benchmark and not slow'"
+addopts = "--strict-markers -m 'not integration and not eval and not scale and not benchmark and not slow'"
 
 [tool.coverage.run]
 branch = true
@@ -489,6 +489,7 @@ ignore = [
     'E501',     # Line length, kept as upstream
 ]
 "tests/backend/services/reports/test_report_cell_run.py" = ['ASYNC240'] # Pathlib in async test helpers, moved from tests/runner
+"tests/support/{pixi.py,fakes/sdk.py}" = ['E501'] # Line length, moved from tests/runner
 "{test,tests,examples,doc,docs}/**" = [
     'ERA',      # eradicate
     'S',        # flake8-bandit

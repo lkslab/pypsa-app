@@ -34,13 +34,12 @@ from runner.transports.slurm_ssh import (
     REASON_PROFILE_MISSING,
     SlurmSshTransport,
 )
-from tests.helpers.git import git
-from tests.runner.fakes import write_fake_pixi
-from tests.runner.slurm_shim import write_slurm_profile, write_slurm_shims
+from tests.support.git import git
+from tests.support.pixi import write_fake_pixi
+from tests.support.slurm_shim import write_slurm_profile, write_slurm_shims
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
-
+    from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.skipif(
     shutil.which("rsync") is None, reason="rsync is not installed"
@@ -75,11 +74,6 @@ def shim_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory
 
 
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
-
-
 def _spec(tmp_path: Path, **overrides: object) -> SlurmSshBackendSpec:
     key_path = tmp_path / "id_ed25519"
     known_hosts = tmp_path / "known_hosts"
@@ -108,7 +102,7 @@ def _fake_pixi(tmp_path: Path) -> None:
 
 
 def test_compute_backend_for_builds_the_adapter_over_the_slurm_transport(
-    app: FastAPI,
+    engine_db: Session,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

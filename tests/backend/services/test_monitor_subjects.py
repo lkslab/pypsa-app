@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import pytest
-
 from pypsa_app.backend.models import (
     MonitorKind,
     MonitorState,
@@ -14,17 +12,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.monitor_subjects import armed_subject_ids
-from tests.helpers.agent_monitors import add_run, add_session
-from tests.helpers.users import add_project, add_user
+from tests.support.agent_monitors import add_run, add_session
+from tests.support.users import add_project, add_user
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
 
 
 def test_armed_subject_ids_returns_only_the_users_own_armed_subjects(

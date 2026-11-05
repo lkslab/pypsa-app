@@ -22,7 +22,7 @@ from recordstats import (
     RecordReader,
 )
 from tests.backend.services.map.helpers import _catalog_network, _dispatch_network
-from tests.helpers.networks import (
+from tests.support.networks import (
     drop_record_rows,
     solved,
 )

@@ -2,13 +2,13 @@
 
 import sys
 from pathlib import Path
-from typing import Any
 
-from runner.calls.call import Call, ExecResult
+from runner.calls.call import ExecResult
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.policy import MountPolicy
 from runner.calls.script_run import stream_script
+from tests.support.fakes.executor import RecordingExecutor
 
 
 async def test_stream_script_yields_lines_then_terminal_ok(
@@ -61,23 +61,10 @@ async def test_stream_script_early_close_still_closes_the_stream(
     assert not locks.lock(tmp_path.resolve()).locked()
 
 
-class _RecordingExecutor:
-    """Records the `Call`s it was handed and writes nothing anywhere."""
-
-    def __init__(self) -> None:
-        self.calls: list[Call] = []
-
-    async def stream(self, call: Call) -> Any:
-        self.calls.append(call)
-        yield ExecResult(
-            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
-        )
-
-
 async def test_stream_script_feeds_the_script_as_stdin_and_writes_nothing(
     tmp_path: Path,
 ) -> None:
-    recorder = _RecordingExecutor()
+    recorder = RecordingExecutor()
     script = "print('hi')\n"
 
     items = [
@@ -104,7 +91,7 @@ async def test_stream_script_feeds_the_script_as_stdin_and_writes_nothing(
 async def test_stream_script_passes_workdir_readonly_to_the_executor(
     tmp_path: Path,
 ) -> None:
-    recorder = _RecordingExecutor()
+    recorder = RecordingExecutor()
 
     _ = [
         item

@@ -3,22 +3,15 @@
  * account it then signs in with, and nothing else. Everything a journey asserts
  * goes through the rendered UI.
  */
+import { readFileSync } from "node:fs"
+import path from "node:path"
+
 import type { APIRequestContext } from "@playwright/test"
 
-/**
- * The stack's shared test admin.
- *
- * `POST /api/v1/auth/setup` creates the *first* admin and answers 409 forever
- * after, so only one credential set can ever own a given stack, and the
- * integration suite bootstraps the very same one. These values are copied
- * verbatim from `BOOTSTRAP_USER` in `tests/integration/conftest.py`. Change one
- * and you must change the other, or whichever suite runs second cannot log in.
- */
-export const E2E_USER = {
-  username: "testadmin",
-  email: "test-admin@example.com",
-  password: "integration-test-password",
-} as const
+/** The stack's shared test admin, the same `stack_user.json` the integration suite reads. */
+export const E2E_USER: { username: string; email: string; password: string } = JSON.parse(
+  readFileSync(path.join(__dirname, "..", "..", "tests", "fixtures", "stack_user.json"), "utf8"),
+)
 
 /**
  * Make sure the stack has its admin, whoever got there first.

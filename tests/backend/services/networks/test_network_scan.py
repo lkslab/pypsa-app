@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
-from pypsa_app.backend.database import db_now, new_session
+from pypsa_app.backend.database import db_now
 from pypsa_app.backend.models import (
     Job,
     NetworkSourceVerdict,
@@ -32,8 +32,8 @@ from pypsa_app.backend.workdir.uploads import (
     partial_upload_path,
     stage_upload,
 )
-from tests.helpers.git import mark_checkout
-from tests.helpers.networks import (
+from tests.support.git import mark_checkout
+from tests.support.networks import (
     add_network,
     age_partial,
     age_verdict,
@@ -42,8 +42,8 @@ from tests.helpers.networks import (
     tiny,
     write_nc,
 )
-from tests.helpers.users import add_project
-from tests.helpers.workdir import add_live_run
+from tests.support.users import add_project
+from tests.support.workdir import add_live_run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,16 +54,14 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def env(app_factory, monkeypatch: pytest.MonkeyPatch) -> tuple[Session, Project, Path]:
-    app_factory()
+def env(db: Session, monkeypatch: pytest.MonkeyPatch) -> tuple[Session, Project, Path]:
     # Records here are written a moment before the scan looks at them.
     monkeypatch.setattr(scan_module, "ORPHAN_GRACE_SECONDS", 0.0)
-    with new_session() as db:
-        system = db.scalar(select(User).where(User.username == "system"))
-        project = add_project(db, system)
-        root = project_dir(project)
-        mark_checkout(root)
-        yield db, project, root
+    system = db.scalar(select(User).where(User.username == "system"))
+    project = add_project(db, system)
+    root = project_dir(project)
+    mark_checkout(root)
+    return db, project, root
 
 
 def snapshot(db: Session, project: Project, root: Path) -> tuple[dict, list]:

@@ -27,11 +27,11 @@ from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import AgentBundleSubmitResponse
 from pypsa_app.backend.services.agent.skills import close_study_for_run, record_loads
 from pypsa_app.backend.services.study.lifecycle import open_study_of
-from tests.helpers.agent import deps_for, local_exec, run_context, tool_names
-from tests.helpers.agent_services import stub_service
-from tests.helpers.knowledge import FIXTURE_TREE
-from tests.helpers.networks import add_network
-from tests.helpers.study import (
+from tests.support.agent import deps_for, local_exec, run_context, tool_names
+from tests.support.agent_services import stub_service
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.networks import add_network
+from tests.support.study import (
     GOOD_SPECS,
     add_backend,
     bundle_doc,
@@ -41,7 +41,7 @@ from tests.helpers.study import (
     study_for,
     study_run,
 )
-from tests.helpers.users import add_member, add_project, add_user, editor_access
+from tests.support.users import add_member, add_project, add_user, editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -72,8 +72,9 @@ SUCCESS = AgentBundleSubmitResponse(
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
 
 
 @pytest.fixture

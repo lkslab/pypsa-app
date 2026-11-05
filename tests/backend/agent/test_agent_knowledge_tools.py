@@ -12,8 +12,8 @@ from pydantic_ai import ModelRetry
 from pypsa_app.backend.agent import knowledge_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.services.charts.presets import PRESETS
-from tests.helpers.agent import bare_deps, run_context, tool_names
-from tests.helpers.knowledge import fixture_knowledge, fixture_policy
+from tests.support.agent import bare_deps, run_context, tool_names
+from tests.support.knowledge import fixture_knowledge, fixture_policy
 
 KNOWLEDGE_TOOLS = {
     "list_topics",

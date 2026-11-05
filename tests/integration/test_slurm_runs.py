@@ -8,13 +8,12 @@ over ssh, and `collect` pulling results home, including after a cancel.
 """
 
 import re
-import time
 from typing import Any
 
 import httpx
 import pytest
 
-from tests.integration.conftest import (
+from tests.integration.helpers import (
     POLL_INTERVAL,
     RUN_TIMEOUT,
     TERMINAL,
@@ -26,6 +25,7 @@ from tests.integration.conftest import (
     submit_run,
     tool_result,
 )
+from tests.support.waiting import wait_for
 
 # `slurm_backend_id` is a conftest fixture, resolved by pytest through its
 # parameter name alone, no import needed or possible without shadowing it.
@@ -222,18 +222,18 @@ def test_cancel_with_partial_pull_leaves_no_stale_controller(
     ensure_workflow(api, project)
     run = submit_run(api, project, slurm_backend_id, "config/slow.yaml")
 
-    deadline = time.monotonic() + RUN_TIMEOUT
-    write_output_status = "<never fetched>"
-    while time.monotonic() < deadline:
+    last = ["<no write_output job>"]
+
+    def write_output_done() -> bool | None:
         jobs = api.get(f"/api/v1/runs/{run['id']}/jobs")
         assert jobs.status_code == 200, jobs.text
         write_output_jobs = [
             j for j in jobs.json()["jobs"] if j["rule"] == "write_output"
         ]
         if write_output_jobs:
-            write_output_status = write_output_jobs[0]["status"]
-            if write_output_status == "COMPLETED":
-                break
+            last[0] = write_output_jobs[0]["status"]
+        if write_output_jobs and write_output_jobs[0]["status"] == "COMPLETED":
+            return True
 
         # `slow_step`'s 600s sleep guarantees a healthy run is never terminal
         # this early, so a terminal status here means the run itself died
@@ -245,12 +245,17 @@ def test_cancel_with_partial_pull_leaves_no_stale_controller(
         current_body = current.json()
         if current_body["status"] in TERMINAL:
             pytest.fail(f"run {run['id']} went terminal early: {current_body}")
-        time.sleep(POLL_INTERVAL)
-    else:
-        pytest.fail(
-            f"run {run['id']}'s write_output job was still "
-            f"{write_output_status!r} after {RUN_TIMEOUT}s"
-        )
+        return None
+
+    wait_for(
+        write_output_done,
+        timeout=RUN_TIMEOUT,
+        interval=POLL_INTERVAL,
+        message=lambda: (
+            f"run {run['id']}'s write_output job never completed in "
+            f"{RUN_TIMEOUT}s, last status {last[0]!r}"
+        ),
+    )
 
     cancelled = api.post(f"/api/v1/runs/{run['id']}/cancel")
     assert cancelled.status_code == 200, cancelled.text
@@ -260,24 +265,26 @@ def test_cancel_with_partial_pull_leaves_no_stale_controller(
     # Right after cancel, `results/` itself may not exist yet: collect's
     # partial pull runs as part of finalize, which the cancel only requests,
     # so a 404 here means "not pulled back yet", not a real absence.
-    deadline = time.monotonic() + 120.0
-    paths: list[str] = []
-    while time.monotonic() < deadline:
+    def pulled_back() -> list[str] | None:
         listing = api.get(
             f"/api/v1/projects/{project['id']}/workdir", params={"path": "results"}
         )
         if listing.status_code == 200:
             paths = [entry["path"] for entry in listing.json()["entries"]]
-            if "results/output.txt" in paths:
-                break
-        elif listing.status_code != 404:
+            return paths if "results/output.txt" in paths else None
+        if listing.status_code != 404:
             pytest.fail(
                 f"GET workdir?path=results answered {listing.status_code}: "
                 f"{listing.text[:500]}"
             )
-        time.sleep(POLL_INTERVAL)
-    else:
-        pytest.fail(f"results/output.txt never appeared after cancel: {paths}")
+        return None
+
+    paths = wait_for(
+        pulled_back,
+        timeout=120.0,
+        interval=POLL_INTERVAL,
+        message="results/output.txt never appeared after cancel",
+    )
     assert "results/slow.txt" not in paths, paths
 
     third_run = submit_run(api, project, slurm_backend_id, "config/config.yaml")

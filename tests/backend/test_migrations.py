@@ -26,8 +26,8 @@ from pypsa_app.backend.migrations import (
     verify_schema,
 )
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.settings import settings_override
+from tests.support.worker import IdleWorker
 
 _ALEMBIC_DIR = Path(__file__).parent.parent.parent / "src/pypsa_app/backend/alembic"
 

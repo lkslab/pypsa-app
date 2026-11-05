@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
@@ -32,11 +33,17 @@ from pypsa_app.backend.workdir.paths import (
     write_project_identity,
 )
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
-from tests.helpers.git import mark_checkout
-from tests.helpers.users import editor_access
-from tests.helpers.workdir import (
+from tests.support.git import mark_checkout
+from tests.support.settings import settings_override
+from tests.support.users import editor_access
+from tests.support.workdir import (
     put_file,
 )
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((projects_router, "/projects"),)
 
 
 def _detached(**kwargs) -> Project:
@@ -47,8 +54,7 @@ def _detached(**kwargs) -> Project:
 # --- resolution -----------------------------------------------------------
 
 
-def test_project_dir_is_keyed_under_projects_path(app_factory) -> None:
-    app_factory()
+def test_project_dir_is_keyed_under_projects_path(engine_db) -> None:
     project = _detached()
 
     path = project_dir(project)
@@ -57,21 +63,19 @@ def test_project_dir_is_keyed_under_projects_path(app_factory) -> None:
     assert not path.exists()
 
 
-def test_project_dir_is_the_registered_path_when_set(app_factory, tmp_path) -> None:
-    app_factory()
+def test_project_dir_is_the_registered_path_when_set(engine_db, tmp_path) -> None:
     project = _detached(path=str(tmp_path / "elsewhere" / "wf"))
 
     assert project_dir(project) == tmp_path / "elsewhere" / "wf"
 
 
-def test_explicit_projects_root_wins(app_factory, tmp_path: Path) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"), mode="server")
+def test_explicit_projects_root_wins(engine_db, tmp_path: Path) -> None:
+    settings_override(projects_root=str(tmp_path / "proot"), mode="server")
 
     assert settings.projects_path == tmp_path / "proot"
 
 
-def test_snakemake_cache_dir_is_under_projects_path(app_factory) -> None:
-    app_factory()
+def test_snakemake_cache_dir_is_under_projects_path(engine_db) -> None:
 
     path = snakemake_cache_dir()
 
@@ -80,9 +84,9 @@ def test_snakemake_cache_dir_is_under_projects_path(app_factory) -> None:
 
 
 def test_snakemake_cache_dir_follows_an_explicit_projects_root(
-    app_factory, tmp_path: Path
+    engine_db, tmp_path: Path
 ) -> None:
-    app_factory(projects_root=str(tmp_path / "proot"), mode="server")
+    settings_override(projects_root=str(tmp_path / "proot"), mode="server")
 
     assert snakemake_cache_dir() == tmp_path / "proot" / SNAKEMAKE_CACHE_DIRNAME
 
@@ -176,9 +180,8 @@ def test_create_session_dir_creates_it(store_env) -> None:
 
 
 def test_create_session_dir_needs_no_checkout_for_a_provisioned_project(
-    app_factory,
+    engine_db,
 ) -> None:
-    app_factory()
     with new_session() as db:
         project = Project(name="p")
         db.add(project)
@@ -238,9 +241,8 @@ def test_study_run_config_file_matches_the_configfile_relpath(store_env) -> None
 
 
 def test_study_run_config_file_refuses_a_checkout_less_provisioned_project(
-    app_factory,
+    engine_db,
 ) -> None:
-    app_factory()
     with new_session() as db:
         project = Project(name="p")
         db.add(project)
@@ -254,8 +256,7 @@ def test_study_run_config_file_refuses_a_checkout_less_provisioned_project(
 # --- wiring ---------------------------------------------------------------
 
 
-def test_create_project_route_leaves_only_the_app_dir(app_factory) -> None:
-    app = app_factory((projects_router, "/projects"))
+def test_create_project_route_leaves_only_the_app_dir(app: FastAPI) -> None:
     client = TestClient(app)
 
     response = client.post("/projects/", json={"name": "fresh"})

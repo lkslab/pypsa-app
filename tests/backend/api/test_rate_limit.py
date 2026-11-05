@@ -5,7 +5,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 from limits.aio.storage import MemoryStorage
 from limits.errors import StorageError
@@ -27,8 +27,8 @@ from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.settings import settings_override
+from tests.support.worker import IdleWorker
 
 _SERVER_ENV = {
     "MODE": "server",
@@ -322,16 +322,26 @@ def test_default_tier_covers_routes_mounted_by_create_app(real_app) -> None:
     assert codes == [200] * 3 + [429], codes
 
 
-def test_expensive_route_enforces_the_configured_tier(app_factory) -> None:
+_EXPENSIVE_LIMIT = 3
+
+
+@pytest.fixture
+def settings_overrides() -> dict[str, object]:
+    return {"mode": "server", "ratelimit_expensive": f"{_EXPENSIVE_LIMIT}/minute"}
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((charts_router, ""),)
+
+
+def test_expensive_route_enforces_the_configured_tier(app: FastAPI) -> None:
     """The chart render route answers 429 once settings.ratelimit_expensive is spent.
 
     Requests under the limit are 404s because the project id is invented, which
     proves the limiter ran before the handler body did.
     """
-    limit = 3
-    app = app_factory(
-        (charts_router, ""), mode="server", ratelimit_expensive=f"{limit}/minute"
-    )
+    limit = _EXPENSIVE_LIMIT
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=MemoryStorage()
     )

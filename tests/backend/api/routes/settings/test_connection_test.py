@@ -9,8 +9,8 @@ from pypsa_app.backend.models import AgentModel
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import Settings
 from tests.backend.api.routes.settings.helpers import API
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.fakellm_server import FakeEndpoint
+from tests.support.agent_llm import seed_agent_models
+from tests.support.fakes.fakellm_endpoint import FakeEndpoint
 
 # Nothing listens on port 1, so a connection to it is refused.
 UNREACHABLE_URL = "http://127.0.0.1:1/v1"

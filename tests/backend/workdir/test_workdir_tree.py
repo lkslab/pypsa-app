@@ -26,12 +26,12 @@ from pypsa_app.backend.workdir.tree import (
     top_level_symlinks,
     write_workdir_file,
 )
-from tests.helpers.workdir import (
+from tests.support.workdir import (
     link_cached_output,
     pseudo_link,
     put_file,
 )
-from tests.helpers.xattr import plant_guest_stat
+from tests.support.xattr import plant_guest_stat
 
 
 def put_cache_file(rel_path: str, data: bytes = b"cached bytes") -> Path:
@@ -494,8 +494,7 @@ def test_list_of_a_registered_directory_hides_dotfiles(registered_env) -> None:
     assert [e.path for e in list_workdir(project)] == ["Snakefile"]
 
 
-def test_list_of_a_missing_workdir_is_empty(app_factory) -> None:
-    app_factory()
+def test_list_of_a_missing_workdir_is_empty(engine_db) -> None:
 
     assert list_workdir(_detached()) == []
 
@@ -532,8 +531,7 @@ def test_write_lands_in_a_registered_directory(registered_env) -> None:
     assert (Path(project.path) / "data" / "new.txt").read_bytes() == b"abcd"
 
 
-def test_write_before_the_clone_refuses(app_factory) -> None:
-    app_factory()
+def test_write_before_the_clone_refuses(engine_db) -> None:
     with new_session() as db:
         project = Project(name="p")
         db.add(project)

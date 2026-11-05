@@ -26,12 +26,12 @@ from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import read_stamp
 from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse
-from tests.helpers.callbacks import record_callbacks
-from tests.helpers.compute import (
+from tests.support.callbacks import record_callbacks
+from tests.support.fakes.compute import (
     FakeComputeBackend,
     install_fake_backend,
 )
-from tests.helpers.timing import fast_timing
+from tests.support.timing import fast_timing
 
 if TYPE_CHECKING:
     import pypsa

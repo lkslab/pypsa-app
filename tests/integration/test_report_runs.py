@@ -7,14 +7,13 @@ report-run test that must pass on both CI shapes, so it carries no sandbox
 assertion of its own.
 """
 
-import time
 from typing import Any
 from uuid import uuid4
 
 import httpx
-import pytest
 
-from tests.integration.conftest import POLL_INTERVAL
+from tests.integration.helpers import POLL_INTERVAL
+from tests.support.waiting import wait_for
 
 # The KVM shape boots a fresh microVM and imports matplotlib cold before the
 # cell even starts, on top of the run itself.
@@ -42,27 +41,13 @@ def test_report_run_renders_a_png_for_a_plotting_cell(
     start = api.post(f"/api/v1/reports/{report['id']}/run", json={})
     assert start.status_code == 202, start.text
 
-    deadline = time.monotonic() + REPORT_RUN_TIMEOUT
-    outputs: dict[str, Any] | None = None
-    state = "<never fetched>"
-    while time.monotonic() < deadline:
-        response = api.get(f"/api/v1/reports/{report['id']}/outputs")
-        if response.status_code != 200:
-            pytest.fail(
-                f"GET /api/v1/reports/{report['id']}/outputs answered "
-                f"{response.status_code}: {response.text[:500]}"
-            )
-        body = response.json()
-        run = body.get("run")
-        if run is not None and run["state"] != "running":
-            outputs = body
-            state = run["state"]
-            break
-        time.sleep(POLL_INTERVAL)
-    if outputs is None:
-        pytest.fail(
-            f"report {report['id']} run was still {state!r} after {REPORT_RUN_TIMEOUT}s"
-        )
+    outputs = _outputs_reaching(
+        api,
+        report["id"],
+        until=lambda run: run is not None and run["state"] != "running",
+        what="a finished run",
+    )
+    state = outputs["run"]["state"]
 
     assert state == "done", outputs
 
@@ -74,19 +59,24 @@ def test_report_run_renders_a_png_for_a_plotting_cell(
     assert display_data[0]["data"].get("image/png"), display_data[0]
 
 
-def _poll_outputs(
+def _outputs_reaching(
     api: httpx.Client, report_id: str, *, until: Any, what: str
 ) -> dict[str, Any]:
-    deadline = time.monotonic() + REPORT_RUN_TIMEOUT
-    body: dict[str, Any] = {}
-    while time.monotonic() < deadline:
+    last: dict[str, Any] = {}
+
+    def reached() -> dict[str, Any] | None:
         response = api.get(f"/api/v1/reports/{report_id}/outputs")
         assert response.status_code == 200, response.text
-        body = response.json()
-        if until(body.get("run")):
-            return body
-        time.sleep(POLL_INTERVAL)
-    pytest.fail(f"report {report_id} never reached {what}, last seen {body}")
+        last.clear()
+        last.update(response.json())
+        return dict(last) if until(last.get("run")) else None
+
+    return wait_for(
+        reached,
+        timeout=REPORT_RUN_TIMEOUT,
+        interval=POLL_INTERVAL,
+        message=lambda: f"report {report_id} never reached {what}, last seen {last}",
+    )
 
 
 def test_a_stopped_run_frees_the_agent_for_a_fresh_run(
@@ -107,7 +97,7 @@ def test_a_stopped_run_frees_the_agent_for_a_fresh_run(
 
     start = api.post(f"/api/v1/reports/{report['id']}/run", json={})
     assert start.status_code == 202, start.text
-    _poll_outputs(
+    _outputs_reaching(
         api,
         report["id"],
         until=lambda run: run is not None and run.get("current") == 0,
@@ -116,7 +106,7 @@ def test_a_stopped_run_frees_the_agent_for_a_fresh_run(
 
     stop = api.post(f"/api/v1/reports/{report['id']}/run/stop")
     assert stop.status_code == 200, stop.text
-    stopped = _poll_outputs(
+    stopped = _outputs_reaching(
         api,
         report["id"],
         until=lambda run: run is not None and run["state"] == "stopped",
@@ -134,7 +124,7 @@ def test_a_stopped_run_frees_the_agent_for_a_fresh_run(
     assert saved.status_code == 200, saved.text
     fresh = api.post(f"/api/v1/reports/{report['id']}/run", json={})
     assert fresh.status_code == 202, fresh.text
-    done = _poll_outputs(
+    done = _outputs_reaching(
         api,
         report["id"],
         until=lambda run: run is not None and run["state"] != "running",

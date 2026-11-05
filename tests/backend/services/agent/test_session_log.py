@@ -21,6 +21,7 @@ from pypsa_app.backend.services.agent.session_log import (
     log_order,
     publish,
 )
+from tests.support.waiting import async_wait_for
 
 
 def _session_log_params() -> list:
@@ -122,10 +123,36 @@ async def test_append_of_nothing_returns_no_ids_and_leaves_no_trace(
     assert await session_log.head(session) == ZERO_ID
 
 
+async def _parked(session_log: SessionLog, session: uuid.UUID) -> None:
+    """Wait until a reader is blocked: a registered waiter on the memory log, a
+    client blocked in `XREAD BLOCK` on the Redis server."""
+    if isinstance(session_log, MemorySessionLog):
+
+        def parked() -> bool | None:
+            return True if session_log._waiters.get(session) else None
+
+        await async_wait_for(
+            parked, timeout=5, interval=0.005, message="the waiter never registered"
+        )
+        return
+    probe = aioredis.Redis.from_url(os.environ["TEST_REDIS_URL"])
+
+    async def blocked() -> bool | None:
+        info = await probe.info("clients")
+        return True if info["blocked_clients"] >= 1 else None
+
+    try:
+        await async_wait_for(
+            blocked, timeout=5, interval=0.005, message="no client blocked on XREAD"
+        )
+    finally:
+        await probe.aclose()
+
+
 async def test_wait_after_returns_on_concurrent_append(session_log: SessionLog) -> None:
     session = uuid.uuid4()
     waiter = asyncio.create_task(session_log.wait_after(session, ZERO_ID, 10.0))
-    await asyncio.sleep(0.2)
+    await _parked(session_log, session)
     assert not waiter.done()
     ids = await session_log.append(session, _raw("a"))
     assert await asyncio.wait_for(waiter, 5.0) == _frames(ids, "a")
@@ -252,7 +279,12 @@ async def test_memory_waiter_on_another_loop_is_woken() -> None:
     def run() -> None:
         async def wait() -> None:
             task = asyncio.create_task(log.wait_after(session, ZERO_ID, 10.0))
-            await asyncio.sleep(0.1)
+            await async_wait_for(
+                lambda: True if log._waiters.get(session) else None,
+                timeout=5,
+                interval=0.005,
+                message="the waiter never registered",
+            )
             started.set()
             result.append(await task)
 
@@ -261,7 +293,6 @@ async def test_memory_waiter_on_another_loop_is_woken() -> None:
     thread = threading.Thread(target=run)
     thread.start()
     assert await asyncio.to_thread(started.wait, 5.0)
-    await asyncio.sleep(0.1)
     ids = await log.append(session, _raw("a"))
     await asyncio.to_thread(thread.join, 5.0)
     assert not thread.is_alive()

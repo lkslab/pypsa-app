@@ -22,18 +22,17 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Instance
 from pypsa_app.backend.observability import health as health_module
 from pypsa_app.backend.observability.health import (
-    Check,
     SkippedProbe,
-    healthy,
     unconfined,
     unhealthy,
 )
 from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
 from pypsa_app.worker.tick import ReconcileProbe
-from tests.backend.test_app_wiring import build
-from tests.backend.test_app_wiring import build_authenticated as _build_authenticated
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.app import build
+from tests.support.app import build_authenticated as _build_authenticated
+from tests.support.fakes.probe import FakeProbe
+from tests.support.settings import settings_override
+from tests.support.worker import IdleWorker
 
 EXEC_HOST_URL = "http://exec-host:8000"
 PROBE_NAMES = [
@@ -75,27 +74,7 @@ def _with_backend(tmp_path: Path, **overrides: object) -> Any:
     )
 
 
-class _FakeProbe:
-    def __init__(
-        self,
-        name: str,
-        check: Check | None = None,
-        delay: float = 0.0,
-        error: Exception | None = None,
-    ) -> None:
-        self.name = name
-        self._check = check if check is not None else healthy()
-        self._delay = delay
-        self._error = error
-
-    async def check(self) -> Check:
-        await asyncio.sleep(self._delay)
-        if self._error is not None:
-            raise self._error
-        return self._check
-
-
-async def _report(*probes: _FakeProbe) -> health_module.HealthReport:
+async def _report(*probes: FakeProbe) -> health_module.HealthReport:
     return await health_module.check_health(probes, version="1.2.3", mode="server")
 
 
@@ -109,9 +88,7 @@ def _probe_names(app: Any) -> list[str]:
 async def test_check_health_lists_checks_in_probe_order_and_echoes_version_mode() -> (
     None
 ):
-    report = await _report(
-        _FakeProbe("zeta"), _FakeProbe("alpha"), _FakeProbe("middle")
-    )
+    report = await _report(FakeProbe("zeta"), FakeProbe("alpha"), FakeProbe("middle"))
 
     assert list(report["checks"]) == ["zeta", "alpha", "middle"]
     assert report["version"] == "1.2.3"
@@ -119,22 +96,20 @@ async def test_check_health_lists_checks_in_probe_order_and_echoes_version_mode(
 
 
 async def test_check_health_all_healthy_is_healthy() -> None:
-    report = await _report(_FakeProbe("database"), _FakeProbe("cache"))
+    report = await _report(FakeProbe("database"), FakeProbe("cache"))
 
     assert report["status"] == "healthy"
 
 
 async def test_check_health_unhealthy_database_is_unhealthy() -> None:
-    report = await _report(
-        _FakeProbe("database", unhealthy("down")), _FakeProbe("cache")
-    )
+    report = await _report(FakeProbe("database", unhealthy("down")), FakeProbe("cache"))
 
     assert report["status"] == "unhealthy"
 
 
 async def test_check_health_other_unhealthy_is_degraded() -> None:
     report = await _report(
-        _FakeProbe("database"), _FakeProbe("cache", unhealthy("redis"))
+        FakeProbe("database"), FakeProbe("cache", unhealthy("redis"))
     )
 
     assert report["status"] == "degraded"
@@ -142,9 +117,9 @@ async def test_check_health_other_unhealthy_is_degraded() -> None:
 
 async def test_check_health_skipped_and_unconfined_do_not_degrade() -> None:
     report = await _report(
-        _FakeProbe("database"),
+        FakeProbe("database"),
         SkippedProbe("worker"),  # type: ignore[arg-type]
-        _FakeProbe("exec_host", unconfined("unsafe-process")),
+        FakeProbe("exec_host", unconfined("unsafe-process")),
     )
 
     assert report["status"] == "healthy"
@@ -156,9 +131,9 @@ async def test_check_health_runs_probes_concurrently() -> None:
 
     started = time.monotonic()
     await _report(
-        _FakeProbe("a", delay=delay),
-        _FakeProbe("b", delay=delay),
-        _FakeProbe("c", delay=delay),
+        FakeProbe("a", delay=delay),
+        FakeProbe("b", delay=delay),
+        FakeProbe("c", delay=delay),
     )
     elapsed = time.monotonic() - started
 
@@ -170,14 +145,14 @@ async def test_check_health_probe_over_budget_is_unhealthy(
 ) -> None:
     monkeypatch.setattr(health_module, "PROBE_TIMEOUT", 0.05)
 
-    report = await _report(_FakeProbe("slow", delay=1.0))
+    report = await _report(FakeProbe("slow", delay=1.0))
 
     assert report["checks"]["slow"]["status"] == "unhealthy"
     assert "no answer within" in report["checks"]["slow"]["detail"]
 
 
 async def test_check_health_raising_probe_is_unhealthy_with_its_message() -> None:
-    report = await _report(_FakeProbe("boom", error=RuntimeError("kaput")))
+    report = await _report(FakeProbe("boom", error=RuntimeError("kaput")))
 
     assert report["checks"]["boom"] == {"status": "unhealthy", "detail": "kaput"}
     assert report["status"] == "degraded"
@@ -189,8 +164,8 @@ async def test_check_health_raising_probe_is_unhealthy_with_its_message() -> Non
 def test_health_route_answers_503_on_unhealthy_database() -> None:
     app = build()
     app.state.health_probes = [
-        _FakeProbe("database", unhealthy("connection refused")),
-        _FakeProbe("cache"),
+        FakeProbe("database", unhealthy("connection refused")),
+        FakeProbe("cache"),
     ]
 
     response = TestClient(app).get("/health")
@@ -204,8 +179,8 @@ def test_health_route_answers_503_on_unhealthy_database() -> None:
 def test_health_route_answers_200_degraded_otherwise() -> None:
     app = build()
     app.state.health_probes = [
-        _FakeProbe("database"),
-        _FakeProbe("cache", unhealthy("redis")),
+        FakeProbe("database"),
+        FakeProbe("cache", unhealthy("redis")),
     ]
 
     response = TestClient(app).get("/health")
@@ -280,24 +255,30 @@ def test_a_kind_outside_worker_kinds_is_not_demanded() -> None:
 # --- real probes, local smoke ---------------------------------------------------
 
 
-def test_local_health_over_real_probes(app_factory) -> None:
-    app_factory()  # migrated sqlite under tmp_path for the lifespan
-    app = create_app(worker_factory=IdleWorker)
+class TestLocalSmoke:
+    """Local mode, which has no postgres leg."""
 
-    with TestClient(app) as client:
-        response = client.get("/health")
+    @pytest.fixture
+    def settings_overrides(self) -> dict[str, object]:
+        return {"mode": "local"}
 
-    assert response.status_code == 200
-    body = response.json()
-    assert body["mode"] == "local"
-    checks = body["checks"]
-    assert checks["database"] == {"status": "healthy", "detail": ""}
-    assert checks["cache"] == {"status": "healthy", "detail": "memory"}
-    assert "prefect" not in checks
-    assert checks["worker"] == {"status": "healthy", "detail": "in-process"}
-    assert checks["exec_host"] == {"status": "healthy", "detail": "unsafe-process"}
-    assert checks["reconcile"]["status"] == "healthy"
-    assert body["status"] == "healthy"
+    def test_local_health_over_real_probes(self, engine_db) -> None:
+        app = create_app(worker_factory=IdleWorker)
+
+        with TestClient(app) as client:
+            response = client.get("/health")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["mode"] == "local"
+        checks = body["checks"]
+        assert checks["database"] == {"status": "healthy", "detail": ""}
+        assert checks["cache"] == {"status": "healthy", "detail": "memory"}
+        assert "prefect" not in checks
+        assert checks["worker"] == {"status": "healthy", "detail": "in-process"}
+        assert checks["exec_host"] == {"status": "healthy", "detail": "unsafe-process"}
+        assert checks["reconcile"]["status"] == "healthy"
+        assert body["status"] == "healthy"
 
 
 # --- WorkerProbe ----------------------------------------------------------------

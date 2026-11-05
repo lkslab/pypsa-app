@@ -23,7 +23,7 @@ from pypsa_app.backend.agent.compaction import (
 )
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import ModelConfig
-from tests.helpers.agent_llm import patch_build_model
+from tests.support.agent_llm import patch_build_model
 
 ROLES = {"chat": ModelConfig(model="m", api_key="k", base_url="http://llm")}
 

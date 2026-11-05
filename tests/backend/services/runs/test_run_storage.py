@@ -15,7 +15,7 @@ import pytest
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.services.runs import storage
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 if TYPE_CHECKING:
     from pathlib import Path

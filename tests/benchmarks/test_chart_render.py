@@ -16,8 +16,9 @@ from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.render import render_cached
 from pypsa_app.backend.services.charts.sources import statistics as statistics_source
 from recordstats import StatisticsQuery, compute_statistics
+from tests.benchmarks.case_ids import FACET_KS, KS
 from tests.benchmarks.chart_cases import BENCH_CASES, BenchCase
-from tests.helpers.bench import check_budget, measure
+from tests.support.bench import check_budget, measure
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -26,12 +27,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.benchmark
 
-_SCALES = ("scale", "small")
 _REPEAT = {"scale": 5, "small": 20}
 _HIT_REPEAT = 50
-_KS = (1, 2, 4, 8)
-# One network has no `network` column to facet by; the render refuses it.
-_FACET_KS = tuple(k for k in _KS if k > 1)
 _MULTI = next(c for c in BENCH_CASES if c.name == "statistics_bar")
 # Not in BENCH_CASES: that set is one per source and form, and this is a facet of one.
 _FACET = BenchCase(
@@ -40,20 +37,6 @@ _FACET = BenchCase(
     "stacked_bar",
     {"metric": "optimal_capacity", "groupby": ["carrier"]},
     facet="network",
-)
-
-# `cache.redis_hit.*` is left out: it only runs with TEST_REDIS_URL, so a
-# budget for it would never be enforced in the plain job.
-CASE_IDS: tuple[str, ...] = tuple(
-    f"{case}.{scale}"
-    for scale in _SCALES
-    for case in (
-        *(f"render.{c.name}" for c in BENCH_CASES),
-        *(f"multi.statistics_bar.{k}" for k in _KS),
-        *(f"multi.facet_network.{k}" for k in _FACET_KS),
-        *(f"multi.compute.{k}" for k in _KS),
-        "cache.hit",
-    )
 )
 
 
@@ -87,7 +70,7 @@ def test_render(case: BenchCase, record_case: tuple[str, Path]) -> None:
     )
 
 
-@pytest.mark.parametrize("k", _KS)
+@pytest.mark.parametrize("k", KS)
 def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
     scale, path = record_case
     ids = [f"net{i}" for i in range(k)]
@@ -106,7 +89,7 @@ def _facet_render(k: int, path: Path) -> Any:
     return render_cached(_definition(_FACET, ids), [path] * k, ids)
 
 
-@pytest.mark.parametrize("k", _FACET_KS)
+@pytest.mark.parametrize("k", FACET_KS)
 def test_facet_render(k: int, record_case: tuple[str, Path]) -> None:
     scale, path = record_case
     check_budget(
@@ -136,7 +119,7 @@ def test_facet_computes_once(
     assert calls == [4]
 
 
-@pytest.mark.parametrize("k", _KS)
+@pytest.mark.parametrize("k", KS)
 def test_multi_compute(k: int, record_case: tuple[str, Path]) -> None:
     scale, path = record_case
     query = StatisticsQuery(networks=[f"net{i}" for i in range(k)], **_MULTI.query)
@@ -171,7 +154,7 @@ def test_redis_hit(
 ) -> None:
     from pypsa_app.backend import cache as cache_module
     from pypsa_app.backend.cache import CacheService
-    from tests.helpers.settings import settings_override
+    from tests.support.settings import settings_override
 
     scale, path = record_case
     settings_override(mode="server", redis_url=os.environ["TEST_REDIS_URL"])

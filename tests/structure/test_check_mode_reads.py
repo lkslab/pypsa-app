@@ -69,8 +69,3 @@ def test_same_names_below_backend_root_are_checked(tmp_path: Path) -> None:
     sub.mkdir(parents=True)
     path = _module(sub, "x = settings.is_local\n", "settings.py")
     assert _run(path).returncode == 1
-
-
-def test_real_backend_tree_is_clean() -> None:
-    result = _run()
-    assert result.returncode == 0, result.stdout

@@ -1,7 +1,7 @@
 """How a run executes in local mode, end to end through the real seam.
 
 `ComputeAdapter` wraps a genuine `ShellBackend` over `ProcessTransport`, a real
-detached subprocess with only `pixi` faked (`tests/runner/fakes.py`'s
+detached subprocess with only `pixi` faked (`tests/support/pixi.py`'s
 `write_fake_pixi`). `POST /runs/` inserts the run and its job, and `drain_jobs` executes
 the job in-process the way the worker child does. Scripted cases (retries, transient
 errors, forced terminals) live in `tests/worker/jobs/run/` against a
@@ -37,16 +37,15 @@ from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import project_dir, snakemake_cache_dir
-from runner import control
 from runner.caching import output_cache_path, storage_prefix_path
-from tests.helpers.events import TS, job_finished, job_info, job_started
-from tests.helpers.git import git
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.waiting import wait_for
-from tests.runner.fakes import write_fake_pixi
+from tests.support.events import TS, job_finished, job_info, job_started
+from tests.support.git import git
+from tests.support.jobs import drain_jobs
+from tests.support.pixi import write_fake_pixi
+from tests.support.procs import wait_dead, wait_for_pid
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
 
 API = "/runs"
@@ -54,9 +53,8 @@ JSON = {"Accept": "application/json"}
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    """A migrated database plus the admin user, with data_dir under tmp_path."""
-    return app_factory((runs_router, "/runs"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((runs_router, "/runs"),)
 
 
 @pytest.fixture
@@ -131,33 +129,6 @@ def _terminal_row(run_id: uuid.UUID) -> Run:
         assert row.status in TERMINAL_STATUSES, f"run {run_id} never settled"
         session.expunge(row)
         return row
-
-
-def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
-    def _check() -> bool | None:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        return None
-
-    return wait_for(
-        _check, timeout=timeout, message=f"process {pid} outlived cancellation"
-    )
-
-
-def _wait_for_pid(workdir: Path, run_id: uuid.UUID, timeout: float = 30.0) -> int:
-    """Read runner's own control-directory pid file for this job."""
-    pid_path = control.control_file(str(workdir), str(run_id), control.PID_FILE)
-
-    def _check() -> int | None:
-        path = Path(pid_path)
-        if not path.is_file():
-            return None
-        text = path.read_text().strip()
-        return int(text) if text else None
-
-    return wait_for(_check, timeout=timeout, message=f"{pid_path} was never written")
 
 
 def test_local_run_completes_end_to_end_through_the_api(
@@ -313,12 +284,12 @@ def test_cancel_kills_the_process_group_and_settles_the_run(
     worker = threading.Thread(target=drain_jobs, kwargs={"kinds": ("run",)})
     worker.start()
     try:
-        pid = _wait_for_pid(project_dir(project), run_id)
+        pid = wait_for_pid(project_dir(project), run_id)
 
         cancel = client.post(f"{API}/{run_id}/cancel")
         assert cancel.status_code == 200, cancel.text
 
-        assert _wait_dead(pid), "the workflow's process group outlived cancellation"
+        wait_dead(pid)
     finally:
         worker.join(timeout=60)
     assert not worker.is_alive()

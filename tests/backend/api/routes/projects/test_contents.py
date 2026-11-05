@@ -14,7 +14,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.charts import StatisticsChart
 from pypsa_app.backend.schemas.directive import chart_directive
 from tests.backend.api.routes.projects.helpers import add_report, add_run, add_session
-from tests.helpers.users import (
+from tests.support.users import (
     add_project,
     admin_user,
 )

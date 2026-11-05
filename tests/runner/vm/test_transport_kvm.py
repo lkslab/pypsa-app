@@ -35,14 +35,16 @@ from runner.pixi import PixiLayout
 from runner.vm import MicroVMTransport, VmCap, VmHost
 from runner.vm.host import LABEL_KIND
 from runner.vm.transport import vm_name
-from tests.helpers.git import git
-from tests.helpers.vm_env import NO_NESTED_EGRESS
-from tests.runner.fakes import write_fake_pixi
+from tests.support.git import git
+from tests.support.pixi import write_fake_pixi
+from tests.support.runner import wait_for_exit, wait_for_state
+from tests.support.vm_env import NO_NESTED_EGRESS
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from runner.models import JobStatusResponse
+    from runner.models import JobStatusResponse, TailResponse
 
 pytestmark = pytest.mark.kvm
 
@@ -50,7 +52,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE_WORKFLOW = _REPO_ROOT / "tests" / "integration" / "fixtures" / "workflow"
 JOB_ID = "job-1"
 LAUNCH_TIMEOUT = 60.0
-POLL_INTERVAL = 1.0
+EXIT_TIMEOUT = 120.0
 CANCEL_TIMEOUT = 30.0
 
 # The fixture Snakefile's `network_probe` labels minus its `stack-*` entries, `PUBLIC_CONTROL` being the one that must succeed.
@@ -162,32 +164,6 @@ def _probe_pixi(workdir: Path, probes: Sequence[tuple[str, str]]) -> Path:
     return _shim_pixi(workdir, curl_block)
 
 
-async def _wait_for_state(
-    backend: ShellBackend,
-    job_id: str,
-    workdir: str,
-    state: str,
-    *,
-    timeout_s: float = LAUNCH_TIMEOUT,
-) -> JobStatusResponse:
-    status = await backend.status(job_id, workdir)
-    elapsed = 0.0
-    while status.state != state and elapsed < timeout_s:
-        await asyncio.sleep(POLL_INTERVAL)
-        elapsed += POLL_INTERVAL
-        status = await backend.status(job_id, workdir)
-    assert status.state == state, f"job never reached {state!r} in time: {status}"
-    return status
-
-
-async def _wait_for_exit(
-    backend: ShellBackend, job_id: str, workdir: str, *, timeout_s: float = 120.0
-) -> JobStatusResponse:
-    return await _wait_for_state(
-        backend, job_id, workdir, "exited", timeout_s=timeout_s
-    )
-
-
 @pytest.fixture
 def workdir(tmp_path: Path) -> Path:
     wd = tmp_path / "workdir"
@@ -211,7 +187,9 @@ async def test_create_reaches_running_then_exited_with_owned_output(
             JOB_ID, JobCreate(workdir_path=str(workdir))
         )
         assert created is True
-        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
+        await wait_for_state(
+            backend, JOB_ID, str(workdir), "running", timeout=LAUNCH_TIMEOUT
+        )
         age = await backend._transport.age(
             str(control.control_file(str(workdir), JOB_ID, control.HEARTBEAT_FILE))
         )
@@ -219,11 +197,17 @@ async def test_create_reaches_running_then_exited_with_owned_output(
         assert age < HEARTBEAT_STALE
 
         tail1 = await backend.tail(JOB_ID, str(workdir), "console", 0, 1 << 20)
-        await asyncio.sleep(2.0)
-        tail2 = await backend.tail(JOB_ID, str(workdir), "console", 0, 1 << 20)
+
+        async def console_line() -> TailResponse | None:
+            tail = await backend.tail(JOB_ID, str(workdir), "console", 0, 1 << 20)
+            return tail if "hello from the guest" in tail.data else None
+
+        tail2 = await async_wait_for(
+            console_line, timeout=LAUNCH_TIMEOUT, message="console line never landed"
+        )
         assert len(tail2.data) >= len(tail1.data)
 
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
         assert final.exit_code == 0
 
         cdir = _control_dir(workdir)
@@ -260,7 +244,9 @@ async def test_workdir_reached_through_a_symlinked_parent_still_completes(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(linked_workdir)))
-        final = await _wait_for_exit(backend, JOB_ID, str(linked_workdir))
+        final = await wait_for_exit(
+            backend, JOB_ID, str(linked_workdir), timeout=EXIT_TIMEOUT
+        )
         assert final.exit_code == 0
     finally:
         await backend.stop()
@@ -279,7 +265,7 @@ async def test_pypsa_app_shadow_hides_real_state_but_not_the_run_control_dir(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
         assert final.exit_code == 0
 
         console = (_control_dir(workdir) / control.CONSOLE_LOG).read_text()
@@ -298,7 +284,9 @@ async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
+        await wait_for_state(
+            backend, JOB_ID, str(workdir), "running", timeout=LAUNCH_TIMEOUT
+        )
 
         started = time.monotonic()
         result = await backend.cancel(JOB_ID, str(workdir))
@@ -316,7 +304,9 @@ async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
             "job-2", JobCreate(workdir_path=str(workdir))
         )
         assert created is True
-        final = await _wait_for_exit(backend, "job-2", str(workdir))
+        final = await wait_for_exit(
+            backend, "job-2", str(workdir), timeout=EXIT_TIMEOUT
+        )
         assert final.exit_code == 0
     finally:
         await backend.stop()
@@ -347,30 +337,37 @@ async def test_cancel_right_after_create_leaves_no_sandbox_and_a_retry_succeeds(
             "job-2", JobCreate(workdir_path=str(workdir))
         )
         assert created is True
-        final = await _wait_for_exit(backend, "job-2", str(workdir))
+        final = await wait_for_exit(
+            backend, "job-2", str(workdir), timeout=EXIT_TIMEOUT
+        )
         assert final.exit_code == 0
     finally:
         await backend.stop()
 
 
 async def test_cancel_during_boot_still_wins_the_race(
-    workdir: Path, guest_image: str, tmp_path: Path
+    workdir: Path, guest_image: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A cancel landing while the run VM is still being created must still win, via `_cancelled_during_launch`."""
     pixi = write_fake_pixi(workdir, sleep=300.0)
     backend = await _backend(workdir, pixi, guest_image, tmp_path)
+    transport = backend._transport
+    assert isinstance(transport, MicroVMTransport)
+    # Entering `_create_vm` proves the spawn is past its stale-tombstone discard.
+    booting = asyncio.Event()
+    real_create_vm = transport._create_vm
+
+    async def spy_create_vm(*args: object, **kwargs: object) -> object:
+        booting.set()
+        return await real_create_vm(*args, **kwargs)
+
+    monkeypatch.setattr(transport, "_create_vm", spy_create_vm)
     await backend.start()
     try:
         create_task = asyncio.create_task(
             backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
         )
-        marker = _control_dir(workdir) / control.RUN_SCRIPT
-        elapsed = 0.0
-        while not marker.exists() and elapsed < LAUNCH_TIMEOUT:
-            await asyncio.sleep(POLL_INTERVAL)
-            elapsed += POLL_INTERVAL
-        assert marker.exists(), "run.sh never appeared"
-        await asyncio.sleep(0.5)
+        await asyncio.wait_for(booting.wait(), timeout=LAUNCH_TIMEOUT)
 
         with contextlib.suppress(JobNotFoundError):
             await backend.cancel(JOB_ID, str(workdir))
@@ -397,7 +394,9 @@ async def test_forged_pid_file_cannot_signal_the_test_process(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
+        await wait_for_state(
+            backend, JOB_ID, str(workdir), "running", timeout=LAUNCH_TIMEOUT
+        )
 
         pid_path = _control_dir(workdir) / control.PID_FILE
         pid_path.write_text(str(os.getpid()))
@@ -424,7 +423,9 @@ async def test_reattach_keeps_a_running_sandbox_and_cancel_works_through_a_new_b
     backend1 = await _backend(workdir, pixi, guest_image, tmp_path)
     await backend1.start()
     await backend1.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_state(backend1, JOB_ID, str(workdir), "running")
+    await wait_for_state(
+        backend1, JOB_ID, str(workdir), "running", timeout=LAUNCH_TIMEOUT
+    )
 
     backend2 = await _backend(workdir, pixi, guest_image, tmp_path)
     await backend2.start()
@@ -447,7 +448,9 @@ async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
     backend1 = await _backend(workdir, pixi, guest_image, tmp_path)
     await backend1.start()
     await backend1.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_state(backend1, JOB_ID, str(workdir), "running")
+    await wait_for_state(
+        backend1, JOB_ID, str(workdir), "running", timeout=LAUNCH_TIMEOUT
+    )
     await backend1.stop()
 
     shutil.rmtree(_control_dir(workdir))
@@ -470,7 +473,9 @@ async def test_max_vms_one_blocks_a_second_workdirs_run(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        await _wait_for_state(backend, JOB_ID, str(workdir), "running")
+        await wait_for_state(
+            backend, JOB_ID, str(workdir), "running", timeout=LAUNCH_TIMEOUT
+        )
 
         other_workdir = tmp_path / "other-workdir"
         _init_git_repo(other_workdir)
@@ -505,7 +510,7 @@ async def test_guest_cannot_escape_its_bind_mounts(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
         assert final.exit_code == 0
 
         leak = workdir / "results" / "leak"
@@ -537,7 +542,7 @@ async def test_guest_cannot_reach_private_or_link_local_networks(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
         assert final.exit_code == 0
 
         console = (_control_dir(workdir) / control.CONSOLE_LOG).read_text()
@@ -563,7 +568,7 @@ async def test_quota_caps_an_output_flood_and_the_run_still_exits(
     await backend.start()
     try:
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        final = await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
         assert final.exit_code == 0
 
         console = (_control_dir(workdir) / control.CONSOLE_LOG).read_text()
@@ -596,14 +601,14 @@ async def test_host_read_during_a_guest_write_sees_a_monotonic_prefix(
 
         stream_path = workdir / "results" / "stream.txt"
         snapshots: list[bytes] = []
-        started = time.monotonic()
-        status = await backend.status(JOB_ID, str(workdir))
-        while status.state != "exited":
+
+        async def sampled_exit() -> JobStatusResponse | None:
             if stream_path.exists():
                 snapshots.append(stream_path.read_bytes())
-            assert time.monotonic() - started < 60.0, f"job never exited: {status}"
-            await asyncio.sleep(0.1)
             status = await backend.status(JOB_ID, str(workdir))
+            return status if status.state == "exited" else None
+
+        await async_wait_for(sampled_exit, timeout=60.0, message="job never exited")
         snapshots.append(stream_path.read_bytes())
 
         for previous, current in itertools.pairwise(snapshots):
@@ -620,7 +625,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
 ) -> None:
     """A runner killed without cleanup (`SIGKILL`) must not orphan the run VM, a fresh backend finding, observing and cancelling it.
 
-    The child runs `tests/helpers/microvm_child.py` in its own process, since killing the test process would end the test.
+    The child runs `tests/support/microvm_child.py` in its own process, since killing the test process would end the test.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
     pixi_dir = tmp_path / "pixi"
@@ -631,7 +636,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
         [
             sys.executable,
             "-m",
-            "tests.helpers.microvm_child",
+            "tests.support.microvm_child",
             "--workdir",
             str(workdir),
             "--image",

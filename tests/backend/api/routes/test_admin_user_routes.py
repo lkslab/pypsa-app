@@ -8,7 +8,7 @@ an admin from locking themselves out.
 import uuid
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -16,24 +16,21 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from tests.helpers.users import add_user, authenticate_as
+from tests.support.users import add_user, admin_user, authenticate_as
 
 GOOD_PASSWORD = "correct-horse"
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((admin_router, "/admin"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((admin_router, "/admin"),)
 
 
 @pytest.fixture
-def auth_app(app_factory, fake_session_store) -> FastAPI:
+def auth_app(app: FastAPI, fake_session_store) -> FastAPI:
     """Admin router plus the real auth router, so password changes can be
     proven by an actual login rather than by peeking at the stored hash.
     """
-    app = app_factory(
-        (admin_router, "/admin"), base_url="http://localhost", mode="server"
-    )
     app.include_router(auth_router, prefix="/auth")
     return app
 
@@ -116,7 +113,7 @@ def test_admin_cannot_demote_themselves(app: FastAPI, db: Session) -> None:
     # not the last-admin case (409).
     add_user(db, role=UserRole.ADMIN)
     with new_session() as session:
-        me = session.query(User).filter_by(username="system").one()
+        me = admin_user(session)
         my_id = me.id
 
     res = TestClient(app).patch(f"/admin/users/{my_id}/role", json={"role": "member"})
@@ -161,7 +158,7 @@ def test_admin_deletes_a_user(app: FastAPI, db: Session) -> None:
 
 def test_admin_cannot_delete_themselves(app: FastAPI, db: Session) -> None:
     with new_session() as session:
-        my_id = session.query(User).filter_by(username="system").one().id
+        my_id = admin_user(session).id
 
     res = TestClient(app).delete(f"/admin/users/{my_id}")
 
@@ -293,116 +290,119 @@ def _create(client: TestClient, username: str, **extra: object) -> str:
     return res.json()["id"]
 
 
-def test_created_user_can_log_in(auth_app: FastAPI) -> None:
-    client = TestClient(auth_app)
-    _create(client, "alice")
+class TestLoginFlows:
+    """Server mode, so the auth router's login is real."""
 
-    by_name = client.post(
-        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
-    )
-    by_email = client.post(
-        "/auth/login",
-        json={"identifier": "alice@example.com", "password": GOOD_PASSWORD},
-    )
+    @pytest.fixture
+    def settings_overrides(self) -> dict[str, object]:
+        return {"mode": "server", "base_url": "http://localhost"}
 
-    assert by_name.status_code == 200
-    assert by_email.status_code == 200
+    def test_created_user_can_log_in(self, auth_app: FastAPI) -> None:
+        client = TestClient(auth_app)
+        _create(client, "alice")
 
+        by_name = client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        by_email = client.post(
+            "/auth/login",
+            json={"identifier": "alice@example.com", "password": GOOD_PASSWORD},
+        )
 
-def test_reset_password_changes_the_login(auth_app: FastAPI) -> None:
-    client = TestClient(auth_app)
-    user_id = _create(client, "alice")
-    new_password = "brand-new-secret"
+        assert by_name.status_code == 200
+        assert by_email.status_code == 200
 
-    reset = client.post(
-        f"/admin/users/{user_id}/reset-password", json={"password": new_password}
-    )
-    assert reset.status_code == 204
+    def test_reset_password_changes_the_login(self, auth_app: FastAPI) -> None:
+        client = TestClient(auth_app)
+        user_id = _create(client, "alice")
+        new_password = "brand-new-secret"
 
-    old = client.post(
-        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
-    )
-    new = client.post(
-        "/auth/login", json={"identifier": "alice", "password": new_password}
-    )
+        reset = client.post(
+            f"/admin/users/{user_id}/reset-password", json={"password": new_password}
+        )
+        assert reset.status_code == 204
 
-    assert old.status_code == 401
-    assert new.status_code == 200
+        old = client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        new = client.post(
+            "/auth/login", json={"identifier": "alice", "password": new_password}
+        )
 
+        assert old.status_code == 401
+        assert new.status_code == 200
 
-def test_reset_password_revokes_the_targets_sessions(
-    auth_app: FastAPI, fake_session_store
-) -> None:
-    """An admin reset logs the old password's holder out of every session."""
-    client = TestClient(auth_app)
-    user_id = _create(client, "alice")
-    victim_session = fake_session_store.create_session(uuid.UUID(user_id))
-    assert fake_session_store.get_user_id(victim_session) is not None
+    def test_reset_password_revokes_the_targets_sessions(
+        self, auth_app: FastAPI, fake_session_store
+    ) -> None:
+        """An admin reset logs the old password's holder out of every session."""
+        client = TestClient(auth_app)
+        user_id = _create(client, "alice")
+        victim_session = fake_session_store.create_session(uuid.UUID(user_id))
+        assert fake_session_store.get_user_id(victim_session) is not None
 
-    reset = client.post(
-        f"/admin/users/{user_id}/reset-password",
-        json={"password": "brand-new-secret"},
-    )
-    assert reset.status_code == 204
+        reset = client.post(
+            f"/admin/users/{user_id}/reset-password",
+            json={"password": "brand-new-secret"},
+        )
+        assert reset.status_code == 204
 
-    assert fake_session_store.get_user_id(victim_session) is None
+        assert fake_session_store.get_user_id(victim_session) is None
 
+    def test_reset_password_below_min_is_422(self, auth_app: FastAPI) -> None:
+        client = TestClient(auth_app)
+        user_id = _create(client, "alice")
 
-def test_reset_password_below_min_is_422(auth_app: FastAPI) -> None:
-    client = TestClient(auth_app)
-    user_id = _create(client, "alice")
+        res = client.post(
+            f"/admin/users/{user_id}/reset-password", json={"password": "short"}
+        )
 
-    res = client.post(
-        f"/admin/users/{user_id}/reset-password", json={"password": "short"}
-    )
+        assert res.status_code == 422
 
-    assert res.status_code == 422
+    def test_disable_blocks_login_and_sets_disabled(self, auth_app: FastAPI) -> None:
+        client = TestClient(auth_app)
+        user_id = _create(client, "alice")
 
+        disable = client.post(f"/admin/users/{user_id}/disable")
+        assert disable.status_code == 200
+        assert disable.json()["status"] == "disabled"
 
-def test_disable_blocks_login_and_sets_disabled(auth_app: FastAPI) -> None:
-    client = TestClient(auth_app)
-    user_id = _create(client, "alice")
+        login = client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        assert login.status_code == 403
+        assert login.json()["code"] == "account_disabled"
 
-    disable = client.post(f"/admin/users/{user_id}/disable")
-    assert disable.status_code == 200
-    assert disable.json()["status"] == "disabled"
+        assert client.get(f"/admin/users/{user_id}").json()["status"] == "disabled"
 
-    login = client.post(
-        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
-    )
-    assert login.status_code == 403
-    assert login.json()["code"] == "account_disabled"
+    def test_enable_flips_a_disabled_user_back_to_active(
+        self, auth_app: FastAPI
+    ) -> None:
+        client = TestClient(auth_app)
+        user_id = _create(client, "alice")
+        client.post(f"/admin/users/{user_id}/disable")
 
-    assert client.get(f"/admin/users/{user_id}").json()["status"] == "disabled"
+        blocked = client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        assert blocked.status_code == 403
 
+        enable = client.post(f"/admin/users/{user_id}/enable")
+        assert enable.status_code == 200
+        assert enable.json()["status"] == "active"
 
-def test_enable_flips_a_disabled_user_back_to_active(auth_app: FastAPI) -> None:
-    client = TestClient(auth_app)
-    user_id = _create(client, "alice")
-    client.post(f"/admin/users/{user_id}/disable")
+        allowed = client.post(
+            "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
+        )
+        assert allowed.status_code == 200
 
-    blocked = client.post(
-        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
-    )
-    assert blocked.status_code == 403
+    def test_enabling_an_already_active_user_is_422(self, auth_app: FastAPI) -> None:
+        client = TestClient(auth_app)
+        user_id = _create(client, "alice")
 
-    enable = client.post(f"/admin/users/{user_id}/enable")
-    assert enable.status_code == 200
-    assert enable.json()["status"] == "active"
+        res = client.post(f"/admin/users/{user_id}/enable")
 
-    allowed = client.post(
-        "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
-    )
-    assert allowed.status_code == 200
-
-
-def test_enabling_an_already_active_user_is_422(auth_app: FastAPI) -> None:
-    client = TestClient(auth_app)
-    user_id = _create(client, "alice")
-
-    res = client.post(f"/admin/users/{user_id}/enable")
-
-    assert res.status_code == 422
+        assert res.status_code == 422
 
 
 def test_disable_refuses_to_disable_self(app: FastAPI, db: Session) -> None:
@@ -410,7 +410,7 @@ def test_disable_refuses_to_disable_self(app: FastAPI, db: Session) -> None:
         db, role=UserRole.ADMIN
     )  # a spare, so this hits self-refusal, not last-admin
     with new_session() as session:
-        my_id = session.query(User).filter_by(username="system").one().id
+        my_id = admin_user(session).id
 
     res = TestClient(app).post(f"/admin/users/{my_id}/disable")
 
@@ -422,7 +422,7 @@ def test_disable_refuses_to_disable_self(app: FastAPI, db: Session) -> None:
 
 def test_demoting_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
     with new_session() as session:
-        sole_admin_id = session.query(User).filter_by(username="system").one().id
+        sole_admin_id = admin_user(session).id
 
     res = TestClient(app).patch(
         f"/admin/users/{sole_admin_id}/role", json={"role": "member"}
@@ -446,7 +446,7 @@ def test_demoting_an_admin_with_a_spare_succeeds(app: FastAPI, db: Session) -> N
 
 def test_disabling_the_sole_admin_is_409(app: FastAPI, db: Session) -> None:
     with new_session() as session:
-        sole_admin_id = session.query(User).filter_by(username="system").one().id
+        sole_admin_id = admin_user(session).id
 
     res = TestClient(app).post(f"/admin/users/{sole_admin_id}/disable")
 

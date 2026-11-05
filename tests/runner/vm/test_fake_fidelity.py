@@ -1,8 +1,8 @@
 """One started `VmHost` per leg, the same `VmHost`/`Vm` operations on both.
 
-The `fake` leg runs everywhere over `fake_sdk.py`, the `kvm`-marked `real` leg
-runs the same cases against the SDK, so a case failing only on `real` is a lie
-in the fake.
+The `fake` leg runs everywhere over `tests/support/fakes/sdk.py`, the
+`kvm`-marked `real` leg runs the same cases against the SDK, so a case failing
+only on `real` is a lie in the fake.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from microsandbox import ExecEventType, MicrosandboxError
 from runner.errors import VmBusyError
 from runner.vm.host import LABEL_KIND, VmCap, VmHost
 from runner.vm.mounts import STOP_TIMEOUT
-from tests.runner.vm.fake_sdk import install_fake_sdk
+from tests.support.fakes.sdk import install_fake_sdk
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable

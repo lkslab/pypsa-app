@@ -22,27 +22,25 @@ from pypsa_app.backend.schemas.turn import (
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.workdir import tree
 from runner.errors import EnvInstallError
-from tests.helpers.agent import (
+from tests.support.agent import (
     EXEC_TOOLS,
-    MANIFEST,
-    FakeEnvs,
     deps_for,
     local_exec,
     run_context,
     tool_names,
 )
-from tests.helpers.agent_services import (
+from tests.support.agent_services import (
     STARTED,
-    BusyExecutor,
-    RecordingExecutor,
     stub_live_run,
     stub_service,
     stub_workflow,
 )
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_member, add_user
-from tests.helpers.workdir import add_live_run
-from tests.runner.fakes import write_fake_pixi
+from tests.support.fakes.envs import MANIFEST, FakeEnvs
+from tests.support.fakes.executor import BusyExecutor, RecordingExecutor
+from tests.support.pixi import write_fake_pixi
+from tests.support.settings import settings_override
+from tests.support.users import add_member, add_user
+from tests.support.workdir import add_live_run
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -195,8 +193,8 @@ async def test_run_python_passes_the_script_as_stdin_and_leaves_no_stage_file(
     await exec_tools.run_python(run_context(deps), "print(1)")
 
     [call] = rec.calls
-    assert call["stdin"] == "print(1)"
-    assert call["argv"] == [deps.exec.config.python, "-"]
+    assert call.stdin == "print(1)"
+    assert call.argv == [deps.exec.config.python, "-"]
     assert [p for p in _project_path(deps).rglob("*") if ".git" not in p.parts] == []
     assert list(_project_path(deps).rglob(".stage-*")) == []
 
@@ -207,8 +205,8 @@ async def test_run_python_runs_as_the_tool_job_class(deps: TurnDeps) -> None:
 
     await exec_tools.run_python(run_context(deps), "print(1)")
 
-    assert rec.calls[0]["job"] == "tool"
-    assert rec.calls[0]["timeout"] == deps.exec.config.timeout
+    assert rec.calls[0].job == "tool"
+    assert rec.calls[0].timeout == deps.exec.config.timeout
 
 
 async def test_run_python_output_cap_truncates(deps: TurnDeps) -> None:
@@ -395,7 +393,7 @@ async def test_run_shell_idle_passes_a_writable_workdir(deps: TurnDeps) -> None:
 
     await exec_tools.run_shell(run_context(deps), "ls")
 
-    assert recorder.calls[0]["workdir_readonly"] is False
+    assert recorder.calls[0].policy.workdir_readonly is False
 
 
 async def test_run_shell_while_live_passes_a_read_only_workdir(
@@ -407,7 +405,7 @@ async def test_run_shell_while_live_passes_a_read_only_workdir(
 
     await exec_tools.run_shell(run_context(deps), "ls")
 
-    assert recorder.calls[0]["workdir_readonly"] is True
+    assert recorder.calls[0].policy.workdir_readonly is True
 
 
 async def test_run_shell_under_local_executor_while_live_reports_the_refusal(
@@ -429,8 +427,8 @@ async def test_dry_run_while_live_passes_a_read_only_workdir(
 
     await exec_tools.dry_run(run_context(deps))
 
-    assert recorder.calls[0]["job"] == "dryrun"
-    assert recorder.calls[0]["workdir_readonly"] is True
+    assert recorder.calls[0].job == "dryrun"
+    assert recorder.calls[0].policy.workdir_readonly is True
 
 
 async def test_run_shell_reports_a_live_run_lookup_failure_as_an_error(
@@ -502,7 +500,7 @@ async def test_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:
         run_context(deps), targets=["all"], configfile="config.yaml", extra_args=["-p"]
     )
 
-    argv = rec.calls[0]["argv"]
+    argv = rec.calls[0].argv
     assert argv == [
         *PIXI_PREFIX,
         "snakemake",
@@ -526,7 +524,7 @@ async def test_dry_run_keeps_n_even_with_conflicting_args(
         run_context(deps), extra_args=["--forceall", "--cores", "8"]
     )
 
-    argv = rec.calls[0]["argv"]
+    argv = rec.calls[0].argv
     assert argv[:7] == [*PIXI_PREFIX, "snakemake", "-n"]
     assert argv == [*PIXI_PREFIX, "snakemake", "-n", "--forceall", "--cores", "8"]
 
@@ -538,7 +536,7 @@ async def test_dry_run_spawns_the_executors_pixi(deps: TurnDeps) -> None:
 
     await exec_tools.dry_run(run_context(deps))
 
-    assert rec.calls[0]["argv"][:2] == ["/opt/pixi/bin/pixi", "run"]
+    assert rec.calls[0].argv[:2] == ["/opt/pixi/bin/pixi", "run"]
 
 
 async def test_dry_run_names_a_pixi_it_cannot_start(
@@ -597,7 +595,7 @@ async def test_dry_run_merges_repeated_sticky_flags(
         ],
     )
 
-    assert rec.calls[0]["argv"] == [
+    assert rec.calls[0].argv == [
         *PIXI_PREFIX,
         "snakemake",
         "-n",
@@ -645,9 +643,9 @@ async def test_dry_run_uses_dryrun_timeout_and_job_class(
 
     await exec_tools.dry_run(run_context(deps))
 
-    assert rec.calls[0]["timeout"] == 99
-    assert rec.calls[0]["job"] == "dryrun"
-    assert rec.calls[0]["cwd"] == _project_path(deps)
+    assert rec.calls[0].timeout == 99
+    assert rec.calls[0].job == "dryrun"
+    assert rec.calls[0].cwd == _project_path(deps)
 
 
 async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
@@ -726,7 +724,7 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
 
     assert "error" not in result
     assert len(rec.calls) == 1
-    assert rec.calls[0]["argv"] == ["/bin/sh", "-c", command]
+    assert rec.calls[0].argv == ["/bin/sh", "-c", command]
 
 
 async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:

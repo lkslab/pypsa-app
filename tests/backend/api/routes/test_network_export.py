@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router
 from pypsa_app.backend.settings import settings
-from tests.helpers.networks import (
+from tests.support.networks import (
     RecordedNetwork,
     add_project_record,
     add_record_network,
@@ -24,18 +24,18 @@ from tests.helpers.networks import (
     solved,
     write_record_network,
 )
-from tests.helpers.users import admin_user
+from tests.support.users import admin_user
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((router, "/projects"),)
 
 
 @pytest.fixture

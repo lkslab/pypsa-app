@@ -8,20 +8,15 @@ from __future__ import annotations
 
 from pypsa_app.backend.schemas.charts import CHART_VARIANTS, MAX_NETWORKS
 from pypsa_app.backend.services.charts.definition import source_of
-from tests.benchmarks import (
-    test_chart_render,
-    test_export,
-    test_map,
-    test_record_open,
-)
+from tests.benchmarks import case_ids
 from tests.benchmarks.budgets import BUDGETS
 from tests.benchmarks.chart_cases import BENCH_CASES
 
 ALL_CASE_IDS: tuple[str, ...] = (
-    *test_record_open.CASE_IDS,
-    *test_export.CASE_IDS,
-    *test_map.CASE_IDS,
-    *test_chart_render.CASE_IDS,
+    *case_ids.RECORD_OPEN,
+    *case_ids.EXPORT,
+    *case_ids.MAP,
+    *case_ids.CHART_RENDER,
 )
 
 
@@ -57,4 +52,4 @@ def test_case_names_are_unique() -> None:
 
 
 def test_max_networks_is_the_largest_k() -> None:
-    assert max(test_chart_render._KS) == MAX_NETWORKS
+    assert max(case_ids.KS) == MAX_NETWORKS

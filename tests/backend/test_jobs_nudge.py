@@ -23,7 +23,8 @@ from pypsa_app.backend.jobs_nudge import (
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.settings import JOB_KINDS, JobKind
 from pypsa_app.backend.settings import current as current_settings
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
+from tests.support.waiting import async_wait_for
 
 
 def _nudge_params() -> list:
@@ -62,9 +63,24 @@ async def _timed_wait(nudge: JobNudge, limit: float, kinds=JOB_KINDS) -> float:
     return time.monotonic() - start
 
 
+def _memory(nudge: JobNudge) -> MemoryJobNudge:
+    """The in-memory nudge a Redis one feeds from its listener."""
+    return nudge if isinstance(nudge, MemoryJobNudge) else nudge._inner  # type: ignore[attr-defined]
+
+
+async def _until_waiting(nudge: JobNudge) -> None:
+    inner = _memory(nudge)
+    await async_wait_for(
+        lambda: True if inner._waiter is not None else None,
+        timeout=5,
+        interval=0.01,
+        message="the waiter never started waiting",
+    )
+
+
 async def test_publish_wakes_a_concurrent_waiter(nudge: JobNudge) -> None:
     waiter = asyncio.create_task(_timed_wait(nudge, 10.0))
-    await asyncio.sleep(0.1)
+    await _until_waiting(nudge)
 
     nudge.publish("turn")
 
@@ -74,7 +90,13 @@ async def test_publish_wakes_a_concurrent_waiter(nudge: JobNudge) -> None:
 async def test_a_nudge_between_two_waits_is_not_lost(nudge: JobNudge) -> None:
     await nudge.wait(0.05, JOB_KINDS)
     nudge.publish("run")
-    await asyncio.sleep(0.2)  # Redis delivers asynchronously
+    inner = _memory(nudge)
+    await async_wait_for(  # Redis delivers asynchronously
+        lambda: True if inner._pending else None,
+        timeout=5,
+        interval=0.01,
+        message="the nudge was never delivered",
+    )
 
     assert await _timed_wait(nudge, 10.0) < 1.0
 
@@ -95,7 +117,7 @@ async def test_a_kind_outside_the_served_set_is_dropped(nudge: JobNudge) -> None
 async def test_publish_from_another_thread_wakes_the_memory_waiter() -> None:
     nudge = MemoryJobNudge()
     waiter = asyncio.create_task(_timed_wait(nudge, 10.0))
-    await asyncio.sleep(0.05)
+    await _until_waiting(nudge)
 
     await asyncio.to_thread(nudge.publish, "clone")
 

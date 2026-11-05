@@ -6,14 +6,14 @@ import hashlib
 import uuid
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.models import Report, ReportCell
 from pypsa_app.backend.services.reports import cells
-from tests.helpers.reports import cell_hash, doc
-from tests.helpers.users import add_project, admin_user
+from tests.support.reports import cell_hash, doc
+from tests.support.users import add_project, admin_user
 
 PRINT_CELL = "print('hi')"
 EXPR_CELL = "1 + 1"
@@ -21,8 +21,14 @@ FAIL_CELL = "1 / 0"
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((reports_router, "/reports"), mode="server")
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server"}
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((reports_router, "/reports"),)
 
 
 # ---------------------------------------------------------------------------

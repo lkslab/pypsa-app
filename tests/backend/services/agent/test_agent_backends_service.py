@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -27,16 +26,17 @@ from pypsa_app.backend.services.runs.backends_file import load_backends_file
 from pypsa_app.backend.services.runs.compute import compute_backend_for
 from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.settings import settings
-from tests.helpers.settings import settings_override
-from tests.helpers.users import editor_access
-from tests.runner.slurm_shim import write_slurm_profile, write_slurm_shims
+from tests.support.settings import settings_override
+from tests.support.slurm_shim import write_slurm_profile, write_slurm_shims
+from tests.support.users import editor_access
 
 ACCESS = editor_access(Project(name="p"))
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(mode="local")
+def settings_overrides() -> dict[str, object]:
+    """Local mode, which has no postgres leg."""
+    return {"mode": "local"}
 
 
 @pytest.fixture
@@ -62,9 +62,7 @@ def _rows(db: Session) -> dict[str, ComputeBackendRow]:
     return {r.name: r for r in db.scalars(select(ComputeBackendRow)).all()}
 
 
-async def test_add_backend_writes_and_syncs(
-    app: FastAPI, db: Session, shim_dir: Path
-) -> None:
+async def test_add_backend_writes_and_syncs(db: Session, shim_dir: Path) -> None:
     result = await add_backend(db, ACCESS, alias="z3")
 
     assert result.name == "z3"
@@ -83,7 +81,7 @@ async def test_add_backend_writes_and_syncs(
 
 
 async def test_add_backend_keeps_comments_and_existing_entries(
-    app: FastAPI, db: Session, shim_dir: Path
+    db: Session, shim_dir: Path
 ) -> None:
     before = (
         "# my clusters\nbackends:\n  # zecm at TU Berlin\n"
@@ -106,7 +104,6 @@ async def test_add_backend_keeps_comments_and_existing_entries(
 
 
 async def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
-    app: FastAPI,
     db: Session,
     shim_dir: Path,
     tmp_path: Path,
@@ -130,7 +127,6 @@ async def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
 
 
 async def test_add_backend_refuses_when_sinfo_fails(
-    app: FastAPI,
     db: Session,
     shim_dir: Path,
     tmp_path: Path,
@@ -154,7 +150,6 @@ async def test_add_backend_refuses_when_sinfo_fails(
 
 
 async def test_add_backend_maps_a_profile_probe_transport_failure_to_unavailable(
-    app: FastAPI,
     db: Session,
     shim_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -176,7 +171,7 @@ async def test_add_backend_maps_a_profile_probe_transport_failure_to_unavailable
 
 @pytest.mark.parametrize("name", ["z3", "local"])
 async def test_add_backend_refuses_an_existing_name(
-    app: FastAPI, db: Session, shim_dir: Path, name: str
+    db: Session, shim_dir: Path, name: str
 ) -> None:
     before = "backends:\n- {name: z3, type: slurm-ssh, host: z3}\n"
     settings.backends_file_path.write_text(before)
@@ -188,9 +183,7 @@ async def test_add_backend_refuses_an_existing_name(
     assert settings.backends_file_path.read_text() == before
 
 
-async def test_add_backend_refuses_in_server_mode(
-    app: FastAPI, db: Session, shim_dir: Path
-) -> None:
+async def test_add_backend_refuses_in_server_mode(db: Session, shim_dir: Path) -> None:
     settings_override(mode="server")
 
     with pytest.raises(ForbiddenError):
@@ -201,7 +194,6 @@ async def test_add_backend_refuses_in_server_mode(
 
 
 async def test_add_backend_reports_a_missing_profile_and_still_writes(
-    app: FastAPI,
     db: Session,
     shim_dir: Path,
     tmp_path: Path,
@@ -219,7 +211,7 @@ async def test_add_backend_reports_a_missing_profile_and_still_writes(
 
 
 async def test_add_backend_name_defaults_to_the_alias_and_another_name_is_taken(
-    app: FastAPI, db: Session, shim_dir: Path
+    db: Session, shim_dir: Path
 ) -> None:
     result = await add_backend(db, ACCESS, alias="z3", name="zib")
 
@@ -228,7 +220,7 @@ async def test_add_backend_name_defaults_to_the_alias_and_another_name_is_taken(
 
 
 async def test_add_backend_rejects_a_relative_remote_root(
-    app: FastAPI, db: Session, shim_dir: Path
+    db: Session, shim_dir: Path
 ) -> None:
     with pytest.raises(UnprocessableError) as exc:
         await add_backend(db, ACCESS, alias="z3", remote_root="scratch/pypsa-app")
@@ -238,7 +230,7 @@ async def test_add_backend_rejects_a_relative_remote_root(
 
 
 async def test_add_backend_refuses_a_file_it_cannot_append_to(
-    app: FastAPI, db: Session, shim_dir: Path
+    db: Session, shim_dir: Path
 ) -> None:
     before = "backends: []\n"
     settings.backends_file_path.write_text(before)
@@ -252,7 +244,7 @@ async def test_add_backend_refuses_a_file_it_cannot_append_to(
 
 
 async def test_add_backend_refuses_a_malformed_file_without_its_path(
-    app: FastAPI, db: Session, shim_dir: Path
+    db: Session, shim_dir: Path
 ) -> None:
     before = "backends:\n- {name: broken, type: nope}\n"
     settings.backends_file_path.write_text(before)
@@ -266,7 +258,7 @@ async def test_add_backend_refuses_a_malformed_file_without_its_path(
 
 
 async def test_add_backend_treats_an_empty_remote_root_as_unset(
-    app: FastAPI, db: Session, shim_dir: Path
+    db: Session, shim_dir: Path
 ) -> None:
     result = await add_backend(db, ACCESS, alias="z3", remote_root="")
 

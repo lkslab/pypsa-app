@@ -28,7 +28,7 @@ from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.edit import check_study
 from pypsa_app.backend.services.study.stage import session_stage, study_stage
 from pypsa_app.backend.workdir.paths import project_dir
-from tests.helpers.agent import (
+from tests.support.agent import (
     bare_deps,
     instructions_text,
     local_exec,
@@ -36,9 +36,9 @@ from tests.helpers.agent import (
     tool_names,
     turn_input_for,
 )
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.settings import settings_override
-from tests.helpers.study import (
+from tests.support.agent_llm import seed_agent_models
+from tests.support.settings import settings_override
+from tests.support.study import (
     CORE_SPECS,
     EUR_URL,
     FIXTURE_URL,
@@ -49,16 +49,15 @@ from tests.helpers.study import (
 )
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.services.agent.turn_input import TurnInput
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    """The db fixture wants an app; a bare server-mode one, no routes needed."""
-    return app_factory(mode="server")
+def settings_overrides() -> dict[str, object]:
+    """Server mode on both database legs."""
+    return {"mode": "server"}
 
 
 def _session(

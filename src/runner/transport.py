@@ -3,7 +3,7 @@
 A `Transport` is the seam between backend orchestration (`ShellBackend`, built
 on top of it) and where a command actually executes. Swapping the transport
 swaps the target without touching orchestration code. `FakeTransport`
-(`tests/runner/fakes.py`) swaps it again for tests that need neither a
+(`tests/support/fakes/transport.py`) swaps it again for tests that need neither a
 real filesystem nor real processes.
 
 Liveness, termination and release take `(job_id, workdir)` rather than a raw

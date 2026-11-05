@@ -10,8 +10,7 @@ import pytest
 from recordstats.query import StatisticsQuery
 from tests.recordstats import fixtures
 from tests.recordstats.cases import CASES, case_params
-from tests.recordstats.conftest import require_stats_group
-from tests.recordstats.fixtures import FixtureStore, group_of
+from tests.recordstats.fixtures import FixtureStore, group_of, require_stats_group
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

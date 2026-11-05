@@ -11,8 +11,8 @@ from pypsa_app.backend.workdir.guest_stat import (
     guest_symlink_target,
     read_guest_stat,
 )
-from tests.helpers.xattr import plant_guest_stat as _plant_guest_stat
-from tests.helpers.xattr import plant_raw_guest_stat
+from tests.support.xattr import plant_guest_stat as _plant_guest_stat
+from tests.support.xattr import plant_raw_guest_stat
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -19,9 +19,9 @@ from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs
 from tests.backend.agent.loop.helpers import MONITOR_ID, _created, _exec_request
-from tests.helpers.agent import EXEC_CONFIG, collect_events, make_turn, of
-from tests.helpers.agent_llm import patch_build_model
-from tests.helpers.agent_services import stub_service
+from tests.support.agent import EXEC_CONFIG, collect_events, make_turn, of
+from tests.support.agent_llm import patch_build_model
+from tests.support.agent_services import stub_service
 
 
 def test_turn_deps_carry_no_exec_without_the_turns_exec_config() -> None:

@@ -27,7 +27,7 @@ from pypsa_app.backend.services.charts.encoding import MAX_SERIES
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.presets import PRESETS, presets_prose
 from recordstats import METRICS, StatisticsParams
-from tests.helpers.agent import (
+from tests.support.agent import (
     bare_deps,
     deps_for,
     instructions_text,
@@ -35,7 +35,7 @@ from tests.helpers.agent import (
     run_context,
     tool_names,
 )
-from tests.helpers.agent_services import stub_service
+from tests.support.agent_services import stub_service
 
 RAW_GUIDE = TREE.family("charts")
 CHART_GUIDE = charts_tools.instructions(run_context(bare_deps())) or ""

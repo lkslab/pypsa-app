@@ -1,7 +1,7 @@
 """Contract suite for `ComputeBackend`: identical assertions against both adapters.
 
 Each test builds a fresh git checkout and a fake `pixi`
-(`tests.runner.fakes.write_fake_pixi`), then drives the same
+(`tests.support.pixi.write_fake_pixi`), then drives the same
 `ComputeBackend` surface through whichever adapter the `kind` fixture
 parametrizes: `ComputeAdapter` over a real in-process
 `ShellBackend`/`ProcessTransport` (`local`), the same over an `ExecHostClient`
@@ -14,7 +14,6 @@ other is a compliance gap in that adapter, not a test bug.
 from __future__ import annotations
 
 import asyncio
-import os
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,8 +21,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
-from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
-from pypsa_app.backend.services.runs.compute import slurm_transport
 from pypsa_app.backend.services.runs.compute.adapter import (
     ComputeAdapter,
     slurm_backend,
@@ -41,17 +38,16 @@ from runner.pixi import PixiLayout
 from runner.transports.process import ProcessTransport
 from runner.transports.slurm_ssh import SlurmSshTransport
 from runner.vm import MicroVMTransport, VmCap, VmHost
-from tests.helpers.events import progress
-from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
-from tests.helpers.git import git
-from tests.runner.fakes import write_fake_pixi
-from tests.runner.slurm_shim import write_slurm_profile, write_slurm_shims
+from tests.support.events import progress
+from tests.support.fakes.exec_host import exec_host_over_asgi, exec_host_settings
+from tests.support.git import git
+from tests.support.pixi import write_fake_pixi
+from tests.support.runner import build_slurm_transport, wait_for_state
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
-    from runner.models import JobStatusResponse
 
 JOB_ID = "job-1"
 MICROVM_LAUNCH_TIMEOUT = 60.0
@@ -93,24 +89,8 @@ def kind(request: pytest.FixtureRequest) -> str:
 def _build_slurm_backend(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> ComputeBackend:
-    shim_dir = write_slurm_shims(tmp_path / "shims")
-    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    write_slurm_profile(tmp_path / "xdg")
-    key_path = tmp_path / "id_ed25519"
-    known_hosts = tmp_path / "known_hosts"
-    key_path.touch()
-    known_hosts.touch()
-    spec = SlurmSshBackendSpec(
-        name="cluster",
-        type="slurm-ssh",
-        host="cluster",
-        user="u",
-        key_path=str(key_path),
-        known_hosts=str(known_hosts),
-        remote_root=str(tmp_path / "remote"),
-    )
-    return slurm_backend(slurm_transport(spec), spec)
+    transport, spec = build_slurm_transport(tmp_path, monkeypatch)
+    return slurm_backend(transport, spec)
 
 
 async def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend:
@@ -219,31 +199,6 @@ def wait_budget(kind: str) -> float:
     return MICROVM_LAUNCH_TIMEOUT if kind == "microvm" else 10.0
 
 
-async def _wait_for_exit(
-    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float
-) -> JobStatusResponse:
-    status = await backend.status(job_id, workdir)
-    elapsed = 0.0
-    while status.state != "exited" and elapsed < timeout_s:
-        await asyncio.sleep(0.1)
-        elapsed += 0.1
-        status = await backend.status(job_id, workdir)
-    assert status.state == "exited", f"job never exited in time: {status}"
-    return status
-
-
-async def _wait_for_running(
-    backend: ComputeBackend, job_id: str, workdir: str, *, timeout_s: float
-) -> None:
-    status = await backend.status(job_id, workdir)
-    elapsed = 0.0
-    while status.state != "running" and elapsed < timeout_s:
-        await asyncio.sleep(0.1)
-        elapsed += 0.1
-        status = await backend.status(job_id, workdir)
-    assert status.state == "running", f"job never started in time: {status}"
-
-
 async def test_create_then_status_reaches_exited_with_console_tail(
     make_backend: Callable[..., Awaitable[ComputeBackend]],
     workdir: Path,
@@ -252,7 +207,9 @@ async def test_create_then_status_reaches_exited_with_console_tail(
     backend = await make_backend(lines=["line one", "line two"], sleep=0.2)
 
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    final = await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
+    final = await wait_for_state(
+        backend, JOB_ID, str(workdir), "exited", timeout=wait_budget
+    )
 
     assert final.exit_code == 0
     tail = await backend.tail(JOB_ID, str(workdir), "console", 0)
@@ -286,7 +243,7 @@ async def test_events_tail_returns_the_fakes_lines_and_advances_offset(
 ) -> None:
     backend = await make_backend(events=[progress(1, 2)], sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
+    await wait_for_state(backend, JOB_ID, str(workdir), "exited", timeout=wait_budget)
 
     tail = await backend.tail(JOB_ID, str(workdir), "events", 0)
 
@@ -312,7 +269,7 @@ async def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
     backend = await make_backend(sleep=30.0)
     status, _ = await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
     assert status.state in ("queued", "running")
-    await _wait_for_running(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
+    await wait_for_state(backend, JOB_ID, str(workdir), "running", timeout=wait_budget)
 
     result = await backend.cancel(JOB_ID, str(workdir))
 
@@ -327,7 +284,7 @@ async def test_delete_removes_the_control_directory(
 ) -> None:
     backend = await make_backend(sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
+    await wait_for_state(backend, JOB_ID, str(workdir), "exited", timeout=wait_budget)
 
     await backend.delete(JOB_ID, str(workdir))
 
@@ -345,7 +302,7 @@ async def test_collect_returns_an_empty_result_after_a_clean_run(
     empty here too."""
     backend = await make_backend(sleep=0.1)
     await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-    await _wait_for_exit(backend, JOB_ID, str(workdir), timeout_s=wait_budget)
+    await wait_for_state(backend, JOB_ID, str(workdir), "exited", timeout=wait_budget)
 
     result = await backend.collect(JOB_ID, str(workdir), None)
 

@@ -19,13 +19,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from tests.helpers.networks import RecordedNetwork, write_record_network
+from tests.support.networks import RecordedNetwork, write_record_network
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     import httpx
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
 
 BUS_COUNT = 12
 DC_BUS_COUNT = 6
@@ -33,8 +33,8 @@ GENERATOR_COUNT = 4
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((networks_router, "/projects"),)
 
 
 @pytest.fixture

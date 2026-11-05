@@ -18,8 +18,8 @@ from pypsa_app.backend.services.agent.turn_sink import (
     Usage,
 )
 from tests.backend.agent.loop.helpers import _exec_request, _request, _stub_networks
-from tests.helpers.agent import collect_events, of, tool_calls
-from tests.helpers.agent_llm import patch_build_model
+from tests.support.agent import collect_events, of, tool_calls
+from tests.support.agent_llm import patch_build_model
 
 
 async def test_plain_text_turn(monkeypatch: pytest.MonkeyPatch) -> None:

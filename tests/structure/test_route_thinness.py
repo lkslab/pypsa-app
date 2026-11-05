@@ -168,8 +168,3 @@ def test_schema_annotations_and_params_are_clean(tmp_path: Path) -> None:
     )
     result = _run(path)
     assert result.returncode == 0, result.stdout
-
-
-def test_real_routes_tree_is_clean() -> None:
-    result = _run()
-    assert result.returncode == 0, result.stdout

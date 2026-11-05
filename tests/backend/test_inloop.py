@@ -109,7 +109,7 @@ async def test_cancel_flag_settles_cancel_outcome() -> None:
 
     async def run(_b, _s, _sig) -> str:
         started.set()
-        await asyncio.sleep(WAIT)
+        await asyncio.Event().wait()  # parked until the test cancels it
         return "done"
 
     driver = asyncio.create_task(_drive(sink, run, signals))
@@ -126,7 +126,7 @@ async def test_gone_sink_finishes_nothing() -> None:
 
     async def run(_b, _s, _sig) -> str:
         started.set()
-        await asyncio.sleep(WAIT)
+        await asyncio.Event().wait()  # parked until the test cancels it
         return "done"
 
     driver = asyncio.create_task(_drive(sink, run))
@@ -143,7 +143,7 @@ async def test_cancelled_driver_settles_drain_and_reraises() -> None:
 
     async def run(_b, _s, _sig) -> str:
         started.set()
-        await asyncio.sleep(WAIT)
+        await asyncio.Event().wait()  # parked until the test cancels it
         return "done"
 
     driver = asyncio.create_task(_drive(sink, run))
@@ -179,7 +179,7 @@ async def test_cancel_during_terminal_finish_settles_drain_and_reraises() -> Non
             if not self.finished:
                 self.finished.append(outcome)
                 blocked.set()
-                await asyncio.sleep(WAIT)
+                await asyncio.Event().wait()  # parked until the test cancels it
                 return
             await super().finish(outcome)
 

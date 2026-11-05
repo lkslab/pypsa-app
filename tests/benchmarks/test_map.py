@@ -8,7 +8,7 @@ import pytest
 
 from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.services.map.values import network_source_values
-from tests.helpers.bench import check_budget, measure
+from tests.support.bench import check_budget, measure
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -17,10 +17,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.benchmark
 
 REPEAT = 20
-_CASES = ("map.geo", "map.values.static", "map.values.stepped")
-CASE_IDS: tuple[str, ...] = tuple(
-    f"{case}.{scale}" for scale in ("scale", "small") for case in _CASES
-)
 
 
 def _run(case: str, scale: str, call: Callable[[], object]) -> None:

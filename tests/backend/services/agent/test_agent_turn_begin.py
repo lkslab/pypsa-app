@@ -22,11 +22,11 @@ from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.networks.verdicts import read_verdicts
 from pypsa_app.backend.workdir.paths import project_dir
-from tests.helpers.agent import seed_turn
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_member, add_project, add_user
+from tests.support.agent import seed_turn
+from tests.support.agent_llm import seed_agent_models
+from tests.support.jobs import drain_jobs
+from tests.support.settings import settings_override
+from tests.support.users import add_member, add_project, add_user
 
 
 def _ready(db: Session) -> None:

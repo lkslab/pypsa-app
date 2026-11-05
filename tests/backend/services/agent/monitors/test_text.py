@@ -14,7 +14,6 @@ from sqlalchemy import func, select
 from tests.backend.services.agent.monitors.helpers import _fired_run_monitor, _monitor
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
 
@@ -48,21 +47,21 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandler,
     LogHandlerSettings,
 )
-from tests.helpers.agent import (
+from tests.support.agent import (
     evaluate_monitors,
     open_interactive,
 )
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.agent_monitors import (
+from tests.support.agent_llm import seed_agent_models
+from tests.support.agent_monitors import (
     add_run,
     add_session,
     add_study_run,
     arm_run,
     fail_job,
 )
-from tests.helpers.networks import add_network as _add_network
-from tests.helpers.study import study_for
-from tests.helpers.users import add_project, add_user, editor_access
+from tests.support.networks import add_network as _add_network
+from tests.support.study import study_for
+from tests.support.users import add_project, add_user, editor_access
 
 
 def add_network(*, project: Project, run: Run, name: str) -> str:
@@ -80,7 +79,7 @@ def _make_ready(db: Session) -> None:
 
 
 def test_run_outcome_text_includes_networks_bundle_and_log_tail(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -119,7 +118,7 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
 
 
 def test_run_outcome_text_does_not_enqueue_or_commit_reconcile_work(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -162,7 +161,6 @@ def test_run_outcome_text_does_not_enqueue_or_commit_reconcile_work(
     ],
 )
 def test_run_outcome_text_points_at_the_diagnostician_by_bundle_verdict(
-    app: FastAPI,
     db: Session,
     monkeypatch: pytest.MonkeyPatch,
     verdict: str,
@@ -198,9 +196,7 @@ def test_run_outcome_text_points_at_the_diagnostician_by_bundle_verdict(
     assert f"get_run_status({run.id})" in text
 
 
-def test_run_outcome_text_log_tail_degrades_without_a_log_file(
-    app: FastAPI, db: Session
-) -> None:
+def test_run_outcome_text_log_tail_degrades_without_a_log_file(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -231,7 +227,7 @@ _CACHE_TRACEBACK = (
 
 
 def test_run_outcome_text_leads_with_the_plugins_paired_exception(
-    app: FastAPI, db: Session, tmp_path
+    db: Session, tmp_path
 ) -> None:
     """Snakemake's real record order, ERROR (class name only, traceback as
     message) then JOB_ERROR, through the plugin, the projection and the text."""
@@ -295,7 +291,7 @@ def _reload_run(db: Session, run: Run) -> Run:
 
 
 def test_run_outcome_text_keeps_the_tail_when_an_enriched_job_has_no_cause(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -321,7 +317,7 @@ def test_run_outcome_text_keeps_the_tail_when_an_enriched_job_has_no_cause(
 
 
 def test_run_outcome_text_keeps_the_tail_when_no_job_has_an_exception(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -347,9 +343,7 @@ def test_run_outcome_text_keeps_the_tail_when_no_job_has_an_exception(
     assert "get_run_status" in text
 
 
-def test_run_outcome_text_crashed_run_without_jobs_keeps_the_tail(
-    app: FastAPI, db: Session
-) -> None:
+def test_run_outcome_text_crashed_run_without_jobs_keeps_the_tail(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -370,7 +364,7 @@ def test_run_outcome_text_crashed_run_without_jobs_keeps_the_tail(
 
 
 async def test_a_bundle_run_without_a_verdict_row_stays_armed_until_it_exists(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -403,7 +397,7 @@ async def test_a_bundle_run_without_a_verdict_row_stays_armed_until_it_exists(
     assert monitor.outcome["status"] == "COMPLETED"
 
 
-async def test_a_plain_run_fires_on_status_alone(app: FastAPI, db: Session) -> None:
+async def test_a_plain_run_fires_on_status_alone(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -417,7 +411,7 @@ async def test_a_plain_run_fires_on_status_alone(app: FastAPI, db: Session) -> N
 
 
 async def test_a_bundle_run_awaiting_its_verdict_does_not_expire_at_the_deadline(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -448,7 +442,7 @@ def _monitor_rows(db: Session, run: Run) -> list[AgentMonitor]:
 
 
 async def test_first_failed_job_stamps_early_fired_at_on_the_one_row(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -472,7 +466,7 @@ async def test_first_failed_job_stamps_early_fired_at_on_the_one_row(
     assert _monitor_rows(db, run) == [monitor]
 
 
-async def test_a_second_tick_stamps_nothing_more(app: FastAPI, db: Session) -> None:
+async def test_a_second_tick_stamps_nothing_more(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -493,7 +487,7 @@ async def test_a_second_tick_stamps_nothing_more(app: FastAPI, db: Session) -> N
 
 
 async def test_the_terminal_status_fires_the_row_after_the_early_wake(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -516,7 +510,7 @@ async def test_the_terminal_status_fires_the_row_after_the_early_wake(
 
 
 async def test_a_terminal_in_the_same_tick_fires_the_row_with_no_early_stamp(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -532,9 +526,7 @@ async def test_a_terminal_in_the_same_tick_fires_the_row_with_no_early_stamp(
     assert monitor.early_fired_at is None
 
 
-async def test_arm_by_subject_row_gets_the_early_wake(
-    app: FastAPI, db: Session
-) -> None:
+async def test_arm_by_subject_row_gets_the_early_wake(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -558,7 +550,7 @@ async def test_arm_by_subject_row_gets_the_early_wake(
 
 
 async def test_evaluate_enqueues_one_delivery_per_session_with_a_pending_wake(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -581,7 +573,7 @@ async def test_evaluate_enqueues_one_delivery_per_session_with_a_pending_wake(
 
 
 async def test_evaluate_enqueues_nothing_for_a_session_with_an_open_delivery(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -595,7 +587,7 @@ async def test_evaluate_enqueues_nothing_for_a_session_with_an_open_delivery(
     assert db.scalar(select(func.count()).select_from(Job)) == 1
 
 
-async def test_an_early_wake_enqueues_a_delivery(app: FastAPI, db: Session) -> None:
+async def test_an_early_wake_enqueues_a_delivery(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -608,9 +600,7 @@ async def test_an_early_wake_enqueues_a_delivery(app: FastAPI, db: Session) -> N
     assert jobs_module.open_job(db, "delivery", session.id) is not None
 
 
-async def test_a_cleared_row_alone_enqueues_no_delivery(
-    app: FastAPI, db: Session
-) -> None:
+async def test_a_cleared_row_alone_enqueues_no_delivery(db: Session) -> None:
     """A cleared note rides the next turn's fold, it never wakes the session."""
     user = add_user(db)
     project = add_project(db, user)
@@ -660,9 +650,7 @@ def test_clone_outcome_text_renders_the_four_sentences() -> None:
     )
 
 
-def test_open_interactive_turn_queues_the_reply_and_its_job(
-    app: FastAPI, db: Session
-) -> None:
+def test_open_interactive_turn_queues_the_reply_and_its_job(db: Session) -> None:
     _make_ready(db)
     user = add_user(db)
     project = add_project(db, user)

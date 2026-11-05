@@ -13,7 +13,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from tests.integration.conftest import BOOTSTRAP_USER
+from tests.integration.helpers import BOOTSTRAP_USER
 
 # For the throwaway accounts this file creates. Clears the server's 8-character
 # floor, and is deliberately not the bootstrap admin's.
