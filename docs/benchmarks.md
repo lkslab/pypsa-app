@@ -233,7 +233,7 @@ passes, rounded up to two significant figures (35 for 34.59, 0.027 for 0.0264).
 The factor of 3 covers the CI runner's slower cores against the measuring host
 (an Apple M1 Pro) and the run-to-run noise at 3 to 5 samples, where p95 is the
 maximum. A case without a budget is measured and never fails. The budgets are
-literals in `tests/benchmarks/budgets.py`, and `tests/test_bench_budgets.py`
+literals in `tests/benchmarks/budgets.py`, and `tests/backend/services/charts/test_bench_budgets.py`
 fails when a case id exported by a benchmark module has no budget or a budget
 names a case that no longer exists.
 
