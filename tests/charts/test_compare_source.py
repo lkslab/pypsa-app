@@ -415,6 +415,48 @@ def test_a_network_without_the_asked_capacity_compares_as_zero(
     assert measured.rows.empty
 
 
+def test_groups_under_float_noise_are_left_out_before_the_fold() -> None:
+    # a transport panel where the aviation and shipping balances net to 1e-8
+    groups = ["EV", "oil", "rail", "bus", "kerosene", "methanol"]
+    frame = pd.DataFrame(
+        {
+            "network": ["a", "b"] * 6,
+            "panel": ["Transport"] * 12,
+            "group": [g for g in groups for _ in range(2)],
+            "sector": ["Transport"] * 12,
+            "value": [
+                1e8,
+                1.1e8,
+                -9e7,
+                -1e8,
+                2e6,
+                3e6,
+                1e6,
+                1e6,
+                3e-8,
+                -1e-8,
+                2e-8,
+                4e-8,
+            ],
+        }
+    )
+    notes: list[str] = []
+    params = CompareQuery(metric="energy_balance", by="carrier", fold=4)
+    out = compare._fold(frame, params, "stacked", notes)
+    assert sorted(out["group"].unique()) == ["EV", "bus", "oil", "rail"]
+    assert notes == ["Transport: 2 groups left out, float noise"]
+    # the fold counts what is left: the two smallest real groups fold
+    notes.clear()
+    params = CompareQuery(metric="energy_balance", by="carrier", fold=2)
+    out = compare._fold(frame, params, "stacked", notes)
+    assert sorted(out["group"].unique()) == ["EV", FOLDED, "oil"]
+    assert out.loc[out["group"] == FOLDED, "value"].tolist() == [3e6, 4e6]
+    assert notes == [
+        "Transport: 2 groups left out, float noise",
+        "Transport: 2 smaller groups summed as Other",
+    ]
+
+
 def test_a_change_under_float_noise_is_no_step() -> None:
     # a 4e-9 t difference on a 400 Mt total is the summation order
     frame = pd.DataFrame(

@@ -315,21 +315,30 @@ def _fold(
     weights: dict[str, float] | None = None,
 ) -> pd.DataFrame:
     """Per panel, the `fold` largest groups kept and the rest summed as Other
-    (the dots form leaves them out: a price is not summed)."""
+    (the dots form leaves them out: a price is not summed). A group under
+    `NOISE` of the panel's largest is solver residue (a balance that nets to
+    1e-8), not a group: it is left out first, never drawn or summed into
+    Other."""
     if params.by in ("sector", "cost_type", "none"):
         return frame
     parts: list[pd.DataFrame] = []
     for panel, part in frame.groupby("panel", sort=False):
         size = part.groupby("group")["value"].apply(lambda v: v.abs().sum())
+        where = f"{panel}: " if panel else ""
         if weights is not None:
             size = size.index.to_series().map(lambda g: weights.get(str(g), 0.0))
+        else:
+            noise = size[size < NOISE * size.max()].index
+            if len(noise):
+                notes.append(f"{where}{len(noise)} groups left out, float noise")
+                part = part[~part["group"].isin(noise)]  # noqa: PLW2901 narrowed
+                size = size.drop(noise)
         ranked = list(size.sort_values(ascending=False).index)
         if len(ranked) <= params.fold + 1:
             parts.append(part)
             continue
         kept = set(ranked[: params.fold])
         rest = part[~part["group"].isin(kept)]
-        where = f"{panel}: " if panel else ""
         if form in ("dots",) or params.metric in INTENSIVE:
             notes.append(f"{where}{len(ranked) - len(kept)} smaller groups left out")
             parts.append(part[part["group"].isin(kept)])

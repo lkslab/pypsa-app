@@ -407,6 +407,34 @@ def test_a_fold_keeps_the_largest_series_and_sums_the_rest_as_other() -> None:
     assert notes == []
 
 
+def test_float_noise_series_are_left_out_before_the_fold() -> None:
+    # a balance that nets to 1e-8 MWh beside 1e8 ones is solver residue:
+    # neither its own legend entry nor a share of Other
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2013-01-01", "2013-01-02"] * 4),
+            "carrier": ["wind"] * 2 + ["gas"] * 2 + ["oil"] * 2 + ["residue"] * 2,
+            "value": [5e8, 5e8, 3e8, 3e8, 1e8, 1e8, 3e-8, -2e-8],
+        }
+    )
+    query: dict[str, Any] = {"metric": "supply", "groupby": ["carrier"]}
+    data, _enc, notes = assign_encoding(
+        *synthetic(frame, **query, groupby_time="none"), fold=2
+    )
+    assert list(data["carrier"].unique()) == ["wind", "gas", "Other"]
+    assert data.loc[data["carrier"] == "Other", "value"].tolist() == [1e8, 1e8]
+    assert notes == [
+        "carrier: 1 series left out, float noise",
+        "carrier: 1 smaller series summed as Other",
+    ]
+    # under a wide fold the residue still goes, and nothing folds
+    data, _enc, notes = assign_encoding(
+        *synthetic(frame, **query, groupby_time="none"), fold=12
+    )
+    assert list(data["carrier"].unique()) == ["wind", "gas", "oil"]
+    assert notes == ["carrier: 1 series left out, float noise"]
+
+
 PRICES: dict[str, Any] = {
     "metric": "prices",
     "groupby": ["bus_carrier"],
@@ -516,7 +544,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "53"
+    assert ENGINE_SALT == "54"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:

@@ -16,6 +16,8 @@ __all__ = ["FOLDED", "MAX_SERIES", "assign_encoding"]
 
 # The series the smaller ones fold into; coloured as the Other sector.
 FOLDED = "Other"
+# Relative floor under which a series is float noise, not a series.
+NOISE = 1e-9
 
 TIME_COLUMNS = ("snapshot", "step")
 _STRUCTURAL = ("network", "period", "scenario")
@@ -98,7 +100,9 @@ def assign_encoding(
         )
         raise ChartRenderError(msg)
     if series is not None and fold is not None:
-        data, folded = _fold(data, series, fold, facet=facet)
+        data, folded, noise = _fold(data, series, fold, facet=facet)
+        if noise:
+            notes.append(f"{series}: {noise} series left out, float noise")
         if folded:
             notes.append(f"{series}: {folded} smaller series summed as {FOLDED}")
     if series is not None:
@@ -115,18 +119,26 @@ def assign_encoding(
 
 def _fold(
     data: pd.DataFrame, series: str, keep: int, *, facet: str | None = None
-) -> tuple[pd.DataFrame, int]:
+) -> tuple[pd.DataFrame, int, int]:
     """`data` with every series beyond the `keep` largest summed into one
-    `FOLDED` series appended last; and how many were folded.
+    `FOLDED` series appended last; how many were folded; and how many were
+    left out first as float noise.
 
     A series' size is the sum of its magnitudes over the whole frame, so
     facet panels agree on one legend; with a `facet` it is the largest share
     the series takes of any one panel, so a panel of small flows keeps its
-    own main series beside a panel of large ones.
+    own main series beside a panel of large ones. A series under `NOISE` of
+    the largest is solver residue (a balance that nets to 1e-8), not a
+    series: it is dropped before the fold rather than drawn or summed into
+    `FOLDED`.
     """
     size = _series_size(data, series, facet)
+    noise = set(size[size < NOISE * size.max()].index) if len(size) else set()
+    if noise:
+        data = data[~data[series].astype(object).isin(noise)]
+        size = size.drop(list(noise))
     if len(size) <= keep:
-        return data, 0
+        return data, 0, len(noise)
     kept = set(size.sort_values(ascending=False).index[:keep])
     names = data[series].astype(object)
     top = data[names.isin(kept)].copy()
@@ -142,7 +154,7 @@ def _fold(
     others[series] = FOLDED
     top[series] = top[series].astype(object)
     folded = pd.concat([top, others[list(data.columns)]], ignore_index=True)
-    return folded, len(size) - keep
+    return folded, len(size) - keep, len(noise)
 
 
 def _series_size(data: pd.DataFrame, series: str, facet: str | None) -> pd.Series:
