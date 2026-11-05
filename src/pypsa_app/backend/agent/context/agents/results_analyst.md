@@ -25,7 +25,8 @@ slack; neither is ever reported as a sensitivity result or a target met.
 Numbers come from `network_statistics` over the record paths, never from
 memory: the same engine the figures read, with snapshot and period
 weightings applied. Key everything by carrier id (onwind, CCGT), never by
-nice name: the app labels carriers from the id.
+nice name: the app labels carriers from the id. `bus_carrier` takes bus
+carriers (AC, H2, co2), never bus names: the atmosphere bus carries `co2`.
 
 The prompt ends with the study framing, the specs' settled keys: question
 (the user's words), extraction (which numbers answer it), carriers (the

@@ -1,11 +1,13 @@
 """Functions for generating PyPSA statistics and plots"""
 
+import difflib
 import json
 import logging
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
 import pandas as pd
+import pypsa
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.errors import DomainError
@@ -151,6 +153,58 @@ def require_results(record_paths: list[str], statistic: str) -> None:
         raise NoResultsError(msg)
 
 
+_NEAR_CARRIERS = 3
+
+
+def check_bus_carriers(
+    n: pypsa.Network | pypsa.NetworkCollection, parameters: dict[str, Any]
+) -> None:
+    """Refuse a `bus_carrier` the network has no bus of, naming the fix.
+
+    pypsa's own check only lists the unknown values. The common slip is a
+    bus *name* where its carrier was meant (`co2 atmosphere` for `co2`), so
+    the message says which asked value is a bus and what that bus carries,
+    then the nearest bus carriers. A carrier's nice name passes, as it does
+    in pypsa. `bus_carrier` is the only filter the service passes by value;
+    `groupby="bus_carrier"` names a level, not a carrier, and is left alone.
+    """
+    asked = parameters.get("bus_carrier")
+    if asked is None:
+        return
+    wanted = [asked] if isinstance(asked, str) else [str(value) for value in asked]
+    # A collection indexes by (network, name); the name is the last level.
+    buses = n.c.buses.static
+    carriers = n.c.carriers.static
+    bus_names = buses.index.get_level_values(-1).astype(str)
+    carrier_of_bus = dict(zip(bus_names, buses.carrier.astype(str), strict=True))
+    known = set(carrier_of_bus.values())
+    carrier_names = carriers.index.get_level_values(-1).astype(str)
+    nice_names = {
+        str(nice)
+        for carrier, nice in zip(carrier_names, carriers.nice_name, strict=True)
+        if nice and carrier in known
+    }
+    unknown = [value for value in wanted if value not in known | nice_names]
+    if not unknown:
+        return
+    lines = [f"Bus carriers {unknown} not in the network."]
+    lines += [
+        f"{value!r} is a bus, not a carrier; its carrier is {carrier_of_bus[value]!r}."
+        for value in unknown
+        if value in carrier_of_bus
+    ]
+    near: list[str] = []
+    for value in unknown:
+        near += difflib.get_close_matches(
+            value, sorted(known), n=_NEAR_CARRIERS, cutoff=0.0
+        )
+    nearest = list(dict.fromkeys(near))[:_NEAR_CARRIERS]
+    if nearest:
+        listed = ", ".join(repr(match) for match in nearest)
+        lines.append(f"Nearest bus carriers: {listed}.")
+    raise ValueError(" ".join(lines))
+
+
 def get_statistics(
     record_paths: list[str],
     statistic: str,
@@ -175,6 +229,7 @@ def get_statistics(
     """
     require_results(record_paths, statistic)
     service = load_network_service(record_paths, use_cache=True)
+    check_bus_carriers(service.n, parameters)
     stats_data = getattr(service.n.statistics, statistic)(**parameters)
     notes: list[str] = []
     if drop:

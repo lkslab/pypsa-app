@@ -45,3 +45,39 @@ def test_the_result_is_keyed_by_the_caller_s_keys(stored_record: Path) -> None:
 
     assert list(results) == ["block-1", "block-2"]
     assert results["block-1"]["ok"]["columns_kind"] == "category"
+
+
+def test_a_bus_name_as_bus_carrier_names_the_bus_s_carrier(stored_record: Path) -> None:
+    """The analyst passed `co2 atmosphere` (a bus) where `co2` (its carrier) was
+    meant; the error must say so, not only that the value is unknown."""
+    results = get_statistics_batch(
+        [str(stored_record)],
+        [
+            {
+                "key": "bus-name",
+                "statistic": "installed_capacity",
+                "parameters": {"bus_carrier": "b0"},
+            },
+        ],
+    )
+
+    error = results["bus-name"]["error"]
+    assert "'b0' is a bus, not a carrier; its carrier is 'AC'" in error
+
+
+def test_an_unknown_bus_carrier_lists_the_nearest_ones(stored_record: Path) -> None:
+    results = get_statistics_batch(
+        [str(stored_record)],
+        [
+            {
+                "key": "unknown",
+                "statistic": "installed_capacity",
+                "parameters": {"bus_carrier": ["ac"]},
+            },
+        ],
+    )
+
+    error = results["unknown"]["error"]
+    assert "['ac'] not in the network" in error
+    assert "is a bus" not in error
+    assert "Nearest bus carriers: 'AC'" in error
