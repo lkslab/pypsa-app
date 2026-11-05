@@ -41,11 +41,12 @@ NO_GENERATOR: Final = "no generator carrier"
 NO_LOAD: Final = "no bus carrier with a load"
 ONE_PLACE: Final = "one electricity bus: a price map compares nothing"
 NO_WEEK: Final = "snapshots stand for {hours:.0f} h each; no week to draw, see plot 5"
-NO_CONVERTER: Final = "no generator, storage or link to draw between the bus carriers"
 NO_EMISSIONS: Final = "no CO2 bus and no carrier with an emission factor"
 ONE_TOTAL: Final = "several periods; this chart draws one total"
 TOO_MANY_PERIODS: Final = f"more than {MAX_PANELS} periods; one panel per period"
 NOT_BUILT: Final = "not built"
+# A plot kept in the catalogue for its number and history but no longer drawn.
+RETIRED: Final = "retired: the annual energy flows (02) show these flows"
 NO_FAMILY: Final = "no two technologies of one family to compare"
 
 # The series kept apart in an energy balance before the rest fold into Other.
@@ -62,7 +63,6 @@ _WEEK: Final = timedelta(days=7)
 # Horizons from this many days average per day; from four weeks, per week.
 _DAILY_FROM: Final = 3
 _WEEKLY_FROM: Final = 4 * 7
-_CONVERTERS: Final = ("Generator", "Store", "StorageUnit", "Link")
 
 
 type Definition = Callable[[RecordProfile, str], ChartDefinition]
@@ -229,11 +229,6 @@ def _first(*checks: str | None) -> str | None:
 # The applies rules.
 
 
-def _graph_applies(profile: RecordProfile) -> str | None:
-    drawn = any(profile.components.get(c, 0) for c in _CONVERTERS)
-    return None if drawn else NO_CONVERTER
-
-
 def _emissions_applies(profile: RecordProfile) -> str | None:
     booked = profile.atmosphere is not None or bool(profile.emission_factors)
     return _first(_solved(profile), None if booked else NO_EMISSIONS)
@@ -316,6 +311,10 @@ def _capacity_map_definition(profile: RecordProfile, network: str) -> ChartDefin
 
 def _not_built(_: RecordProfile) -> str | None:
     return NOT_BUILT
+
+
+def _retired(_: RecordProfile) -> str | None:
+    return RETIRED
 
 
 def _technology_applies(profile: RecordProfile) -> str | None:
@@ -478,8 +477,11 @@ PLOTS: Final[tuple[Plot, ...]] = (
         "between them.",
         "conversion_graph",
         "conversion_graph",
-        _graph_applies,
-        _plain("conversion_graph", "conversion_graph"),
+        # Retired 2026-11-05: the sankey (02) draws the same flows more legibly,
+        # and two plots of one thing cost the reader. The graph source stays
+        # for the agent's own charts.
+        _retired,
+        _unbuilt,
     ),
     Plot(
         2,

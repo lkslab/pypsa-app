@@ -15,6 +15,7 @@ from pypsa_app.backend.services.charts.catalogue import (
     NOT_BUILT,
     ONE_TOTAL,
     PLOTS,
+    RETIRED,
     SECTOR_BALANCE_SERIES,
     TOO_MANY_PERIODS,
     UNSOLVED,
@@ -85,6 +86,7 @@ def test_the_fourteen_in_order_with_clean_slugs() -> None:
         "--" not in p.slug and p.slug.startswith(f"{p.number:02d}-") for p in PLOTS
     )
     assert {p.number for p in PLOTS if p.applies(profile()) == NOT_BUILT} == {8}
+    assert {p.number for p in PLOTS if p.applies(profile()) == RETIRED} == {1}
 
 
 def test_only_the_technology_costs_leave_a_choice_to_the_decision_model() -> None:
@@ -110,7 +112,7 @@ def test_a_solved_hourly_year_gets_every_built_plot() -> None:
     entries = catalogue(profile(), "n")
     by_number = {e.plot.number: e for e in entries}
     drawn = {n for n, e in by_number.items() if e.definition is not None}
-    assert drawn == {1, 2, 3, 4, 5, 6, 7, 9, 13, 14}
+    assert drawn == {2, 3, 4, 5, 6, 7, 9, 13, 14}
     week = by_number[4].definition
     assert week is not None
     assert week.query["filters"] == {"bus_carrier": "AC"}
@@ -134,9 +136,10 @@ def test_a_solved_hourly_year_gets_every_built_plot() -> None:
     assert curve.query["marks"] == {"mean": True, "above": [100.0], "below": [10.0]}
 
 
-def test_an_unsolved_record_keeps_only_the_graph() -> None:
+def test_an_unsolved_record_draws_nothing_since_the_graph_retired() -> None:
     entries = catalogue(profile(solved=False), "n")
-    assert [e.plot.number for e in entries if e.definition is not None] == [1]
+    assert [e.plot.number for e in entries if e.definition is not None] == []
+    assert [e.skipped for e in entries if e.plot.number == 1] == [RETIRED]
     assert {e.skipped for e in entries if e.plot.number in (2, 3, 4, 5, 6, 7, 9)} == {
         UNSOLVED
     }
