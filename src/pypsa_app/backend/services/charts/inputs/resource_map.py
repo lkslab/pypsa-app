@@ -194,14 +194,17 @@ _DH_MISSING: Final = {
     "ignore": ": the model gives them no district heating "
     "(dh_areas.handle_missing_countries: ignore)",
 }
-# The temperature bands start at the model's least usable heat, in steps: the
-# hydrothermal floor for the shallow depths, the enhanced-geothermal (EGS)
-# floor from `_EGS_DEPTH_KM` down, where the model drills for power and
-# industrial process heat (the schema's depth 5 is "enhanced geothermal").
+# The model's least usable heat: the hydrothermal floor for the shallow
+# depths, the enhanced-geothermal (EGS) floor from `_EGS_DEPTH_KM` down, where
+# the model drills for power and industrial process heat (the schema's depth 5
+# is "enhanced geothermal"). The floors drive each depth's note; the colour
+# legend is one fixed scale shared by every depth, with both floors among its
+# edges, so a deeper map reads hotter than a shallower one instead of each
+# starting its own scale at its own floor and looking alike.
 _MIN_HEAT_C: Final = 70.0
 _MIN_EGS_C: Final = 150.0
 _EGS_DEPTH_KM: Final = 5
-_TEMP_STEP: Final = 30.0
+_TEMP_EDGES: Final = (70.0, 110.0, 150.0, 190.0, 230.0)
 _ADM1_COUNTRIES: Final = ("BA", "MD", "UA", "XK")
 # Below the choropleth default (0.92): the towns, roads and rivers under the
 # regions read through, so a dense region shows where its people are.
@@ -1662,9 +1665,9 @@ def _dh_areas(
 def _geothermal_temperature(
     files: StoreFiles, depth_km: int, window: Window, zoom: int, focus: windows.Focus
 ) -> _Drawn:
-    """The rock temperature at a depth per cell over the focus land, its
-    bands from the hydrothermal floor, or from the EGS floor at the EGS
-    depth."""
+    """The rock temperature at a depth per cell over the focus land, on the
+    scale every depth shares; the note reads against the hydrothermal floor,
+    or the EGS floor at the EGS depth."""
     grid = heat.temperature_grid(files.data, depth_km, window, focus.on_land)
     settings = files.settings
     egs = depth_km >= _EGS_DEPTH_KM
@@ -1687,7 +1690,7 @@ def _geothermal_temperature(
         size=grid.size,
         items=items,
         bands=Bands(
-            edges=[floor + _TEMP_STEP * i for i in range(4)],
+            edges=list(_TEMP_EDGES),
             ramp="temperature",
             unit=" °C",
             title=f"Temperature at {depth_km} km",

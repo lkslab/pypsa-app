@@ -29,6 +29,7 @@ from pypsa_app.backend.services.charts.inputs.catalogue import (
     input_definition,
     input_plot,
 )
+from pypsa_app.backend.services.charts.inputs.resource_map import _TEMP_EDGES
 from pypsa_app.backend.services.charts.inputs.resource_map import SOURCE as MAPS
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
@@ -138,6 +139,7 @@ def test_temperature_bands_start_at_the_models_floor() -> None:
     assert visual["colorKey"]["value"] == "ramp:temperature"
     labels = [p["label"] for p in visual["pieces"]]
     assert labels[0] == "under 70 °C"
+    assert labels[-1] == "230 °C and over"
     notes = " ".join(spec["notes"])
     assert "reach 70 °C" in notes
     assert "down to 3 km" in notes
@@ -146,15 +148,13 @@ def test_temperature_bands_start_at_the_models_floor() -> None:
     assert all(5.8 < r[0] < 15.1 and 47.2 < r[1] < 55.1 for r in spec["data"]["rows"])
 
 
-def test_the_egs_depth_starts_its_bands_at_the_egs_floor() -> None:
+def test_the_egs_depth_reads_its_note_against_the_egs_floor() -> None:
     """The 5 km view is the enhanced-geothermal one (the industry topic pins
-    it before a geothermal sensitivity): its bands and note read against the
-    150 °C wellhead floor, not the 70 °C hydrothermal one."""
+    it before a geothermal sensitivity): its note reads against the 150 °C
+    wellhead floor, not the 70 °C hydrothermal one."""
     spec = _map(
         layer="geothermal_temperature", depth_km=5, window={"countries": ["DE"]}
     )
-    labels = [p["label"] for p in _visual(spec)["pieces"]]
-    assert labels[0] == "under 150 °C"
     notes = " ".join(spec["notes"])
     assert "reach 150 °C" in notes
     assert "enhanced_geothermal.min_temperature" in notes
@@ -163,7 +163,32 @@ def test_the_egs_depth_starts_its_bands_at_the_egs_floor() -> None:
     shallow = _map(
         layer="geothermal_temperature", depth_km=2, window={"countries": ["DE"]}
     )
-    assert next(p["label"] for p in _visual(shallow)["pieces"]) == "under 70 °C"
+    assert "reach 70 °C" in " ".join(shallow["notes"])
+
+
+def _band_edges(spec: dict[str, Any]) -> list[float]:
+    """The legend's band edges: the lower bound of every piece after the
+    open "under" one."""
+    return [p["gte"] for p in _visual(spec)["pieces"][1:]]
+
+
+def test_every_depth_shares_one_temperature_legend() -> None:
+    """A deeper map reads hotter than a shallower one: the depths' bands are
+    one fixed scale, both floors among its edges, not each depth's own scale
+    from its own floor, where 5 km looked no hotter than 3 km."""
+    edges = {
+        depth: _band_edges(
+            _map(
+                layer="geothermal_temperature",
+                depth_km=depth,
+                window={"countries": ["DE"]},
+            )
+        )
+        for depth in (3, 5)
+    }
+    assert edges[3] == edges[5] == list(_TEMP_EDGES)
+    assert 70.0 in edges[5]
+    assert 150.0 in edges[5]
 
 
 def test_a_wide_window_draws_coarser_cells() -> None:
