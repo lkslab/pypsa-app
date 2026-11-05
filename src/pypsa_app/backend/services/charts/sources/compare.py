@@ -314,38 +314,55 @@ def _fold(
     notes: list[str],
     weights: dict[str, float] | None = None,
 ) -> pd.DataFrame:
-    """Per panel, the `fold` largest groups kept and the rest summed as Other
-    (the dots form leaves them out: a price is not summed). A group under
-    `NOISE` of the panel's largest is solver residue (a balance that nets to
-    1e-8), not a group: it is left out first, never drawn or summed into
-    Other."""
+    """Per panel, the `fold` largest groups of each side kept and the rest
+    summed as Other (the dots form leaves them out: a price is not summed).
+
+    A group's size is its largest magnitude in any one network, so a carrier
+    that matters in two scenarios of six keeps its name beside ones present
+    in all six. The supply side (a group whose total is positive) and the
+    withdrawal side are folded apart, each keeping `fold` groups: the loads
+    of a balance then never use up the slots of what serves them. A group
+    under `NOISE` of the panel's largest is solver residue (a balance that
+    nets to 1e-8), not a group: it is left out first, never drawn or summed
+    into Other. Prices rank by the load each bus carrier serves, one side.
+    """
     if params.by in ("sector", "cost_type", "none"):
         return frame
     parts: list[pd.DataFrame] = []
     for panel, part in frame.groupby("panel", sort=False):
-        size = part.groupby("group")["value"].apply(lambda v: v.abs().sum())
+        size = part.groupby("group")["value"].apply(lambda v: v.abs().max())
         where = f"{panel}: " if panel else ""
         if weights is not None:
             size = size.index.to_series().map(lambda g: weights.get(str(g), 0.0))
+            sides = [list(size.sort_values(ascending=False).index)]
         else:
             noise = size[size < NOISE * size.max()].index
             if len(noise):
                 notes.append(f"{where}{len(noise)} groups left out, float noise")
                 part = part[~part["group"].isin(noise)]  # noqa: PLW2901 narrowed
                 size = size.drop(noise)
-        ranked = list(size.sort_values(ascending=False).index)
-        if len(ranked) <= params.fold + 1:
+            supply = part.groupby("group")["value"].sum() >= 0
+            ranked = list(size.sort_values(ascending=False).index)
+            sides = [
+                [g for g in ranked if supply[g]],
+                [g for g in ranked if not supply[g]],
+            ]
+        kept: set[object] = set()
+        for ranked in sides:
+            if len(ranked) <= params.fold + 1:
+                kept.update(ranked)
+            else:
+                kept.update(ranked[: params.fold])
+        rest = part[~part["group"].isin(kept)]
+        folded = len(size) - len(kept)
+        if not folded:
             parts.append(part)
             continue
-        kept = set(ranked[: params.fold])
-        rest = part[~part["group"].isin(kept)]
         if form in ("dots",) or params.metric in INTENSIVE:
-            notes.append(f"{where}{len(ranked) - len(kept)} smaller groups left out")
+            notes.append(f"{where}{folded} smaller groups left out")
             parts.append(part[part["group"].isin(kept)])
             continue
-        notes.append(
-            f"{where}{len(ranked) - len(kept)} smaller groups summed as {FOLDED}"
-        )
+        notes.append(f"{where}{folded} smaller groups summed as {FOLDED}")
         pooled = rest.groupby("network", sort=False, as_index=False)["value"].sum()
         pooled = pooled.assign(panel=panel, group=FOLDED, sector=OTHER)
         parts.extend([part[part["group"].isin(kept)], pooled])

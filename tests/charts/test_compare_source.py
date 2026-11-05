@@ -417,44 +417,88 @@ def test_a_network_without_the_asked_capacity_compares_as_zero(
 
 def test_groups_under_float_noise_are_left_out_before_the_fold() -> None:
     # a transport panel where the aviation and shipping balances net to 1e-8
-    groups = ["EV", "oil", "rail", "bus", "kerosene", "methanol"]
+    values = {
+        "EV": [1e8, 1.1e8],
+        "oil": [-9e7, -1e8],
+        "rail": [2e6, 3e6],
+        "bus": [1e6, 1e6],
+        "tram": [5e5, 5e5],
+        "kerosene": [3e-8, -1e-8],
+        "methanol": [2e-8, 4e-8],
+    }
     frame = pd.DataFrame(
         {
-            "network": ["a", "b"] * 6,
-            "panel": ["Transport"] * 12,
-            "group": [g for g in groups for _ in range(2)],
-            "sector": ["Transport"] * 12,
-            "value": [
-                1e8,
-                1.1e8,
-                -9e7,
-                -1e8,
-                2e6,
-                3e6,
-                1e6,
-                1e6,
-                3e-8,
-                -1e-8,
-                2e-8,
-                4e-8,
-            ],
+            "network": ["a", "b"] * len(values),
+            "panel": ["Transport"] * (2 * len(values)),
+            "group": [g for g in values for _ in range(2)],
+            "sector": ["Transport"] * (2 * len(values)),
+            "value": [v for vs in values.values() for v in vs],
         }
     )
     notes: list[str] = []
     params = CompareQuery(metric="energy_balance", by="carrier", fold=4)
     out = compare._fold(frame, params, "stacked", notes)
-    assert sorted(out["group"].unique()) == ["EV", "bus", "oil", "rail"]
+    assert sorted(out["group"].unique()) == ["EV", "bus", "oil", "rail", "tram"]
     assert notes == ["Transport: 2 groups left out, float noise"]
-    # the fold counts what is left: the two smallest real groups fold
+    # the fold counts what is left: the two smallest real supplies fold
     notes.clear()
     params = CompareQuery(metric="energy_balance", by="carrier", fold=2)
     out = compare._fold(frame, params, "stacked", notes)
-    assert sorted(out["group"].unique()) == ["EV", FOLDED, "oil"]
-    assert out.loc[out["group"] == FOLDED, "value"].tolist() == [3e6, 4e6]
+    assert sorted(out["group"].unique()) == ["EV", FOLDED, "oil", "rail"]
+    assert out.loc[out["group"] == FOLDED, "value"].tolist() == [1.5e6, 1.5e6]
     assert notes == [
         "Transport: 2 groups left out, float noise",
         "Transport: 2 smaller groups summed as Other",
     ]
+
+
+def test_fold_keeps_a_carrier_large_in_one_scenario_of_six() -> None:
+    # geothermal serves two scenarios of six; summed over the set it loses to
+    # a carrier of a third its size present everywhere, by its largest it wins
+    rows = []
+    for n in "abcdef":
+        rows += [(n, "wind", 2e8), (n, "biomass", 3e7), (n, "solar", 2e7)]
+        rows.append((n, "geothermal", 1e8 if n in "ef" else 0.0))
+    frame = pd.DataFrame(rows, columns=["network", "group", "value"]).assign(
+        panel="Heat", sector="Heat"
+    )
+    notes: list[str] = []
+    params = CompareQuery(metric="energy_balance", by="carrier", fold=2)
+    out = compare._fold(frame, params, "stacked", notes)
+    assert sorted(out["group"].unique()) == [FOLDED, "geothermal", "wind"]
+    assert notes == ["Heat: 2 smaller groups summed as Other"]
+
+
+def test_fold_keeps_each_side_apart_so_loads_leave_the_supply_slots() -> None:
+    # three loads and eight supplies: a fold of six keeps every load and six
+    # supplies, not three loads and three supplies
+    loads = {"heat100": -9e7, "heat200": -2e7, "heat500": -5e7}
+    supplies = {
+        "heat pump": 8e7,
+        "gas": 5e7,
+        "geothermal": 4e7,
+        "biomass": 2e7,
+        "hydrogen": 1e7,
+        "electric": 5e6,
+        "oil": 1e6,
+        "coal": 5e5,
+    }
+    rows = [
+        (n, g, v * (1.0 if n == "a" else 0.9))
+        for n in "ab"
+        for g, v in {**loads, **supplies}.items()
+    ]
+    frame = pd.DataFrame(rows, columns=["network", "group", "value"]).assign(
+        panel="Industry", sector="Industry"
+    )
+    notes: list[str] = []
+    params = CompareQuery(metric="energy_balance", by="carrier", fold=6)
+    out = compare._fold(frame, params, "stacked", notes)
+    kept = set(out["group"].unique())
+    assert set(loads) <= kept
+    assert kept & set(supplies) == set(supplies) - {"oil", "coal"}
+    assert out.loc[out["group"] == FOLDED, "value"].tolist() == [1.5e6, 1.35e6]
+    assert notes == ["Industry: 2 smaller groups summed as Other"]
 
 
 def test_a_change_under_float_noise_is_no_step() -> None:
