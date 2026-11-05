@@ -73,6 +73,12 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 )
+# A completed run's note waits for its boards: the post-run tasks that
+# classify its records and seed their Results and Compare boards, which the
+# resume turn reads. A run completed longer ago than this fires regardless,
+# so a stuck seeding never holds the note.
+BOARDS_GRACE = timedelta(minutes=20)
+_BOARD_TASK_KINDS = ("annotate", "seed_figures", "seed_comparisons")
 
 _LOG_TAIL_LINES = 30
 _LOG_TAIL_MAX_BYTES = 4000
@@ -318,6 +324,8 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
         clear_monitor(monitor, {"status": "CANCELLED"}, now)
         return
     if run.status in RUN_FIRE_STATUSES:
+        if run.status is RunStatus.COMPLETED and _boards_pending(db, run, now):
+            return
         _fire(
             monitor,
             {
@@ -340,6 +348,30 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
         if first_failed is not None:
             _fire_early_failure(db, monitor, run, first_failed, now)
     _maybe_expire(monitor, {"status": run.status.value}, now)
+
+
+def _boards_pending(db: Session, run: Run, now: datetime) -> bool:
+    """Whether the project's post-run tasks queued since `run` started (its
+    records' classification and board seeds; see `_BOARD_TASK_KINDS`) are
+    still queued or running, unless the run completed over `BOARDS_GRACE`
+    ago. The tasks share one job group per project, so an older run's
+    seeding still in the queue holds the note too: it runs first."""
+    if run.completed_at is not None and now - run.completed_at > BOARDS_GRACE:
+        return False
+    since = run.started_at or run.created_at
+    if since is None:
+        return False
+    pending = db.scalar(
+        select(func.count())
+        .select_from(Task)
+        .where(
+            Task.project_id == run.project_id,
+            Task.kind.in_(_BOARD_TASK_KINDS),
+            Task.status.in_((TaskStatus.QUEUED, TaskStatus.RUNNING)),
+            Task.created_at >= since,
+        )
+    )
+    return bool(pending)
 
 
 def _fire_early_failure(

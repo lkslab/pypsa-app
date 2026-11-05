@@ -236,6 +236,105 @@ async def test_evaluate_monitors_run_fires_on_terminal_status(
     assert monitor.settled_at is not None
 
 
+def _board_task(db: Session, project: Project, status: TaskStatus) -> Task:
+    task = Task(
+        kind="seed_figures",
+        status=status,
+        project_id=project.id,
+        label="Seed the Results board of opt",
+        payload={},
+    )
+    db.add(task)
+    db.commit()
+    return task
+
+
+async def test_evaluate_monitors_run_completed_waits_for_its_boards(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    run.started_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
+    run.completed_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+    task = _board_task(db, project, TaskStatus.QUEUED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+    task.status = TaskStatus.SUCCEEDED
+    db.commit()
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["status"] == "COMPLETED"
+
+
+async def test_evaluate_monitors_run_completed_fires_after_the_boards_grace(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    run.started_at = now - timedelta(hours=1)
+    run.completed_at = now - monitors_module.BOARDS_GRACE - timedelta(minutes=1)
+    db.commit()
+    _board_task(db, project, TaskStatus.RUNNING)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+
+
+async def test_evaluate_monitors_run_failed_never_waits_for_boards(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.FAILED)
+    run.started_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
+    db.commit()
+    _board_task(db, project, TaskStatus.QUEUED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+
+
 async def test_evaluate_monitors_run_clears_on_cancelled(
     app: FastAPI, db: Session
 ) -> None:
