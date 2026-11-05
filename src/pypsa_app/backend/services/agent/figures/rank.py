@@ -389,11 +389,13 @@ def _window(plan: Plan) -> list[str] | None:
 
 
 def commit_plan(plan: Plan, *, suppress_ref: bool = False) -> Committed:
-    """`commit_figures` on a session of its own, the entries detached."""
+    """`commit_figures` on a session of its own, the entries detached. Two
+    fired rows that draw one chart (the week and the horizon balance of a
+    one-snapshot network) share one board row, detached once."""
     with new_session() as db:
         project = _project(db, plan.request.project_id)
         committed = commit_figures(db, project, plan, suppress_ref=suppress_ref)
-        for entry in committed.entries:
+        for entry in {id(e): e for e in committed.entries}.values():
             db.refresh(entry)
             db.expunge(entry)
         return committed
