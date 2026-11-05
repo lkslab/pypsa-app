@@ -31,6 +31,7 @@ from pypsa_app.backend.services.tasks.queue import enqueue_task
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from uuid import UUID
 
     from sqlalchemy.orm import Session
 
@@ -112,9 +113,11 @@ def queue_annotations(project: Project, entries: list[NetworkEntry]) -> int:
 
 def queue_record_followups(project: Project, path: str) -> None:
     """Queue what a freshly converted record at `path` is due: its sector
-    classification, then its Results board's seeding. Called by the store at
-    the end of a conversion, so nothing here may fail it: a failure to queue
-    is logged and the listing queues the record later.
+    classification, then its Results board's seeding; not its run's Compare
+    board, which `queue_run_followups` seeds once the run's outputs have all
+    converted. Called by the store at the end of a conversion, so nothing
+    here may fail it: a failure to queue is logged and the listing queues
+    the record later.
     """
     try:
         from pypsa_app.backend.services.networks.store import (  # noqa: PLC0415
@@ -130,11 +133,40 @@ def queue_record_followups(project: Project, path: str) -> None:
             if entry.path == path
         ]
         queue_annotations(project, entries)
-        queue_seeds(project, entries)
+        queue_seeds(project, entries, compare=False)
     except Exception:
         logger.warning(
             "Queueing follow-ups for a converted network failed",
             extra={"project_id": str(project.id), "path": path},
+            exc_info=True,
+        )
+
+
+def queue_run_followups(project: Project, run_id: UUID) -> None:
+    """Queue what a run whose outputs have all converted is due: the seeding
+    of its Compare board, keyed off every member's version, so one task reads
+    the run's networks once, after their classifications and Results boards
+    in the same job group. Called by the run job before the run settles, so
+    nothing here may fail it; the listing queues the run later otherwise.
+    """
+    try:
+        from pypsa_app.backend.services.networks.store import (  # noqa: PLC0415
+            scan_project_networks,
+        )
+        from pypsa_app.backend.tasks.figure_seed import (  # noqa: PLC0415
+            queue_seeds,
+        )
+
+        entries = [
+            entry
+            for entry in scan_project_networks(project, live=False).entries
+            if entry.run_id == run_id
+        ]
+        queue_seeds(project, entries)
+    except Exception:
+        logger.warning(
+            "Queueing follow-ups for a run's networks failed",
+            extra={"project_id": str(project.id), "run_id": str(run_id)},
             exc_info=True,
         )
 

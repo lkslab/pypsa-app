@@ -21,6 +21,7 @@ from pypsa_app.backend.models import Run, Task
 from pypsa_app.backend.services.agent.planned_run import (
     compare_members,
     run_compare_scope,
+    run_scope,
 )
 from pypsa_app.backend.services.charts.board import (
     BoardItem,
@@ -107,19 +108,19 @@ def seed_comparisons(db: Session, project: Project, run_id: UUID) -> list[BoardC
 
 
 def queue_compare_seed(
-    db: Session, project: Project, run_id: UUID, version: str
+    db: Session, project: Project, run: Run, version: str
 ) -> Task | None:
-    """Queue the seeding of run `run_id`'s Compare board for the members at
-    `version` (the ledger's digest of their record versions), once."""
-    key = compare_seed_key(project.id, run_id, version)
+    """Queue the seeding of `run`'s Compare board for the members at
+    `version` (a digest of their record paths and versions), once."""
+    key = compare_seed_key(project.id, run.id, version)
     if db.scalar(select(Task).where(Task.idempotency_key == key)) is not None:
         return None
     return enqueue_task(
         db,
         kind="seed_comparisons",
         project=project,
-        payload={"project_id": str(project.id), "run_id": str(run_id)},
-        label="Seed the Compare board of a run",
+        payload={"project_id": str(project.id), "run_id": str(run.id)},
+        label=f"Seed the Compare board of {run_scope(run).name}",
         idempotency_key=key,
         group_key=f"annotate:{project.id}",
     )

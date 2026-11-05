@@ -216,6 +216,36 @@ def test_seeding_queues_once_and_puts_the_fixed_set_up(
     assert len(board) == len(again) == len(seeded)
 
 
+def test_a_record_followup_leaves_the_compare_seed_to_the_run(
+    engine_db: Session, project: Project, run: Run, paths: list[str]
+) -> None:
+    from pypsa_app.backend.tasks import annotations
+
+    entries = scan_project_networks(project, live=False).entries
+    # one record at a time, as each conversion queues its own follow-ups: the
+    # run's state is its members together, so no compare seed yet
+    for entry in entries:
+        figure_seed.queue_due_seeds(engine_db, project, [entry], compare=False)
+    kinds = [t.kind for t in engine_db.scalars(select(Task))]
+    assert kinds.count("seed_figures") == 2
+    assert "seed_comparisons" not in kinds
+    # the run's follow-up, once its outputs have all converted: one seeding,
+    # keyed off every member, labelled with the run
+    annotations.queue_run_followups(project, run.id)
+    engine_db.expire_all()
+    (task,) = [
+        t for t in engine_db.scalars(select(Task)) if t.kind == "seed_comparisons"
+    ]
+    assert task.label == "Seed the Compare board of wf"
+    assert task.payload == {"project_id": str(project.id), "run_id": str(run.id)}
+    # the listing's catch-up with every entry lands on the same key
+    assert figure_seed.queue_due_seeds(engine_db, project, entries) == 0
+    annotations.queue_run_followups(project, run.id)
+    engine_db.expire_all()
+    kinds = [t.kind for t in engine_db.scalars(select(Task))]
+    assert kinds.count("seed_comparisons") == 1
+
+
 def test_the_landing_lists_the_run_comparisons(
     engine_db: Session, project: Project, run: Run, paths: list[str]
 ) -> None:

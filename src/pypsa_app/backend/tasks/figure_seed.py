@@ -2,7 +2,10 @@
 
 A record's board is seeded once per record version, the moment the record
 finishes converting (`annotations.queue_record_followups`) and again by the
-network listing as catch-up. The task runs the figure ranker in seed mode
+network listing as catch-up. A run's Compare board is seeded once per state
+of all its solved records: when the run's outputs have all converted
+(`annotations.queue_run_followups`) and by the listing, never per record,
+since every seeding reads every member. The task runs the figure ranker in seed mode
 (`services/agent/figures/rank.py`), with the decision model when one is
 configured and from the prior alone otherwise. It shares the annotation's
 job group, so it runs after the record's sector classification when both
@@ -62,11 +65,20 @@ def _due(project: Project, entry: NetworkEntry) -> Path | None:
     return record if solved else None
 
 
-def queue_due_seeds(db: Session, project: Project, entries: list[NetworkEntry]) -> int:
+def queue_due_seeds(
+    db: Session,
+    project: Project,
+    entries: list[NetworkEntry],
+    *,
+    compare: bool = True,
+) -> int:
     """Queue a seeding for each ready, solved record not yet seeded at its
-    version, and for the Compare board of each run with two or more solved
-    scenarios at their versions, returning how many were queued. A failed
-    seeding is queued again after `RETRY_AFTER`."""
+    version, and, with `compare`, for the Compare board of each run with two
+    or more solved scenarios at their versions, returning how many were
+    queued. A failed seeding is queued again after `RETRY_AFTER`. A caller
+    holding one record of a run passes `compare=False`: the run's state is
+    its members together, and a key hashed off one of them would queue one
+    seeding per record."""
     queued = 0
     runs: dict[UUID, list[str]] = {}
     for entry in entries:
@@ -90,6 +102,8 @@ def queue_due_seeds(db: Session, project: Project, entries: list[NetworkEntry]) 
             if _existing(db, retry) is None:
                 _enqueue(db, project, entry, retry)
                 queued += 1
+    if not compare:
+        return queued
     return queued + _queue_compare_seeds(db, project, runs)
 
 
@@ -124,7 +138,7 @@ def _queue_compare_seeds(
             continue
         if len(members) < 2:  # noqa: PLR2004 a comparison is of two or more
             continue
-        if queue_compare_seed(db, project, run_id, state) is not None:
+        if queue_compare_seed(db, project, run, state) is not None:
             queued += 1
     return queued
 
@@ -147,7 +161,9 @@ def _enqueue(db: Session, project: Project, entry: NetworkEntry, key: str) -> Ta
     )
 
 
-def queue_seeds(project: Project, entries: list[NetworkEntry]) -> int:
+def queue_seeds(
+    project: Project, entries: list[NetworkEntry], *, compare: bool = True
+) -> int:
     """`queue_due_seeds` on a session of its own, for a thread."""
     with new_session() as db:
-        return queue_due_seeds(db, project, entries)
+        return queue_due_seeds(db, project, entries, compare=compare)

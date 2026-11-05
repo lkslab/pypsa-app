@@ -56,6 +56,7 @@ from pypsa_app.backend.services.runs.status import (
     transition,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks.annotations import queue_run_followups
 from pypsa_app.backend.tasks.scope import job_scope
 from runner.events import SCHEMA_VERSION, parse_events
 from runner.models import JobCreate
@@ -611,6 +612,9 @@ def _convert_outputs(spec: RunSpec) -> None:
             names = scenario_network_names(db, run)
             db.expunge_all()
         convert_due(project, run=run, names=names)
+        # the run's Compare board, once, off every member: the per-record
+        # follow-ups the conversions queued leave it out
+        queue_run_followups(project, run.id)
     except Exception:
         logger.warning(
             "Converting networks for run %s failed",
