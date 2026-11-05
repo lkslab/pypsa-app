@@ -47,6 +47,15 @@ def test_frame_attrs_follow_in_order() -> None:
     assert line.endswith('title="T" caption="C" credit="me" width="half"}')
 
 
+def test_an_empty_frame_value_is_written_and_a_missing_one_is_not() -> None:
+    line = chart_directive(_definition(query={}), {"title": "", "caption": None})
+
+    assert line.endswith('\' title=""}')
+    [parsed] = parse_chart_directives(line)
+    assert parsed.attrs["title"] == ""
+    assert "caption" not in parsed.attrs
+
+
 def test_frame_values_are_escaped_and_round_trip() -> None:
     frame = {"title": 'He said "hi"\nthen \\ left', "caption": "it's"}
 

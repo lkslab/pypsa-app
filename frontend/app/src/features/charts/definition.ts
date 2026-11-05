@@ -82,7 +82,9 @@ export interface ParsedChart {
 /** The definition and frame a directive's attrs (or a chart node's) carry. */
 export function parseChartAttrs(attrs: Record<string, string | null | undefined>): ParsedChart {
   const frame: ChartFrameAttrs = {}
-  for (const key of FRAME_KEYS) frame[key] = attrs[key] || null
+  // An explicit "" stays "": the frame then draws no such field, where null would fall back
+  // to the chart's own title. The width is a class name; an empty one is none.
+  for (const key of FRAME_KEYS) frame[key] = key === "width" ? attrs[key] || null : (attrs[key] ?? null)
   const fail = (problem: string): ParsedChart => ({ definition: null, problem, frame })
 
   if (!attrs.source) return fail("no source")

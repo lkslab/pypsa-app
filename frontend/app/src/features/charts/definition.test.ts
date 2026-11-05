@@ -13,6 +13,11 @@ describe("parseChartAttrs", () => {
     expect(parsed.frame).toMatchObject({ title: "T", width: "1/2", caption: null })
   })
 
+  it("keeps an explicitly empty frame field apart from a missing one", () => {
+    const directive = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="" width=""}`
+    expect(parseChartAttrs(line(directive)).frame).toMatchObject({ title: "", subtitle: null, width: null })
+  })
+
   it("parses facet after query", () => {
     const definition = { source: "statistics", form: "bar", query: { metric: "x" }, networks: ["a.record"], facet: "network" }
     const directive = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' facet="network" title="T"}`

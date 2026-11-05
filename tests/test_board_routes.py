@@ -225,6 +225,8 @@ def test_send_to_report_appends_once_and_stamps(
     body = read_report_file(project, report_id)
     assert body.startswith("### Annual energy flows — opt\n\n")
     assert body.count("::chart{") == 1
+    # the heading is the title: the chart's frame draws none under it
+    assert body.rstrip().endswith(' title=""}')
 
     again = client.post(f"/projects/{project.id}/boards/{entry.id}/report")
     assert again.status_code == 200

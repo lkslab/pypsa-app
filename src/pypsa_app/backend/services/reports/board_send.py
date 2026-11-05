@@ -29,12 +29,13 @@ def send_to_report(
 ) -> BoardSentResponse:
     """Append the entry's chart to the Project report, once.
 
-    The block is the title as a heading, the gist, then the chart directive.
-    A directive already in the report is not appended again; the entry is
-    stamped as sent either way.
+    The block is the title as a heading, the gist, then the chart directive
+    with an empty title: the heading is the title, so the chart's own frame
+    draws none under it. A directive already in the report is not appended
+    again; the entry is stamped as sent either way.
     """
     definition = entry_definition(entry)
-    directive = chart_directive(definition, frame={"title": entry.title})
+    directive = chart_directive(definition, frame={"title": ""})
     report, _ = ensure_project_report(db, project)
     body = read_report_file(project, report.id)
     if directive not in body:

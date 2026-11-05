@@ -67,7 +67,9 @@ def chart_directive(
         attrs.append(("facet", definition.facet))
     for name in _FRAME_ATTRS:
         value = (frame or {}).get(name)
-        if value:
+        # an explicit "" is written: the report then shows no such field
+        # where it would otherwise fall back to the chart's own title
+        if value is not None:
             attrs.append((name, value))
     return "::chart{" + " ".join(f"{k}={_quote(v)}" for k, v in attrs) + "}"
 

@@ -72,7 +72,7 @@ export function ChartNodeView({
             actions={{
               chart,
               option,
-              title: frame.title ?? response?.title ?? "chart",
+              title: frame.title || response?.title || "chart",
               data: response?.spec.data ?? null,
               edit: { onDelete: deleteNode, directive, onEditDirective: editDirective },
             }}
