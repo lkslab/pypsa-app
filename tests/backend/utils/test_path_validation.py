@@ -14,8 +14,8 @@ from fastapi import FastAPI  # noqa: TC002
 from pypsa_app.backend.errors import DomainError, ForbiddenError, NotFoundError
 from pypsa_app.backend.utils.errors import sanitize_error
 from pypsa_app.backend.utils.validation import validate_path
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.settings import settings_override
+from tests.support.worker import IdleWorker
 
 
 def test_path_outside_the_data_dir_is_refused(tmp_path: Path) -> None:

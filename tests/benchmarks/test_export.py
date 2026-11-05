@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pypsa_app.backend.services.networks.export import export_netcdf
-from tests.helpers.bench import check_budget, measure
+from tests.support.bench import check_budget, measure
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.benchmark
 
 REPEATS = {"scale": 3, "small": 10}
-CASE_IDS: tuple[str, ...] = tuple(f"export.nc.{scale}" for scale in REPEATS)
 
 
 def test_export_nc(record_case: tuple[str, Path]) -> None:

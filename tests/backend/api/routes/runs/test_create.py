@@ -26,8 +26,8 @@ from tests.backend.api.routes.runs.helpers import (
     add_pinned_project,
     add_run,
 )
-from tests.helpers.settings import settings_override
-from tests.helpers.users import (
+from tests.support.settings import settings_override
+from tests.support.users import (
     add_member,
     add_project,
     add_user,

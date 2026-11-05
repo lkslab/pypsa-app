@@ -31,10 +31,10 @@ from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.reports import document
 from pypsa_app.backend.services.runs import callback
 from pypsa_app.backend.services.study.submit import Submitted
-from tests.helpers.agent_monitors import add_run, add_session
-from tests.helpers.callbacks import RecordingSender
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_project, add_user, editor_access
+from tests.support.agent_monitors import add_run, add_session
+from tests.support.callbacks import RecordingSender
+from tests.support.settings import settings_override
+from tests.support.users import add_project, add_user, editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path

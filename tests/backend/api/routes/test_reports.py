@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, timedelta
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -26,7 +26,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.report import REPORT_TEXT_MAX
-from tests.helpers.users import (
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -37,8 +37,8 @@ from tests.helpers.users import (
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((reports_router, "/reports"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((reports_router, "/reports"),)
 
 
 @pytest.fixture

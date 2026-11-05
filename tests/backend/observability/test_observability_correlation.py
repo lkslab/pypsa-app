@@ -17,8 +17,8 @@ from pypsa_app.backend.observability.correlation import (
     current_context,
 )
 from pypsa_app.backend.observability.logging import ContextFilter
-from tests.backend.test_app_wiring import VERSION_PATH, build
-from tests.helpers.settings import settings_override
+from tests.support.app import VERSION_PATH, build
+from tests.support.settings import settings_override
 
 _ACCESS_LOGGER = "pypsa_app.backend.observability.correlation"
 

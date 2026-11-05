@@ -30,7 +30,6 @@ from pypsa_app.backend.services.runs.compute.adapter import (
     runner_config_from_settings,
 )
 from pypsa_app.backend.settings import Settings
-from runner import control
 from runner.backend import ShellBackend
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.errors import (
@@ -47,8 +46,8 @@ from runner.exechost.wire import ErrorBody
 from runner.models import JobCreate
 from runner.transport import CommandResult
 from runner.transports.slurm_ssh import ProfileError
-from tests.helpers.settings import settings_override
-from tests.runner.fakes import FakeTransport
+from tests.support.fakes.transport import FakeTransport
+from tests.support.settings import settings_override
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
@@ -57,43 +56,19 @@ POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
 
 
-class _RecordingTransport(FakeTransport):
-    """A `FakeTransport` that counts `start()` calls and behaves like a
-    freshly spawned run has gone live at once, mirroring the wrapper writing
-    its own pid (see `tests/runner/test_backend_fake.py`).
-    """
+def _live_transport() -> FakeTransport:
+    """A fake whose spawned run is live at once, over a clean git checkout."""
+    transport = FakeTransport(live_on_spawn=True)
+    transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+    transport.responses["status --porcelain"] = CommandResult(0, "", "")
+    return transport
+
+
+class _FlakyStartTransport(FakeTransport):
+    """The first `start()` fails the way an unreachable host does."""
 
     def __init__(self) -> None:
-        super().__init__()
-        self.start_calls = 0
-        self.stop_calls = 0
-        self.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
-        self.responses["status --porcelain"] = CommandResult(0, "", "")
-
-    async def start(self) -> None:
-        self.start_calls += 1
-
-    async def stop(self) -> None:
-        self.stop_calls += 1
-
-    async def spawn_detached(
-        self,
-        script: str,
-        *,
-        job_id: str,
-        workdir: str,
-        max_duration: float | None = None,
-    ) -> None:
-        await super().spawn_detached(
-            script, job_id=job_id, workdir=workdir, max_duration=max_duration
-        )
-        pid_path = script.rsplit("/", 1)[0] + f"/{control.PID_FILE}"
-        self.files[pid_path] = b"4242"
-        self.alive_jobs.add(job_id)
-
-
-class _FlakyStartTransport(_RecordingTransport):
-    """The first `start()` fails the way an unreachable host does."""
+        super().__init__(live_on_spawn=True)
 
     async def start(self) -> None:
         await super().start()
@@ -138,7 +113,7 @@ def _backend(
 
 
 async def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
-    transport = _RecordingTransport()
+    transport = _live_transport()
     backend = _backend(transport)
 
     await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
@@ -152,7 +127,7 @@ async def test_first_create_starts_shell_once_later_calls_never_restart() -> Non
 
 
 async def test_first_status_starts_shell_once() -> None:
-    transport = _RecordingTransport()
+    transport = _live_transport()
     backend = _backend(transport)
 
     with pytest.raises(NotFoundError):
@@ -164,7 +139,7 @@ async def test_first_status_starts_shell_once() -> None:
 
 
 async def test_concurrent_first_calls_start_the_shell_once() -> None:
-    transport = _RecordingTransport()
+    transport = _live_transport()
     backend = _backend(transport)
 
     results = await asyncio.gather(
@@ -190,7 +165,7 @@ async def test_stop_after_a_failed_start_closes_the_shell() -> None:
 async def test_stop_during_an_in_flight_start_leaves_the_shell_stopped() -> None:
     gate = asyncio.Event()
 
-    class _SlowStart(_RecordingTransport):
+    class _SlowStart(FakeTransport):
         async def start(self) -> None:
             await gate.wait()
             await super().start()
@@ -209,7 +184,7 @@ async def test_stop_during_an_in_flight_start_leaves_the_shell_stopped() -> None
 
 
 async def test_stop_after_a_verb_stops_the_shell_once() -> None:
-    transport = _RecordingTransport()
+    transport = _live_transport()
     backend = _backend(transport)
     with pytest.raises(NotFoundError):
         await backend.status(JOB_ID, WORKDIR)
@@ -448,7 +423,7 @@ async def test_vm_image_error_on_lazy_start_surfaces_as_unavailable() -> None:
 async def test_read_workdir_tail_surfaces_a_permission_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    backend = _backend(_RecordingTransport())
+    backend = _backend(_live_transport())
     (tmp_path / "a.log").write_text("x")
 
     def _denied(self: Path, *args: object, **kwargs: object) -> None:

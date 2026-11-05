@@ -15,14 +15,14 @@ from pypsa_app.backend.schemas.turn import (
     MonitorContext,
     ProjectDirInfo,
 )
-from tests.helpers.agent import (
+from tests.support.agent import (
     backticked_tool_mentions,
     bare_deps,
     instructions_text,
     local_exec,
     tool_names,
 )
-from tests.helpers.knowledge import fixture_knowledge, fixture_policy
+from tests.support.knowledge import fixture_knowledge, fixture_policy
 
 TESTS = Path(__file__).parents[2]
 SNAPSHOT = TESTS / "fixtures" / "context" / "rendered-maximal.md"

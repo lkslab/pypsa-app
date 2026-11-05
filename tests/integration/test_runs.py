@@ -11,14 +11,16 @@ from uuid import uuid4
 
 import httpx
 
-from tests.integration.conftest import (
+from tests.integration.helpers import (
     FIXTURE_WORKFLOW_URL,
+    POLL_INTERVAL,
     RUN_TIMEOUT,
     TERMINAL,
     ensure_workflow,
     poll_run,
     submit_run,
 )
+from tests.support.waiting import wait_for
 
 
 def test_successful_run_produces_logs_and_outputs(
@@ -105,19 +107,30 @@ def test_run_output_network_is_converted_and_stamped_with_the_run(
     # Conversion happens inside finalize, before the terminal write, so the
     # record is normally there already. The poll only absorbs a listing that
     # races the workdir pull.
-    deadline = time.monotonic() + 60
-    entry: dict[str, Any] | None = None
-    while time.monotonic() < deadline:
+    last: list[dict[str, Any] | None] = [None]
+
+    def settled_entry() -> dict[str, Any] | None:
         listing = api.get(f"/api/v1/projects/{project['id']}/networks")
         assert listing.status_code == 200, listing.text
-        networks = listing.json()["data"]
         entry = next(
-            (e for e in networks if e["path"] == "results/network.record"), None
+            (
+                e
+                for e in listing.json()["data"]
+                if e["path"] == "results/network.record"
+            ),
+            None,
         )
+        last[0] = entry
         if entry is not None and entry["state"] in {"ready", "failed"}:
-            break
-        time.sleep(1)
-    assert entry is not None, "results/network.record never listed"
+            return entry
+        return None
+
+    entry = wait_for(
+        settled_entry,
+        timeout=60,
+        interval=POLL_INTERVAL,
+        message=lambda: f"results/network.record never settled, last seen {last[0]}",
+    )
     assert entry["state"] == "ready", entry.get("error") or entry
     assert entry["run_id"] == run["id"], entry
     assert entry["source_path"] == "results/network.nc", entry

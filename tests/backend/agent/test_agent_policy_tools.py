@@ -15,8 +15,8 @@ from pydantic_ai import ModelRetry
 from knowledge import Policy
 from pypsa_app.backend.agent import policy_tools
 from pypsa_app.backend.agent.deps import TurnDeps
-from tests.helpers.agent import bare_deps, run_context, tool_names
-from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
+from tests.support.agent import bare_deps, run_context, tool_names
+from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
 
 POLICY_TOOLS = {"get_policy_coverage", "query_policy"}
 

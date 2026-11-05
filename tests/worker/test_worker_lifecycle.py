@@ -12,11 +12,12 @@ from unittest import mock
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.liveness import as_instance
 from pypsa_app.backend.models import OPEN_STATUSES, AgentMessage, Job, MessageStatus
 from pypsa_app.backend.services.agent.session_log import ZERO_ID, MemorySessionLog
@@ -24,8 +25,8 @@ from pypsa_app.backend.services.agent.status import reap_stale_turns
 from pypsa_app.backend.services.agent.turn_sink import TurnSink
 from pypsa_app.worker.loop import Worker
 from pypsa_app.worker.timing import REAL
-from tests.helpers.fakellm_server import make_fakellm_ready
-from tests.helpers.turn_api import (
+from tests.support.fakes.fakellm_endpoint import make_fakellm_ready
+from tests.support.turn_api import (
     AGENT_PREFIX,
     WAIT,
     Tail,
@@ -34,19 +35,26 @@ from tests.helpers.turn_api import (
     status_of,
     viewer,
 )
-from tests.helpers.users import admin_user, authenticate_as
-from tests.helpers.waiting import async_wait_for
-from tests.helpers.worker import INLOOP_HEARTBEAT, inloop_runners, serving_worker
+from tests.support.users import admin_user, authenticate_as
+from tests.support.waiting import async_wait_for
+from tests.support.worker import INLOOP_HEARTBEAT, inloop_runners, serving_worker
 
 if TYPE_CHECKING:
+    from fastapi import APIRouter
+
     from pypsa_app.backend.settings import JobKind
     from pypsa_app.worker.timing import Timing
 
 
 @pytest.fixture
-def replicas(app_factory, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((agent_router, AGENT_PREFIX),)
+
+
+@pytest.fixture
+def replicas(app: FastAPI, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
     """Two api replicas on one database and one turn log."""
-    a = app_factory((agent_router, AGENT_PREFIX))
+    a = app
     make_fakellm_ready(fakellm_server)
     a.state.session_log = MemorySessionLog()
     b = FastAPI()
@@ -90,6 +98,18 @@ def _done_at(kind: JobKind, ref_id: uuid.UUID):
         return db.query(Job).filter_by(kind=kind, ref_id=ref_id).one().done_at
 
 
+def _lease_lapsed(kind: JobKind, ref_id: uuid.UUID) -> bool:
+    with new_session() as db:
+        return (
+            db.scalar(
+                select(Job.id).where(
+                    Job.kind == kind, Job.ref_id == ref_id, Job.lease_until <= db_now()
+                )
+            )
+            is not None
+        )
+
+
 async def _settled(message_id: uuid.UUID) -> AgentMessage:
     await async_wait_for(
         lambda: True if status_of(message_id) not in OPEN_STATUSES else None,
@@ -105,18 +125,24 @@ async def _streaming(app: FastAPI, session_id: uuid.UUID) -> None:
         entries = await app.state.session_log.read_after(session_id, ZERO_ID)
         return any(e.event == "text-delta" for e in entries)
 
-    deadline = asyncio.get_running_loop().time() + WAIT
-    while not await seen():
-        assert asyncio.get_running_loop().time() < deadline, "no text streamed"
-        await asyncio.sleep(0.05)
+    async def streamed() -> bool | None:
+        return await seen() or None
+
+    await async_wait_for(
+        streamed, timeout=WAIT, interval=0.05, message="no text streamed"
+    )
 
 
 async def _tail_has_text(tail: Tail) -> None:
     """Wait for a `text-delta` frame, so a resume cursor is past the snapshot."""
-    deadline = asyncio.get_running_loop().time() + WAIT
-    while not any(event == "text-delta" for _seq, event, _data in tail.frames):
-        assert asyncio.get_running_loop().time() < deadline, "no text-delta on the tail"
-        await asyncio.sleep(0.05)
+    await async_wait_for(
+        lambda: (
+            any(event == "text-delta" for _seq, event, _data in tail.frames) or None
+        ),
+        timeout=WAIT,
+        interval=0.05,
+        message="no text-delta on the tail",
+    )
 
 
 async def test_a_drain_lets_a_short_turn_complete(
@@ -198,7 +224,12 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         assert status_of(message_id) == MessageStatus.STREAMING
         assert _done_at("turn", message_id) is None
 
-        await asyncio.sleep(1.5)
+        await async_wait_for(
+            lambda: _lease_lapsed("turn", message_id) or None,
+            timeout=WAIT,
+            interval=0.05,
+            message="the killed turn's lease never lapsed",
+        )
         with new_session() as db:
             assert reap_stale_turns(db) == 1
             db.commit()

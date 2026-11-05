@@ -28,8 +28,8 @@ from tests.backend.api.routes.runs.helpers import (
     add_pinned_project,
     add_run,
 )
-from tests.helpers.study import study_of
-from tests.helpers.users import (
+from tests.support.study import study_of
+from tests.support.users import (
     add_member,
     add_project,
     add_user,

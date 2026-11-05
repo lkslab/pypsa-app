@@ -1,7 +1,7 @@
 """The map snapshots endpoint, the raw axis plus its timestamp flag.
 
 Asserted through HTTP, on the `write_record_network` and `dispatch_network` helpers
-of `tests/helpers/networks.py`.
+of `tests/support/networks.py`.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pypsa_app.backend.api.routes.project_networks import router as networks_rou
 from pypsa_app.backend.services.map.snapshots import network_map_snapshots
 from pypsa_app.backend.services.map.values import network_source_values
 from recordstats import open_record
-from tests.helpers.networks import (
+from tests.support.networks import (
     RecordedNetwork,
     dispatch_network,
     solved,
@@ -30,12 +30,12 @@ if TYPE_CHECKING:
 
     import httpx
     import pypsa
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((networks_router, "/projects"),)
 
 
 @dataclass(frozen=True)

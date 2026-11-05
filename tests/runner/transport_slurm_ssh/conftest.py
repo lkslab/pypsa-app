@@ -15,8 +15,8 @@ from runner.transports.slurm_ssh import (
     SlurmSshTransport,
 )
 from runner.transports.ssh import SshSession, SshTarget
-from tests.helpers.git import git
-from tests.runner.slurm_shim import write_slurm_profile, write_slurm_shims
+from tests.support.git import git
+from tests.support.slurm_shim import write_slurm_profile, write_slurm_shims
 
 if TYPE_CHECKING:
     from collections.abc import Callable

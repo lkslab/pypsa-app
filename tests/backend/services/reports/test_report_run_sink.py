@@ -27,9 +27,9 @@ from pypsa_app.backend.services.reports.cell_events import (
 )
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
 from pypsa_app.backend.services.reports.runs import begin_cell_run
-from tests.helpers.reports import EXEC
-from tests.helpers.users import add_project, add_user
-from tests.helpers.workdir import add_live_run
+from tests.support.reports import EXEC
+from tests.support.users import add_project, add_user
+from tests.support.workdir import add_live_run
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -88,12 +88,6 @@ class _Run:
 
     def sink(self) -> CellRunSink:
         return CellRunSink(self.id, self.report_id)
-
-
-@pytest.fixture(autouse=True)
-def _app(app_factory) -> None:
-    """The app's data dir, where the project dirs live."""
-    app_factory()
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner.exechost.settings import VmSettings
-from tests.runner.vm.fake_sdk import FakeImage, FakeSandboxSDK, install_fake_sdk
+from tests.support.fakes.sdk import FakeImage, FakeSandboxSDK, install_fake_sdk
 
 if TYPE_CHECKING:
     from collections.abc import Callable

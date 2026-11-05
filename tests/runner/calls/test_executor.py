@@ -25,8 +25,8 @@ from runner.errors import (
     VmStartError,
     WorkdirReadonlyError,
 )
-from tests.helpers.procs import pid_alive
-from tests.helpers.waiting import async_wait_for, wait_for
+from tests.support.procs import pid_alive
+from tests.support.waiting import async_wait_for, wait_for
 
 
 def _call(

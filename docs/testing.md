@@ -18,10 +18,22 @@ With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; wit
 - `tests/worker`: the job worker, tick and reaper; `tests/worker/jobs/run` is the run job.
 - `tests/knowledge`: `src/knowledge`, the card and policy loaders and the real-tree gates.
 - `tests/runner`: `src/runner`; `tests/recordstats`: `src/recordstats`, the statistics suite.
-- `tests/structure`: the structural rules (layering, boundaries, architecture docs).
-- `tests/helpers`, `tests/fixtures`: shared modules and data.
+- `tests/structure`: the structural rules (layering, boundaries, architecture docs, the [Rules](#rules) below), all built on the one AST walker in `tests/structure/walker.py`.
+- `tests/support`: builders (`users`, `networks`, `study`, `waiting`, `jobs`, `settings`, ...) and the world fixtures (`worlds.py` for the app worlds, `vm.py` for the `kvm` world). `tests/support/fakes`: one fake per src protocol (`FakeComputeBackend`, `FakeTransport`, `fake_sdk`, `RecordingExecutor`, `FakeRedis`, `FakeSessionStore`, `FakeEnvs`, `fakellm`). A fake with a real implementation carries a fidelity test beside it (`test_transport.py`, `test_redis.py`, `test_session_store.py`, `test_fakellm.py`). Fakes stay out of `src`.
+- `tests/fixtures`: shared data.
 - `tests/integration`, `tests/evals`, `tests/benchmarks`, `tests/conformance`, `e2e/`: separate roots, each with its own marker or stack.
 - A split file becomes a package named after it (for example `tests/backend/api/routes/runs`, `tests/backend/agent/loop`) holding its pieces, a `conftest.py` and a `helpers.py`. Every directory carries an `__init__.py`.
+
+## Worlds
+
+Every test runs in one of four named worlds.
+
+- `engine_db`: a session on a freshly migrated database with the `system` admin seeded. Parametrized `[sqlite]`/`[postgres]`; the postgres leg skips without `TEST_POSTGRES_URL`. Service tests take it directly.
+- `app`: the routers over `engine_db`, as the seeded admin. A module sets the `routers` fixture (`(router, prefix)` pairs) and, for settings fields every test needs, `settings_overrides`; a field one test needs goes through `settings_override(...)` in its body.
+- `worker`: `drain_jobs(kinds=...)` (`tests/support/jobs.py`) runs claimed child-kind jobs in-process; `serving_worker` (`tests/support/worker.py`) runs a `Worker` with the agent runners in the test's event loop, for in-loop kinds.
+- `stack`: httpx against the running compose stack (the `api`, `anon` and `member` clients of `tests/integration/conftest.py`), `tests/integration` only.
+
+`tests/support/worlds.py` is registered by name import in the conftests of the roots that need it, and `tests/support/vm.py` by name import in the root `tests/conftest.py` (it imports `runner` only inside its fixture bodies), so the root conftest stays free of the app.
 
 ## Budget
 
@@ -34,8 +46,8 @@ fixtures, is `slow`.
 
 ## Markers
 
-`pyproject.toml` sets `addopts = "-m 'not integration and not eval and not scale and not
-benchmark and not slow'"`, so a plain `uv run pytest` skips those five. A command-line `-m` replaces the default and re-selects one
+`pyproject.toml` sets `addopts = "--strict-markers -m 'not integration and not eval and not scale and not
+benchmark and not slow'"`, so a plain `uv run pytest` skips those five and an unregistered marker fails collection. The eight below are the whole vocabulary. A command-line `-m` replaces the default and re-selects one
 (`pytest tests/integration -m integration`, `pytest tests/evals -m eval`).
 
 | Marker | Meaning | Needs |
@@ -49,7 +61,7 @@ benchmark and not slow'"`, so a plain `uv run pytest` skips those five. A comman
 | `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
 | `slow` | a correctness test too heavy for the PR gate | `uv run pytest tests/recordstats -m slow`; excluded by default, no CI job runs it yet |
 
-`tests/helpers/knowledge.py` is the one pointer at the fixture tree (`tests/fixtures/knowledge`): `FIXTURE_TREE`, `fixture_knowledge()` and `fixture_policy()`. App tests pass `knowledge_dir=str(FIXTURE_TREE)` to `app_factory`.
+`tests/support/knowledge.py` is the one pointer at the fixture tree (`tests/fixtures/knowledge`): `FIXTURE_TREE`, `fixture_knowledge()` and `fixture_policy()`. App tests return `knowledge_dir=str(FIXTURE_TREE)` from their `settings_overrides` fixture.
 
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
@@ -60,10 +72,10 @@ questions with an exec read. One mode: every tool is visible, the first data rea
 `run_shell`, no retired tool may be called, and
 the graded `ANSWER:` line must match within three exec calls. Set `EVAL_REPEATS=n` to sample each case n
 times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n>
-tools=<ordered names>`. `tests/helpers/test_eval_exec_cases.py` runs each case's reference script against its truth
+tools=<ordered names>`. `tests/support/test_eval_exec_cases.py` runs each case's reference script against its truth
 in the default suite, with no model.
 
-**Jobs.** `tests/helpers/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
+**Jobs.** `tests/support/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
 worker loop; tests that enqueue a clone or run call it instead of spawning a child. The jobs
 contract test (`tests/backend/test_jobs_contract.py`) runs the claim and job primitives on both
 databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
@@ -82,16 +94,26 @@ stays unwritable, so no KVM job can go green having skipped the microvm suite.
 
 ## Conformance
 
-`tests/conformance/test_call_surface.py` (the per-call `Executor` protocol) and
+`tests/conformance/test_call_surface.py` (the per-call `Executor` protocol),
+`tests/conformance/test_job_surface.py` (runner's `JobSurface` protocol over a local, a fake and a shimmed slurm-ssh transport) and
 `tests/backend/services/runs/test_compute_contract.py` (the job surface behind `ComputeBackend`) run one assertion set
 over several runtimes, so a gap in one shows up as a failure of a shared case. Four legs: the
 in-process `unsafe-process` runtime; the `http` leg, an `ExecHostClient` over the exec-host app on
-an in-process ASGI transport (`tests/helpers/exec_host_asgi.py`); the `microvm` leg, `kvm`-marked
+an in-process ASGI transport (`tests/support/fakes/exec_host.py`); the `microvm` leg, `kvm`-marked
 and run in the KVM job; and the job-surface half against slurm-ssh, the shimmed `slurm` kind of the contract suite, which
 runs in the plain unit suite. The transport itself is covered by
 `tests/runner/transport_slurm_ssh/`, and the fake `ssh`/`rsync`/`srun` shim both use lives
-in `tests/runner/slurm_shim.py`. The integration-slurm job runs the black-box
+in `tests/support/slurm_shim.py`. The integration-slurm job runs the black-box
 `tests/integration -m "integration and slurm"` suite, the real-cluster check.
+
+## Rules
+
+`tests/structure` holds the rules that keep the suite shaped. Import-graph rules live in import-linter; the AST rules are here.
+
+- Root conftest import-light (`test_conftests.py`): `tests/conftest.py` imports no `pypsa_app`, `pypsa`, `runner` or `knowledge` at module level, so `tests/runner`, `tests/recordstats` and `tests/integration` skip the app import.
+- No test-module imports (`test_test_imports.py`): no test imports another `test_*` module or a `conftest`; shared pieces go in `tests/support` or a package-local `helpers.py`.
+- No sleeps (`test_no_sleep.py`): no `sleep(` call in test code outside `tests/support`, except `asyncio.sleep(0)` and the files in its `EXEMPT` table, where elapsed time is the behavior under test. Wait with `tests.support.waiting` (`wait_for`, `async_wait_for`).
+- Patch allowlist (`test_patch_allowlist.py`): a `pypsa_app.*`, `runner.*` or `recordstats.*` monkeypatch target must be a `BOUNDARY` stub or a `GRANDFATHERED` entry with its exact count. The counts only shrink.
 
 ## xdist
 
@@ -107,7 +129,7 @@ the group `stats-<fixture>` of the fixture it opens, through `group_of` in
 every group mark on a test into a group of its own, so a test carries exactly one; the
 `tests/recordstats` and `tests/backend/services/charts` conftests fail collection otherwise.
 
-Shared helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network
+Shared helpers live in the `tests/support/` package (`git`, `wait_for`, flow/agent/network
 fixtures). Extend those instead of redefining per-file `_git`-style helpers.
 
 ## Stack suites
@@ -126,10 +148,10 @@ The integration suite runs in two shapes:
   instead of quietly skipping back to green.
 
 The base stack runs five services (`api`, `worker`, `exec-host`, `postgres`, `redis`); the worker runs
-the assistant's turns. The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service
+the assistant's turns. The stack's assistant talks to a scripted fake model (`tests/support/fakes/fakellm.py`, service
 `fakellm`) instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay. The
 `Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it; `COMPOSE` (the dev stack) and the
-preview stacks never do. In-process tests patch `build_model` through `tests/helpers/agent_llm.patch_build_model`, and stack tests use `fakellm`. Unit tests seed `AgentModel` rows (`seed_agent_models`) rather than fetch `/models`, and only the settings-route tests fake that endpoint (`stub_llm_endpoint`).
+preview stacks never do. In-process tests patch `build_model` through `tests/support/agent_llm.patch_build_model`, and stack tests use `fakellm`. Unit tests seed `AgentModel` rows (`seed_agent_models`) rather than fetch `/models`, and only the settings-route tests fake that endpoint (`stub_llm_endpoint`).
 
 **Slurm.** The `slurm-ssh` compute backend has its own opt-in stack shape:
 `SLURM_STACK=1 make test-stack-up` adds a single-node slurmctld/slurmd/slurmdbd fixture cluster
@@ -142,10 +164,9 @@ the bootstrap from nothing.
 
 **Bootstrap credentials.** Both stack suites create the first admin through
 `POST /api/v1/auth/setup`, which succeeds exactly once per database; whichever suite runs second
-falls through to `/auth/login`. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and
-`E2E_USER` in `e2e/helpers/api.ts` must hold identical credentials. Changing one without the other
-breaks the other suite on a warm stack, and CI, where the integration suite runs second on the e2e
-suite's stack, catches it on every PR.
+falls through to `/auth/login`. Both read the credentials from `tests/fixtures/stack_user.json`
+(`BOOTSTRAP_USER` in `tests/integration/helpers.py`, `E2E_USER` in `e2e/helpers/api.ts`), so there is
+one place to change them.
 
 **Fixture workflow.** Runs are exercised against a fixture Snakemake workflow in
 `tests/integration/fixtures/workflow/`. `scripts/build_fixture_repo.sh` packs it into a bare repo

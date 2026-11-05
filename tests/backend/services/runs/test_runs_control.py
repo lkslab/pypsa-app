@@ -8,7 +8,6 @@ import logging
 import uuid
 
 import pytest
-from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
@@ -24,14 +23,15 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.runs import compute, control
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.settings import settings_override
-from tests.helpers.users import editor_access
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.settings import settings_override
+from tests.support.users import editor_access
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
+def settings_overrides() -> dict[str, object]:
+    """Local mode, which has no postgres leg."""
+    return {"mode": "local"}
 
 
 def _local_run(db: Session, status: RunStatus = RunStatus.RUNNING) -> Run:
@@ -76,7 +76,7 @@ def _hold(db: Session, run: Run) -> None:
 
 
 async def test_cancel_running_settles_the_row_and_stops_the_job_only(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert settings_module.settings.is_local is True
     fake = install_fake_backend(FakeComputeBackend())
@@ -102,7 +102,7 @@ async def test_cancel_running_settles_the_row_and_stops_the_job_only(
 
 
 def test_cancel_queued_leaves_started_at_null(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -117,7 +117,7 @@ def test_cancel_queued_leaves_started_at_null(
 
 
 async def test_cancel_queued_settles_the_row_and_stops_the_job(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -133,7 +133,7 @@ async def test_cancel_queued_settles_the_row_and_stops_the_job(
 
 
 def test_cancel_and_follow_up_schedules_nothing_when_the_transition_is_lost(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -156,7 +156,7 @@ def test_cancel_and_follow_up_schedules_nothing_when_the_transition_is_lost(
 
 
 def test_cancel_and_follow_up_schedules_the_stop_after_a_won_cancel(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -173,7 +173,7 @@ def test_cancel_and_follow_up_schedules_the_stop_after_a_won_cancel(
 
 
 def test_cancel_loses_to_a_terminal_write_from_another_session(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -193,7 +193,7 @@ def test_cancel_loses_to_a_terminal_write_from_another_session(
 
 
 async def test_delete_run_in_local_mode_fires_the_backend_delete(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -205,7 +205,7 @@ async def test_delete_run_in_local_mode_fires_the_backend_delete(
 
 
 async def test_delete_run_settles_an_active_run_cancelled_and_closes_its_job(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -218,7 +218,7 @@ async def test_delete_run_settles_an_active_run_cancelled_and_closes_its_job(
 
 
 async def test_release_run_settles_an_active_run_and_leaves_the_row(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -233,7 +233,7 @@ async def test_release_run_settles_an_active_run_and_leaves_the_row(
 
 
 async def test_stop_job_asks_the_backend_in_server_mode(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -245,7 +245,7 @@ async def test_stop_job_asks_the_backend_in_server_mode(
 
 
 async def test_stop_job_swallows_a_backend_exception(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -260,7 +260,6 @@ async def test_stop_job_swallows_a_backend_exception(
 
 
 async def test_stop_job_on_a_vanished_job_returns_quietly(
-    app: FastAPI,
     db: Session,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -280,7 +279,7 @@ async def test_stop_job_on_a_vanished_job_returns_quietly(
 
 
 def test_cancel_of_an_unclaimed_queued_run_settles_it_and_schedules_the_stop(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_fake_backend(FakeComputeBackend())
     run = _local_run(db, RunStatus.QUEUED)
@@ -305,7 +304,7 @@ def test_cancel_of_an_unclaimed_queued_run_settles_it_and_schedules_the_stop(
 
 
 def test_cancel_of_a_held_run_only_flags_the_job(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -333,7 +332,7 @@ def test_cancel_of_a_held_run_only_flags_the_job(
 
 
 def test_cancel_of_a_run_with_an_expired_lease_settles_it(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_fake_backend(FakeComputeBackend())
     run = _local_run(db)
@@ -351,7 +350,7 @@ def test_cancel_of_a_run_with_an_expired_lease_settles_it(
 
 
 def test_cancel_of_a_terminal_run_is_a_no_op(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(FakeComputeBackend())
     run = _local_run(db, RunStatus.COMPLETED)
@@ -373,7 +372,6 @@ def test_cancel_of_a_terminal_run_is_a_no_op(
 
 
 async def test_stop_job_on_an_inactive_backend_row_is_a_logged_no_op(
-    app: FastAPI,
     db: Session,
     caplog: pytest.LogCaptureFixture,
 ) -> None:

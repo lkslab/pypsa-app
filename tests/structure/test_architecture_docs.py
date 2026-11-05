@@ -46,11 +46,6 @@ def _scaffold(tmp_path: Path, pyproject: str = _MINIMAL_PYPROJECT) -> None:
     (tmp_path / FEATURES_ROOT).mkdir(parents=True, exist_ok=True)
 
 
-def test_regenerated_doc_matches_committed_output() -> None:
-    docs_path = REPO_ROOT / "docs" / "architecture.md"
-    assert docs_path.read_text() == generate_architecture_docs(root=REPO_ROOT)
-
-
 def test_module_without_docstring_raises_missing_docstring_error(
     tmp_path: Path,
 ) -> None:

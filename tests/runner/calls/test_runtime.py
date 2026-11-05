@@ -11,7 +11,7 @@ from runner.calls.runtime import ProcessRuntime, build_runtime
 from runner.envstore import DisabledEnvs, EnvStore
 from runner.errors import RuntimeUnavailableError
 from runner.pixi import PixiLayout
-from tests.helpers.exec_host_asgi import (
+from tests.support.fakes.exec_host import (
     ExecutorRuntime,
     exec_host_over_asgi,
     exec_host_settings,

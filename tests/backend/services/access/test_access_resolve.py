@@ -13,8 +13,8 @@ from pypsa_app.backend.services.access.resolve import (
     resolve_access,
 )
 from pypsa_app.backend.services.accounts.auth import AccountDisabledError
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_member, add_project, add_user
+from tests.support.settings import settings_override
+from tests.support.users import add_member, add_project, add_user
 
 
 def _overrides(caplog: pytest.LogCaptureFixture) -> list[object]:

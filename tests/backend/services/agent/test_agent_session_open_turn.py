@@ -4,7 +4,6 @@ in a threadpool."""
 import uuid
 
 import pytest
-from fastapi import FastAPI
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -31,21 +30,18 @@ from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.titles import apply_generated_title
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.study.lifecycle import open_study
-from tests.helpers.agent import (
+from tests.support.agent import (
     open_interactive,
     open_regenerate,
     seed_first_exchange_session,
 )
-from tests.helpers.agent_llm import seed_agent_models
+from tests.support.agent_llm import seed_agent_models
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    """No routers, these tests call `open_turn` directly."""
-    return app_factory(
-        mode="server",
-        agent_llm_api_key="sk-test",
-    )
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "agent_llm_api_key": "sk-test"}
 
 
 @pytest.fixture(autouse=True)

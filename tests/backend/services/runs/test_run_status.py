@@ -20,7 +20,7 @@ from pypsa_app.backend.services.runs.status import (
     transition,
 )
 from runner.models import JobStatusResponse
-from tests.helpers.study import study_of
+from tests.support.study import study_of
 
 
 @pytest.fixture

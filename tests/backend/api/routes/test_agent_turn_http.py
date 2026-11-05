@@ -10,7 +10,7 @@ import uuid
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -22,9 +22,8 @@ from pypsa_app.backend.models import (
     Job,
     MessageStatus,
 )
-from pypsa_app.backend.services.agent.session_log import MemorySessionLog
-from tests.helpers.fakellm_server import make_fakellm_ready
-from tests.helpers.turn_api import (
+from tests.support.fakes.fakellm_endpoint import make_fakellm_ready
+from tests.support.turn_api import (
     AGENT_PREFIX,
     WAIT,
     Frame,
@@ -36,18 +35,21 @@ from tests.helpers.turn_api import (
     status_of,
     viewer,
 )
-from tests.helpers.users import admin_user, authenticate_as
-from tests.helpers.waiting import async_wait_for
-from tests.helpers.worker import serving_worker
+from tests.support.users import admin_user, authenticate_as
+from tests.support.waiting import async_wait_for
+from tests.support.worker import serving_worker, worker_idle
 
 
 @pytest.fixture
-def api(app_factory, fakellm_server: str) -> FastAPI:
-    app = app_factory((agent_router, AGENT_PREFIX))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((agent_router, AGENT_PREFIX),)
+
+
+@pytest.fixture
+def api(app: FastAPI, fakellm_server: str) -> FastAPI:
     make_fakellm_ready(fakellm_server)
     with new_session() as db:
         authenticate_as(app, admin_user(db))
-    app.state.session_log = MemorySessionLog()
     return app
 
 
@@ -88,13 +90,14 @@ async def _settled(message_id: uuid.UUID) -> MessageStatus:
 
 async def _streaming(api: FastAPI, session_id: uuid.UUID) -> None:
     """Wait until the turn's first text reached the log, so it is mid-stream."""
-    deadline = asyncio.get_running_loop().time() + WAIT
-    while True:
+
+    async def _text_started() -> bool | None:
         frames = await read_log_frames(api.state.session_log, session_id)
-        if "text-delta" in _names(frames):
-            return
-        assert asyncio.get_running_loop().time() < deadline, "no text streamed"
-        await asyncio.sleep(0.05)
+        return True if "text-delta" in _names(frames) else None
+
+    await async_wait_for(
+        _text_started, timeout=WAIT, interval=0.05, message="no text streamed"
+    )
 
 
 def _job(message_id: uuid.UUID) -> Job | None:
@@ -185,7 +188,7 @@ async def test_the_first_event_arrives_without_waiting_for_the_poll(
         claim_interval=poll,
     )
     async with worker, viewer(api) as client:
-        await asyncio.sleep(0.2)  # the worker's first pass is over, it waits
+        await worker_idle()  # the worker's first pass is over, it waits
         tail = Tail(client, session_id)
         await tail.started()
         loop = asyncio.get_running_loop()

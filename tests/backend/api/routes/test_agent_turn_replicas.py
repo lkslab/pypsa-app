@@ -1,10 +1,8 @@
 """Two api replicas on one database and one turn log: a turn started on one is run by
 the worker, served from the other, and cancelled from the other."""
 
-import asyncio
-
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -12,11 +10,10 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import OPEN_STATUSES, MessageStatus
 from pypsa_app.backend.services.agent.session_log import (
     ZERO_ID,
-    MemorySessionLog,
     log_order,
 )
-from tests.helpers.fakellm_server import make_fakellm_ready
-from tests.helpers.turn_api import (
+from tests.support.fakes.fakellm_endpoint import make_fakellm_ready
+from tests.support.turn_api import (
     AGENT_PREFIX,
     WAIT,
     Tail,
@@ -25,25 +22,29 @@ from tests.helpers.turn_api import (
     status_of,
     viewer,
 )
-from tests.helpers.users import admin_user, authenticate_as
-from tests.helpers.waiting import async_wait_for
-from tests.helpers.worker import serving_worker
+from tests.support.users import admin_user, authenticate_as
+from tests.support.waiting import async_wait_for
+from tests.support.worker import serving_worker
 
 
 @pytest.fixture
-def replicas(app_factory, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
-    a = app_factory((agent_router, AGENT_PREFIX))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((agent_router, AGENT_PREFIX),)
+
+
+@pytest.fixture
+def replicas(app: FastAPI, fakellm_server: str) -> tuple[FastAPI, FastAPI]:
+    a = app
     make_fakellm_ready(fakellm_server)
-    a.state.session_log = MemorySessionLog()
     b = FastAPI()
     install_exception_handlers(b)
     b.include_router(agent_router, prefix=AGENT_PREFIX)
-    # The same state the factory gives A; only the turn log is shared.
+    # The same state the `app` world gives A; only the turn log is shared.
     b.state.session_log = a.state.session_log
     with new_session() as db:
         user = admin_user(db)
-    for app in (a, b):
-        authenticate_as(app, user)
+    for replica in (a, b):
+        authenticate_as(replica, user)
     return a, b
 
 
@@ -114,10 +115,10 @@ async def test_a_late_joiners_view_carries_the_streaming_parts_and_a_seq(
 
 
 async def _streaming(app: FastAPI, session_id) -> None:
-    deadline = asyncio.get_running_loop().time() + WAIT
-    while True:
+    async def _text_started() -> bool | None:
         entries = await app.state.session_log.read_after(session_id, ZERO_ID)
-        if any(e.event == "text-delta" for e in entries):
-            return
-        assert asyncio.get_running_loop().time() < deadline, "no text streamed"
-        await asyncio.sleep(0.05)
+        return True if any(e.event == "text-delta" for e in entries) else None
+
+    await async_wait_for(
+        _text_started, timeout=WAIT, interval=0.05, message="no text streamed"
+    )

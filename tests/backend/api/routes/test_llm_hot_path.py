@@ -2,7 +2,7 @@
 forbidden so a `/models` fetch fails."""
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,9 +14,9 @@ from pypsa_app.backend.models import AgentMessage
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import capture_opened_turns, networks_payload, seed_turn
-from tests.helpers.agent_llm import forbid_http, seed_agent_models
-from tests.helpers.users import add_project, admin_user
+from tests.support.agent import capture_opened_turns, networks_payload, seed_turn
+from tests.support.agent_llm import forbid_http, seed_agent_models
+from tests.support.users import add_project, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 VERSION_PATH = f"{API_V1_PREFIX}/version"
@@ -28,12 +28,16 @@ def _off_the_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "agent_llm_api_key": "sk-test"}
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return (
         (agent_router, AGENT_PREFIX),
         (version_router, VERSION_PATH),
-        mode="server",
-        agent_llm_api_key="sk-test",
     )
 
 

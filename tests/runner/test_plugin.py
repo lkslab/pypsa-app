@@ -35,8 +35,9 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandlerSettings,
 )
 from runner.wrapper import PLUGIN_MODULE
-from tests.helpers import evidence
-from tests.helpers.events import TS
+from tests.support import evidence
+from tests.support.events import TS
+from tests.support.waiting import fs_clock_past
 
 
 def _record(event: str | None, **extra: object) -> logging.LogRecord:
@@ -487,7 +488,7 @@ class TestCacheOutcome:
 
     A hit's cache file predates the job's `job_started` reference (fetched by
     symlink, never touched). A store's postdates it (moved into the cache and
-    chmod'd during the job). A 10ms sleep separates the two timestamps
+    chmod'd during the job). `fs_clock_past` separates the two timestamps
     wherever their order matters, since both come from the same filesystem.
     """
 
@@ -507,7 +508,7 @@ class TestCacheOutcome:
         cache_root.mkdir()
         cache_file = cache_root / "abc123"
         self._store(cache_file)
-        time.sleep(0.01)
+        fs_clock_past(cache_file.stat().st_ctime_ns, tmp_path / "probe")
 
         path = tmp_path / "events.jsonl"
         handler = _handler(path, cache_root)
@@ -531,7 +532,7 @@ class TestCacheOutcome:
         handler = _handler(path, cache_root)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
         handler.emit(_record("job_started", jobs=[1]))
-        time.sleep(0.01)
+        fs_clock_past(path.stat().st_mtime_ns, tmp_path / "probe")
         self._store(cache_file)
         (tmp_path / "out.txt").symlink_to(cache_file)
         handler.emit(_record("job_finished", job_id=1))
@@ -602,7 +603,7 @@ class TestCacheOutcome:
         cache_root.mkdir()
         cache_file = cache_root / "abc123"
         self._store(cache_file)
-        time.sleep(0.01)
+        fs_clock_past(cache_file.stat().st_ctime_ns, tmp_path / "probe")
 
         path = tmp_path / "events.jsonl"
         handler = _handler(path, cache_root)
@@ -638,7 +639,7 @@ class TestCacheOutcome:
         # infinity and wrongly yield `"hit"`.
         monkeypatch.setattr(time, "time", lambda: float("inf"))
         handler.emit(_record("job_started", jobs=[1]))
-        time.sleep(0.01)
+        fs_clock_past(path.stat().st_mtime_ns, tmp_path / "probe")
         self._store(cache_file)
         (tmp_path / "out.txt").symlink_to(cache_file)
         handler.emit(_record("job_finished", job_id=1))

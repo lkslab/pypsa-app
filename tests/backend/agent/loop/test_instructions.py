@@ -20,9 +20,9 @@ from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs
 from tests.backend.agent.loop.helpers import SESSION_ID, _exec_request, _request
-from tests.helpers.agent import collect_events
-from tests.helpers.agent_llm import patch_build_model
-from tests.helpers.knowledge import fixture_knowledge
+from tests.support.agent import collect_events
+from tests.support.agent_llm import patch_build_model
+from tests.support.knowledge import fixture_knowledge
 
 
 async def test_retrieval_discipline_reaches_the_model_request(

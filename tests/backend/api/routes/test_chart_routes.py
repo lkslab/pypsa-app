@@ -17,9 +17,9 @@ from pypsa_app.backend.schemas.directive import (
     directive_networks,
     parse_chart_directives,
 )
-from tests.helpers.networks import add_record_network, dispatch_network, solved
-from tests.helpers.settings import settings_override
-from tests.helpers.users import (
+from tests.support.networks import add_record_network, dispatch_network, solved
+from tests.support.settings import settings_override
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -27,15 +27,15 @@ from tests.helpers.users import (
 )
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
 
 _QUERY = {"metric": "optimal_capacity", "groupby": ["carrier"]}
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((charts_router, ""))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((charts_router, ""),)
 
 
 @pytest.fixture(scope="module")

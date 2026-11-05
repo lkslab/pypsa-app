@@ -42,11 +42,11 @@ from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.worker import tick
-from tests.helpers.agent import evaluate_monitors
-from tests.helpers.agent_monitors import add_run, add_session, arm_run
-from tests.helpers.callbacks import record_callbacks
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_project, add_user
+from tests.support.agent import evaluate_monitors
+from tests.support.agent_monitors import add_run, add_session, arm_run
+from tests.support.callbacks import record_callbacks
+from tests.support.settings import settings_override
+from tests.support.users import add_project, add_user
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

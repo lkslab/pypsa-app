@@ -8,7 +8,7 @@ import pytest
 
 from pypsa_app.backend.workdir.record import write_network_record
 from tests.backend.services.map.helpers import _catalog_network, _dispatch_network
-from tests.helpers.networks import (
+from tests.support.networks import (
     solved,
 )
 

@@ -11,7 +11,7 @@ from pypsa_app.backend.models import (
     Project,
 )
 from pypsa_app.backend.services.agent.status import settle_message
-from tests.helpers.users import add_project, add_user
+from tests.support.users import add_project, add_user
 
 
 def _message(db: Session, status: MessageStatus) -> AgentMessage:

@@ -11,7 +11,7 @@
 name: pypsa-app
 
 services:
-  # tests/helpers/fakellm.py is stdlib-only, so it runs straight off the bare
+  # tests/support/fakes/fakellm.py is stdlib-only, so it runs straight off the bare
   # base image with no build step and no dependency install.
   fakellm:
     image: python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6
@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
     command: ["python", "/srv/fakellm.py"]
     volumes:
-    - ../tests/helpers/fakellm.py:/srv/fakellm.py:ro
+    - ../tests/support/fakes/fakellm.py:/srv/fakellm.py:ro
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8080/health\")'"]
       interval: 5s

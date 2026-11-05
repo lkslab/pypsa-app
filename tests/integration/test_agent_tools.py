@@ -1,7 +1,7 @@
 """The assistant's exec tools and dry-run, driven black-box over the fakellm stack.
 
 Each test creates its own uniquely named session and drives it with a
-`!shell`/`!python`/`!dryrun` directive. `tests/helpers/fakellm.py` turns that
+`!shell`/`!python`/`!dryrun` directive. `tests/support/fakes/fakellm.py` turns that
 into the matching `run_shell`/`run_python`/`dry_run` tool call and echoes
 the executed tool's result dict back as the turn's text, so `tool_result` can
 assert on it directly. Two tests need no VM and pass on both CI shapes,
@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import httpx
 
-from tests.integration.conftest import (
+from tests.integration.helpers import (
     DRYRUN_TIMEOUT,
     RUN_TIMEOUT,
     TERMINAL,

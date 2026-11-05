@@ -27,8 +27,8 @@ from pypsa_app.backend.settings import (
     Settings,
 )
 from pypsa_app.cli import main
-from tests.helpers.git import mark_checkout
-from tests.helpers.settings import settings_override
+from tests.support.git import mark_checkout
+from tests.support.settings import settings_override
 
 
 @pytest.fixture(autouse=True)

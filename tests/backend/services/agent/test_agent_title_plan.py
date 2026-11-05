@@ -3,7 +3,6 @@
 import uuid
 from typing import Any
 
-import pytest
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import (
@@ -13,12 +12,7 @@ from pypsa_app.backend.models import (
     TitleSource,
 )
 from pypsa_app.backend.services.agent.titles import apply_generated_title, title_plan
-from tests.helpers.agent import seed_first_exchange_session
-
-
-@pytest.fixture
-def app(app_factory: Any) -> Any:
-    return app_factory()
+from tests.support.agent import seed_first_exchange_session
 
 
 def _text(text: str) -> dict[str, Any]:

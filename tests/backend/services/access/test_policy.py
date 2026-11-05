@@ -6,13 +6,11 @@ SQL query and needs the db fixture.
 """
 
 import uuid
-from collections.abc import Iterator
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, UnauthenticatedError
 from pypsa_app.backend.models import (
     Project,
@@ -38,7 +36,7 @@ from pypsa_app.backend.services.accounts.auth import (
     AccountPendingError,
     require_active,
 )
-from tests.helpers.users import add_member, add_project, add_user
+from tests.support.users import add_member, add_project, add_user
 
 
 def user(
@@ -66,13 +64,6 @@ def _held(access: Access) -> tuple[ProjectRole | None, bool]:
 def membered(p: Project, u: User, role: ProjectRole) -> Project:
     p.members.append(ProjectMember(project_id=p.id, user_id=u.id, role=role))
     return p
-
-
-@pytest.fixture
-def db(app_factory) -> Iterator[Session]:
-    app_factory()
-    with new_session() as session:
-        yield session
 
 
 # --- effective_role: the matrix -------------------------------------------

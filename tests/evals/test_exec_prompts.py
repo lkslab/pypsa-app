@@ -31,8 +31,6 @@ RETIRED = frozenset({"statistics", "query_network", "list_workflow_configs"})
 DATA_READS = EXEC_TOOLS | {"read_file"}
 _FAILED_EXEC = re.compile(r'^\{"error"|Traceback|"exit_code": [1-9]')
 
-# Cases collected by the gate's nested run, which clears EVAL_REPEATS.
-CASE_COUNT = len(EXEC_CASES)
 _REPEATS = range(1, REPEATS + 1)
 
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from recordstats import clear_record_cache, open_record
-from tests.helpers.bench import check_budget, measure
+from tests.support.bench import check_budget, measure
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -15,10 +15,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.benchmark
 
 REPEAT = 20
-_CASES = ("open.miss", "open.hit", "open.first_views")
-CASE_IDS: tuple[str, ...] = tuple(
-    f"{case}.{scale}" for scale in ("scale", "small") for case in _CASES
-)
 
 
 def _enter_exit(path: Path) -> None:

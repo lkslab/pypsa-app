@@ -25,12 +25,12 @@ from pypsa_app.backend.services.runs.status import (
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse, TailResponse
-from tests.helpers.callbacks import record_callbacks
-from tests.helpers.compute import (
+from tests.support.callbacks import record_callbacks
+from tests.support.fakes.compute import (
     FakeComputeBackend,
     install_fake_backend,
 )
-from tests.helpers.git import mark_checkout
+from tests.support.git import mark_checkout
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

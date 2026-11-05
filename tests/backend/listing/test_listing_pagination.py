@@ -12,7 +12,6 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.listing import apply_pagination, list_meta
 from pypsa_app.backend.models import User, UserRole, UserStatus
@@ -22,15 +21,13 @@ SORTABLE = {"created_at", "username"}
 
 
 @pytest.fixture
-def db(app_factory) -> Session:
-    app_factory()
-    with new_session() as session:
-        for name in ("carol", "alice", "bob"):
-            session.add(
-                User(username=name, role=UserRole.MEMBER, status=UserStatus.ACTIVE)
-            )
-        session.commit()
-        yield session
+def db(engine_db: Session) -> Session:
+    for name in ("carol", "alice", "bob"):
+        engine_db.add(
+            User(username=name, role=UserRole.MEMBER, status=UserStatus.ACTIVE)
+        )
+    engine_db.commit()
+    return engine_db
 
 
 def usernames(db: Session, params: PaginationParams) -> list[str]:

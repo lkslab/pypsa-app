@@ -70,10 +70,10 @@ from pypsa_app.backend.services.runs.queries import load_run, run_response, run_
 from pypsa_app.backend.services.study import edit as study_edit
 from pypsa_app.backend.services.study.submit import submit_bundle
 from pypsa_app.backend.workdir.paths import ensure_app_dir, project_dir
-from tests.helpers.agent import mint_turn
-from tests.helpers.agent_monitors import add_run
-from tests.helpers.study import bundle_doc
-from tests.helpers.users import (
+from tests.support.agent import mint_turn
+from tests.support.agent_monitors import add_run
+from tests.support.study import bundle_doc
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -83,7 +83,7 @@ from tests.helpers.users import (
 )
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.engine import Connection
     from sqlalchemy.orm import Session
 
@@ -92,8 +92,8 @@ WRITE_VERBS = {"INSERT", "UPDATE", "DELETE"}
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return (
         (projects_router, "/projects"),
         (members_router, "/projects"),
         (reports_router, "/reports"),

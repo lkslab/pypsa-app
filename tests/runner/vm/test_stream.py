@@ -7,7 +7,7 @@ import pytest
 
 from runner.vm import stream as vmstream
 from runner.vm.handle import VmExec
-from tests.runner.vm.fake_sdk import FakeExecHandle
+from tests.support.fakes.sdk import FakeExecHandle
 
 
 class _Exec(VmExec):

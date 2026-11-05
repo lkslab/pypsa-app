@@ -20,63 +20,34 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME
-from tests.helpers.settings import settings_override
+from tests.support.fakes.redis import FakeRedis
+from tests.support.settings import settings_override
 
 
-class _FakeRedis:
-    """Records the ttl/expire calls SessionStore.touch makes."""
-
-    def __init__(self, ttl: int) -> None:
-        self._ttl = ttl
-        self.expire_call: tuple[str, int] | None = None
-
-    def ttl(self, key: str) -> int:
-        return self._ttl
-
-    def expire(self, key: str, ttl: int) -> None:
-        self.expire_call = (key, ttl)
-
-
-def _store_with(ttl: int) -> tuple[SessionStore, _FakeRedis]:
+def _store_over(fake: FakeRedis) -> SessionStore:
     """A real SessionStore wired to a fake redis client (no server needed)."""
-    fake = _FakeRedis(ttl)
     store = SessionStore.__new__(SessionStore)
     store.redis_client = fake  # type: ignore[assignment]
-    return store, fake
+    return store
 
 
-class _FakeRedisKV:
-    """In-memory redis supporting the kv + set ops SessionStore uses."""
+def _store_with(ttl: int) -> tuple[SessionStore, FakeRedis]:
+    """A store whose `session:some-session` key reports `ttl` remaining.
 
-    def __init__(self) -> None:
-        self.kv: dict[str, str] = {}
-        self.sets: dict[str, set[str]] = {}
-
-    def setex(self, key: str, ttl: int, value: str) -> None:
-        self.kv[key] = value
-
-    def get(self, key: str) -> str | None:
-        return self.kv.get(key)
-
-    def delete(self, key: str) -> int:
-        return 1 if self.kv.pop(key, None) is not None else 0
-
-    def sadd(self, key: str, member: str) -> None:
-        self.sets.setdefault(key, set()).add(member)
-
-    def smembers(self, key: str) -> set[str]:
-        return set(self.sets.get(key, set()))
-
-    def srem(self, key: str, member: str) -> None:
-        self.sets.get(key, set()).discard(member)
+    -2 leaves the key out; -1 makes it a key without expiry.
+    """
+    fake = FakeRedis()
+    if ttl == -1:
+        fake.sadd("session:some-session", "persistent")
+    elif ttl != -2:
+        fake.setex("session:some-session", ttl, "user")
+    return _store_over(fake), fake
 
 
-def _kv_store() -> tuple[SessionStore, _FakeRedisKV]:
+def _kv_store() -> tuple[SessionStore, FakeRedis]:
     """A real SessionStore over an in-memory kv+set fake."""
-    fake = _FakeRedisKV()
-    store = SessionStore.__new__(SessionStore)
-    store.redis_client = fake  # type: ignore[assignment]
-    return store, fake
+    fake = FakeRedis()
+    return _store_over(fake), fake
 
 
 @pytest.fixture
@@ -104,7 +75,7 @@ def test_touch_does_not_refresh_when_ttl_is_above_half() -> None:
 
     store.touch("some-session")
 
-    assert fake.expire_call is None
+    assert fake.expire_calls == []
 
 
 def test_touch_refreshes_when_ttl_is_below_half() -> None:
@@ -113,7 +84,7 @@ def test_touch_refreshes_when_ttl_is_below_half() -> None:
 
     store.touch("some-session")
 
-    assert fake.expire_call == ("session:some-session", 1000)
+    assert fake.expire_calls == [("session:some-session", 1000)]
 
 
 @pytest.mark.parametrize("missing_ttl", [-2, -1])
@@ -124,7 +95,7 @@ def test_touch_ignores_a_missing_or_persistent_session(missing_ttl: int) -> None
 
     store.touch("some-session")
 
-    assert fake.expire_call is None
+    assert fake.expire_calls == []
 
 
 def test_refresh_session_is_gone() -> None:

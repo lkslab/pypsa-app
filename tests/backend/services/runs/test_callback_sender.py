@@ -9,7 +9,7 @@ from pypsa_app.backend.services.runs.callback import (
     HttpCallbackSender,
     pending_callback,
 )
-from tests.helpers.callbacks import record_callbacks
+from tests.support.callbacks import record_callbacks
 
 
 def test_module_functions_delegate_to_the_installed_sender() -> None:

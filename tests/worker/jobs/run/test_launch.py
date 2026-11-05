@@ -32,11 +32,7 @@ from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker.jobs import run as run_job
 from runner.events import SCHEMA_VERSION, JobError
 from runner.models import JobStatusResponse
-from tests.helpers.compute import (
-    FakeComputeBackend,
-    install_fake_backend,
-)
-from tests.helpers.events import (
+from tests.support.events import (
     TS,
     job_finished,
     job_info,
@@ -44,6 +40,10 @@ from tests.helpers.events import (
     jsonl,
     progress,
     workflow_started,
+)
+from tests.support.fakes.compute import (
+    FakeComputeBackend,
+    install_fake_backend,
 )
 
 if TYPE_CHECKING:

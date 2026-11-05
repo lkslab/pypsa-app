@@ -5,7 +5,6 @@ Nothing here is faked — a passing suite is a passing subprocess policy.
 
 from __future__ import annotations
 
-import os
 import time
 from typing import TYPE_CHECKING
 
@@ -13,21 +12,11 @@ import pytest
 
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
 from pypsa_app.backend.process.command import run_command, run_git
-from tests.helpers.git import git
+from tests.support.git import git
+from tests.support.procs import wait_dead
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        time.sleep(0.05)
-    return False
 
 
 # --- run_command -------------------------------------------------------
@@ -88,7 +77,7 @@ def test_timeout_raises_unavailable_and_kills_the_child(
         run_command(argv, cwd=tmp_path, timeout=0.3)
 
     pid = int(pidfile.read_text().strip())
-    assert _wait_dead(pid), "the timed-out child outlived the call"
+    wait_dead(pid)
 
 
 def test_env_overrides_are_layered_over_the_inherited_environment(

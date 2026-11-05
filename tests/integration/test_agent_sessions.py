@@ -1,11 +1,10 @@
 """Owner-facing session routes over the public API."""
 
-import time
 from typing import Any
 
 import httpx
 
-from tests.integration.conftest import (
+from tests.integration.helpers import (
     OPEN_MESSAGE_STATUSES,
     POLL_INTERVAL,
     TOOL_TIMEOUT,
@@ -14,6 +13,7 @@ from tests.integration.conftest import (
     session_messages,
     tool_result,
 )
+from tests.support.waiting import wait_for
 
 
 def test_a_session_is_private_to_its_creator_even_from_an_admin(
@@ -91,35 +91,31 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
     assert armed[0]["kind"] == "task", armed
     assert armed[0]["state"] == "armed", armed
 
-    deadline = time.monotonic() + 120.0
-    event_message: dict[str, Any] | None = None
-    resumed_message: dict[str, Any] | None = None
-    while time.monotonic() < deadline:
+    last: list[str] = []
+
+    def resumed() -> tuple[dict[str, Any], dict[str, Any]] | None:
         messages = session_messages(api, session_id)
+        last[:] = [f"{m['role']}:{m['status']}" for m in messages]
         for index, message in enumerate(messages):
             if message["role"] != "event" or "not found" not in _message_text(message):
                 continue
-            event_message = message
-            resumed_message = next(
+            reply = next(
                 (m for m in messages[index + 1 :] if m["role"] == "assistant"), None
             )
-            break
-        if (
-            event_message is not None
-            and resumed_message is not None
-            and resumed_message["status"] not in OPEN_MESSAGE_STATUSES
-        ):
-            break
-        time.sleep(POLL_INTERVAL)
+            if reply is not None and reply["status"] not in OPEN_MESSAGE_STATUSES:
+                return message, reply
+            return None
+        return None
 
-    assert event_message is not None, (
-        f"no event message carrying the git error landed in session {session_id} "
-        "after 120s"
+    event_message, _reply = wait_for(
+        resumed,
+        timeout=120.0,
+        interval=POLL_INTERVAL,
+        message=lambda: (
+            f"no settled assistant message followed the git-error event in session "
+            f"{session_id} after 120s, last statuses {last}"
+        ),
     )
-    assert resumed_message is not None, (
-        f"no assistant message followed the event message in session {session_id}"
-    )
-    assert resumed_message["status"] not in OPEN_MESSAGE_STATUSES, resumed_message
 
     workflow = api.get(f"/api/v1/projects/{project['id']}/workflow")
     assert workflow.status_code == 200, workflow.text

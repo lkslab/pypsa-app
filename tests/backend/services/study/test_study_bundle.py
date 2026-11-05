@@ -5,7 +5,7 @@ from typing import Any
 
 from knowledge import Carrier, CarrierBook, CarrierSection, KnowledgeError
 from pypsa_app.backend.services.study.bundle import check_bundle
-from tests.helpers.study import make_bundle, make_change
+from tests.support.study import make_bundle, make_change
 
 KEY = "renewable.onwind.capacity_per_sqkm"
 DEFAULT_CFG: dict[str, Any] = {"renewable": {"onwind": {"capacity_per_sqkm": 3.0}}}

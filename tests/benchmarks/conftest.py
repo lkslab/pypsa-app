@@ -8,9 +8,9 @@ import pytest
 
 from pypsa_app.backend.workdir.record import load_source_network
 from tests.benchmarks.budgets import BUDGETS
-from tests.helpers import bench
-from tests.helpers.scale_network import scale_record_fixture
 from tests.recordstats.networks import write_record_dir
+from tests.support import bench
+from tests.support.scale_network import scale_record_fixture
 
 SMALL_SOURCE = (
     Path(__file__).resolve().parents[1] / "fixtures" / "networks" / "eur_mini.nc"

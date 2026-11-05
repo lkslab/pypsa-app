@@ -2,7 +2,7 @@
 
 `RecordReader.attribute_specs`/`static_columns` run directly against a record in a
 temp directory, with no HTTP and no app/DB fixtures. A hand-built network is written
-with `write_network_record`, as in `tests/helpers/networks.py`, but kept local since
+with `write_network_record`, as in `tests/support/networks.py`, but kept local since
 nothing here needs a `Network` row.
 """
 

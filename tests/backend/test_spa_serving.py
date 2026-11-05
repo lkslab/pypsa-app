@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend import spa
 from pypsa_app.backend.main import create_app
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.settings import settings_override
+from tests.support.worker import IdleWorker
 
 BUILD_COMMAND = "npm run build"
 

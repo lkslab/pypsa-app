@@ -13,7 +13,6 @@ import pytest
 from tests.backend.services.agent.monitors.helpers import _monitor
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
 
@@ -29,24 +28,22 @@ from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.session_log import (
     MemorySessionLog,
 )
-from tests.helpers.agent import (
+from tests.support.agent import (
     evaluate_monitors,
     session_frames,
 )
-from tests.helpers.agent_monitors import (
+from tests.support.agent_monitors import (
     add_run,
     add_session,
     arm_run,
     fail_job,
 )
-from tests.helpers.users import add_project, add_user, editor_access
+from tests.support.users import add_project, add_user, editor_access
 
 # --- arm_monitor -------------------------------------------------------------
 
 
-def test_arm_monitor_is_idempotent_per_session_and_subject(
-    app: FastAPI, db: Session
-) -> None:
+def test_arm_monitor_is_idempotent_per_session_and_subject(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -74,7 +71,7 @@ def test_arm_monitor_is_idempotent_per_session_and_subject(
         assert fresh.query(AgentMonitor).count() == 1
 
 
-def test_arm_monitor_timeout_above_cap_is_capped(app: FastAPI, db: Session) -> None:
+def test_arm_monitor_timeout_above_cap_is_capped(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -95,9 +92,7 @@ def test_arm_monitor_timeout_above_cap_is_capped(app: FastAPI, db: Session) -> N
     assert delta > monitors_module.MONITOR_MAX_TIMEOUT - timedelta(minutes=1)
 
 
-def test_arm_monitor_clone_default_timeout_is_thirty_minutes(
-    app: FastAPI, db: Session
-) -> None:
+def test_arm_monitor_clone_default_timeout_is_thirty_minutes(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -117,9 +112,7 @@ def test_arm_monitor_clone_default_timeout_is_thirty_minutes(
     assert delta > monitors_module.CLONE_DEFAULT_TIMEOUT - timedelta(minutes=1)
 
 
-def test_arm_monitor_run_without_timeout_has_no_deadline(
-    app: FastAPI, db: Session
-) -> None:
+def test_arm_monitor_run_without_timeout_has_no_deadline(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -143,7 +136,7 @@ def test_arm_monitor_run_without_timeout_has_no_deadline(
     "status", [RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED]
 )
 async def test_evaluate_monitors_run_fires_on_terminal_status(
-    app: FastAPI, db: Session, status: RunStatus
+    db: Session, status: RunStatus
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -167,9 +160,7 @@ async def test_evaluate_monitors_run_fires_on_terminal_status(
     assert monitor.settled_at is not None
 
 
-async def test_evaluate_monitors_run_clears_on_cancelled(
-    app: FastAPI, db: Session
-) -> None:
+async def test_evaluate_monitors_run_clears_on_cancelled(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -190,9 +181,7 @@ async def test_evaluate_monitors_run_clears_on_cancelled(
     assert monitor.outcome == {"status": "CANCELLED"}
 
 
-async def test_evaluate_monitors_run_clears_on_deleted_run(
-    app: FastAPI, db: Session
-) -> None:
+async def test_evaluate_monitors_run_clears_on_deleted_run(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -213,7 +202,7 @@ async def test_evaluate_monitors_run_clears_on_deleted_run(
 
 
 async def test_evaluate_monitors_run_without_deadline_never_expires(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -267,7 +256,7 @@ def _clone_monitor(
 
 
 async def test_evaluate_monitors_clone_fires_ready_with_the_sha(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monitor = _clone_monitor(db, state="ready", sha="abc1234", monkeypatch=monkeypatch)
 
@@ -279,7 +268,7 @@ async def test_evaluate_monitors_clone_fires_ready_with_the_sha(
 
 
 async def test_evaluate_monitors_clone_fires_failed_with_the_error(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monitor = _clone_monitor(
         db, state="failed", error="clone blew up", monkeypatch=monkeypatch
@@ -293,7 +282,7 @@ async def test_evaluate_monitors_clone_fires_failed_with_the_error(
 
 
 async def test_evaluate_monitors_clone_clears_on_a_missing_project(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monitor = _clone_monitor(db, state=None, monkeypatch=monkeypatch)
 
@@ -305,7 +294,7 @@ async def test_evaluate_monitors_clone_clears_on_a_missing_project(
 
 
 async def test_evaluate_monitors_clone_clears_on_absent(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monitor = _clone_monitor(db, state="absent", monkeypatch=monkeypatch)
 
@@ -317,7 +306,7 @@ async def test_evaluate_monitors_clone_clears_on_absent(
 
 
 async def test_evaluate_monitors_clone_stays_armed_while_cloning(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monitor = _clone_monitor(db, state="cloning", monkeypatch=monkeypatch)
 
@@ -328,7 +317,7 @@ async def test_evaluate_monitors_clone_stays_armed_while_cloning(
 
 
 async def test_evaluate_monitors_clone_past_deadline_expires(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monitor = _clone_monitor(db, state="cloning", monkeypatch=monkeypatch)
     monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
@@ -342,9 +331,7 @@ async def test_evaluate_monitors_clone_past_deadline_expires(
     assert monitor.settled_at is not None
 
 
-def test_arm_by_subject_arms_the_projects_own_clone_only(
-    app: FastAPI, db: Session
-) -> None:
+def test_arm_by_subject_arms_the_projects_own_clone_only(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     other = add_project(db, user)
@@ -375,7 +362,7 @@ def test_arm_by_subject_arms_the_projects_own_clone_only(
 
 
 def test_active_monitors_includes_a_fired_undelivered_monitor_as_pending(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -403,7 +390,7 @@ def test_active_monitors_includes_a_fired_undelivered_monitor_as_pending(
 
 
 def test_active_monitors_includes_an_expired_undelivered_monitor_as_pending(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -427,9 +414,7 @@ def test_active_monitors_includes_an_expired_undelivered_monitor_as_pending(
     assert by_session[session.id][0].state == "expired"
 
 
-def test_active_monitors_excludes_a_delivered_fired_monitor(
-    app: FastAPI, db: Session
-) -> None:
+def test_active_monitors_excludes_a_delivered_fired_monitor(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -450,7 +435,7 @@ def test_active_monitors_excludes_a_delivered_fired_monitor(
     assert monitors_module.active_monitors(db, [session.id]) == {}
 
 
-def test_active_monitors_excludes_a_cleared_monitor(app: FastAPI, db: Session) -> None:
+def test_active_monitors_excludes_a_cleared_monitor(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -555,7 +540,7 @@ async def _events(log: MemorySessionLog, session_id: uuid.UUID) -> list[str]:
 
 
 async def test_a_fired_run_publishes_one_monitors_frame_with_the_pending_row(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -573,7 +558,7 @@ async def test_a_fired_run_publishes_one_monitors_frame_with_the_pending_row(
 
 
 async def test_a_clear_and_an_expiry_publish(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -593,9 +578,7 @@ async def test_a_clear_and_an_expiry_publish(
     assert await _events(log, expired.id) == ["monitors"]
 
 
-async def test_a_pass_without_a_transition_publishes_nothing(
-    app: FastAPI, db: Session
-) -> None:
+async def test_a_pass_without_a_transition_publishes_nothing(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -608,9 +591,7 @@ async def test_a_pass_without_a_transition_publishes_nothing(
     assert await _events(log, session.id) == []
 
 
-async def test_an_early_wake_stamp_alone_publishes_nothing(
-    app: FastAPI, db: Session
-) -> None:
+async def test_an_early_wake_stamp_alone_publishes_nothing(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
@@ -626,9 +607,7 @@ async def test_an_early_wake_stamp_alone_publishes_nothing(
     assert await _events(log, session.id) == []
 
 
-async def test_two_sessions_changing_in_one_pass_each_get_a_frame(
-    app: FastAPI, db: Session
-) -> None:
+async def test_two_sessions_changing_in_one_pass_each_get_a_frame(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
     first = add_session(db, user, project)

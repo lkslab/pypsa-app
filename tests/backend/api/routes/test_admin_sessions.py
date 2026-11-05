@@ -6,7 +6,7 @@ session privacy, ``services.agent.session.delete_agent_session``).
 import uuid
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentSession, Project, ProjectRole, User
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
-from tests.helpers.users import (
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -24,8 +24,8 @@ from tests.helpers.users import (
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((admin_router, "/admin"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((admin_router, "/admin"),)
 
 
 def add_session(

@@ -10,7 +10,7 @@ whether a user id is real without being allowed to read it.
 import uuid
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
@@ -22,12 +22,12 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from tests.helpers.users import anonymous, authenticate_as
+from tests.support.users import anonymous, authenticate_as
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((admin_router, "/admin"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((admin_router, "/admin"),)
 
 
 @pytest.fixture

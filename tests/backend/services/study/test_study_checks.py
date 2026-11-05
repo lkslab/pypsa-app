@@ -30,8 +30,8 @@ from pypsa_app.backend.services.study.checks.config_static import (
     type_compatible,
 )
 from pypsa_app.backend.services.study.checks.cross_field import check_cross_field
-from tests.helpers.knowledge import fixture_knowledge
-from tests.helpers.study import fail_codes, make_bundle, make_change
+from tests.support.knowledge import fixture_knowledge
+from tests.support.study import fail_codes, make_bundle, make_change
 
 KEY = "renewable.onwind.capacity_per_sqkm"
 DEFAULT_CFG: dict[str, Any] = {"renewable": {"onwind": {"capacity_per_sqkm": 3.0}}}

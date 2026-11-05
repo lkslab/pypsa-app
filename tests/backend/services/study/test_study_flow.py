@@ -30,10 +30,10 @@ from pypsa_app.backend.services.study.lifecycle import open_study_of
 from pypsa_app.backend.services.study.stage import session_stage
 from pypsa_app.backend.services.study.submit import submit_bundle
 from pypsa_app.backend.workdir.paths import project_dir
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.knowledge import FIXTURE_TREE
-from tests.helpers.networks import add_network
-from tests.helpers.study import (
+from tests.support.jobs import drain_jobs
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.networks import add_network
+from tests.support.study import (
     CORE_SPECS,
     EUR_URL,
     FIXTURE_URL,
@@ -45,12 +45,11 @@ from tests.helpers.study import (
     settle_all,
     study_for,
 )
-from tests.helpers.users import editor_access
+from tests.support.users import editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
@@ -67,8 +66,9 @@ exit 0
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def _session(
 
 
 async def test_an_unprofiled_study_walks_from_load_to_close_and_reload(
-    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session = _session(db, tmp_path, FIXTURE_URL)
     access = editor_access(project, user)
@@ -172,7 +172,7 @@ def _gated(
 
 
 def test_the_gate_holds_its_refusals_at_the_service_seam(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     # A `code` kind is a schema error, not a gate finding.
     doc = bundle_doc()

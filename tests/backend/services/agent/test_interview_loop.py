@@ -17,12 +17,10 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.agent import policy_tools, study_tools
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
@@ -31,7 +29,6 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
-    Run,
     RunStatus,
     User,
 )
@@ -40,17 +37,16 @@ from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.outcomes import outcome_text
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
-from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.workdir.paths import create_session_dir
-from tests.helpers.agent import (
+from tests.support.agent import (
     capture_opened_turns,
     deps_for,
     evaluate_monitors,
     run_context,
 )
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
-from tests.helpers.study import GOOD_SPECS, bundle_doc
+from tests.support.jobs import terminal_run
+from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
+from tests.support.study import GOOD_SPECS, bundle_doc
 
 FIXTURE_NETWORK = Path(__file__).parents[3] / "fixtures" / "networks" / "eur_mini.nc"
 # The pypsa-eur profile's composed target for the workdir's run.name "test"
@@ -64,12 +60,13 @@ BUNDLE = Bundle.model_validate(bundle_doc())
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
-        mode="server",
-        knowledge_dir=str(FIXTURE_TREE),
-        exec_runtime="unsafe-process",
-    )
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {
+        "mode": "server",
+        "knowledge_dir": str(FIXTURE_TREE),
+        "exec_runtime": "unsafe-process",
+    }
 
 
 def _local_git_repo(tmp_path: Path) -> Path:
@@ -133,7 +130,7 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
 
 
-def _add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
+def _add_backend(db: Session) -> ComputeBackendRow:
     backend = ComputeBackendRow(name="local", type=BackendType.LOCAL, is_active=True)
     db.add(backend)
     db.commit()
@@ -153,18 +150,7 @@ def _registered_project(
     return project, session
 
 
-async def _wait_for_terminal(run_id: uuid.UUID) -> Run:
-    """Execute the queued run job and its settle job off the loop, then read the row."""
-    await asyncio.to_thread(drain_jobs, kinds=("run", "settle"))
-    with new_session() as db:
-        row = db.get(Run, run_id)
-    assert row is not None
-    assert row.status in TERMINAL_STATUSES, f"run {run_id} never settled"
-    return row
-
-
 async def test_interview_loop_walks_policy_to_post_oracle(
-    app: FastAPI,
     db: Session,
     tmp_path: Path,
     pixi: None,
@@ -178,7 +164,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
     project, session = _registered_project(db, user, repo)
-    _add_backend(app, db)
+    _add_backend(db)
     create_session_dir(project, session.id)
 
     deps = deps_for(
@@ -227,7 +213,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     run_id = uuid.UUID(submitted["run_id"])
 
     # The fake pixi shim drops the fixture network at the run's prepared target.
-    settled = await _wait_for_terminal(run_id)
+    settled = await asyncio.to_thread(terminal_run, run_id)
     assert settled.status is RunStatus.COMPLETED
 
     # The settle job wrote the verdict, so a monitor armed on the run reports it.

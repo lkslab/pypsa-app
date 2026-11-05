@@ -13,8 +13,8 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.encoding import table_data
 from pypsa_app.backend.settings import Settings
-from tests.backend.test_app_wiring import build_authenticated
-from tests.helpers.worker import IdleWorker
+from tests.support.app import build_authenticated
+from tests.support.worker import IdleWorker
 
 
 def test_agent_and_chart_schemas_import_neither_pandas_nor_pypsa() -> None:

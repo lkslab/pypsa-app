@@ -10,7 +10,6 @@ import logging
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,10 +27,19 @@ from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Instance, User, UserRole, UserStatus
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.worker.loop import Worker
-from tests.helpers.agent_llm import forbid_http, seed_agent_models
-from tests.helpers.fakellm_server import FakeEndpoint
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.agent_llm import forbid_http, seed_agent_models
+from tests.support.app import (
+    POSTGRES_URL,
+    REDIS_URL,
+    VERSION_PATH,
+    build,
+    build_authenticated,
+    paths,
+)
+from tests.support.fakes.fakellm_endpoint import FakeEndpoint
+from tests.support.settings import settings_override
+from tests.support.waiting import wait_for
+from tests.support.worker import IdleWorker
 
 
 @pytest.fixture(autouse=True)
@@ -44,34 +52,11 @@ def _no_network(
         forbid_http(monkeypatch)
 
 
-# Server mode wants postgres plus redis. Nothing connects: create_app only
-# assembles, the DB and cache are touched in lifespan.
-POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
-REDIS_URL = "redis://localhost:6379/0"
-
-
-def build(**overrides: object) -> FastAPI:
-    """An app from the installed settings, rebuilt through the helper only when
-    overridden: legacy attribute patches (server-only fields in local mode)
-    would not survive a revalidation."""
-    return create_app(settings_override(**overrides) if overrides else None)
-
-
-def build_authenticated(**overrides: object) -> FastAPI:
-    # Limiter off, or every request over the app would count against Redis.
-    return build(
-        **{
-            "mode": "server",
-            "database_url": POSTGRES_URL,
-            "redis_url": REDIS_URL,
-            "ratelimit_enabled": False,
-        }
-        | overrides
-    )
-
-
-def paths(app: FastAPI) -> set[str]:
-    return set(app.openapi()["paths"])
+@pytest.fixture
+def settings_overrides() -> dict[str, object]:
+    """The lifespan tests run local mode, which has no postgres leg; the server
+    ones switch mode in their body over the same sqlite database."""
+    return {"mode": "local"}
 
 
 def test_main_has_no_module_level_app() -> None:
@@ -178,7 +163,6 @@ def test_server_health_reports_server_mode_and_redis() -> None:
     assert body["checks"]["cache"]["detail"] == "redis"
 
 
-VERSION_PATH = f"{API_V1_PREFIX}/version/"
 AGENT_LLM_PATH = f"{API_V1_PREFIX}/settings/agent-llm"
 
 
@@ -375,9 +359,8 @@ def test_version_in_local_mode_reports_both_sharing_flags_false(
     assert body["sharing"] == {"instance_visible": False, "member_lookup": False}
 
 
-def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(app_factory) -> None:
-    """The real loop serves under the lifespan, `/health` reads it, stop ends it."""
-    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+def test_local_lifespan_runs_the_worker_loop_and_stops_it(engine_db) -> None:
+    """The worker loop serves under the lifespan, `/health` reads it, stop ends it."""
     app = create_app()
 
     with TestClient(app) as client:
@@ -404,7 +387,7 @@ def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(app_factory) -> N
 
 
 def test_lifespan_seeds_the_catalogue_from_an_env_connection(
-    app_factory,
+    engine_db,
     fake_session_store,
     fakellm_endpoint: FakeEndpoint,
     monkeypatch: pytest.MonkeyPatch,
@@ -413,10 +396,10 @@ def test_lifespan_seeds_the_catalogue_from_an_env_connection(
     monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     cache_module.service.install(SimpleNamespace(ping=lambda: True))
     fakellm_endpoint.models = [{"id": "gpt-4o"}]
-    app_factory(
+    settings_override(
+        mode="server",
         agent_llm_api_key="sk-test",
         agent_llm_base_url=fakellm_endpoint.url,
-        mode="server",
         ratelimit_enabled=False,
     )
 
@@ -429,9 +412,8 @@ def test_lifespan_seeds_the_catalogue_from_an_env_connection(
 
 
 def test_local_lifespan_installs_a_memory_nudge_and_hands_it_to_the_worker(
-    app_factory,
+    engine_db,
 ) -> None:
-    app_factory()
     app = create_app()
 
     with TestClient(app):
@@ -472,11 +454,10 @@ def test_server_mode_api_import_leaves_agent_and_worker_loop_unloaded(
     assert result.returncode == 0, result.stderr
 
 
-def test_local_lifespan_registers_the_worker_kinds(app_factory) -> None:
+def test_local_lifespan_registers_the_worker_kinds(engine_db) -> None:
     """The in-process worker claims as this instance, so its row must carry the kinds or
     the sweep reads no live run worker.
     """
-    app_factory()
     app = create_app()
 
     with TestClient(app):
@@ -490,8 +471,7 @@ def test_local_lifespan_registers_the_worker_kinds(app_factory) -> None:
             assert kinds == ["cell_run", "run", "task", "turn"]
 
 
-def test_local_lifespan_builds_a_fresh_worker_per_entry(app_factory) -> None:
-    app_factory()
+def test_local_lifespan_builds_a_fresh_worker_per_entry(engine_db) -> None:
     app = create_app(worker_factory=IdleWorker)
 
     with TestClient(app):
@@ -503,22 +483,25 @@ def test_local_lifespan_builds_a_fresh_worker_per_entry(app_factory) -> None:
 
 
 def test_a_crashed_worker_loop_is_logged_and_unhealthy(
-    app_factory, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    engine_db, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     class _CrashingWorker(Worker):
         async def run(self) -> None:
             msg = "loop broke"
             raise RuntimeError(msg)
 
-    app_factory()
     app = create_app(worker_factory=_CrashingWorker)
 
     with (
         caplog.at_level(logging.ERROR, logger=boot.__name__),
         TestClient(app) as client,
     ):
-        while not app.state.worker_task.done():
-            time.sleep(0.01)
+        wait_for(
+            lambda: True if app.state.worker_task.done() else None,
+            timeout=10,
+            interval=0.01,
+            message="the crashing worker never ended",
+        )
         check = client.get("/health").json()["checks"]["worker"]
 
     assert check["status"] == "unhealthy"
@@ -549,18 +532,18 @@ def test_the_map_values_route_references_step_and_target_components() -> None:
     assert {"$ref": "#/components/schemas/Step"} in by_name["step"]["anyOf"]
 
 
-def test_server_app_factory_takes_runs_enabled_from_the_validator(
-    app_factory,
+def test_server_settings_take_runs_enabled_from_the_validator(
+    engine_db,
 ) -> None:
     """The validator decides runs_enabled, no attribute repatch."""
-    app_factory(mode="server", exec_runtime="unsafe-process")
+    settings_override(mode="server", exec_runtime="unsafe-process")
     assert settings_module.settings.runs_enabled is True
 
 
 def test_lifespan_checks_server_infrastructure_before_preparing_the_database(
-    app_factory, monkeypatch: pytest.MonkeyPatch
+    engine_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app_factory(mode="server", ratelimit_enabled=False)
+    settings_override(mode="server", ratelimit_enabled=False)
 
     def _prepare() -> None:
         pytest.fail("the database was prepared before the infrastructure check")
@@ -575,7 +558,7 @@ def test_lifespan_checks_server_infrastructure_before_preparing_the_database(
 
 
 def test_the_lifespan_builds_its_worker_through_the_app_worker_factory(
-    app_factory,
+    engine_db,
 ) -> None:
     built: list[dict[str, object]] = []
 
@@ -583,7 +566,6 @@ def test_the_lifespan_builds_its_worker_through_the_app_worker_factory(
         built.append(kwargs)
         return IdleWorker(**kwargs)
 
-    app_factory()
     app = create_app(worker_factory=factory)
 
     assert app.state.worker_factory is factory

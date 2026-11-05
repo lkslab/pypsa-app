@@ -12,7 +12,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from pypsa_app.backend.auth import authenticate
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.errors import UnavailableError
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 
 class BrokenStore:

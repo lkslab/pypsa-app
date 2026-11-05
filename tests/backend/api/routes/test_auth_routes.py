@@ -30,8 +30,8 @@ from pypsa_app.backend.services.accounts.password_login import (
     set_password_login_override,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
-from tests.helpers.settings import settings_override
-from tests.helpers.worker import IdleWorker
+from tests.support.settings import settings_override
+from tests.support.worker import IdleWorker
 
 GOOD_PASSWORD = "correct-horse"
 # oidc_only needs a complete OIDC configuration to parse.
@@ -49,7 +49,7 @@ def build_app(
 ) -> Callable[..., FastAPI]:
     """Build a FastAPI app on an isolated sqlite DB with the real auth flow.
 
-    Unlike app_factory it neither seeds a user nor overrides identity, so the
+    Unlike the `app` world it neither seeds a user nor overrides identity, so the
     session cookie is what actually authenticates. The bare app carries no
     rate_limiter state, so the routes' rate-limit dependencies no-op.
     """

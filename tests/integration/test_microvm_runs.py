@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import httpx
 
-from tests.integration.conftest import (
+from tests.integration.helpers import (
     RUN_TIMEOUT,
     TERMINAL,
     ensure_workflow,

@@ -37,13 +37,14 @@ from runner.vm.host import (
     kvm_available,
 )
 from runner.vm.image import PROBE_CPUS, PROBE_MEMORY_MIB
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
     from pathlib import Path
 
     from runner.exechost.settings import VmSettings
-    from tests.runner.vm.fake_sdk import FakeImage, FakeSandboxSDK
+    from tests.support.fakes.sdk import FakeImage, FakeSandboxSDK
 
 
 def test_kvm_unavailable_for_missing_device(tmp_path: Path) -> None:
@@ -168,13 +169,16 @@ async def test_live_vm_names_covers_both_kinds_and_skips_dead(
     assert await host.live_vm_names() == {"run-a", "run-b", "call-a"}
 
 
-def _fake_live(monkeypatch: pytest.MonkeyPatch, live: set[str]) -> None:
-    """Make `live_vm_names` answer the (mutable) `live` set."""
+def _fake_live(monkeypatch: pytest.MonkeyPatch, live: set[str]) -> list[set[str]]:
+    """Make `live_vm_names` answer the (mutable) `live` set, recording each answer."""
+    answers: list[set[str]] = []
 
     async def _names() -> set[str]:
+        answers.append(set(live))
         return set(live)
 
     monkeypatch.setattr(host, "live_vm_names", _names)
+    return answers
 
 
 @asynccontextmanager
@@ -268,11 +272,12 @@ async def test_slot_freed_during_wait_admits_the_waiter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     live = {"run-other"}
-    _fake_live(monkeypatch, live)
+    answers = _fake_live(monkeypatch, live)
     cap = VmCap(1, 5.0)
 
     async def _free_later() -> None:
-        await asyncio.sleep(0.2)
+        # Free the slot only once the waiter has seen it taken.
+        await async_wait_for(lambda: answers or None, timeout=5.0, interval=0.01)
         live.clear()
 
     freer = asyncio.create_task(_free_later())

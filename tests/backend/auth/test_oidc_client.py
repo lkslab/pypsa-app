@@ -2,7 +2,7 @@
 
 respx intercepts discovery, JWKS and token-endpoint HTTP so real Authlib code
 runs minus the network. The flow state lives in the fake session store's
-redis_client (tests/conftest.py's FakeFlowRedis), the same fake the rest of
+redis_client (tests/support/fakes/redis.py's FakeRedis), the same fake the rest of
 the auth suite uses for sessions.
 """
 
@@ -15,22 +15,22 @@ import pytest
 import respx
 
 from pypsa_app.backend.auth.oidc import OIDCClient, OIDCError, get_oidc_client
-from tests.conftest import FakeSessionStore
-from tests.helpers.oidc import (
+from tests.support.fakes.session_store import FakeSessionStore
+from tests.support.oidc import (
     CLIENT_ID,
     CLIENT_SECRET,
     DISCOVERY_URL,
     ISSUER,
     TOKEN_ENDPOINT,
 )
-from tests.helpers.oidc import generate_rsa_key as _generate_rsa_key
-from tests.helpers.oidc import id_token_claims as _id_token_claims
-from tests.helpers.oidc import jwks_for as _jwks_for
-from tests.helpers.oidc import mock_discovery as _mock_discovery
-from tests.helpers.oidc import mock_jwks as _mock_jwks
-from tests.helpers.oidc import mock_token as _mock_token
-from tests.helpers.oidc import sign as _sign
-from tests.helpers.settings import settings_override
+from tests.support.oidc import generate_rsa_key as _generate_rsa_key
+from tests.support.oidc import id_token_claims as _id_token_claims
+from tests.support.oidc import jwks_for as _jwks_for
+from tests.support.oidc import mock_discovery as _mock_discovery
+from tests.support.oidc import mock_jwks as _mock_jwks
+from tests.support.oidc import mock_token as _mock_token
+from tests.support.oidc import sign as _sign
+from tests.support.settings import settings_override
 
 REDIRECT_URI = "https://app.example.com/api/v1/auth/oidc/callback"
 

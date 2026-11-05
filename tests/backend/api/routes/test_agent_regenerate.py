@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -23,8 +23,8 @@ from tests.backend.api.routes.agent.helpers import (
     _caller,
     _create_session,
 )
-from tests.helpers.agent import capture_opened_turns
-from tests.helpers.agent_llm import seed_agent_models
+from tests.support.agent import capture_opened_turns
+from tests.support.agent_llm import seed_agent_models
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -35,12 +35,16 @@ def _models(db: Session) -> None:
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "agent_llm_api_key": "sk-test"}
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return (
         (agent_router, AGENT_PREFIX),
         (feedback_router, API_V1_PREFIX),
-        mode="server",
-        agent_llm_api_key="sk-test",
     )
 
 

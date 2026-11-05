@@ -16,8 +16,8 @@ from pypsa_app.backend.services.agent.results import (
     AgentRunCreatedResponse,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from tests.helpers.agent import make_turn
-from tests.helpers.agent_services import stub_service
+from tests.support.agent import make_turn
+from tests.support.agent_services import stub_service
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
 

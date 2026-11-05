@@ -16,7 +16,7 @@ import pytest
 
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.evals.test_exec_prompts import CASE_COUNT as EXEC_CASE_COUNT
+from tests.evals.exec_cases import CASE_COUNT as EXEC_CASE_COUNT
 from tests.evals.turns import TurnEvent, create_session, events_named, post_turn
 
 RENDER_URL = f"{API_V1_PREFIX}/charts/render"

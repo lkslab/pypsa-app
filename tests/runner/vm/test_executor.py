@@ -22,7 +22,7 @@ from runner.vm import MicroVMRuntime, VmCap, VmHost, mounts
 from runner.vm.executor import MicroVMExecutor
 from runner.vm.host import KIND_CALL, LABEL_KIND
 from runner.vm.spec import public_network
-from tests.runner.vm.fake_sdk import FakeExecEvent, FakeSandbox, FakeSandboxSDK
+from tests.support.fakes.sdk import FakeExecEvent, FakeSandbox, FakeSandboxSDK
 
 if TYPE_CHECKING:
     from collections.abc import Callable

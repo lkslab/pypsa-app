@@ -28,8 +28,8 @@ from pypsa_app.backend.workdir.git import (
 )
 from pypsa_app.backend.workdir.paths import app_dir, has_workflow, project_dir
 from runner.control import APP_DIR
-from tests.helpers.git import git
-from tests.helpers.settings import settings_override
+from tests.support.git import git
+from tests.support.settings import settings_override
 
 
 @pytest.fixture

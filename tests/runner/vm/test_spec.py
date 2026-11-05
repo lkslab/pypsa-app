@@ -10,7 +10,7 @@ from microsandbox import Action, DestGroup, Destination, Network
 from runner.models import vm_headroom_mib
 from runner.vm.mounts import guest_env, run_env, tool_env
 from runner.vm.spec import public_network, vm_spec
-from tests.runner.vm.fake_sdk import fake_prepared_image
+from tests.support.fakes.sdk import fake_prepared_image
 
 if TYPE_CHECKING:
     from collections.abc import Callable

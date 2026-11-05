@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from tests.backend.services.agent.monitors.helpers import _fired_run_monitor
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
 
@@ -19,13 +18,13 @@ from pypsa_app.backend.models import (
     StudyRun,
 )
 from pypsa_app.backend.services.agent import outcomes as outcomes_module
-from tests.helpers.agent_monitors import (
+from tests.support.agent_monitors import (
     add_run,
     add_session,
     add_study_run,
 )
-from tests.helpers.study import study_for
-from tests.helpers.users import add_project, add_user
+from tests.support.study import study_for
+from tests.support.users import add_project, add_user
 
 # --- outcomes, verdict block, no row, task failure, early wake ----------------
 
@@ -50,7 +49,7 @@ def _fired_bundle_monitor(
 
 
 def test_a_fired_bundle_monitor_with_no_row_says_no_settlement_recorded(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     monitor = _fired_bundle_monitor(db, verdict=None)
 

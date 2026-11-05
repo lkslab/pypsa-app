@@ -21,8 +21,8 @@ from pypsa_app.backend.workdir.paths import (
     project_dir,
 )
 from tests.backend.api.routes.projects.helpers import add_report, add_run, add_session
-from tests.helpers.networks import add_network
-from tests.helpers.users import (
+from tests.support.networks import add_network
+from tests.support.users import (
     add_project,
     admin_user,
 )

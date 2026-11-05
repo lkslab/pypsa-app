@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend import boot
-from tests.helpers.settings import settings_override
-from tests.runner.fakes import write_fake_pixi
+from tests.support.pixi import write_fake_pixi
+from tests.support.settings import settings_override
 
 
 async def test_local_exec_installs_envs_into_the_pixi_store(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -11,15 +10,15 @@ if TYPE_CHECKING:
     )
     from pypsa_app.backend.settings import JobKind
     from pypsa_app.worker.loop import JobSignals
+from tests.support.waiting import async_wait_for
 from tests.worker.loop.helpers import (
-    INTERVAL,
     FakeRunner,
     FakeSpawner,
     _enqueue,
     _job,
     _mark_done,
+    _passes,
     _running,
-    _until,
     _worker,
 )
 
@@ -34,15 +33,25 @@ async def test_a_settle_job_waits_for_a_task_child_under_the_task_cap(
     task_ref = _enqueue("clone")
 
     async with _running(worker):
-        await _until(lambda: spawner.children, "the task is claimed")
+        await async_wait_for(
+            lambda: spawner.children or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the task is claimed",
+        )
         settle_ref = _enqueue("settle")
-        await asyncio.sleep(0.3)
+        await _passes(worker)
         assert len(spawner.children) == 1
         assert _job(settle_ref, "settle").claimed_by is None
 
         _mark_done("clone", task_ref)
         spawner.children[0].finish()
-        await _until(lambda: len(spawner.children) == 2, "the settle is claimed")
+        await async_wait_for(
+            lambda: len(spawner.children) == 2 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the settle is claimed",
+        )
         assert spawner.children[1].kind == "settle"
         assert spawner.children[1].ref_id == settle_ref
 
@@ -55,7 +64,7 @@ async def test_a_settle_job_is_not_claimed_by_a_worker_without_task(
     ref = _enqueue("settle")
 
     async with _running(worker):
-        await asyncio.sleep(0.3)
+        await _passes(worker)
 
     assert spawner.children == []
     assert _job(ref, "settle").claimed_by is None
@@ -69,8 +78,13 @@ async def test_a_settle_job_counts_against_the_task_cap(engine_db) -> None:
     _enqueue("clone")
 
     async with _running(worker):
-        await _until(lambda: spawner.children, "the settle is claimed")
-        await asyncio.sleep(0.3)
+        await async_wait_for(
+            lambda: spawner.children or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the settle is claimed",
+        )
+        await _passes(worker)
         assert len(spawner.children) == 1
         assert worker.held == {"task": 1}
 
@@ -110,15 +124,25 @@ async def test_a_delivery_waits_for_a_running_turn_under_the_turn_cap(
     _enqueue("turn")
 
     async with _running(worker):
-        await _until(lambda: turn_runner.calls, "the turn is claimed")
+        await async_wait_for(
+            lambda: turn_runner.calls or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the turn is claimed",
+        )
         delivery_ref = _enqueue("delivery")
-        await asyncio.sleep(INTERVAL * 6)
+        await _passes(worker, 6)
         assert delivery_runner.calls == []
         assert _job(delivery_ref, "delivery").claimed_by is None
         assert worker.held == {"turn": 1}
 
         turn_runner.release.set()
-        await _until(lambda: delivery_runner.calls, "the delivery after the turn ends")
+        await async_wait_for(
+            lambda: delivery_runner.calls or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the delivery after the turn ends",
+        )
         assert delivery_runner.calls[0][0].ref_id == delivery_ref
 
 
@@ -135,7 +159,7 @@ async def test_a_worker_without_a_delivery_runner_never_claims_one(
     ref = _enqueue("delivery")
 
     async with _running(worker):
-        await asyncio.sleep(INTERVAL * 6)
+        await _passes(worker, 6)
 
     assert runner.calls == []
     assert _job(ref, "delivery").claimed_by is None

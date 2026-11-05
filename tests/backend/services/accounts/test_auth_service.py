@@ -1,19 +1,17 @@
 """Unit tests for the auth service: setup, register, login, sign-out, password change.
 
-Calls the service functions directly against a Session, migrated sqlite via
-app_factory (no routers). The HTTP behavior these functions drive is covered
+Calls the service functions directly against the `db` world's migrated
+session (no routers). The HTTP behavior these functions drive is covered
 end-to-end by tests/backend/api/routes/test_auth_routes.py.
 """
 
 import uuid
-from collections.abc import Iterator
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.password import hash_password, verify_password
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import (
     ConflictError,
     ForbiddenError,
@@ -29,17 +27,9 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.services.accounts import auth as auth_service
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 GOOD_PASSWORD = "correct-horse"
-
-
-@pytest.fixture
-def db(app_factory) -> Iterator[Session]:
-    """A migrated sqlite session. app_factory seeds a password-less system admin."""
-    app_factory()
-    with new_session() as session:
-        yield session
 
 
 def _seed_user(
@@ -118,7 +108,7 @@ def test_second_setup_conflicts(db: Session) -> None:
 
 
 def test_setup_succeeds_when_only_the_system_user_exists(db: Session) -> None:
-    """The password-less system row app_factory seeds must not count."""
+    """The password-less system row the `db` world seeds must not count."""
     assert auth_service.login_capable_user_exists(db) is False
 
     user = auth_service.setup(

@@ -25,10 +25,8 @@ from runner.exechost.app import create_app
 from runner.exechost.client import ExecHostClient
 from runner.models import JobCreate
 from runner.transport import CommandResult
-from tests.helpers.exec_host_asgi import ExecutorRuntime
 from tests.runner.exechost.helpers import (
     SECRET,
-    SpawningTransport,
     backend,
     backend_with_envs,
     env_store,
@@ -36,6 +34,8 @@ from tests.runner.exechost.helpers import (
     settings,
     workdir,
 )
+from tests.support.fakes.exec_host import ExecutorRuntime
+from tests.support.fakes.transport import FakeTransport
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from runner.protocols import JobSurface
 
 
-def _git_ready(transport: SpawningTransport) -> None:
+def _git_ready(transport: FakeTransport) -> None:
     transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
     transport.responses["status --porcelain"] = CommandResult(0, "", "")
 
@@ -52,7 +52,7 @@ def _git_ready(transport: SpawningTransport) -> None:
 @asynccontextmanager
 async def _client(
     tmp_path: Path,
-    transport: SpawningTransport | None = None,
+    transport: FakeTransport | None = None,
     executor: object | None = None,
     secret: str = SECRET,
     shell: JobSurface | None = None,
@@ -98,7 +98,7 @@ def test_client_satisfies_both_protocols() -> None:
 
 async def test_job_methods_round_trip(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
-    transport = SpawningTransport()
+    transport = FakeTransport(live_on_spawn=True)
     _git_ready(transport)
     console = str(control.control_file(wd, "job-1", control.CONSOLE_LOG))
     async with _client(tmp_path, transport) as client:
@@ -128,7 +128,7 @@ async def test_unknown_job_reraises_job_not_found(tmp_path: Path) -> None:
 
 async def test_running_sibling_reraises_workdir_busy(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
-    transport = SpawningTransport()
+    transport = FakeTransport(live_on_spawn=True)
     _git_ready(transport)
     sibling = str(control.control_file(wd, "job-0", control.RUN_SCRIPT))
     transport.files[sibling] = b"#!/bin/bash\n"
@@ -140,7 +140,7 @@ async def test_running_sibling_reraises_workdir_busy(tmp_path: Path) -> None:
 
 
 async def test_runner_busy_reraises(tmp_path: Path) -> None:
-    class Busy(SpawningTransport):
+    class Busy(FakeTransport):
         async def spawn_detached(self, *args: Any, **kwargs: Any) -> None:
             raise RunnerBusyError("full")
 

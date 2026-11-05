@@ -34,10 +34,10 @@ from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.backend.services.runs.exec_host import ExecHostMismatchError
 from pypsa_app.backend.services.runs.status import REASON_NO_WORKER, REASON_TIMED_OUT
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.settings import settings_override
-from tests.helpers.users import add_project, add_user
-from tests.helpers.worker import IdleWorker
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.settings import settings_override
+from tests.support.users import add_project, add_user
+from tests.support.worker import IdleWorker
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,6 +51,11 @@ _HOOK = "http://listener.invalid/hook"
 def _caps(db_engine: object) -> None:
     # The caps are server-only, the lifespan tests below build their own settings.
     settings_override(mode="server", run_max_queue_age=60, run_max_duration=60)
+
+
+@pytest.fixture
+def settings_overrides() -> dict[str, object]:
+    return {"mode": "server"}
 
 
 def _run(
@@ -313,26 +318,6 @@ async def test_a_settled_run_is_not_swept_twice(
 # --- lifespan wiring ---------------------------------------------------------
 
 
-def test_lifespan_refuses_to_boot_on_an_exec_host_mismatch(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`verify_exec_host_runtime` raising in the lifespan stops the app serving."""
-    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
-
-    async def _raise(_settings: object) -> None:
-        msg = "EXEC_RUNTIME=microvm but the exec host reports runtime disabled"
-        raise ExecHostMismatchError(msg)
-
-    monkeypatch.setattr(boot, "verify_exec_host_runtime", _raise)
-
-    app = create_app(worker_factory=IdleWorker)
-    with (
-        pytest.raises(RuntimeError, match="EXEC_RUNTIME"),
-        TestClient(app),
-    ):
-        pass
-
-
 def _active_backend_names() -> set[str]:
     with new_session() as db:
         return set(
@@ -343,7 +328,7 @@ def _active_backend_names() -> set[str]:
 
 
 def test_lifespan_server_boot_with_a_backends_file_syncs_the_slurm_ssh_backend(
-    app_factory,
+    engine_db: Session,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
     tmp_path: Path,
@@ -362,8 +347,7 @@ def test_lifespan_server_boot_with_a_backends_file_syncs_the_slurm_ssh_backend(
         "    known_hosts: /keys/known_hosts\n"
         "    remote_root: /scratch/pypsa-app\n"
     )
-    app_factory(
-        mode="server",
+    settings_override(
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         backends_file=str(backends_path),
@@ -384,7 +368,7 @@ def test_lifespan_server_boot_with_a_backends_file_syncs_the_slurm_ssh_backend(
 
 
 def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
-    app_factory,
+    engine_db: Session,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
     caplog: pytest.LogCaptureFixture,
@@ -393,8 +377,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
     from a previous boot's file deactivates instead of lingering active, and
     no backend stays active."""
     monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
-    app_factory(
-        mode="server",
+    settings_override(
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
     )
@@ -416,39 +399,14 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         assert row.is_active is False
 
 
-def test_lifespan_local_boot_with_a_backends_file_syncs_sentinel_and_slurm_ssh(
-    app_factory,
-    tmp_path: Path,
-) -> None:
-    """Local mode's sentinel and a file-configured slurm-ssh backend are not
-    mutually exclusive, both sync as active rows."""
-    backends_path = tmp_path / "backends.yaml"
-    backends_path.write_text(
-        "backends:\n"
-        "  - name: cluster\n"
-        "    type: slurm-ssh\n"
-        "    host: cluster.invalid\n"
-        "    user: runner\n"
-        "    key_path: /keys/id_ed25519\n"
-        "    known_hosts: /keys/known_hosts\n"
-        "    remote_root: /scratch/pypsa-app\n"
-    )
-    app_factory(backends_file=str(backends_path))
-
-    app = create_app(worker_factory=IdleWorker)
-    with TestClient(app):
-        assert _active_backend_names() == {"local", "cluster"}
-
-
 def test_lifespan_server_boot_with_exec_runtime_syncs_the_local_sentinel(
-    app_factory,
+    engine_db: Session,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
     """A configured EXEC_RUNTIME alone syncs the `local` backend row in server mode."""
     monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
-    app_factory(
-        mode="server",
+    settings_override(
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         exec_runtime="unsafe-process",
@@ -470,14 +428,13 @@ def test_lifespan_server_boot_with_exec_runtime_syncs_the_local_sentinel(
 
 
 def test_lifespan_server_boot_deactivates_the_local_sentinel_once_exec_runtime_disabled(
-    app_factory,
+    engine_db: Session,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
     """Turning EXEC_RUNTIME off retires the sentinel row."""
     monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
-    app_factory(
-        mode="server",
+    settings_override(
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         exec_runtime="unsafe-process",
@@ -502,23 +459,8 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_exec_runtime_d
         assert row.is_active is False
 
 
-def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(
-    app_factory,
-    tmp_path: Path,
-) -> None:
-    """A malformed BACKENDS_FILE fails boot the same way a bad setting does,
-    local mode included even though its own sentinel needs no file at all."""
-    backends_path = tmp_path / "backends.yaml"
-    backends_path.write_text("not-a-backends-document: true\n")
-    app_factory(backends_file=str(backends_path))
-
-    app = create_app(worker_factory=IdleWorker)
-    with pytest.raises(UnavailableError, match="backends"), TestClient(app):
-        pass
-
-
 def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_boot(
-    app_factory,
+    engine_db: Session,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
     tmp_path: Path,
@@ -529,8 +471,7 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     almost certainly typoed it or forgot to mount it."""
     monkeypatch.setattr(boot, "check_server_infrastructure", lambda _settings: None)
     missing_path = tmp_path / "does-not-exist.yaml"
-    app_factory(
-        mode="server",
+    settings_override(
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         backends_file=str(missing_path),
@@ -540,3 +481,64 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     app = create_app(worker_factory=IdleWorker)
     with pytest.raises(UnavailableError, match=str(missing_path)), TestClient(app):
         pass
+
+
+class TestLocalBoot:
+    """Local mode, which has no postgres leg."""
+
+    @pytest.fixture
+    def settings_overrides(self) -> dict[str, object]:
+        return {"mode": "local"}
+
+    def test_lifespan_refuses_to_boot_on_an_exec_host_mismatch(
+        self, engine_db: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`verify_exec_host_runtime` raising in the lifespan stops the app serving."""
+
+        async def _raise(_settings: object) -> None:
+            msg = "EXEC_RUNTIME=microvm but the exec host reports runtime disabled"
+            raise ExecHostMismatchError(msg)
+
+        monkeypatch.setattr(boot, "verify_exec_host_runtime", _raise)
+
+        app = create_app(worker_factory=IdleWorker)
+        with (
+            pytest.raises(RuntimeError, match="EXEC_RUNTIME"),
+            TestClient(app),
+        ):
+            pass
+
+    def test_lifespan_local_boot_with_a_backends_file_syncs_sentinel_and_slurm_ssh(
+        self, engine_db: Session, tmp_path: Path
+    ) -> None:
+        """Local mode's sentinel and a file-configured slurm-ssh backend are not
+        mutually exclusive, both sync as active rows."""
+        backends_path = tmp_path / "backends.yaml"
+        backends_path.write_text(
+            "backends:\n"
+            "  - name: cluster\n"
+            "    type: slurm-ssh\n"
+            "    host: cluster.invalid\n"
+            "    user: runner\n"
+            "    key_path: /keys/id_ed25519\n"
+            "    known_hosts: /keys/known_hosts\n"
+            "    remote_root: /scratch/pypsa-app\n"
+        )
+        settings_override(backends_file=str(backends_path))
+
+        app = create_app(worker_factory=IdleWorker)
+        with TestClient(app):
+            assert _active_backend_names() == {"local", "cluster"}
+
+    def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(
+        self, engine_db: Session, tmp_path: Path
+    ) -> None:
+        """A malformed BACKENDS_FILE fails boot the same way a bad setting does,
+        local mode included even though its own sentinel needs no file at all."""
+        backends_path = tmp_path / "backends.yaml"
+        backends_path.write_text("not-a-backends-document: true\n")
+        settings_override(backends_file=str(backends_path))
+
+        app = create_app(worker_factory=IdleWorker)
+        with pytest.raises(UnavailableError, match="backends"), TestClient(app):
+            pass

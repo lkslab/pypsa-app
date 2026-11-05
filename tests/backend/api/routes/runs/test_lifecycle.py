@@ -1,7 +1,6 @@
 """Run routes: error and failed_job, logs, cancel and delete."""
 
 import threading
-import time
 import uuid
 
 import pytest
@@ -29,8 +28,9 @@ from tests.backend.api.routes.runs.helpers import (
     add_local_backend,
     add_run,
 )
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.users import (
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.log_polls import LogPolls
+from tests.support.users import (
     add_project,
     add_user,
     admin_user,
@@ -180,12 +180,13 @@ def test_run_logs_on_a_running_row_with_an_empty_file_ends_once_flipped_terminal
     until its row turns terminal, then ends — proof the log route needs no
     job id at all to know when to stop."""
     monkeypatch.setattr(logs, "LOG_POLL_INTERVAL", 0.01)
+    polls = LogPolls(monkeypatch)
     project = add_project(db, admin_user(db))
     run = add_run(db, project, status=RunStatus.RUNNING)
     run_id = run.id
 
     def _flip() -> None:
-        time.sleep(0.05)
+        polls.wait(1)
         with new_session() as s:
             row = s.get(Run, run_id)
             row.status = RunStatus.COMPLETED

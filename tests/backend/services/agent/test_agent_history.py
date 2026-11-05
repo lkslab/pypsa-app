@@ -3,8 +3,6 @@
 import uuid
 from typing import Any
 
-import pytest
-from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import (
@@ -18,11 +16,6 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent.history import build_history
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
 
 
 def add_user(db: Session) -> User:
@@ -79,9 +72,7 @@ def add_recorded_message(
     return message
 
 
-def test_skips_user_row_before_recorded_assistant_row(
-    app: FastAPI, db: Session
-) -> None:
+def test_skips_user_row_before_recorded_assistant_row(db: Session) -> None:
     user = add_user(db)
     session = add_session(db, user)
     add_text_message(db, session, "user", "hi")
@@ -96,9 +87,7 @@ def test_skips_user_row_before_recorded_assistant_row(
     ]
 
 
-def test_keeps_user_text_before_errored_assistant_row(
-    app: FastAPI, db: Session
-) -> None:
+def test_keeps_user_text_before_errored_assistant_row(db: Session) -> None:
     user = add_user(db)
     session = add_session(db, user)
     add_text_message(db, session, "user", "hi")
@@ -111,7 +100,7 @@ def test_keeps_user_text_before_errored_assistant_row(
     assert history == [{"kind": "text", "role": "user", "content": "hi"}]
 
 
-def test_drops_streaming_assistant_rows(app: FastAPI, db: Session) -> None:
+def test_drops_streaming_assistant_rows(db: Session) -> None:
     user = add_user(db)
     session = add_session(db, user)
     add_text_message(db, session, "user", "hi")
@@ -124,7 +113,7 @@ def test_drops_streaming_assistant_rows(app: FastAPI, db: Session) -> None:
     assert history == [{"kind": "text", "role": "user", "content": "hi"}]
 
 
-def test_excludes_the_final_prompt_row(app: FastAPI, db: Session) -> None:
+def test_excludes_the_final_prompt_row(db: Session) -> None:
     user = add_user(db)
     session = add_session(db, user)
     add_text_message(db, session, "user", "only prompt")
@@ -135,7 +124,7 @@ def test_excludes_the_final_prompt_row(app: FastAPI, db: Session) -> None:
     assert history == []
 
 
-def test_event_row_becomes_user_text(app: FastAPI, db: Session) -> None:
+def test_event_row_becomes_user_text(db: Session) -> None:
     user = add_user(db)
     session = add_session(db, user)
     add_text_message(db, session, "event", "run finished")
@@ -147,9 +136,7 @@ def test_event_row_becomes_user_text(app: FastAPI, db: Session) -> None:
     assert history == [{"kind": "text", "role": "user", "content": "run finished"}]
 
 
-def test_complete_assistant_without_model_messages_becomes_text(
-    app: FastAPI, db: Session
-) -> None:
+def test_complete_assistant_without_model_messages_becomes_text(db: Session) -> None:
     user = add_user(db)
     session = add_session(db, user)
     add_text_message(db, session, "user", "hi")
@@ -165,9 +152,7 @@ def test_complete_assistant_without_model_messages_becomes_text(
     ]
 
 
-def test_superseded_assistant_row_never_reaches_the_model(
-    app: FastAPI, db: Session
-) -> None:
+def test_superseded_assistant_row_never_reaches_the_model(db: Session) -> None:
     user = add_user(db)
     session = add_session(db, user)
     prompt = add_text_message(db, session, "user", "hi")
@@ -203,7 +188,7 @@ def _compacted(
 
 
 def test_history_after_a_compaction_is_summary_then_its_turn_then_later_turns(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     session = add_session(db, add_user(db))
     first = add_text_message(db, session, "user", "one")
@@ -224,7 +209,7 @@ def test_history_after_a_compaction_is_summary_then_its_turn_then_later_turns(
     ]
 
 
-def test_a_second_compaction_supersedes_the_first(app: FastAPI, db: Session) -> None:
+def test_a_second_compaction_supersedes_the_first(db: Session) -> None:
     session = add_session(db, add_user(db))
     first = add_text_message(db, session, "user", "one")
     _compacted(db, session, first, "old gist", "one")
@@ -241,7 +226,7 @@ def test_a_second_compaction_supersedes_the_first(app: FastAPI, db: Session) -> 
 
 
 def test_a_superseded_compacting_row_falls_back_to_the_older_summary(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     session = add_session(db, add_user(db))
     first = add_text_message(db, session, "user", "one")
@@ -261,7 +246,7 @@ def test_a_superseded_compacting_row_falls_back_to_the_older_summary(
     ]
 
 
-def test_an_errored_compacting_row_is_ignored(app: FastAPI, db: Session) -> None:
+def test_an_errored_compacting_row_is_ignored(db: Session) -> None:
     session = add_session(db, add_user(db))
     prompt = add_text_message(db, session, "user", "one")
     _compacted(db, session, prompt, "gist", "one", status="error")
@@ -275,7 +260,7 @@ def test_an_errored_compacting_row_is_ignored(app: FastAPI, db: Session) -> None
 
 
 def test_a_compacting_turn_whose_prompt_is_the_final_prompt_is_ignored(
-    app: FastAPI, db: Session
+    db: Session,
 ) -> None:
     session = add_session(db, add_user(db))
     prompt = add_text_message(db, session, "user", "one")

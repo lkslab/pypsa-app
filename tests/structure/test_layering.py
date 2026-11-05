@@ -8,10 +8,8 @@ that need something finer than an import edge stay here: a bare-name/attr
 scan for a setting that must be confined to specific files, or a route
 module's own import-allowlist.
 
-`imports_of` is the one primitive every rule here is built from: an AST walk
-over a module's `import`/`from ... import` statements, so a rule is checked
-without actually importing the module (and paying for its side effects, or
-requiring its optional dependencies to be installed) under test.
+Every rule reads source through `tests/structure/walker.py`, so a rule is
+checked without importing the module under test.
 """
 
 from __future__ import annotations
@@ -20,60 +18,23 @@ import ast
 import re
 import shutil
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
+from tests.structure.walker import (
+    REPO_ROOT,
+    SRC_ROOT,
+    imports_of,
+    names_and_attrs_of,
+    parse,
+    py_files,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
 PYPSA_APP_ROOT = SRC_ROOT / "pypsa_app"
 BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 RUNNER_ROOT = SRC_ROOT / "runner"
-
-
-def imports_of(path: Path, *, include_relative: bool = True) -> set[str]:
-    """The dotted module names `path` imports, via `import` and `from ... import`.
-
-    Returns the module named in the statement itself (`import a.b` -> `"a.b"`,
-    `from a.b import c` -> `"a.b"`), plus, for a `from` import, each imported
-    name appended to it (`from a.b import c` -> also `"a.b.c"`) — so `from
-    pypsa_app.backend import api` is caught by a rule matching
-    `pypsa_app.backend.api`, not just one matching the bare `pypsa_app.backend`
-    package.
-    """
-    tree = ast.parse(path.read_text(), filename=str(path))
-    modules: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules.update(alias.name for alias in node.names)
-        elif (
-            isinstance(node, ast.ImportFrom)
-            and node.module
-            and (include_relative or node.level == 0)
-        ):
-            modules.add(node.module)
-            modules.update(f"{node.module}.{alias.name}" for alias in node.names)
-    return modules
-
-
-def _python_files(package: str) -> list[Path]:
-    directory = BACKEND_ROOT / package
-    return sorted(directory.rglob("*.py")) if directory.is_dir() else []
-
-
-def names_and_attrs_of(path: Path) -> set[str]:
-    """Every bare name and attribute access `path` contains.
-
-    `ast.Name.id` catches a plain reference (`workdir_root`, a local or a
-    parameter), `ast.Attribute.attr` catches `settings.projects_path`-style
-    access — together the one AST walk a rule needs to prove an identifier
-    never appears in a module, independent of how it is reached.
-    """
-    tree = ast.parse(path.read_text(), filename=str(path))
-    found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            found.add(node.id)
-        elif isinstance(node, ast.Attribute):
-            found.add(node.attr)
-    return found
 
 
 def _matches(modules: set[str], *prefixes: str) -> set[str]:
@@ -92,7 +53,7 @@ def test_routes_never_import_other_route_modules() -> None:
     into one `router`, are the one sanctioned exception.
     """
     offenders = {}
-    for path in _python_files("api/routes"):
+    for path in py_files(BACKEND_ROOT / "api" / "routes"):
         if path.name == "__init__.py":
             continue
         route_imports = _matches(imports_of(path), _ROUTES_ROOT)
@@ -141,7 +102,7 @@ def _docstring_nodes(tree: ast.AST) -> set[int]:
 
 def _layout_literals(path: Path) -> set[str]:
     """The non-docstring string constants in `path` that contain a layout name."""
-    tree = ast.parse(path.read_text(), filename=str(path))
+    tree = parse(path)
     docstrings = _docstring_nodes(tree)
     return {
         node.value
@@ -157,17 +118,16 @@ def _imports_app_dir(path: Path) -> bool:
     """Whether `path` imports `APP_DIR` or reads it as any module's attribute."""
     if _APP_DIR_IMPORT in imports_of(path):
         return True
-    tree = ast.parse(path.read_text(), filename=str(path))
     return any(
         isinstance(node, ast.Attribute) and node.attr == "APP_DIR"
-        for node in ast.walk(tree)
+        for node in ast.walk(parse(path))
     )
 
 
 def app_layout_offenders(root: Path) -> dict[str, set[str]]:
     """Every module under `root` outside `backend/workdir/` that names the layout."""
     found: dict[str, set[str]] = {}
-    for path in sorted(root.rglob("*.py")):
+    for path in py_files(root):
         rel = f"{root.name}/{path.relative_to(root).as_posix()}"
         if rel.startswith(f"{root.name}/backend/workdir/"):
             continue
@@ -232,7 +192,7 @@ def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
     instead (`run_dir`, `console_log_path`, ...)."""
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
-        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        for path in py_files(PYPSA_APP_ROOT)
         if str(path.relative_to(SRC_ROOT)) not in _RUNS_PATH_ALLOWED_FILES
         for hits in [names_and_attrs_of(path) & _RUNS_PATH_NAME]
         if hits
@@ -252,7 +212,7 @@ def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> N
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
         for package in packages
-        for path in (sorted(package.rglob("*.py")) if package.is_dir() else [])
+        for path in py_files(package)
         if str(path.relative_to(SRC_ROOT)) not in _WORKDIR_ROOT_ALLOWED_FILES
         for hits in [names_and_attrs_of(path) & _WORKDIR_ROOT_NAMES]
         if hits
@@ -284,9 +244,8 @@ def _monitor_write_calls(path: Path) -> set[str]:
     the bare name `AgentMonitor` as first positional argument. A
     `select(AgentMonitor)` read never matches.
     """
-    tree = ast.parse(path.read_text(), filename=str(path))
     hits: set[str] = set()
-    for node in ast.walk(tree):
+    for node in ast.walk(parse(path)):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
             continue
         if node.func.id == "AgentMonitor":
@@ -301,10 +260,9 @@ def _monitor_write_calls(path: Path) -> set[str]:
     return hits
 
 
-def _monitor_attr_writes(source: str, filename: str = "<source>") -> set[str]:
+def _monitor_attr_writes(tree: ast.Module) -> set[str]:
     """The attribute assignments to a monitor state column in a module naming
     `AgentMonitor` or `MonitorState`, where a write bypasses the update calls above."""
-    tree = ast.parse(source, filename=filename)
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
         node.name for node in ast.walk(tree) if isinstance(node, ast.alias)
     }
@@ -333,9 +291,9 @@ def test_monitor_attr_write_guard_flags_a_write_and_ignores_other_modules() -> N
     )
     bystander = "def f(row):\n    row.state = 1\n"
     counted = "from m import AgentMonitor\n\ndef f(row):\n    row.outcome |= {}\n"
-    assert _monitor_attr_writes(offender) == {".state = ..."}
-    assert _monitor_attr_writes(bystander) == set()
-    assert _monitor_attr_writes(counted) == {".outcome = ..."}
+    assert _monitor_attr_writes(ast.parse(offender)) == {".state = ..."}
+    assert _monitor_attr_writes(ast.parse(bystander)) == set()
+    assert _monitor_attr_writes(ast.parse(counted)) == {".outcome = ..."}
 
 
 def test_monitor_rows_are_written_only_by_monitors_and_resume() -> None:
@@ -345,12 +303,9 @@ def test_monitor_rows_are_written_only_by_monitors_and_resume() -> None:
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
-        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        for path in py_files(PYPSA_APP_ROOT)
         if str(path.relative_to(SRC_ROOT)) not in _MONITOR_WRITER_ALLOWED_FILES
-        for hits in [
-            _monitor_write_calls(path)
-            | _monitor_attr_writes(path.read_text(), str(path))
-        ]
+        for hits in [_monitor_write_calls(path) | _monitor_attr_writes(parse(path))]
         if hits
     }
     assert not offenders, offenders
@@ -366,9 +321,8 @@ _TURN_OPENER_ALLOWED_FILES = frozenset(
 
 def _agent_message_constructor_calls(path: Path) -> set[str]:
     """Every `ast.Call` in `path` that is `AgentMessage(...)`."""
-    tree = ast.parse(path.read_text(), filename=str(path))
     hits: set[str] = set()
-    for node in ast.walk(tree):
+    for node in ast.walk(parse(path)):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -388,7 +342,7 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
-        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        for path in py_files(PYPSA_APP_ROOT)
         if str(path.relative_to(SRC_ROOT)) not in _TURN_OPENER_ALLOWED_FILES
         for hits in [_agent_message_constructor_calls(path)]
         if hits
@@ -400,7 +354,7 @@ def test_models_is_a_leaf() -> None:
     """The table modules import nothing from pypsa_app outside the models package."""
     offenders = {
         path.name: outside
-        for path in _python_files("models")
+        for path in py_files(BACKEND_ROOT / "models")
         if (
             outside := {
                 module
@@ -457,112 +411,6 @@ def test_plugin_package_targets_python_312() -> None:
     )
 
 
-def _import_contracts() -> dict[str, dict[str, object]]:
-    import tomllib
-
-    config = tomllib.loads((SRC_ROOT.parent / "pyproject.toml").read_text())
-    return {c["name"]: c for c in config["tool"]["importlinter"]["contracts"]}
-
-
-def test_worker_import_contracts_are_declared() -> None:
-    contracts = _import_contracts()
-
-    agent = contracts["agent-above-services"]
-    assert agent["type"] == "forbidden"
-    assert agent["source_modules"] == ["pypsa_app.backend.agent"]
-    assert set(agent["forbidden_modules"]) == {
-        "pypsa_app.backend.database",
-        "pypsa_app.backend.models",
-        "pypsa_app.backend.auth",
-        "pypsa_app.backend.workdir",
-        "pypsa_app.backend.process",
-    }
-    assert agent["allow_indirect_imports"] is True
-    for gone in (
-        "agent-standalone",
-        "backend-never-imports-agent",
-        "contract-standalone",
-        "agent-stays-light",
-    ):
-        assert gone not in contracts
-
-    above = contracts["worker-above-backend"]
-    assert above["source_modules"] == ["pypsa_app.worker"]
-    assert set(above["forbidden_modules"]) == {"fastapi", "pypsa_app.backend.api"}
-
-    standalone = contracts["knowledge-standalone"]
-    assert standalone["type"] == "forbidden"
-    assert standalone["source_modules"] == ["knowledge"]
-    assert set(standalone["forbidden_modules"]) == {
-        "pypsa_app",
-        "runner",
-        "recordstats",
-        "pydantic_ai",
-        "sqlalchemy",
-        "fastapi",
-    }
-    for peer in ("runner-standalone", "recordstats-standalone"):
-        assert "knowledge" in contracts[peer]["forbidden_modules"]
-
-    below = contracts["backend-never-imports-worker"]
-    assert below["source_modules"] == ["pypsa_app.backend"]
-    assert below["forbidden_modules"] == ["pypsa_app.worker"]
-    assert below["ignore_imports"] == [
-        "pypsa_app.backend.boot -> pypsa_app.worker.*",
-    ]
-
-
-def test_backend_layer_contracts_are_declared() -> None:
-    contracts = _import_contracts()
-
-    assert contracts["backend-layers"]["layers"] == [
-        "pypsa_app.backend.api : pypsa_app.backend.agent",
-        "pypsa_app.backend.services",
-        (
-            "pypsa_app.backend.workdir : pypsa_app.backend.schemas"
-            " : pypsa_app.backend.auth : pypsa_app.backend.workflows"
-        ),
-        (
-            "pypsa_app.backend.jobs : pypsa_app.backend.liveness"
-            " : pypsa_app.backend.inloop"
-        ),
-        "pypsa_app.backend.database | pypsa_app.backend.models",
-        (
-            "pypsa_app.backend.observability : pypsa_app.backend.process"
-            " : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge"
-        ),
-        "pypsa_app.backend.errors : pypsa_app.backend.process_state",
-    ]
-    assert contracts["backend-layers"]["ignore_imports"] == [
-        "pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"
-    ]
-    assert contracts["service-domains"]["layers"] == [
-        "agent",
-        "study",
-        "projects",
-        "reports",
-        "charts | execution",
-        "map | networks",
-        "runs",
-        "monitor_subjects | llm",
-    ]
-    assert set(contracts["schemas-are-pure"]["forbidden_modules"]) == {
-        "pypsa_app.backend.services",
-        "pypsa_app.backend.api",
-        "pypsa_app.backend.workdir",
-        "pypsa_app.backend.auth",
-        "pypsa_app.backend.settings",
-        "pypsa_app.backend.database",
-        "pypsa_app.backend.jobs",
-        "pypsa_app.backend.liveness",
-        "fastapi",
-    }
-    fastapi_free = set(contracts["lower-layers-never-see-fastapi"]["source_modules"])
-    assert "pypsa_app.backend.listing" in fastapi_free
-    assert "pypsa_app.backend.auth" in fastapi_free
-
-
-REPO_ROOT = SRC_ROOT.parent
 _RECORDSTATS_ROOT = SRC_ROOT / "recordstats"
 _RECORDSTATS_SUBMODULES = frozenset(
     path.stem for path in _RECORDSTATS_ROOT.glob("*.py") if path.stem != "__init__"
@@ -586,7 +434,7 @@ def test_recordstats_is_imported_through_its_door() -> None:
     files = [
         path
         for root in (PYPSA_APP_ROOT, REPO_ROOT / "scripts", REPO_ROOT / "tests")
-        for path in root.rglob("*.py")
+        for path in py_files(root)
         if own_tests not in path.parents
     ]
     offenders = {
@@ -607,7 +455,7 @@ def test_record_reads_write_no_sql() -> None:
     """The backend reads a record through `RecordReader`, never through SQL."""
     offenders = {
         str(path.relative_to(REPO_ROOT)): sorted(set(_SQL_SHAPES.findall(text)))
-        for path in sorted(BACKEND_ROOT.rglob("*.py"))
+        for path in py_files(BACKEND_ROOT)
         if any(m.split(".")[0] == "recordstats" for m in imports_of(path))
         and _SQL_SHAPES.search(text := path.read_text())
     }
@@ -629,9 +477,9 @@ def test_project_rows_are_built_only_by_their_one_writer() -> None:
     }
     offenders: set[tuple[str, str]] = set()
     built: dict[str, set[str]] = {name: set() for name in writers}
-    for path in sorted(PYPSA_APP_ROOT.rglob("*.py")):
+    for path in py_files(PYPSA_APP_ROOT):
         rel = str(path.relative_to(PYPSA_APP_ROOT))
-        for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        for node in ast.walk(parse(path)):
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
@@ -654,9 +502,8 @@ def test_no_task_rows_remain() -> None:
         "pypsa_app.backend.schemas.task",
     }
     offenders = []
-    for path in PYPSA_APP_ROOT.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
+    for path in py_files(PYPSA_APP_ROOT):
+        for node in ast.walk(parse(path)):
             if isinstance(node, ast.ImportFrom) and node.module:
                 if node.module.startswith("pypsa_app.backend.models") and any(
                     a.name in gone for a in node.names

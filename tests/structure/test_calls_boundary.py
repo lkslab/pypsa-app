@@ -5,15 +5,19 @@ The acceptance greps as `ast` and text asserts, each failure naming `file:line`.
 
 from __future__ import annotations
 
-import ast
 import re
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "src"
+from tests.structure.walker import REPO_ROOT as ROOT
+from tests.structure.walker import SRC_ROOT as SRC
+from tests.structure.walker import identifiers, parse, py_files
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
 RUNNER = SRC / "runner"
 AGENT = SRC / "pypsa_app" / "backend" / "agent"
-SKIPPED_PARTS = frozenset({"knowledge", "pypsa_app.egg-info", "__pycache__"})
+SKIPPED_PARTS = ("knowledge", "pypsa_app.egg-info", "__pycache__")
 
 SEAM_FILES = (
     *sorted((RUNNER / "calls").rglob("*.py")),
@@ -46,16 +50,6 @@ SRC_FORBIDDEN = (
 )
 
 
-def _files(root: Path, suffixes: tuple[str, ...] = (".py",)) -> list[Path]:
-    return sorted(
-        p
-        for p in root.rglob("*")
-        if p.is_file()
-        and p.suffix in suffixes
-        and not SKIPPED_PARTS.intersection(p.relative_to(ROOT).parts)
-    )
-
-
 def _hits(files: list[Path], names: tuple[str, ...], *, raw: bool = False) -> list[str]:
     alts = "|".join(names if raw else (re.escape(n) for n in names))
     pattern = re.compile(f"(?:{alts})\\b" if raw else f"\\b(?:{alts})\\b")
@@ -67,24 +61,10 @@ def _hits(files: list[Path], names: tuple[str, ...], *, raw: bool = False) -> li
     ]
 
 
-def _identifiers(tree: ast.AST):
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            yield node.name, node.lineno, True
-        elif isinstance(node, ast.Name):
-            yield node.id, node.lineno, False
-        elif isinstance(node, ast.Attribute):
-            yield node.attr, node.lineno, False
-        elif isinstance(node, ast.arg):
-            yield node.arg, node.lineno, False
-        elif isinstance(node, ast.keyword) and node.arg:
-            yield node.arg, node.value.lineno, False
-
-
 def test_seam_names_no_write_text_run_or_stage():
     offenders = []
     for path in SEAM_FILES:
-        for name, line, is_def in _identifiers(ast.parse(path.read_text())):
+        for name, line, is_def in identifiers(parse(path)):
             bad_def = is_def and name in SEAM_FORBIDDEN_DEFS
             if bad_def or name == "write_text" or STAGE_WORD.search(name):
                 offenders.append(f"{path.relative_to(ROOT)}:{line}: {name}")
@@ -92,7 +72,7 @@ def test_seam_names_no_write_text_run_or_stage():
 
 
 def test_runner_names_no_notebook_or_app_types():
-    offenders = _hits(_files(RUNNER), RUNNER_FORBIDDEN)
+    offenders = _hits(py_files(RUNNER, exclude=SKIPPED_PARTS), RUNNER_FORBIDDEN)
     assert not offenders, "\n".join(offenders)
 
 
@@ -101,14 +81,20 @@ def test_percall_package_is_gone():
 
 
 def test_removed_names_stay_removed():
-    offenders = _hits(_files(SRC), SRC_FORBIDDEN)
-    offenders += _hits(_files(SRC), (r"\.record_path",), raw=True)
+    offenders = _hits(py_files(SRC, exclude=SKIPPED_PARTS), SRC_FORBIDDEN)
+    offenders += _hits(
+        py_files(SRC, exclude=SKIPPED_PARTS), (r"\.record_path",), raw=True
+    )
     assert not offenders, "\n".join(offenders)
 
 
 def test_agent_reads_networks_by_name_not_subscript():
     files = [
-        *_files(AGENT / "context", (".py", ".md")),
+        *sorted(
+            p
+            for p in (AGENT / "context").rglob("*")
+            if p.is_file() and p.suffix in (".py", ".md")
+        ),
         AGENT / "primary.py",
         AGENT / "instructions.py",
         AGENT / "subagents.py",

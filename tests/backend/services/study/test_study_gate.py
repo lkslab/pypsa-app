@@ -18,9 +18,9 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.study.gate import gate
-from tests.helpers.knowledge import FIXTURE_TREE
-from tests.helpers.settings import settings_override
-from tests.helpers.study import (
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.settings import settings_override
+from tests.support.study import (
     CHANGE_KEY,
     CORE_SPECS,
     FIXTURE_URL,
@@ -36,7 +36,6 @@ from tests.helpers.study import (
 )
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.schemas.study import Verdict
@@ -59,8 +58,9 @@ SPECS_CITATION = {"book": "specs", "card": "extraction", "rung": "L0"}
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory(mode="server", knowledge_dir=str(FIXTURE_TREE))
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
 
 
 def _study(
@@ -95,7 +95,7 @@ def _codes(verdict: Verdict, level: str) -> list[str]:
 
 
 def test_a_bundle_citing_a_settled_specs_key_passes_unprofiled_with_citations_skipped(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     bundle = bundle_doc(model="workflow", justified_by=SPECS_CITATION)
     project, study = _study(
@@ -111,7 +111,7 @@ def test_a_bundle_citing_a_settled_specs_key_passes_unprofiled_with_citations_sk
 
 
 def test_a_profiled_project_fails_a_missing_citation(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     cited = {"book": "generation_conversion", "card": "nope", "rung": "L1"}
     project, study = _study(db, tmp_path, bundle_doc(justified_by=cited))
@@ -122,7 +122,7 @@ def test_a_profiled_project_fails_a_missing_citation(
 
 
 def test_a_profiled_project_passes_a_cited_carrier_at_l1(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     project, study = _study(db, tmp_path, bundle_doc())
 
@@ -134,7 +134,7 @@ def test_a_profiled_project_passes_a_cited_carrier_at_l1(
 
 
 def test_a_named_knowledge_model_with_no_checkout_skips_every_citation(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Settings rejects a KNOWLEDGE_DIR without topics/, so use the bundled tree with
     # its root missing.
@@ -149,7 +149,7 @@ def test_a_named_knowledge_model_with_no_checkout_skips_every_citation(
 
 
 def test_a_key_absent_from_the_workflow_schema_fails(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     project, study = _study(db, tmp_path, bundle_doc(key="renewable.onwind.bogus"))
     (Path(project.path) / "config" / "schema.default.json").write_text(
@@ -162,7 +162,7 @@ def test_a_key_absent_from_the_workflow_schema_fails(
 
 
 def test_a_key_the_schema_admits_passes_the_schema_check(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     project, study = _study(db, tmp_path, bundle_doc(key=CHANGE_KEY))
     (Path(project.path) / "config" / "schema.default.json").write_text(
@@ -175,7 +175,7 @@ def test_a_key_the_schema_admits_passes_the_schema_check(
 
 
 def test_a_bundle_model_differing_from_the_workflow_fails(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     project, study = _study(
         db, tmp_path, bundle_doc(), workflow_url=FIXTURE_URL, specs=CORE_SPECS
@@ -190,7 +190,7 @@ def test_a_bundle_model_differing_from_the_workflow_fails(
 
 
 def test_the_second_submission_needs_a_trigger_naming_a_prior_run(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     project, study = _study(db, tmp_path, bundle_doc())
     prior = study_run(db, study=study).id
@@ -206,7 +206,7 @@ def test_the_second_submission_needs_a_trigger_naming_a_prior_run(
     assert not named.failed, named.fail_lines()
 
 
-def test_no_draft_is_bundle_missing(app: FastAPI, db: Session, tmp_path: Path) -> None:
+def test_no_draft_is_bundle_missing(db: Session, tmp_path: Path) -> None:
     project, study = _study(db, tmp_path, None)
 
     gated = gate(db, study, project)
@@ -216,7 +216,7 @@ def test_no_draft_is_bundle_missing(app: FastAPI, db: Session, tmp_path: Path) -
 
 
 def test_a_draft_that_no_longer_validates_gives_schema_fails(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     doc = bundle_doc()
     doc["changes"][0]["kind"] = "code"
@@ -228,7 +228,7 @@ def test_a_draft_that_no_longer_validates_gives_schema_fails(
     assert set(fail_codes(gated.verdict)) == {"schema"}
 
 
-def test_failing_specs_fail_the_gate(app: FastAPI, db: Session, tmp_path: Path) -> None:
+def test_failing_specs_fail_the_gate(db: Session, tmp_path: Path) -> None:
     specs = {k: v for k, v in GOOD_SPECS.items() if k != "foresight"}
     project, study = _study(db, tmp_path, bundle_doc(), specs=specs)
 
@@ -238,7 +238,7 @@ def test_failing_specs_fail_the_gate(app: FastAPI, db: Session, tmp_path: Path) 
 
 
 def test_an_unsettled_specs_citation_fails_on_a_profiled_project(
-    app: FastAPI, db: Session, tmp_path: Path
+    db: Session, tmp_path: Path
 ) -> None:
     cited = {"book": "specs", "card": "assumptions", "rung": "L0"}
     project, study = _study(db, tmp_path, bundle_doc(justified_by=cited))
@@ -248,7 +248,7 @@ def test_an_unsettled_specs_citation_fails_on_a_profiled_project(
     assert fail_codes(verdict) == ["specs-key-unsettled"]
 
 
-def test_the_gate_writes_nothing(app: FastAPI, db: Session, tmp_path: Path) -> None:
+def test_the_gate_writes_nothing(db: Session, tmp_path: Path) -> None:
     project, study = _study(db, tmp_path, bundle_doc())
     before = study.updated_at
 

@@ -22,12 +22,13 @@ from pypsa_app.backend.services.reports.cell_run import (
     CellSpec,
     run_cells,
 )
-from runner.calls.call import Call, ExecResult
+from runner.calls.call import ExecResult
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.policy import MountPolicy
-from tests.helpers.reports import cell_hash
-from tests.helpers.waiting import wait_for
+from tests.support.fakes.executor import RecordingExecutor
+from tests.support.reports import cell_hash
+from tests.support.waiting import wait_for
 
 PRINT_CODE = "print('hi')"
 FIGURE_CODE = (
@@ -569,25 +570,12 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
     wait_for(_dead, timeout=10, message="child still alive after cancel")
 
 
-class _RecordingExecutor:
-    """Records the `Call` its stream was handed and writes nothing anywhere."""
-
-    def __init__(self) -> None:
-        self.calls: list[Call] = []
-
-    async def stream(self, call: Call) -> Any:
-        self.calls.append(call)
-        yield ExecResult(
-            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
-        )
-
-
 async def test_cell_driver_runs_from_stdin_and_the_workdir_stays_untouched(
     tmp_path: Path,
 ) -> None:
     """The driver source with the cells' JSON reaches the run as `stdin`; with
     an executor that writes nothing, the workdir is unchanged afterwards."""
-    recorder = _RecordingExecutor()
+    recorder = RecordingExecutor()
 
     await _collect(recorder, cells=[_cell(0, PRINT_CODE)], project=_project(tmp_path))
 

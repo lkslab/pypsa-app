@@ -25,8 +25,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.turn_begin import begin_turn
 from pypsa_app.backend.settings import JOB_KINDS, JobKind
 from pypsa_app.worker import reaper
-from tests.helpers.agent_monitors import add_session
-from tests.helpers.users import add_project, add_user
+from tests.support.agent_monitors import add_session
+from tests.support.users import add_project, add_user
 
 WORKER = uuid.uuid4()
 OTHER = uuid.uuid4()

@@ -23,7 +23,7 @@ from recordstats import (
     open_record,
     record_cache_misses,
 )
-from tests.helpers.networks import (
+from tests.support.networks import (
     RecordedNetwork,
     example_network,
     two_period_network,
@@ -34,12 +34,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import httpx
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((networks_router, "/projects"),)
 
 
 def _sited_network() -> pypsa.Network:

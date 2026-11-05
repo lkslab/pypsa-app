@@ -14,7 +14,7 @@ from typing import Literal
 import pypsa
 
 from pypsa_app.backend.workdir.record import write_network_record
-from tests.helpers.networks import example_network, solved
+from tests.support.networks import example_network, solved
 
 RECORD_PATH = "networks/ac_dc_meshed.record"
 WEIGHTING = 2.0
@@ -172,6 +172,10 @@ EXEC_CASES: tuple[ExecCase, ...] = (
         ),
     ),
 )
+
+# Cases collected by the gate's nested run, which clears EVAL_REPEATS.
+CASE_COUNT = len(EXEC_CASES)
+
 
 _ANSWER_LINE = re.compile(r"^\W*ANSWER:\s*(.+?)\s*$", re.MULTILINE)
 _NUMBER = re.compile(r"[-+]?\d[\d,]*\.?\d*(?:[eE][-+]?\d+)?")

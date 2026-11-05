@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from tests.integration.conftest import (
+from tests.integration.helpers import (
     TOOL_TIMEOUT,
     create_session,
     ensure_workflow,

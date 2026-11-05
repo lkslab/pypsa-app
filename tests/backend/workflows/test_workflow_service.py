@@ -27,24 +27,16 @@ from pypsa_app.backend.workflows.selection import (
     default_workflow_url,
     resolve_workflow_selection,
 )
-from tests.helpers.git import git, mark_checkout
-from tests.helpers.jobs import run_clone
-from tests.helpers.settings import settings_override
+from tests.support.git import git, mark_checkout
+from tests.support.jobs import run_clone
+from tests.support.settings import settings_override
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
     from sqlalchemy.orm import Session
 
 PYPSA_EUR = PROFILES["pypsa-eur"]
-
-
-@pytest.fixture
-def db(app_factory) -> Iterator[Session]:
-    app_factory()
-    with new_session() as session:
-        yield session
 
 
 def _make_local_repo(tmp_path: Path, *, branch: str = "master") -> Path:

@@ -45,9 +45,9 @@ from pypsa_app.backend.workdir.record import (
     read_stamp,
 )
 from pypsa_app.backend.workdir.uploads import place_upload_source, publish_upload_source
-from tests.helpers.git import mark_checkout
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.networks import (
+from tests.support.git import mark_checkout
+from tests.support.jobs import drain_jobs
+from tests.support.networks import (
     add_record_network,
     age_verdict,
     clashing_network_file,
@@ -58,30 +58,30 @@ from tests.helpers.networks import (
     settled,
     sited_network,
 )
-from tests.helpers.users import add_member, add_project, add_user, authenticate_as
-from tests.helpers.waiting import wait_for as _wait_for
-from tests.helpers.workdir import add_live_run
+from tests.support.users import add_member, add_project, add_user, authenticate_as
+from tests.support.waiting import wait_for
+from tests.support.workdir import add_live_run
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
+    from fastapi import APIRouter, FastAPI
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
 
 
-def wait_for(check, **kwargs):
+def drained_until(check, **kwargs):
     """``wait_for`` that runs the queued conversions before each check."""
 
     def drained():
         drain_jobs(kinds=("reconcile", "task"))
         return check()
 
-    return _wait_for(drained, **kwargs)
+    return wait_for(drained, **kwargs)
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory((router, "/projects"))
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((router, "/projects"),)
 
 
 @pytest.fixture
@@ -150,7 +150,9 @@ def test_a_rewritten_source_reconverts(env) -> None:
         ok = entry and entry["state"] == "ready"
         return entry if ok and entry["version"] != before["version"] else None
 
-    wait_for(newer, timeout=60, interval=0.3, message="record never followed source")
+    drained_until(
+        newer, timeout=60, interval=0.3, message="record never followed source"
+    )
 
 
 def test_a_listing_that_finds_a_source_returns_it_converting_and_writes_nothing(
@@ -286,7 +288,7 @@ def test_an_invalid_stamp_reconverts_instead_of_listing_as_workflow(env) -> None
         ok = entry and entry["state"] == "ready" and entry["origin"] == "converted"
         return entry if ok and entry["version"] != before["version"] else None
 
-    wait_for(reconverted, timeout=60, interval=0.3, message="stamp never replaced")
+    drained_until(reconverted, timeout=60, interval=0.3, message="stamp never replaced")
 
 
 def test_losing_a_publish_race_keeps_the_winners_record(
@@ -603,7 +605,7 @@ def test_touching_an_uploaded_source_reconverts_it_and_keeps_it_deletable(env) -
         ok = entry and entry["state"] == "ready"
         return entry if ok and entry["version"] != before["version"] else None
 
-    entry = wait_for(
+    entry = drained_until(
         newer, timeout=60, interval=0.3, message="upload never reconverted"
     )
     assert entry["origin"] == "upload"
@@ -628,7 +630,7 @@ def test_a_stamp_of_an_older_format_reconverts(env) -> None:
         ok = entry and entry["state"] == "ready"
         return entry if ok and entry["version"] != before["version"] else None
 
-    wait_for(reconverted, timeout=60, interval=0.3, message="old format kept")
+    drained_until(reconverted, timeout=60, interval=0.3, message="old format kept")
     stamp = read_stamp(root / "study.record")
     assert stamp is not None
     assert stamp.format == RECORD_FORMAT

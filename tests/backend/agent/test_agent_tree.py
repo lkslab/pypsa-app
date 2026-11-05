@@ -16,7 +16,7 @@ from pypsa_app.backend.agent.tree import (
     load_tree,
 )
 from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
-from tests.helpers.agent import STUDY_HEADINGS, study_sections
+from tests.support.agent import STUDY_HEADINGS, study_sections
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "context"
 

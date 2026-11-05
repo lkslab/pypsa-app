@@ -1,7 +1,7 @@
 """The scale gate: every metric over a full-year hourly record inside its budget.
 
 The record tiles the committed PyPSA-Eur validation network to 8760 hourly
-snapshots (`tests/helpers/scale_network.py`), about 280M series cells. A metric
+snapshots (`tests/support/scale_network.py`), about 280M series cells. A metric
 that stops being a grouped DuckDB scan, say one that pulls series into pandas,
 blows its budget here long before it would show on the small parity fixtures.
 
@@ -20,7 +20,7 @@ import pytest
 from recordstats.engine import METRICS, compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
-from tests.helpers.scale_network import scale_record_fixture
+from tests.support.scale_network import scale_record_fixture
 
 if TYPE_CHECKING:
     from pathlib import Path

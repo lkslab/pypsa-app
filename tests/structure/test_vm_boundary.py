@@ -1,18 +1,20 @@
 """The microVM package rule, checked with `ast` over the source tree.
 
-Only `src/runner/vm/` imports `microsandbox`, only four of its modules name
-the SDK's handle types, and the seven pre-package modules stay deleted.
+Only four `src/runner/vm/` modules name the SDK's handle types, one module
+fakes the SDK, and the seven pre-package modules stay deleted. That only
+`src/runner/vm/` imports `microsandbox` is the import-linter contract
+`only-runner-vm-imports-microsandbox`.
 """
 
 from __future__ import annotations
 
 import ast
 import re
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "src"
-TESTS = ROOT / "tests"
+from tests.structure.walker import SRC_ROOT as SRC
+from tests.structure.walker import TESTS_ROOT as TESTS
+from tests.structure.walker import parse, py_files, where
+
 VM_DIR = SRC / "runner" / "vm"
 
 SDK_TYPES = frozenset({"Sandbox", "SandboxHandle", "ExecHandle", "Image"})
@@ -25,8 +27,8 @@ SDK_TYPE_MODULES = frozenset(
     }
 )
 FAKE_CLASS = re.compile(r"^_?Fake(Sandbox|Image|ExecHandle|ExecEvent|GuestFs)")
-FAKE_SDK = TESTS / "runner" / "vm" / "fake_sdk.py"
-SKIPPED_PARTS = frozenset({"knowledge", "pypsa_app.egg-info"})
+FAKE_SDK = TESTS / "support" / "fakes" / "sdk.py"
+SKIPPED_PARTS = ("knowledge", "pypsa_app.egg-info")
 OLD_PATHS = (
     "runner/vmguest.py",
     "runner/vmhost.py",
@@ -36,41 +38,6 @@ OLD_PATHS = (
     "runner/percall/vm.py",
     "runner/transports/microvm.py",
 )
-
-
-def _py_files(base: Path) -> list[Path]:
-    return sorted(
-        path
-        for path in base.rglob("*.py")
-        if not SKIPPED_PARTS.intersection(path.relative_to(base).parts)
-    )
-
-
-def _parse(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-
-
-def _where(path: Path, node: ast.AST) -> str:
-    return f"{path.relative_to(ROOT)}:{getattr(node, 'lineno', 0)}"
-
-
-def _imports_sdk(node: ast.AST) -> bool:
-    if isinstance(node, ast.Import):
-        return any(a.name.split(".")[0] == "microsandbox" for a in node.names)
-    if isinstance(node, ast.ImportFrom):
-        return node.level == 0 and (node.module or "").split(".")[0] == "microsandbox"
-    return False
-
-
-def test_only_runner_vm_imports_microsandbox() -> None:
-    offenders = [
-        _where(path, node)
-        for path in _py_files(SRC)
-        if VM_DIR not in path.parents
-        for node in ast.walk(_parse(path))
-        if _imports_sdk(node)
-    ]
-    assert not offenders, f"microsandbox imported outside src/runner/vm/: {offenders}"
 
 
 def _sdk_type_names(node: ast.AST) -> list[str]:
@@ -89,10 +56,10 @@ def _sdk_type_names(node: ast.AST) -> list[str]:
 
 def test_sdk_handle_types_are_named_only_in_four_vm_modules() -> None:
     offenders = [
-        f"{_where(path, node)} names {name}"
-        for path in _py_files(SRC / "runner")
+        f"{where(path, node)} names {name}"
+        for path in py_files(SRC / "runner", exclude=SKIPPED_PARTS)
         if path not in SDK_TYPE_MODULES
-        for node in ast.walk(_parse(path))
+        for node in ast.walk(parse(path))
         for name in _sdk_type_names(node)
     ]
     assert not offenders, f"SDK handle types leak out of the substrate: {offenders}"
@@ -100,14 +67,14 @@ def test_sdk_handle_types_are_named_only_in_four_vm_modules() -> None:
 
 def test_one_fake_sdk_under_tests() -> None:
     offenders = [
-        f"{_where(path, node)} defines {node.name}"
-        for path in _py_files(TESTS)
+        f"{where(path, node)} defines {node.name}"
+        for path in py_files(TESTS, exclude=SKIPPED_PARTS)
         if path != FAKE_SDK
-        for node in ast.walk(_parse(path))
+        for node in ast.walk(parse(path))
         if isinstance(node, ast.ClassDef) and FAKE_CLASS.match(node.name)
     ]
     assert not offenders, (
-        f"fakes of the SDK belong in tests/runner/vm/fake_sdk.py: {offenders}"
+        f"fakes of the SDK belong in tests/support/fakes/sdk.py: {offenders}"
     )
 
 

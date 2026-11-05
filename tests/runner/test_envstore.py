@@ -11,44 +11,33 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner import envstore
-from runner.calls.call import Call, ExecResult
+from runner.calls.call import ExecResult
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.envstore import DisabledEnvs, EnvStore
 from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
 from runner.pixi import ENV_READY_FILE, REASON_NO_LOCKFILE, PixiLayout, lock_hash
-from tests.runner.fakes import write_fake_pixi
+from tests.support.fakes.executor import RecordingExecutor
+from tests.support.pixi import write_fake_pixi
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
     from pathlib import Path
 
 
-class RecordingExecutor:
-    """Records install calls and returns a configurable result."""
+def _refused_locks(store: EnvStore, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Record every lock attempt `store` found held, the sign a waiter is polling."""
+    refused: list[Path] = []
+    try_lock = store._try_lock
 
-    def __init__(
-        self,
-        result: ExecResult | None = None,
-        delay: float = 0.0,
-        on_run=None,
-    ) -> None:
-        self.on_run = on_run
-        self.calls: list[tuple[list[str], Path, str, int]] = []
-        self.result = result or ExecResult(
-            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
-        )
-        self.delay = delay
+    def spy(lock: Path):
+        handle = try_lock(lock)
+        if handle is None:
+            refused.append(lock)
+        return handle
 
-    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
-        self.calls.append((call.argv, call.cwd, call.job, call.timeout))
-        if self.on_run:
-            self.on_run()
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        for line in self.result.stdout.splitlines():
-            yield line
-        yield self.result.model_copy(update={"stdout": ""})
+    monkeypatch.setattr(store, "_try_lock", spy)
+    return refused
 
 
 def _failed(**kw) -> ExecResult:
@@ -92,7 +81,7 @@ async def test_same_lock_in_two_projects_installs_once(
     assert ref_a == ref_b
     assert ref_a.hash == lock_hash(a)
     assert ref_a.manifest_path == f"{layout.envs_dir}/{ref_a.hash}/pixi.toml"
-    assert ex.calls[0][2] == "install"
+    assert ex.calls[0].job == "install"
 
 
 async def test_concurrent_calls_install_once(
@@ -169,17 +158,19 @@ async def test_lock_held_by_another_fd_blocks_until_deadline(
 
 
 async def test_waiter_returns_when_holder_finishes_the_env(
-    tmp_path: Path, layout: PixiLayout
+    tmp_path: Path, layout: PixiLayout, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a = _project(tmp_path, "a")
     lock = _lock_path(tmp_path, a)
     lock.parent.mkdir(parents=True)
     env_dir = lock.parent / lock_hash(a)
     ex = RecordingExecutor()
+    store = EnvStore(layout, ex)
+    refused = _refused_locks(store, monkeypatch)
     with lock.open("a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        task = asyncio.create_task(EnvStore(layout, ex).ensure_env(str(a)))
-        await asyncio.sleep(0.05)
+        task = asyncio.create_task(store.ensure_env(str(a)))
+        await async_wait_for(lambda: refused or None, timeout=5.0, interval=0.01)
         assert not task.done()
         env_dir.mkdir()
         (env_dir / "pixi.toml").write_text("")
@@ -190,7 +181,7 @@ async def test_waiter_returns_when_holder_finishes_the_env(
 
 
 async def test_crashed_holder_process_does_not_block_the_hash(
-    tmp_path: Path, layout: PixiLayout
+    tmp_path: Path, layout: PixiLayout, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a = _project(tmp_path, "a")
     lock = _lock_path(tmp_path, a)
@@ -209,8 +200,10 @@ async def test_crashed_holder_process_does_not_block_the_hash(
         assert proc.stdout is not None
         assert (await proc.stdout.readline()).strip() == b"locked"
         ex = RecordingExecutor()
-        task = asyncio.create_task(EnvStore(layout, ex).ensure_env(str(a)))
-        await asyncio.sleep(0.05)
+        store = EnvStore(layout, ex)
+        refused = _refused_locks(store, monkeypatch)
+        task = asyncio.create_task(store.ensure_env(str(a)))
+        await async_wait_for(lambda: refused or None, timeout=5.0, interval=0.01)
         assert not task.done()
         assert ex.calls == []
         proc.kill()
@@ -229,7 +222,7 @@ async def test_cancelled_install_leaves_no_half_built_env(
     a = _project(tmp_path, "a")
     ex = RecordingExecutor(delay=5)
     task = asyncio.create_task(EnvStore(layout, ex).ensure_env(str(a)))
-    await asyncio.sleep(0.1)
+    await async_wait_for(lambda: ex.calls or None, timeout=5.0, interval=0.01)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -287,7 +280,7 @@ async def test_failed_install_leaves_nothing(
     a = _project(tmp_path, "a")
     digest = lock_hash(a)
     with caplog.at_level("WARNING"), pytest.raises(EnvInstallError) as err:
-        await EnvStore(layout, RecordingExecutor(result)).ensure_env(str(a))
+        await EnvStore(layout, RecordingExecutor(result=result)).ensure_env(str(a))
     assert "boom-err" not in err.value.detail
     assert "\n" not in err.value.detail
     assert err.value.detail.startswith("pixi install --locked failed")

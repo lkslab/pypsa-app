@@ -44,7 +44,6 @@ from pypsa_app.backend.services.agent.turn_sink import (
     Usage,
 )
 from pypsa_app.backend.services.reports.document import ReportConflictError
-from runner.calls.call import Call, ExecResult
 from tests.backend.agent.loop.helpers import (
     CHAT,
     MONITOR_ID,
@@ -56,24 +55,10 @@ from tests.backend.agent.loop.helpers import (
     _exec_request,
     _request,
 )
-from tests.helpers.agent import collect_events, make_turn, of
-from tests.helpers.agent_llm import patch_build_model
-from tests.helpers.agent_services import stub_service
-
-
-class _RecordingExecutor:
-    """Records every run call and returns a canned success result."""
-
-    pixi = "pixi"
-
-    def __init__(self) -> None:
-        self.calls: list[list[str]] = []
-
-    async def stream(self, call: Call):
-        self.calls.append(call.argv)
-        yield ExecResult(
-            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
-        )
+from tests.support.agent import collect_events, make_turn, of
+from tests.support.agent_llm import patch_build_model
+from tests.support.agent_services import stub_service
+from tests.support.fakes.executor import RecordingExecutor
 
 
 async def test_usage_carries_cache_token_counts(
@@ -477,7 +462,7 @@ async def test_turn_events_uses_the_injected_executor(
     project = ProjectDirInfo(
         project_id=str(PROJECT_ID), workflow_url="http://repo", workdir=str(tmp_path)
     )
-    executor = _RecordingExecutor()
+    executor = RecordingExecutor()
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
@@ -489,7 +474,7 @@ async def test_turn_events_uses_the_injected_executor(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     await collect_events(_exec_request(project), executor=executor)
 
-    assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
+    assert [c.argv for c in executor.calls] == [["/bin/sh", "-c", "echo hi"]]
 
 
 async def test_create_chart_emits_chart_event(

@@ -18,7 +18,7 @@ from runner.vm.image import (
     prepare_image,
 )
 from runner.vm.mounts import STOP_TIMEOUT
-from tests.runner.vm.fake_sdk import FakeImage, FakeSandboxSDK, fake_prepared_image
+from tests.support.fakes.sdk import FakeImage, FakeSandboxSDK, fake_prepared_image
 
 if TYPE_CHECKING:
     from pathlib import Path

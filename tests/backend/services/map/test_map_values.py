@@ -39,8 +39,8 @@ from recordstats import (
     compute_statistics,
     open_record,
 )
-from tests.helpers.networks import dispatch_network, solved
 from tests.recordstats.fixtures import FixtureStore
+from tests.support.networks import dispatch_network, solved
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

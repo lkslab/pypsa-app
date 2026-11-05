@@ -25,9 +25,9 @@ from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.calls.runtime import ProcessRuntime
 from runner.errors import ExecutorError
-from tests.helpers.users import add_project, add_user
-from tests.helpers.waiting import async_wait_for
-from tests.helpers.worker import serving_worker
+from tests.support.users import add_project, add_user
+from tests.support.waiting import async_wait_for
+from tests.support.worker import serving_worker
 
 if TYPE_CHECKING:
     import uuid
@@ -108,8 +108,7 @@ class _Run:
 
 
 @pytest.fixture(autouse=True)
-def _env(app_factory, monkeypatch: pytest.MonkeyPatch) -> None:
-    app_factory()
+def _env(engine_db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runs, "exec_payload", _exec)
 
 

@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import pypsa_app.backend.services.accounts.email as email_module
-from tests.helpers.settings import settings_override
+from tests.support.settings import settings_override
 
 
 @pytest.fixture

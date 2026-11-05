@@ -17,12 +17,12 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker.jobs.run import execute_run
-from tests.helpers.compute import (
+from tests.support.fakes.compute import (
     FakeComputeBackend,
 )
-from tests.helpers.git import mark_checkout
-from tests.helpers.timing import fast_timing
-from tests.helpers.users import editor_access
+from tests.support.git import mark_checkout
+from tests.support.timing import fast_timing
+from tests.support.users import editor_access
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

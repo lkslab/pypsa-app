@@ -6,7 +6,6 @@ import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-import pytest
 from sqlalchemy import func, select
 
 from pypsa_app.backend.models import AgentSession, Study, StudyRun, utcnow
@@ -18,16 +17,11 @@ from pypsa_app.backend.services.study.lifecycle import (
     open_study_of,
     prior_run_ids,
 )
-from tests.helpers.study import study_run
-from tests.helpers.users import add_project, add_user
+from tests.support.study import study_run
+from tests.support.users import add_project, add_user
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
-
-
-@pytest.fixture
-def app(app_factory):
-    return app_factory()
 
 
 def _session(db: Session) -> AgentSession:

@@ -34,9 +34,9 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.status import TURN_BACKSTOP_SLACK
 from pypsa_app.backend.services.reports.runs import REPORT_RUN_BACKSTOP_SLACK
 from pypsa_app.worker import reaper
-from tests.helpers.agent_monitors import add_session
-from tests.helpers.users import add_project, add_user
-from tests.helpers.worker import IdleWorker
+from tests.support.agent_monitors import add_session
+from tests.support.users import add_project, add_user
+from tests.support.worker import IdleWorker
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -365,24 +365,68 @@ def test_a_settled_run_is_left_alone(engine_db: Session, tmp_path: Path) -> None
     assert rows.state(engine_db)[1] == "done"
 
 
-def test_failing_deregister_does_not_mask_the_boot_error(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app_factory()
-    from pypsa_app.backend import boot
+class TestBootInLocalMode:
+    """create_app boots in local mode; server mode needs valkey for its rate limits."""
 
-    def _boom(*_a: object, **_k: object) -> None:
-        raise RuntimeError("late boot step failed")
+    @pytest.fixture
+    def settings_overrides(self) -> dict[str, object]:
+        return {"mode": "local"}
 
-    def _deregister_boom() -> None:
-        raise OSError("deregister down")
+    def test_failing_deregister_does_not_mask_the_boot_error(
+        self, engine_db: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from pypsa_app.backend import boot
 
-    monkeypatch.setattr(boot, "verify_exec_host_runtime", _boom)
-    monkeypatch.setattr(liveness, "deregister", _deregister_boom)
+        def _boom(*_a: object, **_k: object) -> None:
+            raise RuntimeError("late boot step failed")
 
-    with pytest.raises(RuntimeError, match="late boot step failed"):
+        def _deregister_boom() -> None:
+            raise OSError("deregister down")
+
+        monkeypatch.setattr(boot, "verify_exec_host_runtime", _boom)
+        monkeypatch.setattr(liveness, "deregister", _deregister_boom)
+
+        with pytest.raises(RuntimeError, match="late boot step failed"):
+            with TestClient(create_app(worker_factory=IdleWorker)):
+                pass
+
+    def test_boot_leaves_stale_rows_for_the_reaper(
+        self, engine_db: Session, tmp_path: Path
+    ) -> None:
+        """The lifespan no longer heals: a booted app leaves them until a pass."""
+        owner = uuid.uuid4()
+        with new_session() as db:
+            rows = _Rows(db, tmp_path, owner, turn_lease=_LAPSED, run_lease=_LAPSED)
+
         with TestClient(create_app(worker_factory=IdleWorker)):
             pass
+
+        with new_session() as db:
+            assert rows.state(db) == ("streaming", "running")
+
+        reaper.reap()
+
+        with new_session() as db:
+            assert rows.state(db) == ("interrupted", "error")
+
+    def test_failed_boot_deregisters_its_instance(
+        self, engine_db: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from pypsa_app.backend import boot
+
+        def _boom(*_a: object, **_k: object) -> None:
+            raise RuntimeError("late boot step failed")
+
+        monkeypatch.setattr(boot, "verify_exec_host_runtime", _boom)
+        with new_session() as db:
+            before = set(db.scalars(select(Instance.id)))
+
+        with pytest.raises(RuntimeError, match="late boot step failed"):
+            with TestClient(create_app(worker_factory=IdleWorker)):
+                pass
+
+        with new_session() as db:
+            assert set(db.scalars(select(Instance.id))) == before
 
 
 def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
@@ -410,46 +454,6 @@ def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
         holder.join()
 
     assert reaper.reap().turns == 1
-
-
-def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> None:
-    """The lifespan no longer heals: a booted app leaves them until a pass."""
-    app_factory()
-    owner = uuid.uuid4()
-    with new_session() as db:
-        rows = _Rows(db, tmp_path, owner, turn_lease=_LAPSED, run_lease=_LAPSED)
-
-    with TestClient(create_app(worker_factory=IdleWorker)):
-        pass
-
-    with new_session() as db:
-        assert rows.state(db) == ("streaming", "running")
-
-    reaper.reap()
-
-    with new_session() as db:
-        assert rows.state(db) == ("interrupted", "error")
-
-
-def test_failed_boot_deregisters_its_instance(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app_factory()
-    from pypsa_app.backend import boot
-
-    def _boom(*_a: object, **_k: object) -> None:
-        raise RuntimeError("late boot step failed")
-
-    monkeypatch.setattr(boot, "verify_exec_host_runtime", _boom)
-    with new_session() as db:
-        before = set(db.scalars(select(Instance.id)))
-
-    with pytest.raises(RuntimeError, match="late boot step failed"):
-        with TestClient(create_app(worker_factory=IdleWorker)):
-            pass
-
-    with new_session() as db:
-        assert set(db.scalars(select(Instance.id))) == before
 
 
 def test_the_result_has_no_claims_field() -> None:

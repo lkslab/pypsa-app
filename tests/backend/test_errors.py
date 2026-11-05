@@ -84,12 +84,13 @@ def _http() -> None:
     raise HTTPException(status_code=404, detail="not here")
 
 
-def build_app(app_factory) -> FastAPI:
-    return app_factory((router, ""))
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((router, ""),)
 
 
-def test_an_unexpected_exception_still_answers_500(app_factory) -> None:
-    client = TestClient(build_app(app_factory), raise_server_exceptions=False)
+def test_an_unexpected_exception_still_answers_500(app: FastAPI) -> None:
+    client = TestClient(app, raise_server_exceptions=False)
     response = client.get("/oops")
 
     assert response.status_code == 500
@@ -99,8 +100,8 @@ def test_an_unexpected_exception_still_answers_500(app_factory) -> None:
     }
 
 
-def test_an_http_exception_passes_through_untouched(app_factory) -> None:
-    response = TestClient(build_app(app_factory)).get("/http")
+def test_an_http_exception_passes_through_untouched(app: FastAPI) -> None:
+    response = TestClient(app).get("/http")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "not here"}
@@ -148,8 +149,8 @@ _STATUS = [401, 403, 404, 409, 410, 413, 422, 429, 503]
 
 
 @pytest.mark.parametrize("index", range(len(KINDS)))
-def test_each_kind_answers_its_status_with_a_detail_body(app_factory, index) -> None:
-    response = TestClient(build_app(app_factory)).get(f"/kind/{index}")
+def test_each_kind_answers_its_status_with_a_detail_body(app: FastAPI, index) -> None:
+    response = TestClient(app).get(f"/kind/{index}")
 
     assert response.status_code == _STATUS[index]
     expected = (
@@ -164,22 +165,22 @@ def test_too_many_requests_carries_retry_after() -> None:
     assert TooManyRequestsError(7).headers == {"Retry-After": "7"}
 
 
-def test_the_retry_after_header_reaches_the_response(app_factory) -> None:
+def test_the_retry_after_header_reaches_the_response(app: FastAPI) -> None:
     index = KINDS.index(TooManyRequestsError)
-    response = TestClient(build_app(app_factory)).get(f"/kind/{index}")
+    response = TestClient(app).get(f"/kind/{index}")
 
     assert response.headers["Retry-After"] == "7"
 
 
-def test_a_coded_conflict_renders_its_code_beside_the_detail(app_factory) -> None:
-    response = TestClient(build_app(app_factory)).get("/coded")
+def test_a_coded_conflict_renders_its_code_beside_the_detail(app: FastAPI) -> None:
+    response = TestClient(app).get("/coded")
 
     assert response.status_code == 409
     assert response.json() == {"detail": "not yet", "code": "workflow_not_ready"}
 
 
-def test_extras_render_after_detail_and_code(app_factory) -> None:
-    response = TestClient(build_app(app_factory)).get("/extra")
+def test_extras_render_after_detail_and_code(app: FastAPI) -> None:
+    response = TestClient(app).get("/extra")
 
     assert list(response.json()) == ["detail", "code", "run_id", "current"]
 

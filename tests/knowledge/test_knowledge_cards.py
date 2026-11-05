@@ -7,7 +7,7 @@ import pytest
 
 import knowledge
 from knowledge import Knowledge, KnowledgeError
-from tests.helpers.knowledge import FIXTURE_TREE, fixture_knowledge
+from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge
 
 
 @pytest.fixture

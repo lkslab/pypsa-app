@@ -14,16 +14,15 @@ from runner.errors import VmBusyError
 from runner.exechost.app import ClientGoneError, _until_disconnect, create_app
 from runner.exechost.wire import STREAM_NO_RESULT
 from runner.pixi import ENV_READY_FILE
-from tests.helpers.exec_host_asgi import ExecutorRuntime
 from tests.runner.exechost.helpers import (
     AUTH,
     backend,
     backend_with_envs,
-    client,
     env_store,
     project_with_lock,
     settings,
 )
+from tests.support.fakes.exec_host import ExecutorRuntime, exec_host_http
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -45,7 +44,7 @@ def _body(cwd: Path | str, argv: list[str]) -> dict[str, Any]:
 async def test_stream_yields_lines_then_one_result(
     tmp_path: Path, project: Path
 ) -> None:
-    async with client(projects_root=tmp_path) as http:
+    async with exec_host_http(projects_root=tmp_path) as http:
         response = await http.post(
             "/calls/stream", json=_body(project, ["printf", "a\\nb\\n"])
         )
@@ -63,7 +62,7 @@ async def test_readonly_stream_is_403_workdir_readonly(
     tmp_path: Path, project: Path
 ) -> None:
     body = _body(project, ["true"]) | {"policy": {"workdir_readonly": True}}
-    async with client(projects_root=tmp_path) as http:
+    async with exec_host_http(projects_root=tmp_path) as http:
         response = await http.post("/calls/stream", json=body)
 
     assert response.status_code == 403
@@ -90,7 +89,7 @@ class _HangingExecutor:
     ) -> AsyncGenerator[str | ExecResult]:
         self.started.set()
         try:
-            await asyncio.sleep(60)
+            await asyncio.Event().wait()
         except asyncio.CancelledError:
             self.cancelled.set()
             raise
@@ -98,7 +97,7 @@ class _HangingExecutor:
 
 
 async def test_busy_stream_is_503(tmp_path: Path, project: Path) -> None:
-    async with client(
+    async with exec_host_http(
         runtime=ExecutorRuntime(_BusyExecutor()), projects_root=tmp_path
     ) as http:
         stream = await http.post("/calls/stream", json=_body(project, ["true"]))
@@ -169,7 +168,7 @@ class _StreamExecutor:
 async def test_stream_ending_before_any_item_is_503(
     tmp_path: Path, project: Path
 ) -> None:
-    async with client(
+    async with exec_host_http(
         runtime=ExecutorRuntime(_StreamExecutor()), projects_root=tmp_path
     ) as http:
         response = await http.post("/calls/stream", json=_body(project, ["true"]))
@@ -185,7 +184,7 @@ async def test_stream_ending_after_a_line_has_a_trailing_error(
     tmp_path: Path,
     project: Path,
 ) -> None:
-    async with client(
+    async with exec_host_http(
         runtime=ExecutorRuntime(_StreamExecutor("a")), projects_root=tmp_path
     ) as http:
         response = await http.post("/calls/stream", json=_body(project, ["true"]))
@@ -198,7 +197,7 @@ async def test_stream_ending_after_a_line_has_a_trailing_error(
 async def test_mapped_server_error_is_logged_at_warning(
     tmp_path: Path, project: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    async with client(
+    async with exec_host_http(
         runtime=ExecutorRuntime(_BusyExecutor()), projects_root=tmp_path
     ) as http:
         with caplog.at_level(logging.WARNING, logger="runner.exechost.app"):
@@ -220,7 +219,7 @@ async def test_teardown_failure_after_disconnect_is_logged(
 ) -> None:
     async def fails_on_cancel() -> None:
         try:
-            await asyncio.sleep(60)
+            await asyncio.Event().wait()
         except asyncio.CancelledError:
             msg = "teardown broke"
             raise RuntimeError(msg) from None
@@ -238,7 +237,7 @@ async def test_teardown_failure_after_disconnect_is_logged(
 async def test_install_and_run_job_classes_are_reserved_for_the_exec_host(
     job: str, tmp_path: Path, project: Path
 ) -> None:
-    async with client(projects_root=tmp_path) as http:
+    async with exec_host_http(projects_root=tmp_path) as http:
         response = await http.post(
             "/calls/stream", json={**_body(project, ["echo", "hi"]), "job": job}
         )
@@ -248,7 +247,7 @@ async def test_install_and_run_job_classes_are_reserved_for_the_exec_host(
 
 
 async def test_stream_feeds_stdin_to_the_command(tmp_path: Path, project: Path) -> None:
-    async with client(projects_root=tmp_path) as http:
+    async with exec_host_http(projects_root=tmp_path) as http:
         response = await http.post(
             "/calls/stream", json={**_body(project, ["cat"]), "stdin": "piped"}
         )
@@ -263,7 +262,7 @@ async def test_ensure_env_installs_into_the_store(tmp_path: Path) -> None:
     root.mkdir()
     store, layout = env_store(tmp_path)
     proj = project_with_lock(root)
-    async with client(backend_with_envs(store), projects_root=root) as http:
+    async with exec_host_http(backend_with_envs(store), projects_root=root) as http:
         response = await http.post("/envs/ensure", json={"workdir": str(proj)})
 
     ref = response.json()
@@ -274,7 +273,7 @@ async def test_ensure_env_installs_into_the_store(tmp_path: Path) -> None:
 
 async def test_ensure_env_without_a_store_is_500(tmp_path: Path) -> None:
     proj = project_with_lock(tmp_path)
-    async with client(projects_root=tmp_path) as http:
+    async with exec_host_http(projects_root=tmp_path) as http:
         response = await http.post("/envs/ensure", json={"workdir": str(proj)})
 
     assert response.status_code == 500
@@ -286,7 +285,7 @@ async def test_failed_install_is_400_with_its_detail(tmp_path: Path) -> None:
     root.mkdir()
     store, _ = env_store(tmp_path, install_exit_code=3)
     proj = project_with_lock(root)
-    async with client(backend_with_envs(store), projects_root=root) as http:
+    async with exec_host_http(backend_with_envs(store), projects_root=root) as http:
         response = await http.post("/envs/ensure", json={"workdir": str(proj)})
 
     assert response.status_code == 400
@@ -296,7 +295,7 @@ async def test_failed_install_is_400_with_its_detail(tmp_path: Path) -> None:
 
 async def test_project_without_lock_is_400(tmp_path: Path, project: Path) -> None:
     store, _ = env_store(tmp_path)
-    async with client(backend_with_envs(store), projects_root=tmp_path) as http:
+    async with exec_host_http(backend_with_envs(store), projects_root=tmp_path) as http:
         response = await http.post("/envs/ensure", json={"workdir": str(project)})
 
     assert response.status_code == 400

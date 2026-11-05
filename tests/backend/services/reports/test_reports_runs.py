@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -43,10 +43,10 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker import reaper
 from runner.calls.runtime import ProcessRuntime
-from tests.helpers.reports import EXEC, doc
-from tests.helpers.settings import settings_override
-from tests.helpers.streaming_asgi import StreamingASGITransport
-from tests.helpers.users import (
+from tests.support.reports import EXEC, doc
+from tests.support.settings import settings_override
+from tests.support.streaming_asgi import StreamingASGITransport
+from tests.support.users import (
     add_member,
     add_project,
     add_user,
@@ -55,8 +55,8 @@ from tests.helpers.users import (
     authenticate_as,
     editor_access,
 )
-from tests.helpers.waiting import async_wait_for
-from tests.helpers.worker import serving_worker
+from tests.support.waiting import async_wait_for
+from tests.support.worker import serving_worker
 
 PRINT_CELL = "print('hi')"
 EXPR_CELL = "1 + 1"
@@ -74,16 +74,18 @@ SLOW_CELL = "import time\ntime.sleep(1)\nprint('slow')"
 
 
 @pytest.fixture
-def app(app_factory) -> FastAPI:
-    app = app_factory(
-        (reports_router, REPORTS),
-        mode="server",
-        agent_exec_python=sys.executable,
-        exec_runtime="unsafe-process",
-    )
-    with new_session() as s:
-        authenticate_as(app, admin_user(s))
-    return app
+def settings_overrides() -> dict[str, object]:
+    """Applied on both database legs, so `db`-only tests run in this mode too."""
+    return {
+        "mode": "server",
+        "agent_exec_python": sys.executable,
+        "exec_runtime": "unsafe-process",
+    }
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((reports_router, REPORTS),)
 
 
 def _second_replica() -> FastAPI:
@@ -142,20 +144,24 @@ async def _outputs(api: httpx.AsyncClient, report_id: uuid.UUID) -> dict:
     return res.json()
 
 
-async def _wait_terminal(
+async def _terminal_outputs(
     api: httpx.AsyncClient,
     report_id: uuid.UUID,
     *,
     timeout: float = 20,  # noqa: ASYNC109 poll deadline
 ) -> dict:
-    deadline = asyncio.get_running_loop().time() + timeout
-    while asyncio.get_running_loop().time() < deadline:
+    async def _terminal() -> dict | None:
         data = await _outputs(api, report_id)
         if data["run"] is not None and data["run"]["state"] != "running":
             return data
-        await asyncio.sleep(0.05)
-    msg = "run never reached a terminal state"
-    raise AssertionError(msg)
+        return None
+
+    return await async_wait_for(
+        _terminal,
+        timeout=timeout,
+        interval=0.05,
+        message="run never reached a terminal state",
+    )
 
 
 def _cell_rows(report_id: uuid.UUID) -> list[ReportCell]:
@@ -195,7 +201,7 @@ def _jobs_done(report_id: uuid.UUID) -> list[bool]:
     return [_job_of(r.id).done_at is not None for r in _rows(report_id)]
 
 
-async def _wait(predicate, message: str, timeout: float = 15):  # noqa: ASYNC109 poll deadline
+async def _until(predicate, message: str, timeout: float = 15):  # noqa: ASYNC109 poll deadline
     return await async_wait_for(
         lambda: predicate() or None, timeout=timeout, interval=0.02, message=message
     )
@@ -203,7 +209,7 @@ async def _wait(predicate, message: str, timeout: float = 15):  # noqa: ASYNC109
 
 async def _running_cell(report_id: uuid.UUID) -> None:
     """Wait until the worker's driver reported the first cell started."""
-    await _wait(
+    await _until(
         lambda: _rows(report_id)[0].current == 0, "the run never started a cell"
     )
 
@@ -224,7 +230,7 @@ async def test_a_run_completes_and_the_outputs_are_read_back_from_the_rows(
     assert start.status_code == 202, start.text
     assert start.json()["state"] == "running"
 
-    outputs = await _wait_terminal(api, report_id)
+    outputs = await _terminal_outputs(api, report_id)
     assert outputs["run"]["state"] == "done"
     assert outputs["run"]["total"] == 2
     assert outputs["run"]["index"] == 2
@@ -245,13 +251,13 @@ async def test_upto_runs_a_prefix_and_keeps_the_rest_stale(
     report_id = _new_report(db, project, doc(PRINT_CELL, EXPR_CELL))
 
     await _start(api, report_id)
-    first = await _wait_terminal(api, report_id)
+    first = await _terminal_outputs(api, report_id)
     assert first["run"]["state"] == "done"
     previous_cell2 = first["cells"][1]
 
     second = await _start(api, report_id, upto=0)
     assert second.status_code == 202
-    outputs = await _wait_terminal(api, report_id)
+    outputs = await _terminal_outputs(api, report_id)
 
     assert outputs["run"]["total"] == 1
     assert outputs["cells"][1] == previous_cell2
@@ -264,7 +270,7 @@ async def test_a_failing_middle_cell_keeps_later_cells_stale(
     report_id = _new_report(db, project, doc(PRINT_CELL, EXPR_CELL, EXPR_CELL_2))
 
     await _start(api, report_id)
-    baseline = await _wait_terminal(api, report_id)
+    baseline = await _terminal_outputs(api, report_id)
     assert baseline["run"]["state"] == "done"
     baseline_cell3 = baseline["cells"][2]
     assert baseline_cell3["outputs"]
@@ -275,7 +281,7 @@ async def test_a_failing_middle_cell_keeps_later_cells_stale(
         row.markdown = doc(PRINT_CELL, FAIL_CELL, EXPR_CELL_2)
         s.commit()
     await _start(api, report_id)
-    outputs = await _wait_terminal(api, report_id)
+    outputs = await _terminal_outputs(api, report_id)
 
     assert outputs["run"]["state"] == "error"
     assert outputs["cells"][2] == baseline_cell3
@@ -291,7 +297,7 @@ async def test_report_run_timeout_override_ends_timeout(
     report_id = _new_report(db, project, doc(LONG_SLEEP_CELL))
 
     await _start(api, report_id)
-    outputs = await _wait_terminal(api, report_id, timeout=40)
+    outputs = await _terminal_outputs(api, report_id, timeout=40)
 
     assert outputs["run"]["state"] == "timeout"
 
@@ -418,7 +424,7 @@ async def test_started_events_record_the_running_cell(
     assert outputs["run"]["index"] == 0
     gate.touch()
 
-    final = await _wait_terminal(api, report_id)
+    final = await _terminal_outputs(api, report_id)
     assert final["run"]["state"] == "done"
     assert final["run"]["index"] == 2
     assert final["cells"][0]["outputs"] == [
@@ -439,8 +445,8 @@ async def test_a_second_start_supersedes_a_running_run_and_its_worker_lets_go(
 
     assert sorted(s.value for s in _statuses(report_id)) == ["running", "superseded"]
     # The first run's worker sees the flag and ends, whatever its cell was doing.
-    await _wait(lambda: _job_of(first.id).done_at is not None, "the old job to end")
-    final = await _wait_terminal(api, report_id)
+    await _until(lambda: _job_of(first.id).done_at is not None, "the old job to end")
+    final = await _terminal_outputs(api, report_id)
     assert final["run"]["state"] == "done"
     assert _statuses(report_id) == [ReportRunStatus.SUPERSEDED, ReportRunStatus.DONE]
 
@@ -458,7 +464,7 @@ async def test_stop_mid_run_flags_the_job_and_the_worker_settles_it_stopped(
     assert stop.status_code == 200, stop.text
     assert stop.json()["run"]["state"] == "running"
     assert stop.json()["run"]["cancelling"] is True
-    final = await _wait_terminal(api, report_id)
+    final = await _terminal_outputs(api, report_id)
     assert final["run"]["state"] == "stopped"
     assert _statuses(report_id) == [ReportRunStatus.STOPPED]
     assert _jobs_done(report_id) == [True]
@@ -502,7 +508,7 @@ async def test_clear_mid_run_empties_the_outputs_and_the_worker_lets_go(
 
     assert res.status_code == 200, res.text
     assert await _outputs(api, report_id) == {"run": None, "cells": []}
-    await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
+    await _until(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert _rows(report_id) == []
     assert _cell_rows(report_id) == []
 
@@ -519,7 +525,7 @@ async def test_deleting_the_report_mid_run_ends_the_job_and_leaves_no_cell_rows(
     res = await api.delete(f"{REPORTS}/{report_id}")
 
     assert res.status_code == 200, res.text
-    await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
+    await _until(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert _rows(report_id) == []
     assert _cell_rows(report_id) == []
 
@@ -536,7 +542,7 @@ async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdi
 
     await delete_project(db, editor_access(project, role=ProjectRole.OWNER))
 
-    await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
+    await _until(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert not workdir.exists()
 
 
@@ -622,7 +628,7 @@ async def test_a_run_survives_the_api_restarting_under_it(
 
     # App A is gone, the worker keeps going and app B on the same database reads it.
     async with _viewer(_second_replica()) as on_b:
-        outputs = await _wait_terminal(on_b, report_id)
+        outputs = await _terminal_outputs(on_b, report_id)
 
     assert outputs["run"]["state"] == "done"
     assert outputs["cells"][0]["outputs"] == [
@@ -641,7 +647,7 @@ async def test_a_run_started_on_one_replica_is_stopped_from_the_other(
     async with _viewer(_second_replica()) as on_b:
         stop = await on_b.post(f"{REPORTS}/{report_id}/run/stop")
         assert stop.status_code == 200
-        final = await _wait_terminal(on_b, report_id)
+        final = await _terminal_outputs(on_b, report_id)
 
     assert final["run"]["state"] == "stopped"
     assert _statuses(report_id) == [ReportRunStatus.STOPPED]
@@ -745,10 +751,9 @@ def test_exec_project_policy_joins_workdir_and_path_and_resolves_nothing(
 
 
 def test_the_report_lock_serialises_a_save_against_a_run_start(
-    engine_db: Session, app_factory, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A run start waits on the report lock, then reads the document the save wrote."""
-    app_factory(mode="server")
     monkeypatch.setattr(runs, "exec_payload", lambda: dict(EXEC))
     user = admin_user(engine_db)
     project = add_project(engine_db, user)

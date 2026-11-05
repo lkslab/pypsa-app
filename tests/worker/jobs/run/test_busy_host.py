@@ -20,16 +20,16 @@ from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.worker.jobs import run as run_job
 from pypsa_app.worker.jobs.run import execute_run
 from runner.models import JobStatusResponse
-from tests.helpers import evidence
-from tests.helpers.compute import (
-    FakeComputeBackend,
-    install_fake_backend,
-)
-from tests.helpers.events import (
+from tests.support import evidence
+from tests.support.events import (
     job_info,
     jsonl,
 )
-from tests.helpers.timing import FakeClock, fast_timing
+from tests.support.fakes.compute import (
+    FakeComputeBackend,
+    install_fake_backend,
+)
+from tests.support.timing import FakeClock, fast_timing
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

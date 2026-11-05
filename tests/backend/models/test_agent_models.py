@@ -2,8 +2,6 @@
 
 import uuid
 
-import pytest
-from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import (
@@ -16,11 +14,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
 
 
 def add_user(

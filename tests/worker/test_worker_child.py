@@ -31,10 +31,10 @@ from pypsa_app.worker import child
 from pypsa_app.worker.jobs import run as run_job
 from pypsa_app.worker.jobs import settle as settle_job
 from runner.models import JobStatusResponse
-from tests.helpers.callbacks import RecordingSender
-from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.git import mark_checkout
-from tests.helpers.study import study_of
+from tests.support.callbacks import RecordingSender
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.git import mark_checkout
+from tests.support.study import study_of
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,11 +42,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
 WORKFLOW_URL = "https://example.invalid/workflow.git"
-
-
-@pytest.fixture
-def app(app_factory):
-    return app_factory()
 
 
 def _run(db: Session, status: RunStatus, **fields: object) -> Run:
@@ -198,8 +193,11 @@ class _StoppingFake(FakeComputeBackend):
         if callable(self._stop):
             self._stop()
             # The SIGTERM handler cancels this task out of the sleep.
-            await asyncio.sleep(10)
-            pytest.fail("SIGTERM did not cancel the run task")
+            try:
+                async with asyncio.timeout(10):
+                    await asyncio.Event().wait()
+            except TimeoutError:
+                pytest.fail("SIGTERM did not cancel the run task")
         raise run_job.WorkerStopping
 
 
@@ -254,7 +252,7 @@ def test_sigterm_after_the_terminal_write_does_not_cancel_the_backend_stop(
 
     class _YieldingStop(FakeComputeBackend):
         async def stop(self) -> None:
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0)
 
     install_fake_backend(
         _YieldingStop([JobStatusResponse(job_id="x", state="exited", exit_code=0)]),
@@ -276,8 +274,11 @@ def test_sigterm_during_the_backend_stop_on_a_skip_path_exits_one(
     class _SigtermInStop(_StoppingFake):
         async def stop(self) -> None:
             os.kill(os.getpid(), signal.SIGTERM)
-            await asyncio.sleep(10)
-            pytest.fail("SIGTERM did not cancel the backend stop")
+            try:
+                async with asyncio.timeout(10):
+                    await asyncio.Event().wait()
+            except TimeoutError:
+                pytest.fail("SIGTERM did not cancel the backend stop")
 
     install_fake_backend(_SigtermInStop(stop=None))
 
@@ -289,7 +290,8 @@ def test_sigterm_during_the_backend_stop_on_a_skip_path_exits_one(
 
 async def test_request_stop_ignores_a_settled_run() -> None:
     async def pending() -> None:
-        await asyncio.sleep(10)
+        async with asyncio.timeout(10):
+            await asyncio.Event().wait()
 
     task = asyncio.ensure_future(pending())
     await asyncio.sleep(0)
@@ -319,7 +321,8 @@ def _reset_stop_gate() -> None:
 
 async def test_request_stop_cancels_a_pending_task_unless_deferred() -> None:
     async def pending() -> None:
-        await asyncio.sleep(10)
+        async with asyncio.timeout(10):
+            await asyncio.Event().wait()
 
     task = asyncio.ensure_future(pending())
     await asyncio.sleep(0)
@@ -332,7 +335,8 @@ async def test_request_stop_cancels_a_pending_task_unless_deferred() -> None:
     run_job.request_stop(task)
     run_job._gate.stopping = False
     with pytest.raises(asyncio.CancelledError):
-        await task
+        async with asyncio.timeout(10):
+            await task
 
 
 async def test_request_stop_ignores_a_finished_task() -> None:

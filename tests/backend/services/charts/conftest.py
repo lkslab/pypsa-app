@@ -5,11 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tests.recordstats.conftest import (
-    items_under,
-    require_stats_group,
-    stats_fixtures,
-)
+from tests.recordstats.fixtures import items_under, require_stats_group, stats_fixtures
 
 if TYPE_CHECKING:
     import pytest

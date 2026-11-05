@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from knowledge import KnowledgeError, Policy
-from tests.helpers.knowledge import FIXTURE_TREE, fixture_policy
+from tests.support.knowledge import FIXTURE_TREE, fixture_policy
 
 POLICY = fixture_policy()
 

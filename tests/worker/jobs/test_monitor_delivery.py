@@ -48,30 +48,25 @@ from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import reconcile, storage
 from pypsa_app.backend.services.runs.status import transition
 from pypsa_app.worker.jobs.delivery import run_delivery
-from tests.helpers.agent import (
+from tests.support.agent import (
     capture_opened_turns,
     evaluate_monitors,
     open_interactive,
     opened_turn,
     session_frames,
 )
-from tests.helpers.agent_llm import seed_agent_models
-from tests.helpers.agent_monitors import add_run, add_session, arm_run, fail_job
-from tests.helpers.jobs import drain_jobs
-from tests.helpers.settings import settings_override
-from tests.helpers.study import local_git_repo, registered_project, study_for, study_run
-from tests.helpers.users import add_project, add_user
+from tests.support.agent_llm import seed_agent_models
+from tests.support.agent_monitors import add_run, add_session, arm_run, fail_job
+from tests.support.jobs import drain_jobs
+from tests.support.settings import settings_override
+from tests.support.study import local_git_repo, registered_project, study_for, study_run
+from tests.support.users import add_project, add_user
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-
-@pytest.fixture
-def app(app_factory) -> FastAPI:
-    return app_factory()
 
 
 def _make_ready(db: Session) -> None:

@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -18,16 +17,18 @@ from runner.calls.call import Call, ExecResult, collect
 from runner.calls.policy import MountPolicy
 from runner.calls.runtime import ProcessRuntime
 from runner.errors import VmBusyError, WorkdirReadonlyError
-from tests.helpers.exec_host_asgi import (
+from tests.support.fakes.exec_host import (
     ExecutorRuntime,
     exec_host_over_asgi,
     exec_host_settings,
     host_shell,
 )
-from tests.helpers.streaming_asgi import StreamingASGITransport
+from tests.support.fakes.executor import HoldingExecutor
+from tests.support.streaming_asgi import StreamingASGITransport
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
     from runner.calls.executor import Executor
@@ -74,25 +75,6 @@ class _OneSlotCap:
     def release(self, name: str) -> None:
         del self._reserved[name]
         self._lock.release()
-
-
-class _SlotExecutor:
-    """Holds one cap slot per call, like a VM-backed executor does."""
-
-    def __init__(self, cap: Any, hold: float) -> None:
-        self.cap = cap
-        self.hold = hold
-
-    async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
-        name = f"call-{uuid.uuid4().hex[:8]}"
-        await self.cap.reserve(name, wait=self.cap.busy_wait, busy=VmBusyError)
-        try:
-            await asyncio.sleep(self.hold)
-        finally:
-            self.cap.release(name)
-        yield ExecResult(
-            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
-        )
 
 
 @pytest.fixture
@@ -333,7 +315,7 @@ async def test_full_cap_answers_busy_within_busy_wait(
     async with contextlib.AsyncExitStack() as stack:
         if kind == "http":
             cap: Any = _OneSlotCap(busy_wait)
-            held = _SlotExecutor(cap, hold=3.0)
+            held = HoldingExecutor(cap, hold=3.0)
             executor: Executor = await stack.enter_async_context(
                 exec_host_over_asgi(
                     host_shell(),
@@ -353,10 +335,12 @@ async def test_full_cap_answers_busy_within_busy_wait(
         first = asyncio.create_task(
             collect(executor, _call(sleeper, workdir, timeout=10, output_cap=1024))
         )
-        for _ in range(100):
-            if cap._reserved:
-                break
-            await asyncio.sleep(0.05)
+        await async_wait_for(
+            lambda: cap._reserved or None,
+            timeout=15.0,
+            interval=0.05,
+            message="the first call never took the slot",
+        )
         assert cap._reserved
         try:
             start = time.monotonic()

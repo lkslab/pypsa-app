@@ -12,8 +12,8 @@ from pypsa_app.backend.models import (
     ProjectRole,
 )
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
-from tests.helpers.settings import settings_override
-from tests.helpers.users import (
+from tests.support.settings import settings_override
+from tests.support.users import (
     add_member,
     add_project,
     add_user,

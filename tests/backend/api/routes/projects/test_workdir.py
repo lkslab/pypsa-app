@@ -21,10 +21,10 @@ from pypsa_app.backend.workdir.paths import (
 )
 from pypsa_app.backend.workflows.profile import PROFILES
 from pypsa_app.backend.workflows.selection import default_workflow_url
-from tests.helpers.git import git, mark_checkout
-from tests.helpers.jobs import drain_jobs, run_clone
-from tests.helpers.settings import settings_override
-from tests.helpers.users import (
+from tests.support.git import git, mark_checkout
+from tests.support.jobs import drain_jobs, run_clone
+from tests.support.settings import settings_override
+from tests.support.users import (
     add_project,
     add_user,
     admin_user,

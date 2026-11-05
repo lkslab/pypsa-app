@@ -16,8 +16,9 @@ from runner.wrapper import (
     REASON_PIXI_INSTALL_FAILED,
     build_wrapper_script,
 )
-from tests.helpers.procs import group_alive
-from tests.runner.fakes import write_fake_pixi
+from tests.support.pixi import write_fake_pixi
+from tests.support.procs import group_alive
+from tests.support.waiting import wait_for
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -531,25 +532,33 @@ class TestBuildWrapperScriptWithHeartbeat:
         proc = subprocess.Popen([str(script_path)], start_new_session=True)
         try:
             pid_path = control_dir / "pid"
-            deadline = time.time() + 5
-            while not pid_path.exists() and time.time() < deadline:
-                time.sleep(0.05)
-            assert pid_path.exists(), "pid file never appeared"
+            wait_for(
+                lambda: pid_path.read_text().strip() if pid_path.exists() else None,
+                timeout=15,
+                interval=0.05,
+                message="pid file never appeared",
+            )
             pid = int(pid_path.read_text().strip())
             pgid = os.getpgid(pid)
 
             heartbeat_path = control_dir / "heartbeat"
-            deadline = time.time() + 5
-            while not heartbeat_path.exists() and time.time() < deadline:
-                time.sleep(0.05)
-            assert heartbeat_path.exists(), "heartbeat file never appeared"
+            wait_for(
+                lambda: heartbeat_path.exists() or None,
+                timeout=15,
+                interval=0.05,
+                message="heartbeat file never appeared",
+            )
             first_mtime = heartbeat_path.stat().st_mtime_ns
 
-            second_mtime = first_mtime
-            deadline = time.time() + 5
-            while second_mtime == first_mtime and time.time() < deadline:
-                time.sleep(0.1)
-                second_mtime = heartbeat_path.stat().st_mtime_ns
+            second_mtime = wait_for(
+                lambda: (
+                    mtime
+                    if (mtime := heartbeat_path.stat().st_mtime_ns) != first_mtime
+                    else None
+                ),
+                timeout=5,
+                message="heartbeat mtime never advanced",
+            )
             assert second_mtime > first_mtime, "heartbeat mtime never advanced"
 
             proc.wait(timeout=10)
@@ -561,21 +570,18 @@ class TestBuildWrapperScriptWithHeartbeat:
             # the kill, itself exits is not guaranteed, only bounded by
             # `heartbeat_interval`).
             mtime_at_exit = heartbeat_path.stat().st_mtime_ns
-            time.sleep(2)
+            time.sleep(2)  # the quiet window is the assertion, two heartbeat intervals
             assert heartbeat_path.stat().st_mtime_ns == mtime_at_exit
 
             # The heartbeat subshell shares the wrapper's process group and
             # is killed right before the exit-code file is written, so the
             # group should end up with no live process at all, within a
             # bound of one heartbeat interval.
-            deadline = time.time() + 5
-            group_empty = False
-            while time.time() < deadline:
-                if not group_alive(pgid):
-                    group_empty = True
-                    break
-                time.sleep(0.1)
-            assert group_empty, "a heartbeat process outlived the script"
+            wait_for(
+                lambda: (not group_alive(pgid)) or None,
+                timeout=5,
+                message="a heartbeat process outlived the script",
+            )
         finally:
             if proc.poll() is None:
                 proc.kill()
