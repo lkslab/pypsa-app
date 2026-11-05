@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from pypsa_app.backend.models import AgentMessage
+from pypsa_app.backend.models import AgentMessage, Run
 from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
 from pypsa_app.backend.services.agent.figures.candidates import TopicPin
@@ -44,7 +44,8 @@ from pypsa_app.backend.services.datasets.queue import fetching_versions
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+    from datetime import datetime
     from uuid import UUID
 
     from sqlalchemy.orm import Session
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["PlanInputs", "read_plan_inputs", "topic_plot_ids"]
+__all__ = ["PlanInputs", "newest_run_first", "read_plan_inputs", "topic_plot_ids"]
 
 
 @dataclass(frozen=True)
@@ -174,6 +175,37 @@ def _boards(
     return fingerprints, older, lines
 
 
+def newest_run_first(
+    rows: Sequence[LedgerRow], created: Mapping[UUID, datetime | None]
+) -> list[LedgerRow]:
+    """`rows` with the networks of the newest run first (by `created`, the
+    runs' creation stamps), networks of no run last, each network's rows in
+    their order: the ledger lists networks by path, which puts an earlier
+    run's `runs/1/` before `runs/2/`, while a turn's candidates are the
+    first solved networks."""
+
+    def key(row: LedgerRow) -> tuple[int, float, str]:
+        run_id = row.network.run_id if row.network is not None else None
+        stamp = created.get(run_id) if run_id is not None else None
+        if stamp is None:
+            return (1, 0.0, row.scope.id)
+        return (0, -stamp.timestamp(), row.scope.id)
+
+    return sorted(rows, key=key)
+
+
+def _run_stamps(db: Session, rows: Sequence[LedgerRow]) -> dict[UUID, datetime | None]:
+    run_ids = {
+        row.network.run_id
+        for row in rows
+        if row.network is not None and row.network.run_id is not None
+    }
+    if not run_ids:
+        return {}
+    stamps = db.execute(select(Run.id, Run.created_at).where(Run.id.in_(run_ids)))
+    return dict(stamps.tuples().all())
+
+
 def read_plan_inputs(
     db: Session,
     project: Project,
@@ -183,8 +215,11 @@ def read_plan_inputs(
 ) -> PlanInputs:
     """Read what a decision needs. `networks` narrows the results boards read
     to those paths; None reads every ready network's. A study session's
-    Inputs scope adds its input plots and board."""
+    Inputs scope adds its input plots and board. The results rows come
+    newest run first (`newest_run_first`), so a turn's candidates are the
+    latest run's networks."""
     rows = project_ledger(project)
+    rows = newest_run_first(rows, _run_stamps(db, rows))
     study_scope = (
         session_scope(db, project, session_id) if session_id is not None else None
     )
