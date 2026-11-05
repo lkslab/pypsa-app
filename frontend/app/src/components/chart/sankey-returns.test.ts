@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
 import { bindFigure, type FigureStyle } from "./figure-spec"
-import { overlaySankeyReturns, returnArcs, tinted, type NodeLayout, type ReturnStyle } from "./sankey-returns"
+import { arcOpacities, overlaySankeyReturns, returnArcs, tinted, type NodeLayout, type ReturnStyle } from "./sankey-returns"
 
 const box = { x: 20, y: 10, width: 400, height: 200 }
 // a -> b -> c laid out left to right, the loop c -> a cut into a return
@@ -10,7 +10,7 @@ const nodes = new Map<string, NodeLayout>([
   ["b", { x: 200, y: 0, dx: 12, dy: 100, value: 10 }],
   ["c", { x: 388, y: 0, dx: 12, dy: 80, value: 8 }],
 ])
-const style: ReturnStyle = { ink: "#1f2a36", surface: "#ffffff", fontFamily: "Plex", fontSize: 11 }
+const style: ReturnStyle = { ink: "#1f2a36", surface: "#ffffff", fontFamily: "Plex", fontSize: 11, blur: 0.1 }
 
 describe("returnArcs", () => {
   it("draws a pipe of the flow's width from the source's right face down a lane and into the target", () => {
@@ -22,6 +22,7 @@ describe("returnArcs", () => {
     )
     expect(arcs).toHaveLength(1)
     const [arc] = arcs
+    expect(arc).toMatchObject({ source: "c", target: "a" })
     // 2 of c's 8 units over its 80 px face: a 20 px pipe
     expect(arc.width).toBe(20)
     // black over white at the house tint
@@ -82,6 +83,29 @@ describe("returnArcs", () => {
   })
 })
 
+describe("arcOpacities", () => {
+  const arcs = [
+    { source: "c", target: "a" },
+    { source: "b", target: "a" },
+    { source: "c", target: "b" },
+  ]
+
+  it("keeps the arcs leaving or entering a hovered node and fades the rest", () => {
+    expect(arcOpacities(arcs, { kind: "node", name: "b" }, 0.1)).toEqual([0.1, 1, 1])
+    expect(arcOpacities(arcs, { kind: "node", name: "a" }, 0.1)).toEqual([1, 1, 0.1])
+    expect(arcOpacities(arcs, { kind: "node", name: "ghost" }, 0.1)).toEqual([0.1, 0.1, 0.1])
+  })
+
+  it("fades every arc over a link, since the hovered link is never an arc", () => {
+    expect(arcOpacities(arcs, { kind: "link" }, 0.1)).toEqual([0.1, 0.1, 0.1])
+  })
+
+  it("keeps every arc with nothing hovered, fading to ECharts' tenth by default", () => {
+    expect(arcOpacities(arcs, null, 0.1)).toEqual([1, 1, 1])
+    expect(arcOpacities(arcs, { kind: "link" })).toEqual([0.1, 0.1, 0.1])
+  })
+})
+
 describe("overlaySankeyReturns", () => {
   it("does nothing on a chart without a sankey that carries returns", () => {
     const setOption = vi.fn()
@@ -95,6 +119,14 @@ describe("overlaySankeyReturns", () => {
     expect(setOption).not.toHaveBeenCalled()
   })
 
+  type Drawn = { id: string; style: { opacity?: number } }
+  type Handler = (event: unknown) => void
+
+  /**
+   * A chart with one sankey carrying `returns`. Its zrender storage holds the
+   * elements of the last graphic option set, so a hover's opacity changes land
+   * on them; `on` records the handlers the overlay binds.
+   */
   function sankeyChart(returns: unknown[], size: { width: number; height: number }, calls: unknown[], boxX = box.x) {
     const data = {
       count: () => nodes.size,
@@ -108,12 +140,36 @@ describe("overlaySankeyReturns", () => {
       option: { returns, returnStyle: style, left: boxX, right: 28, bottom: 28 },
       getData: () => data,
     }
-    return {
-      setOption: (option: unknown) => calls.push(option),
+    const handlers = new Map<string, Handler>()
+    const bound: string[] = []
+    let drawn: Drawn[] = []
+    const chart = {
+      setOption: (option: unknown) => {
+        calls.push(option)
+        const graphic = (option as { graphic?: Array<{ children: Array<{ id: string; style: Record<string, unknown> }> }> }).graphic
+        if (graphic) {
+          drawn = graphic[0].children.map((child) => {
+            const element: Drawn & { setStyle: (key: string, value: number) => void } = {
+              id: child.id,
+              style: { opacity: child.style.opacity as number },
+              setStyle(key, value) {
+                this.style[key as "opacity"] = value
+              },
+            }
+            return element
+          })
+        }
+      },
+      on: (name: string, _query: unknown, handler: Handler) => {
+        bound.push(name)
+        handlers.set(name, handler)
+      },
+      getZr: () => ({ storage: { traverse: (cb: (el: Drawn) => void) => drawn.forEach(cb) } }),
       getHeight: () => size.height,
       getWidth: () => size.width,
       getModel: () => ({ getSeriesCount: () => 1, getSeriesByIndex: () => series }),
-    } as unknown as ECharts
+    }
+    return Object.assign(chart as unknown as ECharts, { handlers, bound, opacities: () => drawn.map((el) => el.style.opacity) })
   }
 
   it("draws casing, core, arrow and caption per arc, pushing the diagram up and in where the arcs need room", () => {
@@ -171,6 +227,7 @@ describe("overlaySankeyReturns", () => {
     }
     const chart = {
       setOption: (option: unknown) => calls.push(option),
+      on: () => undefined,
       getHeight: () => 540,
       getWidth: () => 600,
       getModel: () => ({ getSeriesCount: () => 2, getSeriesByIndex: (i: number) => [upper, lower][i] }),
@@ -186,6 +243,37 @@ describe("overlaySankeyReturns", () => {
     overlaySankeyReturns(sankeyChart([{ source: "b", target: "a", value: 1 }], { width: 600, height: 400 }, calls, 60))
     expect(calls).toHaveLength(1)
     expect(calls[0]).toHaveProperty("graphic")
+  })
+
+  it("fades the arcs with the sankey's hover focus and brings them back on mouseout", () => {
+    const calls: unknown[] = []
+    const returns = [
+      { source: "c", target: "a", value: 2 },
+      { source: "b", target: "a", value: 1 },
+    ]
+    const chart = sankeyChart(returns, { width: 600, height: 400 }, calls, 60)
+    overlaySankeyReturns(chart)
+    expect([...chart.handlers.keys()]).toEqual(["mouseover", "mouseout"])
+    // two arcs of three segments, cased and cored, with an arrow each and no caption
+    expect(chart.opacities()).toEqual(Array<number>(14).fill(1))
+    // over b: the c -> a arc fades, b -> a stays
+    chart.handlers.get("mouseover")!({ seriesIndex: 0, dataType: "node", name: "b" })
+    expect(chart.opacities()).toEqual([...Array<number>(7).fill(0.1), ...Array<number>(7).fill(1)])
+    // over a link: both fade
+    chart.handlers.get("mouseover")!({ seriesIndex: 0, dataType: "edge", name: "" })
+    expect(chart.opacities()).toEqual(Array<number>(14).fill(0.1))
+    // a redraw mid-hover (a resize) keeps the fade
+    overlaySankeyReturns(chart)
+    expect(chart.opacities()).toEqual(Array<number>(14).fill(0.1))
+    chart.handlers.get("mouseout")!({})
+    expect(chart.opacities()).toEqual(Array<number>(14).fill(1))
+  })
+
+  it("binds its hover handlers once per chart", () => {
+    const chart = sankeyChart([{ source: "b", target: "a", value: 1 }], { width: 600, height: 400 }, [], 60)
+    overlaySankeyReturns(chart)
+    overlaySankeyReturns(chart)
+    expect(chart.bound).toEqual(["mouseover", "mouseout"])
   })
 })
 

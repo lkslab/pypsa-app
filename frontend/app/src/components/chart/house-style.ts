@@ -41,6 +41,12 @@ const SANKEY_NODE_GAP = 12
 /** Around the name on a sankey node's hover card, [vertical, horizontal] px. */
 const SANKEY_CARD_PADDING = [2, 5]
 const SANKEY_LINK_OPACITY = 0.55
+/**
+ * What a sankey link's opacity drops to when ECharts blurs it (a tenth of its
+ * rest, its `focus: "adjacency"` default), and so what a return arc drawn solid
+ * in a resting link's tint fades to with it.
+ */
+export const SANKEY_BLUR_OPACITY = 0.1
 /** The edge of a bar: the sankey node's weight, a step over the mark. */
 export const EDGE = 1.5
 /** The corner radius of a sankey node and of a bar: softened, not round. */
@@ -375,7 +381,7 @@ function styleSankey(series: Obj, theme: ChartTheme): void {
     },
   })
   // what the return-arc overlay (`sankey-returns.ts`) cases, grounds and letters its pipes with
-  series.returnStyle = { ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE }
+  series.returnStyle = { ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE, blur: SANKEY_BLUR_OPACITY }
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   HUB_RING,
   MARK,
   OUTLINE,
+  SANKEY_BLUR_OPACITY,
   SEAM,
   SECTOR_FILL,
   SECTOR_STROKE,
@@ -140,7 +141,7 @@ describe("applyHouseStyle", () => {
         padding: [2, 5],
       },
     })
-    expect(sankey.returnStyle).toEqual({ ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE })
+    expect(sankey.returnStyle).toEqual({ ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE, blur: SANKEY_BLUR_OPACITY })
     // the name in ink over a page-ground halo, the amount row smaller and muted under the same halo
     const halo = { textBorderColor: theme.surface, textBorderWidth: HALO }
     expect(sankey.label).toEqual({

@@ -9,9 +9,12 @@
  * carries an arrow and its amount mid-lane (the name is on the node it leaves). The lanes take room under the
  * diagram and the U-turns reach past its sides; the diagram is pushed in to
  * make that room and laid out again. Plain module, no React or DOM, so the
- * headless gallery renderer draws the same arcs.
+ * headless gallery renderer draws the same arcs. The arcs sit outside the
+ * series, so ECharts' hover focus (`emphasis.focus: "adjacency"`) never blurs
+ * them; the overlay listens to the sankey's hover itself and fades them along:
+ * on a node, every arc not leaving or entering it; on a link, all of them.
  */
-import type { ECharts } from "echarts"
+import type { ECElementEvent, ECharts } from "echarts"
 import { parseColor } from "@/lib/registry/colour"
 
 export interface NodeLayout {
@@ -39,12 +42,14 @@ export interface ReturnLink {
   [key: string]: unknown
 }
 
-/** What the house style hands the overlay: the ink, the page ground and the label type. */
+/** What the house style hands the overlay: the ink, the page ground, the label type and the blur. */
 export interface ReturnStyle {
   ink: string
   surface: string
   fontFamily: string
   fontSize: number
+  /** The opacity an arc fades to when the hover focus blurs it: what ECharts blurs a link to. */
+  blur: number
 }
 
 /** One piece of an arc, in the shapes ECharts' graphic component draws (it has no free-form path). */
@@ -53,6 +58,9 @@ export type ArcSegment =
   | { type: "line"; shape: { x1: number; y1: number; x2: number; y2: number } }
 
 export interface ReturnArc {
+  /** The nodes the return leaves and enters, by name. */
+  source: string
+  target: string
   /** The U-turn out of the source, the lane, and the U-turn into the target. */
   segments: ArcSegment[]
   width: number
@@ -76,7 +84,8 @@ const TINT = 0.45
 const MIN_WIDTH = 2
 const CASING = 0.86
 const FALLBACK_COLOR = "#9aa9b7"
-const DEFAULT_STYLE: ReturnStyle = { ink: "#1f2a36", surface: "#ffffff", fontFamily: "sans-serif", fontSize: 11 }
+// the blur is ECharts' own: a blurred link keeps a tenth of its opacity
+const DEFAULT_STYLE: ReturnStyle = { ink: "#1f2a36", surface: "#ffffff", fontFamily: "sans-serif", fontSize: 11, blur: 0.1 }
 
 const px = (value: number) => Math.round(value * 100) / 100
 
@@ -148,6 +157,8 @@ export function returnArcs(
     ]
     const raw = typeof link.lineStyle?.color === "string" ? link.lineStyle.color : FALLBACK_COLOR
     arcs.push({
+      source: link.source,
+      target: link.target,
       segments,
       width: px(width),
       color: tinted(raw, style.surface),
@@ -219,17 +230,34 @@ function arcsOf(series: SankeySeriesModel): ArcRoom | null {
   return returnArcs(placedNodes(series), box, series.option.returns as ReturnLink[], styleOf(series))
 }
 
-type Element = Record<string, unknown>
+/** What the sankey under the arcs has under the pointer, as its hover events report it. */
+export type Hovered = { kind: "node"; name: string } | { kind: "link" } | null
 
-/** The graphic elements of one arc: ink casing, coloured core, arrow and caption. */
-function elements(arc: ReturnArc, style: ReturnStyle, id: string): Element[] {
+/**
+ * The opacity of each arc under `hovered`, as ECharts' adjacency focus would
+ * set it were the arc a link: over a node, an arc leaving or entering it stays
+ * and the rest fade to `blur`; over a link, every arc fades (the hovered link
+ * is never an arc); with nothing hovered, all stay.
+ */
+export function arcOpacities(arcs: readonly Pick<ReturnArc, "source" | "target">[], hovered: Hovered, blur = DEFAULT_STYLE.blur): number[] {
+  return arcs.map((arc) => {
+    if (hovered === null) return 1
+    if (hovered.kind === "link") return blur
+    return arc.source === hovered.name || arc.target === hovered.name ? 1 : blur
+  })
+}
+
+type Element = Record<string, unknown> & { id: string }
+
+/** The graphic elements of one arc: ink casing, coloured core, arrow and caption, all at `opacity`. */
+function elements(arc: ReturnArc, style: ReturnStyle, id: string, opacity: number): Element[] {
   const stroke = (color: string, width: number, suffix: string) =>
     arc.segments.map((segment, j) => ({
       ...segment,
       id: `${id}-${suffix}-${j}`,
       silent: true,
       z: 1,
-      style: { fill: "none", stroke: color, lineWidth: width, lineCap: "butt" },
+      style: { fill: "none", stroke: color, lineWidth: width, lineCap: "butt", opacity },
     }))
   const half = Math.max(5, Math.min(arc.width / 2, 7))
   const { x, y } = arc.arrow
@@ -249,6 +277,7 @@ function elements(arc: ReturnArc, style: ReturnStyle, id: string): Element[] {
       fontFamily: style.fontFamily,
       fontSize: style.fontSize,
       verticalAlign: "middle",
+      opacity,
     },
   }
   return [
@@ -260,10 +289,69 @@ function elements(arc: ReturnArc, style: ReturnStyle, id: string): Element[] {
       silent: true,
       z: 2,
       shape: { points: [[x + half, y - half], [x + half, y + half], [x - half, y]] },
-      style: { fill: arc.color, stroke: style.ink, lineWidth: CASING },
+      style: { fill: arc.color, stroke: style.ink, lineWidth: CASING, opacity },
     },
     ...(arc.label ? [caption] : []),
   ]
+}
+
+/** One sankey's arcs as last drawn: their element ids per arc, and the blur they fade to. */
+interface DrawnSeries {
+  seriesIndex: number
+  arcs: ReturnArc[]
+  ids: string[][]
+  blur: number
+}
+
+/** The overlay's state on one chart: what it drew, and what the sankey's hover reports. */
+interface OverlayState {
+  drawn: DrawnSeries[]
+  hovered: { seriesIndex: number; on: Hovered } | null
+}
+
+const states = new WeakMap<ECharts, OverlayState>()
+
+/** The chart's overlay state, binding the hover handlers once on first use. */
+function stateOf(chart: ECharts): OverlayState {
+  let state = states.get(chart)
+  if (state) return state
+  state = { drawn: [], hovered: null }
+  states.set(chart, state)
+  const over = (event: ECElementEvent) => {
+    state!.hovered = {
+      seriesIndex: event.seriesIndex ?? 0,
+      on: event.dataType === "node" ? { kind: "node", name: String(event.name) } : { kind: "link" },
+    }
+    applyOpacities(chart, state!)
+  }
+  const out = () => {
+    state!.hovered = null
+    applyOpacities(chart, state!)
+  }
+  chart.on("mouseover", { seriesType: "sankey" }, over as (event: unknown) => void)
+  chart.on("mouseout", { seriesType: "sankey" }, out)
+  return state
+}
+
+/** The hover that bears on `seriesIndex`: a focus blurs within its own series only. */
+function hoveredIn(state: OverlayState, seriesIndex: number): Hovered {
+  return state.hovered && state.hovered.seriesIndex === seriesIndex ? state.hovered.on : null
+}
+
+/** Sets the drawn elements' opacity from the arcs as last drawn and the current hover, without a redraw of the option. */
+function applyOpacities(chart: ECharts, state: OverlayState): void {
+  const wanted = new Map<string, number>()
+  for (const series of state.drawn) {
+    const opacities = arcOpacities(series.arcs, hoveredIn(state, series.seriesIndex), series.blur)
+    series.ids.forEach((ids, i) => ids.forEach((id) => wanted.set(id, opacities[i])))
+  }
+  if (wanted.size === 0) return
+  // the graphic component names each zrender element after its option id
+  chart.getZr().storage.traverse((element) => {
+    const opacity = wanted.get(String(element.id))
+    const target = element as unknown as { style?: { opacity?: number }; setStyle?: (key: "opacity", value: number) => void }
+    if (opacity !== undefined && target.setStyle && target.style?.opacity !== opacity) target.setStyle("opacity", opacity)
+  })
 }
 
 /**
@@ -296,11 +384,17 @@ export function overlaySankeyReturns(chart: ECharts): void {
     chart.setOption({ series: pushes } as Parameters<ECharts["setOption"]>[0])
     found = sankeySeries(chart)
   }
+  // Drawn at the opacity the current hover gives them, so a redraw mid-hover (a resize) keeps the fade.
+  const state = stateOf(chart)
+  state.drawn = []
   const children = found.flatMap((series) => {
     const placed = arcsOf(series)
     if (!placed) return []
     const style = styleOf(series)
-    return placed.arcs.flatMap((arc, i) => elements(arc, style, `${GRAPHIC_ID}-${series.seriesIndex}-${i}`))
+    const opacities = arcOpacities(placed.arcs, hoveredIn(state, series.seriesIndex), style.blur)
+    const drawn = placed.arcs.map((arc, i) => elements(arc, style, `${GRAPHIC_ID}-${series.seriesIndex}-${i}`, opacities[i]))
+    state.drawn.push({ seriesIndex: series.seriesIndex, arcs: placed.arcs, ids: drawn.map((els) => els.map((el) => el.id)), blur: style.blur })
+    return drawn.flat()
   })
   chart.setOption({
     graphic: [{ type: "group", id: GRAPHIC_ID, children }],
