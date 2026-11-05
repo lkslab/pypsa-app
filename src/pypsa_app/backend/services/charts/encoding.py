@@ -127,16 +127,24 @@ def _fold(
     A series' size is the sum of its magnitudes over the whole frame, so
     facet panels agree on one legend; with a `facet` it is the largest share
     the series takes of any one panel, so a panel of small flows keeps its
-    own main series beside a panel of large ones. A series under `NOISE` of
-    the largest is solver residue (a balance that nets to 1e-8), not a
-    series: it is dropped before the fold rather than drawn or summed into
-    `FOLDED`.
+    own main series beside a panel of large ones. A series whose largest
+    magnitude in a panel is under `NOISE` of the frame's largest is solver
+    residue there (a balance that nets to 1e-8), not a series: those rows go
+    before the fold rather than being drawn or summed into `FOLDED`, whatever
+    their share of the panel (a panel of residue alone would give them the
+    whole share, and a carrier real in one panel may be residue in another).
+    A series left with no rows counts as left out.
     """
+    magnitude = data[VALUE].abs()
+    keys = [data[facet], data[series]] if facet is not None else [data[series]]
+    peak = magnitude.groupby(keys, sort=False, observed=True).transform("max")
+    quiet = peak < NOISE * magnitude.max()
+    noise: set[object] = set()
+    if quiet.any():
+        before = set(data[series].astype(object))
+        data = data[~quiet]
+        noise = before - set(data[series].astype(object))
     size = _series_size(data, series, facet)
-    noise = set(size[size < NOISE * size.max()].index) if len(size) else set()
-    if noise:
-        data = data[~data[series].astype(object).isin(noise)]
-        size = size.drop(list(noise))
     if len(size) <= keep:
         return data, 0, len(noise)
     kept = set(size.sort_values(ascending=False).index[:keep])

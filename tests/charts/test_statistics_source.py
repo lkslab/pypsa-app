@@ -435,6 +435,36 @@ def test_float_noise_series_are_left_out_before_the_fold() -> None:
     assert notes == ["carrier: 1 series left out, float noise"]
 
 
+def test_a_facet_panel_of_residue_alone_goes_with_its_series() -> None:
+    # the Other sector holds one carrier at 1e-13: the whole share of its
+    # panel, yet residue against the frame, so the series and its panel go
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2013-01-01", "2013-01-02"] * 3),
+            "sector": ["Power"] * 4 + ["Other"] * 2,
+            "carrier": ["wind"] * 2 + ["gas"] * 2 + ["machinery oil"] * 2,
+            "value": [5e4, 5e4, 3e4, 3e4, 2e-13, 3e-13],
+        }
+    )
+    query: dict[str, Any] = {"metric": "supply", "groupby": ["carrier"]}
+    data, enc, notes = assign_encoding(
+        *synthetic(frame, **query, groupby_time="none"), fold=12, facet="sector"
+    )
+    assert enc.facet == "sector"
+    assert list(data["sector"].unique()) == ["Power"]
+    assert list(data["carrier"].unique()) == ["wind", "gas"]
+    assert notes == ["carrier: 1 series left out, float noise"]
+    # a carrier real in one panel and residue in another keeps its name: the
+    # residue rows go with their panel, and no series is left out
+    frame.loc[frame["carrier"] == "machinery oil", "carrier"] = "gas"
+    data, _enc, notes = assign_encoding(
+        *synthetic(frame, **query, groupby_time="none"), fold=12, facet="sector"
+    )
+    assert list(data["sector"].unique()) == ["Power"]
+    assert list(data["carrier"].unique()) == ["wind", "gas"]
+    assert notes == []
+
+
 PRICES: dict[str, Any] = {
     "metric": "prices",
     "groupby": ["bus_carrier"],
