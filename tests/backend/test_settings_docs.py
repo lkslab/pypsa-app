@@ -1,7 +1,7 @@
 """The generated .env.example boots the server mode it declares.
 
-Functions are imported straight from scripts.generate_settings_docs, the same
-way tests/backend/test_regenerate_migration.py imports scripts.regenerate_migration.
+Functions are imported straight from tools.generate_settings_docs, the same
+way tests/backend/test_regenerate_migration.py imports tools.regenerate_migration.
 No subprocess, so a red assertion points at the generator, not a script exit
 code.
 """
@@ -15,7 +15,7 @@ import pytest
 
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 from runner.exechost.settings import ExecHostSettings, VmSettings
-from scripts.generate_settings_docs import generate_docs, generate_env
+from tools.generate_settings_docs import generate_docs, generate_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 

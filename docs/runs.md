@@ -26,11 +26,11 @@ writing to them. Under `unsafe-process` a live run in the workdir makes every ca
 up only on a host with `/dev/kvm`. The Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no
 overlay, on any host without the device, including a Mac, where `stat -c` isn't even the right
-flag) and adds `-f compose/compose.microvm.yaml` to `COMPOSE`/`COMPOSE_TEST`/`COMPOSE_ISO`
+flag) and adds `-f compose/compose.microvm.yaml` to `COMPOSE`/`COMPOSE_STACK`
 whenever it is non-empty. The probe runs only when nothing already set `KVM_GID`, so an env var or
 a command-line override wins: `KVM_GID= make dev` forces the base stack even on a KVM host.
 
-Where the overlay is in play, `make dev`, `make test-stack-up` and `make test-stack-up-isolated`
+Where the overlay is in play, `make dev`, `make test-stack-up` (and `STACK=isolated make test-stack-up`)
 also depend on `make guest-image`, which calls the build script's own `--check` first so a tarball
 already reflecting the current Dockerfile and pinned tool lock isn't rebuilt every time.
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Generated from module docstrings and feature-barrel comments; regenerate with `uv run python scripts/generate_architecture_docs.py`.
+Generated from module docstrings and feature-barrel comments; regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`.
 
 ## Import contracts
 

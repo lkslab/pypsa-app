@@ -9,7 +9,7 @@ expected against actual, and the fix. It never writes a file, moves a
 database, checks out a submodule or costs a model token; `--ssh` is the one
 network probe.
 
-Two groups: `repo` (the pins, the knowledge tree, the toy results, the
+Two groups: `repo` (the pins, the knowledge tree, the
 dependencies, the working tree) and `instance` (the data dir a test will boot:
 revision, provider, backends, snakemake locks, a running process). The
 instance group needs `--data-dir` or `--launch <name>` (an entry of
@@ -40,8 +40,6 @@ from dataclasses import asdict, dataclass, field
 from importlib import metadata
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 FORK_REL = "workflows/pypsa-eur"
@@ -264,23 +262,6 @@ def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
         *_card_sources(knowledge),
     )
     return PinTrio(profile.pinned_ref if profile else None, sources)
-
-
-def scan_toy_versions(toymodels: Path, installed: str | None) -> list[tuple[str, str]]:
-    """Toy models whose `results.yaml` came from another pypsa than `installed`."""
-    stale: list[tuple[str, str]] = []
-    if not toymodels.is_dir():
-        return stale
-    for results in sorted(toymodels.glob("*/results.yaml")):
-        try:
-            data = yaml.safe_load(results.read_text()) or {}
-        except yaml.YAMLError:
-            stale.append((results.parent.name, "unreadable"))
-            continue
-        version = str((data.get("meta") or {}).get("pypsa") or "missing")
-        if version != installed:
-            stale.append((results.parent.name, version))
-    return stale
 
 
 def head_revision(versions_dir: Path) -> str | None:
@@ -624,55 +605,6 @@ def check_knowledge_anchor(ctx: Ctx) -> None:
     )
 
 
-def run_tool(ctx: Ctx, script: str) -> tuple[int | None, str]:
-    path = ctx.knowledge / "tools" / script
-    if not path.is_file():
-        return None, "missing"
-    try:
-        proc = subprocess.run(  # noqa: S603 fixed argv
-            [sys.executable, "-B", str(path)],
-            cwd=ctx.knowledge,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=TOOL_TIMEOUT_S,
-        )
-    except (OSError, subprocess.SubprocessError) as e:
-        return None, f"did not run: {e}"
-    tail = (proc.stdout.strip() or proc.stderr.strip()).splitlines()
-    return proc.returncode, tail[-1] if tail else ""
-
-
-def check_knowledge_tools(ctx: Ctx) -> None:
-    for script in ("validate.py", "resolve_eur_citations.py"):
-        code, last = run_tool(ctx, script)
-        ctx.add(
-            "repo",
-            f"knowledge tools/{script}",
-            OK if code == 0 else BLOCK,
-            "exit 0",
-            f"exit {code}: {last}" if code is not None else last,
-            "" if code == 0 else f"cd {ctx.knowledge} && python3 -B tools/{script}",
-        )
-
-
-def check_toy_results(ctx: Ctx) -> None:
-    stale = scan_toy_versions(ctx.knowledge / "toymodels", ctx.installed_pypsa)
-    ctx.add(
-        "repo",
-        "toy results",
-        OK if not stale else WARN,
-        f"every results.yaml meta.pypsa == installed {ctx.installed_pypsa}",
-        "all current" if not stale else ", ".join(f"{slug} ({v})" for slug, v in stale),
-        ""
-        if not stale
-        else "uv run python "
-        + str(ctx.knowledge / "toymodels/_lib/run.py")
-        + " "
-        + " ".join(s for s, _ in stale),
-    )
-
-
 def check_dependencies(ctx: Ctx) -> None:
     try:
         proc = subprocess.run(
@@ -991,8 +923,6 @@ def run(args: argparse.Namespace) -> list[Check]:
     check_fork(ctx)
     check_knowledge_tree(ctx)
     check_knowledge_anchor(ctx)
-    check_knowledge_tools(ctx)
-    check_toy_results(ctx)
     check_dependencies(ctx)
     check_tree(ctx)
     check_dotenv(ctx, dotenv)

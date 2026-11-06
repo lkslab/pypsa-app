@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 
-/** Committed by `scripts/make_e2e_network.py`. A few buses, a few snapshots. */
+/** Committed by `e2e/fixtures/make_network.py`. A few buses, a few snapshots. */
 const FIXTURE = path.join(__dirname, "..", "fixtures", "network.nc")
 
 /** The import reads the file and extracts its metadata, so seconds, not minutes. */

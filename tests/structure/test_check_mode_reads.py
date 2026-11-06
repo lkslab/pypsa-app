@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "check_mode_reads.py"
+SCRIPT = ROOT / "tools" / "check_mode_reads.py"
 
 
 def _run(*paths: Path) -> subprocess.CompletedProcess[str]:

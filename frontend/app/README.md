@@ -11,7 +11,7 @@ npm run lint    # oxlint
 ```
 
 Regenerate `src/lib/api/schema.d.ts` from the repo root with
-`uv run python scripts/dump_openapi.py && scripts/generate_schema_types.sh`, both enforced by pre-commit.
+`uv run --no-sync python tools/dump_openapi.py && tools/generate_schema_types.sh`, both enforced by pre-commit.
 
 ## The shape of the app
 

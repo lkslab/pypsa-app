@@ -1,7 +1,6 @@
 """The preflight script's pure comparators, on temp files only.
 
-Functions are imported straight from scripts.preflight, the same way
-tests/structure/test_architecture_docs.py imports scripts.generate_architecture_docs.
+The script is loaded by path with `load_script`; names are read off that module.
 Nothing here boots an instance or reads a real data dir.
 """
 
@@ -19,30 +18,31 @@ from pathlib import Path
 import pytest
 
 from knowledge import Knowledge
-from scripts.preflight import (
-    BLOCK,
-    GITLINK_SOURCE,
-    OK,
-    WARN,
-    Z3_SNAKEMAKE_FLAG,
-    Check,
-    Ctx,
-    backends_default_status,
-    bundle_is_fresh,
-    check_backends,
-    check_knowledge_anchor,
-    compare_revision,
-    head_revision,
-    knowledge_root,
-    launch_entry,
-    main,
-    parse_ps,
-    pin_trio,
-    provider_state,
-    read_dotenv,
-    scan_toy_versions,
-    stamped_revision,
-)
+from tests.support.scripts import load_script
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+preflight = load_script(REPO_ROOT / "scripts" / "preflight.py")
+BLOCK = preflight.BLOCK
+GITLINK_SOURCE = preflight.GITLINK_SOURCE
+OK = preflight.OK
+WARN = preflight.WARN
+Z3_SNAKEMAKE_FLAG = preflight.Z3_SNAKEMAKE_FLAG
+Check = preflight.Check
+Ctx = preflight.Ctx
+backends_default_status = preflight.backends_default_status
+bundle_is_fresh = preflight.bundle_is_fresh
+check_backends = preflight.check_backends
+check_knowledge_anchor = preflight.check_knowledge_anchor
+compare_revision = preflight.compare_revision
+head_revision = preflight.head_revision
+knowledge_root = preflight.knowledge_root
+launch_entry = preflight.launch_entry
+main = preflight.main
+parse_ps = preflight.parse_ps
+pin_trio = preflight.pin_trio
+provider_state = preflight.provider_state
+read_dotenv = preflight.read_dotenv
+stamped_revision = preflight.stamped_revision
 
 EUR = "29489d3b97bc7e5023aa02b96d3112e58258df7a"
 EARTH = "8435f4c8cc05f30088933b37b7db497ff860dc53"
@@ -108,20 +108,6 @@ def test_provider_state_unions_runtime_and_legacy_user_settings(tmp_path: Path) 
     assert {"agent_llm_api_key", "agent_llm_base_url"} <= keys
     assert defaults == 1
     assert provider_state(tmp_path / "missing.db") is None
-
-
-def test_scan_toy_versions_names_the_stale_models(tmp_path: Path) -> None:
-    for slug, version in [("a", "0.35.1"), ("b", "1.3.0")]:
-        model = tmp_path / slug
-        model.mkdir()
-        (model / "results.yaml").write_text(
-            f"numbers: {{}}\nmeta:\n  pypsa: '{version}'\n"
-        )
-    (tmp_path / "c").mkdir()
-    (tmp_path / "c" / "results.yaml").write_text("numbers: {}\n")
-
-    assert scan_toy_versions(tmp_path, "0.35.1") == [("b", "1.3.0"), ("c", "missing")]
-    assert scan_toy_versions(tmp_path / "absent", "0.35.1") == []
 
 
 def test_backends_default_status() -> None:

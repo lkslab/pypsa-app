@@ -1,23 +1,18 @@
 name: Release
 
+# Builds and pushes the app and guest images on every main commit and `v*` tag.
+
 on:
   workflow_dispatch:
-  # Publish a per-SHA image the preview reconciler in the infra repo pulls (see docs/development.md, Previews).
-  # Every PR that can change the image, so previews always run current code.
-  # Fork and dependabot PRs build only (no push), so they get no preview.
   push:
     branches: [main]
-  pull_request:
-    types: [opened, reopened, synchronize]
-    paths-ignore: ['**.md']
+    tags: ['v*']
 
 permissions: {}
 
 env:
   REGISTRY: ghcr.io
-  # This lab repo pushes to its own ghcr namespace (the Actions token has no
-  # write access to the upstream pypsa org). dev.pypsa.org and PR previews pull
-  # from here; prod pulls the upstream pypsa/pypsa-app release.
+  # The Actions token has no write access to the upstream pypsa org.
   FULL_IMAGE_NAME: ghcr.io/lkslab/pypsa-app
   # The one microVM guest image (Dockerfile's `guest` stage): runner's
   # microvm transport, the agent's dry-run job class, and the agent's
@@ -32,10 +27,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    env:
-      # Fork and dependabot PRs get a read-only GITHUB_TOKEN (Packages: read),
-      # so those runs build the images without logging in or publishing.
-      PUSH_IMAGE: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
 
     steps:
     - name: Checkout repository
@@ -51,7 +42,6 @@ jobs:
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
     - name: Log in to GitHub Container Registry
-      if: env.PUSH_IMAGE == 'true'
       uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
       with:
         registry: ${{ env.REGISTRY }}
@@ -99,7 +89,7 @@ jobs:
         context: .
         file: ./Dockerfile
         target: backend
-        push: ${{ env.PUSH_IMAGE == 'true' }}
+        push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
         build-args: |
@@ -115,7 +105,7 @@ jobs:
         context: .
         file: ./Dockerfile
         target: guest
-        push: ${{ env.PUSH_IMAGE == 'true' }}
+        push: true
         tags: ${{ steps.meta-guest.outputs.tags }}
         labels: ${{ steps.meta-guest.outputs.labels }}
         provenance: mode=max

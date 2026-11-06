@@ -37,7 +37,7 @@ FEATURES_ROOT = "frontend/app/src/features"
 
 REGEN_NOTE = (
     "Generated from module docstrings and feature-barrel comments; "
-    "regenerate with `uv run python scripts/generate_architecture_docs.py`."
+    "regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`."
 )
 
 _BLOCK_COMMENT_RE = re.compile(r"\A/\*\*(.*?)\*/", re.DOTALL)

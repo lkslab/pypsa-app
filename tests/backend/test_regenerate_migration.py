@@ -1,4 +1,4 @@
-"""Regenerating the squashed migration with scripts/regenerate_migration.py.
+"""Regenerating the squashed migration with tools/regenerate_migration.py.
 
 The script runs as a subprocess with --versions-dir pointed at a temporary copy
 of the real versions dir, so the repo tree is never touched. Its self-check
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-SCRIPT = REPO_ROOT / "scripts" / "regenerate_migration.py"
+SCRIPT = REPO_ROOT / "tools" / "regenerate_migration.py"
 REAL_VERSIONS_DIR = REPO_ROOT / "src" / "pypsa_app" / "backend" / "alembic" / "versions"
 
 _REVISION_RE = re.compile(r'^revision: str = "(\w+)"', re.MULTILINE)
@@ -124,7 +124,7 @@ def test_a_failed_generation_restores_the_original_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """If generation fails after the delete, the old revision is restored."""
-    from scripts import regenerate_migration as regen
+    from tools import regenerate_migration as regen
 
     versions_dir = _copy_versions_dir(tmp_path / "versions")
     original = _revision_files(versions_dir)[0]

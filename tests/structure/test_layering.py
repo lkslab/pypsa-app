@@ -433,7 +433,12 @@ def test_recordstats_is_imported_through_its_door() -> None:
     own_tests = REPO_ROOT / "tests" / "recordstats"
     files = [
         path
-        for root in (PYPSA_APP_ROOT, REPO_ROOT / "scripts", REPO_ROOT / "tests")
+        for root in (
+            PYPSA_APP_ROOT,
+            REPO_ROOT / "scripts",
+            REPO_ROOT / "tools",
+            REPO_ROOT / "tests",
+        )
         for path in py_files(root)
         if own_tests not in path.parents
     ]

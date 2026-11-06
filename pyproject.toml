@@ -89,8 +89,7 @@ server = [
 ]
 
 dev = [
-    # Pinned to the .pre-commit-config.yaml rev so `make check` and the hook
-    # cannot disagree about what is a lint error. Bump both together.
+    # The one ruff pin, shared by `make check` and the pre-commit hooks.
     "ruff==0.16.7",
     "mypy>=1.19,<3",
     "types-PyYAML>=6",
@@ -199,8 +198,8 @@ markers = [
     "kvm: boots microVMs, needs /dev/kvm and a guest image",
     "knowledge: reads the real zygon-knowledge submodule, needs it fetched",
     "slurm: needs the Slurm fixture container in the test stack",
-    "scale: statistics over a full-year hourly record, run by the Statistics scale job",
-    "benchmark: timed read-path cases with budgets, run by the Statistics scale job",
+    "scale: statistics over a full-year hourly record, run by the nightly workflow",
+    "benchmark: timed read-path cases with budgets, run by the nightly workflow",
     "slow: a correctness test too heavy for the PR gate, excluded by default",
 ]
 # tests/integration talks to a live stack and tests/evals talks to a real
@@ -483,6 +482,8 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"scripts/*.py" = ['INP001'] # standalone scripts, not a package
+"e2e/fixtures/*.py" = ['INP001'] # standalone fixture generator, not a package
 "src/pypsa_app/backend/alembic/**" = ["ALL"]
 "tests/runner/**" = [
     'ASYNC240', # Pathlib in async test helpers
