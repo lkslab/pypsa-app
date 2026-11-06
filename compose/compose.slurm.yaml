@@ -1,18 +1,7 @@
-# Test overlay adding the Slurm fixture cluster (tests/integration/fixtures/slurm/),
-# opt-in behind `STACK=slurm` (see the Makefile) since it needs `privileged: true`
-# and is only exercised by the slurm-ssh compute backend's own tests. Stacked onto
-# compose.test.yaml (`STACK=slurm make test-stack-up`). Run
-# scripts/build_slurm_fixture.sh first (the Makefile's `slurm-fixture` target does
-# this for `make`): without the key material already in place, Docker creates the
-# `../data/slurm-fixture/pixi-cache` bind source itself, as root, and the script
-# can no longer write the keypairs there:
+# Slurm fixture cluster on compose.test.yaml, opt-in via `STACK=slurm`. Run
+# scripts/build_slurm_fixture.sh first, or Docker creates the pixi-cache bind source as root:
 #
-#   bash scripts/build_slurm_fixture.sh && docker compose \
-#     -f compose/compose.yaml -f compose/compose.test.yaml \
-#     -f compose/compose.fakellm.yaml -f compose/compose.slurm.yaml \
-#     --env-file compose/.env.local up --build
-
-name: pypsa-app
+#   make slurm-fixture && STACK=slurm make test-stack-up
 
 services:
   # Single-node Slurm cluster: slurmctld, slurmd, slurmdbd, mariadb and sshd,
@@ -21,7 +10,6 @@ services:
   slurm:
     build:
       context: ../tests/integration/fixtures/slurm
-    # No `container_name`, a fixed name would collide between isolated stacks.
     hostname: slurm
     init: true
     restart: unless-stopped

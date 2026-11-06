@@ -1,5 +1,7 @@
-"""Assert the exec host is the only service with KVM, VM settings and the guest image.
+"""Check a rendered compose model: the service set and the exec-host isolation.
 
+The exec host is the only service with KVM, VM settings, the guest image and the
+`runner` volume. Usage: `python3 -I tools/check_compose.py [rendered.json]`.
 Stdlib only, so it runs under `python -I`.
 """
 
@@ -10,6 +12,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 EXEC_HOST = "exec-host"
+CORE_SERVICES = frozenset({"api", "worker", "exec-host", "postgres", "redis"})
+TEST_SERVICES = frozenset({"dex", "fakellm", "gitserver", "slurm"})
+RUNNER_VOLUME = "runner"
 EXEC_ONLY_ENV = re.compile(r"^(VM_|KVM_GID$)")
 EXEC_HOST_FORBIDDEN_ENV = (
     "DATABASE_URL",
@@ -41,6 +46,15 @@ def _device_paths(service: dict[str, Any]) -> list[str]:
     return paths
 
 
+def _runner_volume_mounted(service: dict[str, Any]) -> bool:
+    return any(
+        isinstance(volume, dict)
+        and volume.get("type") == "volume"
+        and volume.get("source") == RUNNER_VOLUME
+        for volume in service.get("volumes") or []
+    )
+
+
 def _volumes(service: dict[str, Any]) -> list[tuple[str, str]]:
     volumes = []
     for volume in service.get("volumes") or []:
@@ -68,8 +82,18 @@ def check(render: dict[str, Any]) -> list[str]:
     """Return one line per isolation violation in a rendered compose model."""
     violations = []
     protected = _exec_only_sources(render)
-    for name, service in render.get("services", {}).items():
+    services = render.get("services", {})
+    violations.extend(
+        f"services: missing {name}" for name in sorted(CORE_SERVICES - services.keys())
+    )
+    violations.extend(
+        f"services: unexpected {name}"
+        for name in sorted(services.keys() - CORE_SERVICES - TEST_SERVICES)
+    )
+    for name, service in services.items():
         if name != EXEC_HOST:
+            if _runner_volume_mounted(service):
+                violations.append(f"{name}: runner volume outside {EXEC_HOST}")
             if "/dev/kvm" in _device_paths(service):
                 violations.append(f"{name}: /dev/kvm device outside {EXEC_HOST}")
             violations.extend(
@@ -108,7 +132,7 @@ def check(render: dict[str, Any]) -> list[str]:
 def main(argv: list[str]) -> int:
     """Check the render in `argv[1]` (or stdin) and return the exit code."""
     if len(argv) > MAX_ARGV:
-        sys.stderr.write("usage: check_exec_host_isolation.py [rendered.json]\n")
+        sys.stderr.write("usage: tools/check_compose.py [rendered.json]\n")
         return 2
     if len(argv) == MAX_ARGV:
         render = json.loads(Path(argv[1]).read_text())

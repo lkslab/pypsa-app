@@ -13,20 +13,37 @@ export KVM_GID
 # The KVM overlay, picked up only when KVM_GID is non-empty.
 MICROVM_OVERLAY := $(if $(KVM_GID),-f compose/compose.microvm.yaml,)
 
+# A /dev/kvm owned by group 0 would put the VM user in root's group. Refused only for the
+# goals that boot a stack (nothing else depends on them), so lint, test, down and the
+# render-only compose-config and check-compose still work.
+ifeq ($(KVM_GID),0)
+ifneq ($(filter dev test-stack-up,$(MAKECMDGOALS)),)
+$(error /dev/kvm is owned by group 0 (root) on the host; refusing to add the VM user to root rather than run the VM as root-privileged. Fix the host so /dev/kvm belongs to a dedicated group, e.g. the udev rule: KERNEL=="kvm", GROUP="kvm", MODE="0660")
+endif
+endif
+
 # Depend on the guest image tarball only on a KVM host; elsewhere the overlay
 # isn't in play and nothing needs it.
 GUEST_IMAGE_DEP := $(if $(KVM_GID),guest-image,)
 
-# Test stack shape: test (default), isolated or slurm, mutually exclusive.
+# Test stack flavour: test (default) or slurm.
 STACK ?= test
-$(if $(filter-out test isolated slurm,$(STACK)),$(error STACK must be test, isolated or slurm))
-STACK_OVERLAY := $(if $(filter isolated,$(STACK)),-f compose/compose.headless.yaml,$(if $(filter slurm,$(STACK)),-f compose/compose.slurm.yaml,))
+$(if $(filter-out test slurm,$(STACK)),$(error STACK must be test or slurm))
+SLURM_OVERLAY := $(if $(filter slurm,$(STACK)),-f compose/compose.slurm.yaml,)
 STACK_DEP := $(if $(filter slurm,$(STACK)),slurm-fixture,)
 
-COMPOSE := docker compose -f compose/compose.yaml $(MICROVM_OVERLAY) --env-file compose/.env.local
+# Shape that compose-config renders: dev (default), prod or test.
+SHAPE ?= dev
+$(if $(filter-out prod dev test,$(SHAPE)),$(error SHAPE must be prod, dev or test))
 
-# Test stacks only, never the dev stack.
-COMPOSE_STACK := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(MICROVM_OVERLAY) $(STACK_OVERLAY) --env-file compose/.env.local
+# Shapes stack in this order, microvm before dev so the dev guest tarball wins VM_IMAGE:
+#   prod: compose.yaml [+ microvm]            the self-host deployment shape
+#   dev:  prod + compose.dev.yaml             `make dev`, builds pypsa-app:dev
+#   test: dev + compose.test.yaml [+ slurm]   test-stack-*, never the dev stack
+COMPOSE_PROD := docker compose -f compose/compose.yaml $(MICROVM_OVERLAY)
+COMPOSE := $(COMPOSE_PROD) -f compose/compose.dev.yaml
+COMPOSE_STACK := $(COMPOSE) -f compose/compose.test.yaml $(SLURM_OVERLAY)
+COMPOSE_SHAPE := $(if $(filter prod,$(SHAPE)),$(COMPOSE_PROD),$(if $(filter test,$(SHAPE)),$(COMPOSE_STACK),$(COMPOSE)))
 
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.
@@ -36,7 +53,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev knowledge check check-compose migration down logs guest-image slurm-fixture chart-gallery bench
+.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev knowledge check check-compose compose-config migration down logs guest-image slurm-fixture chart-gallery bench
 
 .NOTPARALLEL:
 
@@ -62,6 +79,7 @@ knowledge:
 SCM_VERSION = uv run --quiet --with setuptools-scm --no-project python -c 'from setuptools_scm import get_version; print(get_version())'
 
 dev: knowledge $(GUEST_IMAGE_DEP)
+	mkdir -p data/projects data-exec/guest-image data-exec/runner
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
 	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE) up -d --build --wait
@@ -115,9 +133,20 @@ chart-gallery:
 	cd frontend/app && GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
 	@echo "open data/chart-gallery/index.html"
 
-# Docker-only.
+# Prints the compose config for SHAPE and STACK as JSON.
+compose-config:
+	@$(COMPOSE_SHAPE) config --format json
+
+# Runs every shape, with and without the microvm overlay, through the checker.
 check-compose:
-	bash scripts/check_compose.sh
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	for shape in "SHAPE=prod" "SHAPE=dev" "SHAPE=test STACK=test" "SHAPE=test STACK=slurm"; do \
+	  for kvm in 0 ""; do \
+	    $(MAKE) --no-print-directory compose-config $$shape KVM_GID=$$kvm > "$$tmp"; \
+	    python3 -I tools/check_compose.py "$$tmp"; \
+	    echo "OK: $$shape KVM_GID=$$kvm"; \
+	  done; \
+	done
 
 # --check skips the multi-GB rebuild when the tarball is newer than its inputs.
 guest-image:
@@ -135,8 +164,9 @@ down:
 logs:
 	@tail -f .compose.log
 
-# For STACK=isolated the caller sets COMPOSE_PROJECT_NAME and APP_PORT.
+# A second stack beside a running one: set COMPOSE_PROJECT_NAME, APP_PORT and DEX_PORT.
 test-stack-up: knowledge $(GUEST_IMAGE_DEP) $(STACK_DEP)
+	mkdir -p data/projects data-exec/guest-image data-exec/runner
 	scripts/build_fixture_repo.sh
 	cd frontend/app && { [ -d node_modules ] || npm ci; }
 	cd frontend/app && npx vite build

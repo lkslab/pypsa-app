@@ -9,21 +9,32 @@ and custom integrations.
 
 ## Running the App
 
+**Local mode** needs no Docker: `uv run pypsa-app` starts the API as a single user on SQLite
+with auth off, see [Local mode](#local-mode). API docs are at [`http://localhost:8000/docs`](http://localhost:8000/docs).
+
+**Self-host** runs the published image with Postgres, Redis, a worker and the exec host. Edit
+`compose/.env` (secrets, `EXEC_HOST_SECRET`, the runtime), then start it unchanged:
+
+```bash
+docker compose -f compose/compose.yaml up -d
+```
+
+On a KVM host add `-f compose/compose.microvm.yaml` to run workflows in microVMs. Pin a release
+with `PYPSA_APP_TAG`. The API listens on `127.0.0.1:8000` (`APP_BIND`, `APP_PORT`); Postgres and
+Redis publish no ports, so reach the database with
+`docker compose -f compose/compose.yaml exec postgres psql -U pypsa_app pypsa_app`.
+
+**Dev** builds the image from source with `src/` bind-mounted and `--reload`, so edits are
+live (**requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose):
+
+```bash
+make dev
+```
+
 The frontend is served from the host: run `npm run build` once, or `npm run dev` for hot
 reload. See [Frontend](#frontend) below.
 
-The backend stack runs in Docker (Postgres, Redis, a worker, and the Python
-API). Backend source is bind-mounted with `--reload`, so edits are live.
-
-**Requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose
-
-```bash
-docker compose -f compose/compose.yaml --env-file compose/.env.local up --build
-```
-
-API docs available at [`http://localhost:8000/docs`](http://localhost:8000/docs).
-
-The `Makefile` wraps the same command detached, with logs followed into `.compose.log`:
+The `Makefile` runs the dev stack detached, with logs followed into `.compose.log`:
 
 ```bash
 make dev     # start the stack + frontend watcher, wait until it answers (edits go live)
@@ -32,10 +43,12 @@ make logs    # tail .compose.log
 make check   # sync, lint, typecheck, test, test-frontend, check-compose; run before committing
 
 make test-stack-up     # boot the stack the integration tests run against
-                       # (STACK=isolated make test-stack-up: side-by-side form, API on $APP_PORT)
+                       # (COMPOSE_PROJECT_NAME, APP_PORT, DEX_PORT: a second stack beside it)
 make test-integration  # black-box HTTP suite against that stack
 make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
+make compose-config    # render the current shape (SHAPE=prod|dev|test) as JSON
+make check-compose     # render every shape and run the exec-host isolation checker
 ```
 
 Runs execute on the `exec-host` service (`EXEC_RUNTIME=unsafe-process` by default), so the runs
@@ -54,21 +67,23 @@ boot sync semantics, `${VAR}` expansion, the sync excludes, and a compose exampl
 The server stack runs two services of its own around Postgres and Redis, `api` and `worker`, plus the
 `exec-host`. The `worker` runs the assistant's turns and the exec host executes both its
 tool calls and workflow runs; the other two reach it over HTTP with `EXEC_HOST_SECRET`. By default they run
-unconfined (`EXEC_RUNTIME=unsafe-process` in `compose/.env.local`, one line feeding the `api` and
+unconfined (`EXEC_RUNTIME=unsafe-process` in `compose/.env`, one line feeding the `api` and
 `exec-host` containers). On a host with `/dev/kvm`, `compose/compose.microvm.yaml` is an opt-in
 overlay that switches `EXEC_RUNTIME` to `microvm`, per-call/per-run libkrun microVMs: it gives the
 `exec-host` container, and only it, the KVM device and group id, and configures it with the one
 guest image it needs through one `VM_*` env surface (`runner.exechost.settings.VmSettings`):
-`VM_IMAGE` (`data-exec/guest-image/guest.tar`, the Dockerfile's `guest` stage: pixi, git, CA
+`VM_IMAGE` (the Dockerfile's `guest` stage: pixi, git, CA
 certificates, no app code, no python interpreter on the default PATH, plus a baked pixi env at
-`/opt/tools` the assistant's tool-call jobs put ahead of it). `make guest-image` builds the one
-tarball; `make dev` picks the overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the
-`Makefile`); everywhere else the base stack is unchanged. Force it off on a KVM host with
-`KVM_GID= make dev`.
+`/opt/tools` the assistant's tool-call jobs put ahead of it; self-host pulls it from
+`ghcr.io/lkslab/pypsa-app-vm`, `make dev` uses the local `data-exec/guest-image/guest.tar` that
+`make guest-image` builds). The overlay adds the KVM group with `group_add`, inert until the
+entrypoint's own `usermod` join is removed; `make dev` picks the overlay up automatically when `/dev/kvm` exists
+(`KVM_GID` in the `Makefile`, which makes `make dev` and `make test-stack-up` refuse gid 0); everywhere else the base stack is unchanged.
+Force it off on a KVM host with `KVM_GID= make dev`.
 `tests/runner/vm/test_transport_kvm.py` boots the guest image in the `kvm` test suite.
 
 The exec host's pixi directory and download cache (`VM_PIXI_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
-bind-mounted from `data-exec/runner` on the host) should be warm before the first VM run: a
+the `runner` named volume, a `data-exec/runner` bind under `make dev`) should be warm before the first VM run: a
 cold cache measured 48x slower installing a workflow's conda env than a warm one. The first
 dry run or run of a new lock installs its environment once into `VM_PIXI_DIR/envs`, and every
 later VM reuses it; just run a workflow once to warm it. microsandbox's own state

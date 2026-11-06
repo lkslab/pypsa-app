@@ -373,8 +373,8 @@ under the alias's resolved `HostName`, while a jump host's own key lives in the 
 
 A real cluster reaches a compose stack as one read-only directory mounted at the same path
 in `api` and `worker`, holding the backends file, the private key and the
-`known_hosts`, none of them in the repository. The persistent dev.pypsa.org stack does this
-in `compose/compose.dev.yaml`:
+`known_hosts`, none of them in the repository. A deployment adds an overlay like this on
+`compose/compose.yaml`:
 
 ```yaml
 services:

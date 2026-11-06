@@ -5,12 +5,12 @@ through the API.
 
 ## Runtimes
 
-`EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
+`EXEC_RUNTIME` (`compose/.env`) is one line feeding two containers: the `api` and the
 `exec-host` both read it, and `/health` compares the api's expectation with the runtime the exec
 host reports. The exec host is the one process that executes workflow runs and assistant tool
 calls; the `api` and `worker` reach it over HTTP with `EXEC_HOST_SECRET`. The
-setting defaults to `disabled` (fail-safe); `compose/.env.local` sets it to `unsafe-process` for
-the dev and test stacks, and the preview overlay sets it explicitly. Local mode pins
+setting defaults to `disabled` (fail-safe); `compose/.env` sets it to `unsafe-process` for
+the self-host, dev and test stacks. Local mode pins
 `unsafe-process` in process, with no exec host.
 
 The `exec-host` container's `data/projects` mount carries every network record too, since a record is
@@ -28,28 +28,36 @@ up only on a host with `/dev/kvm`. The Makefile probes
 overlay, on any host without the device, including a Mac, where `stat -c` isn't even the right
 flag) and adds `-f compose/compose.microvm.yaml` to `COMPOSE`/`COMPOSE_STACK`
 whenever it is non-empty. The probe runs only when nothing already set `KVM_GID`, so an env var or
-a command-line override wins: `KVM_GID= make dev` forces the base stack even on a KVM host.
+a command-line override wins: `KVM_GID= make dev` forces the base stack even on a KVM host. A
+probe result of `0` (the device owned by the host's root group) makes `make dev` and
+`make test-stack-up`, the goals that boot a stack, fail: give `/dev/kvm` its
+own group, for example with the udev rule `KERNEL=="kvm", GROUP="kvm", MODE="0660"`. Every other
+goal, including the render-only `make compose-config` and `make check-compose`, is unaffected.
 
-Where the overlay is in play, `make dev`, `make test-stack-up` (and `STACK=isolated make test-stack-up`)
+The Makefile stacks the overlay between the base and the dev file, so on a KVM host `make dev`
+boots the local `data-exec/guest-image/guest.tar` (the dev overlay's `VM_IMAGE` wins), while the
+self-host shape, base plus microvm, pulls `ghcr.io/lkslab/pypsa-app-vm:${PYPSA_APP_TAG}`.
+
+Where the overlay is in play, `make dev` and `make test-stack-up`
 also depend on `make guest-image`, which calls the build script's own `--check` first so a tarball
 already reflecting the current Dockerfile and pinned tool lock isn't rebuilt every time.
 
 The overlay gives the `exec-host` container, and only it, `/dev/kvm` and `KVM_GID`; the `api` and
 `worker` containers get none (the overlay only mirrors `EXEC_RUNTIME` into
 the `api` and `worker`).
-`entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the host's doesn't
-exist in the container) before dropping to it via `gosu`, so the microvm runtime opens the device
-without the container running as root or gaining capabilities. It refuses to boot if
-`KVM_GID=0` (the device owned by the host's root group) rather than put appuser in root.
+The overlay adds that gid with `group_add`, so the microvm runtime opens the device without the
+container running as root or gaining capabilities. It also keeps `KVM_GID` in the `exec-host`
+environment, because `entrypoint.sh` still rebuilds `appuser`'s groups before dropping privileges
+via `gosu`; that env line goes when the entrypoint does.
 
 ## Pixi store
 
 The `microvm` runtime keeps one pixi directory, `VM_PIXI_DIR` (`runner.exechost.settings.VmSettings`, plus
 the optional `VM_DOWNLOAD_CACHE_DIR`), with two parts: `cache/`, the package cache, and `envs/`,
 one installed environment per lock hash. It points the `exec-host` container, the only one that
-holds it, at the host-side `data-exec/runner/pixi` bind mount. `data-exec/` (guest image and
-caches) sits beside `data/`, not inside it, because the api and worker mount all of `data/` and
-`scripts/check_exec_host_isolation.py` rejects any other service whose bind contains those paths.
+holds it, at the `runner` named volume (the host-side `data-exec/runner/pixi` bind under `make dev`). `data-exec/` (guest image and
+caches) sits beside `data/`, not inside it, because the api and worker mount the `data` volume (plus a `data/projects` bind under `make dev`) and
+`tools/check_compose.py` rejects any other service that mounts those paths or the `runner` volume.
 
 Only the install VM mounts the pixi directory read-write. Every other VM mounts `envs/`
 read-only and no package cache, so a run or an agent tool call cannot change a shared

@@ -158,9 +158,13 @@ The integration suite runs in two shapes:
 
 The base stack runs five services (`api`, `worker`, `exec-host`, `postgres`, `redis`); the worker runs
 the assistant's turns. The stack's assistant talks to a scripted fake model (`tests/support/fakes/fakellm.py`, service
-`fakellm`) instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay. The
-`Makefile`'s `COMPOSE_STACK` always adds it; `COMPOSE` (the dev stack) and the
-preview stacks never do. In-process tests patch `build_model` through `tests/support/agent_llm.patch_build_model`, and stack tests use `fakellm`. Unit tests seed `AgentModel` rows (`seed_agent_models`) rather than fetch `/models`, and only the settings-route tests fake that endpoint (`stub_llm_endpoint`).
+`fakellm`) instead of a real provider, a service of `compose/compose.test.yaml`, which runs it on the `pypsa-app:dev` image and so
+sits on the dev overlay. The `Makefile`'s `COMPOSE_STACK` always adds that file; `COMPOSE` (the
+dev stack) never does. In-process tests patch `build_model` through `tests/support/agent_llm.patch_build_model`, and stack tests use `fakellm`. Unit tests seed `AgentModel` rows (`seed_agent_models`) rather than fetch `/models`, and only the settings-route tests fake that endpoint (`stub_llm_endpoint`).
+
+**A second stack.** `COMPOSE_PROJECT_NAME=x APP_PORT=18000 DEX_PORT=15556 make test-stack-up`
+boots a stack beside a running default one. The OIDC suite only passes on the default port 8000,
+because the dex config pins it.
 
 **Slurm.** The `slurm-ssh` compute backend has its own opt-in stack shape:
 `STACK=slurm make test-stack-up` adds a single-node slurmctld/slurmd/slurmdbd fixture cluster

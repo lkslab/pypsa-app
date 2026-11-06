@@ -1,4 +1,4 @@
-"""The exec-host isolation check over rendered-compose JSON fixtures."""
+"""The compose shape check over rendered-compose JSON fixtures."""
 
 import json
 import subprocess
@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "check_exec_host_isolation.py"
+SCRIPT = Path(__file__).parents[2] / "tools" / "check_compose.py"
 
 
 def _compliant() -> dict[str, Any]:
@@ -37,6 +37,7 @@ def _compliant() -> dict[str, Any]:
                         "source": "/r/data-exec/runner",
                         "target": "/data/runner",
                     },
+                    {"type": "volume", "source": "runner", "target": "/data/runner"},
                 ],
             },
             "api": {
@@ -62,6 +63,7 @@ def _compliant() -> dict[str, Any]:
                 }
             },
             "postgres": {"environment": {"POSTGRES_DB": "d"}},
+            "redis": {},
         }
     }
 
@@ -168,3 +170,65 @@ def test_sibling_binds_outside_the_exec_host_tree_pass(tmp_path: Path) -> None:
     result = _run(tmp_path, render)
 
     assert result.returncode == 0, result.stderr
+
+
+def _output(result: subprocess.CompletedProcess[str]) -> str:
+    return result.stdout + result.stderr
+
+
+def test_a_missing_core_service_is_reported(tmp_path: Path) -> None:
+    render = _compliant()
+    del render["services"]["redis"]
+
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 1
+    assert _output(result).splitlines() == ["services: missing redis"]
+
+
+def test_an_unexpected_service_is_reported(tmp_path: Path) -> None:
+    render = _compliant()
+    render["services"]["watchtower"] = {}
+
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 1
+    assert _output(result).splitlines() == ["services: unexpected watchtower"]
+
+
+def test_the_test_only_services_pass(tmp_path: Path) -> None:
+    render = _compliant()
+    for name in ("dex", "fakellm", "gitserver", "slurm"):
+        render["services"][name] = {}
+
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_runner_volume_outside_the_exec_host_is_one_violation(
+    tmp_path: Path,
+) -> None:
+    render = _compliant()
+    render["services"]["worker"]["volumes"] = [
+        {"type": "volume", "source": "runner", "target": "/data/runner"}
+    ]
+
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 1
+    assert _output(result).splitlines() == ["worker: runner volume outside exec-host"]
+
+
+def test_a_runner_bind_outside_the_exec_host_still_trips_the_bind_rule(
+    tmp_path: Path,
+) -> None:
+    render = _compliant()
+    render["services"]["worker"]["volumes"] = [
+        {"type": "bind", "source": "/r/data-exec/runner", "target": "/x"}
+    ]
+
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 1
+    assert _output(result).startswith("worker: volume /r/data-exec/runner")

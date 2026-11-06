@@ -18,6 +18,7 @@ src/pypsa_app/backend/_version_info.py
 
 # Environment variables
 .env
+!compose/.env
 .env.*.local
 compose/.env.dev*
 
