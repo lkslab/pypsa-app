@@ -4,6 +4,8 @@
 # guest image share one version.
 ARG PIXI_VERSION=0.81.0
 
+FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+
 # Stage 1: Frontend stage (builds the SPA the image serves)
 FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS frontend
 
@@ -18,11 +20,11 @@ COPY frontend/app/ ./
 RUN npx vite build
 
 # Stage 2: Builder stage
-FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS builder
+FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS builder
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     g++ \
     git \
@@ -31,10 +33,7 @@ RUN apt-get update && apt-get install -y \
     libnetcdf-dev \
     && rm -rf /var/lib/apt/lists/*
 
-ADD https://astral.sh/uv/install.sh /uv-installer.sh
-RUN sh /uv-installer.sh && rm /uv-installer.sh
-
-ENV PATH="/root/.local/bin:$PATH"
+COPY --from=uv /uv /bin/uv
 
 COPY pyproject.toml uv.lock README.md ./
 
@@ -54,7 +53,7 @@ RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
     && uv sync --frozen --extra server --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
-FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend
+FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS backend
 
 ARG PIXI_VERSION
 
@@ -62,10 +61,9 @@ WORKDIR /app
 
 # openssh-client and rsync are the binaries the slurm-ssh compute backend
 # (services/runs/compute/slurm_ssh.py, ssh.py) shells out to.
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
-    gosu \
     tini \
     libhdf5-310 \
     libnetcdf22 \
@@ -73,10 +71,13 @@ RUN apt-get update && apt-get install -y \
     rsync \
     && rm -rf /var/lib/apt/lists/*
 
-# Create non-root user for running the application
+# The application runs as appuser from its first process. Docker copies a mount
+# point's owner into a fresh named volume only when the path exists in the
+# image; an absent path comes up root-owned 0755 and appuser cannot write it.
+# So every named-volume target of compose/compose.yaml exists here.
 RUN groupadd -r appuser -g 1000 && \
     useradd -r -u 1000 -g appuser -m -s /bin/bash appuser && \
-    mkdir -p /data && \
+    mkdir -p /data/projects /data/runner && \
     chown -R appuser:appuser /data
 
 # Copy from builder stage with correct ownership
@@ -90,14 +91,14 @@ RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
     sh /pixi-installer.sh && rm /pixi-installer.sh
 
 COPY --chown=appuser:appuser alembic.ini ./
-COPY entrypoint.sh /app/entrypoint.sh
-RUN chmod +x /app/entrypoint.sh
 
 # The image must never ship without the SPA or the assistant's knowledge base
 # (the submodule under src/pypsa_app/knowledge; the image carries only the read
 # set of the tree, see .dockerignore); fail the build if either is missing.
 RUN test -f /app/src/pypsa_app/backend/static/app/index.html \
     && test -d /app/src/pypsa_app/knowledge/topics
+
+USER appuser
 
 ENV PATH="/app/.venv/bin:$PATH"
 
@@ -106,14 +107,16 @@ ENV MODE=server
 
 EXPOSE 8000
 
-ENTRYPOINT ["/app/entrypoint.sh"]
+# tini is PID 1 so the healthcheck's curl children get reaped, under compose
+# and plain `docker run` alike.
+ENTRYPOINT ["tini", "--"]
 CMD ["pypsa-app"]
 
 # Stage 4: Guest stage (guest image for both workflow-run and tool-call microVMs)
 #
 # Pixi brings the workflow's own Python, so no interpreter, app code or logger
 # plugin lives here on the default PATH. Built straight off the Debian release
-# `python:3.14-slim` itself is built on (see the `backend` stage), not off
+# `python:3.13-slim` itself is built on (see the `backend` stage), not off
 # that image, so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever
 # reaches the guest through it. The assistant's tool-call jobs get their own
 # interpreter from a second, baked pixi env at /opt/tools instead (below),

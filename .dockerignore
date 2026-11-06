@@ -6,7 +6,6 @@
 !README.md
 !MANIFEST.in
 !alembic.ini
-!entrypoint.sh
 !src/
 # Docker walks a directory only if a `!` line starts with its literal path, so one line per directory.
 src/pypsa_app/knowledge/**

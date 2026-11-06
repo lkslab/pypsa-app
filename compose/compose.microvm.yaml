@@ -18,8 +18,6 @@ services:
     - "${KVM_GID:?stat -c %g /dev/kvm}"
     environment:
       <<: *vm-env
-      # Needed beside group_add because gosu rebuilds groups from /etc/group.
-      KVM_GID: ${KVM_GID:?}
       EXEC_RUNTIME: microvm
     healthcheck:
       # Guest image load at boot is slow.

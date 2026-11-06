@@ -61,6 +61,24 @@ updates:
       patterns: ["*"]
       update-types: ["minor", "patch"]
 
+- package-ecosystem: "docker-compose"
+  directory: "/compose"
+  schedule:
+    interval: "monthly"
+  cooldown:
+    default-days: 3
+  groups:
+    docker-compose:
+      patterns: ["*"]
+      update-types: ["minor", "patch"]
+    docker-compose-major:
+      patterns: ["*"]
+      update-types: ["major"]
+    docker-compose-security:
+      applies-to: "security-updates"
+      patterns: ["*"]
+      update-types: ["minor", "patch"]
+
 - package-ecosystem: "npm"
   directories: ["/frontend/app", "/e2e"]
   schedule:

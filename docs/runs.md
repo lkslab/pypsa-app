@@ -42,13 +42,13 @@ Where the overlay is in play, `make dev` and `make test-stack-up`
 also depend on `make guest-image`, which calls the build script's own `--check` first so a tarball
 already reflecting the current Dockerfile and pinned tool lock isn't rebuilt every time.
 
-The overlay gives the `exec-host` container, and only it, `/dev/kvm` and `KVM_GID`; the `api` and
-`worker` containers get none (the overlay only mirrors `EXEC_RUNTIME` into
-the `api` and `worker`).
-The overlay adds that gid with `group_add`, so the microvm runtime opens the device without the
-container running as root or gaining capabilities. It also keeps `KVM_GID` in the `exec-host`
-environment, because `entrypoint.sh` still rebuilds `appuser`'s groups before dropping privileges
-via `gosu`; that env line goes when the entrypoint does.
+The overlay gives the `exec-host` container, and only it, `/dev/kvm` and its group via
+`group_add`; the `api` and `worker` containers get none (the overlay only mirrors `EXEC_RUNTIME`
+into the `api` and `worker`). The microvm runtime opens the device without the container running
+as root or gaining capabilities.
+The image runs as `appuser` (uid 1000) from its first process, so the bind sources `make dev`
+creates (`data/projects`, `data-exec/runner`) must be writable by uid 1000; on a Linux host whose
+user has another uid, run `chown -R 1000:1000` on them once (CI does this for its runner).
 
 ## Pixi store
 
