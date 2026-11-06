@@ -3,7 +3,6 @@ backends: []
 # The app registers its own `local` backend sentinel ahead of whatever this
 # file declares (see settings.py's `resolved_run_runtime`/`RUN_*` fields), so
 # an empty list here still leaves the test stack with one runnable backend.
-# The persistent dev.pypsa.org stack reads compose.dev.yaml's cluster mount instead.
 # See docs/backends.md for field semantics of a real entry, e.g.:
 # (user, key_path and known_hosts are optional, but a container has no
 # ~/.ssh of its own, so server stacks set them)

@@ -15,7 +15,7 @@ The VMs live in the exec host (`python -m runner.exechost`), a credential-free p
 it holds no `DATABASE_URL`, `REDIS_URL` or backends file, and it alone
 carries `/dev/kvm`. The api and worker reach it over HTTP with a bearer
 `EXEC_HOST_SECRET`, and it confines every `cwd` to its projects root and enforces the
-mount policy. `scripts/check_exec_host_isolation.py` enforces that split on the compose stacks.
+mount policy. `tools/check_compose.py` enforces that split on the compose stacks.
 
 `unsafe-process` is the documented fallback: tool calls run as plain subprocesses
 with no boundary. It is for single-user local mode and trusted deployments, and it

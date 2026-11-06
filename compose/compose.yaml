@@ -1,27 +1,17 @@
-# The full dev stack: postgres/redis, exec host + API and worker, all
-# in Docker. Backend source is bind-mounted with --reload everywhere, so edits
-# are live. Run it through `make dev`, or directly with:
-#   docker compose -f compose/compose.yaml --env-file compose/.env.local up --build
+# The deployment shape from the published image. Edit compose/.env before the first boot, then:
+#   docker compose -f compose/compose.yaml up -d
+# Add -f compose/compose.microvm.yaml on a KVM host.
 
 name: pypsa-app
 
+x-app-image: &app-image ghcr.io/lkslab/pypsa-app:${PYPSA_APP_TAG:-latest}
+
 services:
   api:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-      target: backend
-      args:
-        # The version is computed on the host and passed in. `make dev` sets it from
-        # git. Empty here so `docker compose down`/`logs` never need it, the Dockerfile
-        # requires it at build time.
-        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-api
+    image: *app-image
     restart: unless-stopped
-    # Bind-mounted src + --reload, so backend edits are live without `make dev` again
-    # (matches the worker).
-    command: ["pypsa-app", "--reload"]
-    env_file: .env.local
+    command: ["pypsa-app"]
+    env_file: .env
     environment:
       MODE: server
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -33,14 +23,11 @@ services:
       # Absolute in-container mount path, shared with the worker.
       PROJECTS_ROOT: /data/projects
     ports:
-    - "${APP_PORT:-8000}:8000"
+    - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
     volumes:
-    - ../data:/data
-    # Live backend source for --reload.
-    - ../src:/app/src
-    - ../alembic.ini:/app/alembic.ini:ro
-    # The one project tree, shared with the worker so a run's outputs are visible in place.
-    - ../data/projects:/data/projects
+    - data:/data
+    # Shared with the worker and exec host so run outputs are visible in place.
+    - projects:/data/projects
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
     depends_on:
       postgres:
@@ -61,19 +48,11 @@ services:
   # github.com for workflow clones. It must see /data exactly as the API does,
   # since runs record absolute paths.
   worker:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-      target: backend
-      args:
-        # Host-computed version, passed in by `make dev`. Empty default so non-build
-        # compose commands never need it, the Dockerfile requires it at build time.
-        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-worker
+    image: *app-image
     restart: unless-stopped
     # Room to drain in-flight jobs before SIGKILL.
     stop_grace_period: 30s
-    env_file: .env.local
+    env_file: .env
     environment:
       MODE: server
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -90,14 +69,10 @@ services:
       WORKER_TURNS: "20"
       # Only the worker runs the turn loop, so only it exports assistant traces.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-    # watchfiles (already in the image via uvicorn[standard]) restarts the worker
-    # on src changes, matching the API's --reload. Its --sigint-timeout stays just
-    # under stop_grace_period.
-    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "25", "python -m pypsa_app.worker", "/app/src"]
+    command: ["python", "-m", "pypsa_app.worker"]
     volumes:
-    - ../src:/app/src
-    - ../data:/data
-    - ../data/projects:/data/projects
+    - data:/data
+    - projects:/data/projects
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
     depends_on:
       postgres:
@@ -111,30 +86,22 @@ services:
         condition: service_healthy
 
   # Executes workflow runs and tool calls. It holds no database, Redis, LLM key or
-  # backends file, which scripts/check_exec_host_isolation.py enforces.
+  # backends file, which tools/check_compose.py enforces.
   exec-host:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-      target: backend
-      args:
-        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-exec-host
+    image: *app-image
     restart: unless-stopped
     stop_grace_period: 30s
-    command: ["watchfiles", "--filter", "python", "python -m runner.exechost", "/app/src"]
+    command: ["python", "-m", "runner.exechost"]
     environment:
-      # No env_file here, so nothing else from .env.local leaks in.
+      # No env_file, so nothing else from .env leaks in.
       EXEC_RUNTIME: ${EXEC_RUNTIME:-disabled}
       EXEC_HOST_SECRET: ${EXEC_HOST_SECRET}
       EXEC_HOST_PROJECTS_ROOT: /data/projects
-      # On the bind mount so a CI cache step can persist it. The host side lives in
-      # data-exec/, outside the ../data tree the api and worker mount.
+      # On the runner volume, which only the exec host mounts.
       VM_PIXI_DIR: /data/runner/pixi
     volumes:
-    - ../src:/app/src
-    - ../data/projects:/data/projects
-    - ../data-exec/runner:/data/runner
+    - projects:/data/projects
+    - runner:/data/runner
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
@@ -145,15 +112,12 @@ services:
 
   postgres:
     image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
-    container_name: pypsa-app-postgres
     restart: unless-stopped
-    env_file: .env.local
+    env_file: .env
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    ports:
-    - "${POSTGRES_PORT:-5432}:5432"
     volumes:
     - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -164,10 +128,7 @@ services:
 
   redis:
     image: redis:8-alpine@sha256:becdda6c7f4b3fb42e42fd7f120bbf5c54c4caaaf16f26da24e4563d2c1f0576
-    container_name: pypsa-app-redis
     restart: unless-stopped
-    ports:
-    - "6379:6379"
     command: redis-server --maxmemory 2gb --maxmemory-policy allkeys-lru
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -177,3 +138,6 @@ services:
 
 volumes:
   postgres_data:
+  data:
+  projects:
+  runner:

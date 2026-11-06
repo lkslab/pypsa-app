@@ -8,8 +8,8 @@ happens per turn. A `!hold <seconds>` line after the directive pauses that final
 answer, so a turn can be held past a tool call.
 
 Runnable standalone (`python tests/support/fakes/fakellm.py [--port N]`), and as
-the `fakellm` service in `compose/compose.fakellm.yaml` (built off
-`python:3.14-slim`, no dependencies to install).
+the `fakellm` service in `compose/compose.test.yaml` (run on the
+`pypsa-app:dev` image, stdlib only).
 """
 
 from __future__ import annotations

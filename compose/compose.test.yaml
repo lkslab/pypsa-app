@@ -1,8 +1,4 @@
-# Test overlay on compose.yaml: adds the fixture git server and the settings the
-# integration and e2e suites need on top of the real services. Driven by
-# `make test-stack-up` / `make test-stack-down`.
-
-name: pypsa-app
+# Test overlay on the dev overlay, driven by `make test-stack-up`.
 
 services:
   api:
@@ -32,8 +28,21 @@ services:
       OIDC_CLIENT_ID: pypsa-app
       OIDC_CLIENT_SECRET: integration-test-oidc-secret
       OIDC_PROVIDER_NAME: Dex
+      # The worker makes the turn's model calls, the api reads the same settings.
+      AGENT_LLM_BASE_URL: http://fakellm:8080/v1
+      AGENT_LLM_API_KEY: fake
     depends_on:
       dex:
+        condition: service_healthy
+      fakellm:
+        condition: service_healthy
+
+  worker:
+    environment:
+      AGENT_LLM_BASE_URL: http://fakellm:8080/v1
+      AGENT_LLM_API_KEY: fake
+    depends_on:
+      fakellm:
         condition: service_healthy
 
   # VMs sized for a 4 vCPU / 16 GiB hosted runner. Inert under unsafe-process.
@@ -50,7 +59,6 @@ services:
   # writes info/refs and objects/info/packs, so nginx needs no config at all.
   gitserver:
     image: nginx:alpine@sha256:db35bfc6b2951e7f8a72db5db120288c127ffaeeb4a6d4b95a26fead017d5913
-    container_name: pypsa-app-gitserver
     restart: unless-stopped
     volumes:
     - ../data/fixture-repo:/usr/share/nginx/html:ro
@@ -66,14 +74,27 @@ services:
   # browser, from outside the compose network.
   dex:
     image: dexidp/dex:v2.41.1@sha256:bc7cfce7c17f52864e2bb2a4dc1d2f86a41e3019f6d42e81d92a301fad0c8a1d
-    container_name: pypsa-app-dex
     restart: unless-stopped
     volumes:
     - ../tests/integration/fixtures/dex/config.yaml:/etc/dex/config.docker.yaml:ro
     ports:
-    - "5556:5556"
+    - "127.0.0.1:${DEX_PORT:-5556}:5556"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5556/dex/.well-known/openid-configuration"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # Scripted OpenAI-compatible fake model, stdlib-only so it runs on the dev image.
+  fakellm:
+    image: pypsa-app:dev
+    pull_policy: never
+    restart: unless-stopped
+    command: ["python", "/srv/fakellm.py"]
+    volumes:
+    - ../tests/support/fakes/fakellm.py:/srv/fakellm.py:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8080/health\")'"]
       interval: 5s
       timeout: 3s
       retries: 5

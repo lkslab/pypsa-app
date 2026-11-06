@@ -1,34 +1,47 @@
-# dev.pypsa.org overlay: the persistent main-branch stack. Same image-run
-# topology as the PR previews (compose.preview.yaml), plus watchtower labels so
-# it tracks the :main image, and re-enabled registration. Never `down -v`'d, so
-# preview_data persists. Brought up once:
-#   PYPSA_APP_IMAGE=ghcr.io/lkslab/pypsa-app:main PREVIEW_NAME=dev PREVIEW_HOST=dev.pypsa.org \
-#   docker compose -p pypsa-dev -f compose/compose.yaml -f compose/compose.test.yaml \
-#     -f compose/compose.preview.yaml -f compose/compose.dev.yaml --env-file <preview.env> up -d
-#
-# Only this stack mounts the infra-owned /etc/pypsa-app/cluster (docs/backends.md), so previews
-# never see a cluster. Place it before the first deploy, with the key owned by uid 1000 mode 0400.
-name: pypsa-app
+# Development overlay on compose.yaml, run through `make dev` or directly with:
+#   mkdir -p data/projects data-exec/guest-image data-exec/runner
+#   docker compose -f compose/compose.yaml -f compose/compose.dev.yaml up --build
+# The bind directories must exist first, or Docker creates them as root.
+
+x-dev-image: &dev-image pypsa-app:dev
 
 services:
   api:
-    # Tracks :main, where the squashed alembic revision bumps every schema
-    # change. Reset the disposable DB from scratch on a bumped revision instead
-    # of refusing to boot. Never set this where the data matters.
-    environment:
-      DB_RESET_ON_DRIFT: "true"
-      BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
+    image: *dev-image
+    # Built before any container starts, so the worker and exec host find the local tag.
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: backend
+      args:
+        # Set by `make dev`, empty so `down` and `logs` work without it.
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
+    command: ["pypsa-app", "--reload"]
     volumes:
-    - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
-    labels:
-      com.centurylinklabs.watchtower.enable: "true"
+    - ../src:/app/src
+    # Replaces the projects volume.
+    - ../data/projects:/data/projects
+
   worker:
-    environment:
-      BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
+    image: *dev-image
+    # Compose pulls a missing image before it builds, and pypsa-app:dev is local only.
+    pull_policy: never
+    # Keep --sigint-timeout just under stop_grace_period.
+    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "25", "python -m pypsa_app.worker", "/app/src"]
     volumes:
-    - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
-    labels:
-      com.centurylinklabs.watchtower.enable: "true"
+    - ../src:/app/src
+    - ../data/projects:/data/projects
+
   exec-host:
-    labels:
-      com.centurylinklabs.watchtower.enable: "true"
+    image: *dev-image
+    pull_policy: never
+    command: ["watchfiles", "--filter", "python", "python -m runner.exechost", "/app/src"]
+    environment:
+      # Must stay after the microvm overlay so this tarball wins VM_IMAGE.
+      VM_IMAGE: /data/guest-image/guest.tar
+    volumes:
+    - ../src:/app/src
+    - ../data/projects:/data/projects
+    # Replaces the runner volume so CI can cache the pixi store.
+    - ../data-exec/runner:/data/runner
+    - ../data-exec/guest-image:/data/guest-image:ro
