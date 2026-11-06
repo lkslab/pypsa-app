@@ -1,13 +1,13 @@
 # Test overlay adding the Slurm fixture cluster (tests/integration/fixtures/slurm/),
-# opt-in behind `SLURM_STACK=1` (see the Makefile) since it needs `privileged: true`
+# opt-in behind `STACK=slurm` (see the Makefile) since it needs `privileged: true`
 # and is only exercised by the slurm-ssh compute backend's own tests. Stacked onto
-# compose.test.yaml (`SLURM_STACK=1 make test-stack-up`). Run
+# compose.test.yaml (`STACK=slurm make test-stack-up`). Run
 # scripts/build_slurm_fixture.sh first (the Makefile's `slurm-fixture` target does
 # this for `make`): without the key material already in place, Docker creates the
 # `../data/slurm-fixture/pixi-cache` bind source itself, as root, and the script
 # can no longer write the keypairs there:
 #
-#   bash scripts/build_slurm_fixture.sh && SLURM_STACK=1 docker compose \
+#   bash scripts/build_slurm_fixture.sh && docker compose \
 #     -f compose/compose.yaml -f compose/compose.test.yaml \
 #     -f compose/compose.fakellm.yaml -f compose/compose.slurm.yaml \
 #     --env-file compose/.env.local up --build
@@ -21,11 +21,7 @@ services:
   slurm:
     build:
       context: ../tests/integration/fixtures/slurm
-    # Not `container_name`: COMPOSE_ISO stacks this overlay after
-    # compose.headless.yaml, whose whole job is resetting every fixed name so
-    # two isolated stacks coexist on one host, and a fixed name here would
-    # still collide between them. The service name is enough for `logs slurm`;
-    # known_hosts pins the per-network `hostname` instead.
+    # No `container_name`, a fixed name would collide between isolated stacks.
     hostname: slurm
     init: true
     restart: unless-stopped

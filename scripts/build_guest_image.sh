@@ -6,6 +6,8 @@
 # runs and runs.
 #
 #   build_guest_image.sh [--check]
+#
+# GUEST_IMAGE_BUILDX_ARGS (optional, word-split) is appended to the buildx arguments.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -66,10 +68,12 @@ trap 'rm -f "$tmp_tarball"' EXIT
 # supported for the docker driver"), which is the only driver available on a
 # stock GitHub runner. Load the image into the local store, then `docker save`
 # it — the tarball format `Image.load` expects is identical either way.
+# shellcheck disable=SC2086 # the extra args are meant to word-split
 docker buildx build \
   --target "$target" \
   --tag "$build_tag" \
   --load \
+  ${GUEST_IMAGE_BUILDX_ARGS:-} \
   "$repo_root"
 
 docker save "$build_tag" --output "$tmp_tarball"

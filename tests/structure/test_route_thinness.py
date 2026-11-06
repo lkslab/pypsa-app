@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "check_route_thinness.py"
+SCRIPT = ROOT / "tools" / "check_route_thinness.py"
 
 
 def _run(*paths: Path) -> subprocess.CompletedProcess[str]:

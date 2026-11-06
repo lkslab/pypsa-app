@@ -4,10 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event.action != 'labeled' }}
 
 permissions:
   contents: read
@@ -18,56 +19,75 @@ env:
   UV_LOCKED: "1"
 
 jobs:
+  lint:
+    name: Pre-commit + Mypy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - uses: ./.github/actions/setup
+      with:
+        knowledge-token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
+
+    - name: Cache pre-commit environments
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/pre-commit
+        key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+
+    # All extras, so pre-commit's local hooks run here too.
+    - run: make sync
+
+    - run: make lint
+
+    - run: make typecheck
+
+  compose:
+    name: Compose config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - uses: ./.github/actions/setup
+      with:
+        knowledge: "false"
+
+    - run: make check-compose
+
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
-    # Cap the job so a wedged run can't burn the full 6h default.
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: frontend/app
     env:
-      # Unset on the private repo, where tokenless Codecov uploads are refused.
+      # Unset on the private repo, where tokenless uploads are refused.
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
       with:
-        node-version: 22
-        cache: npm
-        cache-dependency-path: frontend/app/package-lock.json
+        fetch-depth: 0   # Needed for setuptools_scm
 
-    - run: npm ci
+    - uses: ./.github/actions/setup
+      with:
+        knowledge: "false"
 
-    - name: Lint
-      run: npm run lint
-
-    - name: Design lint
-      working-directory: ${{ github.workspace }}
-      run: bash scripts/design-lint.sh
-
-    - name: Design lint config regression
-      working-directory: ${{ github.workspace }}
-      run: bash scripts/design-lint-config.sh
-
-    # `npm run build` chains these three. Split apart so the test leg can emit
-    # coverage without the other two running under --coverage.
-    - name: Type-check
-      run: npx tsc -b
-
-    - name: Test with coverage
-      run: npm run test:coverage
-
-    - name: Build
-      run: npx vite build
+    # Lint, design lint, type-check, coverage tests and the build.
+    - run: make test-frontend
 
     # v8 writes paths as `src/...`, but codecov.yml's `frontend` flag matches
     # `frontend/app/src...`, so rebase here rather than trust Codecov's path fixer.
     # `if` matches the upload's, so a leg with no report is skipped, not failed.
     - name: Rebase coverage paths on the repo root
       if: ${{ !cancelled() }}
+      working-directory: frontend/app
       run: |
         [ -f coverage/lcov.info ] || exit 0
         sed 's|^SF:src/|SF:frontend/app/src/|' coverage/lcov.info > coverage/lcov.repo.info
@@ -83,54 +103,6 @@ jobs:
         token: ${{ secrets.CODECOV_TOKEN }}
         files: frontend/app/coverage/lcov.info
         flags: frontend
-
-  compose:
-    name: Compose config
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-    - name: Validate compose stacks
-      run: bash scripts/check_compose.sh
-
-  lint:
-    name: Pre-commit + Mypy
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        fetch-depth: 0   # Needed for setuptools_scm
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
-      with:
-        enable-cache: true
-        python-version: "3.13"
-
-    - name: Install dependencies
-      run: uv sync --extra dev --extra server
-
-    - name: Cache pre-commit environments
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      with:
-        path: ~/.cache/pre-commit
-        key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-
-    # The generate-schema-types hook runs npx.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
-      with:
-        node-version: 22
-
-    # All extras are installed above, so pre-commit's local hooks (which need the app installed) run here too.
-    - name: Pre-commit
-      run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
-
-    - name: Type-check (mypy strict)
-      run: uv run --no-sync mypy
 
   pytest:
     name: Pytest (${{ matrix.backend }})
@@ -149,7 +121,7 @@ jobs:
       # TEST_POSTGRES_URL and TEST_REDIS_URL are set by "Start postgres" and "Start redis" for the postgres job only.
       # Unset, the db_engine fixture skips its postgres parametrization, so the
       # sqlite job also proves the suite passes with no database server.
-      # Unset on the private repo, where tokenless Codecov uploads are refused.
+      # Unset on the private repo, where tokenless uploads are refused.
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       # The knowledge submodule is checked out above, so a tree that fails to
       # load must fail the real-tree test instead of skipping it.
@@ -161,15 +133,9 @@ jobs:
       with:
         fetch-depth: 0   # Needed for setuptools_scm
 
-    - uses: ./.github/actions/checkout-knowledge
+    - uses: ./.github/actions/setup
       with:
-        token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
-      with:
-        enable-cache: true
-        python-version: "3.13"
+        knowledge-token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     # Builds the frontend + wheel here (no cross-job artifact) and verifies the
     # wheel bundles the SPA and knowledge base.
@@ -208,12 +174,9 @@ jobs:
         echo "TEST_REDIS_URL=redis://localhost:$PORT/15" >> "$GITHUB_ENV"
         for _ in $(seq 1 30); do docker exec "$CID" redis-cli ping | grep -q PONG && exit 0; sleep 1; done
         docker logs "$CID"; exit 1
-    # loadgroup keeps each xdist_group, such as the postgres database, on one worker.
+    # The recipe's --dist loadgroup keeps each xdist_group on one worker.
     - name: Run pytest
-      run: >
-        uv run --no-sync pytest -n auto --dist loadgroup -v
-        --cov --junitxml=junit.xml -o junit_family=legacy
-        && uv run --no-sync coverage xml
+      run: make test PYTEST_ARGS="-v --cov --cov-report=xml --junitxml=junit.xml -o junit_family=legacy"
 
     - name: Upload coverage to Codecov
       if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
@@ -237,63 +200,6 @@ jobs:
       if: always() && matrix.backend == 'postgres'
       run: docker rm -f "$CI_REDIS_NAME" 2>/dev/null || true
 
-  statistics-scale:
-    name: Statistics scale
-    # main only: up to 270 min per PR is too much; the merged tree is what the
-    # scale suite guards.
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    # Building the scale network for the export benchmark peaks at ~46 GB
-    # (OOM-killed on the first build at 16 and 32 GB), above this runner's memory.
-    # Worst case is every budget spent: sum of budget x (warmup + repeats) is ~243 min,
-    # plus ~15 min record write and ~10 min scale suite.
-    timeout-minutes: 270
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        fetch-depth: 0   # Needed for setuptools_scm
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
-      with:
-        enable-cache: true
-        python-version: "3.13"
-
-    - name: Install dependencies
-      run: uv sync --extra dev --extra server
-
-    # The record is keyed on the seed file, the lockfile (pypsa, datarecord) and
-    # the tiling recipe; pytest's cache dir is where `scale_record` writes it.
-    - name: Cache scale record
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      with:
-        path: .pytest_cache/d/statistics-scale
-        key: statistics-scale-${{ hashFiles('scripts/seed-networks/eur-validation-run.nc', 'uv.lock', 'tests/support/scale_network.py') }}
-
-    # `scale` is excluded from plain pytest runs; pytest exits 5 when the
-    # marker selects nothing, so a collection bug fails this job.
-    - name: Run scale-marked statistics tests
-      run: uv run --no-sync pytest -m scale tests/recordstats/test_scale.py -v --durations=0
-
-    # Serial on purpose, parallel workers would skew the timings. One process
-    # per module, so the scale export starts from a clean heap.
-    - name: Run benchmarks
-      run: |
-        rc=0
-        for m in tests/benchmarks/test_*.py; do
-          uv run --no-sync pytest -m benchmark "$m" -v || rc=1
-        done
-        exit $rc
-
-    - name: Upload benchmark results
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-      with:
-        name: benchmark-results
-        path: .pytest_cache/d/benchmarks/results.json
-        if-no-files-found: ignore
-
   kvm:
     name: Sandbox (KVM)
     runs-on: ubuntu-latest
@@ -301,20 +207,17 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
 
-    # Shared with the integration-kvm job below. It fails the job if /dev/kvm
-    # is absent or stays unwritable, so a required check can't pass having
-    # skipped the microvm suite.
+    # Fails the job if /dev/kvm is unusable, so the microvm suite can't be skipped.
     - uses: ./.github/actions/enable-kvm
 
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+    - uses: ./.github/actions/setup
       with:
-        enable-cache: true
-        python-version: "3.13"
+        knowledge-token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
-    - name: Install dependencies
-      run: uv sync --extra dev --extra server
+    - run: make sync
 
     # The wheel bundles its own runtime; a leftover one on the runner image
     # would shadow it, so the real boots here must start from none.
@@ -323,8 +226,26 @@ jobs:
 
     # The one guest image, both the agent's tool-call VM and the
     # dry-run/run-VM runner boot it.
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+    - name: Cache the guest image layers
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: /tmp/buildx-guest
+        key: guest-image-${{ hashFiles('Dockerfile', 'docker/guest/tools/pixi.toml', 'docker/guest/tools/pixi.lock') }}
+        restore-keys: guest-image-
+
     - name: Build the guest image
-      run: bash scripts/build_guest_image.sh
+      env:
+        GUEST_IMAGE_BUILDX_ARGS: --cache-from type=local,src=/tmp/buildx-guest --cache-to type=local,dest=/tmp/buildx-guest-new,mode=max
+      run: make guest-image
+
+    # mode=max writes a whole new cache, so swap it in to stop the old one growing.
+    - name: Replace the guest image cache
+      run: |
+        [ -d /tmp/buildx-guest-new ] || exit 0
+        rm -rf /tmp/buildx-guest
+        mv /tmp/buildx-guest-new /tmp/buildx-guest
 
     # REQUIRE_KVM_TESTS=1 turns a would-be skip (missing device or image) into
     # a failure, and pytest exits 5 when a marker collects nothing, so this
@@ -335,177 +256,84 @@ jobs:
     # limitation we can't touch from the job (lkslab/pypsa-app#250). The
     # security assertions (private/link-local refused, tool job has no network)
     # still run fail-closed.
+    # `-n 0` keeps microVM boots serial.
     - name: Run kvm-marked tests
       env:
         REQUIRE_KVM_TESTS: "1"
         PYPSA_APP_TEST_NO_NESTED_EGRESS: "1"
         GUEST_TEST_IMAGE: ${{ github.workspace }}/data-exec/guest-image/guest.tar
-      run: uv run --no-sync pytest -m kvm -v
+      run: make test PYTEST_ARGS="-n 0 -m kvm -v"
 
   integration:
-    name: Integration
-    # Boots the stack once for both black-box suites, Playwright first.
+    name: Integration (${{ matrix.stack }})
+    # kvm and slurm legs run on main and on PRs labelled `ci:full`.
     runs-on: ubuntu-latest
-    # Budgets a cold image build, both suites and one Playwright retry.
-    timeout-minutes: 60
+    # Covers a cold image build, the kvm guest image, both suites and one Playwright retry.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && fromJSON('["fakellm","kvm","slurm"]') || fromJSON('["fakellm"]') }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         fetch-depth: 0   # Needed for setuptools_scm
 
-    - uses: ./.github/actions/checkout-knowledge
-      with:
-        token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
+    # Fails the job if /dev/kvm is unusable, so the confined suite can't be skipped.
+    - uses: ./.github/actions/enable-kvm
+      if: matrix.stack == 'kvm'
 
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+    - uses: ./.github/actions/setup
       with:
-        enable-cache: true
-        python-version: "3.13"
-
-    # Node is needed before `make test-stack-up`, not after. That target runs
-    # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
-    # gitignored and bind-mounted into the api container.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
-      with:
-        node-version: 22
-        cache: npm
-        cache-dependency-path: |
+        knowledge-token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
+        npm-lockfiles: |
           frontend/app/package-lock.json
           e2e/package-lock.json
 
     # The shared tests/conftest.py imports the server-mode OIDC module
     # (authlib), so the integration suite needs the server extra to collect.
-    - name: Install dependencies
-      run: uv sync --extra dev --extra server
-
-    # `make test-e2e` unrolled, so the browser install is its own cached-looking
-    # step and a failing journey is not buried under `npm ci` output.
-    - name: Install Playwright harness
-      working-directory: e2e
-      run: npm ci
-
-    # Before the stack, not just before the browser. Playwright transpiles the
-    # specs without checking them, so a type error would otherwise surface
-    # mid-journey, after a cold compose build. Neither step needs the stack.
-    - name: Type-check
-      working-directory: e2e
-      run: npm run typecheck
+    - run: make sync
 
     # Persists the Chromium download across runs, keyed on the Playwright
-    # version so a bump busts it. --with-deps below still installs the OS
-    # libraries (fast, apt-cached) even on a cache hit.
+    # version so a bump busts it. The OS libraries below install even on a hit.
     - name: Cache Playwright browsers
+      if: matrix.stack == 'fakellm'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ hashFiles('e2e/package-lock.json') }}
         restore-keys: playwright-
 
-    - name: Install Chromium
+    # Needs sudo, so `make test-e2e` leaves it out.
+    - name: Install Chromium OS libraries
+      if: matrix.stack == 'fakellm'
       working-directory: e2e
-      run: npx playwright install --with-deps chromium
+      run: npm ci && npx playwright install-deps chromium
 
     # Persists pixi/rattler's package cache (under VM_PIXI_DIR)
     # across runs, so the fixture workflow's conda env installs from a warm
     # cache instead of downloading packages every time.
     - name: Cache pixi packages
+      if: matrix.stack != 'slurm'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: data-exec/runner/pixi/cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
-    - name: Start the test stack
-      id: stack
-      run: make test-stack-up
-
-    # Each suite runs whenever the stack came up, so a red first suite does not
-    # hide the second.
-    - name: Run browser journeys
-      if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
-      working-directory: e2e
-      run: npx playwright test
-
-    - name: Run integration suite
-      if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
-      run: make test-integration
-
-    # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the
-    # only thing the CI jobs add - minus the conditional KVM overlay, since
-    # `docker compose logs`/`ps` target already-running containers by project
-    # name and don't need it, even on a runner that happens to expose
-    # /dev/kvm (COMPOSE_TEST would have added it when the stack came up).
-    - name: Dump stack diagnostics
-      if: failure()
-      run: |
-        docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
-          -f compose/compose.fakellm.yaml \
-          --env-file compose/.env.local logs --no-color --tail=300
-        docker ps -a
-
-  integration-kvm:
-    name: Integration (KVM)
-    # KVM-capable like the `kvm` job above. This is the
-    # confined shape of the integration suite; the `integration` job above is
-    # the unsafe-process shape, where the microvm-only tests skip.
-    runs-on: ubuntu-latest
-    # `make test-stack-up` also builds the guest image tarball here, on
-    # top of the cold-image-build and pixi-lock-install cost the plain
-    # `integration` job already budgets for.
-    timeout-minutes: 75
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        fetch-depth: 0   # Needed for setuptools_scm
-
-    - uses: ./.github/actions/checkout-knowledge
-      with:
-        token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
-
-    # Shared with the `kvm` job above. It fails the job if /dev/kvm is absent
-    # or stays unwritable, so this required check can't pass having skipped the
-    # confined suite.
-    - uses: ./.github/actions/enable-kvm
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
-      with:
-        enable-cache: true
-        python-version: "3.13"
-
-    # Node is needed before `make test-stack-up`, not after. That target runs
-    # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
-    # gitignored and bind-mounted into the api container.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
-      with:
-        node-version: 22
-        cache: npm
-        cache-dependency-path: frontend/app/package-lock.json
-
-    # The shared tests/conftest.py imports the server-mode OIDC module
-    # (authlib), so the integration suite needs the server extra to collect.
-    - name: Install dependencies
-      run: uv sync --extra dev --extra server
-
-    # Persists pixi/rattler's package cache (under VM_PIXI_DIR)
-    # across runs, so the fixture workflow's conda env installs from a warm
-    # cache instead of downloading packages every time.
-    - name: Cache pixi packages
+    # Own key prefix so it never collides with the microvm pixi cache.
+    - name: Cache slurm fixture pixi packages
+      if: matrix.stack == 'slurm'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data-exec/runner/pixi/cache
-        key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
-        restore-keys: pixi-cache-
+        path: data/slurm-fixture/pixi-cache
+        key: slurm-pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
+        restore-keys: slurm-pixi-cache-
 
-    # This job boots the whole compose stack AND materializes the guest
-    # tarball into microsandbox's store, so reclaim any large preinstalled
-    # toolchains it never touches as a precaution against the agent boot dying
-    # on "No space left on device". The rm targets tolerate missing paths, so
-    # this is a no-op for anything the runner image doesn't ship.
+    # The guest tarball plus the compose stack can exhaust the runner disk.
     - name: Free disk space
+      if: matrix.stack == 'kvm'
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
           /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
@@ -513,104 +341,57 @@ jobs:
         sudo docker image prune --all --force || true
         df -h /
 
-    # `make test-stack-up` probes /dev/kvm itself (now writable, courtesy of
-    # the enable-kvm step above), builds the guest image tarball and
-    # stacks the microvm overlay, so this job needs no extra plumbing beyond
-    # what a KVM-capable dev host already gets.
-    - name: Start the test stack
-      run: make test-stack-up
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      if: matrix.stack == 'kvm'
 
-    # PYPSA_APP_TEST_REQUIRE_SANDBOX=1 turns the microvm-only tests' skip into
-    # a failure, so this job cannot go green with them silently skipped.
-    - name: Run integration suite
-      env:
-        PYPSA_APP_TEST_REQUIRE_SANDBOX: "1"
-      run: make test-integration
-
-    # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the
-    # only thing the CI jobs add, plus the microvm overlay this job's stack
-    # always carries. KVM_GID=0 is only for the compose file's own
-    # interpolation at config-render time. `docker compose logs`/`ps` target
-    # already-running containers by project name and don't need the device.
-    - name: Dump stack diagnostics
-      if: failure()
-      env:
-        KVM_GID: "0"
-      run: |
-        docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
-          -f compose/compose.fakellm.yaml -f compose/compose.microvm.yaml \
-          --env-file compose/.env.local logs --no-color --tail=300
-        docker ps -a
-
-  integration-slurm:
-    name: Integration (Slurm)
-    # This job boots the compose stack plus the slurm fixture container, so it
-    # needs a runner with a Docker daemon, same as the `integration` job above.
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        fetch-depth: 0   # Needed for setuptools_scm
-
-    - uses: ./.github/actions/checkout-knowledge
-      with:
-        token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
-      with:
-        enable-cache: true
-        python-version: "3.13"
-
-    # Node is needed before `make test-stack-up`, not after. That target runs
-    # `npm ci` + `npx vite build` in frontend/app, because the built SPA is
-    # gitignored and bind-mounted into the api container.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
-      with:
-        node-version: 22
-        cache: npm
-        cache-dependency-path: frontend/app/package-lock.json
-
-    # The shared tests/conftest.py imports the server-mode OIDC module
-    # (authlib), so the integration suite needs the server extra to collect.
-    - name: Install dependencies
-      run: uv sync --extra dev --extra server
-
-    # Persists the slurm fixture's own pixi cache across runs, keyed like the
-    # plain integration job's cache but on its own prefix, so the two stacks'
-    # caches never collide. Runs before stack-up so a hit pre-populates the
-    # dir; build_slurm_fixture.sh tolerates a pre-existing pixi-cache dir.
-    - name: Cache slurm fixture pixi packages
+    - name: Cache the guest image layers
+      if: matrix.stack == 'kvm'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data/slurm-fixture/pixi-cache
-        key: slurm-pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
-        restore-keys: slurm-pixi-cache-
+        path: /tmp/buildx-guest
+        key: guest-image-${{ hashFiles('Dockerfile', 'docker/guest/tools/pixi.toml', 'docker/guest/tools/pixi.lock') }}
+        restore-keys: guest-image-
 
-    # KVM_GID='' pins the base stack shape, so no guest images are built on
-    # this runner; SLURM_STACK=1 adds the slurm fixture container and its
-    # compose overlay.
-    - name: Start the test stack
-      run: SLURM_STACK=1 KVM_GID='' make test-stack-up
-
-    # PYPSA_APP_TEST_REQUIRE_SLURM=1 turns the slurm-only tests' skip into a
-    # failure, and pytest exits 5 when a marker selects nothing, so this job
-    # cannot go green having run zero slurm tests. Branch protection is
-    # configured out of band, not in this repo.
-    - name: Run slurm integration suite
+    - name: Build the guest image
+      if: matrix.stack == 'kvm'
       env:
-        PYPSA_APP_TEST_REQUIRE_SLURM: "1"
-      run: SLURM_STACK=1 make test-integration-slurm
+        GUEST_IMAGE_BUILDX_ARGS: --cache-from type=local,src=/tmp/buildx-guest --cache-to type=local,dest=/tmp/buildx-guest-new,mode=max
+      run: make guest-image
 
-    # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the
-    # only thing the CI jobs add, plus the slurm overlay this job's stack
-    # always carries.
+    # mode=max writes a whole new cache, so swap it in to stop the old one growing.
+    - name: Replace the guest image cache
+      if: matrix.stack == 'kvm'
+      run: |
+        [ -d /tmp/buildx-guest-new ] || exit 0
+        rm -rf /tmp/buildx-guest
+        mv /tmp/buildx-guest-new /tmp/buildx-guest
+
+    # KVM_GID='' skips the guest image and microvm overlay, in the logs step too.
+    - name: Pin the stack without microvm
+      if: matrix.stack != 'kvm'
+      run: echo "KVM_GID=" >> "$GITHUB_ENV"
+
+    - name: Select the slurm stack
+      if: matrix.stack == 'slurm'
+      run: echo "STACK=slurm" >> "$GITHUB_ENV"
+
+    - name: Start the test stack
+      id: stack
+      run: make test-stack-up
+
+    # A red first suite must not hide the second.
+    - name: Run browser journeys
+      if: ${{ !cancelled() && steps.stack.outcome == 'success' && matrix.stack == 'fakellm' }}
+      run: make test-e2e
+
+    # REQUIRE_* turns those tests' skip into a failure, so a leg can't go green skipped.
+    - name: Run integration suite
+      if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+      env:
+        PYPSA_APP_TEST_REQUIRE_SANDBOX: ${{ matrix.stack == 'kvm' && '1' || '0' }}
+        PYPSA_APP_TEST_REQUIRE_SLURM: ${{ matrix.stack == 'slurm' && '1' || '0' }}
+      run: make test-integration
+
     - name: Dump stack diagnostics
       if: failure()
-      run: |
-        docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
-          -f compose/compose.fakellm.yaml -f compose/compose.slurm.yaml \
-          --env-file compose/.env.local logs --no-color --tail=300
-        docker ps -a
+      run: make test-stack-logs

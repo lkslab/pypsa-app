@@ -1,8 +1,5 @@
-# Overlay for jarvis-dev headless runs (make test-stack-up-isolated). Two runs
-# share the self-hosted mbp, so fixed container names and host ports collide.
-# Reset the names and publish only the API, on a per-run APP_PORT the loop's
-# skills reach over localhost. Everything else talks over the compose network,
-# so it needs no host port. Mirrors compose.preview.yaml, without the ingress.
+# Overlay for concurrent headless runs (`STACK=isolated make test-stack-up`).
+# Resets fixed container names and publishes only the API, on a per-run APP_PORT.
 services:
   api:
     container_name: !reset null

@@ -1,0 +1,61 @@
+name: Nightly
+
+on:
+  schedule:
+  - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  nightly:
+    name: Slow, scale and benchmark suites
+    runs-on: ubuntu-latest
+    # The scale network build peaks at ~46 GB, above this runner's memory.
+    # Benchmarks at full budget ~243 min, plus ~15 min record write and ~10 min scale suite;
+    # the slow suite runs ahead of the benchmarks within the same cap.
+    timeout-minutes: 330
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - uses: ./.github/actions/setup
+      with:
+        knowledge-token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
+
+    - run: make sync
+
+    # Keyed on the seed file, the lockfile and the tiling recipe.
+    - name: Cache scale record
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: .pytest_cache/d/statistics-scale
+        key: statistics-scale-${{ hashFiles('scripts/seed-networks/eur-validation-run.nc', 'uv.lock', 'tests/support/scale_network.py') }}
+
+    # A red slow suite must not stop the scale suite.
+    - name: Slow suite
+      if: ${{ !cancelled() }}
+      run: make test-slow
+
+    # pytest exits 5 when the marker selects nothing, so a collection bug fails this step.
+    - name: Scale suite
+      if: ${{ !cancelled() }}
+      run: make test-scale PYTEST_ARGS="tests/recordstats/test_scale.py"
+
+    - name: Benchmarks
+      if: ${{ !cancelled() }}
+      run: make bench
+
+    - name: Upload benchmark results
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      with:
+        name: benchmark-results
+        path: .pytest_cache/d/benchmarks/results.json
+        if-no-files-found: ignore

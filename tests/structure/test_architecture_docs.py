@@ -1,7 +1,7 @@
 """Every non-init module under the three Python roots carries a docstring.
 
-Functions are imported straight from scripts.generate_architecture_docs, the
-same way tests/backend/test_settings_docs.py imports scripts.generate_settings_docs.
+Functions are imported straight from tools.generate_architecture_docs, the
+same way tests/backend/test_settings_docs.py imports tools.generate_settings_docs.
 No subprocess, so a red assertion points at the generator, not a script exit
 code.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.generate_architecture_docs import (
+from tools.generate_architecture_docs import (
     FEATURES_ROOT,
     PY_ROOTS,
     MissingDocstringError,

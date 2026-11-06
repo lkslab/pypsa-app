@@ -11,7 +11,7 @@ sqlite database and runs verify_schema, so a revision that does not reproduce
 the models fails here rather than landing in git.
 
 Run directly (never imported):
-    uv run python scripts/regenerate_migration.py [--versions-dir PATH]
+    uv run --no-sync python tools/regenerate_migration.py [--versions-dir PATH]
     make migration
 """
 

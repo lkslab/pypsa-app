@@ -18,16 +18,21 @@ repos:
   - id: check-case-conflict
   - id: mixed-line-ending
 
-    # Python - Ruff
-    # Pinned to pyproject.toml's dev-extra ruff version. Bump both together.
-- repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.16.7
+    # Python - Ruff, from the dev extra so `make check` and the hook share one pin
+- repo: local
   hooks:
-      # Run the linter
-  - id: ruff
-    args: [--fix]
-          # Run the formatter
+  - id: ruff-check
+    name: ruff check
+    entry: uv run --no-sync ruff check --fix --force-exclude
+    language: system
+    types_or: [python, pyi]
+    require_serial: true
   - id: ruff-format
+    name: ruff format
+    entry: uv run --no-sync ruff format --force-exclude
+    language: system
+    types_or: [python, pyi]
+    require_serial: true
 
     # Find common spelling mistakes in comments and docstrings
 - repo: https://github.com/codespell-project/codespell
@@ -67,39 +72,39 @@ repos:
   hooks:
   - id: generate-settings-docs
     name: settings docs are current
-    entry: uv run python scripts/generate_settings_docs.py
+    entry: uv run --no-sync python tools/generate_settings_docs.py
     language: system
-    files: ^(src/pypsa_app/backend/settings\.py|scripts/generate_settings_docs\.py)$
+    files: ^(src/pypsa_app/backend/settings\.py|tools/generate_settings_docs\.py)$
     pass_filenames: false
   - id: generate-architecture-docs
     name: architecture docs are current
-    entry: uv run python scripts/generate_architecture_docs.py
+    entry: uv run --no-sync python tools/generate_architecture_docs.py
     language: system
     pass_filenames: false
-    files: ^(src/(pypsa_app|knowledge|runner|recordstats)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|scripts/generate_architecture_docs\.py|pyproject\.toml)$
+    files: ^(src/(pypsa_app|knowledge|runner|recordstats)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|tools/generate_architecture_docs\.py|pyproject\.toml)$
   - id: route-thinness
     name: routes hold no ORM or session work
-    entry: uv run python scripts/check_route_thinness.py
+    entry: uv run --no-sync python tools/check_route_thinness.py
     language: system
     files: ^src/pypsa_app/backend/api/routes/.*\.py$
     pass_filenames: true
   - id: mode-reads
     name: mode is resolved in Settings only
-    entry: uv run python scripts/check_mode_reads.py
+    entry: uv run --no-sync python tools/check_mode_reads.py
     language: system
     files: ^src/pypsa_app/.*\.py$
     pass_filenames: true
   - id: dump-openapi
     name: openapi.json is current
-    entry: uv run python scripts/dump_openapi.py
+    entry: uv run --no-sync python tools/dump_openapi.py
     language: system
-    files: ^(src/pypsa_app/|scripts/dump_openapi\.py)
+    files: ^(src/pypsa_app/|tools/dump_openapi\.py)
     pass_filenames: false
   - id: generate-schema-types
     name: schema.d.ts is current
-    entry: scripts/generate_schema_types.sh
+    entry: tools/generate_schema_types.sh
     language: system
-    files: ^(src/pypsa_app/|scripts/dump_openapi\.py|scripts/generate_schema_types\.sh|openapi\.json|frontend/app/src/lib/api/schema\.d\.ts)
+    files: ^(src/pypsa_app/|tools/dump_openapi\.py|tools/generate_schema_types\.sh|openapi\.json|frontend/app/src/lib/api/schema\.d\.ts)
     pass_filenames: false
   - id: lint-imports
     name: import contracts hold

@@ -200,8 +200,9 @@ def local_backend_id(api: httpx.Client) -> str:
 def _slurm_backend_id(api: httpx.Client, name: str) -> str:
     """The id of the named slurm compute backend, skipping or failing when absent.
 
-    A no-op skip when the stack under test was booted without `SLURM_STACK=1`
-    (a plain `make test-stack-up`), unless `PYPSA_APP_TEST_REQUIRE_SLURM=1` says
+    A no-op skip when the stack under test was booted without `STACK=slurm`
+    (`STACK=slurm make test-stack-up` boots it, `STACK=slurm make test-integration`
+    runs against it), unless `PYPSA_APP_TEST_REQUIRE_SLURM=1` says
     that absence is itself a failure, mirroring `sandboxed_stack`'s shape and the
     `Integration (KVM)` job's use of `PYPSA_APP_TEST_REQUIRE_SANDBOX`.
     """
@@ -221,7 +222,7 @@ def _slurm_backend_id(api: httpx.Client, name: str) -> str:
 
 @pytest.fixture(scope="session")
 def slurm_backend_id(api: httpx.Client) -> str:
-    """The id of the `slurm` compute backend, present only behind `SLURM_STACK=1`."""
+    """The id of the `slurm` compute backend, present only on a `STACK=slurm` stack."""
     return _slurm_backend_id(api, "slurm")
 
 

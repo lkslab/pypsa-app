@@ -14,14 +14,15 @@ from pathlib import Path
 import pytest
 
 from pypsa_app.backend.settings import KNOWLEDGE_ROOT
-from scripts.preflight import pin_trio
+from tests.support.scripts import load_script
 
 pytestmark = pytest.mark.knowledge
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+preflight = load_script(REPO_ROOT / "scripts" / "preflight.py")
 
 
 def test_pypsa_eur_pin_trio_agrees():
-    trio = pin_trio(REPO_ROOT, KNOWLEDGE_ROOT)
+    trio = preflight.pin_trio(REPO_ROOT, KNOWLEDGE_ROOT)
 
     assert trio.agree, trio.describe()

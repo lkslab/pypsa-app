@@ -17,24 +17,16 @@ MICROVM_OVERLAY := $(if $(KVM_GID),-f compose/compose.microvm.yaml,)
 # isn't in play and nothing needs it.
 GUEST_IMAGE_DEP := $(if $(KVM_GID),guest-image,)
 
-# The Slurm fixture cluster overlay, opt-in since it needs `privileged: true`
-# and is only exercised by the slurm-ssh backend's own tests. Folded into the
-# test stacks only, never the dev stack. A plain teardown (without the knob)
-# still removes it, via test-stack-down's --remove-orphans.
-SLURM_OVERLAY := $(if $(SLURM_STACK),-f compose/compose.slurm.yaml,)
-SLURM_DEP := $(if $(SLURM_STACK),slurm-fixture,)
+# Test stack shape: test (default), isolated or slurm, mutually exclusive.
+STACK ?= test
+$(if $(filter-out test isolated slurm,$(STACK)),$(error STACK must be test, isolated or slurm))
+STACK_OVERLAY := $(if $(filter isolated,$(STACK)),-f compose/compose.headless.yaml,$(if $(filter slurm,$(STACK)),-f compose/compose.slurm.yaml,))
+STACK_DEP := $(if $(filter slurm,$(STACK)),slurm-fixture,)
 
 COMPOSE := docker compose -f compose/compose.yaml $(MICROVM_OVERLAY) --env-file compose/.env.local
 
-# The same stack plus the fixture git server, the test-only env overrides and
-# the scripted fake model (compose.fakellm.yaml) that lets the integration
-# suite drive an assistant turn without a real provider key.
-COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(MICROVM_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
-
-# The test stack isolated for side-by-side runs: reset container names, publish
-# only the API on $$APP_PORT. jarvis-dev headless runs set COMPOSE_PROJECT_NAME
-# and APP_PORT per run so two coexist on one host.
-COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml -f compose/compose.headless.yaml $(MICROVM_OVERLAY) $(SLURM_OVERLAY) --env-file compose/.env.local
+# Test stacks only, never the dev stack.
+COMPOSE_STACK := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(MICROVM_OVERLAY) $(STACK_OVERLAY) --env-file compose/.env.local
 
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.
@@ -44,14 +36,16 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery bench
+.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev knowledge check check-compose migration down logs guest-image slurm-fixture chart-gallery bench
+
+.NOTPARALLEL:
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
 # it to a throwaway database to prove it upgrades cleanly. Recreate any existing
 # database afterwards: the bumped id makes an old one refuse to boot.
 migration:
-	uv run python scripts/regenerate_migration.py
+	uv run --no-sync python tools/regenerate_migration.py
 
 # The assistant's knowledge base ships inside the image from the submodule, and
 # the Dockerfile refuses to build without it. Needs read access to
@@ -74,56 +68,62 @@ dev: knowledge $(GUEST_IMAGE_DEP)
 	@$(FOLLOW)
 	@$(WATCH)
 
-# Every check the repo has, run before committing, ordered fastest-to-fail first.
-# One `uv sync` up front, then `--no-sync`, so all three Python steps share one
-# environment. pre-commit is the lint gate, matching CI's Pre-commit + Mypy job,
-# and includes the lint-imports hook that enforces [tool.importlinter] in
-# pyproject.toml. pytest keeps the stack-dependent suites out via the marker in
-# pyproject.toml.
-# design-lint.sh runs before the frontend lint step since it is the fastest
-# frontend check (grep, no toolchain).
-check:
+PYTEST_ARGS ?=
+
+sync:
 	uv sync --extra dev --extra server
-	uv run --no-sync pre-commit run --all-files
+
+lint:
+	uv run --no-sync pre-commit run --all-files --show-diff-on-failure
+
+typecheck:
 	uv run --no-sync mypy
-	uv run --no-sync pytest -n auto --dist loadgroup
+
+# Later flags win, so `PYTEST_ARGS="-n 0"` runs in-process.
+test:
+	uv run --no-sync pytest -n auto --dist loadgroup $(PYTEST_ARGS)
+
+test-slow:
+	uv run --no-sync pytest -m slow -n auto --dist loadgroup $(PYTEST_ARGS)
+
+test-scale:
+	uv run --no-sync pytest -m scale -v --durations=0 $(PYTEST_ARGS)
+
+# design-lint runs from the repo root, the rest in frontend/app.
+test-frontend:
+	cd frontend/app && { [ -d node_modules ] || npm ci; }
+	cd frontend/app && npm run lint
 	bash scripts/design-lint.sh
 	bash scripts/design-lint-config.sh
-	cd frontend/app && npm run lint
-	cd frontend/app && npm run build
+	cd frontend/app && npx tsc -b
+	cd frontend/app && npm run test:coverage
+	cd frontend/app && npx vite build
+
+# Fastest-to-fail first. Needs Docker for check-compose.
+check: sync lint typecheck test test-frontend check-compose
 
 # Read-path benchmarks, serial on purpose (never `-n`), parallel workers would skew the timings.
 # One process per module: the scale export peaks at ~46 GB on top of what earlier modules hold.
 bench:
 	rm -f .pytest_cache/d/benchmarks/results.json
-	rc=0; for m in tests/benchmarks/test_*.py; do uv run pytest -m benchmark "$$m" -v || rc=1; done; exit $$rc
+	rc=0; for m in tests/benchmarks/test_*.py; do uv run --no-sync pytest -m benchmark "$$m" -v || rc=1; done; exit $$rc
 
 # Rewrites the committed gallery payload fixtures, then renders them to gitignored SVGs under data/chart-gallery/.
 chart-gallery:
 	rm -rf data/chart-gallery
-	UPDATE_GALLERY=1 uv run pytest tests/backend/services/charts/test_gallery.py -q
+	UPDATE_GALLERY=1 uv run --no-sync pytest tests/backend/services/charts/test_gallery.py -q
 	cd frontend/app && GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
 	@echo "open data/chart-gallery/index.html"
 
-# Docker-only, so kept out of `check`, which stays Docker-free.
+# Docker-only.
 check-compose:
 	bash scripts/check_compose.sh
 
-# Builds the one microVM guest image and saves it as
-# data-exec/guest-image/guest.tar (settings load it at boot, or point at a
-# registry reference instead). It lives outside data/, which the api and worker
-# mount whole, so only the exec-host sees it. Every VM the exec-host boots shares
-# it. A prerequisite
-# of dev/test-stack-up on a KVM host, so this needs the script's own
-# staleness check first. Without it, every invocation would rebuild and
-# re-export the multi-GB tarball even when it already reflects the current
-# Dockerfile and pinned tool lock.
+# --check skips the multi-GB rebuild when the tarball is newer than its inputs.
 guest-image:
 	bash scripts/build_guest_image.sh --check || bash scripts/build_guest_image.sh
 
-# Generates the Slurm fixture cluster's SSH key material into
-# data/slurm-fixture/ (idempotent; see the script). A prerequisite of
-# test-stack-up/-isolated only when SLURM_STACK is set.
+# Generates the Slurm fixture cluster's SSH keys (idempotent).
 slurm-fixture:
 	bash scripts/build_slurm_fixture.sh
 
@@ -135,49 +135,25 @@ down:
 logs:
 	@tail -f .compose.log
 
-# Boots the stack the integration and e2e suites run against: `dev` without the
-# log follower and frontend watcher, plus the fixture workflow repo the gitserver
-# container serves.
-test-stack-up: knowledge $(GUEST_IMAGE_DEP) $(SLURM_DEP)
+# For STACK=isolated the caller sets COMPOSE_PROJECT_NAME and APP_PORT.
+test-stack-up: knowledge $(GUEST_IMAGE_DEP) $(STACK_DEP)
 	scripts/build_fixture_repo.sh
-	cd frontend/app && [ -d node_modules ] || npm ci
+	cd frontend/app && { [ -d node_modules ] || npm ci; }
 	cd frontend/app && npx vite build
-	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_TEST) up -d --build --wait
+	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_STACK) up -d --build --wait
 
-# Same stack, isolated for concurrent runs (see COMPOSE_ISO). The caller sets
-# COMPOSE_PROJECT_NAME and APP_PORT; the API lands on 127.0.0.1:$$APP_PORT.
-test-stack-up-isolated: knowledge $(GUEST_IMAGE_DEP) $(SLURM_DEP)
-	scripts/build_fixture_repo.sh
-	cd frontend/app && [ -d node_modules ] || npm ci
-	cd frontend/app && npx vite build
-	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE_ISO) up -d --build --wait
-
-# -v so the next boot starts from an empty database. --remove-orphans so a
-# plain teardown after a SLURM_STACK=1 boot also removes the slurm container:
-# the knob isn't part of this render, so without it "down" leaves the
-# privileged, restart: unless-stopped container running.
+# --remove-orphans also removes the slurm container whatever STACK this render used.
 test-stack-down:
-	$(COMPOSE_TEST) down -v --remove-orphans
+	$(COMPOSE_STACK) down -v --remove-orphans
 
-# Tears down the isolated stack by its COMPOSE_PROJECT_NAME. Same
-# --remove-orphans reasoning as test-stack-down.
-test-stack-down-isolated:
-	$(COMPOSE_ISO) down -v --remove-orphans
+test-stack-logs:
+	$(COMPOSE_STACK) logs --no-color --tail=300
+	docker ps -a
 
-# The black-box suite against the stack `test-stack-up` boots. `-m integration`
-# on the command line overrides the ini's `-m 'not integration'`, which is what
-# keeps these out of a plain `uv run pytest`.
+# pytest exits 5 when the slurm marker selects nothing, so a stack without the fixture fails.
 test-integration:
-	uv run --extra dev --extra server pytest tests/integration -m integration -v
+	uv run --no-sync pytest tests/integration -m $(if $(filter slurm,$(STACK)),"integration and slurm",integration) -v
 
-# The slurm-ssh backend's own tests, against a stack booted with SLURM_STACK=1.
-# pytest exits 5 when a marker selects nothing, so a stack booted without the
-# fixture (the marker selecting no test) fails this job instead of passing green.
-test-integration-slurm:
-	uv run --extra dev --extra server pytest tests/integration -m "integration and slurm" -v
-
-# The browser journeys against the stack `test-stack-up` boots. Run that first.
-# No `--with-deps`, since it shells out to `sudo apt-get` and would prompt for a
-# password here. CI installs the OS deps in its own step.
+# No `--with-deps` (needs sudo), CI installs the OS libraries itself.
 test-e2e:
-	cd e2e && npm ci && npx playwright install chromium && npx playwright test
+	cd e2e && { [ -d node_modules ] || npm ci; } && npm run typecheck && npx playwright install chromium && npx playwright test

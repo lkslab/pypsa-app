@@ -1,1 +1,1 @@
-"""Timed read-path benchmarks with budgets, run by the Statistics scale job."""
+"""Timed read-path benchmarks with budgets, run nightly (`make bench`)."""

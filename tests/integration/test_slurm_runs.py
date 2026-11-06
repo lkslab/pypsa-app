@@ -1,10 +1,11 @@
 """The slurm-ssh backend end to end, against the fixture Slurm cluster.
 
-These drive the `slurm` compute backend (`SLURM_STACK=1`'s `slurm`
-service, `compose/compose.slurm.yaml`) rather than `local`, so a green run
-here proves the whole slurm-ssh chain: the workdir push over rsync, `sbatch`
-submission through the executor plugin, remote console/event tailing back
-over ssh, and `collect` pulling results home, including after a cancel.
+These drive the `slurm` compute backend (the `slurm` service of
+`compose/compose.slurm.yaml`, run with `STACK=slurm make test-integration`)
+rather than `local`, so a green run here proves the whole slurm-ssh chain:
+the workdir push over rsync, `sbatch` submission through the executor
+plugin, remote console/event tailing back over ssh, and `collect` pulling
+results home, including after a cancel.
 """
 
 import re

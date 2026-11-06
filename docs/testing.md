@@ -12,6 +12,15 @@ Four suites, only the first two of which `make check` runs:
 With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; with
 `TEST_REDIS_URL` set, the turn-log contract test also runs against Redis.
 
+CI runs in tiers:
+
+| Tier | When | Jobs |
+|---|---|---|
+| PR | every pull request | lint, compose, frontend, pytest (sqlite), kvm, integration (fakellm) |
+| PR with `ci:full` | a human adds the label, which re-runs the workflow | the PR tier plus integration (kvm) and integration (slurm) |
+| main | every push to main | the PR tier plus pytest (postgres), integration (kvm) and integration (slurm) |
+| nightly | schedule, or manual dispatch | `make test-slow`, `make test-scale`, `make bench`; uploads `benchmark-results` |
+
 ## Layout
 
 - `tests/backend/<pkg>`: mirrors `src/pypsa_app/backend/<pkg>` (`api/routes`, `services/<area>`, `agent`, `models`, ...).
@@ -56,10 +65,10 @@ benchmark and not slow'"`, so a plain `uv run pytest` skips those five and an un
 | `eval` | runs a real model | `EVAL_MODEL_URL`; excluded by default |
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
 | `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
-| `slurm` | needs the Slurm fixture container | a stack booted with `SLURM_STACK=1` |
-| `scale` | statistics over a full-year hourly record | run by the Statistics scale job on pushes to main; excluded by default |
-| `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
-| `slow` | a correctness test too heavy for the PR gate | `uv run pytest tests/recordstats -m slow`; excluded by default, no CI job runs it yet |
+| `slurm` | needs the Slurm fixture container | a stack booted with `STACK=slurm` |
+| `scale` | statistics over a full-year hourly record | nightly workflow (`make test-scale`); excluded by default |
+| `benchmark` | timed read-path cases with budgets | nightly workflow (`make bench`), serial; excluded by default |
+| `slow` | a correctness test too heavy for the PR gate | nightly workflow (`make test-slow`); excluded by default |
 
 `tests/support/knowledge.py` is the one pointer at the fixture tree (`tests/fixtures/knowledge`): `FIXTURE_TREE`, `fixture_knowledge()` and `fixture_policy()`. App tests return `knowledge_dir=str(FIXTURE_TREE)` from their `settings_overrides` fixture.
 
@@ -150,15 +159,15 @@ The integration suite runs in two shapes:
 The base stack runs five services (`api`, `worker`, `exec-host`, `postgres`, `redis`); the worker runs
 the assistant's turns. The stack's assistant talks to a scripted fake model (`tests/support/fakes/fakellm.py`, service
 `fakellm`) instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay. The
-`Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it; `COMPOSE` (the dev stack) and the
+`Makefile`'s `COMPOSE_STACK` always adds it; `COMPOSE` (the dev stack) and the
 preview stacks never do. In-process tests patch `build_model` through `tests/support/agent_llm.patch_build_model`, and stack tests use `fakellm`. Unit tests seed `AgentModel` rows (`seed_agent_models`) rather than fetch `/models`, and only the settings-route tests fake that endpoint (`stub_llm_endpoint`).
 
 **Slurm.** The `slurm-ssh` compute backend has its own opt-in stack shape:
-`SLURM_STACK=1 make test-stack-up` adds a single-node slurmctld/slurmd/slurmdbd fixture cluster
+`STACK=slurm make test-stack-up` adds a single-node slurmctld/slurmd/slurmdbd fixture cluster
 (`tests/integration/fixtures/slurm/`) alongside the base local backend, and
-`make test-integration-slurm` runs only the `pytest.mark.slurm` tests
+`STACK=slurm make test-integration` runs only the `pytest.mark.slurm` tests
 (`-m "integration and slurm"`). `PYPSA_APP_TEST_REQUIRE_SLURM=1` turns the `slurm_backend_id`
-fixture's skip into a failure when the stack was booted without `SLURM_STACK=1`; the Slurm CI job
+fixture's skip into a failure when the stack was booted without `STACK=slurm`; the Slurm CI job
 sets it. The fixture account ships no pixi and a `slurm` Snakemake profile, so the suite covers
 the bootstrap from nothing.
 
@@ -182,5 +191,5 @@ it, safely, once the stack is already up.
 everywhere, no assertions on list length or emptiness.
 
 **Benchmarks.** The read-path benchmarks (`tests/benchmarks`, marker `benchmark`, outside
-`make check`) run serially through `make bench`; budgets, baseline and the record cache's
+`make check`) run serially through `make bench`, which the nightly workflow calls; budgets, baseline and the record cache's
 measured open costs live in [benchmarks.md](benchmarks.md).
