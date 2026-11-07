@@ -143,12 +143,16 @@ def _open_surface(root: Path, forbidden: list[str]) -> list[str] | None:
     """Direct children of the forbidden modules' shared parent, minus those modules.
 
     The parent is the shallowest forbidden module's parent package. None
-    unless every other forbidden module sits at or below it, that package is
-    internal and found under `src/`. A forbidden module deeper in that package
+    if any forbidden module is a wildcard (it forbids the very children this
+    would list as open), or unless every other forbidden module sits at or
+    below that package and it is internal and found under `src/`. A forbidden
+    module deeper in that package
     (`runner.exechost.app`) is a private submodule of an otherwise open child:
     the child stays in the surface, only the shared-parent children that are
     themselves forbidden drop out.
     """
+    if any("*" in mod for mod in forbidden):
+        return None
     parents = {mod.rpartition(".")[0] for mod in forbidden}
     if "" in parents:
         return None
@@ -184,6 +188,8 @@ def _contract_shape(root: Path, contract: dict) -> list[str]:
         surface = _open_surface(root, forbidden)
         if surface is not None:
             lines.append(f"- Open surface: {_code_list(surface)}")
+    elif kind == "independence":
+        lines.append(f"- Modules: {_code_list(contract['modules'])}")
     else:
         msg = f"unknown import-linter contract type {kind!r} in {contract['name']!r}"
         raise ValueError(msg)

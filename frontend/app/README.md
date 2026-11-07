@@ -12,7 +12,7 @@ npm run lint    # oxlint, incl. @shadcn/lint and design/banned-classes
 ```
 
 Regenerate `src/lib/api/schema.d.ts` from the repo root with
-`uv run --no-sync python tools/dump_openapi.py && tools/generate_schema_types.sh`, both enforced by pre-commit.
+`uv run --no-sync pre-commit run dump-openapi --all-files; uv run --no-sync pre-commit run generate-schema-types --all-files`, both enforced by pre-commit.
 
 ## The shape of the app
 

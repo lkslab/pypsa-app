@@ -235,7 +235,7 @@ type = "layers"
 layers = [
     "pypsa_app.backend.api : pypsa_app.backend.agent",
     "pypsa_app.backend.services",
-    "pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows",
+    "pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows : pypsa_app.backend.listing",
     "pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop",
     "pypsa_app.backend.database | pypsa_app.backend.models",
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge",
@@ -255,7 +255,8 @@ source_modules = [
     "pypsa_app.backend.observability",
     "pypsa_app.backend.process",
 ]
-forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+# The `api` half belongs to `backend-layers` now that every source sits below `api`.
+forbidden_modules = ["fastapi"]
 
 [[tool.importlinter.contracts]]
 name = "settings-is-a-leaf"
@@ -270,9 +271,9 @@ ignore_imports = ["pypsa_app.backend.settings -> pypsa_app.backend.workflows.pro
 name = "schemas-are-pure"
 type = "forbidden"
 source_modules = ["pypsa_app.backend.schemas"]
+# `:` siblings may import each other, `database`, `jobs` and `liveness` sit below
+# `schemas`, and `settings` is outside the layers, so the layers imply none of those halves.
 forbidden_modules = [
-    "pypsa_app.backend.services",
-    "pypsa_app.backend.api",
     "pypsa_app.backend.workdir",
     "pypsa_app.backend.auth",
     "pypsa_app.backend.settings",
@@ -308,6 +309,35 @@ forbidden_modules = ["datarecord"]
 allow_indirect_imports = true
 ignore_imports = ["pypsa_app.backend.workdir.record -> datarecord"]
 
+
+[[tool.importlinter.contracts]]
+name = "recordstats-door"
+type = "forbidden"
+source_modules = ["pypsa_app", "runner", "knowledge"]
+forbidden_modules = ["recordstats.*"]
+# Outside `recordstats`, code uses only `from recordstats import ...`, direct imports only.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "routes-are-independent"
+type = "independence"
+# A route delegates to a service or an `api/` helper, never to another route module.
+modules = ["pypsa_app.backend.api.routes.*"]
+
+[[tool.importlinter.contracts]]
+name = "route-subpackages-are-independent"
+type = "independence"
+# `routes.*.*` covers every route subpackage, so a new one is guarded. A
+# subpackage's `__init__.py` is the package itself, outside its own `*`, so the
+# aggregators need no ignore.
+modules = ["pypsa_app.backend.api.routes.*.*"]
+
+[[tool.importlinter.contracts]]
+name = "models-is-a-leaf"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.models"]
+# The wildcard matches submodules only, so the bare package never overlaps the source.
+forbidden_modules = ["pypsa_app.backend.*", "pypsa_app.worker", "pypsa_app.cli"]
 
 [[tool.importlinter.contracts]]
 name = "recordstats-standalone"
@@ -504,14 +534,13 @@ ignore = [
     'ANN',      # flake8-annotations
     'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
-"src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
-"src/runner/**" = ['TID251']
+"src/pypsa_app/backend/api/error_handlers.py" = ['TID251'] # lifts the HTTPException ban, the API layer speaks HTTP
 # Relative imports are the only form that resolves both in-repo and deployed.
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
-"src/recordstats/**" = ['TID251']
-"src/pypsa_app/backend/workdir/record.py" = ['TID251']
-"src/pypsa_app/backend/workdir/git.py" = ['TID251']
-"tests/**" = ['TID251']
+"src/recordstats/**" = ['TID251'] # lifts the datarecord ban
+"src/pypsa_app/backend/workdir/record.py" = ['TID251'] # lifts the datarecord ban
+"src/pypsa_app/backend/workdir/git.py" = ['TID251'] # lifts the run_git ban
+"tests/**" = ['TID251'] # lifts all three bans, tests exercise the doors
 
 [tool.ruff.lint.pylint]
 max-args = 7

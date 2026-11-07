@@ -89,7 +89,7 @@ dev: knowledge $(GUEST_IMAGE_DEP)
 PYTEST_ARGS ?=
 
 sync:
-	uv sync --extra dev --extra server
+	uv sync --locked --extra dev --extra server
 
 lint:
 	cd frontend/app && { [ -d node_modules ] || npm ci; }
