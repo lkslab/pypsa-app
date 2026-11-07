@@ -1,4 +1,8 @@
-"""Every non-init module under the three Python roots carries a docstring.
+"""Every Python module the architecture doc indexes carries a docstring.
+
+That covers the non-init modules under the four Python roots and the
+`tests/structure` rule modules. The rules index and the full package
+docstrings are tested over a scaffolded tree.
 
 Functions are imported straight from tools.generate_architecture_docs, the
 same way tests/backend/test_settings_docs.py imports tools.generate_settings_docs.
@@ -14,6 +18,7 @@ import pytest
 from tools.generate_architecture_docs import (
     FEATURES_ROOT,
     PY_ROOTS,
+    STRUCTURE_ROOT,
     MissingDocstringError,
     generate_architecture_docs,
 )
@@ -39,11 +44,12 @@ layers = ["pkg.a", "pkg.b"]
 
 
 def _scaffold(tmp_path: Path, pyproject: str = _MINIMAL_PYPROJECT) -> None:
-    """A minimal tmp tree: the Python roots, the features root and a pyproject."""
+    """A minimal tmp tree: Python roots, features and structure roots, a pyproject."""
     (tmp_path / "pyproject.toml").write_text(pyproject)
     for py_root in PY_ROOTS:
         _write_module(tmp_path / py_root / "__init__.py", f"{py_root} package.")
     (tmp_path / FEATURES_ROOT).mkdir(parents=True, exist_ok=True)
+    (tmp_path / STRUCTURE_ROOT).mkdir(parents=True, exist_ok=True)
 
 
 def test_module_without_docstring_raises_missing_docstring_error(
@@ -101,6 +107,9 @@ def test_every_non_init_module_appears_exactly_once() -> None:
     seen: list[str] = []
     current_dir: str | None = None
     for line in doc.splitlines():
+        if line.startswith("## "):
+            current_dir = None
+            continue
         if line.startswith("### "):
             current_dir = line.removeprefix("### ").strip()
             continue
@@ -236,3 +245,59 @@ def test_missing_contracts_section_fails_fast(tmp_path: Path) -> None:
     _scaffold(tmp_path, "[project]\nname = 'x'\n")
     with pytest.raises(ValueError, match="importlinter"):
         generate_architecture_docs(root=tmp_path)
+
+
+def _rules_lines(doc: str) -> list[str]:
+    section = doc.split("## Rules\n", 1)[1].split("\n## ", 1)[0]
+    return [ln for ln in section.splitlines() if ln.startswith("- ")]
+
+
+def test_structure_module_without_docstring_raises(tmp_path: Path) -> None:
+    _scaffold(tmp_path)
+    _write_module(tmp_path / STRUCTURE_ROOT / "test_x.py", None)
+
+    with pytest.raises(MissingDocstringError) as exc_info:
+        generate_architecture_docs(root=tmp_path)
+
+    assert "tests/structure/test_x.py" in str(exc_info.value)
+
+
+def test_structure_module_appears_once_with_first_paragraph(tmp_path: Path) -> None:
+    _scaffold(tmp_path)
+    _write_module(
+        tmp_path / STRUCTURE_ROOT / "test_x.py", "The x rule.\n\nWhy it holds."
+    )
+    _write_module(tmp_path / STRUCTURE_ROOT / "walker.py", None)
+    _write_module(tmp_path / STRUCTURE_ROOT / "__init__.py", None)
+
+    doc = generate_architecture_docs(root=tmp_path)
+
+    assert _rules_lines(doc) == ["- `tests/structure/test_x.py`: The x rule."]
+    assert "Why it holds." not in doc
+    assert "walker.py" not in doc
+
+
+def test_package_docstring_renders_every_paragraph(tmp_path: Path) -> None:
+    _scaffold(tmp_path)
+    pkg = tmp_path / "src" / "pypsa_app" / "widgets"
+    _write_module(pkg / "__init__.py", "Widgets package.\n\nSecond\nparagraph.")
+    _write_module(pkg / "gears.py", "Gears module.\n\nModule detail.")
+
+    doc = generate_architecture_docs(root=tmp_path)
+
+    section = doc.split("### src/pypsa_app/widgets\n", 1)[1].split("\n### ", 1)[0]
+    assert "Widgets package.\n\nSecond paragraph.\n" in section
+    assert "- `gears.py`: Gears module." in section
+    assert "Module detail." not in doc
+
+
+def test_real_rules_section_lists_every_structure_test() -> None:
+    doc = generate_architecture_docs(root=REPO_ROOT)
+    expected = sorted(
+        f"{STRUCTURE_ROOT}/{p.name}"
+        for p in (REPO_ROOT / STRUCTURE_ROOT).glob("test_*.py")
+    )
+    seen = sorted(
+        m.group(1) for ln in _rules_lines(doc) if (m := re.match(r"^- `([^`]+)`:", ln))
+    )
+    assert seen == expected

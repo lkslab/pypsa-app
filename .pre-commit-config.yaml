@@ -84,7 +84,7 @@ repos:
     entry: uv run --no-sync python tools/generate_architecture_docs.py
     language: system
     pass_filenames: false
-    files: ^(src/(pypsa_app|knowledge|runner|recordstats)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|tools/generate_architecture_docs\.py|pyproject\.toml)$
+    files: ^(src/(pypsa_app|knowledge|runner|recordstats)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|tests/structure/[^/]+\.py|tools/generate_architecture_docs\.py|pyproject\.toml)$
   - id: dump-openapi
     name: openapi.json is current
     entry: uv run --no-sync python tools/dump_openapi.py

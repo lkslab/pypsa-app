@@ -1,4 +1,4 @@
-"""Query the assistant's policy registry, the knowledge base's `policy/` CSV tables.
+"""Query the assistant's policy registry, the knowledge tree's `policy/*.csv` tables.
 
 A `Policy` handle bound to a root resolves a technology alias, brackets a
 milestone year, ranks scenarios and unions bloc rows into a member state's

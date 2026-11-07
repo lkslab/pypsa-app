@@ -40,14 +40,15 @@ proves a path stays off the network.
 `src/pypsa_app/backend/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
 constants:
 
-- `SYSTEM.md`, the root.
-- `agents/<name>.md`, agent configs (frontmatter plus body); `assistant` is the one primary.
+- `primary.md`, the root.
+- `subagents/<name>.md`, subagent configs (frontmatter plus body); `diagnostician` is the one.
+- `families/<name>.md`, the instruction text of each tool family.
 - `skills/<name>/SKILL.md`. `study`, the interview method for a project session, is one: the model
   loads it mid-turn with `load_skill`, which adds its body and its name to the turn's skill set, with no `allowed-tools`; the study family's gate reads that set.
 - `fragments/<name>.md`, composable text that code renders with the values only it has (paths,
   workflow urls, monitor state).
 
-`src/pypsa_app/backend/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
+`src/pypsa_app/backend/agent/tree.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
 import, so a malformed file refuses to boot instead of failing at first use; tests point
 `load_tree` at fixture trees under `tests/fixtures/context/`. `src/pypsa_app/backend/agent/instructions.py` composes each
 turn's instructions from `TREE`, and `primary.py` gates the tools two ways, and a tool shows up only while the turn has not halted

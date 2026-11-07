@@ -19,7 +19,7 @@ CI runs in tiers:
 | PR | every pull request | lint, compose, frontend, pytest (sqlite), kvm, integration (fakellm) |
 | PR with `ci:full` | a human adds the label, which re-runs the workflow | the PR tier plus integration (kvm) and integration (slurm) |
 | main | every push to main | the PR tier plus pytest (postgres), integration (kvm) and integration (slurm) |
-| nightly | schedule, or manual dispatch | `make test-slow`, `make test-scale`, `make bench`; uploads `benchmark-results` |
+| nightly | schedule, or manual dispatch | on `ubuntu-latest` under a 330-minute cap: `make test-slow`, then `make test-scale` on `tests/recordstats/test_scale.py`, then `make bench`, each step running even when an earlier one failed; uploads `benchmark-results`. The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
 
 ## Layout
 
@@ -194,6 +194,60 @@ it, safely, once the stack is already up.
 **Re-runnable.** Both stack suites run against a stack that is never reset: unique names
 everywhere, no assertions on list length or emptiness.
 
-**Benchmarks.** The read-path benchmarks (`tests/benchmarks`, marker `benchmark`, outside
-`make check`) run serially through `make bench`, which the nightly workflow calls; budgets, baseline and the record cache's
-measured open costs live in [benchmarks.md](benchmarks.md).
+## Benchmarks
+
+Timed cases over the record read path: opening a record, rendering charts and
+statistics, and netCDF export. They live in `tests/benchmarks`, carry the
+`benchmark` marker, and run outside plain `pytest` and `make check`.
+
+Every case runs against two records: `scale`, the 8760-snapshot full-year
+hourly network (built into the gitignored `.pytest_cache/d/statistics-scale` on
+first use, which takes minutes), and `small`, `tests/fixtures/networks/eur_mini.nc`.
+A case id is `<area>.<what>.<scale|small>`. Each case does one untimed warmup
+call, then times `repeat` calls (20 for the open cases and, at `small`, the
+renders and routes; 5 at `scale` for renders and routes; 3 at `scale` and 10 at
+`small` for export; 50 for cache hits). With fewer than 20 samples the p95 is
+the maximum.
+
+| ids | measures |
+|---|---|
+| `open.miss.*` | `open_record(path)` entered and left with the record cache cleared before each call: a cold open that builds `RecordViews` and closes it again |
+| `open.hit.*` | the same on a warm cache: a cursor off the shared views |
+| `open.first_views.*` | a cold `open_record` plus a count over the first static view and the first output view, the first work any statistic does (it builds those views lazily) |
+| `map.geo.*` | `network_map(path, None)`: the geo response of a warm record |
+| `map.values.static.*` | `network_source_values` for `s:optimal_capacity` on the `bus` target, no step |
+| `map.values.stepped.*` | the same for `s:energy_balance` with `step="W"` |
+| `render.<case>.*` | one `render_cached` miss per `BENCH_CASES` entry (`tests/benchmarks/chart_cases.py`: every chart source and form but the attribute heatmap), chart LRU cleared before each call |
+| `multi.statistics_bar.<k>.*` | the `statistics_bar` render over k networks (k = 1, 2, 4, 8), LRU cleared each call |
+| `multi.facet_network.<k>.*` | the same query as a `stacked_bar` with `facet="network"` over k networks (k = 2, 4, 8; one network has nothing to facet by), LRU cleared each call; same budget as `multi.statistics_bar.<k>.*`, being the same compute plus a compiler pass |
+| `multi.compute.<k>.*` | `compute_statistics` alone on the same query, no chart on top |
+| `cache.hit.*` | a repeat `render_cached` served by the chart LRU |
+| `export.nc.*` | `export_netcdf` of the record |
+
+A faceted render computes statistics once for all its networks: the panels fan
+out from one frame, not from one request each. A non-timed test spies
+`compute_statistics` and asserts a 4-network facet calls it exactly once.
+
+`cache.redis_hit.*` also exists but only runs when `TEST_REDIS_URL` is set, so
+it has no budget. The k-network cases reuse one record path k times, so the
+operating system's page cache serves every network after the first: they
+measure k times the CPU work and not k times the disk reads, which is
+optimistic for k distinct networks.
+
+**Running.** `make bench` runs each module serially in its own
+`uv run --no-sync pytest -m benchmark <module> -v` process. Never add `-n`:
+parallel workers skew the timings. A full run takes 70 to 90 minutes, nearly
+all of it export at scale.
+
+**Results.** The per-case table prints at the end of each module's run, and
+every run merges its cases into `.pytest_cache/d/benchmarks/results.json`,
+replacing the entries it re-measured; `make bench` clears the file first. The
+nightly workflow uploads it as the `benchmark-results` artifact.
+
+**Budgets.** `BUDGETS[case] = max(0.02, 3 x p95)`, where p95 is the higher of
+two measuring passes, rounded up to two significant figures (35 for 34.59,
+0.027 for 0.0264). A case without a budget is measured and never fails. The
+budgets are literals in `tests/benchmarks/budgets.py`, whose docstring gives
+the rationale, and `tests/backend/services/charts/test_bench_budgets.py` fails
+when a case id exported by a benchmark module has no budget or a budget names
+a case that no longer exists.

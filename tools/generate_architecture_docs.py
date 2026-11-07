@@ -3,7 +3,8 @@
 Walks the `PY_ROOTS` (`src/pypsa_app`, `src/knowledge`, `src/runner`,
 `src/recordstats`), skipping `src/pypsa_app/knowledge`,
 `src/pypsa_app/backend/alembic` and any `__pycache__`, and renders one
-section per directory listing each module's first docstring paragraph, then
+section per package directory: the package's `__init__` docstring in full,
+every paragraph, then each module's first docstring paragraph. It then
 walks `frontend/app/src/features` and renders one bullet per feature
 barrel's leading `/** ... */` comment. Every
 non-`__init__` Python module under those roots, and every feature
@@ -14,6 +15,12 @@ docstring/barrel-comment freshness check.
 Also renders every contract declared under `[tool.importlinter]` in
 `pyproject.toml` (name, type, shape, every `ignore_imports` entry verbatim) as
 an `## Import contracts` section, so a contract edit shows up as a doc diff.
+
+After the contracts, a `## Rules` section lists every `tests/structure`
+module except the `STRUCTURE_HELPERS` with the first paragraph of its
+docstring, so the structural rules are indexed from the tests that enforce
+them. A structure module without a docstring raises `MissingDocstringError`
+too.
 """
 
 import ast
@@ -34,6 +41,8 @@ PY_ROOTS = [
 ]
 SKIP_DIR_PREFIXES = ("src/pypsa_app/knowledge", "src/pypsa_app/backend/alembic")
 FEATURES_ROOT = "frontend/app/src/features"
+STRUCTURE_ROOT = "tests/structure"
+STRUCTURE_HELPERS = ("__init__.py", "walker.py")
 
 REGEN_NOTE = (
     "Generated from module docstrings and feature-barrel comments; "
@@ -56,11 +65,30 @@ def _first_paragraph(docstring: str) -> str:
     return _collapse(docstring.strip().split("\n\n", 1)[0])
 
 
+def _docstring(path: Path) -> str | None:
+    return ast.get_docstring(ast.parse(path.read_text()))
+
+
 def _module_doc(path: Path) -> str | None:
     """First docstring paragraph of a Python module, or None when it has none."""
-    tree = ast.parse(path.read_text())
-    doc = ast.get_docstring(tree)
+    doc = _docstring(path)
     return _first_paragraph(doc) if doc else None
+
+
+def _required_module_doc(path: Path, root: Path) -> str:
+    doc = _module_doc(path)
+    if doc is None:
+        msg = f"{path.relative_to(root).as_posix()} has no module docstring"
+        raise MissingDocstringError(msg)
+    return doc
+
+
+def _package_paragraphs(init: Path) -> list[str]:
+    """Every paragraph of a package docstring, each collapsed to one line."""
+    doc = _docstring(init)
+    if not doc:
+        return []
+    return [_collapse(par) for par in doc.strip().split("\n\n") if par.strip()]
 
 
 def _is_skipped(rel_dir: str) -> bool:
@@ -71,7 +99,7 @@ def _is_skipped(rel_dir: str) -> bool:
 
 
 def _module_dirs(root: Path, py_root: str) -> list[Path]:
-    """Directories under py_root holding at least one non-init module, sorted."""
+    """Directories under py_root holding an `__init__.py` or a module, sorted."""
     result = []
     for dirpath, dirnames, filenames in os.walk(root / py_root):
         rel_dir = Path(dirpath).relative_to(root).as_posix()
@@ -79,7 +107,7 @@ def _module_dirs(root: Path, py_root: str) -> list[Path]:
             dirnames[:] = []
             continue
         dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
-        if any(f.endswith(".py") and f != "__init__.py" for f in filenames):
+        if any(f.endswith(".py") for f in filenames):
             result.append(Path(dirpath))
     return sorted(result)
 
@@ -92,23 +120,36 @@ def _py_section(root: Path, py_root: str) -> list[str]:
         lines.append("")
         init = directory / "__init__.py"
         if init.exists():
-            intro = _module_doc(init)
-            if intro:
-                lines.append(intro)
+            for paragraph in _package_paragraphs(init):
+                lines.append(paragraph)
                 lines.append("")
         modules = sorted(
             p
             for p in directory.iterdir()
             if p.suffix == ".py" and p.name != "__init__.py"
         )
-        for module in modules:
-            doc = _module_doc(module)
-            if doc is None:
-                rel_module = module.relative_to(root).as_posix()
-                msg = f"{rel_module} has no module docstring"
-                raise MissingDocstringError(msg)
-            lines.append(f"- `{module.name}`: {doc}")
-        lines.append("")
+        if modules:
+            lines += [f"- `{m.name}`: {_required_module_doc(m, root)}" for m in modules]
+            lines.append("")
+    return lines
+
+
+def _rules_section(root: Path) -> list[str]:
+    lines = [
+        "## Rules",
+        "",
+        f"Each line is the first paragraph of a `{STRUCTURE_ROOT}` module's docstring.",
+        "",
+    ]
+    modules = sorted(
+        p
+        for p in (root / STRUCTURE_ROOT).glob("*.py")
+        if p.name not in STRUCTURE_HELPERS
+    )
+    for module in modules:
+        rel = module.relative_to(root).as_posix()
+        lines.append(f"- `{rel}`: {_required_module_doc(module, root)}")
+    lines.append("")
     return lines
 
 
@@ -217,6 +258,7 @@ def _contracts_section(root: Path) -> list[str]:
 def generate_architecture_docs(root: Path = ROOT) -> str:
     lines = ["# Architecture", "", REGEN_NOTE, ""]
     lines += _contracts_section(root)
+    lines += _rules_section(root)
     for py_root in PY_ROOTS:
         lines += _py_section(root, py_root)
     lines += _frontend_section(root)

@@ -151,7 +151,7 @@ Both steps are enforced by pre-commit.
 **Layout** (paths below relative to `frontend/app/`):
 
 - `src/features/<domain>/` — one directory per domain (networks, projects, runs, reports,
-  assistant, admin, auth, settings, tasks, changes, …). Each exposes a
+  assistant, admin, auth, settings, …). Each exposes a
   curated `index.ts` barrel: named re-exports only, no `export *`. A module reached only through
   a dynamic `import()` (dialogs/confirms opened from `AppDialogs.tsx`, lazy tab panels) stays off
   the barrel, and a feature reached only that way may have none —
@@ -169,7 +169,7 @@ Both steps are enforced by pre-commit.
   slash menu's Chart item inserts a chart definition into the document.
 - `src/workspace/` — the one tabbed surface: the engine behind `/projects/:projectId/*`. `kinds.ts`
   is the one table of tab kinds, `store.ts` the tab store, `codec.ts` the URL codec (`tabHref`,
-  `resolveLocation`), `open.ts` the programmatic `openTab`, `UrlSync.tsx` the only writer of the
+  `resolveLocation`), `actions.ts` the programmatic `openTab`, `UrlSync.tsx` the only writer of the
   router from the store; `EditorArea`, `EditorGroup`, `TabStrip`, `TabPage`, `SectionBar`,
   `Toolbar`, `WorkspaceShell` and `WorkspaceFrame` render it. One barrel, `index.ts`.
 - `src/shell/` — the app chrome: `RootLayout` (auth gate), `AppShell`, sidebar and explorer (pure

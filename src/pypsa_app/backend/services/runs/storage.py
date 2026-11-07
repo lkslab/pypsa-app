@@ -2,8 +2,8 @@
 
 The run job appends the compute backend's console tail to a run's ``stdout.log``, and
 ``services/runs/logs.py`` and the agent's failed-run resume context read it. The only
-module allowed to read ``settings.runs_path`` directly (``tests/test_layering.py`` pins
-it).
+module allowed to read ``settings.runs_path`` directly
+(``tests/structure/test_layering.py`` pins it).
 """
 
 from __future__ import annotations
