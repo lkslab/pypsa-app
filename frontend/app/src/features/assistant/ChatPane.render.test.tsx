@@ -63,7 +63,11 @@ const userMessage = (id: string, text: string): TestMessage => ({
   created_at: "2026-08-17T09:29:00Z",
 })
 
-const assistantMessage = (id: string, text: string, status: TestMessage["status"] = "complete"): TestMessage => ({
+const assistantMessage = (
+  id: string,
+  text: string,
+  status: TestMessage["status"] = "complete",
+): TestMessage => ({
   id,
   role: "assistant",
   parts: { version: 1, parts: text ? [{ type: "text", text }] : [] },
@@ -82,7 +86,11 @@ const view = (): AgentSession => ({
   updated_at: "2026-08-17T09:00:00Z",
   seq: "0",
   monitors: [],
-  messages: [userMessage("u1", "First question"), assistantMessage("a1", "First answer"), assistantMessage("live-1", "", "streaming")],
+  messages: [
+    userMessage("u1", "First question"),
+    assistantMessage("a1", "First answer"),
+    assistantMessage("live-1", "", "streaming"),
+  ],
 })
 
 function Host() {
@@ -107,7 +115,9 @@ describe("ChatPane render cost", () => {
     await waitFor(() => expect(renderCounts.get("a1")).toBeGreaterThan(0))
     // Let the query fetch and the stream's snapshot land and merge first.
     await waitFor(() =>
-      expect(http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH)).toHaveLength(2),
+      expect(http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH)).toHaveLength(
+        2,
+      ),
     )
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20))

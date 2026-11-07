@@ -79,7 +79,7 @@ jobs:
       with:
         knowledge: "false"
 
-    # Lint, design lint, type-check, coverage tests and the build.
+    # Coverage tests and the build.
     - run: make test-frontend
 
     # v8 writes paths as `src/...`, but codecov.yml's `frontend` flag matches

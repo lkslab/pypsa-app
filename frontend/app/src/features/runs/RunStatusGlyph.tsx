@@ -8,5 +8,12 @@ export function RunStatusGlyph({ desc }: { desc: { runId: string } }) {
   if (!run) return null
   const label = runStatusLabel(run.status, run.cancelling)
   const title = run.status_reason ? `${label}: ${run.status_reason}` : label
-  return <RunStatusDot status={run.status} cancelling={run.cancelling} title={title} className="size-3" />
+  return (
+    <RunStatusDot
+      status={run.status}
+      cancelling={run.cancelling}
+      title={title}
+      className="size-3"
+    />
+  )
 }

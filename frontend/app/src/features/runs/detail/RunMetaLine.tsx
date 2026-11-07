@@ -66,7 +66,11 @@ export function RunMetaLine({
       </Dotted>
       {run.started_at && (
         <Dotted>
-          <DurationChip startedAt={run.started_at} completedAt={run.completed_at} terminal={terminal} />
+          <DurationChip
+            startedAt={run.started_at}
+            completedAt={run.completed_at}
+            terminal={terminal}
+          />
         </Dotted>
       )}
       <Dotted>

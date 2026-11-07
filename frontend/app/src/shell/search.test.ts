@@ -41,9 +41,7 @@ describe("searchCommandGroups", () => {
   })
 
   it("ranks better matches first within a group", () => {
-    const groups: [string, Command[]][] = [
-      ["G", [cmd("1", "beta alpha"), cmd("2", "alpha beta")]],
-    ]
+    const groups: [string, Command[]][] = [["G", [cmd("1", "beta alpha"), cmd("2", "alpha beta")]]]
     // `alpha beta` matches `al` at the string start, `beta alpha` only at a word jump.
     expect(labels(searchCommandGroups(groups, "al"))).toEqual([["G", ["alpha beta", "beta alpha"]]])
   })

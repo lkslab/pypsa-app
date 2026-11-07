@@ -12,7 +12,11 @@ function withRevenue(): ChartRenderResponse {
   const root = payload.data.root
   const group = root.children?.[0]
   if (!group) throw new Error("expected a group")
-  const revenue = { ...group, name: "H2", children: [{ name: "electrolysis", dimension: "carrier", value: -250, children: [] }] }
+  const revenue = {
+    ...group,
+    name: "H2",
+    children: [{ name: "electrolysis", dimension: "carrier", value: -250, children: [] }],
+  }
   return { ...payload, data: { ...payload.data, root: { ...root, children: [group, revenue] } } }
 }
 
@@ -37,7 +41,12 @@ describe("compileCostTreemap", () => {
     expect(leaf?.label?.color).toBe(inkOn(fill, "#0b0b0b", "#ffffff"))
     const surface = chartTheme(false).surface
     expect(panel.itemStyle).toMatchObject({ color: surface, borderColor: surface })
-    expect(panel.levels?.[0].itemStyle).toMatchObject({ gapWidth: 3, borderWidth: 0, color: surface, borderColor: surface })
+    expect(panel.levels?.[0].itemStyle).toMatchObject({
+      gapWidth: 3,
+      borderWidth: 0,
+      color: surface,
+      borderColor: surface,
+    })
     expect(panel.upperLabel?.color).toBe(chartTheme(false).ink)
     expect(panel.breadcrumb?.show).toBe(false)
     expect(height).toBe(340 + 3 * 4)
@@ -60,10 +69,14 @@ describe("compileCostTreemap", () => {
 
   it("fits both panels into a given height", () => {
     const payload = withRevenue()
-    const { option, height } = compileChart(payload, compileOptions(payload, false, { height: 400 }))
+    const { option, height } = compileChart(
+      payload,
+      compileOptions(payload, false, { height: 400 }),
+    )
     expect(height).toBe(400)
     const [costs, revenues] = seriesOf(option)
-    if (costs.type !== "treemap" || revenues.type !== "treemap") throw new Error("expected treemap series")
+    if (costs.type !== "treemap" || revenues.type !== "treemap")
+      throw new Error("expected treemap series")
     const bottom = Number(revenues.top) + Number(revenues.height)
     expect(bottom).toBeLessThanOrEqual(400 - 12 + 1)
     expect(Number(costs.top) + Number(costs.height)).toBeLessThanOrEqual(Number(revenues.top))

@@ -16,7 +16,10 @@ function pointInPolygon(p: LngLat, poly: readonly LngLat[]): boolean {
 }
 
 /** Ids of the points that fall inside `polygon`, in input order. */
-export function lassoHits(points: readonly { id: string; position: LngLat }[], polygon: readonly LngLat[]): string[] {
+export function lassoHits(
+  points: readonly { id: string; position: LngLat }[],
+  polygon: readonly LngLat[],
+): string[] {
   const hits: string[] = []
   for (const point of points) {
     if (pointInPolygon(point.position, polygon)) hits.push(point.id)

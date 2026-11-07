@@ -151,9 +151,7 @@ interface ToolSectionProps {
 function ToolSection({ label, dataSlot, className, children }: ToolSectionProps) {
   return (
     <div data-slot={dataSlot} className={cn("flex flex-col gap-1", className)}>
-      <span className="text-xs font-medium text-muted-foreground">
-        {label}
-      </span>
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
       {children}
     </div>
   )

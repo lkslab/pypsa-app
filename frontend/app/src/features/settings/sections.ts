@@ -42,7 +42,10 @@ const DEFS: Record<SettingsSectionId, Omit<SettingsSectionDef, "id">> = {
   },
 }
 
-export const SETTINGS_SECTIONS: SettingsSectionDef[] = SETTINGS_SECTION_IDS.map((id) => ({ id, ...DEFS[id] }))
+export const SETTINGS_SECTIONS: SettingsSectionDef[] = SETTINGS_SECTION_IDS.map((id) => ({
+  id,
+  ...DEFS[id],
+}))
 
 /** An explicit request wins, or General when this mode lacks it, then the last section used, then General. */
 export function resolveSection(

@@ -17,7 +17,10 @@
         } catch (e) {
           /* unreadable storage: keep the default */
         }
-        if (theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches))
+        if (
+          theme === "dark" ||
+          (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
+        )
           document.documentElement.classList.add("dark")
       })()
     </script>

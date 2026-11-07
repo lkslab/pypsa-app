@@ -9,7 +9,13 @@ import {
 } from "@/components/ui/breadcrumb"
 import { Input } from "@/components/ui/input"
 
-export function PathBar({ path, onNavigate }: { path: string; onNavigate: (path: string) => void }) {
+export function PathBar({
+  path,
+  onNavigate,
+}: {
+  path: string
+  onNavigate: (path: string) => void
+}) {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(path)
 

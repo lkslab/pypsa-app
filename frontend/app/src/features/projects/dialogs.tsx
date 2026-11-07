@@ -61,8 +61,8 @@ export function OpenLocalDialog({ onOpenChange }: DialogProps<"open-local">) {
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Pick a workflow checkout to import as a project, or a network file (.nc, .h5, .xlsx)
-            to open as a new project. Nothing next to the original is copied or changed.
+            Pick a workflow checkout to import as a project, or a network file (.nc, .h5, .xlsx) to
+            open as a new project. Nothing next to the original is copied or changed.
           </DialogDescription>
         </DialogHeader>
         <FileChooser
@@ -71,7 +71,9 @@ export function OpenLocalDialog({ onOpenChange }: DialogProps<"open-local">) {
           busy={busy}
           onConfirm={confirm}
           footerStart={
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
           }
         />
       </DialogContent>
@@ -117,7 +119,9 @@ function EditProjectTabs({
 }) {
   // A non-owner has nothing to do on General (every field there is disabled),
   // so the dialog opens straight on Members unless the request named a tab.
-  const [tab, setTab] = useState(initialTab ?? (canOwn(project.effective_role) ? "general" : "members"))
+  const [tab, setTab] = useState(
+    initialTab ?? (canOwn(project.effective_role) ? "general" : "members"),
+  )
   const update = useUpdateProject(project.id)
   // Held here so the footer below the tabs can gate Save on it.
   const [form, setForm] = useState<ProjectDraft>({
@@ -161,7 +165,9 @@ function EditProjectTabs({
       <DialogFooter>
         {tab === "general" ? (
           <>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
             <Button
               type="submit"
               form={EDIT_PROJECT_FORM}
@@ -175,7 +181,9 @@ function EditProjectTabs({
         ) : (
           <>
             {canOwn(project.effective_role) && (
-              <span className="text-xs text-muted-foreground md:mr-auto">Changes apply immediately.</span>
+              <span className="text-xs text-muted-foreground md:mr-auto">
+                Changes apply immediately.
+              </span>
             )}
             <DialogClose render={<Button className="min-w-24" />}>Done</DialogClose>
           </>
@@ -283,7 +291,7 @@ export function DeleteProjectDialog({ request, onOpenChange }: DialogProps<"dele
 
   const groups = [
     { label: "network", items: (networks?.data ?? []).map((n) => n.name) },
-        { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
+    { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
     { label: "report", items: (contents?.reports ?? []).map((r) => r.name) },
     { label: "chat", items: (contents?.sessions ?? []).map((s) => s.name) },
   ].filter((g) => g.items.length > 0)

@@ -41,7 +41,8 @@ const cells = (container: HTMLElement) => [
 /** The margin ordinal, the cell's first child. */
 const ordinal = (cell: HTMLElement) => cell.firstElementChild?.textContent
 
-const outputSlot = (cell: HTMLElement) => cell.querySelector('[data-slot="cell-output"]') as HTMLElement
+const outputSlot = (cell: HTMLElement) =>
+  cell.querySelector('[data-slot="cell-output"]') as HTMLElement
 
 /** Position of the nth (0-indexed) top-level `{python}` cell, for driving a
  *  `NodeSelection` the way clicking the cell would. */
@@ -85,7 +86,9 @@ describe("CodeCellNodeView", () => {
 
   it("numbers cells past a plain fence between them", async () => {
     http.route(OUTPUTS_ROUTE, { cells: [], run: null })
-    const { container } = mount("```{python}\na = 1\n```\n\n```python\nb = 2\n```\n\n```{python}\nc = 3\n```")
+    const { container } = mount(
+      "```{python}\na = 1\n```\n\n```python\nb = 2\n```\n\n```{python}\nc = 3\n```",
+    )
 
     await waitFor(() => expect(cells(container).map(ordinal)).toEqual(["1", "2"]))
   })
@@ -130,7 +133,11 @@ describe("CodeCellNodeView", () => {
     await waitFor(() => expect(cells(container)).toHaveLength(0))
     expect(container.querySelector("pre > code")?.textContent).toBe("x = 1")
 
-    editor.chain().setTextSelection(2).updateAttributes("codeBlock", { language: CELL_LANGUAGE }).run()
+    editor
+      .chain()
+      .setTextSelection(2)
+      .updateAttributes("codeBlock", { language: CELL_LANGUAGE })
+      .run()
     await waitFor(() => expect(cells(container)).toHaveLength(1))
   })
 
@@ -146,7 +153,9 @@ describe("CodeCellNodeView", () => {
   it("shows done and the stream text for a cell whose hash matches a routed sidecar entry", async () => {
     const hash = await cellHash("x = 1")
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [
+        { hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] },
+      ],
       run: null,
     })
 
@@ -196,7 +205,9 @@ describe("CodeCellNodeView", () => {
         {
           hash,
           stale: false,
-          outputs: [{ output_type: "display_data", data: { "image/svg+xml": "<svg/>" }, metadata: {} }],
+          outputs: [
+            { output_type: "display_data", data: { "image/svg+xml": "<svg/>" }, metadata: {} },
+          ],
         },
       ],
       run: null,
@@ -220,7 +231,9 @@ describe("CodeCellNodeView", () => {
         {
           hash,
           stale: false,
-          outputs: [{ output_type: "execute_result", data: { "text/html": "<b>hi</b>" }, metadata: {} }],
+          outputs: [
+            { output_type: "execute_result", data: { "text/html": "<b>hi</b>" }, metadata: {} },
+          ],
         },
       ],
       run: null,
@@ -265,7 +278,9 @@ describe("CodeCellNodeView", () => {
         {
           hash,
           stale: false,
-          outputs: [{ output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom"] }],
+          outputs: [
+            { output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom"] },
+          ],
         },
       ],
       run: null,
@@ -280,7 +295,9 @@ describe("CodeCellNodeView", () => {
   it("still shows outputs in a read-only (editable=false) mount", async () => {
     const hash = await cellHash("x = 1")
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [
+        { hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] },
+      ],
       run: null,
     })
 
@@ -359,7 +376,9 @@ describe("CodeCellNodeView", () => {
 
       editor.commands.setNodeSelection(cellPos(editor))
 
-      await waitFor(() => expect(screen.getByRole("button", { name: "Run to here" })).toBeDisabled())
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Run to here" })).toBeDisabled(),
+      )
     })
 
     it("deletes the cell node when Delete is clicked", async () => {

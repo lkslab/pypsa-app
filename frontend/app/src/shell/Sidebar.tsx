@@ -140,7 +140,9 @@ function AccountMenu() {
         >
           <Avatar className="size-8 shrink-0 rounded-lg">
             <AvatarImage src={user.avatar_url ?? undefined} />
-            <AvatarFallback className="rounded-lg text-xs">{user.username.slice(0, 2).toUpperCase()}</AvatarFallback>
+            <AvatarFallback className="rounded-lg text-xs">
+              {user.username.slice(0, 2).toUpperCase()}
+            </AvatarFallback>
           </Avatar>
           <div className="grid flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">{user.username}</span>
@@ -154,11 +156,15 @@ function AccountMenu() {
             <DropdownMenuLabel className="flex items-center gap-2 font-normal">
               <Avatar className="size-8 shrink-0 rounded-lg">
                 <AvatarImage src={user.avatar_url ?? undefined} />
-                <AvatarFallback className="rounded-lg text-xs">{user.username.slice(0, 2).toUpperCase()}</AvatarFallback>
+                <AvatarFallback className="rounded-lg text-xs">
+                  {user.username.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
               </Avatar>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{user.username}</span>
-                <span className="truncate text-xs font-normal text-muted-foreground">{user.email}</span>
+                <span className="truncate text-xs font-normal text-muted-foreground">
+                  {user.email}
+                </span>
               </div>
             </DropdownMenuLabel>
           </DropdownMenuGroup>
@@ -205,7 +211,13 @@ export function Sidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               aria-label="Search commands"
-              tooltip={{ children: <>Search <Kbd>{KEYS.palette}</Kbd></> }}
+              tooltip={{
+                children: (
+                  <>
+                    Search <Kbd>{KEYS.palette}</Kbd>
+                  </>
+                ),
+              }}
               onClick={() => openPalette(true)}
             >
               <Search className="size-4" />
@@ -223,13 +235,20 @@ export function Sidebar() {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Send feedback" onClick={() => showDialog({ kind: "feedback" })}>
+            <SidebarMenuButton
+              tooltip="Send feedback"
+              onClick={() => showDialog({ kind: "feedback" })}
+            >
               <MessageSquare className="size-4" />
               <span>Send feedback</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <SidebarMenuButton aria-label="Settings" tooltip="Settings" onClick={() => openSettings()}>
+            <SidebarMenuButton
+              aria-label="Settings"
+              tooltip="Settings"
+              onClick={() => openSettings()}
+            >
               <Settings className="size-4" />
               <span>Settings</span>
             </SidebarMenuButton>

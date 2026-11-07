@@ -134,7 +134,11 @@ describe("barGeometry", () => {
       started_at: "2026-01-01T00:00:00Z",
       finished_at: "2026-01-01T00:00:10Z",
     }
-    const domain = { start: new Date("2026-01-01T00:00:00Z").getTime(), end: new Date("2026-01-01T00:00:10Z").getTime(), span: 10_000 }
+    const domain = {
+      start: new Date("2026-01-01T00:00:00Z").getTime(),
+      end: new Date("2026-01-01T00:00:10Z").getTime(),
+      span: 10_000,
+    }
     expect(barGeometry(job, domain, NOW)).toEqual({ left: 0, width: 100 })
   })
 
@@ -146,7 +150,11 @@ describe("barGeometry", () => {
       started_at: "2026-01-01T00:00:00Z",
       finished_at: "2026-01-01T00:00:01Z",
     }
-    const domain = { start: new Date("2026-01-01T00:00:00Z").getTime(), end: new Date("2026-01-01T01:00:00Z").getTime(), span: 3_600_000 }
+    const domain = {
+      start: new Date("2026-01-01T00:00:00Z").getTime(),
+      end: new Date("2026-01-01T01:00:00Z").getTime(),
+      span: 3_600_000,
+    }
     const geometry = barGeometry(job, domain, NOW)
     expect(geometry?.left).toBe(0)
     expect(geometry?.width).toBe(0.5)
@@ -160,7 +168,11 @@ describe("barGeometry", () => {
       started_at: "2026-01-01T00:00:00Z",
       finished_at: null,
     }
-    const domain = { start: new Date("2026-01-01T00:00:00Z").getTime(), end: NOW, span: NOW - new Date("2026-01-01T00:00:00Z").getTime() }
+    const domain = {
+      start: new Date("2026-01-01T00:00:00Z").getTime(),
+      end: NOW,
+      span: NOW - new Date("2026-01-01T00:00:00Z").getTime(),
+    }
     const geometry = barGeometry(job, domain, NOW)
     expect(geometry?.left).toBe(0)
     expect(geometry?.width).toBe(100)
@@ -234,12 +246,19 @@ describe("jobDuration", () => {
 
 describe("requestedMb", () => {
   it("reads resources.mem_mb", () => {
-    const job = { snakemake_job_id: 1, rule: "solve", status: "COMPLETED" as const, resources: { mem_mb: 2000 } }
+    const job = {
+      snakemake_job_id: 1,
+      rule: "solve",
+      status: "COMPLETED" as const,
+      resources: { mem_mb: 2000 },
+    }
     expect(requestedMb(job)).toBe(2000)
   })
 
   it("is null when absent or not a number", () => {
-    expect(requestedMb({ snakemake_job_id: 1, rule: "solve", status: "COMPLETED" as const })).toBeNull()
+    expect(
+      requestedMb({ snakemake_job_id: 1, rule: "solve", status: "COMPLETED" as const }),
+    ).toBeNull()
     expect(
       requestedMb({
         snakemake_job_id: 1,
@@ -267,7 +286,9 @@ describe("totalCpuSeconds", () => {
   })
 
   it("is null with none", () => {
-    expect(totalCpuSeconds([{ rule: "solve", jobs: 1, completed: 1, failed: 0, cached: 0 }])).toBeNull()
+    expect(
+      totalCpuSeconds([{ rule: "solve", jobs: 1, completed: 1, failed: 0, cached: 0 }]),
+    ).toBeNull()
   })
 })
 
@@ -302,8 +323,14 @@ describe("causeClassBadge", () => {
     expect(causeClassBadge("config")).toEqual({ label: "Config", variant: "warning" })
     expect(causeClassBadge("input-data")).toEqual({ label: "Input data", variant: "warning" })
     expect(causeClassBadge("solver")).toEqual({ label: "Solver", variant: "destructive" })
-    expect(causeClassBadge("resource-kill")).toEqual({ label: "Resource kill", variant: "destructive" })
-    expect(causeClassBadge("external-transient")).toEqual({ label: "External outage", variant: "info" })
+    expect(causeClassBadge("resource-kill")).toEqual({
+      label: "Resource kill",
+      variant: "destructive",
+    })
+    expect(causeClassBadge("external-transient")).toEqual({
+      label: "External outage",
+      variant: "info",
+    })
     expect(causeClassBadge("scheduler-infra")).toEqual({ label: "Scheduler", variant: "muted" })
   })
 

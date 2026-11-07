@@ -25,7 +25,12 @@ const GEO: ChartRenderResponse = fixture("capacity_map.capacity_map")
 /** ECharts' built-in theme name, which no compiled option may carry. */
 const BUILTIN_THEME = "dark"
 
-type Applied = { series: { type: string }[]; textStyle: { color: string }; backgroundColor: string; geo?: { map: string } }
+type Applied = {
+  series: { type: string }[]
+  textStyle: { color: string }
+  backgroundColor: string
+  geo?: { map: string }
+}
 
 function mount(stub: FetchStub, definition = DEFINITION) {
   return renderApp(<ChartView projectId={PROJECT} definition={definition} />, { stub })
@@ -38,17 +43,25 @@ describe("ChartView", () => {
 
     mount(http)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(`${NET} is no record in this project`)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      `${NET} is no record in this project`,
+    )
     expect(setOption).not.toHaveBeenCalled()
   })
 
   it("shows the server's refusal detail on a 422", async () => {
     const http = stubFetch()
-    http.route("/api/v1/charts/render", { detail: "the frame has 3 dimensions; filter carrier to one" }, 422)
+    http.route(
+      "/api/v1/charts/render",
+      { detail: "the frame has 3 dimensions; filter carrier to one" },
+      422,
+    )
 
     mount(http)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("the frame has 3 dimensions; filter carrier to one")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "the frame has 3 dimensions; filter carrier to one",
+    )
   })
 
   it("posts the definition as the body and draws the compiled option, no theme name", async () => {
@@ -100,7 +113,10 @@ describe("ChartView", () => {
 
     await waitFor(() => expect(setOption).toHaveBeenCalledTimes(2))
     expect(registerMap).toHaveBeenCalledTimes(1)
-    expect(registerMap).toHaveBeenCalledWith("europe_countries", expect.objectContaining({ type: "FeatureCollection" }))
+    expect(registerMap).toHaveBeenCalledWith(
+      "europe_countries",
+      expect.objectContaining({ type: "FeatureCollection" }),
+    )
     const [applied] = setOption.mock.calls.at(-1) as [Applied]
     expect(applied.geo?.map).toBe("europe_countries")
   })
@@ -113,14 +129,22 @@ describe("ChartView", () => {
         ...GEO.data,
         kind: "geo",
         basemap: "europe_countries",
-        pies: GEO.data.kind === "geo" ? GEO.data.pies.map((pie) => ({ ...pie, slices: pie.slices.map((s) => ({ ...s, value: 0 })) })) : [],
+        pies:
+          GEO.data.kind === "geo"
+            ? GEO.data.pies.map((pie) => ({
+                ...pie,
+                slices: pie.slices.map((s) => ({ ...s, value: 0 })),
+              }))
+            : [],
       },
     }
     http.route("/api/v1/charts/render", empty)
 
     mount(http, GEO.definition)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("every bus has zero capacity; nothing to draw")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "every bus has zero capacity; nothing to draw",
+    )
     expect(setOption).not.toHaveBeenCalled()
   })
 

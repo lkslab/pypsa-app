@@ -6,7 +6,11 @@ import type { TabEntry } from "@/workspace"
 import { useEncoding } from "./use-encoding"
 
 const KEY = "network:n1"
-const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
+const entry: TabEntry = {
+  key: KEY,
+  desc: { kind: "network", path: "n1", projectId: "p1" },
+  state: { fields: {}, scratch: {} },
+}
 
 function Live({ children }: { children: ReactNode }) {
   const live = useTabStore((s) => s.projects.p1.groups[0].entries[0])
@@ -20,7 +24,9 @@ function Live({ children }: { children: ReactNode }) {
 beforeEach(() => {
   useTabStore.setState(useTabStore.getInitialState())
   useTabStore.setState({
-    projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+    projects: {
+      p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" },
+    },
     activeProjectId: "p1",
   })
 })
@@ -43,7 +49,9 @@ describe("useEncoding", () => {
 
   it("reads an engine colormap from the field and falls back to viridis for a stale or junk one", () => {
     const { result } = renderHook(() => useEncoding(undefined), { wrapper: Live })
-    act(() => useTabStore.getState().setFields("g1", KEY, { buscmap: "inferno", branchcmap: "cividis" }))
+    act(() =>
+      useTabStore.getState().setFields("g1", KEY, { buscmap: "inferno", branchcmap: "cividis" }),
+    )
     expect(result.current.busColormap).toBe("inferno")
     expect(result.current.branchColormap).toBe("viridis")
   })

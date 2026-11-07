@@ -38,11 +38,16 @@ const entry = (reportId: string): TabEntry => ({
 })
 const [R1, R2, R3] = [entry("r1"), entry("r2"), entry("r3")]
 
-const seed = (groups: { id: string; entries: TabEntry[]; activeKey: string | null }[], focusedGroupId = "g1") =>
-  useTabStore.setState({ projects: { A: { groups, focusedGroupId } }, activeProjectId: "A" })
+const seed = (
+  groups: { id: string; entries: TabEntry[]; activeKey: string | null }[],
+  focusedGroupId = "g1",
+) => useTabStore.setState({ projects: { A: { groups, focusedGroupId } }, activeProjectId: "A" })
 
 const groups = () => groupsOf(useTabStore.getState())
-const keysOf = (id: string) => groups().find((g) => g.id === id)?.entries.map((e) => e.key)
+const keysOf = (id: string) =>
+  groups()
+    .find((g) => g.id === id)
+    ?.entries.map((e) => e.key)
 
 function renderGroup() {
   const group = groups().find((g) => g.id === "g1")!
@@ -59,7 +64,8 @@ let http: FetchStub
 beforeEach(() => {
   http = stubFetch()
   // Owned by the tab's own project unless a test says otherwise.
-  for (const id of ["r1", "r2", "r3"]) http.route(`/api/v1/reports/${id}`, () => ({ id, name: "R", project_id: "A" }))
+  for (const id of ["r1", "r2", "r3"])
+    http.route(`/api/v1/reports/${id}`, () => ({ id, name: "R", project_id: "A" }))
   useTabStore.setState(useTabStore.getInitialState())
   useDialogStore.setState({ open: null })
   pane.reads = false
@@ -85,7 +91,11 @@ describe("EditorGroup", () => {
     renderGroup()
     await pick(1, "Close")
     await waitFor(() =>
-      expect(useDialogStore.getState().open).toMatchObject({ kind: "discard-tab", mode: "close", tabs: [{ key: R2.key }] }),
+      expect(useDialogStore.getState().open).toMatchObject({
+        kind: "discard-tab",
+        mode: "close",
+        tabs: [{ key: R2.key }],
+      }),
     )
     expect(keysOf("g1")).toEqual([R1.key, R2.key])
   })
@@ -147,7 +157,10 @@ describe("EditorGroup", () => {
       renderGroup()
 
       await waitFor(() => expect(keysOf("g1")).toEqual([R2.key]))
-      expect(useTabStore.getState().redirect).toEqual({ href: "/projects/B/reports/r1", replace: true })
+      expect(useTabStore.getState().redirect).toEqual({
+        href: "/projects/B/reports/r1",
+        replace: true,
+      })
     })
 
     it("shows the pane while the owner is still unknown", async () => {

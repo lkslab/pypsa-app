@@ -24,7 +24,9 @@ function tree() {
 describe("RootLayout", () => {
   it("redirects anonymous users to login with the path to return to", async () => {
     renderApp(tree(), { route: "/projects/A?tab=1", auth: { me: null } })
-    expect(await screen.findByTestId("where")).toHaveTextContent("/login?next=%2Fprojects%2FA%3Ftab%3D1")
+    expect(await screen.findByTestId("where")).toHaveTextContent(
+      "/login?next=%2Fprojects%2FA%3Ftab%3D1",
+    )
   })
 
   it("redirects to setup when no admin exists", async () => {

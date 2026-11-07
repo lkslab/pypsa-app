@@ -109,14 +109,21 @@ describe("persist merge", () => {
   /** Feed a persisted project slice through the store's own merge, as rehydration would. */
   const merge = (persisted: unknown) => {
     const options = useTabStore.persist.getOptions()
-    const merged = options.merge!({ projects: { p1: persisted } }, useTabStore.getInitialState()) as ReturnType<
-      typeof store
-    >
+    const merged = options.merge!(
+      { projects: { p1: persisted } },
+      useTabStore.getInitialState(),
+    ) as ReturnType<typeof store>
     return merged.projects.p1!
   }
 
   it("restores a well-formed blob unchanged", () => {
-    const entries: TabEntry[] = [{ key: NET1, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }]
+    const entries: TabEntry[] = [
+      {
+        key: NET1,
+        desc: { kind: "network", path: "n1", projectId: "p1" },
+        state: { fields: {}, scratch: {} },
+      },
+    ]
     const merged = merge({ groups: [{ id: "g1", entries, activeKey: NET1 }], focusedGroupId: "g1" })
     expect(merged.groups).toHaveLength(1)
     expect(merged.groups[0]!.entries.map((e) => e.key)).toEqual([NET1])
@@ -131,7 +138,10 @@ describe("persist merge", () => {
   })
 
   it("keeps a persisted sole empty group as the empty workspace", () => {
-    const merged = merge({ groups: [{ id: "g1", entries: [], activeKey: null }], focusedGroupId: "g1" })
+    const merged = merge({
+      groups: [{ id: "g1", entries: [], activeKey: null }],
+      focusedGroupId: "g1",
+    })
     expect(merged.groups).toHaveLength(1)
     expect(merged.groups[0]!.entries).toHaveLength(0)
     expect(merged.groups[0]!.activeKey).toBeNull()
@@ -143,7 +153,11 @@ describe("persist merge", () => {
         {
           id: "g1",
           entries: [
-            { key: NET1, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } },
+            {
+              key: NET1,
+              desc: { kind: "network", path: "n1", projectId: "p1" },
+              state: { fields: {}, scratch: {} },
+            },
             { key: "x", desc: { kind: "hologram" }, state: { fields: {}, scratch: {} } },
             null,
             "not-an-entry",
@@ -157,7 +171,13 @@ describe("persist merge", () => {
   })
 
   it("dedupes group ids and keeps at most two groups", () => {
-    const entries = [{ key: NET1, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }]
+    const entries = [
+      {
+        key: NET1,
+        desc: { kind: "network", path: "n1", projectId: "p1" },
+        state: { fields: {}, scratch: {} },
+      },
+    ]
     const merged = merge({
       groups: [
         { id: "g1", entries, activeKey: NET1 },
@@ -171,19 +191,41 @@ describe("persist merge", () => {
   })
 
   it("dedupes tabs within a group", () => {
-    const dup = { key: NET1, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
-    const merged = merge({ groups: [{ id: "g1", entries: [dup, dup], activeKey: NET1 }], focusedGroupId: "g1" })
+    const dup = {
+      key: NET1,
+      desc: { kind: "network", path: "n1", projectId: "p1" },
+      state: { fields: {}, scratch: {} },
+    }
+    const merged = merge({
+      groups: [{ id: "g1", entries: [dup, dup], activeKey: NET1 }],
+      focusedGroupId: "g1",
+    })
     expect(merged.groups[0]!.entries).toHaveLength(1)
   })
 
   it("repairs an activeKey pointing at a tab that is gone", () => {
-    const entries = [{ key: NET1, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }]
-    const merged = merge({ groups: [{ id: "g1", entries, activeKey: "vanished" }], focusedGroupId: "g1" })
+    const entries = [
+      {
+        key: NET1,
+        desc: { kind: "network", path: "n1", projectId: "p1" },
+        state: { fields: {}, scratch: {} },
+      },
+    ]
+    const merged = merge({
+      groups: [{ id: "g1", entries, activeKey: "vanished" }],
+      focusedGroupId: "g1",
+    })
     expect(merged.groups[0]!.activeKey).toBe(NET1)
   })
 
   it("repairs a focusedGroupId naming no surviving group", () => {
-    const entries = [{ key: NET1, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }]
+    const entries = [
+      {
+        key: NET1,
+        desc: { kind: "network", path: "n1", projectId: "p1" },
+        state: { fields: {}, scratch: {} },
+      },
+    ]
     const merged = merge({ groups: [{ id: "g1", entries, activeKey: NET1 }], focusedGroupId: "g9" })
     expect(merged.focusedGroupId).toBe("g1")
   })
@@ -191,7 +233,17 @@ describe("persist merge", () => {
   it("drops a group left with no renderable entries", () => {
     const merged = merge({
       groups: [
-        { id: "g1", entries: [{ key: NET1, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }], activeKey: NET1 },
+        {
+          id: "g1",
+          entries: [
+            {
+              key: NET1,
+              desc: { kind: "network", path: "n1", projectId: "p1" },
+              state: { fields: {}, scratch: {} },
+            },
+          ],
+          activeKey: NET1,
+        },
         { id: "g2", entries: [{ desc: { kind: "nonsense" } }], activeKey: null },
       ],
       focusedGroupId: "g2",

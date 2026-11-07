@@ -13,14 +13,19 @@ import { TabProvider } from "./TabProvider"
 import type { TabEntry, TabKind } from "./types"
 
 function NestedSectionBar() {
-  return <SectionBar sections={[{ id: "a", label: "A" }]} value="a" onChange={() => {}} label="Nested" />
+  return (
+    <SectionBar sections={[{ id: "a", label: "A" }]} value="a" onChange={() => {}} label="Nested" />
+  )
 }
 
 function Marker({ entity }: { entity: string }) {
   return <p>section for {entity}</p>
 }
 
-function fakeKind(component: ComponentType<{ entity: string }>, defaultSection: string): TabKind<TabDescriptor, string> {
+function fakeKind(
+  component: ComponentType<{ entity: string }>,
+  defaultSection: string,
+): TabKind<TabDescriptor, string> {
   return {
     sections: [
       { id: "one", label: "One", fields: [], component },
@@ -33,7 +38,11 @@ function fakeKind(component: ComponentType<{ entity: string }>, defaultSection: 
 const NESTING_KIND = fakeKind(NestedSectionBar, "one")
 const MARKER_KIND = fakeKind(Marker, "two")
 
-const entry: TabEntry = { key: "network:e1", desc: { kind: "network", path: "e1", projectId: "A" }, state: { fields: {}, scratch: {} } }
+const entry: TabEntry = {
+  key: "network:e1",
+  desc: { kind: "network", path: "e1", projectId: "A" },
+  state: { fields: {}, scratch: {} },
+}
 
 describe("TabPage", () => {
   it("throws when a section renders its own SectionBar", () => {

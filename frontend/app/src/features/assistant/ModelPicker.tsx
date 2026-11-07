@@ -9,7 +9,13 @@ import { useState } from "react"
 import { Check, ChevronDown } from "lucide-react"
 import { Link } from "react-router"
 import { Badge } from "@/components/ui/badge"
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { commandScore } from "@/lib/command-score"
 import { modelsTarget, shortNames, splitModelId } from "@/lib/model-names"
@@ -21,7 +27,11 @@ const footerClass =
   "block w-full border-t px-3 py-2 text-left text-xs text-muted-foreground hover:bg-list-item-hover hover:text-foreground"
 
 /** cmdk-style ranking over the full id plus its short name, matching the palette's own filter. */
-function filterModels(ids: readonly string[], names: Record<string, string>, query: string): string[] {
+function filterModels(
+  ids: readonly string[],
+  names: Record<string, string>,
+  query: string,
+): string[] {
   const q = query.trim()
   if (!q) return [...ids]
   return ids
@@ -99,7 +109,9 @@ export function ModelPicker({
                 >
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{names[id]}</span>
-                    {prefix && <span className="truncate text-xs text-muted-foreground">{prefix}</span>}
+                    {prefix && (
+                      <span className="truncate text-xs text-muted-foreground">{prefix}</span>
+                    )}
                   </div>
                   {isDefault && <Badge variant="secondary">default</Badge>}
                   {id === value && <Check className="size-4 shrink-0" aria-label="Current model" />}

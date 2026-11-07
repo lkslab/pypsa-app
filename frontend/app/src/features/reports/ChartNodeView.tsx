@@ -2,9 +2,22 @@
 import { useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts } from "@/components/chart"
-import { ChartFrame, ChartPill, ChartView, definitionFromAttrs, WIDTH_CLASSES, type WidthClass } from "@/features/charts"
+import {
+  ChartFrame,
+  ChartPill,
+  ChartView,
+  definitionFromAttrs,
+  WIDTH_CLASSES,
+  type WidthClass,
+} from "@/features/charts"
 import type { ChartRenderResponse } from "@/lib/api/types"
-import { chartAttrsFromLine, chartLine, chartLineAttrs, chartNodeAttrs, type ChartDirectiveOptions } from "./doc/chart-node"
+import {
+  chartAttrsFromLine,
+  chartLine,
+  chartLineAttrs,
+  chartNodeAttrs,
+  type ChartDirectiveOptions,
+} from "./doc/chart-node"
 import { ROW_NAME } from "./doc/row-node"
 
 type ChartAttrs = Record<string, string | null | undefined>
@@ -20,9 +33,32 @@ export function ChartNodeView({
 }: ReactNodeViewProps) {
   const attrs = node.attrs as ChartAttrs
   const projectId = (extension.options as ChartDirectiveOptions).projectId
-  const { source, form, networks, query, facet, title, subtitle, caption, credit, width: rawWidth } = attrs
+  const {
+    source,
+    form,
+    networks,
+    query,
+    facet,
+    title,
+    subtitle,
+    caption,
+    credit,
+    width: rawWidth,
+  } = attrs
   const { definition, problem, frame } = useMemo(
-    () => definitionFromAttrs({ source, form, networks, query, facet, title, subtitle, caption, credit, width: rawWidth }),
+    () =>
+      definitionFromAttrs({
+        source,
+        form,
+        networks,
+        query,
+        facet,
+        title,
+        subtitle,
+        caption,
+        credit,
+        width: rawWidth,
+      }),
     [source, form, networks, query, facet, title, subtitle, caption, credit, rawWidth],
   )
   const [chart, setChart] = useState<ECharts | null>(null)
@@ -33,7 +69,9 @@ export function ChartNodeView({
   const pos = getPos()
   const inRow = pos !== undefined && editor.state.doc.resolve(pos).parent.type.name === ROW_NAME
   const width: WidthClass =
-    inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass) ? (attrs.width as WidthClass) : "full"
+    inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass)
+      ? (attrs.width as WidthClass)
+      : "full"
 
   // From the raw attrs, so a query's JSON text (`1.0`) is shown as the author wrote it.
   const directive = chartLine(chartLineAttrs(node.attrs))

@@ -12,7 +12,8 @@ export const MAX_POINTS = 500
 const MIN_GRID = 2
 const SHARE_AXIS = "Share of snapshots (%)"
 
-const linspace = (count: number): number[] => Array.from({ length: count }, (_, i) => (100 * i) / (count - 1))
+const linspace = (count: number): number[] =>
+  Array.from({ length: count }, (_, i) => (100 * i) / (count - 1))
 
 /** The value of a descending curve at `share` percent, linearly between its own evenly spaced points. */
 function sample(values: number[], share: number): number {
@@ -26,14 +27,22 @@ function sample(values: number[], share: number): number {
 const round = (value: number, digits: number) => Number(value.toFixed(digits))
 
 /** One descending curve per series over 0-100 % of snapshots, every curve on the same grid of at most `MAX_POINTS` shares. */
-export function durationPanel(frame: Frame, enc: Encoding, unit: string | null | undefined, style: ChartStyle): Panel {
+export function durationPanel(
+  frame: Frame,
+  enc: Encoding,
+  unit: string | null | undefined,
+  style: ChartStyle,
+): Panel {
   const seriesDim = seriesDimension(enc)
   const curves = seriesGroups(frame, enc).map(({ name, frame: part }) => {
     const values = finiteValues(part).sort((a, b) => b - a)
     if (values.length === 0) throw new Error(`series "${name}" has no values to sort`)
     return { name, values }
   })
-  const points = Math.max(MIN_GRID, Math.min(MAX_POINTS, Math.max(...curves.map((curve) => curve.values.length))))
+  const points = Math.max(
+    MIN_GRID,
+    Math.min(MAX_POINTS, Math.max(...curves.map((curve) => curve.values.length))),
+  )
   const shares = linspace(points)
   const series = curves.map(({ name, values }): LineSeriesOption => {
     const color = style.colorFor(name, seriesDim)
@@ -55,7 +64,12 @@ export function durationPanel(frame: Frame, enc: Encoding, unit: string | null |
     axisLine: { onZero: false, ...chrome.axisLine },
     splitLine: { show: false },
   }
-  return { xAxis, yAxis: valueAxis(unit, style.theme), series, legend: enc.series ? curves.map((curve) => curve.name) : [] }
+  return {
+    xAxis,
+    yAxis: valueAxis(unit, style.theme),
+    series,
+    legend: enc.series ? curves.map((curve) => curve.name) : [],
+  }
 }
 
 export function compileDurationCurve(payload: TablePayload, options: CompileOptions): Compiled {
@@ -70,7 +84,13 @@ export function compileDurationCurve(payload: TablePayload, options: CompileOpti
       xAxis: panel.xAxis,
       yAxis: panel.yAxis,
       ...(legend.legend && { legend: legend.legend }),
-      tooltip: tableTooltip(enc, style, unit, "cross", (first) => `${formatTick(shareOf(first.value))} % of snapshots`),
+      tooltip: tableTooltip(
+        enc,
+        style,
+        unit,
+        "cross",
+        (first) => `${formatTick(shareOf(first.value))} % of snapshots`,
+      ),
       series: panel.series,
     },
     style.theme,
@@ -78,4 +98,5 @@ export function compileDurationCurve(payload: TablePayload, options: CompileOpti
   return { option, height: options.height ?? DEFAULT_HEIGHT + legend.height }
 }
 
-const shareOf = (value: unknown): number => (Array.isArray(value) && typeof value[0] === "number" ? value[0] : 0)
+const shareOf = (value: unknown): number =>
+  Array.isArray(value) && typeof value[0] === "number" ? value[0] : 0

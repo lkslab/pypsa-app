@@ -47,15 +47,22 @@ describe("BackendAllowlistDialog", () => {
     })
     http.route("/api/v1/admin/backends/b1/allowlist", backend("b1", allowlist), 200)
     const onOpenChange = vi.fn()
-    renderApp(<BackendAllowlistDialog request={{ kind: "backend-allowlist", id: "b1", label: "backend-b1" }} onOpenChange={onOpenChange} />, {
-      stub: http,
-    })
+    renderApp(
+      <BackendAllowlistDialog
+        request={{ kind: "backend-allowlist", id: "b1", label: "backend-b1" }}
+        onOpenChange={onOpenChange}
+      />,
+      {
+        stub: http,
+      },
+    )
     return { onOpenChange }
   }
 
   const putBody = () =>
-    apiRequests(http).find((r) => r.method === "PUT" && r.path === "/api/v1/admin/backends/b1/allowlist")
-      ?.body as { user_ids: string[] } | undefined
+    apiRequests(http).find(
+      (r) => r.method === "PUT" && r.path === "/api/v1/admin/backends/b1/allowlist",
+    )?.body as { user_ids: string[] } | undefined
 
   it("pre-checks the allowlisted users", async () => {
     setup(["u1", "u2"])

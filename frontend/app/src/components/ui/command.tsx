@@ -11,10 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  InputGroup,
-  InputGroupAddon,
-} from "@/components/ui/input-group"
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group"
 import { SearchIcon } from "lucide-react"
 
 /**
@@ -33,7 +30,7 @@ function Command({
         data-slot="command"
         className={cn(
           "flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
-          className
+          className,
         )}
       >
         {children}
@@ -63,10 +60,7 @@ function CommandDialog({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
-        className={cn(
-          "top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0",
-          className
-        )}
+        className={cn("top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0", className)}
         showCloseButton={showCloseButton}
       >
         {children}
@@ -75,10 +69,7 @@ function CommandDialog({
   )
 }
 
-function CommandInput({
-  className,
-  ...props
-}: React.ComponentProps<typeof Autocomplete.Input>) {
+function CommandInput({ className, ...props }: React.ComponentProps<typeof Autocomplete.Input>) {
   return (
     <div data-slot="command-input-wrapper" className="p-1 pb-0">
       <InputGroup className="h-8! rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
@@ -86,7 +77,7 @@ function CommandInput({
           data-slot="command-input"
           className={cn(
             "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-            className
+            className,
           )}
           {...props}
         />
@@ -98,26 +89,20 @@ function CommandInput({
   )
 }
 
-function CommandList({
-  className,
-  ...props
-}: React.ComponentProps<typeof Autocomplete.List>) {
+function CommandList({ className, ...props }: React.ComponentProps<typeof Autocomplete.List>) {
   return (
     <Autocomplete.List
       data-slot="command-list"
       className={cn(
         "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
-        className
+        className,
       )}
       {...props}
     />
   )
 }
 
-function CommandEmpty({
-  className,
-  ...props
-}: React.ComponentProps<typeof Autocomplete.Empty>) {
+function CommandEmpty({ className, ...props }: React.ComponentProps<typeof Autocomplete.Empty>) {
   return (
     <Autocomplete.Empty
       data-slot="command-empty"
@@ -152,16 +137,13 @@ function CommandGroup({
   )
 }
 
-function CommandItem({
-  className,
-  ...props
-}: React.ComponentProps<typeof Autocomplete.Item>) {
+function CommandItem({ className, ...props }: React.ComponentProps<typeof Autocomplete.Item>) {
   return (
     <Autocomplete.Item
       data-slot="command-item"
       className={cn(
         "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[highlighted]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[highlighted]:*:[svg]:text-foreground",
-        className
+        className,
       )}
       {...props}
     />

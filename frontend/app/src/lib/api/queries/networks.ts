@@ -2,11 +2,23 @@
  * Networks of a project, keyed by project-relative record path, their components,
  * and the map geometry.
  */
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { toast } from "sonner"
 import type { paths } from "../schema"
 import { api, unwrap } from "../client"
-import type { MapTarget, NetworkEntry, ProjectNetworkListResponse, SourceEntry, Step } from "../types"
+import type {
+  MapTarget,
+  NetworkEntry,
+  ProjectNetworkListResponse,
+  SourceEntry,
+  Step,
+} from "../types"
 import { gated, showApiError, type ReadOptions } from "./shared"
 
 /** The version a cached read of a record is keyed on; null while the record has none. */
@@ -18,7 +30,8 @@ export const networkKeys = {
   /** Every network read of one project, for dropping a whole project's caches. */
   project: (projectId: string | undefined) => ["network-data", projectId] as const,
   /** Every read of one record across its versions, for dropping a deleted record's caches. */
-  record: (projectId: string | undefined, path: string | undefined) => ["network-data", projectId, path] as const,
+  record: (projectId: string | undefined, path: string | undefined) =>
+    ["network-data", projectId, path] as const,
   /** Every read of one version of one network record; a reconversion moves `version`, so it gets a fresh key. */
   data: (projectId: string | undefined, path: string | undefined, version: Version) =>
     ["network-data", projectId, path, version] as const,
@@ -31,15 +44,27 @@ export const networkKeys = {
     component: string | undefined,
     params: ComponentParams,
   ) => [...networkKeys.data(projectId, path, version), "components", component, params] as const,
-  mapGeo: (projectId: string | undefined, path: string | undefined, version: Version, carrier: string | undefined) =>
-    [...networkKeys.data(projectId, path, version), "map-geo", carrier ?? ""] as const,
+  mapGeo: (
+    projectId: string | undefined,
+    path: string | undefined,
+    version: Version,
+    carrier: string | undefined,
+  ) => [...networkKeys.data(projectId, path, version), "map-geo", carrier ?? ""] as const,
   mapSnapshots: (projectId: string | undefined, path: string | undefined, version: Version) =>
     [...networkKeys.data(projectId, path, version), "map-snapshots"] as const,
-  mapSources: (projectId: string | undefined, path: string | undefined, version: Version, carrier: string | undefined) =>
-    [...networkKeys.data(projectId, path, version), "map-sources", carrier ?? ""] as const,
+  mapSources: (
+    projectId: string | undefined,
+    path: string | undefined,
+    version: Version,
+    carrier: string | undefined,
+  ) => [...networkKeys.data(projectId, path, version), "map-sources", carrier ?? ""] as const,
   /** One source's values at one step and window, the whole request as one hashed object. */
   mapValues: (params: MapValuesKey) =>
-    [...networkKeys.data(params.projectId, params.path, params.version), "map-values", params] as const,
+    [
+      ...networkKeys.data(params.projectId, params.path, params.version),
+      "map-values",
+      params,
+    ] as const,
 }
 
 /** How often the listing refetches while any network is still converting. */
@@ -87,13 +112,24 @@ export function useProjectNetwork(
  * own component (or not, with `throwOnError: false`), since the gated read would
  * otherwise sit idle with no error.
  */
-function useRecordVersion(projectId: string | undefined, path: string | undefined, opts?: ReadOptions) {
-  const listing = useProjectNetworks(projectId, opts?.throwOnError === undefined ? undefined : { throwOnError: opts.throwOnError })
+function useRecordVersion(
+  projectId: string | undefined,
+  path: string | undefined,
+  opts?: ReadOptions,
+) {
+  const listing = useProjectNetworks(
+    projectId,
+    opts?.throwOnError === undefined ? undefined : { throwOnError: opts.throwOnError },
+  )
   const version = listing.data?.data.find((n) => n.path === path)?.version ?? null
   return { ready: listing.isSuccess, version }
 }
 
-export const networkDetailQuery = (projectId: string | undefined, path: string | undefined, version: Version) =>
+export const networkDetailQuery = (
+  projectId: string | undefined,
+  path: string | undefined,
+  version: Version,
+) =>
   queryOptions({
     queryKey: networkKeys.detail(projectId, path, version),
     queryFn: async ({ signal }) =>
@@ -108,7 +144,11 @@ export const networkDetailQuery = (projectId: string | undefined, path: string |
   })
 
 /** One record's own detail, for the network page header and dimensions. */
-export function useNetworkDetail(projectId: string | undefined, path: string | undefined, opts?: ReadOptions) {
+export function useNetworkDetail(
+  projectId: string | undefined,
+  path: string | undefined,
+  opts?: ReadOptions,
+) {
   const { ready, version } = useRecordVersion(projectId, path, opts)
   const query = networkDetailQuery(projectId, path, version)
   return useQuery({
@@ -248,7 +288,10 @@ export const mapGeoQuery = (
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map", {
           signal,
-          params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
+          params: {
+            path: { project_id: projectId! },
+            query: { path: path!, carrier: carrier || undefined },
+          },
         }),
       ),
     enabled: !!projectId && !!path,
@@ -271,7 +314,11 @@ export function useMapGeo(
  * the horizon, cached forever like useMapGeo - the axis itself never changes
  * shape mid-session.
  */
-export const mapSnapshotsQuery = (projectId: string | undefined, path: string | undefined, version: Version) =>
+export const mapSnapshotsQuery = (
+  projectId: string | undefined,
+  path: string | undefined,
+  version: Version,
+) =>
   queryOptions({
     queryKey: networkKeys.mapSnapshots(projectId, path, version),
     queryFn: async ({ signal }) =>
@@ -285,13 +332,19 @@ export const mapSnapshotsQuery = (projectId: string | undefined, path: string | 
     staleTime: Infinity,
   })
 
-export function useMapSnapshots(projectId: string | undefined, path: string | undefined, opts?: ReadOptions) {
+export function useMapSnapshots(
+  projectId: string | undefined,
+  path: string | undefined,
+  opts?: ReadOptions,
+) {
   const { ready, version } = useRecordVersion(projectId, path, opts)
   const query = mapSnapshotsQuery(projectId, path, version)
   return useQuery({ ...query, ...gated(query, opts, ready) })
 }
 
-type ValuesQuery = NonNullable<paths["/api/v1/projects/{project_id}/networks/map/values"]["get"]["parameters"]["query"]>
+type ValuesQuery = NonNullable<
+  paths["/api/v1/projects/{project_id}/networks/map/values"]["get"]["parameters"]["query"]
+>
 /** Inclusive start, exclusive end, in the record's own timestamp or position string form. */
 export interface TimeWindow {
   start: NonNullable<ValuesQuery["start"]>
@@ -335,7 +388,10 @@ export const mapSourcesQuery = (
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/networks/map/sources", {
           signal,
-          params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
+          params: {
+            path: { project_id: projectId! },
+            query: { path: path!, carrier: carrier || undefined },
+          },
         }),
       ),
     enabled: !!projectId && !!path,
@@ -354,7 +410,12 @@ export function useMapSources(
   return useQuery({ ...query, ...gated(query, opts, ready) })
 }
 
-export const mapValuesQuery = (params: MapValuesKey, target: MapTarget, step: Step | undefined, window: TimeWindow | null) =>
+export const mapValuesQuery = (
+  params: MapValuesKey,
+  target: MapTarget,
+  step: Step | undefined,
+  window: TimeWindow | null,
+) =>
   queryOptions({
     queryKey: networkKeys.mapValues(params),
     queryFn: async ({ signal }) =>

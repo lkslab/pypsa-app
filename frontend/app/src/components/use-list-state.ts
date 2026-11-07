@@ -17,9 +17,11 @@ export type ListState<N extends string> = BaseListState & Record<N, string[]>
 
 const colsKey = (storageKey: string) => `pypsa-cols-${storageKey}`
 
-const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string")
+const isStringArray = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((s) => typeof s === "string")
 
-const readHiddenCols = (storageKey: string): string[] => readJson(colsKey(storageKey), isStringArray) ?? []
+const readHiddenCols = (storageKey: string): string[] =>
+  readJson(colsKey(storageKey), isStringArray) ?? []
 
 /**
  * The state every list surface keeps: search, paging, sort and facet filters
@@ -110,7 +112,8 @@ export function useListState<N extends string, C extends { value: string }>(
 
   /** Two-state cycle: re-clicking the sorted column flips it, a new column starts ascending. */
   const toggleSort = (field: string) => {
-    if (sortBy === field) setList({ sortDir: sortDir === "asc" ? "desc" : "asc", offset: 0 } as Partial<ListState<N>>)
+    if (sortBy === field)
+      setList({ sortDir: sortDir === "asc" ? "desc" : "asc", offset: 0 } as Partial<ListState<N>>)
     else setList({ sortBy: field, sortDir: "asc", offset: 0 } as Partial<ListState<N>>)
   }
 

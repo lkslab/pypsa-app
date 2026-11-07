@@ -70,7 +70,15 @@ export function MapPalette(props: {
 
       <Popover>
         <PopoverTrigger
-          render={<IconButton label="Search buses" variant="ghost" size="icon-sm" shape="pill" className="max-md:size-11" />}
+          render={
+            <IconButton
+              label="Search buses"
+              variant="ghost"
+              size="icon-sm"
+              shape="pill"
+              className="max-md:size-11"
+            />
+          }
         >
           <Search />
         </PopoverTrigger>
@@ -100,7 +108,15 @@ export function MapPalette(props: {
 
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<IconButton label="Layers" variant="ghost" size="icon-sm" shape="pill" className="max-md:size-11" />}
+          render={
+            <IconButton
+              label="Layers"
+              variant="ghost"
+              size="icon-sm"
+              shape="pill"
+              className="max-md:size-11"
+            />
+          }
         >
           <Layers />
         </DropdownMenuTrigger>

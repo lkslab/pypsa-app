@@ -7,7 +7,8 @@ API container serves it. `npm run dev` serves the app with hot reload during dev
 ```
 npm run build   # tsc -b && vitest run && vite build
 npm test        # vitest only
-npm run lint    # oxlint
+npm run format  # oxfmt
+npm run lint    # oxlint, incl. @shadcn/lint and design/banned-classes
 ```
 
 Regenerate `src/lib/api/schema.d.ts` from the repo root with

@@ -13,7 +13,15 @@ import { AppDialogs } from "@/shell"
 import { useDialogStore } from "@/stores/dialogs"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import { requestNewChat, useActiveSessions } from "./sessions"
-import { LIST_META, RUN, VERSION, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  LIST_META,
+  RUN,
+  VERSION,
+  apiRequests,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
@@ -25,7 +33,11 @@ const ME = "u1"
 
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
 
-const project = (id: string, name: string, effective_role: "owner" | "editor" | "viewer" = "owner") => ({
+const project = (
+  id: string,
+  name: string,
+  effective_role: "owner" | "editor" | "viewer" = "owner",
+) => ({
   id,
   name,
   description: null,
@@ -50,7 +62,10 @@ const session = (id: string, name: string, project_id: string = ALPHA) => ({
 type AgentSessionView = components["schemas"]["AgentSessionView"]
 
 /** The view the session's own route answers: the list item plus the fields only the view carries. */
-const view = (s: ReturnType<typeof session>, over: Partial<AgentSessionView> = {}): AgentSessionView => ({
+const view = (
+  s: ReturnType<typeof session>,
+  over: Partial<AgentSessionView> = {},
+): AgentSessionView => ({
   ...s,
   seq: "0",
   monitors: [],
@@ -112,7 +127,12 @@ const routes = ({
   http.route("/api/v1/agent/sessions/s9/messages", { message_id: "m9" })
   http.route(SESSIONS_PATH, sessions)
   // Every session the panel may open answers its view; the listed ones override the defaults.
-  for (const s of [session("s1", "Grid capacity"), session("s2", "Cost curve"), session("s9", "New session"), ...sessions]) {
+  for (const s of [
+    session("s1", "Grid capacity"),
+    session("s2", "Cost curve"),
+    session("s9", "New session"),
+    ...sessions,
+  ]) {
     http.route(viewPath(s.id), view(s), 200)
   }
 }
@@ -128,7 +148,9 @@ const renderUi = (ui: React.ReactNode, path = "/") =>
 
 /** The filter the last session list request carried, parsed. */
 const lastSessionFilter = () => {
-  const url = http.requests.filter((r) => r.method === "GET" && r.path === SESSIONS_PATH).at(-1)!.url
+  const url = http.requests
+    .filter((r) => r.method === "GET" && r.path === SESSIONS_PATH)
+    .at(-1)!.url
   const raw = new URL(url).searchParams.get("filter_q")
   return raw ? JSON.parse(raw) : null
 }
@@ -141,7 +163,8 @@ const TWO = [session("s1", "Grid capacity", ALPHA), session("s2", "Cost curve", 
 const openSessionName = () => screen.getByTestId("active-session-name").textContent
 
 /** The history popover's trigger button, carrying the title text and aria-expanded. */
-const historyTrigger = () => screen.getByTestId("active-session-name").closest("button") as HTMLButtonElement
+const historyTrigger = () =>
+  screen.getByTestId("active-session-name").closest("button") as HTMLButtonElement
 
 /** Open the chat-history popover from the header trigger. */
 const openHistory = async () => userEvent.click(historyTrigger())
@@ -312,7 +335,9 @@ describe("ProjectAssistantPanel", () => {
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     expect(await screen.findByTestId("panel-loading")).toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "Where would you like to start?" })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Where would you like to start?" }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByPlaceholderText(/ask/i)).not.toBeInTheDocument()
 
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
@@ -563,11 +588,15 @@ describe("ProjectAssistantPanel", () => {
     routes({ sessions: TWO })
     useActiveSessions.setState({ activeSessions: { [ALPHA]: null } })
     const { unmount } = renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    expect(await screen.findByRole("heading", { name: "Where would you like to start?" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
     await waitFor(() => expect(openSessionName()).toBe("New chat"))
     unmount()
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-    expect(await screen.findByRole("heading", { name: "Where would you like to start?" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
   })
 
   it("carries no chat toggle of its own, the shell header owns it", async () => {
@@ -604,7 +633,10 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByText("Configure a model")).not.toBeInTheDocument()
     const composer = await screen.findByPlaceholderText("No working model yet")
     expect(composer).toBeDisabled()
-    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/admin/models")
+    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute(
+      "href",
+      "/admin/models",
+    )
   })
 
   it("shows the same gate, linked to Admin > Models, for a server admin", async () => {

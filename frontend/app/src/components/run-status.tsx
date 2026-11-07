@@ -35,7 +35,13 @@ const STATUS_GLYPH: Record<RunStatus, { icon: LucideIcon; className: string }> =
   CRASHED: { icon: TriangleAlert, className: "text-destructive" },
 }
 
-export function RunStatusBadge({ status, cancelling }: { status: RunStatus; cancelling?: boolean }) {
+export function RunStatusBadge({
+  status,
+  cancelling,
+}: {
+  status: RunStatus
+  cancelling?: boolean
+}) {
   const { icon: Icon } = STATUS_GLYPH[status]
   return (
     <Badge variant={STATUS_VARIANT[status]}>
@@ -59,7 +65,10 @@ export function RunStatusDot({
 }) {
   const { icon: Icon, className: liveTint } = STATUS_GLYPH[status]
   // A cancelling run keeps spinning, in the Cancelled tint, until the worker settles it.
-  const tint = cancelling && status === "RUNNING" ? cn("animate-spin", STATUS_GLYPH.CANCELLED.className) : liveTint
+  const tint =
+    cancelling && status === "RUNNING"
+      ? cn("animate-spin", STATUS_GLYPH.CANCELLED.className)
+      : liveTint
   const label = title ?? runStatusLabel(status, cancelling)
   // The dot is the only status indicator in a narrow dock, so it carries the
   // label for anyone not reading colour. Both live on the icon itself (its own
@@ -96,7 +105,13 @@ export function OutcomeDot({ status }: { status: MonitorOutcomeStatus }) {
   )
 }
 
-export function RunProgress({ finished, total }: { finished?: number | null; total?: number | null }) {
+export function RunProgress({
+  finished,
+  total,
+}: {
+  finished?: number | null
+  total?: number | null
+}) {
   if (!total) return <span className="text-xs text-muted-foreground">–</span>
   return (
     <div className="flex items-center gap-2">

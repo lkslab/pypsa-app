@@ -2,7 +2,14 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
-import { apiRequests, LIST_META, RUN, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  apiRequests,
+  LIST_META,
+  RUN,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import type { RunSummary } from "@/lib/api/types"
 import { useDialogStore } from "@/stores/dialogs"
 import { RunsTab } from "./RunsTab"
@@ -30,7 +37,11 @@ const setup = (rows: RunSummary[] = [run], route = "/") => {
 }
 
 const lastRunsUrl = () =>
-  new URL(apiRequests(http).filter((r) => r.path === "/api/v1/admin/runs").at(-1)!.url)
+  new URL(
+    apiRequests(http)
+      .filter((r) => r.path === "/api/v1/admin/runs")
+      .at(-1)!.url,
+  )
 
 describe("RunsTab", () => {
   it("lists a run's workflow and backend", async () => {

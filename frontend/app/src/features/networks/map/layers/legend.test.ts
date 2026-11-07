@@ -37,16 +37,37 @@ const encoding: LayerEncoding = {
 }
 
 function encodingOf(
-  overrides: Omit<Partial<LayerEncoding>, "resolutions"> & { resolutions?: Partial<LayerEncoding["resolutions"]> },
+  overrides: Omit<Partial<LayerEncoding>, "resolutions"> & {
+    resolutions?: Partial<LayerEncoding["resolutions"]>
+  },
 ): LayerEncoding {
-  return { ...encoding, ...overrides, resolutions: { ...encoding.resolutions, ...overrides.resolutions } }
+  return {
+    ...encoding,
+    ...overrides,
+    resolutions: { ...encoding.resolutions, ...overrides.resolutions },
+  }
 }
 
 /** Two buses in `VIEW` (totals 100 and 40) and one outside it (total 400). */
 const VIEW: Bounds = { west: -1, south: -1, east: 11, north: 1 }
 
-function bus(id: string, index: number, position: readonly [number, number], total: number): BusGlyph {
-  return { id, index, location: id, bus: id, position, total, wedges: [{ carrier: "wind", value: total }], negTotal: 0, negWedges: [] }
+function bus(
+  id: string,
+  index: number,
+  position: readonly [number, number],
+  total: number,
+): BusGlyph {
+  return {
+    id,
+    index,
+    location: id,
+    bus: id,
+    position,
+    total,
+    wedges: [{ carrier: "wind", value: total }],
+    negTotal: 0,
+    negWedges: [],
+  }
 }
 
 function glyphsOf(overrides: Partial<MapGlyphs> = {}): MapGlyphs {
@@ -61,13 +82,28 @@ function glyphsOf(overrides: Partial<MapGlyphs> = {}): MapGlyphs {
   }
 }
 
-const EMPTY: MapGlyphs = { buses: [], branchValues: null, flowValues: null, busColorValues: null, branchColorValues: null, carriers: [] }
+const EMPTY: MapGlyphs = {
+  buses: [],
+  branchValues: null,
+  flowValues: null,
+  busColorValues: null,
+  branchColorValues: null,
+  carriers: [],
+}
 
 const colorFor = (c: string): string => ({ wind: "#112233", solar: "#445566" })[c] ?? "gray"
 const nameFor = (c: string): string => ({ wind: "Wind power", solar: "Solar PV" })[c] ?? c
 
 function inputOf(overrides: Partial<LegendInput> = {}): LegendInput {
-  return { glyphs: glyphsOf(), encoding, viewBounds: VIEW, colorFor, nameFor, hiddenCarriers: new Set(), ...overrides }
+  return {
+    glyphs: glyphsOf(),
+    encoding,
+    viewBounds: VIEW,
+    colorFor,
+    nameFor,
+    hiddenCarriers: new Set(),
+    ...overrides,
+  }
 }
 
 describe("buildLegend entries", () => {
@@ -80,7 +116,12 @@ describe("buildLegend entries", () => {
   })
 
   it("labels a carrier without a name by its key, and the empty carrier as 'No carrier'", () => {
-    const { entries } = buildLegend(inputOf({ glyphs: glyphsOf({ carriers: ["wind", "", "gas"] }), nameFor: (c) => (c === "wind" ? "Wind power" : "") }))
+    const { entries } = buildLegend(
+      inputOf({
+        glyphs: glyphsOf({ carriers: ["wind", "", "gas"] }),
+        nameFor: (c) => (c === "wind" ? "Wind power" : ""),
+      }),
+    )
     expect(entries.map((e) => e.name)).toEqual(["Wind power", "No carrier", "gas"])
     expect(entries[1]).toMatchObject({ carrier: "", color: "gray", hidden: false })
   })
@@ -91,10 +132,14 @@ describe("buildLegend entries", () => {
 })
 
 describe("buildLegend references", () => {
-  const sized = encodingOf({ resolutions: { size: active("optimal_capacity", "MW"), width: active("capacity", "MW") } })
+  const sized = encodingOf({
+    resolutions: { size: active("optimal_capacity", "MW"), width: active("capacity", "MW") },
+  })
 
   it("steps the largest in-view total and the largest branch magnitude down the 1-2-5 ladder", () => {
-    const { references } = buildLegend(inputOf({ encoding: sized, glyphs: glyphsOf({ branchValues: [-4, 1] }) }))
+    const { references } = buildLegend(
+      inputOf({ encoding: sized, glyphs: glyphsOf({ branchValues: [-4, 1] }) }),
+    )
     // In view the max total is 100, so the ladder floors of 100 and 25 are 100 and 20.
     expect(references.circles.map((c) => c.value)).toEqual([100, 20])
     expect(references.circles[0]!.radiusPx).toBeCloseTo(MAX_RADIUS_PX)
@@ -106,10 +151,14 @@ describe("buildLegend references", () => {
 
   it("shows circles only for an active size channel and a line only for an active width channel", () => {
     const glyphs = glyphsOf({ branchValues: [-4, 1] })
-    const sizeOnly = buildLegend(inputOf({ glyphs, encoding: encodingOf({ resolutions: { size: active("x", "MW") } }) }))
+    const sizeOnly = buildLegend(
+      inputOf({ glyphs, encoding: encodingOf({ resolutions: { size: active("x", "MW") } }) }),
+    )
     expect(sizeOnly.references.circles).toHaveLength(2)
     expect(sizeOnly.references.line).toBeNull()
-    const widthOnly = buildLegend(inputOf({ glyphs, encoding: encodingOf({ resolutions: { width: active("x", "MW") } }) }))
+    const widthOnly = buildLegend(
+      inputOf({ glyphs, encoding: encodingOf({ resolutions: { width: active("x", "MW") } }) }),
+    )
     expect(widthOnly.references.circles).toEqual([])
     expect(widthOnly.references.line?.value).toBe(2)
   })
@@ -129,20 +178,40 @@ describe("buildLegend references", () => {
 describe("buildLegend colorbars", () => {
   it("draws one bar per colour channel with values, over that channel's own data range", () => {
     const encodingBoth = encodingOf({
-      resolutions: { buscolor: active("marginal_price", "currency"), branchcolor: active("capacity_factor", null) },
+      resolutions: {
+        buscolor: active("marginal_price", "currency"),
+        branchcolor: active("capacity_factor", null),
+      },
       busColormap: "plasma",
     })
     const { colorbars } = buildLegend(
-      inputOf({ encoding: encodingBoth, glyphs: glyphsOf({ busColorValues: [10, null, 30], branchColorValues: [2, 8] }) }),
+      inputOf({
+        encoding: encodingBoth,
+        glyphs: glyphsOf({ busColorValues: [10, null, 30], branchColorValues: [2, 8] }),
+      }),
     )
     expect(colorbars).toEqual([
-      { label: "Marginal Price", unit: "currency", min: 10, max: 30, gradient: expect.stringContaining("linear-gradient") },
-      { label: "Capacity Factor", unit: "", min: 2, max: 8, gradient: expect.stringContaining("linear-gradient") },
+      {
+        label: "Marginal Price",
+        unit: "currency",
+        min: 10,
+        max: 30,
+        gradient: expect.stringContaining("linear-gradient"),
+      },
+      {
+        label: "Capacity Factor",
+        unit: "",
+        min: 2,
+        max: 8,
+        gradient: expect.stringContaining("linear-gradient"),
+      },
     ])
   })
 
   it("draws no bar for a colour channel whose values have not arrived", () => {
-    const { colorbars } = buildLegend(inputOf({ encoding: encodingOf({ resolutions: { buscolor: active("x", "MW") } }) }))
+    const { colorbars } = buildLegend(
+      inputOf({ encoding: encodingOf({ resolutions: { buscolor: active("x", "MW") } }) }),
+    )
     expect(colorbars).toEqual([])
   })
 })
@@ -173,13 +242,34 @@ describe("buildLegend labels", () => {
       split: true,
     })
     const off = buildLegend(inputOf())
-    expect(off).toMatchObject({ title: "", busUnit: "", branchUnit: "", branchLabel: null, branchColorLabel: null, flowUnit: "", split: false })
+    expect(off).toMatchObject({
+      title: "",
+      busUnit: "",
+      branchUnit: "",
+      branchLabel: null,
+      branchColorLabel: null,
+      flowUnit: "",
+      split: false,
+    })
   })
 
   it("has content once anything is listed, and none for an empty map", () => {
     expect(buildLegend(inputOf({ glyphs: EMPTY })).hasContent).toBe(false)
     expect(buildLegend(inputOf({ glyphs: { ...EMPTY, carriers: ["wind"] } })).hasContent).toBe(true)
-    expect(buildLegend(inputOf({ glyphs: EMPTY, encoding: encodingOf({ resolutions: { size: active("x", "MW") } }) })).hasContent).toBe(false)
-    expect(buildLegend(inputOf({ encoding: encodingOf({ grouped: false, resolutions: { size: active("x", "MW") } }) })).hasContent).toBe(true)
+    expect(
+      buildLegend(
+        inputOf({
+          glyphs: EMPTY,
+          encoding: encodingOf({ resolutions: { size: active("x", "MW") } }),
+        }),
+      ).hasContent,
+    ).toBe(false)
+    expect(
+      buildLegend(
+        inputOf({
+          encoding: encodingOf({ grouped: false, resolutions: { size: active("x", "MW") } }),
+        }),
+      ).hasContent,
+    ).toBe(true)
   })
 })

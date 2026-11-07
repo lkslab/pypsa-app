@@ -34,28 +34,49 @@ afterEach(() => {
 describe("MonitorCard", () => {
   it("carries the shell classes on its root", () => {
     const { container } = render(<MonitorCard monitors={[MONITOR]} sessionId="sess-1" />)
-    expect(container.querySelector("div")).toHaveClass("rounded-lg", "border", "border-border", "bg-card")
+    expect(container.querySelector("div")).toHaveClass(
+      "rounded-lg",
+      "border",
+      "border-border",
+      "bg-card",
+    )
   })
 
   it("shows a fired clone monitor as done rather than still waiting", () => {
-    render(<MonitorCard monitors={[{ ...MONITOR, state: "fired", settled_at: MONITOR.started_at }]} sessionId="sess-1" />)
+    render(
+      <MonitorCard
+        monitors={[{ ...MONITOR, state: "fired", settled_at: MONITOR.started_at }]}
+        sessionId="sess-1"
+      />,
+    )
     expect(screen.getByText("Done")).toBeInTheDocument()
   })
 
   it("shows an expired clone monitor as timed out", () => {
-    render(<MonitorCard monitors={[{ ...MONITOR, state: "expired", settled_at: MONITOR.started_at }]} sessionId="sess-1" />)
+    render(
+      <MonitorCard
+        monitors={[{ ...MONITOR, state: "expired", settled_at: MONITOR.started_at }]}
+        sessionId="sess-1"
+      />,
+    )
     expect(screen.getByText("Timed out")).toBeInTheDocument()
   })
 
   it("gives a fired clone a success check and an expired one a warning triangle, not the same glyph", () => {
     const { container: fired } = render(
-      <MonitorCard monitors={[{ ...MONITOR, state: "fired", settled_at: MONITOR.started_at }]} sessionId="sess-2" />,
+      <MonitorCard
+        monitors={[{ ...MONITOR, state: "fired", settled_at: MONITOR.started_at }]}
+        sessionId="sess-2"
+      />,
     )
     expect(fired.querySelector("svg.text-success")).toBeInTheDocument()
     expect(fired.querySelector("svg.text-warning")).not.toBeInTheDocument()
 
     const { container: expired } = render(
-      <MonitorCard monitors={[{ ...MONITOR, state: "expired", settled_at: MONITOR.started_at }]} sessionId="sess-3" />,
+      <MonitorCard
+        monitors={[{ ...MONITOR, state: "expired", settled_at: MONITOR.started_at }]}
+        sessionId="sess-3"
+      />,
     )
     expect(expired.querySelector("svg.text-warning")).toBeInTheDocument()
     expect(expired.querySelector("svg.text-success")).not.toBeInTheDocument()
@@ -118,7 +139,15 @@ describe("MonitorCard", () => {
   it("counts monitors by kind in the summary", () => {
     http.route("/api/v1/runs/", { data: [], meta: LIST_META })
     http.route("/api/v1/runs/s1", { ...RUN, id: "s1" })
-    render(<MonitorCard monitors={[{ ...MONITOR, id: "m1", kind: "run" }, { ...MONITOR, id: "m2" }]} sessionId="sess-7" />)
+    render(
+      <MonitorCard
+        monitors={[
+          { ...MONITOR, id: "m1", kind: "run" },
+          { ...MONITOR, id: "m2" },
+        ]}
+        sessionId="sess-7"
+      />,
+    )
     expect(screen.getByText("Waiting on 1 run and 1 clone")).toBeInTheDocument()
   })
 })
@@ -192,7 +221,10 @@ describe("MonitorCard run rows", () => {
   })
 
   it("shows a fired run monitor's real status on the pending card", async () => {
-    mountWithRuns([{ ...RUN_MONITOR, state: "fired", settled_at: "2026-08-17T09:05:00Z" }], "COMPLETED")
+    mountWithRuns(
+      [{ ...RUN_MONITOR, state: "fired", settled_at: "2026-08-17T09:05:00Z" }],
+      "COMPLETED",
+    )
 
     expect(await screen.findByText("Completed")).toBeInTheDocument()
   })

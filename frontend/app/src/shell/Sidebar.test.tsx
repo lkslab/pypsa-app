@@ -9,7 +9,16 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { LIST_META, ME, PROJECT, VERSION, renderApp, routeProject, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  LIST_META,
+  ME,
+  PROJECT,
+  VERSION,
+  renderApp,
+  routeProject,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/workspace"
@@ -58,7 +67,10 @@ function Probe() {
 function ControlledSidebar() {
   const expanded = useShellStore((s) => s.desktopExpanded)
   return (
-    <SidebarProvider open={expanded} onOpenChange={(v) => useShellStore.setState({ desktopExpanded: v })}>
+    <SidebarProvider
+      open={expanded}
+      onOpenChange={(v) => useShellStore.setState({ desktopExpanded: v })}
+    >
       <Sidebar />
     </SidebarProvider>
   )
@@ -96,7 +108,8 @@ describe("Sidebar blocks", () => {
     const admin = screen.getByRole("link", { name: "Admin" })
     const account = screen.getByRole("button", { name: "Account" })
 
-    const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    const before = (a: Element, b: Element) =>
+      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
     expect(before(logo, switcher)).toBe(true)
     expect(before(switcher, search)).toBe(true)
     expect(before(search, settings)).toBe(true)
@@ -108,7 +121,9 @@ describe("Sidebar blocks", () => {
     renderSidebar("/projects/A")
     await accountReady()
     const footer = document.querySelector('[data-slot="sidebar-footer"]')!
-    const names = [...footer.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label"))
+    const names = [...footer.querySelectorAll("[aria-label]")].map((el) =>
+      el.getAttribute("aria-label"),
+    )
     expect(names).toEqual(["Settings", "Admin", "Account"])
   })
 
@@ -192,7 +207,10 @@ describe("Sidebar edge rail", () => {
     function Controlled() {
       const expanded = useShellStore((s) => s.desktopExpanded)
       return (
-        <SidebarProvider open={expanded} onOpenChange={(v) => useShellStore.setState({ desktopExpanded: v })}>
+        <SidebarProvider
+          open={expanded}
+          onOpenChange={(v) => useShellStore.setState({ desktopExpanded: v })}
+        >
           <Sidebar />
         </SidebarProvider>
       )
@@ -235,13 +253,19 @@ describe("Sidebar logo", () => {
   it("shows the cached version in the tooltip before /version resolves", async () => {
     http.route("/api/v1/version/", () => new Promise(() => {}))
     http.route("/api/v1/auth/me", { detail: "Not authenticated" }, 401)
-    localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.2.3", pypsa_version: "0.30.0" }))
+    localStorage.setItem(
+      "pypsa-version-cache",
+      JSON.stringify({ version: "1.2.3", pypsa_version: "0.30.0" }),
+    )
     renderSidebar()
     expect(await hoverLogo()).toHaveTextContent("App 1.2.3 · PyPSA 0.30.0")
   })
 
   it("replaces the cached version with fresh data and recaches it", async () => {
-    localStorage.setItem("pypsa-version-cache", JSON.stringify({ version: "1.0.0", pypsa_version: "0.30" }))
+    localStorage.setItem(
+      "pypsa-version-cache",
+      JSON.stringify({ version: "1.0.0", pypsa_version: "0.30" }),
+    )
     routeSession({ version: "2.0.0", pypsa_version: "0.35" })
     renderSidebar()
     expect(await hoverLogo()).toHaveTextContent("App 2.0.0 · PyPSA 0.35")

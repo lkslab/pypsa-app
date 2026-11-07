@@ -48,10 +48,16 @@ function Harness() {
 }
 
 const setup = (fields: TabEntry["state"]["fields"] = {}) => {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID, projectId: "p1" }, state: { fields, scratch: {} } }
+  const entry: TabEntry = {
+    key: KEY,
+    desc: { kind: "network", path: NETWORK_ID, projectId: "p1" },
+    state: { fields, scratch: {} },
+  }
   useTabStore.setState({
     activeProjectId: "p1",
-    projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+    projects: {
+      p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" },
+    },
   })
 
   renderApp(<Harness />, { stub: http })
@@ -62,7 +68,11 @@ let http: FetchStub
 beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
   http = stubFetch()
-  http.route("/api/v1/projects/p1/networks/detail", { ...NETWORK_ENTRY, path: NETWORK_ID, effective_role: "owner" })
+  http.route("/api/v1/projects/p1/networks/detail", {
+    ...NETWORK_ENTRY,
+    path: NETWORK_ID,
+    effective_role: "owner",
+  })
   http.route("/api/v1/projects/p1/networks", { data: [{ ...NETWORK_ENTRY, path: NETWORK_ID }] })
 })
 
@@ -110,7 +120,9 @@ describe("NetworkTab", () => {
       name: "My Network",
       effective_role: "owner",
     })
-    http.route("/api/v1/projects/p1/networks", { data: [{ ...NETWORK_ENTRY, path: NETWORK_ID, name: "My Network" }] })
+    http.route("/api/v1/projects/p1/networks", {
+      data: [{ ...NETWORK_ENTRY, path: NETWORK_ID, name: "My Network" }],
+    })
     setup()
     await screen.findByTestId("map-view")
     expect(screen.queryByText("My Network")).not.toBeInTheDocument()
@@ -131,8 +143,24 @@ describe("view.map and view.tables commands", () => {
   })
 
   it("are offered once a network tab is focused", () => {
-    expect(mapCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession, queryClient })).toBe(true)
-    expect(tablesCmd.enabled?.({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession, queryClient })).toBe(true)
+    expect(
+      mapCmd.enabled?.({
+        networkPath: NETWORK_ID,
+        navigate,
+        toggleSidebar,
+        selectSession,
+        queryClient,
+      }),
+    ).toBe(true)
+    expect(
+      tablesCmd.enabled?.({
+        networkPath: NETWORK_ID,
+        navigate,
+        toggleSidebar,
+        selectSession,
+        queryClient,
+      }),
+    ).toBe(true)
   })
 
   it("write their section into the focused tab", () => {

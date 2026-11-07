@@ -14,7 +14,16 @@ import {
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { api, unwrap, unwrapVoid } from "../client"
-import type { AgentSessionCreate, AgentSessionSummary, AgentSessionView, SkillName, ProjectListResponse, ProjectResponse, Resource, WireFrame } from "../types"
+import type {
+  AgentSessionCreate,
+  AgentSessionSummary,
+  AgentSessionView,
+  SkillName,
+  ProjectListResponse,
+  ProjectResponse,
+  Resource,
+  WireFrame,
+} from "../types"
 import type { paths } from "../schema"
 import { apply, merge } from "../session-view"
 import { openStream } from "../stream"
@@ -49,7 +58,10 @@ const resourceKeys = {
   workflow: (ctx) => (ctx.projectId ? [projectKeys.detail(ctx.projectId)] : []),
   workdir: (ctx) => (ctx.projectId ? [projectKeys.workdirRoot(ctx.projectId)] : []),
   networks: (ctx) => (ctx.projectId ? [networkKeys.list(ctx.projectId)] : []),
-  reports: (ctx) => [ctx.boundReportId ? reportKeys.detail(ctx.boundReportId) : reportKeys.root(), reportKeys.lists()],
+  reports: (ctx) => [
+    ctx.boundReportId ? reportKeys.detail(ctx.boundReportId) : reportKeys.root(),
+    reportKeys.lists(),
+  ],
 } satisfies Record<Resource, (ctx: ToolEffectContext) => QueryKeys>
 
 /** The union of each touched resource's keys, deduplicated by key identity. */
@@ -72,7 +84,12 @@ export const agentSessionsQuery = (filterQ?: string) =>
   queryOptions({
     queryKey: agentKeys.sessionList(filterQ),
     queryFn: async ({ signal }) =>
-      unwrap(await api.GET("/api/v1/agent/sessions/", { signal, params: { query: { filter_q: filterQ } } })),
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/", {
+          signal,
+          params: { query: { filter_q: filterQ } },
+        }),
+      ),
     staleTime: 5000,
   })
 
@@ -150,8 +167,9 @@ export function useSessionView(
 
     const deliver = (frames: StampedFrame[]) => {
       if (frames.length === 0) return
-      qc.setQueryData<AgentSessionView>(queryKey, (view) =>
-        view && frames.reduce((acc, { id, frame }) => apply(acc, frame, id), view),
+      qc.setQueryData<AgentSessionView>(
+        queryKey,
+        (view) => view && frames.reduce((acc, { id, frame }) => apply(acc, frame, id), view),
       )
       for (const { frame } of frames) {
         switch (frame.event) {
@@ -235,7 +253,11 @@ export function useSessionView(
       receive({ id, frame })
     }
 
-    const handle = openStream(`/api/v1/agent/sessions/${sessionId}/stream`, { events: FRAME_NAMES, onOpen, onEvent })
+    const handle = openStream(`/api/v1/agent/sessions/${sessionId}/stream`, {
+      events: FRAME_NAMES,
+      onOpen,
+      onEvent,
+    })
 
     return () => {
       disposed = true
@@ -418,7 +440,9 @@ export function applyProjectName(qc: QueryClient, projectId: string, projectName
     old && Array.isArray(old.data)
       ? {
           ...old,
-          data: old.data.map((p) => (p.id === projectId ? { ...p, name: projectName, name_is_default: false } : p)),
+          data: old.data.map((p) =>
+            p.id === projectId ? { ...p, name: projectName, name_is_default: false } : p,
+          ),
         }
       : old,
   )

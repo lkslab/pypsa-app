@@ -28,7 +28,12 @@ describe("history semantics", () => {
 
     beforeEach(() => {
       useTabStore.setState({
-        projects: { p1: { groups: [{ id: "g1", entries: [entry(desc)], activeKey: key }], focusedGroupId: "g1" } },
+        projects: {
+          p1: {
+            groups: [{ id: "g1", entries: [entry(desc)], activeKey: key }],
+            focusedGroupId: "g1",
+          },
+        },
         activeProjectId: "p1",
       })
     })
@@ -36,7 +41,9 @@ describe("history semantics", () => {
     it("every push field moves the history key", () => {
       for (const name of pushFields(kind)) {
         const before = historyKey(store())
-        store().setFields("g1", key, { [name]: nonDefault(allFields(kind).find((f) => f.name === name)!) })
+        store().setFields("g1", key, {
+          [name]: nonDefault(allFields(kind).find((f) => f.name === name)!),
+        })
         expect(historyKey(store()), name).not.toBe(before)
       }
     })
@@ -55,7 +62,10 @@ describe("history semantics", () => {
     const desc = DESCS.network
     useTabStore.setState({
       projects: {
-        p1: { groups: [{ id: "g1", entries: [entry(desc)], activeKey: tabKey(desc) }], focusedGroupId: "g1" },
+        p1: {
+          groups: [{ id: "g1", entries: [entry(desc)], activeKey: tabKey(desc) }],
+          focusedGroupId: "g1",
+        },
       },
       activeProjectId: "p1",
     })
@@ -69,68 +79,106 @@ describe("history semantics", () => {
 
 describe("parseProjectTabs", () => {
   it("keeps an entry whose state is missing or partial, rebuilt empty, and drops its stray state", () => {
-    const { groups } = parseProjectTabs({
-      groups: [
-        {
-          id: "g1",
-          entries: [
-            { key: "stale", desc: { kind: "network", path: "a", projectId: "p1" } },
-            { key: "network:b", desc: { kind: "network", path: "b", projectId: "p1" }, state: { section: "tables" } },
-            { key: "network:c", desc: { kind: "network", path: "c", projectId: "p1" }, state: { fields: { section: "tables", bogus: "x" } } },
-          ],
-          activeKey: "network:a",
-        },
-      ],
-      focusedGroupId: "g1",
-    }, "p1")
+    const { groups } = parseProjectTabs(
+      {
+        groups: [
+          {
+            id: "g1",
+            entries: [
+              { key: "stale", desc: { kind: "network", path: "a", projectId: "p1" } },
+              {
+                key: "network:b",
+                desc: { kind: "network", path: "b", projectId: "p1" },
+                state: { section: "tables" },
+              },
+              {
+                key: "network:c",
+                desc: { kind: "network", path: "c", projectId: "p1" },
+                state: { fields: { section: "tables", bogus: "x" } },
+              },
+            ],
+            activeKey: "network:a",
+          },
+        ],
+        focusedGroupId: "g1",
+      },
+      "p1",
+    )
     expect(groups[0].entries.map((e) => [e.key, e.state])).toEqual([
       ["network:a", { fields: {}, scratch: {} }],
       ["network:b", { fields: {}, scratch: {} }],
       ["network:c", { fields: { section: "tables" }, scratch: {} }],
     ])
-    useTabStore.setState({ projects: { p1: { groups, focusedGroupId: "g1" } }, activeProjectId: "p1" })
+    useTabStore.setState({
+      projects: { p1: { groups, focusedGroupId: "g1" } },
+      activeProjectId: "p1",
+    })
     expect(projectLocation(useTabStore.getState())).toBe("/projects/p1/networks/a")
   })
 
   it("drops a persisted field value its codec rejects", () => {
-    const { groups } = parseProjectTabs({
-      groups: [
-        {
-          id: "g1",
-          entries: [{ key: "network:a", desc: { kind: "network", path: "a", projectId: "p1" }, state: { fields: { pie: "maybe", section: "tables" }, scratch: {} } }],
-          activeKey: "network:a",
-        },
-      ],
-      focusedGroupId: "g1",
-    }, "p1")
+    const { groups } = parseProjectTabs(
+      {
+        groups: [
+          {
+            id: "g1",
+            entries: [
+              {
+                key: "network:a",
+                desc: { kind: "network", path: "a", projectId: "p1" },
+                state: { fields: { pie: "maybe", section: "tables" }, scratch: {} },
+              },
+            ],
+            activeKey: "network:a",
+          },
+        ],
+        focusedGroupId: "g1",
+      },
+      "p1",
+    )
     expect(groups[0].entries[0].state.fields).toEqual({ section: "tables" })
   })
 
   it("drops entries of kinds that left the workspace", () => {
-    const { groups } = parseProjectTabs({
-      groups: [
-        {
-          id: "g1",
-          entries: [{ key: "runs", desc: { kind: "runs" }, state: { fields: {}, scratch: {} } }, entry({ kind: "network", path: "n1", projectId: "p1" })],
-          activeKey: "runs",
-        },
-      ],
-      focusedGroupId: "g1",
-    }, "p1")
+    const { groups } = parseProjectTabs(
+      {
+        groups: [
+          {
+            id: "g1",
+            entries: [
+              { key: "runs", desc: { kind: "runs" }, state: { fields: {}, scratch: {} } },
+              entry({ kind: "network", path: "n1", projectId: "p1" }),
+            ],
+            activeKey: "runs",
+          },
+        ],
+        focusedGroupId: "g1",
+      },
+      "p1",
+    )
     expect(groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
   })
 
   it("keeps a persisted run entry", () => {
-    const { groups } = parseProjectTabs({
-      groups: [
-        {
-          id: "g1",
-          entries: [{ key: "run:r1", desc: { kind: "run", runId: "r1", projectId: "p1" }, state: { fields: { section: "config" }, scratch: {} } }],
-          activeKey: "run:r1",
-        },
-      ],
-      focusedGroupId: "g1",
-    }, "p1")
+    const { groups } = parseProjectTabs(
+      {
+        groups: [
+          {
+            id: "g1",
+            entries: [
+              {
+                key: "run:r1",
+                desc: { kind: "run", runId: "r1", projectId: "p1" },
+                state: { fields: { section: "config" }, scratch: {} },
+              },
+            ],
+            activeKey: "run:r1",
+          },
+        ],
+        focusedGroupId: "g1",
+      },
+      "p1",
+    )
     expect(groups[0].entries.map((e) => e.key)).toEqual(["run:r1"])
     expect(groups[0].activeKey).toBe("run:r1")
     expect(groups[0].entries[0].state).toEqual({ fields: { section: "config" }, scratch: {} })
@@ -183,7 +231,11 @@ describe("rehydration", () => {
               {
                 id: "g1",
                 entries: [
-                  { key: "network:3f2a", desc: { kind: "network", networkId: "3f2a", projectId: "p1" }, state: { fields: {}, scratch: {} } },
+                  {
+                    key: "network:3f2a",
+                    desc: { kind: "network", networkId: "3f2a", projectId: "p1" },
+                    state: { fields: {}, scratch: {} },
+                  },
                   entry({ kind: "report", reportId: "r1", projectId: "p1" }),
                 ],
                 activeKey: "network:3f2a",
@@ -207,7 +259,11 @@ describe("rehydration", () => {
           p1: { groups: [], focusedGroupId: "g9" },
           p2: {
             groups: [
-              { id: "g1", entries: [entry({ kind: "network", path: "n1", projectId: "p2" })], activeKey: "gone" },
+              {
+                id: "g1",
+                entries: [entry({ kind: "network", path: "n1", projectId: "p2" })],
+                activeKey: "gone",
+              },
             ],
             focusedGroupId: "g9",
           },
@@ -231,7 +287,13 @@ describe("the tab store", () => {
     useTabStore.setState({
       projects: {
         p1: {
-          groups: [{ id: "g1", entries: [entry({ kind: "network", path: "n0", projectId: "p1" })], activeKey: "network:n0" }],
+          groups: [
+            {
+              id: "g1",
+              entries: [entry({ kind: "network", path: "n0", projectId: "p1" })],
+              activeKey: "network:n0",
+            },
+          ],
           focusedGroupId: "g1",
         },
       },
@@ -260,7 +322,12 @@ describe("the tab store", () => {
           groups: [
             {
               id: "g1",
-              entries: [entry({ kind: "network", path: "n0", projectId: "p1" }, { section: "tables", carrier: "H2", pie: "0", flow: "1" })],
+              entries: [
+                entry(
+                  { kind: "network", path: "n0", projectId: "p1" },
+                  { section: "tables", carrier: "H2", pie: "0", flow: "1" },
+                ),
+              ],
               activeKey: "network:n0",
             },
           ],
@@ -269,7 +336,9 @@ describe("the tab store", () => {
       },
       activeProjectId: "p1",
     })
-    expect(projectLocation(store())).toBe("/projects/p1/networks/n0?section=tables&carrier=H2&pie=0")
+    expect(projectLocation(store())).toBe(
+      "/projects/p1/networks/n0?section=tables&carrier=H2&pie=0",
+    )
   })
 
   it("stores no defaults: a default or empty write removes the key", () => {
@@ -281,7 +350,10 @@ describe("the tab store", () => {
 
   it("keeps scratch apart from fields", () => {
     store().setScratch("g1", "network:n0", "map", { branch: "Line:L1" })
-    expect(group().entries[0].state).toEqual({ fields: {}, scratch: { map: { branch: "Line:L1" } } })
+    expect(group().entries[0].state).toEqual({
+      fields: {},
+      scratch: { map: { branch: "Line:L1" } },
+    })
   })
 
   it("clears a stored field when the URL no longer carries it", () => {
@@ -307,8 +379,14 @@ describe("the tab store", () => {
     store().setFields(right.id, "network:n0", { carrier: "AC" })
     store().setScratch(right.id, "network:n0", "map", { selection: ["b"] })
     const [l, r] = groupsOf(store())
-    expect(l.entries[0].state).toEqual({ fields: { carrier: "H2" }, scratch: { map: { selection: ["a"] } } })
-    expect(r.entries[0].state).toEqual({ fields: { carrier: "AC" }, scratch: { map: { selection: ["b"] } } })
+    expect(l.entries[0].state).toEqual({
+      fields: { carrier: "H2" },
+      scratch: { map: { selection: ["a"] } },
+    })
+    expect(r.entries[0].state).toEqual({
+      fields: { carrier: "AC" },
+      scratch: { map: { selection: ["b"] } },
+    })
   })
 
   it("appends and activates on open", () => {
@@ -393,7 +471,9 @@ describe("redirect", () => {
     useTabStore.setState({
       projects: {
         A: {
-          groups: [{ id: "g1", entries: [entry(run("A"), { section: "jobs" })], activeKey: "run:r9" }],
+          groups: [
+            { id: "g1", entries: [entry(run("A"), { section: "jobs" })], activeKey: "run:r9" },
+          ],
           focusedGroupId: "g1",
         },
       },
@@ -419,7 +499,18 @@ describe("redirect", () => {
     store().relocate("g1", "run:r9", "B")
     const pending = store().redirect
     useTabStore.setState({
-      projects: { A: { groups: [{ id: "g1", entries: [entry({ kind: "run", runId: "r8", projectId: "A" })], activeKey: "run:r8" }], focusedGroupId: "g1" } },
+      projects: {
+        A: {
+          groups: [
+            {
+              id: "g1",
+              entries: [entry({ kind: "run", runId: "r8", projectId: "A" })],
+              activeKey: "run:r8",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
     })
     store().relocate("g1", "run:r8", "C")
     expect(store().redirect).toBe(pending)

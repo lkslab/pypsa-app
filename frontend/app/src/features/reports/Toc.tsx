@@ -5,7 +5,7 @@
  * which is exactly how `use-report-doc.ts` replaces the doc on conflict adoption,
  * deliberately, so that doesn't re-arm a save. `transaction` fires for every dispatch
  * regardless, so the toc still notices the doc changed under it. Floats at the right edge
- * from 1,280px (`.report-toc` in `index.css`, design-lint bans Tailwind's `xl:` variant, so
+ * from 1,280px (`.report-toc` in `index.css`, the `design/banned-classes` rule bans `xl:`, so
  * the breakpoint is a plain media query there rather than a class on this component) and
  * stays out of the DOM entirely below it or when the document carries no headings, there is
  * no permanent rail. Positioned `absolute` against `ReportEditor`'s own `relative` root (the
@@ -62,7 +62,10 @@ export function Toc({ editor }: { editor: Editor }) {
     const dom = editor.view.nodeDOM(heading.pos)
     const el = dom instanceof HTMLElement ? dom : (dom?.parentElement ?? null)
     el?.scrollIntoView({ behavior: "smooth", block: "start" })
-    editor.chain().setTextSelection(heading.pos + 1).run()
+    editor
+      .chain()
+      .setTextSelection(heading.pos + 1)
+      .run()
   }
 
   return (

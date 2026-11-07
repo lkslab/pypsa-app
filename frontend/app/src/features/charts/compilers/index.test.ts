@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { compileChart } from "./index"
-import { FIXTURES, compileOptions, fixture, keysIn, legendOf, legendLabels, stringsIn } from "./test-fixtures"
+import {
+  FIXTURES,
+  compileOptions,
+  fixture,
+  keysIn,
+  legendOf,
+  legendLabels,
+  stringsIn,
+} from "./test-fixtures"
 
 const cases = Object.keys(FIXTURES).sort()
 /** ECharts' built-in theme name, which no compiled option may carry. */

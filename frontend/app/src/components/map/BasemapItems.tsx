@@ -9,7 +9,13 @@ import { BASEMAPS, isBasemap, type Basemap } from "./basemap"
 
 const LABEL: Record<Basemap, string> = { light: "Light", dark: "Dark", none: "None" }
 
-export function BasemapItems({ value, onChange }: { value: Basemap; onChange: (basemap: Basemap) => void }) {
+export function BasemapItems({
+  value,
+  onChange,
+}: {
+  value: Basemap
+  onChange: (basemap: Basemap) => void
+}) {
   return (
     <>
       {/* GroupLabel must sit inside a Group or Base UI throws (error #31). */}

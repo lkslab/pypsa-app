@@ -67,7 +67,12 @@ export const agentModelsQuery = () =>
   queryOptions({
     queryKey: settingsKeys.agentModels(),
     queryFn: async ({ signal }) =>
-      unwrap(await api.GET("/api/v1/settings/agent-models", { signal, params: { query: { refresh: true } } })),
+      unwrap(
+        await api.GET("/api/v1/settings/agent-models", {
+          signal,
+          params: { query: { refresh: true } },
+        }),
+      ),
     staleTime: 60_000,
   })
 

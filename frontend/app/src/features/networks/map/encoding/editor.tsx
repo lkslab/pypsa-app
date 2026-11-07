@@ -12,7 +12,13 @@ import { IconButton } from "@/components/icon-button"
 import { COLORMAPS, type Colormap } from "@/components/map"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Toggle } from "@/components/ui/toggle"
@@ -88,14 +94,7 @@ function ChannelPickerTrigger({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={
-          <Button
-            variant="outline"
-            size="xs"
-            shape="pill"
-            className="h-7 gap-1.5 px-2.5"
-          />
-        }
+        render={<Button variant="outline" size="xs" shape="pill" className="h-7 gap-1.5 px-2.5" />}
       >
         {label === null ? CHANNEL_LABEL[channel] : `${CHANNEL_LABEL[channel]} – ${label}`}
       </PopoverTrigger>
@@ -115,7 +114,10 @@ function ChannelPickerTrigger({
 
 /** The Size and Width chips plus the Flow toggle, directly editable in the toolbar. */
 export function EncodingChips(
-  props: Pick<EncodingProps, "sources" | "resolutions" | "onChannel" | "flowAvailable" | "flowOn" | "onFlow">,
+  props: Pick<
+    EncodingProps,
+    "sources" | "resolutions" | "onChannel" | "flowAvailable" | "flowOn" | "onFlow"
+  >,
 ) {
   const { flowAvailable, flowOn, onFlow, ...pickers } = props
   return (
@@ -123,13 +125,7 @@ export function EncodingChips(
       <ChannelPickerTrigger channel="size" {...pickers} />
       <ChannelPickerTrigger channel="width" {...pickers} />
       {flowAvailable && (
-        <Toggle
-          variant="outline"
-          size="sm"
-          shape="pill"
-          pressed={flowOn}
-          onPressedChange={onFlow}
-        >
+        <Toggle variant="outline" size="sm" shape="pill" pressed={flowOn} onPressedChange={onFlow}>
           Flow
         </Toggle>
       )}
@@ -185,7 +181,15 @@ function SwitchRow({
 }
 
 /** One labelled group of the encoding popover, ruled off from the one above. */
-function EditorSection({ title, first, children }: { title: string; first?: boolean; children: ReactNode }) {
+function EditorSection({
+  title,
+  first,
+  children,
+}: {
+  title: string
+  first?: boolean
+  children: ReactNode
+}) {
   return (
     <section className={first ? "flex flex-col gap-1.5" : "flex flex-col gap-1.5 border-t pt-3"}>
       <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
@@ -235,7 +239,8 @@ export function MoreEditor(props: EncodingProps) {
           setOpen(true)
           return
         }
-        if (eventDetails.reason === "trigger-press" || eventDetails.reason === "close-press") setOpen(false)
+        if (eventDetails.reason === "trigger-press" || eventDetails.reason === "close-press")
+          setOpen(false)
         // Any other reason (outside-press, escape-key, focus-out, ...) is swallowed,
         // the popover stays open so map interaction never closes it.
       }}
@@ -252,7 +257,12 @@ export function MoreEditor(props: EncodingProps) {
         </div>
 
         <EditorSection title="Buses" first>
-          <ChannelPickerTrigger channel="size" sources={sources} resolutions={resolutions} onChannel={onChannel} />
+          <ChannelPickerTrigger
+            channel="size"
+            sources={sources}
+            resolutions={resolutions}
+            onChannel={onChannel}
+          />
           <SwitchRow
             label="Per-carrier pies"
             checked={pie}
@@ -266,7 +276,12 @@ export function MoreEditor(props: EncodingProps) {
             disabled={!splitApplicable(resolutions.size)}
           />
           <div className="flex items-center gap-2">
-            <ChannelPickerTrigger channel="buscolor" sources={sources} resolutions={resolutions} onChannel={onChannel} />
+            <ChannelPickerTrigger
+              channel="buscolor"
+              sources={sources}
+              resolutions={resolutions}
+              onChannel={onChannel}
+            />
             {resolutions.buscolor.state === "active" && (
               <ColormapSelect label="Bus color" value={busColormap} onChange={onBusColormap} />
             )}
@@ -274,7 +289,12 @@ export function MoreEditor(props: EncodingProps) {
         </EditorSection>
 
         <EditorSection title="Branches">
-          <ChannelPickerTrigger channel="width" sources={sources} resolutions={resolutions} onChannel={onChannel} />
+          <ChannelPickerTrigger
+            channel="width"
+            sources={sources}
+            resolutions={resolutions}
+            onChannel={onChannel}
+          />
           <div className="flex items-center gap-2">
             <ChannelPickerTrigger
               channel="branchcolor"
@@ -283,10 +303,16 @@ export function MoreEditor(props: EncodingProps) {
               onChannel={onChannel}
             />
             {resolutions.branchcolor.state === "active" && (
-              <ColormapSelect label="Branch color" value={branchColormap} onChange={onBranchColormap} />
+              <ColormapSelect
+                label="Branch color"
+                value={branchColormap}
+                onChange={onBranchColormap}
+              />
             )}
           </div>
-          {flowAvailable && <SwitchRow label="Flow arrows" checked={flowOn} onCheckedChange={onFlow} />}
+          {flowAvailable && (
+            <SwitchRow label="Flow arrows" checked={flowOn} onCheckedChange={onFlow} />
+          )}
         </EditorSection>
 
         <EditorSection title="Display">

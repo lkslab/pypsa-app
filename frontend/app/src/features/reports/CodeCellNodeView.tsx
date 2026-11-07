@@ -1,7 +1,12 @@
 /** A `{python}` code block drawn as a code cell, with a tag, a state dot, a margin ordinal and an
  *  output slot, plus a floating pill (`CHART_PILL_ROOT_CLASSES`, the same chrome `ChartPill` uses)
  *  offering "Run to here" and Delete while selected in an editable document. */
-import { NodeViewContent, NodeViewWrapper, useEditorState, type ReactNodeViewProps } from "@tiptap/react"
+import {
+  NodeViewContent,
+  NodeViewWrapper,
+  useEditorState,
+  type ReactNodeViewProps,
+} from "@tiptap/react"
 import { Play, Trash2 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
@@ -62,12 +67,24 @@ function renderMimeBundle(data: unknown, key: number) {
 
   const png = bundle["image/png"]
   if (typeof png === "string") {
-    return <img key={key} alt="Cell output" className="max-w-full" src={`data:image/png;base64,${png}`} />
+    return (
+      <img
+        key={key}
+        alt="Cell output"
+        className="max-w-full"
+        src={`data:image/png;base64,${png}`}
+      />
+    )
   }
   const svg = bundle["image/svg+xml"]
   if (typeof svg === "string") {
     return (
-      <img key={key} alt="Cell output" className="max-w-full" src={`data:image/svg+xml;base64,${textToBase64(svg)}`} />
+      <img
+        key={key}
+        alt="Cell output"
+        className="max-w-full"
+        src={`data:image/svg+xml;base64,${textToBase64(svg)}`}
+      />
     )
   }
   const html = bundle["text/html"]
@@ -97,7 +114,9 @@ function renderMimeBundle(data: unknown, key: number) {
 function renderOutput(output: Record<string, unknown>, key: number) {
   switch (output.output_type) {
     case "stream": {
-      const text = Array.isArray(output.text) ? (output.text as unknown[]).join("") : String(output.text ?? "")
+      const text = Array.isArray(output.text)
+        ? (output.text as unknown[]).join("")
+        : String(output.text ?? "")
       return (
         <pre key={key} className="text-xs whitespace-pre-wrap">
           {text}
@@ -105,7 +124,9 @@ function renderOutput(output: Record<string, unknown>, key: number) {
       )
     }
     case "error": {
-      const traceback = Array.isArray(output.traceback) ? (output.traceback as unknown[]).join("") : ""
+      const traceback = Array.isArray(output.traceback)
+        ? (output.traceback as unknown[]).join("")
+        : ""
       return (
         <pre key={key} className="text-xs whitespace-pre-wrap text-destructive">
           {traceback}
@@ -134,7 +155,8 @@ export function CodeCellNodeView({ editor, getPos, selected, deleteNode }: React
       let count = 0
       current.state.doc.forEach((node, pos) => {
         if (pos > at) return
-        if (node.type.name === "codeBlock" && isCellLanguage(node.attrs.language as string | null)) count += 1
+        if (node.type.name === "codeBlock" && isCellLanguage(node.attrs.language as string | null))
+          count += 1
       })
       return count
     },
@@ -164,7 +186,13 @@ export function CodeCellNodeView({ editor, getPos, selected, deleteNode }: React
               </Button>
             )}
           </ExecGate>
-          <IconButton label="Delete" variant="ghost" size="icon-sm" shape="pill" onClick={deleteNode}>
+          <IconButton
+            label="Delete"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            onClick={deleteNode}
+          >
             <Trash2 className="size-4" />
           </IconButton>
         </div>

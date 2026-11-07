@@ -80,7 +80,8 @@ export function NewChatComposer({
   const focused = useFocusedDescriptor()
   const focusedReportId = focused?.kind === "report" ? focused.reportId : undefined
   const [dismissedReportId, setDismissedReportId] = useState<string | undefined>(undefined)
-  const boundReportId = focusedReportId && focusedReportId !== dismissedReportId ? focusedReportId : undefined
+  const boundReportId =
+    focusedReportId && focusedReportId !== dismissedReportId ? focusedReportId : undefined
   const { data: boundReport } = useReport(boundReportId)
 
   const qc = useQueryClient()

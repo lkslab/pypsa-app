@@ -17,4 +17,15 @@ export {
 export { LadderLegend, type FormatValue } from "./LadderLegend"
 export { themeForeground } from "./layers"
 export { MapCanvas, type MapCanvasHandle, type MapCanvasProps } from "./MapCanvas"
-export type { Bounds, LngLat, Rgb, Scene, SceneHover, SceneLine, ScenePick, ScenePoint, SceneWedge, Viewport } from "./scene"
+export type {
+  Bounds,
+  LngLat,
+  Rgb,
+  Scene,
+  SceneHover,
+  SceneLine,
+  ScenePick,
+  ScenePoint,
+  SceneWedge,
+  Viewport,
+} from "./scene"

@@ -5,7 +5,8 @@ import { compileOptions, fixture, legendLabels, legendOf, one, seriesOf } from "
 const pairs = (data: unknown): [number, number][] => {
   if (!Array.isArray(data)) throw new Error("expected data pairs")
   return data.map((pair) => {
-    if (!Array.isArray(pair) || typeof pair[0] !== "number" || typeof pair[1] !== "number") throw new Error("expected a numeric pair")
+    if (!Array.isArray(pair) || typeof pair[0] !== "number" || typeof pair[1] !== "number")
+      throw new Error("expected a numeric pair")
     return [pair[0], pair[1]]
   })
 }
@@ -28,7 +29,8 @@ describe("compileDurationCurve", () => {
       expect(points.length).toBeLessThanOrEqual(500)
       expect(points[0][0]).toBe(0)
       expect(points[points.length - 1][0]).toBe(100)
-      for (let i = 1; i < points.length; i++) expect(points[i][1]).toBeLessThanOrEqual(points[i - 1][1])
+      for (let i = 1; i < points.length; i++)
+        expect(points[i][1]).toBeLessThanOrEqual(points[i - 1][1])
     }
   })
 
@@ -44,7 +46,10 @@ describe("compileDurationCurve", () => {
   it("refuses a series with nothing to sort", () => {
     const payload = fixture("statistics.duration_curve")
     if (payload.data.kind !== "table") throw new Error("expected a table")
-    const empty = { ...payload, data: { ...payload.data, rows: [["gas", "2015-01-01T00:00:00", null]] } }
+    const empty = {
+      ...payload,
+      data: { ...payload.data, rows: [["gas", "2015-01-01T00:00:00", null]] },
+    }
     expect(() => compileChart(empty, compileOptions(empty, false))).toThrow(/gas/)
   })
 })

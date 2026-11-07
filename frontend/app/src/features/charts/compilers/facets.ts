@@ -1,19 +1,42 @@
 /** Facets: one table fanned out into panels on ECharts grids with shared value and time axes, titled by the facet's display names. */
 import type { GridComponentOption, TitleComponentOption } from "echarts"
-import { clampHeight, GRID_LEFT, niceBounds, tiltInset, type Bounds, type CartesianAxis } from "./axes"
+import {
+  clampHeight,
+  GRID_LEFT,
+  niceBounds,
+  tiltInset,
+  type Bounds,
+  type CartesianAxis,
+} from "./axes"
 import { barLayout, barPanel } from "./bar"
 import { durationPanel } from "./duration-curve"
 import { houseLegend } from "./legend"
 import { linePanel } from "./line"
-import { columnIndex, label, panelValues, seriesDimension, seriesGroups, xLabels, type Frame } from "./series"
+import {
+  columnIndex,
+  label,
+  panelValues,
+  seriesDimension,
+  seriesGroups,
+  xLabels,
+  type Frame,
+} from "./series"
 import { applyTheme, titleStyle } from "./theme"
 import { tableTooltip } from "./tooltip"
-import type { CartesianSeries, Compiled, CompileOptions, Encoding, Panel, TablePayload } from "./types"
+import type {
+  CartesianSeries,
+  Compiled,
+  CompileOptions,
+  Encoding,
+  Panel,
+  TablePayload,
+} from "./types"
 
 export const FACET_FORMS = ["bar", "stacked_bar", "line", "area", "duration_curve"] as const
 export type FacetForm = (typeof FACET_FORMS)[number]
 
-export const isFacetForm = (form: string): form is FacetForm => (FACET_FORMS as readonly string[]).includes(form)
+export const isFacetForm = (form: string): form is FacetForm =>
+  (FACET_FORMS as readonly string[]).includes(form)
 
 const BAR_FORMS: readonly FacetForm[] = ["bar", "stacked_bar"]
 /** Forms whose value axis must include zero. */
@@ -42,8 +65,15 @@ function points(series: CartesianSeries): [string | number, number][] {
     if (typeof item === "number") out.push([i, item])
     else if (Array.isArray(item)) {
       const [key, value] = item
-      if (typeof value === "number" && (typeof key === "string" || typeof key === "number")) out.push([key, value])
-    } else if (item && typeof item === "object" && !(item instanceof Date) && typeof item.value === "number") out.push([i, item.value])
+      if (typeof value === "number" && (typeof key === "string" || typeof key === "number"))
+        out.push([key, value])
+    } else if (
+      item &&
+      typeof item === "object" &&
+      !(item instanceof Date) &&
+      typeof item.value === "number"
+    )
+      out.push([i, item.value])
   })
   return out
 }
@@ -78,14 +108,20 @@ function extent(panels: Panel[], form: FacetForm): [number, number] | null {
 }
 
 const withBounds = (axis: CartesianAxis, bounds: Bounds): CartesianAxis =>
-  axis.type === "value" ? { ...axis, min: bounds.min, max: bounds.max, interval: bounds.interval } : axis
+  axis.type === "value"
+    ? { ...axis, min: bounds.min, max: bounds.max, interval: bounds.interval }
+    : axis
 
 const withTimeExtent = (axis: CartesianAxis, first: string, last: string): CartesianAxis =>
   axis.type === "time" ? { ...axis, min: first, max: last } : axis
 
 const unnamed = (axis: CartesianAxis): CartesianAxis => ({ ...axis, name: "" })
 
-export function compileFacets(payload: TablePayload, options: CompileOptions, form: FacetForm): Compiled {
+export function compileFacets(
+  payload: TablePayload,
+  options: CompileOptions,
+  form: FacetForm,
+): Compiled {
   const { data, unit } = payload
   const enc = data.encoding
   const facet = enc.facet
@@ -99,7 +135,12 @@ export function compileFacets(payload: TablePayload, options: CompileOptions, fo
   const rows = Math.ceil(count / cols)
 
   const legendNames = enc.series ? seriesGroups(data, inner).map((group) => group.name) : []
-  const legend = houseLegend(legendNames, (name) => style.nameFor(name, seriesDimension(enc)), width, style.theme)
+  const legend = houseLegend(
+    legendNames,
+    (name) => style.nameFor(name, seriesDimension(enc)),
+    width,
+    style.theme,
+  )
   const height = options.height ?? clampHeight(rows * CELL_PX + MARGIN_PX) + legend.height
   const cell = (height - legend.height - MARGIN_PX) / rows
   const panelPx = Math.round(cell - TITLE_PX - UNIT_PX - GAP_PX)
@@ -114,16 +155,27 @@ export function compileFacets(payload: TablePayload, options: CompileOptions, fo
     const part = filterRows(data, facet, value)
     if (layout) return barPanel(part, inner, unit, style, { stacked, layout, cols, plotWidth })
     if (form === "duration_curve") return durationPanel(part, inner, unit, style)
-    return linePanel(part, inner, unit, style, { area: form === "area", categories, cols, plotWidth })
+    return linePanel(part, inner, unit, style, {
+      area: form === "area",
+      categories,
+      cols,
+      plotWidth,
+    })
   })
 
   const bounds = (() => {
     const range = extent(panels, form)
     return range ? niceBounds(range[0], range[1]) : undefined
   })()
-  const stamps = enc.time ? panels.flatMap((panel) => panel.series.flatMap((series) => points(series).map(([key]) => String(key)))) : []
+  const stamps = enc.time
+    ? panels.flatMap((panel) =>
+        panel.series.flatMap((series) => points(series).map(([key]) => String(key))),
+      )
+    : []
   const sorted = [...stamps].sort()
-  const timeExtent: [string, string] | undefined = sorted.length ? [sorted[0], sorted[sorted.length - 1]] : undefined
+  const timeExtent: [string, string] | undefined = sorted.length
+    ? [sorted[0], sorted[sorted.length - 1]]
+    : undefined
 
   const grids: GridComponentOption[] = []
   const titles: TitleComponentOption[] = []
@@ -136,8 +188,19 @@ export function compileFacets(payload: TablePayload, options: CompileOptions, fo
     const left = pct((100 * col) / cols)
     const top = Math.round(row * cell)
     const inset = cols === 1 && !horizontal && categories ? tiltInset(categories, plotWidth) : 0
-    grids.push({ left: inset ? Math.max(inset, GRID_LEFT) : left, width: pct(100 / cols - RIGHT_PCT), top: top + TITLE_PX + UNIT_PX, height: panelPx, containLabel: true })
-    titles.push({ text: style.nameFor(values[i], facet), left, top, textStyle: titleStyle(style.theme) })
+    grids.push({
+      left: inset ? Math.max(inset, GRID_LEFT) : left,
+      width: pct(100 / cols - RIGHT_PCT),
+      top: top + TITLE_PX + UNIT_PX,
+      height: panelPx,
+      containLabel: true,
+    })
+    titles.push({
+      text: style.nameFor(values[i], facet),
+      left,
+      top,
+      textStyle: titleStyle(style.theme),
+    })
     const bottomRow = i + cols >= count
     const keepsUnit = horizontal ? bottomRow : col === 0
     let xAxis: CartesianAxis = { ...panel.xAxis, gridIndex: i }
@@ -156,7 +219,12 @@ export function compileFacets(payload: TablePayload, options: CompileOptions, fo
     xAxes.push(xAxis)
     yAxes.push(yAxis)
     for (const item of panel.series) {
-      series.push({ ...item, xAxisIndex: i, yAxisIndex: i, ...(item.stack && { stack: `${item.stack}-${i}` }) })
+      series.push({
+        ...item,
+        xAxisIndex: i,
+        yAxisIndex: i,
+        ...(item.stack && { stack: `${item.stack}-${i}` }),
+      })
     }
   })
 

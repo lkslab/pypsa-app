@@ -98,7 +98,8 @@ export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"uplo
           <DialogTitle>Upload network</DialogTitle>
           {isLocal && (
             <DialogDescription>
-              Uploading copies the file into the project. To work on a file in place use Open from disk.
+              Uploading copies the file into the project. To work on a file in place use Open from
+              disk.
             </DialogDescription>
           )}
         </DialogHeader>
@@ -133,13 +134,21 @@ export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"uplo
           </Field>
           {/* Local mode has no sharing to speak of. */}
           {!isLocal && (
-            <p className="text-xs text-muted-foreground">Uploaded networks are private until you share them.</p>
+            <p className="text-xs text-muted-foreground">
+              Uploaded networks are private until you share them.
+            </p>
           )}
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
             {/* Enabled with nothing chosen, the click used to be a silent
                 no-op, which reads as a broken button. */}
-            <Button type="submit" className="min-w-24" disabled={!source || createProject.isPending}>
+            <Button
+              type="submit"
+              className="min-w-24"
+              disabled={!source || createProject.isPending}
+            >
               {createProject.isPending && <Loader2 className="size-4 animate-spin" />}
               Upload network
             </Button>

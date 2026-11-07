@@ -17,7 +17,9 @@ interface Item {
   note: string
 }
 
-const COLUMNS: ListColumn<Item>[] = [{ value: "note", label: "Note", sortField: "note", cell: (r) => r.note }]
+const COLUMNS: ListColumn<Item>[] = [
+  { value: "note", label: "Note", sortField: "note", cell: (r) => r.note },
+]
 
 let http: FetchStub
 
@@ -43,13 +45,19 @@ const stubQuery = (p: ListParams) =>
   queryOptions({
     queryKey: ["stub-list", p],
     queryFn: async () => {
-      const q = new URLSearchParams(Object.entries(p).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))
+      const q = new URLSearchParams(
+        Object.entries(p).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])),
+      )
       const res = await fetch(`http://localhost/api/v1/projects/?${q}`)
       return (await res.json()) as { data: Item[]; meta: { total: number } }
     },
   })
 
-const page = (props: Partial<Parameters<typeof ListPage<Item, { data: Item[]; meta: { total: number } }, "kind", StubKey>>[0]> = {}) => (
+const page = (
+  props: Partial<
+    Parameters<typeof ListPage<Item, { data: Item[]; meta: { total: number } }, "kind", StubKey>>[0]
+  > = {},
+) => (
   <>
     <ListPage<Item, { data: Item[]; meta: { total: number } }, "kind", StubKey>
       storageKey="stub"
@@ -111,7 +119,10 @@ describe("ListPage", () => {
   })
 
   it("pages through the footer", async () => {
-    routeItems(30, Array.from({ length: 25 }, (_, i) => item(i)))
+    routeItems(
+      30,
+      Array.from({ length: 25 }, (_, i) => item(i)),
+    )
     renderApp(page(), { stub: http })
     await screen.findByText("item-0")
     expect(screen.getByText("30 items")).toBeInTheDocument()
@@ -157,7 +168,9 @@ describe("ListPage", () => {
     expect(await screen.findByText("No items match.")).toBeInTheDocument()
     expect(screen.queryByText("Nothing yet")).not.toBeInTheDocument()
 
-    await userEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Clear filters" }))
+    await userEvent.click(
+      within(screen.getByRole("table")).getByRole("button", { name: "Clear filters" }),
+    )
 
     await waitFor(() => expect(screen.getByTestId("search")).toHaveTextContent(/^$/))
     expect(await screen.findByText("Nothing yet")).toBeInTheDocument()
@@ -173,7 +186,10 @@ describe("ListPage", () => {
   })
 
   it("resets the offset when the search changes", async () => {
-    routeItems(30, Array.from({ length: 25 }, (_, i) => item(i)))
+    routeItems(
+      30,
+      Array.from({ length: 25 }, (_, i) => item(i)),
+    )
     renderApp(page(), { stub: http, route: "/?offset=25" })
     await screen.findByText("item-0")
 
@@ -200,7 +216,9 @@ describe("ListPage", () => {
   it("renders a facet and binds it to the URL and the filter", async () => {
     routeItems(1, [item(1)])
     renderApp(
-      page({ facets: [{ name: "kind", title: "Kind", options: [{ value: "a", label: "Alpha" }] }] }),
+      page({
+        facets: [{ name: "kind", title: "Kind", options: [{ value: "a", label: "Alpha" }] }],
+      }),
       { stub: http },
     )
     await screen.findByText("item-1")
@@ -210,7 +228,11 @@ describe("ListPage", () => {
 
     await waitFor(() => expect(screen.getByTestId("search")).toHaveTextContent("kind=a"))
     await waitFor(() =>
-      expect(JSON.parse(lastQuery().get("filter_q")!)).toEqual({ type: "in", field: "kind", values: ["a"] }),
+      expect(JSON.parse(lastQuery().get("filter_q")!)).toEqual({
+        type: "in",
+        field: "kind",
+        values: ["a"],
+      }),
     )
   })
 

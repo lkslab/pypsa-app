@@ -2,7 +2,14 @@
 import { screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { RUN_JOBS } from "@/test/query-harness"
-import { RUN_ID, http, loaded, tabState, setup, installRunPageLifecycle } from "../RunPage.test.fixtures"
+import {
+  RUN_ID,
+  http,
+  loaded,
+  tabState,
+  setup,
+  installRunPageLifecycle,
+} from "../RunPage.test.fixtures"
 
 // @pierre/diffs highlights via Shiki and virtualizes, neither of which jsdom can
 // run, so stand-ins echo the props the config tab wires up.
@@ -110,9 +117,7 @@ describe("RunPage sections", () => {
   it("falls back to the generic failure line when a failed run has neither error nor failed_job", async () => {
     setup({ runOverrides: { status: "FAILED" } })
     await loaded()
-    expect(
-      await screen.findByText(/failed without reporting a rule error/i),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/failed without reporting a rule error/i)).toBeInTheDocument()
   })
 
   it("writes the section into the tab's state on a section click", async () => {

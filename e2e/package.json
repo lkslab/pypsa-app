@@ -1,7 +1,7 @@
 {
   "name": "pypsa-app-e2e",
-  "private": true,
   "version": "0.0.0",
+  "private": true,
   "description": "Browser journeys against the compose stack (`make test-stack-up`).",
   "scripts": {
     "test": "playwright test",

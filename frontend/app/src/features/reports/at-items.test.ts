@@ -46,7 +46,10 @@ const REPORT: ReportListItem = {
 
 beforeEach(() => {
   http = stubFetch()
-  http.route("/api/v1/runs/", { data: [RUN], meta: { total: 1, count: 1, offset: 0, limit: AT_PAGE } })
+  http.route("/api/v1/runs/", {
+    data: [RUN],
+    meta: { total: 1, count: 1, offset: 0, limit: AT_PAGE },
+  })
   http.route("/api/v1/projects/p1/networks", { data: [NETWORK] })
   http.route("/api/v1/reports/", [REPORT])
 })
@@ -70,7 +73,10 @@ describe("useAtItems", () => {
       { ...REPORT, id: "rep7", name: "Unrelated" },
     ]
     http.route("/api/v1/reports/", reports)
-    http.route("/api/v1/runs/", { data: [], meta: { total: 0, count: 0, offset: 0, limit: AT_PAGE } })
+    http.route("/api/v1/runs/", {
+      data: [],
+      meta: { total: 0, count: 0, offset: 0, limit: AT_PAGE },
+    })
     http.route("/api/v1/projects/p1/networks", { data: [] })
 
     const items = await atItems("co2", AT_PAGE)
@@ -89,7 +95,10 @@ describe("useAtItems", () => {
       { path: "n7", name: "CO2 converting", state: "converting", origin: "workflow" },
     ]
     http.route("/api/v1/projects/p1/networks", { data: entries })
-    http.route("/api/v1/runs/", { data: [], meta: { total: 0, count: 0, offset: 0, limit: AT_PAGE } })
+    http.route("/api/v1/runs/", {
+      data: [],
+      meta: { total: 0, count: 0, offset: 0, limit: AT_PAGE },
+    })
     http.route("/api/v1/reports/", [])
 
     const items = await atItems("co2", AT_PAGE)

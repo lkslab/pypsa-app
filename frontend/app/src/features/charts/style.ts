@@ -20,7 +20,10 @@ const NETWORK = "network"
 /** The dimension of a chart split on nothing: one series, the first palette colour. */
 const TOTAL = "total"
 
-export function chartStyle(payload: Pick<ChartRenderResponse, "carriers" | "networks">, isDark: boolean): ChartStyle {
+export function chartStyle(
+  payload: Pick<ChartRenderResponse, "carriers" | "networks">,
+  isDark: boolean,
+): ChartStyle {
   const theme = chartTheme(isDark)
   const records = payload.carriers ?? {}
   const palette = theme.categorical
@@ -43,7 +46,8 @@ export function chartStyle(payload: Pick<ChartRenderResponse, "carriers" | "netw
     },
     nameFor(id, dimension) {
       if (isCarrierDimension(dimension)) return carrierName(id, records)
-      if (dimension === NETWORK) return payload.networks.find((network) => network.id === id)?.name ?? id
+      if (dimension === NETWORK)
+        return payload.networks.find((network) => network.id === id)?.name ?? id
       return id
     },
   }

@@ -105,3 +105,16 @@ repos:
     language: system
     pass_filenames: false
     files: ^(src/.*\.py|pyproject\.toml)$
+  # Both need frontend/app/node_modules, which `make lint` installs.
+  - id: oxlint
+    name: oxlint
+    entry: bash -c 'cd frontend/app && npm run lint'
+    language: system
+    files: ^frontend/app/
+    pass_filenames: false
+  - id: oxfmt
+    name: oxfmt
+    entry: frontend/app/node_modules/.bin/oxfmt --config frontend/app/.oxfmtrc.json frontend/app e2e
+    language: system
+    files: ^(frontend/app|e2e)/
+    pass_filenames: false

@@ -66,7 +66,9 @@ export function LogViewer({ runId, cancelling = false }: { runId: string; cancel
             <Button
               variant="outline"
               size="xs"
-              render={<a href={`/api/v1/runs/${runId}/logs?format=text`} download={`run-${runId}.log`} />}
+              render={
+                <a href={`/api/v1/runs/${runId}/logs?format=text`} download={`run-${runId}.log`} />
+              }
             >
               <ArrowDownToLine className="size-3" />
               Download
@@ -97,8 +99,8 @@ export function LogViewer({ runId, cancelling = false }: { runId: string; cancel
           // The head of a Snakemake log is where the failure usually is, so a
           // silently shortened buffer would be worse than an unread one.
           <div className="mb-2 border-b pb-2 text-muted-foreground">
-            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for the
-            full output.
+            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for
+            the full output.
           </div>
         )}
         {lines.length === 0 ? (
@@ -116,7 +118,10 @@ export function LogViewer({ runId, cancelling = false }: { runId: string; cancel
         ) : (
           // plain render of a 5000-line ring buffer; virtualize if it ever lags
           shown.map(([lineNo, line]) => (
-            <div key={lineNo} className={wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}>
+            <div
+              key={lineNo}
+              className={wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}
+            >
               {line}
             </div>
           ))

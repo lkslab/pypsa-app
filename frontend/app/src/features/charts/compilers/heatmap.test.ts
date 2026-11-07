@@ -20,7 +20,9 @@ describe("compileHeatmap", () => {
     expect(highEnd).toMatch(/MW$/)
     expect(lowEnd).toMatch(/^-.*MW$/)
     const grid = one(option.grid, "grid")
-    const plotMid = Number(grid.left) + (compileOptions(payload, true).width - Number(grid.left) - Number(grid.right)) / 2
+    const plotMid =
+      Number(grid.left) +
+      (compileOptions(payload, true).width - Number(grid.left) - Number(grid.right)) / 2
     const barBox = 140 + (highEnd.length + lowEnd.length) * 7 + 2 * 10
     expect(Number(map.left) + barBox / 2).toBeCloseTo(plotMid, 0)
     expect(typeof map.formatter === "function" && map.formatter(1234.5, 0)).toBe("1,230 MW")
@@ -39,7 +41,8 @@ describe("compileHeatmap", () => {
 
   it("shifts the colourbar left on a narrow canvas so its high end stays on the canvas", () => {
     const payload = fixture("attribute.heatmap")
-    const barBox = (ends: unknown) => 140 + (ends as string[]).reduce((sum, end) => sum + end.length * 7 + 10, 0)
+    const barBox = (ends: unknown) =>
+      140 + (ends as string[]).reduce((sum, end) => sum + end.length * 7 + 10, 0)
     const at = (width: number) => {
       const { option } = compileChart(payload, compileOptions(payload, true, { width }))
       const map = one(option.visualMap, "visualMap")
@@ -50,7 +53,8 @@ describe("compileHeatmap", () => {
     expect(narrow.left + narrow.box).toBeLessThanOrEqual(311 - 24)
     expect(narrow.left).toBeGreaterThanOrEqual(8)
     const wide = at(900)
-    const plotMid = Number(wide.grid.left) + (900 - Number(wide.grid.left) - Number(wide.grid.right)) / 2
+    const plotMid =
+      Number(wide.grid.left) + (900 - Number(wide.grid.left) - Number(wide.grid.right)) / 2
     expect(wide.left + wide.box / 2).toBeCloseTo(plotMid, 0)
   })
 

@@ -12,15 +12,21 @@ import { createdColumn } from "@/features/projects"
 import { tabHref } from "@/workspace"
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
-  { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} cancelling={r.cancelling} /> },
+  {
+    value: "status",
+    label: "Status",
+    cell: (r) => <RunStatusBadge status={r.status} cancelling={r.cancelling} />,
+  },
   { value: "backend", label: "Backend", cellClassName: "text-sm", cell: (r) => r.backend.name },
   createdColumn(),
 ]
 
-const STATUS_OPTIONS = (Object.entries(RUN_STATUS_LABEL) as [RunStatus, string][]).map(([value, label]) => ({
-  value,
-  label,
-}))
+const STATUS_OPTIONS = (Object.entries(RUN_STATUS_LABEL) as [RunStatus, string][]).map(
+  ([value, label]) => ({
+    value,
+    label,
+  }),
+)
 
 export function RunsTab() {
   const navigate = useNavigate()
@@ -63,7 +69,9 @@ export function RunsTab() {
           label="Delete run"
           size="icon"
           className="size-7"
-          onClick={() => showDialog({ kind: "delete-run", id: r.id, label: r.workflow, admin: true })}
+          onClick={() =>
+            showDialog({ kind: "delete-run", id: r.id, label: r.workflow, admin: true })
+          }
         >
           <Trash2 className="size-4" />
         </IconButton>

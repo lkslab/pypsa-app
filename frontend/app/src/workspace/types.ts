@@ -19,7 +19,10 @@ export interface ScratchDef<T extends Record<string, unknown>> {
 }
 
 /** One section a tab kind offers, with the fields it owns and the component filling the pane while it's active. */
-export interface SectionDef<E = unknown, S extends Record<string, unknown> = Record<string, unknown>> {
+export interface SectionDef<
+  E = unknown,
+  S extends Record<string, unknown> = Record<string, unknown>,
+> {
   id: string
   label: string
   fields: readonly FieldDef[]
@@ -112,7 +115,9 @@ export interface TabKind<D extends { kind: string } = { kind: string }, E = unkn
 }
 
 /** A scratch write: a partial object merged into the slot, or a function of the slot as it is at call time. */
-export type ScratchPatch<T = Record<string, unknown>> = Partial<T> | ((current: Partial<T>) => Partial<T>)
+export type ScratchPatch<T = Record<string, unknown>> =
+  | Partial<T>
+  | ((current: Partial<T>) => Partial<T>)
 
 /** Per-tab state: `fields` mirror the URL (absent means the default), `scratch` lives only in the store, one slot per section id. */
 export interface TabState {

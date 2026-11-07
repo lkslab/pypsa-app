@@ -34,7 +34,14 @@ describe("houseLegend", () => {
 
   it("is the bottom, plain, roundRect legend over the raw ids with display names", () => {
     const block = houseLegend(["onwind", "solar"], nameFor, 720, theme)
-    expect(block.legend).toMatchObject({ type: "plain", icon: "roundRect", itemWidth: 12, itemHeight: 12, bottom: 0, left: 0 })
+    expect(block.legend).toMatchObject({
+      type: "plain",
+      icon: "roundRect",
+      itemWidth: 12,
+      itemHeight: 12,
+      bottom: 0,
+      left: 0,
+    })
     expect(block.legend?.data).toEqual(["onwind", "solar"])
     const formatter = block.legend?.formatter
     expect(typeof formatter === "function" && formatter("onwind")).toBe("Onshore Wind")
@@ -45,7 +52,12 @@ describe("houseLegend", () => {
   it("is nothing without names, and counts rows over the display names", () => {
     expect(houseLegend([], nameFor, 720, theme)).toEqual({ legend: undefined, height: 0 })
     const short = houseLegend(["a", "b", "c"], () => "x", 200, theme).height
-    const long = houseLegend(["a", "b", "c"], () => "a very long display name for this carrier", 200, theme).height
+    const long = houseLegend(
+      ["a", "b", "c"],
+      () => "a very long display name for this carrier",
+      200,
+      theme,
+    ).height
     expect(long).toBeGreaterThan(short)
   })
 })

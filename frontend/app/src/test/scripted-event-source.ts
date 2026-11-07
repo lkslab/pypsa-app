@@ -78,7 +78,8 @@ export class ScriptedEventSource {
   /** A raw frame, for the malformed-JSON cases. A closed source ignores it. */
   emitRaw(type: string, text: string, id = `${ScriptedEventSource.nextId++}-0`) {
     if (this.closed) return
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: text, lastEventId: id } as MessageEvent)
+    for (const fn of this.listeners.get(type) ?? [])
+      fn({ data: text, lastEventId: id } as MessageEvent)
   }
 }
 

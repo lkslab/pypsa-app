@@ -9,7 +9,16 @@ import { useDialogStore } from "@/stores/dialogs"
 import { useActiveSessions } from "@/features/assistant"
 import { OwnerGuard, TabProvider } from "@/workspace"
 import { activeEntry, DEFAULT_FRAME, groupsOf, useTabStore } from "@/workspace"
-import { LIST_META, ME, RUN, renderApp, routeAuth, routeProject, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  LIST_META,
+  ME,
+  RUN,
+  renderApp,
+  routeAuth,
+  routeProject,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { ConfigDeviationsResponse } from "@/lib/api/types"
 import type { components } from "@/lib/api/schema"
@@ -76,8 +85,10 @@ export function installRunPageLifecycle() {
 export const loaded = () => screen.findByRole("tab", { name: /overview/i })
 /** The run tab's own state, where section and job live. */
 export const tabState = () => groupsOf(useTabStore.getState())[0]?.entries[0]?.state.fields ?? {}
-export const scratchState = () => groupsOf(useTabStore.getState())[0]?.entries[0]?.state.scratch ?? {}
-export const runTabOpen = () => groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key === `run:${RUN_ID}`))
+export const scratchState = () =>
+  groupsOf(useTabStore.getState())[0]?.entries[0]?.state.scratch ?? {}
+export const runTabOpen = () =>
+  groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key === `run:${RUN_ID}`))
 
 /** The run tab as the editor group mounts it, following the live store. */
 function Host() {
@@ -86,7 +97,10 @@ function Host() {
   if (!entry) return null
   return (
     <TabProvider groupId={group.id} entry={entry} isFocused>
-      <QueryBoundary notFound={null} onNotFound={() => useTabStore.getState().close(group.id, entry.key)}>
+      <QueryBoundary
+        notFound={null}
+        onNotFound={() => useTabStore.getState().close(group.id, entry.key)}
+      >
         <OwnerGuard groupId={group.id} entry={entry}>
           <QueryBoundary>
             <RunPage />
@@ -106,8 +120,16 @@ export function routeConfig(id: string, snapshot: Snapshot) {
   else http.route(`/api/v1/runs/${id}/config`, { detail: snapshot.detail }, snapshot.status)
 }
 
-export function routeDeviations(id: string, deviations: ConfigDeviationsResponse | { status: number; detail: string }) {
-  if ("status" in deviations) http.route(`/api/v1/runs/${id}/config/deviations`, { detail: deviations.detail }, deviations.status)
+export function routeDeviations(
+  id: string,
+  deviations: ConfigDeviationsResponse | { status: number; detail: string },
+) {
+  if ("status" in deviations)
+    http.route(
+      `/api/v1/runs/${id}/config/deviations`,
+      { detail: deviations.detail },
+      deviations.status,
+    )
   else http.route(`/api/v1/runs/${id}/config/deviations`, deviations, 200)
 }
 
@@ -128,7 +150,9 @@ export const setup = ({
   state = {} as Record<string, unknown>,
   activeProjectId = PROJECT_ID,
   config = { status: 404, detail: "No config snapshot" } as Snapshot,
-  deviations = { status: 404, detail: "none" } as ConfigDeviationsResponse | { status: number; detail: string },
+  deviations = { status: 404, detail: "none" } as
+    | ConfigDeviationsResponse
+    | { status: number; detail: string },
   /** Snapshots of the runs a compare picks, by run id. */
   otherConfigs = {} as Record<string, string>,
   /** The tab entry's scratch state, as a persisted compare choice would leave it. */
@@ -158,11 +182,24 @@ export const setup = ({
   useTabStore.setState({
     projects: {
       [activeProjectId]: {
-        groups: [{ id: "g1", entries: [{ key, desc: { kind: "run", runId: RUN_ID, projectId: activeProjectId }, state: { fields: state, scratch } }], activeKey: key }],
+        groups: [
+          {
+            id: "g1",
+            entries: [
+              {
+                key,
+                desc: { kind: "run", runId: RUN_ID, projectId: activeProjectId },
+                state: { fields: state, scratch },
+              },
+            ],
+            activeKey: key,
+          },
+        ],
         focusedGroupId: "g1",
       },
     },
     activeProjectId,
   })
-  return renderApp(<Host />, { route: `/projects/${activeProjectId}/runs/${RUN_ID}`, stub: http }).client
+  return renderApp(<Host />, { route: `/projects/${activeProjectId}/runs/${RUN_ID}`, stub: http })
+    .client
 }

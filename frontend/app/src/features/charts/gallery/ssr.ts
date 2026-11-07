@@ -15,13 +15,26 @@ async function ensureBasemap(payload: ChartRenderResponse): Promise<void> {
   echarts.registerMap(id, (await load()).default)
 }
 
-export async function renderFixtureSvg(payload: ChartRenderResponse, mode: "light" | "dark", width = 900): Promise<string> {
+export async function renderFixtureSvg(
+  payload: ChartRenderResponse,
+  mode: "light" | "dark",
+  width = 900,
+): Promise<string> {
   await ensureBasemap(payload)
   const isDark = mode === "dark"
   const compiled = compileChart(payload, { width, isDark, style: chartStyle(payload, isDark) })
-  const instance = echarts.init(null, undefined, { renderer: "svg", ssr: true, width, height: compiled.height })
+  const instance = echarts.init(null, undefined, {
+    renderer: "svg",
+    ssr: true,
+    width,
+    height: compiled.height,
+  })
   try {
-    instance.setOption({ ...compiled.option, animation: false, backgroundColor: chartTheme(isDark).surface })
+    instance.setOption({
+      ...compiled.option,
+      animation: false,
+      backgroundColor: chartTheme(isDark).surface,
+    })
     return instance.renderToSVGString()
   } finally {
     instance.dispose()

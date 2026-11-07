@@ -4,7 +4,17 @@ import { carrierColor } from "@/lib/registry/carriers"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { compileBar } from "./bar"
 import { compileChart } from "./index"
-import { compileOptions, fixture, gridsOf, legendLabels, legendOf, objectItems, one, seriesOf, tableFixture } from "./test-fixtures"
+import {
+  compileOptions,
+  fixture,
+  gridsOf,
+  legendLabels,
+  legendOf,
+  objectItems,
+  one,
+  seriesOf,
+  tableFixture,
+} from "./test-fixtures"
 
 /** `statistics.bar` over the scigrid carriers: enough categories to flip the chart horizontal. */
 function scigridSized(): ChartRenderResponse {
@@ -12,7 +22,9 @@ function scigridSized(): ChartRenderResponse {
   if (base.data.kind !== "table") throw new Error("statistics.bar is a table")
   const scigrid = fixture("capacity_map.capacity_map.scigrid")
   if (scigrid.data.kind !== "geo") throw new Error("the scigrid fixture is a map")
-  const carriers = [...new Set(scigrid.data.pies.flatMap((pie) => pie.slices.map((slice) => slice.carrier)))]
+  const carriers = [
+    ...new Set(scigrid.data.pies.flatMap((pie) => pie.slices.map((slice) => slice.carrier))),
+  ]
   const rows = carriers.map((carrier, i) => [carrier, (i % 3) * 100 - 50])
   return { ...base, data: { ...base.data, rows } }
 }
@@ -48,7 +60,9 @@ describe("compileBar", () => {
     expect(categories?.length).toBeGreaterThan(6)
     const [series] = seriesOf(option)
     if (series.type !== "bar") throw new Error("expected a bar series")
-    const values = objectItems(series.data).map((item) => (typeof item.value === "number" ? Math.abs(item.value) : 0))
+    const values = objectItems(series.data).map((item) =>
+      typeof item.value === "number" ? Math.abs(item.value) : 0,
+    )
     expect(values).toEqual([...values].sort((a, b) => b - a))
     expect(height).toBe(80 + (categories?.length ?? 0) * (10 + 9))
   })
@@ -58,7 +72,9 @@ describe("compileBar", () => {
     const { option } = compileChart(payload, compileOptions(payload, false))
     expect(legendLabels(legendOf(option))).toEqual(["Network A", "Network B"])
     const palette = chartTheme(false).categorical
-    const colours = seriesOf(option).map((series) => (series.type === "bar" ? series.itemStyle?.color : undefined))
+    const colours = seriesOf(option).map((series) =>
+      series.type === "bar" ? series.itemStyle?.color : undefined,
+    )
     expect(colours).toEqual([palette[0], palette[1]])
     expect(seriesOf(option).map((series) => series.name)).toEqual(["network-a", "network-b"])
   })
@@ -72,7 +88,9 @@ describe("compileBar", () => {
       expect(series.stackStrategy).toBe("samesign")
     }
     const plain = tableFixture("statistics.bar")
-    expect(seriesOf(compileBar(plain, compileOptions(plain, false)).option)[0]).not.toHaveProperty("stack")
+    expect(seriesOf(compileBar(plain, compileOptions(plain, false)).option)[0]).not.toHaveProperty(
+      "stack",
+    )
   })
 
   it("draws a single series over a non-carrier x dimension in one colour", () => {
@@ -87,9 +105,15 @@ describe("compileBar", () => {
 
   it("tilts the category labels when four bars share a narrow plot", () => {
     const payload = fixture("statistics.bar")
-    const narrow = one(compileChart(payload, compileOptions(payload, false, { width: 340 })).option.xAxis, "xAxis")
+    const narrow = one(
+      compileChart(payload, compileOptions(payload, false, { width: 340 })).option.xAxis,
+      "xAxis",
+    )
     expect(narrow.axisLabel).toMatchObject({ rotate: 30, hideOverlap: true })
-    const wide = one(compileChart(payload, compileOptions(payload, false, { width: 900 })).option.xAxis, "xAxis")
+    const wide = one(
+      compileChart(payload, compileOptions(payload, false, { width: 900 })).option.xAxis,
+      "xAxis",
+    )
     expect(wide.axisLabel?.rotate).toBeUndefined()
   })
 

@@ -26,15 +26,20 @@ describe("compileConversionGraph", () => {
     const bus = nodes.find((n) => n.name === "electricity-Carrier")
     expect(bus).toMatchObject({ symbol: "circle", symbolSize: 22 })
     expect(bus?.label).toMatchObject({ fontSize: 12, fontWeight: "bold" })
-    expect(bus?.itemStyle?.color).toBe(carrierColor("electricity-Carrier", payload.carriers ?? {}, false))
+    expect(bus?.itemStyle?.color).toBe(
+      carrierColor("electricity-Carrier", payload.carriers ?? {}, false),
+    )
     if (payload.data.kind !== "graph") throw new Error("expected a graph")
     const kinds = new Map(payload.data.nodes.map((n) => [n.name, n.kind]))
     const symbol = { bus: "circle", link: "diamond", generator: "triangle", storage: "roundRect" }
-    for (const node of nodes) expect(node.symbol).toBe(symbol[kinds.get(String(node.name)) ?? "bus"])
+    for (const node of nodes)
+      expect(node.symbol).toBe(symbol[kinds.get(String(node.name)) ?? "bus"])
     const flipped = nodes.filter((n) => (n.x ?? 0) > 0.8 * width)
     expect(flipped.length).toBeGreaterThan(0)
     for (const node of flipped) expect(node.label?.position).toBe("left")
-    expect(series.links?.[0].lineStyle?.color).toBe(carrierColor("electricity-Carrier", payload.carriers ?? {}, false))
+    expect(series.links?.[0].lineStyle?.color).toBe(
+      carrierColor("electricity-Carrier", payload.carriers ?? {}, false),
+    )
     expect(height).toBe(Math.round(400 + 3.2 * 9))
   })
 
@@ -44,6 +49,17 @@ describe("compileConversionGraph", () => {
     if (series.type !== "graph") throw new Error("expected a graph series")
     const formatter = series.label?.formatter
     if (typeof formatter !== "function") throw new Error("expected a label formatter")
-    expect(formatter({ name: "electricity-Carrier", componentType: "series", componentSubType: "graph", componentIndex: 0, dataIndex: 0, data: {}, value: 0, $vars: [] })).toBe("Electricity")
+    expect(
+      formatter({
+        name: "electricity-Carrier",
+        componentType: "series",
+        componentSubType: "graph",
+        componentIndex: 0,
+        dataIndex: 0,
+        data: {},
+        value: 0,
+        $vars: [],
+      }),
+    ).toBe("Electricity")
   })
 })

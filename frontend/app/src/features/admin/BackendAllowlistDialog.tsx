@@ -22,7 +22,10 @@ import { Spinner } from "@/components/ui/spinner"
 import type { DialogProps } from "@/stores/dialogs"
 import { useAdminBackends, useAdminUsers, useSetBackendAllowlist } from "@/lib/api/queries"
 
-export function BackendAllowlistDialog({ request, onOpenChange }: DialogProps<"backend-allowlist">) {
+export function BackendAllowlistDialog({
+  request,
+  onOpenChange,
+}: DialogProps<"backend-allowlist">) {
   const { id: backendId, label } = request
   const { data: backends, isLoading: backendsLoading } = useAdminBackends()
   const { data: userList, isLoading: usersLoading } = useAdminUsers()
@@ -54,7 +57,8 @@ export function BackendAllowlistDialog({ request, onOpenChange }: DialogProps<"b
   const query = filter.trim().toLowerCase()
   const filteredUsers = query
     ? users.filter(
-        (u) => u.username.toLowerCase().includes(query) || (u.email ?? "").toLowerCase().includes(query),
+        (u) =>
+          u.username.toLowerCase().includes(query) || (u.email ?? "").toLowerCase().includes(query),
       )
     : users
 
@@ -101,7 +105,9 @@ export function BackendAllowlistDialog({ request, onOpenChange }: DialogProps<"b
                       onCheckedChange={(isChecked) => toggle(u.id, isChecked)}
                     />
                     <span className="flex-1 truncate font-medium">{u.username}</span>
-                    {u.email && <span className="truncate text-xs text-muted-foreground">{u.email}</span>}
+                    {u.email && (
+                      <span className="truncate text-xs text-muted-foreground">{u.email}</span>
+                    )}
                   </label>
                 ))}
                 {filteredUsers.length === 0 && (
@@ -125,8 +131,15 @@ export function BackendAllowlistDialog({ request, onOpenChange }: DialogProps<"b
               {count === 0 ? "Everyone" : `${count} selected`}
             </span>
           </div>
-          <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
-          <Button type="button" className="min-w-24" disabled={loading || setAllowlist.isPending} onClick={save}>
+          <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+            Cancel
+          </DialogClose>
+          <Button
+            type="button"
+            className="min-w-24"
+            disabled={loading || setAllowlist.isPending}
+            onClick={save}
+          >
             {setAllowlist.isPending && <Loader2 className="size-4 animate-spin" />}
             Save
           </Button>

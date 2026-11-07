@@ -15,7 +15,8 @@ export function MapLegend(props: { legend: Legend; onToggle(carrier: string): vo
 
   const visibleEntries = entries.slice(0, LEGEND_CAP)
   const overflow = entries.length - visibleEntries.length
-  const hasReferences = references.circles.length > 0 || references.line !== null || colorbars.length > 0
+  const hasReferences =
+    references.circles.length > 0 || references.line !== null || colorbars.length > 0
 
   return (
     <div className="absolute top-2 left-2 flex max-h-50p w-48 flex-col gap-1.5 rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-sm ring-1 ring-foreground/10">
@@ -39,7 +40,9 @@ export function MapLegend(props: { legend: Legend; onToggle(carrier: string): vo
             {entry.name}
           </button>
         ))}
-        {overflow > 0 && <div className="shrink-0 px-1 py-0.5 text-xs text-muted-foreground">+{overflow} more</div>}
+        {overflow > 0 && (
+          <div className="shrink-0 px-1 py-0.5 text-xs text-muted-foreground">+{overflow} more</div>
+        )}
       </div>
 
       {hasReferences && (

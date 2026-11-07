@@ -27,7 +27,10 @@ afterEach(() => {
 
 const PROJECT_ID = "44444444-4444-4444-8444-444444444444"
 const NET = "results/networks/base.record"
-const DEFINITION: ChartPart["definition"] = { ...fixture("statistics.bar").definition, networks: [NET] }
+const DEFINITION: ChartPart["definition"] = {
+  ...fixture("statistics.bar").definition,
+  networks: [NET],
+}
 const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' query='{"metric":"installed_capacity"}'}`
 
 const PART: ChartPart = {
@@ -98,10 +101,19 @@ describe("ChatChart", () => {
 
   it("appends the directive to the focused report tab's report", async () => {
     const user = userEvent.setup()
-    const entry = { key: "report:r1", desc: { kind: "report" as const, reportId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
+    const entry = {
+      key: "report:r1",
+      desc: { kind: "report" as const, reportId: "r1", projectId: "p1" },
+      state: { fields: {}, scratch: {} },
+    }
     useTabStore.setState({
       activeProjectId: "p1",
-      projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" } },
+      projects: {
+        p1: {
+          groups: [{ id: "g1", entries: [entry], activeKey: entry.key }],
+          focusedGroupId: "g1",
+        },
+      },
     })
 
     const { http } = mount()
@@ -116,7 +128,9 @@ describe("ChatChart", () => {
     })
     await user.click(await screen.findByRole("button", { name: "Add to report" }))
 
-    await waitFor(() => expect(toasts()).toEqual([{ kind: "success", message: "Added to report", action: "Open" }]))
+    await waitFor(() =>
+      expect(toasts()).toEqual([{ kind: "success", message: "Added to report", action: "Open" }]),
+    )
     expect(http.requests.find((r) => r.path === "/api/v1/reports/r1/append")?.body).toEqual({
       markdown: DIRECTIVE,
     })

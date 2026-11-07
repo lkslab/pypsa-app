@@ -53,13 +53,17 @@ export function SessionsTab() {
       rowKey={(s) => s.id}
       rowMenu={(s) => (
         <DropdownMenu>
-          <DropdownMenuTrigger render={<IconButton label="Session actions" size="icon" className="size-7" />}>
+          <DropdownMenuTrigger
+            render={<IconButton label="Session actions" size="icon" className="size-7" />}
+          >
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
               variant="destructive"
-              onClick={() => showDialog({ kind: "delete-session", id: s.id, label: s.name, admin: true })}
+              onClick={() =>
+                showDialog({ kind: "delete-session", id: s.id, label: s.name, admin: true })
+              }
             >
               <Trash2 className="size-4" />
               Delete session

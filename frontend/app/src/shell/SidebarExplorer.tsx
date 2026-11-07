@@ -63,7 +63,9 @@ function Category({
           {folded ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
           <span>{title}</span>
         </button>
-        <span className="text-xs font-normal tabular-nums text-muted-foreground opacity-70">{count}</span>
+        <span className="text-xs font-normal tabular-nums text-muted-foreground opacity-70">
+          {count}
+        </span>
         {badge}
         {actions.map((a) => (
           <button
@@ -86,7 +88,12 @@ function Category({
 function CategoryBadge({ badge }: { badge: NonNullable<ExplorerSectionModel["badge"]> }) {
   const label = `${badge.active} active${badge.failed ? ", latest failed" : ""}`
   return (
-    <Badge role="status" aria-label={label} size="sm" variant={badge.failed ? "destructive" : "default"}>
+    <Badge
+      role="status"
+      aria-label={label}
+      size="sm"
+      variant={badge.failed ? "destructive" : "default"}
+    >
       {badge.active || <CircleAlert aria-hidden />}
     </Badge>
   )
@@ -137,6 +144,7 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
           })
         : [],
     // `lists` is rebuilt each render; its contents change only with the queries.
+    // oxfmt-ignore
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [projectId, ...lists.flatMap((l) => [l.items, l.unavailable]), pins, foldedKinds, editable, queryClient, activeKey, live, activeDesc],
   )

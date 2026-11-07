@@ -3,13 +3,7 @@ import { FileText } from "lucide-react"
 import { File, FileDiff } from "@pierre/diffs/react"
 import { parseDiffFromFile } from "@pierre/diffs"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { QueryBoundary } from "@/components/QueryBoundary"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -64,9 +58,7 @@ function ConfigBody({ runId, projectId }: { runId: string; projectId: string }) 
   const deviations = useRunConfigDeviations(runId)
   const { data: runs } = useProjectRuns(projectId, { enabled: runsEnabled })
 
-  const candidates = (runs?.data ?? []).filter(
-    (r) => r.has_config_snapshot && r.id !== runId,
-  )
+  const candidates = (runs?.data ?? []).filter((r) => r.has_config_snapshot && r.id !== runId)
   const currentSummary = runs?.data.find((r) => r.id === runId)
   const currentLabel = currentSummary ? runLabel(currentSummary) : `config · ${runId.slice(0, 8)}`
   const comparedSummary = candidates.find((r) => r.id === compareId)
@@ -137,7 +129,9 @@ function ConfigBody({ runId, projectId }: { runId: string; projectId: string }) 
               <Empty className="h-full border-0">
                 <EmptyHeader>
                   <EmptyTitle>Compared run has no config snapshot</EmptyTitle>
-                  <EmptyDescription>Pick another run, or return to the single file.</EmptyDescription>
+                  <EmptyDescription>
+                    Pick another run, or return to the single file.
+                  </EmptyDescription>
                 </EmptyHeader>
               </Empty>
             }
@@ -152,7 +146,10 @@ function ConfigBody({ runId, projectId }: { runId: string; projectId: string }) 
           </QueryBoundary>
         ) : showDeviations ? (
           deviations.data ? (
-            <ConfigDeviations deviations={deviations.data.deviations} baseSha={deviations.data.base_sha} />
+            <ConfigDeviations
+              deviations={deviations.data.deviations}
+              baseSha={deviations.data.base_sha}
+            />
           ) : (
             <DetailSkeleton />
           )

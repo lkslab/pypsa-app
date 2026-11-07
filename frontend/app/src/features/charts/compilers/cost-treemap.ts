@@ -34,22 +34,40 @@ function leaves(root: TreeNode): Leaf[] {
   for (const group of root.children ?? []) {
     for (const node of group.children ?? []) {
       const value = node.value
-      if (typeof value === "number" && Number.isFinite(value) && value !== 0) out.push({ group, node, value })
+      if (typeof value === "number" && Number.isFinite(value) && value !== 0)
+        out.push({ group, node, value })
     }
   }
   return out
 }
 
 /** One panel: the groups of `leaves` with their members as cells of `|value|`, coloured by dimension, leaf ink on its fill. */
-function panel(name: string, items: Leaf[], style: ChartStyle, nameOf: (name: string) => string, top: number, height: number): TreemapSeriesOption {
+function panel(
+  name: string,
+  items: Leaf[],
+  style: ChartStyle,
+  nameOf: (name: string) => string,
+  top: number,
+  height: number,
+): TreemapSeriesOption {
   const groups = new Map<string, TreemapSeriesNodeItemOption>()
   for (const { group, node, value } of items) {
     const color = style.colorFor(node.name, node.dimension)
     const ink = inkOn(color, LABEL_DARK, LABEL_LIGHT)
-    const leaf: TreemapSeriesNodeItemOption = { name: node.name, value: Math.abs(value), itemStyle: { color }, ...(ink && { label: { color: ink } }) }
+    const leaf: TreemapSeriesNodeItemOption = {
+      name: node.name,
+      value: Math.abs(value),
+      itemStyle: { color },
+      ...(ink && { label: { color: ink } }),
+    }
     const existing = groups.get(group.name)
     if (existing) existing.children?.push(leaf)
-    else groups.set(group.name, { name: group.name, itemStyle: { color: style.colorFor(group.name, group.dimension) }, children: [leaf] })
+    else
+      groups.set(group.name, {
+        name: group.name,
+        itemStyle: { color: style.colorFor(group.name, group.dimension) },
+        children: [leaf],
+      })
   }
   const ground = groundStyle(style.theme)
   return {
@@ -66,7 +84,12 @@ function panel(name: string, items: Leaf[], style: ChartStyle, nameOf: (name: st
     itemStyle: ground,
     label: { show: true, formatter: (p) => nameOf(p.name) },
     // A group header is drawn on the page ground, so it keeps the theme ink.
-    upperLabel: { show: true, height: 20, color: style.theme.ink, formatter: (p) => nameOf(p.name) },
+    upperLabel: {
+      show: true,
+      height: 20,
+      color: style.theme.ink,
+      formatter: (p) => nameOf(p.name),
+    },
     levels: [
       { itemStyle: { gapWidth: 3, borderWidth: 0, ...ground } },
       { itemStyle: { gapWidth: 1, borderWidth: 0, ...ground } },
@@ -97,7 +120,9 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
     const height = options.height ?? clampHeight(only.wanted)
     const option = applyTheme(
       {
-        tooltip: itemTooltip((p) => `${escapeHtml(nameOf(p.name))} ${formatValue(numberAt(p, 0), unit)}`),
+        tooltip: itemTooltip(
+          (p) => `${escapeHtml(nameOf(p.name))} ${formatValue(numberAt(p, 0), unit)}`,
+        ),
         series: panel(only.title, only.items, style, nameOf, 0, height - EDGE_PX),
       },
       style.theme,
@@ -106,13 +131,20 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
   }
 
   const wantedTotal = panels.reduce((sum, entry) => sum + entry.wanted, 0)
-  const height = options.height ?? clampHeight(wantedTotal + panels.length * TITLE_PX + GAP_PX + EDGE_PX)
+  const height =
+    options.height ?? clampHeight(wantedTotal + panels.length * TITLE_PX + GAP_PX + EDGE_PX)
   const scale = (height - EDGE_PX - GAP_PX - panels.length * TITLE_PX) / wantedTotal
   const titles: TitleComponentOption[] = []
   const series: TreemapSeriesOption[] = []
   let top = 0
   panels.forEach((entry, index) => {
-    titles.push({ id: `panel-${index}`, text: entry.title, left: GRID_LEFT, top: top + TITLE_INSET / 2, textStyle: titleStyle(style.theme) })
+    titles.push({
+      id: `panel-${index}`,
+      text: entry.title,
+      left: GRID_LEFT,
+      top: top + TITLE_INSET / 2,
+      textStyle: titleStyle(style.theme),
+    })
     top += TITLE_PX
     const panelHeight = Math.round(entry.wanted * scale)
     series.push(panel(entry.title, entry.items, style, nameOf, top, panelHeight))
@@ -121,7 +153,10 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
   const option = applyTheme(
     {
       title: titles,
-      tooltip: itemTooltip((p) => `${escapeHtml(`${p.seriesName ?? ""} · ${nameOf(p.name)}`)} ${formatValue(numberAt(p, 0), unit)}`),
+      tooltip: itemTooltip(
+        (p) =>
+          `${escapeHtml(`${p.seriesName ?? ""} · ${nameOf(p.name)}`)} ${formatValue(numberAt(p, 0), unit)}`,
+      ),
       series,
     },
     style.theme,

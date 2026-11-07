@@ -73,7 +73,8 @@ export function buildIssueLink(
         })}`
 
   const tooLong = url.length > ISSUE_URL_MAX
-  const fallbackUrl = kind === "bug" ? `${GITHUB_ISSUES_URL}/new?template=bug.yml` : `${GITHUB_ISSUES_URL}/new`
+  const fallbackUrl =
+    kind === "bug" ? `${GITHUB_ISSUES_URL}/new?template=bug.yml` : `${GITHUB_ISSUES_URL}/new`
 
   return { url: tooLong ? fallbackUrl : url, tooLong, body }
 }

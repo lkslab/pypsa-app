@@ -154,7 +154,9 @@ describe("AuthProvider mode", () => {
       200,
     )
     const { client } = renderApp(<Probe />, { stub: http })
-    await waitFor(() => expect(screen.getByTestId("mode").textContent).toBe("authenticated:false:false"))
+    await waitFor(() =>
+      expect(screen.getByTestId("mode").textContent).toBe("authenticated:false:false"),
+    )
 
     http.route("/api/v1/version/", { detail: "boom" }, 500)
     await client.invalidateQueries({ queryKey: authKeys.version() })
@@ -165,11 +167,7 @@ describe("AuthProvider mode", () => {
   })
 
   it("exposes the assistant state from the version payload", async () => {
-    http.route(
-      "/api/v1/version/",
-      { ...versionWith(null), agent: "unconfigured" },
-      200,
-    )
+    http.route("/api/v1/version/", { ...versionWith(null), agent: "unconfigured" }, 200)
     http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     renderAuth()
     await waitFor(() => expect(screen.getByTestId("agent").textContent).toBe("unconfigured"))

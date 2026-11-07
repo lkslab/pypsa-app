@@ -3,7 +3,14 @@
  * shared view of what is active.
  */
 import { useEffect, useRef, useState } from "react"
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 import { toast } from "sonner"
 import type { paths } from "../schema"
 import { api, unwrap } from "../client"
@@ -36,7 +43,8 @@ const NON_TERMINAL = new Set(["QUEUED", "RUNNING"])
 export const runsQuery = (params: RunListParams) =>
   queryOptions({
     queryKey: runKeys.list(params),
-    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/runs/", { signal, params: { query: params } })),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/runs/", { signal, params: { query: params } })),
     // Several subscribers share the one list key (the run tool, the active-run
     // count, the list pages); without this each mount refires the request.
     staleTime: 5000,
@@ -96,7 +104,11 @@ export function useRun(id: string | undefined, opts?: ReadOptions) {
  * `fallbackStatus` is a caller's own snapshot (e.g. an armed monitor's), used
  * only until the two queries answer.
  */
-export function useResolvedRun(runId: string, fallbackStatus?: RunStatus | null, opts?: ReadOptions) {
+export function useResolvedRun(
+  runId: string,
+  fallbackStatus?: RunStatus | null,
+  opts?: ReadOptions,
+) {
   const fromActive = useActiveRunSummaries(opts)?.find((r) => r.id === runId)
   // Only fetch when the active list does not already carry it, so terminal runs
   // resolve once without joining the polling loop.
@@ -126,14 +138,20 @@ export const runJobsQuery = (id: string | undefined) =>
   queryOptions({
     queryKey: runKeys.jobs(id),
     queryFn: async ({ signal }) =>
-      unwrap(await api.GET("/api/v1/runs/{run_id}/jobs", { signal, params: { path: { run_id: id! } } })),
+      unwrap(
+        await api.GET("/api/v1/runs/{run_id}/jobs", { signal, params: { path: { run_id: id! } } }),
+      ),
     enabled: !!id,
     staleTime: 5000,
   })
 
 export function useRunJobs(id: string | undefined, live: boolean, opts?: ReadOptions) {
   const options = runJobsQuery(id)
-  const query = useQuery({ ...options, refetchInterval: live ? 5000 : false, ...gated(options, opts) })
+  const query = useQuery({
+    ...options,
+    refetchInterval: live ? 5000 : false,
+    ...gated(options, opts),
+  })
 
   const wasLive = useRef(live)
   useEffect(() => {
@@ -222,7 +240,9 @@ export function useDeleteRun() {
   return useMutation({
     mutationFn: async ({ id, admin }: { id: string; admin?: boolean }) =>
       admin
-        ? unwrap(await api.DELETE("/api/v1/admin/runs/{run_id}", { params: { path: { run_id: id } } }))
+        ? unwrap(
+            await api.DELETE("/api/v1/admin/runs/{run_id}", { params: { path: { run_id: id } } }),
+          )
         : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
     onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
@@ -266,7 +286,11 @@ export type LogStatus = "idle" | "connecting" | "open" | "done"
  * is where the failure usually is and silently losing it reads as a short log
  * rather than a truncated one.
  */
-export function useLogStream(url: string | null): { lines: string[]; status: LogStatus; dropped: number } {
+export function useLogStream(url: string | null): {
+  lines: string[]
+  status: LogStatus
+  dropped: number
+} {
   const [lines, setLines] = useState<string[]>([])
   const [status, setStatus] = useState<LogStatus>("idle")
   const [dropped, setDropped] = useState(0)

@@ -62,7 +62,9 @@ describe("ChartNodeView", () => {
     })
     // The lone node is selected, so its frame fields are inputs.
     expect(screen.getByLabelText("title")).toHaveValue("Mine")
-    await waitFor(() => expect(screen.getByLabelText("credit")).toHaveAttribute("placeholder", "Base case"))
+    await waitFor(() =>
+      expect(screen.getByLabelText("credit")).toHaveAttribute("placeholder", "Base case"),
+    )
   })
 
   it("carries the facet attr into the render POST body", async () => {
@@ -88,7 +90,9 @@ describe("ChartNodeView", () => {
   it("says what is missing from an incomplete definition and does not post", () => {
     mount(`::chart{source="statistics" form="bar" networks="not json"}`)
 
-    expect(screen.getByText(/definition is incomplete: networks is not valid JSON/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/definition is incomplete: networks is not valid JSON/),
+    ).toBeInTheDocument()
     expect(apiRequests(http).some((r) => r.path === "/api/v1/charts/render")).toBe(false)
   })
 

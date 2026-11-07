@@ -102,7 +102,12 @@ function PlainPicker({ projectId, onPick, disabled, beforeAdd }: MemberPickerPro
         }}
       />
       {beforeAdd}
-      <Button type="button" variant="outline" disabled={disabled || pending || !text.trim()} onClick={() => void add()}>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={disabled || pending || !text.trim()}
+        onClick={() => void add()}
+      >
         Add member
       </Button>
     </div>

@@ -66,7 +66,11 @@ function ReportDragHandle({ editor }: { editor: Editor }) {
             onClick={() => {
               const block = target.current
               if (!block) return
-              editor.chain().focus().deleteRange({ from: block.pos, to: block.pos + block.size }).run()
+              editor
+                .chain()
+                .focus()
+                .deleteRange({ from: block.pos, to: block.pos + block.size })
+                .run()
             }}
           >
             <Trash2 className="size-4" />
@@ -154,14 +158,19 @@ function ReportEditorBody({
                 <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={!editable} onClick={() => clearOutputs.mutate(report.id)}>
+                <DropdownMenuItem
+                  disabled={!editable}
+                  onClick={() => clearOutputs.mutate(report.id)}
+                >
                   <Eraser className="size-4" />
                   Clear outputs
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"
                   disabled={!editable}
-                  onClick={() => showDialog({ kind: "delete-report", id: report.id, label: report.name })}
+                  onClick={() =>
+                    showDialog({ kind: "delete-report", id: report.id, label: report.name })
+                  }
                 >
                   <Trash2 className="size-4" />
                   Delete report
@@ -174,7 +183,12 @@ function ReportEditorBody({
         {editable && bindings.length > 0 && (
           <ExecGate>
             {(off) => (
-              <Button variant="ghost" size="sm" disabled={off || isRunning || isStarting} onClick={() => start()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={off || isRunning || isStarting}
+                onClick={() => start()}
+              >
                 <Play className="size-4" />
                 Run all
               </Button>
@@ -232,9 +246,7 @@ function ReportEditorBody({
         <div className={RUN_PILL_CLASSES}>
           <Loader2 className="size-3.5 animate-spin" />
           <span>
-            {run.current == null
-              ? "Starting…"
-              : `Running cell ${run.current + 1} of ${run.total}`}
+            {run.current == null ? "Starting…" : `Running cell ${run.current + 1} of ${run.total}`}
           </span>
           <Button variant="ghost" size="xs" disabled={isStopping} onClick={stop}>
             Stop
@@ -246,12 +258,9 @@ function ReportEditorBody({
   )
 }
 
-export default function ReportEditor({
-  reportId,
-}: {
-  reportId: string
-}) {
-  const { report, editor, saveState, saveError, retry, rename, flush, draft } = useReportDoc(reportId)
+export default function ReportEditor({ reportId }: { reportId: string }) {
+  const { report, editor, saveState, saveError, retry, rename, flush, draft } =
+    useReportDoc(reportId)
   const { data: project } = useProject(report?.project_id)
 
   // The input's own text, decoupled from the committed name, a blank field

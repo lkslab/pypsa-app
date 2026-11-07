@@ -12,7 +12,14 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { useFileChooserStore } from "./file-chooser"
-import { VERSION, apiRequests, renderApp, routeAuth, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  VERSION,
+  apiRequests,
+  renderApp,
+  routeAuth,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { useTabStore } from "@/workspace"
 import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
@@ -40,12 +47,22 @@ describe("project dialogs while the project is still loading", () => {
   beforeEach(holdProject)
 
   it("keeps the delete gated, since there is no name to type yet", async () => {
-    renderDialog(<DeleteProjectDialog request={{ kind: "delete-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
+    renderDialog(
+      <DeleteProjectDialog
+        request={{ kind: "delete-project", projectId: PROJECT_ID }}
+        onOpenChange={vi.fn()}
+      />,
+    )
     expect(await screen.findByRole("button", { name: "Delete project" })).toBeDisabled()
   })
 
   it("holds the edit form back rather than seeding it from nothing", async () => {
-    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
+    renderDialog(
+      <EditProjectDialog
+        request={{ kind: "edit-project", projectId: PROJECT_ID }}
+        onOpenChange={vi.fn()}
+      />,
+    )
     await screen.findByText("Project settings")
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument()
   })
@@ -55,7 +72,12 @@ describe("EditProjectDialog", () => {
   it("offers the instance-visible switch to an owner on a server", async () => {
     routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
-    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
+    renderDialog(
+      <EditProjectDialog
+        request={{ kind: "edit-project", projectId: PROJECT_ID }}
+        onOpenChange={vi.fn()}
+      />,
+    )
 
     expect(await screen.findByRole("switch", { name: "Visible to everyone" })).toBeInTheDocument()
   })
@@ -77,7 +99,12 @@ describe("EditProjectDialog", () => {
       path_missing: false,
       name_is_default: false,
     })
-    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
+    renderDialog(
+      <EditProjectDialog
+        request={{ kind: "edit-project", projectId: PROJECT_ID }}
+        onOpenChange={vi.fn()}
+      />,
+    )
 
     await screen.findByLabelText("Name")
     expect(screen.queryByRole("switch", { name: "Visible to everyone" })).not.toBeInTheDocument()
@@ -90,7 +117,12 @@ describe("EditProjectDialog", () => {
       effective_role: "owner",
       name: "Untitled project 1",
     })
-    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
+    renderDialog(
+      <EditProjectDialog
+        request={{ kind: "edit-project", projectId: PROJECT_ID }}
+        onOpenChange={vi.fn()}
+      />,
+    )
 
     const input = await screen.findByLabelText("Name")
     await waitFor(() => expect(input).toHaveFocus())
@@ -102,8 +134,17 @@ describe("EditProjectDialog", () => {
   it("does not re-select the name field's text on a later focus, only the first", async () => {
     const selectSpy = vi.spyOn(HTMLInputElement.prototype, "select")
     routeAuth(http)
-    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner", name: "Nordics" })
-    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={vi.fn()} />)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, {
+      ...PROJECT,
+      effective_role: "owner",
+      name: "Nordics",
+    })
+    renderDialog(
+      <EditProjectDialog
+        request={{ kind: "edit-project", projectId: PROJECT_ID }}
+        onOpenChange={vi.fn()}
+      />,
+    )
 
     const input = await screen.findByLabelText("Name")
     await waitFor(() => expect(input).toHaveFocus())
@@ -124,7 +165,12 @@ describe("EditProjectDialog", () => {
     routeAuth(http)
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner" })
     const onOpenChange = vi.fn()
-    renderDialog(<EditProjectDialog request={{ kind: "edit-project", projectId: PROJECT_ID }} onOpenChange={onOpenChange} />)
+    renderDialog(
+      <EditProjectDialog
+        request={{ kind: "edit-project", projectId: PROJECT_ID }}
+        onOpenChange={onOpenChange}
+      />,
+    )
 
     const input = await screen.findByLabelText("Name")
     expect(input).toBeEnabled()
@@ -162,7 +208,9 @@ const PROJECT = {
 /** A local-mode app with a browsable home directory holding one checkout,
  *  plus base.nc and any `extraFiles` named. */
 const localSetup = (extraFiles: string[] = []): FetchStub => {
-  routeAuth(http, { version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true } })
+  routeAuth(http, {
+    version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true },
+  })
   http.route("/api/v1/projects/browse", (request) => {
     const asked = new URL(request.url).searchParams.get("path") ?? HOME
     return {
@@ -225,7 +273,9 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(openFilePosts(http)[0]?.body).toEqual({ path: `${HOME}/base.nc` }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
-    expect(apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/")).toBe(false)
+    expect(
+      apiRequests(http).some((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
+    ).toBe(false)
   })
 
   it("stays open after a failed open and succeeds on retry", async () => {
@@ -286,7 +336,9 @@ describe("DeleteProjectDialog on a registered project", () => {
   let onDeleteOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>
 
   const renderDelete = async (path: string | null) => {
-    routeAuth(http, { version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true } })
+    routeAuth(http, {
+      version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true },
+    })
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
     http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
       runs: [],
@@ -295,7 +347,12 @@ describe("DeleteProjectDialog on a registered project", () => {
     })
     http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
     onDeleteOpenChange = vi.fn<(open: boolean) => void>()
-    renderDialog(<DeleteProjectDialog request={{ kind: "delete-project", projectId: PROJECT_ID }} onOpenChange={onDeleteOpenChange} />)
+    renderDialog(
+      <DeleteProjectDialog
+        request={{ kind: "delete-project", projectId: PROJECT_ID }}
+        onOpenChange={onDeleteOpenChange}
+      />,
+    )
     return within(await screen.findByRole("alertdialog"))
   }
 
@@ -330,7 +387,10 @@ describe("DeleteProjectDialog on a registered project", () => {
     useTabStore.setState({
       activeProjectId: null,
       projects: {
-        [PROJECT_ID]: { groups: [{ id: "g", entries: [entry], activeKey: entry.key }], focusedGroupId: "g" },
+        [PROJECT_ID]: {
+          groups: [{ id: "g", entries: [entry], activeKey: entry.key }],
+          focusedGroupId: "g",
+        },
       },
     } as never)
   }
@@ -355,7 +415,9 @@ describe("DeleteProjectDialog on a registered project", () => {
   it("leaves the slice when the delete fails", async () => {
     seedSlice()
     await confirmDelete(() => http.route(PROJECT_PATH, { detail: "nope" }, 500))
-    await waitFor(() => expect(screen.getByRole("button", { name: "Delete project" })).toBeEnabled())
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete project" })).toBeEnabled(),
+    )
     expect(useTabStore.getState().projects[PROJECT_ID]).toBeDefined()
     expect(onDeleteOpenChange).not.toHaveBeenCalled()
   })

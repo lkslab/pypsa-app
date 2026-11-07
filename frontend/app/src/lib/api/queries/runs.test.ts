@@ -106,7 +106,9 @@ describe("useRunConfigDeviations", () => {
 
   it("still fails on a server error", async () => {
     http.route("/api/v1/runs/r1/config/deviations", { detail: "boom" }, 500)
-    const { result } = renderAppHook(() => useRunConfigDeviations("r1", { throwOnError: false }), { stub: http })
+    const { result } = renderAppHook(() => useRunConfigDeviations("r1", { throwOnError: false }), {
+      stub: http,
+    })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
   })
@@ -131,7 +133,10 @@ describe("useCancelRun", () => {
     const invalidated = recordInvalidations(client)
     result.current.mutate("r1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({ method: "POST", path: "/api/v1/runs/r1/cancel" })
+    expect(apiRequests(http).at(-1)).toMatchObject({
+      method: "POST",
+      path: "/api/v1/runs/r1/cancel",
+    })
     // A cancelled run changes status in the admin list as much as in the owner's.
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`, `["run","r1"]`])
   })

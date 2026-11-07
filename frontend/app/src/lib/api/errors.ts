@@ -24,7 +24,9 @@ export class ApiError extends Error {
     super(
       detail ||
         STATUS_MESSAGE[status] ||
-        (status >= 500 ? "The server had a problem. Try again in a moment." : "That request was not accepted."),
+        (status >= 500
+          ? "The server had a problem. Try again in a moment."
+          : "That request was not accepted."),
     )
     this.name = "ApiError"
     this.status = status

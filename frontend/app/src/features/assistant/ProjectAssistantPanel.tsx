@@ -33,11 +33,7 @@ import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
 import { RunStatusDot } from "@/components/run-status"
-import {
-  useProject,
-  useSessionView,
-  useUpdateAgentSession,
-} from "@/lib/api/queries"
+import { useProject, useSessionView, useUpdateAgentSession } from "@/lib/api/queries"
 import { modelsTarget } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { openSettings, showDialog } from "@/stores/dialogs"
@@ -226,12 +222,7 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
             <Skeleton className="h-3 w-56 opacity-40" />
           </div>
         ) : activeId ? (
-          <ChatPane
-            key={activeId}
-            sessionId={activeId}
-            view={view}
-            fill={fill}
-          />
+          <ChatPane key={activeId} sessionId={activeId} view={view} fill={fill} />
         ) : (
           <NewChatComposer
             // The shell survives a project switch; keying remounts the composer so it reseeds from the new project's draft.

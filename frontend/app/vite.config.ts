@@ -50,6 +50,15 @@ export default defineConfig({
           include: [GALLERY_TESTS],
         },
       },
+      {
+        extends: true,
+        test: {
+          name: "lint",
+          // The oxlint plugin's RuleTester, no document.
+          environment: "node",
+          include: ["lint/**/*.test.ts"],
+        },
+      },
     ],
     coverage: {
       provider: "v8",

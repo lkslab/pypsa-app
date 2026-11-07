@@ -45,7 +45,11 @@ const axis: Axis = {
   snapshots: Array.from({ length: 240 }, (_, i) => START + i * HOUR),
   start: START,
   end: START + 10 * DAY,
-  buckets: { M: [START], W: [START, START + 7 * DAY], D: Array.from({ length: 10 }, (_, i) => START + i * DAY) },
+  buckets: {
+    M: [START],
+    W: [START, START + 7 * DAY],
+    D: Array.from({ length: 10 }, (_, i) => START + i * DAY),
+  },
   offered: ["all", "M", "W", "D", "snapshot"],
 }
 
@@ -55,7 +59,11 @@ const denseAxis: Axis = {
   snapshots: Array.from({ length: 400 }, (_, i) => START + i * HOUR),
   start: START,
   end: START + 400 * HOUR,
-  buckets: { M: [START], W: [START, START + 7 * DAY, START + 14 * DAY], D: Array.from({ length: 17 }, (_, i) => START + i * DAY) },
+  buckets: {
+    M: [START],
+    W: [START, START + 7 * DAY, START + 14 * DAY],
+    D: Array.from({ length: 17 }, (_, i) => START + i * DAY),
+  },
   offered: ["all", "M", "W", "D", "snapshot"],
 }
 
@@ -81,10 +89,20 @@ describe("TimeStrip", () => {
     Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 240 })
     try {
       const { container, rerender } = render(
-        <TimeStrip axis={null} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} />,
+        <TimeStrip
+          axis={null}
+          value={{ step: "D", index: 0 }}
+          onChange={vi.fn()}
+          onCommit={vi.fn()}
+        />,
       )
       rerender(
-        <TimeStrip axis={axis} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} />,
+        <TimeStrip
+          axis={axis}
+          value={{ step: "D", index: 0 }}
+          onChange={vi.fn()}
+          onCommit={vi.fn()}
+        />,
       )
       expect(container.querySelector('[data-slot="time-track"]')?.getAttribute("width")).toBe("240")
     } finally {
@@ -223,7 +241,9 @@ describe("TimeStrip", () => {
       />,
     )
 
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Play" }))
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(screen.getByRole("button", { name: "Play" }))
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PLAY_INTERVAL_MS)
@@ -248,10 +268,16 @@ describe("TimeStrip", () => {
     // Controlled like MapView actually wires it - the wrap's own `onChange`
     // call must flow back into `value` before the interval's own next tick.
     render(
-      <ControlledTimeStrip initial={{ step: "D", index: 9 }} onChangeSpy={onChange} onCommitSpy={onCommit} />,
+      <ControlledTimeStrip
+        initial={{ step: "D", index: 9 }}
+        onChangeSpy={onChange}
+        onCommitSpy={onCommit}
+      />,
     )
 
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Play" }))
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(screen.getByRole("button", { name: "Play" }))
 
     // Wraps to the first bucket right away, instead of ticking once and
     // immediately stopping back where it started.
@@ -279,7 +305,9 @@ describe("TimeStrip", () => {
       />,
     )
 
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Play" }))
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(screen.getByRole("button", { name: "Play" }))
 
     // A fresh callback identity and an equal-but-new value object, as a real
     // re-render from a parent passes - the interval must survive this.

@@ -78,7 +78,8 @@ export function useEncoding(sources: MapSourcesResponse | undefined): MapEncodin
   )
 
   const onChannel = useCallback(
-    (channel: PickerChannel, ref: SourceRef | null) => setFields({ [channel]: ref ? formatSourceRef(ref) : NONE }),
+    (channel: PickerChannel, ref: SourceRef | null) =>
+      setFields({ [channel]: ref ? formatSourceRef(ref) : NONE }),
     [setFields],
   )
   const onScale = useCallback((s: number) => setScaleField(String(s)), [setScaleField])
@@ -95,7 +96,13 @@ export function useEncoding(sources: MapSourcesResponse | undefined): MapEncodin
   const splitActive = split && splitApplicable(resolutions.size)
 
   // The time strip mounts whenever any channel's active resolution is time-varying.
-  const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
+  const allResolutions = [
+    resolutions.size,
+    resolutions.buscolor,
+    resolutions.width,
+    resolutions.branchcolor,
+    resolutions.flow,
+  ]
   const timeVarying = anyTimeVarying(allResolutions)
 
   return {

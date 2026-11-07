@@ -4,7 +4,10 @@ import { chartTheme } from "@/lib/registry/chart-tokens"
 import { useThemeStore } from "@/lib/theme"
 
 const filename = (title: string) =>
-  (title.trim() || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+  (title.trim() || "chart")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
 
 const csvField = (value: string | number | null) => {
   const text = value === null ? "" : String(value)
@@ -13,11 +16,16 @@ const csvField = (value: string | number | null) => {
 
 /** RFC 4180: comma-separated, CRLF line ends, fields with a comma, quote or newline quoted. */
 function toCsv(data: { columns: string[]; rows: (string | number | null)[][] }): string {
-  return [data.columns, ...data.rows].map((row) => row.map(csvField).join(",")).join("\r\n") + "\r\n"
+  return (
+    [data.columns, ...data.rows].map((row) => row.map(csvField).join(",")).join("\r\n") + "\r\n"
+  )
 }
 
 /** Download a chart's data table as a CSV file named like its PNG. */
-export function downloadCsv(data: { columns: string[]; rows: (string | number | null)[][] }, title: string) {
+export function downloadCsv(
+  data: { columns: string[]; rows: (string | number | null)[][] },
+  title: string,
+) {
   const url = URL.createObjectURL(new Blob([toCsv(data)], { type: "text/csv;charset=utf-8" }))
   const link = document.createElement("a")
   link.href = url
@@ -29,7 +37,10 @@ export function downloadCsv(data: { columns: string[]; rows: (string | number | 
 /** A dark chart draws light ink, so its export sits on the dark surface token rather than white. */
 export function downloadEChartPng(chart: ECharts, title: string) {
   const { isDark } = useThemeStore.getState()
-  const url = chart.getDataURL({ pixelRatio: 2, backgroundColor: isDark ? chartTheme(true).surface : "#ffffff" })
+  const url = chart.getDataURL({
+    pixelRatio: 2,
+    backgroundColor: isDark ? chartTheme(true).surface : "#ffffff",
+  })
   const link = document.createElement("a")
   link.href = url
   link.download = `${filename(title)}.png`

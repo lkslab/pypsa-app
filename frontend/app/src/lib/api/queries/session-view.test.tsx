@@ -2,8 +2,24 @@
 import { act, waitFor } from "@testing-library/react"
 import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AgentMessageResponse, AgentSessionSummary, AgentSessionView, MonitorResponse, ProjectListResponse, ProjectResponse, Resource, WireFrame } from "@/lib/api/types"
-import { apiRequests, recordInvalidations, renderAppHook, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import type {
+  AgentMessageResponse,
+  AgentSessionSummary,
+  AgentSessionView,
+  MonitorResponse,
+  ProjectListResponse,
+  ProjectResponse,
+  Resource,
+  WireFrame,
+} from "@/lib/api/types"
+import {
+  apiRequests,
+  recordInvalidations,
+  renderAppHook,
+  stubFetch,
+  testQueryClient,
+  type FetchStub,
+} from "@/test/query-harness"
 import { ScriptedEventSource, settledFrame } from "@/test/scripted-event-source"
 import { FLUSH_MS, useSessionView } from "./agent"
 import { adminKeys } from "./admin"
@@ -66,7 +82,11 @@ const project = (): ProjectResponse => ({
   updated_at: "2026-01-01T00:00:00Z",
 })
 
-const delta = (text: string, message_id = "m1"): WireFrame => ({ event: "text-delta", message_id, delta: text })
+const delta = (text: string, message_id = "m1"): WireFrame => ({
+  event: "text-delta",
+  message_id,
+  delta: text,
+})
 const toolResult = (id: string, touched: Resource[] = [], message_id = "m1"): WireFrame => ({
   event: "tool-result",
   message_id,
@@ -90,7 +110,8 @@ function seed(queryKey: readonly unknown[], data: unknown) {
 }
 
 const source = () => ScriptedEventSource.instances.at(-1)!
-const viewGets = () => http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH).length
+const viewGets = () =>
+  http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH).length
 
 function mount(sessionId: string | undefined, projectId?: string) {
   return renderAppHook(({ id }) => useSessionView(id, projectId), {
@@ -238,7 +259,10 @@ describe("useSessionView", () => {
     act(() => source().open())
     await waitFor(() => expect(viewGets()).toBe(3))
     act(() => source().emit(delta(" more"), "9-0"))
-    http.route(VIEW_PATH, view({ name: "after reopen", seq: "8-0", messages: [row("m1", { parts_seq: "8-0" })] }))
+    http.route(
+      VIEW_PATH,
+      view({ name: "after reopen", seq: "8-0", messages: [row("m1", { parts_seq: "8-0" })] }),
+    )
     vi.useFakeTimers()
 
     answers[0]({ detail: "boom" })
@@ -292,7 +316,11 @@ describe("useSessionView", () => {
 
     unmount()
     // The unmount aborts the open's fetch, so the late rejection lands on a query nobody reads.
-    await act(() => vi.waitFor(() => expect(client.getQueryState(agentKeys.session(SESSION))?.fetchStatus).toBe("idle")))
+    await act(() =>
+      vi.waitFor(() =>
+        expect(client.getQueryState(agentKeys.session(SESSION))?.fetchStatus).toBe("idle"),
+      ),
+    )
     answers[1]({ detail: "boom" })
     await act(async () => {})
     expect(client.getQueryState(agentKeys.session(SESSION))?.status).toBe("pending")
@@ -370,7 +398,10 @@ describe("useSessionView", () => {
     const { result } = await mounted()
     const failure = { kind: "provider" as const, message: "boom", status: 500 }
     act(() =>
-      source().emit(settledFrame("m1", "error", { failure, input_tokens: 3, output_tokens: 4 }), "6-0"),
+      source().emit(
+        settledFrame("m1", "error", { failure, input_tokens: 3, output_tokens: 4 }),
+        "6-0",
+      ),
     )
     await waitFor(() => expect(result.current.data?.messages?.[0].status).toBe("error"))
     expect(result.current.data?.messages?.[0]).toMatchObject({
@@ -385,9 +416,7 @@ describe("useSessionView", () => {
     http.route(VIEW_PATH, view({ monitors: [monitor("a")] }))
     const { result } = await mounted()
     act(() => source().emit({ event: "monitors", monitors: [monitor("b"), monitor("c")] }))
-    await waitFor(() =>
-      expect(result.current.data?.monitors?.map((m) => m.id)).toEqual(["b", "c"]),
-    )
+    await waitFor(() => expect(result.current.data?.monitors?.map((m) => m.id)).toEqual(["b", "c"]))
   })
 
   it("invalidates a tool-result's effect keys once per tool id, with the view's bound report", async () => {
@@ -396,7 +425,11 @@ describe("useSessionView", () => {
 
     act(() => source().emit(toolResult("t1", ["reports", "workflow"]), "6-0"))
     await waitFor(() =>
-      expect(seen).toEqual([reportKeys.detail("r1"), reportKeys.lists(), projectKeys.detail(PROJECT)]),
+      expect(seen).toEqual([
+        reportKeys.detail("r1"),
+        reportKeys.lists(),
+        projectKeys.detail(PROJECT),
+      ]),
     )
 
     // A reconnect may redeliver the same tool result; the effects fired already.
@@ -433,13 +466,16 @@ describe("useSessionView", () => {
     await waitFor(() => expect(result.current.data?.name).toBe("Renamed"))
     expect(result.current.data?.report_id).toBe("r2")
     expect(result.current.data?.skills).toEqual(["study"])
-    expect(client.getQueryData<AgentSessionSummary[]>(agentKeys.sessionList(undefined))?.[0].name).toBe(
-      "Renamed",
-    )
+    expect(
+      client.getQueryData<AgentSessionSummary[]>(agentKeys.sessionList(undefined))?.[0].name,
+    ).toBe("Renamed")
   })
 
   it("patches the project row and list on a project frame and nothing else", async () => {
-    const list: ProjectListResponse = { data: [project()], meta: { count: 1, limit: 50, offset: 0, total: 1 } }
+    const list: ProjectListResponse = {
+      data: [project()],
+      meta: { count: 1, limit: 50, offset: 0, total: 1 },
+    }
     seed(projectKeys.detail(PROJECT), project())
     seed(projectKeys.list({}), list)
     await mounted()

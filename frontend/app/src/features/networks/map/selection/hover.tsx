@@ -28,8 +28,14 @@ function useFlipToFit(x: number, y: number, target: HoverTarget) {
     const card = ref.current
     const parent = card?.offsetParent
     if (!card || !parent) return
-    const left = x + GAP_PX + card.offsetWidth > parent.clientWidth ? x - GAP_PX - card.offsetWidth : x + GAP_PX
-    const top = y + GAP_PX + card.offsetHeight > parent.clientHeight ? y - GAP_PX - card.offsetHeight : y + GAP_PX
+    const left =
+      x + GAP_PX + card.offsetWidth > parent.clientWidth
+        ? x - GAP_PX - card.offsetWidth
+        : x + GAP_PX
+    const top =
+      y + GAP_PX + card.offsetHeight > parent.clientHeight
+        ? y - GAP_PX - card.offsetHeight
+        : y + GAP_PX
     setOffset({ left: Math.max(0, left), top: Math.max(0, top) })
   }, [x, y, target])
   return { ref, offset }
@@ -107,7 +113,9 @@ function EdgeCard({
         {from} → {to}
       </div>
       {branchVals !== null && (
-        <div className="text-xs">{value === null ? "–" : formatValue(Math.abs(value), branchUnit)}</div>
+        <div className="text-xs">
+          {value === null ? "–" : formatValue(Math.abs(value), branchUnit)}
+        </div>
       )}
       {flowVals !== null && (
         <div className="text-xs text-muted-foreground">
@@ -161,7 +169,14 @@ export function MapHoverCard({
       style={{ left: offset.left, top: offset.top }}
     >
       {target.kind === "bus" ? (
-        <BusCard index={target.index} geo={geo} busTable={busTable} unit={busUnit} colorFor={colorFor} nameFor={nameFor} />
+        <BusCard
+          index={target.index}
+          geo={geo}
+          busTable={busTable}
+          unit={busUnit}
+          colorFor={colorFor}
+          nameFor={nameFor}
+        />
       ) : (
         <EdgeCard
           index={target.index}

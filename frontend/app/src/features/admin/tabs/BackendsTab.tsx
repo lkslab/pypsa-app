@@ -18,7 +18,12 @@ const BACKEND_COLUMNS: ListColumn<BackendResponse>[] = [
   {
     value: "active",
     label: "Active",
-    cell: (b) => (b.is_active ? <Badge variant="success">Active</Badge> : <Badge variant="muted">Inactive</Badge>),
+    cell: (b) =>
+      b.is_active ? (
+        <Badge variant="success">Active</Badge>
+      ) : (
+        <Badge variant="muted">Inactive</Badge>
+      ),
   },
   {
     value: "created",
@@ -53,11 +58,15 @@ export function BackendsTab() {
       rowMenu={(b) => (
         <div className="flex justify-end">
           <DropdownMenu>
-            <DropdownMenuTrigger render={<IconButton label="Backend actions" size="icon" className="size-7" />}>
+            <DropdownMenuTrigger
+              render={<IconButton label="Backend actions" size="icon" className="size-7" />}
+            >
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => showDialog({ kind: "backend-allowlist", id: b.id, label: b.name })}>
+              <DropdownMenuItem
+                onClick={() => showDialog({ kind: "backend-allowlist", id: b.id, label: b.name })}
+              >
                 <KeyRound className="size-4" />
                 Edit access
               </DropdownMenuItem>
@@ -68,7 +77,9 @@ export function BackendsTab() {
       empty={
         <Empty className="border-0 py-0">
           <EmptyHeader>
-            <EmptyDescription>No backends configured. Add one in the server configuration.</EmptyDescription>
+            <EmptyDescription>
+              No backends configured. Add one in the server configuration.
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       }

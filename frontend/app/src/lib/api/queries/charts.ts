@@ -6,13 +6,20 @@ import { gated, type ReadOptions } from "./shared"
 
 export const chartKeys = {
   /** One inline definition's render, keyed on the request body as sent. */
-  render: (projectId: string | undefined, definition: ChartDefinition | null) => ["chart-render", projectId, definition],
+  render: (projectId: string | undefined, definition: ChartDefinition | null) => [
+    "chart-render",
+    projectId,
+    definition,
+  ],
 }
 
 /**
  * One definition rendered against a project's current records; a 404 or 422 is definitive and not retried.
  */
-export const chartRenderQuery = (projectId: string | undefined, definition: ChartDefinition | null) =>
+export const chartRenderQuery = (
+  projectId: string | undefined,
+  definition: ChartDefinition | null,
+) =>
   queryOptions({
     queryKey: chartKeys.render(projectId, definition),
     queryFn: async ({ signal }) =>
@@ -25,7 +32,11 @@ export const chartRenderQuery = (projectId: string | undefined, definition: Char
     enabled: !!projectId && !!definition,
   })
 
-export function useChartRender(projectId: string | undefined, definition: ChartDefinition | null, opts?: ReadOptions) {
+export function useChartRender(
+  projectId: string | undefined,
+  definition: ChartDefinition | null,
+  opts?: ReadOptions,
+) {
   const query = chartRenderQuery(projectId, definition)
   return useQuery({ ...query, ...gated(query, opts) })
 }

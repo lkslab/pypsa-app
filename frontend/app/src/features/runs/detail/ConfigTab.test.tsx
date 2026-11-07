@@ -2,7 +2,14 @@
 import { screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { RUN } from "@/test/query-harness"
-import { RUN_ID, loaded, scratchState, setup, routeConfig, installRunPageLifecycle } from "../RunPage.test.fixtures"
+import {
+  RUN_ID,
+  loaded,
+  scratchState,
+  setup,
+  routeConfig,
+  installRunPageLifecycle,
+} from "../RunPage.test.fixtures"
 
 // @pierre/diffs highlights via Shiki and virtualizes, neither of which jsdom can
 // run, so stand-ins echo the props the config tab wires up.
@@ -60,7 +67,9 @@ describe("RunPage config tab", () => {
 
     // The toggle lives in the Config toolbar, Deviations pressed by default.
     const toggle = screen.getByRole("group", { name: "Config view" })
-    expect(within(toggle).getByRole("button", { name: "Deviations" })).toHaveAttribute("data-pressed")
+    expect(within(toggle).getByRole("button", { name: "Deviations" })).toHaveAttribute(
+      "data-pressed",
+    )
     expect(within(toggle).getByRole("button", { name: "Raw" })).not.toHaveAttribute("data-pressed")
   })
 
@@ -141,9 +150,7 @@ describe("RunPage config tab", () => {
 
     // Every other snapshotted run of the project is offered, the current run
     // and the one without a snapshot are not.
-    await userEvent.click(
-      await screen.findByRole("combobox", { name: "Compare with another run" }),
-    )
+    await userEvent.click(await screen.findByRole("combobox", { name: "Compare with another run" }))
     const options = await screen.findAllByRole("option")
     expect(options).toHaveLength(2)
     await userEvent.click(screen.getByRole("option", { name: /22222222/ }))
@@ -172,9 +179,7 @@ describe("RunPage config tab", () => {
 
     expect(screen.getByRole("button", { name: "Deviations" })).toBeInTheDocument()
 
-    await userEvent.click(
-      await screen.findByRole("combobox", { name: "Compare with another run" }),
-    )
+    await userEvent.click(await screen.findByRole("combobox", { name: "Compare with another run" }))
     await userEvent.click(await screen.findByRole("option", { name: /22222222/ }))
 
     expect(await screen.findByTestId("config-diff")).toBeInTheDocument()

@@ -10,7 +10,14 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useAuth } from "@/stores/auth"
-import { ME, VERSION, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  ME,
+  VERSION,
+  apiRequests,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import LoginPage from "./LoginPage"
 
 type AuthSettings = {
@@ -104,7 +111,9 @@ describe("LoginPage", () => {
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
-    await waitFor(() => expect(apiRequests(http).some((r) => r.path === "/api/v1/auth/login")).toBe(true))
+    await waitFor(() =>
+      expect(apiRequests(http).some((r) => r.path === "/api/v1/auth/login")).toBe(true),
+    )
     expect(screen.queryByText(/awaiting approval/i)).not.toBeInTheDocument()
   })
 
@@ -145,7 +154,9 @@ describe("LoginPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Sign in with Okta" }))
 
-    expect(assign).toHaveBeenCalledWith("/api/v1/auth/oidc/login?next=" + encodeURIComponent("/projects/1"))
+    expect(assign).toHaveBeenCalledWith(
+      "/api/v1/auth/oidc/login?next=" + encodeURIComponent("/projects/1"),
+    )
   })
 
   it("hides the password form, forgot-password hint and register link when password login is disabled", async () => {

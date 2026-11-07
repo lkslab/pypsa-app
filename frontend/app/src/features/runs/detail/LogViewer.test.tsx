@@ -15,7 +15,15 @@ beforeEach(() => {
 })
 
 const tab = (runId: string, cancelling = false) => (
-  <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId, projectId: "p1" }, state: { fields: {}, scratch: {} } }} isFocused>
+  <TabProvider
+    groupId="g1"
+    entry={{
+      key: `run:${runId}`,
+      desc: { kind: "run", runId, projectId: "p1" },
+      state: { fields: {}, scratch: {} },
+    }}
+    isFocused
+  >
     <LogViewer runId={runId} cancelling={cancelling} />
   </TabProvider>
 )
@@ -38,7 +46,9 @@ describe("LogViewer row identity across ring-buffer drops", () => {
   it("keeps a surviving line in its own node when the buffer drops its head", async () => {
     render(tab("r1"))
     // A full 5000-line buffer, then one more line: alpha drops, bravo survives.
-    await stream([["alpha", "bravo", ...Array.from({ length: 4998 }, (_, i) => `fill${i}`)].join("\n")])
+    await stream([
+      ["alpha", "bravo", ...Array.from({ length: 4998 }, (_, i) => `fill${i}`)].join("\n"),
+    ])
     const bravoNode = await screen.findByText("bravo")
 
     await act(async () => source().emitRaw("message", "foxtrot"))

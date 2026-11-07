@@ -46,7 +46,12 @@ describe("FacetFilter", () => {
   it("removes a value that was already selected", async () => {
     const onChange = vi.fn()
     render(
-      <FacetFilter title="Visibility" options={options} selected={["public"]} onChange={onChange} />,
+      <FacetFilter
+        title="Visibility"
+        options={options}
+        selected={["public"]}
+        onChange={onChange}
+      />,
     )
     await userEvent.click(screen.getByRole("button", { name: /visibility/i }))
     await userEvent.click(await screen.findByText("Public"))

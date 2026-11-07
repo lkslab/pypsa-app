@@ -8,7 +8,9 @@ import { chartStyle } from "./style"
 const NET_A = "results/networks/base.record"
 const NET_B = "results/networks/net-zero.record"
 
-function payload(carriers: ChartRenderResponse["carriers"] = {}): Pick<ChartRenderResponse, "carriers" | "networks"> {
+function payload(
+  carriers: ChartRenderResponse["carriers"] = {},
+): Pick<ChartRenderResponse, "carriers" | "networks"> {
   return {
     carriers,
     networks: [
@@ -19,13 +21,16 @@ function payload(carriers: ChartRenderResponse["carriers"] = {}): Pick<ChartRend
 }
 
 describe("chartStyle", () => {
-  it.each([false, true])("colours carriers from the tokens, lifted for dark (dark: %s)", (isDark) => {
-    const style = chartStyle(payload(), isDark)
-    const lift = isDark ? liftForDark : (c: string) => c
-    expect(style.colorFor("onwind", "carrier")).toBe(lift(CARRIER_TOKENS.onwind.color))
-    expect(style.colorFor("solar", "bus_carrier")).toBe(lift(CARRIER_TOKENS.solar.color))
-    expect(style.theme).toEqual(chartTheme(isDark))
-  })
+  it.each([false, true])(
+    "colours carriers from the tokens, lifted for dark (dark: %s)",
+    (isDark) => {
+      const style = chartStyle(payload(), isDark)
+      const lift = isDark ? liftForDark : (c: string) => c
+      expect(style.colorFor("onwind", "carrier")).toBe(lift(CARRIER_TOKENS.onwind.color))
+      expect(style.colorFor("solar", "bus_carrier")).toBe(lift(CARRIER_TOKENS.solar.color))
+      expect(style.theme).toEqual(chartTheme(isDark))
+    },
+  )
 
   it("colours networks from the palette in network order, and names them", () => {
     const style = chartStyle(payload(), true)
@@ -50,7 +55,10 @@ describe("chartStyle", () => {
   })
 
   it("prefers the record to the token, and hashes when neither knows the carrier", () => {
-    const style = chartStyle(payload({ solar: { color: "#000000", nice_name: "Sun" }, mystery: { color: "nan" } }), false)
+    const style = chartStyle(
+      payload({ solar: { color: "#000000", nice_name: "Sun" }, mystery: { color: "nan" } }),
+      false,
+    )
     expect(style.colorFor("solar", "carrier")).toBe("#000000")
     expect(style.colorFor("mystery", "carrier")).toBe(hashColor("mystery"))
     expect(style.nameFor("solar", "carrier")).toBe("Sun")
@@ -66,8 +74,12 @@ describe("chartStyle", () => {
 
   it("lifts very dark carrier colours on the dark ground only", () => {
     const carriers = { "Custom demand": { color: "#0a1a3a" } }
-    expect(chartStyle(payload(carriers), false).colorFor("Custom demand", "carrier")).toBe("#0a1a3a")
-    expect(chartStyle(payload(carriers), true).colorFor("Custom demand", "carrier")).not.toBe("#0a1a3a")
+    expect(chartStyle(payload(carriers), false).colorFor("Custom demand", "carrier")).toBe(
+      "#0a1a3a",
+    )
+    expect(chartStyle(payload(carriers), true).colorFor("Custom demand", "carrier")).not.toBe(
+      "#0a1a3a",
+    )
   })
 
   it("works without a carriers block", () => {

@@ -21,7 +21,12 @@ export function nodeDisplayName(name: string, id: string, nameFor: (id: string) 
 export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOptions): Compiled {
   const { data, unit } = payload
   const { style } = options
-  const display = new Map(data.nodes.map((node) => [node.name, nodeDisplayName(node.name, node.id, (id) => style.nameFor(id, node.dimension))]))
+  const display = new Map(
+    data.nodes.map((node) => [
+      node.name,
+      nodeDisplayName(node.name, node.id, (id) => style.nameFor(id, node.dimension)),
+    ]),
+  )
   const nameOf = (name: string) => display.get(name) ?? name
   const series: SankeySeriesOption = {
     type: "sankey",
@@ -33,7 +38,10 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
     nodeWidth: NODE_WIDTH,
     nodeGap: NODE_GAP,
     draggable: false,
-    data: data.nodes.map((node) => ({ name: node.name, itemStyle: { color: style.colorFor(node.id, node.dimension) } })),
+    data: data.nodes.map((node) => ({
+      name: node.name,
+      itemStyle: { color: style.colorFor(node.id, node.dimension) },
+    })),
     links: data.links.map((link) => ({
       source: link.source,
       target: link.target,
@@ -42,18 +50,30 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
     })),
     emphasis: { focus: "adjacency" },
     lineStyle: { curveness: 0.5, opacity: 0.5 },
-    label: { fontSize: 11, overflow: "truncate", width: 120, color: style.theme.ink, formatter: (p) => nameOf(p.name) },
+    label: {
+      fontSize: 11,
+      overflow: "truncate",
+      width: 120,
+      color: style.theme.ink,
+      formatter: (p) => nameOf(p.name),
+    },
   }
   const option = applyTheme(
     {
       tooltip: itemTooltip((p) => {
         // ECharts names an edge `source > target`.
-        const who = p.dataType === "edge" ? p.name.split(" > ").map(nameOf).join(" → ") : nameOf(p.name)
+        const who =
+          p.dataType === "edge" ? p.name.split(" > ").map(nameOf).join(" → ") : nameOf(p.name)
         return `${escapeHtml(who)} ${formatValue(numberAt(p, 0), unit)}`
       }),
       series,
     },
     style.theme,
   )
-  return { option, height: options.height ?? clampHeight(BASE_HEIGHT + PER_NODE * Math.max(0, data.nodes.length - FREE_NODES)) }
+  return {
+    option,
+    height:
+      options.height ??
+      clampHeight(BASE_HEIGHT + PER_NODE * Math.max(0, data.nodes.length - FREE_NODES)),
+  }
 }

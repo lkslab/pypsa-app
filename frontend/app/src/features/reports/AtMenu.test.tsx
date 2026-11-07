@@ -36,7 +36,11 @@ function Harness() {
     atItems = items
   })
   const [instance] = useState(() =>
-    newReportEditor({ content: "", editable: true, atPicker: { getItems: () => itemsRef.current } }),
+    newReportEditor({
+      content: "",
+      editable: true,
+      atPicker: { getItems: () => itemsRef.current },
+    }),
   )
   useEffect(() => {
     editor = instance
@@ -197,7 +201,9 @@ describe("AtMenu", () => {
     expect(options[0]).toHaveAttribute("aria-selected", "true")
 
     fireEvent.keyDown(pmDom(), { key: "ArrowDown" })
-    await waitFor(() => expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true"))
+    await waitFor(() =>
+      expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true"),
+    )
 
     fireEvent.keyDown(pmDom(), { key: "Enter" })
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())

@@ -5,7 +5,13 @@
 import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
-import { LIST_META, PROJECT as BASE_PROJECT, renderApp, routeProject, stubFetch } from "@/test/query-harness"
+import {
+  LIST_META,
+  PROJECT as BASE_PROJECT,
+  renderApp,
+  routeProject,
+  stubFetch,
+} from "@/test/query-harness"
 import { beforeEach, describe, expect, it } from "vitest"
 import { useTabStore } from "@/workspace/store"
 import { useShellStore } from "./store"
@@ -69,19 +75,27 @@ describe("ShellBreadcrumbs", () => {
   it("lets the project crumb shrink and truncate while the root keeps its width", async () => {
     useTabStore.setState({ activeProjectId: "A" })
     const http = stubFetch()
-    http.route("/api/v1/projects/A", { ...PROJECT, name: "A very long project name that would overflow" })
+    http.route("/api/v1/projects/A", {
+      ...PROJECT,
+      name: "A very long project name that would overflow",
+    })
     renderCrumbs("/projects/A", http)
     const item = (await screen.findByText(/very long project name/)).closest("li")
     expect(item?.className).toContain("min-w-0")
     expect(item?.className).not.toContain("grow")
-    expect(screen.getByRole("link", { name: "Projects" }).closest("li")?.className).toContain("shrink-0")
+    expect(screen.getByRole("link", { name: "Projects" }).closest("li")?.className).toContain(
+      "shrink-0",
+    )
   })
 })
 
 describe("AppShell chat toggle", () => {
   const renderShell = () => {
     const stub = stubFetch()
-    stub.route("/api/v1/projects/", { data: [BASE_PROJECT], meta: { ...LIST_META, count: 1, total: 1 } })
+    stub.route("/api/v1/projects/", {
+      data: [BASE_PROJECT],
+      meta: { ...LIST_META, count: 1, total: 1 },
+    })
     routeProject(stub, BASE_PROJECT)
     return renderApp(
       <Routes>
@@ -108,7 +122,10 @@ describe("AppShell chat toggle", () => {
   it("drives the sidebar from desktopExpanded", () => {
     useShellStore.setState({ desktopExpanded: false })
     renderShell()
-    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute("data-state", "collapsed")
+    expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+      "data-state",
+      "collapsed",
+    )
   })
 
   it("shows the chat toggle while a project workspace is active", () => {

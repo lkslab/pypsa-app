@@ -3,7 +3,11 @@ import { chartAttrsFromLine, chartLine } from "./chart-node"
 
 describe("chartAttrsFromLine", () => {
   it("parses one ::chart{...} line into its attrs", () => {
-    expect(chartAttrsFromLine(`::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}'}`)).toEqual({
+    expect(
+      chartAttrsFromLine(
+        `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}'}`,
+      ),
+    ).toEqual({
       source: "statistics",
       form: "bar",
       networks: '["a.record"]',
@@ -12,7 +16,9 @@ describe("chartAttrsFromLine", () => {
   })
 
   it("tolerates surrounding whitespace and keeps unknown attrs", () => {
-    expect(chartAttrsFromLine(`  ::chart{source="sankey" form="sankey" networks='["a"]' legacy="x"}\n`)).toEqual({
+    expect(
+      chartAttrsFromLine(`  ::chart{source="sankey" form="sankey" networks='["a"]' legacy="x"}\n`),
+    ).toEqual({
       source: "sankey",
       form: "sankey",
       networks: '["a"]',
@@ -30,8 +36,16 @@ describe("chartAttrsFromLine", () => {
 
 describe("chartLine", () => {
   it("writes the attrs back as one quoted directive line", () => {
-    const attrs = { source: "statistics", form: "bar", networks: '["a.record"]', query: '{"metric":"x"}', title: "T" }
-    expect(chartLine(attrs)).toBe(`::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T"}`)
+    const attrs = {
+      source: "statistics",
+      form: "bar",
+      networks: '["a.record"]',
+      query: '{"metric":"x"}',
+      title: "T",
+    }
+    expect(chartLine(attrs)).toBe(
+      `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T"}`,
+    )
     expect(chartAttrsFromLine(chartLine(attrs))).toEqual(attrs)
   })
 

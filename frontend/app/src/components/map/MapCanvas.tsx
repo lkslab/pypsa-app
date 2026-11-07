@@ -1,5 +1,14 @@
 /** The engine's surface: a maplibre basemap with the deck.gl overlay drawing a `Scene`, the lasso gesture, and the quantized camera. */
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react"
 import type { PickingInfo } from "@deck.gl/core"
 import type { MapboxOverlayProps } from "@deck.gl/mapbox"
 import { cn } from "@/lib/utils"
@@ -60,14 +69,29 @@ function useLatest<T>(value: T): { readonly current: T } {
 }
 
 export function MapCanvas(props: MapCanvasProps) {
-  const { scene, viewport, fitBounds, styleUrls, mode, onPick, onHover, onLasso, onViewport, handleRef, className, children } =
-    props
+  const {
+    scene,
+    viewport,
+    fitBounds,
+    styleUrls,
+    mode,
+    onPick,
+    onHover,
+    onLasso,
+    onViewport,
+    handleRef,
+    className,
+    children,
+  } = props
   const style = useBasemapStyle(styleUrls)
   const isDark = useIsDark()
   const host = useMapHost({ style, mode, fitBounds, firstFit: viewport === null })
   const latest = useLatest({ onLasso, onViewport })
 
-  useImperativeHandle(handleRef, () => ({ fit: host.fit, flyTo: host.flyTo }), [host.fit, host.flyTo])
+  useImperativeHandle(handleRef, () => ({ fit: host.fit, flyTo: host.flyTo }), [
+    host.fit,
+    host.flyTo,
+  ])
 
   // Glyphs are drawn in degrees from pixel sizes, so they also follow zoom and the theme foreground.
   // host.generation is read only as a rebuild key, so a new map instance gets fresh layers.

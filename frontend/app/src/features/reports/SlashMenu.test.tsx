@@ -26,7 +26,9 @@ vi.mock("@/features/assistant", () => ({ requestNewChat: vi.fn() }))
 let editor: Editor
 
 function Harness({ projectId }: { projectId?: string }) {
-  const [instance] = useState(() => newReportEditor({ content: "", editable: true, slashMenu: true, projectId }))
+  const [instance] = useState(() =>
+    newReportEditor({ content: "", editable: true, slashMenu: true, projectId }),
+  )
   useEffect(() => {
     editor = instance
     return () => instance.destroy()
@@ -38,7 +40,8 @@ function Harness({ projectId }: { projectId?: string }) {
   )
 }
 
-const setup = (projectId?: string) => renderApp(<Harness projectId={projectId} />, { stub: stubFetch() })
+const setup = (projectId?: string) =>
+  renderApp(<Harness projectId={projectId} />, { stub: stubFetch() })
 
 const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const PROJECT_ID = "p1"
@@ -156,7 +159,10 @@ describe("SlashMenu", () => {
     expect(request.projectId).toBe(PROJECT_ID)
 
     // Re-resolved at apply time, so a doc replace while the dialog was open is survived.
-    editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
+    editor.commands.setContent("Some other paragraph", {
+      contentType: "markdown",
+      emitUpdate: false,
+    })
     expect(() => request.insert(DIRECTIVE)).not.toThrow()
     expect(editorMarkdown(editor)).toContain(DIRECTIVE)
   })
@@ -212,6 +218,9 @@ describe("SlashMenu", () => {
     await userEvent.click(screen.getByRole("option", { name: "Callout" }))
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
-    expect(editor.getJSON().content?.[0]).toMatchObject({ type: "calloutNode", attrs: { kind: "note" } })
+    expect(editor.getJSON().content?.[0]).toMatchObject({
+      type: "calloutNode",
+      attrs: { kind: "note" },
+    })
   })
 })

@@ -24,7 +24,9 @@ describe("AppDialogs", () => {
     renderApp(<AppDialogs />, { stub })
 
     // The first test pays the cold import of the lazy dialog chunk, which can pass the 1s default.
-    const [message] = await screen.findAllByText("Project unavailable", undefined, { timeout: 5000 })
+    const [message] = await screen.findAllByText("Project unavailable", undefined, {
+      timeout: 5000,
+    })
     expect(message.closest('[role="dialog"]')).not.toBeNull()
 
     await userEvent.keyboard("{Escape}")

@@ -10,7 +10,14 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { AppDialogs } from "@/shell"
 import { useDialogStore } from "@/stores/dialogs"
 import { useActiveSessions } from "@/features/assistant"
-import { ME, renderApp, stubFetch, apiRequests, type FetchStub, type RecordedRequest } from "@/test/query-harness"
+import {
+  ME,
+  renderApp,
+  stubFetch,
+  apiRequests,
+  type FetchStub,
+  type RecordedRequest,
+} from "@/test/query-harness"
 import ProjectsListPage from "./ProjectsListPage"
 
 const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
@@ -32,7 +39,12 @@ const project = {
 
 const contents = {
   runs: [
-    { id: "r1", workflow: "pypsa-eur", status: "COMPLETED" as const, created_at: "2026-01-01T00:00:00Z" },
+    {
+      id: "r1",
+      workflow: "pypsa-eur",
+      status: "COMPLETED" as const,
+      created_at: "2026-01-01T00:00:00Z",
+    },
   ],
   reports: [
     {
@@ -44,7 +56,13 @@ const contents = {
     },
   ],
   sessions: [
-    { id: "s1", name: "Chat about costs", model: null, project_id: "p1", updated_at: "2026-01-01T00:00:00Z" },
+    {
+      id: "s1",
+      name: "Chat about costs",
+      model: null,
+      project_id: "p1",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
   ],
 }
 
@@ -74,7 +92,13 @@ const setup = ({
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, contents)
   http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
     data: [
-      { path: "networks/base.record", name: "base.nc", state: "ready", origin: "upload", version: "v1" },
+      {
+        path: "networks/base.record",
+        name: "base.nc",
+        state: "ready",
+        origin: "upload",
+        version: "v1",
+      },
     ],
   })
 
@@ -149,7 +173,9 @@ describe("ProjectsListPage", () => {
     await userEvent.click(confirm)
     await waitFor(() =>
       expect(
-        apiRequests(http).some((r) => r.method === "DELETE" && r.path === `/api/v1/projects/${PROJECT_ID}`),
+        apiRequests(http).some(
+          (r) => r.method === "DELETE" && r.path === `/api/v1/projects/${PROJECT_ID}`,
+        ),
       ).toBe(true),
     )
   })
@@ -159,7 +185,9 @@ describe("ProjectsListPage", () => {
     await screen.findByText("Nordics 2040")
     expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
     // Server mode has no filesystem to clone into, so no caret sits beside it.
-    expect(screen.queryByRole("button", { name: /more ways to create a project/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /more ways to create a project/i }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /create project/i })).not.toBeInTheDocument()
   })
 
@@ -185,7 +213,9 @@ describe("ProjectsListPage", () => {
     setup({ projects: [] })
 
     expect(await screen.findByText("No projects yet")).toBeInTheDocument()
-    expect(screen.getByText(/A project keeps the networks, runs, reports and chats/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/A project keeps the networks, runs, reports and chats/),
+    ).toBeInTheDocument()
     // The header action and the empty state's own call to action, and nothing else.
     expect(screen.getAllByRole("button", { name: /^new project$/i })).toHaveLength(2)
   })
@@ -229,7 +259,9 @@ describe("ProjectsListPage in local mode", () => {
     await screen.findByText("wf")
 
     expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /more ways to create a project/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /more ways to create a project/i }),
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -242,7 +274,9 @@ describe("ProjectsListPage new project launcher", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
 
   const workflowPosts = () =>
-    apiRequests(http).filter((r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workflow`)
+    apiRequests(http).filter(
+      (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workflow`,
+    )
 
   it("creates the project without a name, the backend assigning the placeholder", async () => {
     setup({ projects: [] })
@@ -256,7 +290,9 @@ describe("ProjectsListPage new project launcher", () => {
     await userEvent.click(launcher)
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
-    const post = apiRequests(http).find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+    const post = apiRequests(http).find(
+      (r) => r.method === "POST" && r.path === "/api/v1/projects/",
+    )
     expect(post?.body).toEqual({})
     expect(useDialogStore.getState().open).toBeNull()
   })
@@ -281,7 +317,11 @@ describe("ProjectsListPage new project launcher", () => {
     setup({ agent: "ready" })
     await screen.findByText("Nordics 2040")
 
-    http.route("/api/v1/agent/sessions/", { id: "s9", name: "New session", project_id: NEW_ID }, 200)
+    http.route(
+      "/api/v1/agent/sessions/",
+      { id: "s9", name: "New session", project_id: NEW_ID },
+      200,
+    )
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
 
     await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
@@ -302,7 +342,8 @@ describe("ProjectsListPage new project launcher", () => {
     http.route(
       "/api/v1/projects/",
       async (request: RecordedRequest) => {
-        if (request.method !== "POST") return { data: [project], meta: { total: 1, offset: 0, limit: 25, count: 1 } }
+        if (request.method !== "POST")
+          return { data: [project], meta: { total: 1, offset: 0, limit: 25, count: 1 } }
         await gate
         return { ...project, id: NEW_ID, name: "Untitled project 1" }
       },
@@ -312,7 +353,9 @@ describe("ProjectsListPage new project launcher", () => {
     const launcher = screen.getByRole("button", { name: /^new project$/i })
     expect(launcher).toBeEnabled()
     await userEvent.click(launcher)
-    await waitFor(() => expect(screen.getByRole("button", { name: /^new project$/i })).toBeDisabled())
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^new project$/i })).toBeDisabled(),
+    )
 
     release()
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))

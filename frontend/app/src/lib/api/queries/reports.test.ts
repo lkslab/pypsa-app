@@ -36,7 +36,11 @@ describe("useProjectReports", () => {
 describe("createProjectReport", () => {
   it("seeds the report and invalidates the lists and the project's contents on the client it received", async () => {
     const http = stubFetch()
-    http.route("/api/v1/reports/", { id: "r9", name: "New report", project_id: "p1", markdown: "" }, 200)
+    http.route(
+      "/api/v1/reports/",
+      { id: "r9", name: "New report", project_id: "p1", markdown: "" },
+      200,
+    )
     const client = testQueryClient()
     const invalidate = vi.spyOn(client, "invalidateQueries")
 

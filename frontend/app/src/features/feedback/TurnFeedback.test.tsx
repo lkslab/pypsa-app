@@ -78,7 +78,8 @@ function Harness({ initialRating }: { initialRating: 1 | -1 | null }) {
     // onSettled invalidates this key, which refetches on this mounted
     // observer; a fake GET must echo the cache back rather than the fixed
     // seed, or it would stomp the mutation's own optimistic write.
-    queryFn: () => qc.getQueryData<AgentSessionView>(agentKeys.session("s1")) ?? sessionView(initialRating),
+    queryFn: () =>
+      qc.getQueryData<AgentSessionView>(agentKeys.session("s1")) ?? sessionView(initialRating),
     initialData: sessionView(initialRating),
     staleTime: Number.POSITIVE_INFINITY,
   })
@@ -99,7 +100,9 @@ describe("TurnFeedback", () => {
     renderThumbs(null, "local")
 
     // Mode comes from the resolved version, so the thumbs drop out once it lands.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument(),
+    )
     expect(screen.queryByRole("button", { name: "Bad answer" })).not.toBeInTheDocument()
   })
 
@@ -162,7 +165,11 @@ describe("TurnFeedback", () => {
     await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PUT")).toBe(true))
     const put = apiRequests(http).find((r) => r.method === "PUT")
     expect(put?.path).toBe(FEEDBACK_PATH)
-    expect(put?.body).toEqual({ rating: -1, tags: ["not_factual", "too_long"], comment: "wrong year" })
+    expect(put?.body).toEqual({
+      rating: -1,
+      tags: ["not_factual", "too_long"],
+      comment: "wrong year",
+    })
   })
 
   it("clicking a filled thumb issues a DELETE and the optimistic cache write clears aria-pressed", async () => {

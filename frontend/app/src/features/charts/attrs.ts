@@ -45,7 +45,8 @@ export function definitionFromAttrs(attrs: Record<string, string | null | undefi
     } catch {
       return fail("query is not valid JSON")
     }
-    if (!query || typeof query !== "object" || Array.isArray(query)) return fail("query is not an object")
+    if (!query || typeof query !== "object" || Array.isArray(query))
+      return fail("query is not an object")
   }
   const definition = {
     source: attrs.source,

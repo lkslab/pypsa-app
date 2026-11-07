@@ -16,7 +16,14 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { persisted } from "@/lib/persisted"
 import { isMobileViewport } from "@/hooks/use-mobile"
-import { normalizeField, pushFields, tabHref, tabKey, type FieldPatch, type ResolvedTab } from "./codec"
+import {
+  normalizeField,
+  pushFields,
+  tabHref,
+  tabKey,
+  type FieldPatch,
+  type ResolvedTab,
+} from "./codec"
 import { DEFAULT_FRAME, type FrameState } from "./frame"
 import { kindOf, type FieldName, type ScratchSection, type TabDescriptor } from "./kinds"
 import { emptyTabs, parseWorkspace } from "./persistence"
@@ -42,7 +49,11 @@ export interface ProjectTabs {
 }
 
 /** Apply a patch to stored fields: null, empty and default values delete the key. */
-function applyFields(desc: TabDescriptor, fields: TabState["fields"], patch: FieldPatch): TabState["fields"] {
+function applyFields(
+  desc: TabDescriptor,
+  fields: TabState["fields"],
+  patch: FieldPatch,
+): TabState["fields"] {
   const kind = kindOf(desc)
   const next = { ...fields }
   for (const [name, value] of Object.entries(patch) as [FieldName, string | null | undefined][]) {
@@ -141,9 +152,11 @@ export const activeSlice = (s: TabsRoot): ProjectTabs | undefined =>
 export const groupsOf = (s: TabsRoot): TabGroup[] => activeSlice(s)?.groups ?? NO_GROUPS
 
 /** True when there is nothing open to show in the editor, no project or every group empty. */
-export const isEditorEmpty = (s: TabsRoot): boolean => groupsOf(s).every((g) => g.entries.length === 0)
+export const isEditorEmpty = (s: TabsRoot): boolean =>
+  groupsOf(s).every((g) => g.entries.length === 0)
 
-export const focusedGroupIdOf = (s: TabsRoot): string => activeSlice(s)?.focusedGroupId ?? NO_GROUP.id
+export const focusedGroupIdOf = (s: TabsRoot): string =>
+  activeSlice(s)?.focusedGroupId ?? NO_GROUP.id
 
 /** The focused group within a slice. Internal, for the reducers below. */
 const focusedIn = (slice: ProjectTabs): TabGroup =>
@@ -154,7 +167,8 @@ export const focusedGroup = (s: TabsRoot): TabGroup => {
   return slice ? focusedIn(slice) : NO_GROUP
 }
 
-export const activeEntry = (g: TabGroup): TabEntry | undefined => g.entries.find((e) => e.key === g.activeKey)
+export const activeEntry = (g: TabGroup): TabEntry | undefined =>
+  g.entries.find((e) => e.key === g.activeKey)
 
 /**
  * The URL the current state projects to, taken from the focused group's active
@@ -178,14 +192,23 @@ export function historyKey(s: TabsRoot): string {
   return [project, g.id, entry.key, ...fields].join("\u0000")
 }
 
-const mapEntry = (s: ProjectTabs, groupId: string, key: string, fn: (e: TabEntry) => TabEntry): ProjectTabs => ({
+const mapEntry = (
+  s: ProjectTabs,
+  groupId: string,
+  key: string,
+  fn: (e: TabEntry) => TabEntry,
+): ProjectTabs => ({
   ...s,
   groups: s.groups.map((g) =>
     g.id === groupId ? { ...g, entries: g.entries.map((e) => (e.key === key ? fn(e) : e)) } : g,
   ),
 })
 
-const newGroup = (id: string, entries: TabEntry[] = [], activeKey: string | null = null): TabGroup => ({
+const newGroup = (
+  id: string,
+  entries: TabEntry[] = [],
+  activeKey: string | null = null,
+): TabGroup => ({
   id,
   entries,
   activeKey,
@@ -202,7 +225,8 @@ function closeInGroup(g: TabGroup, key: string): TabGroup {
   const i = g.entries.findIndex((e) => e.key === key)
   if (i === -1) return g
   const entries = g.entries.filter((_, j) => j !== i)
-  const activeKey = g.activeKey === key ? ((entries[i] ?? entries[entries.length - 1])?.key ?? null) : g.activeKey
+  const activeKey =
+    g.activeKey === key ? ((entries[i] ?? entries[entries.length - 1])?.key ?? null) : g.activeKey
   return { ...g, entries, activeKey }
 }
 
@@ -216,7 +240,9 @@ function prune(s: ProjectTabs): ProjectTabs {
     // s.groups is never empty (emptyTabs and the persist merge guarantee it), so focusedIn resolves; only the filtered list can empty.
     groups = [newGroup(focusedIn(s).id)]
   }
-  const focusedGroupId = groups.some((g) => g.id === s.focusedGroupId) ? s.focusedGroupId : groups[0].id
+  const focusedGroupId = groups.some((g) => g.id === s.focusedGroupId)
+    ? s.focusedGroupId
+    : groups[0].id
   return { groups, focusedGroupId }
 }
 
@@ -231,7 +257,13 @@ const afterActiveIndex = (g: TabGroup): number => {
  * the caller). The artifact may already sit in the destination — then it is
  * activated and the arriving copy dropped.
  */
-function landInGroup(s: ProjectTabs, source: TabGroup, dest: TabGroup, entry: TabEntry, at: number): ProjectTabs {
+function landInGroup(
+  s: ProjectTabs,
+  source: TabGroup,
+  dest: TabGroup,
+  entry: TabEntry,
+  at: number,
+): ProjectTabs {
   const entries = dest.entries.some((e) => e.key === entry.key)
     ? dest.entries
     : [...dest.entries.slice(0, at), entry, ...dest.entries.slice(at)]
@@ -245,11 +277,18 @@ function landInGroup(s: ProjectTabs, source: TabGroup, dest: TabGroup, entry: Ta
  * Send a tab to the other group, splitting one off if there isn't one yet. `copy`
  * leaves the tab in place with a cloned state (split right); otherwise it moves.
  */
-function sendToOtherGroup(s: ProjectTabs, groupId: string, key: string, copy: boolean): ProjectTabs {
+function sendToOtherGroup(
+  s: ProjectTabs,
+  groupId: string,
+  key: string,
+  copy: boolean,
+): ProjectTabs {
   const from = s.groups.find((g) => g.id === groupId)
   const entry = from?.entries.find((e) => e.key === key)
   if (!from || !entry) return s
-  const sent: TabEntry = copy ? { key, desc: entry.desc, state: structuredClone(entry.state) } : entry
+  const sent: TabEntry = copy
+    ? { key, desc: entry.desc, state: structuredClone(entry.state) }
+    : entry
   const source = copy ? from : closeInGroup(from, key)
 
   const other = s.groups.find((g) => g.id !== groupId)
@@ -267,9 +306,13 @@ function sendToOtherGroup(s: ProjectTabs, groupId: string, key: string, copy: bo
 function openDirty(projects: TabStore["projects"], dirty: TabStore["dirty"]): TabStore["dirty"] {
   const keys = Object.keys(dirty)
   if (keys.length === 0) return dirty
-  const open = new Set(Object.values(projects).flatMap((p) => p.groups.flatMap((g) => g.entries.map((e) => e.key))))
+  const open = new Set(
+    Object.values(projects).flatMap((p) => p.groups.flatMap((g) => g.entries.map((e) => e.key))),
+  )
   const kept = keys.filter((k) => open.has(k))
-  return kept.length === keys.length ? dirty : Object.fromEntries(kept.map((k) => [k, true as const]))
+  return kept.length === keys.length
+    ? dirty
+    : Object.fromEntries(kept.map((k) => [k, true as const]))
 }
 
 /** Add the pruned `dirty` to a close-like reducer's result. */
@@ -328,7 +371,9 @@ export const useTabStore = create<TabStore>()(
         })),
       showChat: () =>
         set((s) => ({
-          frame: isMobileViewport() ? { ...s.frame, mobileView: "chat" } : { ...s.frame, chat: true },
+          frame: isMobileViewport()
+            ? { ...s.frame, mobileView: "chat" }
+            : { ...s.frame, chat: true },
         })),
       setSizes: (surface, layout) =>
         set((s) => ({ frame: { ...s.frame, sizes: { ...s.frame.sizes, [surface]: layout } } })),
@@ -336,7 +381,9 @@ export const useTabStore = create<TabStore>()(
       markDirty: (key) =>
         set((s) => {
           if (s.dirty[key]) return s
-          const open = Object.values(s.projects).some((p) => p.groups.some((g) => g.entries.some((e) => e.key === key)))
+          const open = Object.values(s.projects).some((p) =>
+            p.groups.some((g) => g.entries.some((e) => e.key === key)),
+          )
           return open ? { dirty: { ...s.dirty, [key]: true } } : s
         }),
       clearDirty: (key) =>
@@ -357,10 +404,16 @@ export const useTabStore = create<TabStore>()(
           const group = slice?.groups.find((g) => g.id === groupId)
           const entry = group?.entries.find((e) => e.key === key)
           if (!id || !slice || !group || !entry) return s
-          const next = prune({ ...slice, groups: withGroup(slice.groups, groupId, closeInGroup(group, key)) })
+          const next = prune({
+            ...slice,
+            groups: withGroup(slice.groups, groupId, closeInGroup(group, key)),
+          })
           return settle(s, {
             projects: { ...s.projects, [id]: next },
-            redirect: { href: tabHref({ ...entry.desc, projectId }, entry.state.fields), replace: true },
+            redirect: {
+              href: tabHref({ ...entry.desc, projectId }, entry.state.fields),
+              replace: true,
+            },
           })
         }),
 
@@ -368,7 +421,9 @@ export const useTabStore = create<TabStore>()(
         set((s) => {
           if (s.activeProjectId === projectId) return s
           if (!projectId) return { activeProjectId: null }
-          const projects = s.projects[projectId] ? s.projects : { ...s.projects, [projectId]: emptyTabs() }
+          const projects = s.projects[projectId]
+            ? s.projects
+            : { ...s.projects, [projectId]: emptyTabs() }
           return { projects, activeProjectId: projectId }
         }),
 
@@ -385,11 +440,17 @@ export const useTabStore = create<TabStore>()(
             const existing = group.entries.find((e) => e.key === key)
             if (existing) {
               if (group.activeKey === key && s.focusedGroupId === group.id) return s
-              return { groups: withGroup(s.groups, group.id, { activeKey: key }), focusedGroupId: group.id }
+              return {
+                groups: withGroup(s.groups, group.id, { activeKey: key }),
+                focusedGroupId: group.id,
+              }
             }
             const entry: TabEntry = { key, desc, state: { fields: {}, scratch: {} } }
             return {
-              groups: withGroup(s.groups, group.id, { entries: [...group.entries, entry], activeKey: key }),
+              groups: withGroup(s.groups, group.id, {
+                entries: [...group.entries, entry],
+                activeKey: key,
+              }),
               focusedGroupId: group.id,
             }
           }),
@@ -416,7 +477,10 @@ export const useTabStore = create<TabStore>()(
               const group = s.groups.find((g) => g.id === groupId)
               const entry = group?.entries.find((e) => e.key === key)
               if (!group || !entry || group.entries.length === 1) return s
-              return { ...s, groups: withGroup(s.groups, groupId, { entries: [entry], activeKey: key }) }
+              return {
+                ...s,
+                groups: withGroup(s.groups, groupId, { entries: [entry], activeKey: key }),
+              }
             })(root),
           ),
         ),
@@ -434,7 +498,10 @@ export const useTabStore = create<TabStore>()(
             const group = s.groups.find((g) => g.id === groupId)
             if (!group?.entries.some((e) => e.key === key)) return s
             if (group.activeKey === key && s.focusedGroupId === groupId) return s
-            return { groups: withGroup(s.groups, groupId, { activeKey: key }), focusedGroupId: groupId }
+            return {
+              groups: withGroup(s.groups, groupId, { activeKey: key }),
+              focusedGroupId: groupId,
+            }
           }),
         ),
 
@@ -477,7 +544,8 @@ export const useTabStore = create<TabStore>()(
 
       splitRight: (groupId, key) => set(onActive((s) => sendToOtherGroup(s, groupId, key, true))),
 
-      moveToOtherGroup: (groupId, key) => set(onActive((s) => sendToOtherGroup(s, groupId, key, false))),
+      moveToOtherGroup: (groupId, key) =>
+        set(onActive((s) => sendToOtherGroup(s, groupId, key, false))),
 
       setFields: (groupId, key, patch) =>
         set(
@@ -493,9 +561,16 @@ export const useTabStore = create<TabStore>()(
         set(
           onActive((s) =>
             mapEntry(s, groupId, key, (e) => {
-              const current = (e.state.scratch[section] as Record<string, unknown> | undefined) ?? {}
+              const current =
+                (e.state.scratch[section] as Record<string, unknown> | undefined) ?? {}
               const next = typeof patch === "function" ? patch(current) : patch
-              return { ...e, state: { ...e.state, scratch: { ...e.state.scratch, [section]: { ...current, ...next } } } }
+              return {
+                ...e,
+                state: {
+                  ...e.state,
+                  scratch: { ...e.state.scratch, [section]: { ...current, ...next } },
+                },
+              }
             }),
           ),
         ),
@@ -519,7 +594,10 @@ export const useTabStore = create<TabStore>()(
                 state: { fields: applyFields(resolved.desc, {}, resolved.fields), scratch: {} },
               }
               return {
-                groups: withGroup(s.groups, focused.id, { entries: [...focused.entries, entry], activeKey: key }),
+                groups: withGroup(s.groups, focused.id, {
+                  entries: [...focused.entries, entry],
+                  activeKey: key,
+                }),
                 focusedGroupId: focused.id,
               }
             }
@@ -530,8 +608,13 @@ export const useTabStore = create<TabStore>()(
               (k) => entry.state.fields[k] === normalizeField(kind, k, resolved.fields[k]),
             )
             if (holder.activeKey === key && s.focusedGroupId === holder.id && inSync) return s
-            const entries = holder.entries.map((e) => (e.key === key ? { ...e, state: { ...e.state, fields } } : e))
-            return { groups: withGroup(s.groups, holder.id, { entries, activeKey: key }), focusedGroupId: holder.id }
+            const entries = holder.entries.map((e) =>
+              e.key === key ? { ...e, state: { ...e.state, fields } } : e,
+            )
+            return {
+              groups: withGroup(s.groups, holder.id, { entries, activeKey: key }),
+              focusedGroupId: holder.id,
+            }
           })(root)
         }),
     }),

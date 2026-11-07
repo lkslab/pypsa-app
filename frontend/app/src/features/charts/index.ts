@@ -3,7 +3,12 @@
  * payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.
  */
 export { ChartView } from "./ChartView"
-export { ChartPill, CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, type ChartPillActions } from "./ChartPill"
+export {
+  ChartPill,
+  CHART_PILL_HOVER_REVEAL_CLASSES,
+  CHART_PILL_ROOT_CLASSES,
+  type ChartPillActions,
+} from "./ChartPill"
 export { WIDTH_CLASSES, type WidthClass } from "./width"
 export { ChartFrame } from "./ChartFrame"
 export { ChartNotes } from "./ChartNotes"

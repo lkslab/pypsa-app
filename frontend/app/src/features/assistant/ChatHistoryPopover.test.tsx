@@ -96,7 +96,8 @@ const TWO = [session("s1", "Grid capacity"), session("s2", "Cost curve")]
 const openSessionName = () => screen.getByTestId("active-session-name").textContent
 
 /** The history popover's trigger button, carrying the title text and aria-expanded. */
-const historyTrigger = () => screen.getByTestId("active-session-name").closest("button") as HTMLButtonElement
+const historyTrigger = () =>
+  screen.getByTestId("active-session-name").closest("button") as HTMLButtonElement
 
 /** Open the chat-history popover from the header trigger. */
 const openHistory = async () => userEvent.click(historyTrigger())

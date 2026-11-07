@@ -3,7 +3,14 @@ import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
-import { type TestMessage, assistantMessage, setup, streamingMessage, toolCall, installChatPaneLifecycle } from "./chat-pane.test.fixtures"
+import {
+  type TestMessage,
+  assistantMessage,
+  setup,
+  streamingMessage,
+  toolCall,
+  installChatPaneLifecycle,
+} from "./chat-pane.test.fixtures"
 
 installChatPaneLifecycle()
 
@@ -92,8 +99,18 @@ describe("ChatPane tool calls", () => {
 
   it("counts the streamed calls in the tools group while the turn is still streaming", async () => {
     ScriptedEventSource.script = [
-      { event: "part", message_id: "m2", index: 0, part: toolCall("t1", "list_networks", { limit: 5 }) },
-      { event: "part", message_id: "m2", index: 1, part: toolCall("t2", "get_statistics", { metric: "capacity" }) },
+      {
+        event: "part",
+        message_id: "m2",
+        index: 0,
+        part: toolCall("t1", "list_networks", { limit: 5 }),
+      },
+      {
+        event: "part",
+        message_id: "m2",
+        index: 1,
+        part: toolCall("t2", "get_statistics", { metric: "capacity" }),
+      },
     ]
     setup({ messages: [streamingMessage] })
 
@@ -115,9 +132,7 @@ describe("ChatPane tool state", () => {
     })
 
   const entryState = () =>
-    document
-      .querySelector(`[data-slot="ai-tool-entry"] [data-state]`)
-      ?.getAttribute("data-state")
+    document.querySelector(`[data-slot="ai-tool-entry"] [data-state]`)?.getAttribute("data-state")
 
   /** The entries only exist once the group is open. */
   const openGroup = async () => {

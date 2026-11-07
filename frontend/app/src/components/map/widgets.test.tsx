@@ -2,7 +2,11 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { BasemapItems } from "./BasemapItems"
 import { ColormapBar } from "./ColormapBar"
 import { LadderLegend } from "./LadderLegend"
@@ -18,14 +22,23 @@ const line = { value: 500, widthPx: 8 }
 describe("LadderLegend", () => {
   it("renders one circle per reference, nested on one baseline, and the line at its width", () => {
     const { container } = render(
-      <LadderLegend circles={circles} line={line} split={false} unit="MW" maxRadiusPx={36} format={format} />,
+      <LadderLegend
+        circles={circles}
+        line={line}
+        split={false}
+        unit="MW"
+        maxRadiusPx={36}
+        format={format}
+      />,
     )
     const drawn = container.querySelectorAll("circle")
     expect(drawn).toHaveLength(2)
     expect(container.querySelectorAll("path")).toHaveLength(0)
     expect(Array.from(drawn).map((c) => Number(c.getAttribute("r")))).toEqual([36, 18])
     // bottoms share the baseline: cy + r is the same for both
-    const bottoms = Array.from(drawn).map((c) => Number(c.getAttribute("cy")) + Number(c.getAttribute("r")))
+    const bottoms = Array.from(drawn).map(
+      (c) => Number(c.getAttribute("cy")) + Number(c.getAttribute("r")),
+    )
     expect(bottoms[0]).toBe(bottoms[1])
     expect(screen.getByText("900 MW")).toBeInTheDocument()
     expect(screen.getByText("200 MW")).toBeInTheDocument()
@@ -36,7 +49,14 @@ describe("LadderLegend", () => {
 
   it("draws upper semicircles sitting on the baseline when split", () => {
     const { container } = render(
-      <LadderLegend circles={circles} line={null} split unit="MW" maxRadiusPx={36} format={format} />,
+      <LadderLegend
+        circles={circles}
+        line={null}
+        split
+        unit="MW"
+        maxRadiusPx={36}
+        format={format}
+      />,
     )
     expect(container.querySelectorAll("circle")).toHaveLength(0)
     const paths = container.querySelectorAll("path")
@@ -46,17 +66,43 @@ describe("LadderLegend", () => {
   })
 
   it("formats the line with lineUnit when given", () => {
-    render(<LadderLegend circles={[]} line={line} split={false} unit="MW" lineUnit="MVA" maxRadiusPx={36} format={format} />)
+    render(
+      <LadderLegend
+        circles={[]}
+        line={line}
+        split={false}
+        unit="MW"
+        lineUnit="MVA"
+        maxRadiusPx={36}
+        format={format}
+      />,
+    )
     expect(screen.getByText("500 MVA")).toBeInTheDocument()
   })
 
   it("keeps the cell height from maxRadiusPx, not the drawn radii", () => {
     const small = [{ value: 10, radiusPx: 4 }]
-    const big = render(<LadderLegend circles={circles} line={null} split={false} unit="MW" maxRadiusPx={36} format={format} />)
+    const big = render(
+      <LadderLegend
+        circles={circles}
+        line={null}
+        split={false}
+        unit="MW"
+        maxRadiusPx={36}
+        format={format}
+      />,
+    )
     const bigSvg = big.container.querySelector("circle")!.closest("svg")!
     big.unmount()
     const { container } = render(
-      <LadderLegend circles={small} line={null} split={false} unit="MW" maxRadiusPx={36} format={format} />,
+      <LadderLegend
+        circles={small}
+        line={null}
+        split={false}
+        unit="MW"
+        maxRadiusPx={36}
+        format={format}
+      />,
     )
     const smallSvg = container.querySelector("circle")!.closest("svg")!
     expect(smallSvg.getAttribute("height")).toBe(bigSvg.getAttribute("height"))
@@ -64,7 +110,14 @@ describe("LadderLegend", () => {
 
   it("renders nothing without references", () => {
     const { container } = render(
-      <LadderLegend circles={[]} line={null} split={false} unit="MW" maxRadiusPx={36} format={format} />,
+      <LadderLegend
+        circles={[]}
+        line={null}
+        split={false}
+        unit="MW"
+        maxRadiusPx={36}
+        format={format}
+      />,
     )
     expect(container).toBeEmptyDOMElement()
   })
@@ -73,7 +126,14 @@ describe("LadderLegend", () => {
 describe("ColormapBar", () => {
   it("paints the gradient and formats both ends", () => {
     const { container } = render(
-      <ColormapBar label="Voltage" unit="kV" min={110} max={380} gradient="linear-gradient(90deg, red, blue)" format={format} />,
+      <ColormapBar
+        label="Voltage"
+        unit="kV"
+        min={110}
+        max={380}
+        gradient="linear-gradient(90deg, red, blue)"
+        format={format}
+      />,
     )
     const bar = container.querySelector("[data-slot=colorbar-gradient]") as HTMLElement
     expect(bar.style.background).toContain("linear-gradient")
@@ -97,8 +157,14 @@ describe("BasemapItems", () => {
       </DropdownMenu>,
     )
     expect(await screen.findByText("Basemap")).toBeInTheDocument()
-    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toHaveAttribute("aria-checked", "true")
-    expect(screen.getByRole("menuitemradio", { name: "Light" })).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    )
+    expect(screen.getByRole("menuitemradio", { name: "Light" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    )
     await user.click(screen.getByRole("menuitemradio", { name: "None" }))
     expect(onChange).toHaveBeenCalledWith("none")
   })

@@ -35,7 +35,10 @@ describe("downloadEChartPng", () => {
 
     downloadEChartPng(chart, "Load duration curve")
 
-    expect(chart.getDataURL).toHaveBeenCalledWith({ pixelRatio: 2, backgroundColor: chartTheme(true).surface })
+    expect(chart.getDataURL).toHaveBeenCalledWith({
+      pixelRatio: 2,
+      backgroundColor: chartTheme(true).surface,
+    })
   })
 })
 
@@ -45,11 +48,22 @@ describe("downloadCsv", () => {
     URL.createObjectURL = createObjectURL
     URL.revokeObjectURL = revokeObjectURL
     const downloads: string[] = []
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
       downloads.push(this.download)
     })
 
-    downloadCsv({ columns: ["a,b", "c"], rows: [['say "hi"', null], ["x\ny", 2]] }, "My chart!")
+    downloadCsv(
+      {
+        columns: ["a,b", "c"],
+        rows: [
+          ['say "hi"', null],
+          ["x\ny", 2],
+        ],
+      },
+      "My chart!",
+    )
 
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     const blob = createObjectURL.mock.calls[0][0]

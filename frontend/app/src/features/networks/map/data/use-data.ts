@@ -2,14 +2,23 @@
 import { useMemo, useRef } from "react"
 import type { MapGeoResponse, MapSteps, SourceValuesResponse } from "@/lib/api/types"
 import { useMapValues } from "@/lib/api/queries"
-import { channelTarget, formatSourceRef, type Channel, type ChannelResolution } from "../encoding/model"
+import {
+  channelTarget,
+  formatSourceRef,
+  type Channel,
+  type ChannelResolution,
+} from "../encoding/model"
 import type { MapEncoding } from "../encoding/use-encoding"
 import { frameIndex, type Axis } from "../time/axis"
 import type { MapTime } from "../time/use-time"
 import { type BranchTable, type BusTable, valuesBranchTable, valuesBusTable } from "./tables"
 
 /** The payload frame index for the `current` bucket, 0 for a static payload, null when not yet covered so the last table keeps drawing. */
-function payloadFrameKey(steps: MapSteps | null, current: number | undefined, axis: Axis | null): number | null {
+function payloadFrameKey(
+  steps: MapSteps | null,
+  current: number | undefined,
+  axis: Axis | null,
+): number | null {
   if (steps === null) return 0
   if (current === undefined || !axis) return null
   return frameIndex(steps, current, axis.datetime)
@@ -110,7 +119,12 @@ export function useData(args: MapDataArgs): MapData {
   const busTable = useChannelTable(resolutions.size, size.data, time, buildBus)
   const busColorTable = useChannelTable(resolutions.buscolor, buscolor.data, time, buildBus)
   const branchTable = useChannelTable(resolutions.width, width.data, time, valuesBranchTable)
-  const branchColorTable = useChannelTable(resolutions.branchcolor, branchcolor.data, time, valuesBranchTable)
+  const branchColorTable = useChannelTable(
+    resolutions.branchcolor,
+    branchcolor.data,
+    time,
+    valuesBranchTable,
+  )
   const flowTable = useChannelTable(resolutions.flow, flow.data, time, valuesBranchTable)
   const error = size.error ?? buscolor.error ?? width.error ?? branchcolor.error ?? flow.error
 

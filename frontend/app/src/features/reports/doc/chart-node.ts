@@ -132,7 +132,12 @@ export const ChartDirective = Node.create<ChartDirectiveOptions>({
   markdownTokenizer: chartTokenizer,
 
   parseMarkdown: (token, helpers) =>
-    helpers.createNode(CHART_NAME, chartNodeAttrs((token.attributes ?? {}) as Record<string, string>), []),
+    helpers.createNode(
+      CHART_NAME,
+      chartNodeAttrs((token.attributes ?? {}) as Record<string, string>),
+      [],
+    ),
 
-  renderMarkdown: (node) => chartLine(chartLineAttrs((node.attrs ?? {}) as Record<string, unknown>)),
+  renderMarkdown: (node) =>
+    chartLine(chartLineAttrs((node.attrs ?? {}) as Record<string, unknown>)),
 })

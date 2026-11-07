@@ -13,7 +13,17 @@ import { describe, expect, it, vi } from "vitest"
 import { DeleteRunConfirm } from "./confirms"
 import { useActiveSessions } from "@/features/assistant"
 import { RUN_JOBS, renderApp } from "@/test/query-harness"
-import { RUN_ID, PROJECT_ID, run, http, loaded, tabState, runTabOpen, setup, installRunPageLifecycle } from "./RunPage.test.fixtures"
+import {
+  RUN_ID,
+  PROJECT_ID,
+  run,
+  http,
+  loaded,
+  tabState,
+  runTabOpen,
+  setup,
+  installRunPageLifecycle,
+} from "./RunPage.test.fixtures"
 
 // @pierre/diffs highlights via Shiki and virtualizes, neither of which jsdom can
 // run, so stand-ins echo the props the config tab wires up.
@@ -66,7 +76,9 @@ describe("RunPage", () => {
   })
 
   it("shows the Overview metadata line with sha, backend, configfile and the project role", async () => {
-    setup({ runOverrides: { status: "COMPLETED", configfile: "config/test/config.validator.yaml" } })
+    setup({
+      runOverrides: { status: "COMPLETED", configfile: "config/test/config.validator.yaml" },
+    })
     await loaded()
     expect(await screen.findByText("abcdef12")).toBeInTheDocument()
     expect(screen.getByText("cluster")).toBeInTheDocument()
@@ -94,11 +106,14 @@ describe("RunPage", () => {
     expect(await screen.findByText("no telemetry")).toBeInTheDocument()
   })
 
-  it.each([false, null])("hides the no-telemetry badge when telemetry_missing is %s", async (value) => {
-    setup({ runOverrides: { status: "COMPLETED", telemetry_missing: value } })
-    await loaded()
-    expect(screen.queryByText("no telemetry")).not.toBeInTheDocument()
-  })
+  it.each([false, null])(
+    "hides the no-telemetry badge when telemetry_missing is %s",
+    async (value) => {
+      setup({ runOverrides: { status: "COMPLETED", telemetry_missing: value } })
+      await loaded()
+      expect(screen.queryByText("no telemetry")).not.toBeInTheDocument()
+    },
+  )
 
   it("shows no exit code badge for a zero or missing exit code", async () => {
     setup({ runOverrides: { status: "COMPLETED", exit_code: 0 } })
@@ -316,7 +331,11 @@ describe("RunPage", () => {
   })
 
   it("asks for compare candidates from this project only", async () => {
-    setup({ config: "run:\n  co2limit: 0", runOverrides: { status: "COMPLETED" }, state: { section: "config" } })
+    setup({
+      config: "run:\n  co2limit: 0",
+      runOverrides: { status: "COMPLETED" },
+      state: { section: "config" },
+    })
     await loaded()
     await waitFor(() => {
       const list = http.requests.find((r) => r.path === "/api/v1/runs/")

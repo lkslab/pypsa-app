@@ -34,13 +34,16 @@ export function AppRoutes() {
         <Route element={<RootLayout />}>
           <Route index element={<Landing />} />
           <Route path="projects" element={<ProjectsListPage />} />
-          <Route path="projects/:projectId/*" element={
+          <Route
+            path="projects/:projectId/*"
+            element={
               <WorkspaceShell
                 chat={(projectId, { fill }) => (
                   <ProjectAssistantPanel projectId={projectId} fill={fill} />
                 )}
               />
-            } />
+            }
+          />
           <Route path="admin" element={<Navigate to="/admin/users" replace />} />
           <Route path="admin/:resource" element={<AdminPage />} />
           <Route path="*" element={<NotFound />} />

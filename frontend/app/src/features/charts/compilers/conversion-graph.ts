@@ -29,7 +29,10 @@ function fit(values: number[], extent: number, offset: number): number[] {
   return values.map((value) => Math.round((offset + ((value - low) * extent) / span) * 10) / 10)
 }
 
-export function compileConversionGraph(payload: PayloadOf<"graph">, options: CompileOptions): Compiled {
+export function compileConversionGraph(
+  payload: PayloadOf<"graph">,
+  options: CompileOptions,
+): Compiled {
   const { data } = payload
   const { style, width } = options
   const height = options.height ?? clampHeight(BASE_HEIGHT + PER_NODE * data.nodes.length)
@@ -43,7 +46,12 @@ export function compileConversionGraph(payload: PayloadOf<"graph">, options: Com
     Math.max(1, height - 2 * (INSET + PAD)),
     INSET + PAD,
   )
-  const display = new Map(data.nodes.map((node) => [node.name, nodeDisplayName(node.name, node.id, (id) => style.nameFor(id, node.dimension))]))
+  const display = new Map(
+    data.nodes.map((node) => [
+      node.name,
+      nodeDisplayName(node.name, node.id, (id) => style.nameFor(id, node.dimension)),
+    ]),
+  )
   const nameOf = (name: string) => display.get(name) ?? name
   const series: GraphSeriesOption = {
     type: "graph",
@@ -66,7 +74,10 @@ export function compileConversionGraph(payload: PayloadOf<"graph">, options: Com
         symbolSize: size,
         itemStyle: { color: style.colorFor(node.id, node.dimension) },
         ...((node.kind === "bus" || flipped) && {
-          label: { ...(node.kind === "bus" && { fontSize: 12, fontWeight: "bold" as const }), ...(flipped && { position: "left" as const }) },
+          label: {
+            ...(node.kind === "bus" && { fontSize: 12, fontWeight: "bold" as const }),
+            ...(flipped && { position: "left" as const }),
+          },
         }),
       }
     }),
@@ -82,6 +93,9 @@ export function compileConversionGraph(payload: PayloadOf<"graph">, options: Com
     edgeSymbolSize: 6,
     emphasis: { focus: "adjacency", lineStyle: { width: 3 } },
   }
-  const option = applyTheme({ tooltip: itemTooltip((p) => escapeHtml(nameOf(p.name))), series }, style.theme)
+  const option = applyTheme(
+    { tooltip: itemTooltip((p) => escapeHtml(nameOf(p.name))), series },
+    style.theme,
+  )
   return { option, height }
 }

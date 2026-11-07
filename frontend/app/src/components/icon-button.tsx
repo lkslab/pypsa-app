@@ -25,7 +25,9 @@ export function IconButton({
 } & React.ComponentProps<typeof Button>) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button aria-label={label} variant={variant} size={size} {...button} />}>
+      <TooltipTrigger
+        render={<Button aria-label={label} variant={variant} size={size} {...button} />}
+      >
         {children}
       </TooltipTrigger>
       <TooltipContent side={side}>

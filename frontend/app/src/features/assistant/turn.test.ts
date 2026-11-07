@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest"
 import type { AgentMessageResponse, MessageFailure } from "@/lib/api/types"
 import { isSettingsRefusal, liveReply, toTurnView, turnViewOf } from "./turn"
 
-const message = (status: AgentMessageResponse["status"], extra: Partial<AgentMessageResponse> = {}): AgentMessageResponse => ({
+const message = (
+  status: AgentMessageResponse["status"],
+  extra: Partial<AgentMessageResponse> = {},
+): AgentMessageResponse => ({
   id: "m1",
   role: "assistant",
   parts: { version: 1, parts: [] },
@@ -13,7 +16,11 @@ const message = (status: AgentMessageResponse["status"], extra: Partial<AgentMes
   ...extra,
 })
 
-const provider = (status: number | null): MessageFailure => ({ kind: "provider", message: "refused", status })
+const provider = (status: number | null): MessageFailure => ({
+  kind: "provider",
+  message: "refused",
+  status,
+})
 
 describe("toTurnView", () => {
   it("shows a queued reply as live, like a streaming one", () => {
@@ -30,7 +37,12 @@ describe("toTurnView", () => {
     const view = toTurnView(message("error", { failure: provider(400) }), "s1")
     expect(view.error).toBe("refused")
     expect(view.configError).toBe(true)
-    expect(toTurnView(message("error", { failure: { kind: "timeout", message: "Turn timed out" } }), "s1")).toMatchObject({
+    expect(
+      toTurnView(
+        message("error", { failure: { kind: "timeout", message: "Turn timed out" } }),
+        "s1",
+      ),
+    ).toMatchObject({
       error: "Turn timed out",
       configError: false,
     })
@@ -38,7 +50,9 @@ describe("toTurnView", () => {
   })
 
   it("folds the token counts into usage, and leaves it null without them", () => {
-    expect(toTurnView(message("complete", { input_tokens: 10, output_tokens: 5 }), "s1").usage).toEqual({
+    expect(
+      toTurnView(message("complete", { input_tokens: 10, output_tokens: 5 }), "s1").usage,
+    ).toEqual({
       input_tokens: 10,
       output_tokens: 5,
       cache_read_tokens: 0,
@@ -58,7 +72,9 @@ describe("isSettingsRefusal", () => {
   })
 
   it("is false for a timeout and for no failure", () => {
-    expect(isSettingsRefusal({ kind: "timeout", message: "Turn timed out", status: 400 })).toBe(false)
+    expect(isSettingsRefusal({ kind: "timeout", message: "Turn timed out", status: 400 })).toBe(
+      false,
+    )
     expect(isSettingsRefusal(null)).toBe(false)
     expect(isSettingsRefusal(undefined)).toBe(false)
   })
@@ -68,11 +84,15 @@ describe("liveReply", () => {
   it("finds the last open assistant row, queued or streaming", () => {
     const queued = message("queued", { id: "a2" })
     expect(liveReply([message("complete", { id: "a1" }), queued])).toBe(queued)
-    expect(liveReply([message("streaming", { id: "a1" }), message("complete", { id: "a2" })])?.id).toBe("a1")
+    expect(
+      liveReply([message("streaming", { id: "a1" }), message("complete", { id: "a2" })])?.id,
+    ).toBe("a1")
   })
 
   it("ignores user rows and settled replies", () => {
-    expect(liveReply([message("streaming", { id: "u1", role: "user" }), message("error", { id: "a1" })])).toBeUndefined()
+    expect(
+      liveReply([message("streaming", { id: "u1", role: "user" }), message("error", { id: "a1" })]),
+    ).toBeUndefined()
     expect(liveReply([])).toBeUndefined()
   })
 })

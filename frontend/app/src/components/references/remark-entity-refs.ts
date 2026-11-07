@@ -39,7 +39,10 @@ function splitEntityRefs(value: string): (Text | EntityRefNode)[] | null {
     const { raw: directive, kind, id } = ref
     const start = match.index
     if (start > cursor) nodes.push({ type: "text", value: value.slice(cursor, start) })
-    nodes.push({ type: "entityRef", data: { hName: "entity-ref", hProperties: { kind, refid: id } } })
+    nodes.push({
+      type: "entityRef",
+      data: { hName: "entity-ref", hProperties: { kind, refid: id } },
+    })
     cursor = start + directive.length
   }
   if (nodes.length === 0) return null

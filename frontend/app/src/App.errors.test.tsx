@@ -9,14 +9,7 @@ import userEvent from "@testing-library/user-event"
 import { Suspense } from "react"
 import { useNavigate } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  LIST_META,
-  ME,
-  renderApp,
-  stubFetch,
-  VERSION,
-  type FetchStub,
-} from "@/test/query-harness"
+import { LIST_META, ME, renderApp, stubFetch, VERSION, type FetchStub } from "@/test/query-harness"
 import { AppRoutes } from "./App"
 import "@/test/jsdom-shims"
 

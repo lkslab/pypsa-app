@@ -10,4 +10,7 @@ export const CONFIG_SCRATCH = shape(
   { lens: isOneOf(CONFIG_LENSES), compareId: isString },
 )
 
-export const JOBS_SCRATCH = shape({ query: "", dimCached: false }, { query: isString, dimCached: isBoolean })
+export const JOBS_SCRATCH = shape(
+  { query: "", dimCached: false },
+  { query: isString, dimCached: isBoolean },
+)

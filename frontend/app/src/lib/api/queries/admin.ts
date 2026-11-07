@@ -6,7 +6,16 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { toast } from "sonner"
 import { humanize } from "@/lib/format"
 import { api, unwrap, unwrapVoid } from "../client"
-import type { AdminProjectListResponse, AgentSessionListResponse, BackendResponse, RunListResponse, UserCreate, UserListParams, UserListResponse, UserRole } from "../types"
+import type {
+  AdminProjectListResponse,
+  AgentSessionListResponse,
+  BackendResponse,
+  RunListResponse,
+  UserCreate,
+  UserListParams,
+  UserListResponse,
+  UserRole,
+} from "../types"
 import type { paths } from "../schema"
 import { showApiError, type ReadOptions } from "./shared"
 import type { ProjectListParams } from "./projects"
@@ -70,7 +79,13 @@ export const adminProjectsQuery = (params: ProjectListParams) =>
 export function useSetBackendAllowlist() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ backendId, userIds }: { backendId: string; userIds: string[] }): Promise<BackendResponse> =>
+    mutationFn: async ({
+      backendId,
+      userIds,
+    }: {
+      backendId: string
+      userIds: string[]
+    }): Promise<BackendResponse> =>
       unwrap(
         await api.PUT("/api/v1/admin/backends/{backend_id}/allowlist", {
           params: { path: { backend_id: backendId } },
@@ -129,7 +144,11 @@ export function useApproveUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (userId: string) =>
-      unwrap(await api.POST("/api/v1/admin/users/{user_id}/approve", { params: { path: { user_id: userId } } })),
+      unwrap(
+        await api.POST("/api/v1/admin/users/{user_id}/approve", {
+          params: { path: { user_id: userId } },
+        }),
+      ),
     onSuccess: () => {
       toast.success("User approved")
       invalidateUsers(qc)
@@ -142,7 +161,11 @@ export function useDeleteUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (userId: string) =>
-      unwrap(await api.DELETE("/api/v1/admin/users/{user_id}", { params: { path: { user_id: userId } } })),
+      unwrap(
+        await api.DELETE("/api/v1/admin/users/{user_id}", {
+          params: { path: { user_id: userId } },
+        }),
+      ),
     onSuccess: () => {
       toast.success("User deleted")
       invalidateUsers(qc)
@@ -182,7 +205,11 @@ export function useDisableUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (userId: string) =>
-      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/disable", { params: { path: { user_id: userId } } })),
+      unwrapVoid(
+        await api.POST("/api/v1/admin/users/{user_id}/disable", {
+          params: { path: { user_id: userId } },
+        }),
+      ),
     onSuccess: () => {
       toast.success("Access revoked")
       invalidateUsers(qc)
@@ -196,7 +223,11 @@ export function useEnableUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (userId: string) =>
-      unwrapVoid(await api.POST("/api/v1/admin/users/{user_id}/enable", { params: { path: { user_id: userId } } })),
+      unwrapVoid(
+        await api.POST("/api/v1/admin/users/{user_id}/enable", {
+          params: { path: { user_id: userId } },
+        }),
+      ),
     onSuccess: () => {
       toast.success("User enabled")
       invalidateUsers(qc)
@@ -207,7 +238,9 @@ export function useEnableUser() {
 
 // ---------- Admin sessions ----------
 
-export type AdminSessionListParams = NonNullable<paths["/api/v1/admin/sessions"]["get"]["parameters"]["query"]>
+export type AdminSessionListParams = NonNullable<
+  paths["/api/v1/admin/sessions"]["get"]["parameters"]["query"]
+>
 
 /** Every assistant session across every user and project. Identity and placement only, the admin listing never carries messages. */
 export const adminSessionsQuery = (params: AdminSessionListParams) =>

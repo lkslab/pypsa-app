@@ -8,7 +8,14 @@ import { waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import type { components } from "@/lib/api/schema"
 import type { Resource } from "@/lib/api/types"
-import { apiRequests, recordInvalidations, renderAppHook, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import {
+  apiRequests,
+  recordInvalidations,
+  renderAppHook,
+  stubFetch,
+  testQueryClient,
+  type FetchStub,
+} from "@/test/query-harness"
 import { adminKeys } from "./admin"
 import {
   agentKeys,
@@ -43,8 +50,7 @@ const session: components["schemas"]["AgentSessionView"] = {
   seq: "0",
 }
 
-const lastCreate = () =>
-  http.requests.find((r) => r.method === "POST" && r.path === SESSIONS_PATH)
+const lastCreate = () => http.requests.find((r) => r.method === "POST" && r.path === SESSIONS_PATH)
 
 beforeEach(() => {
   http = stubFetch()
@@ -92,7 +98,13 @@ describe("createAgentSession", () => {
     await createAgentSession(client, "p1")
     const list = client.getQueryData<{ id: string }[]>(agentKeys.sessionList(projectFilterQ("p1")))
     expect(list?.map((s) => s.id)).toEqual(["s9", "s1"])
-    expect(list?.[0]).toEqual({ id: "s9", name: "New session", model: null, project_id: "p1", updated_at: "t" })
+    expect(list?.[0]).toEqual({
+      id: "s9",
+      name: "New session",
+      model: null,
+      project_id: "p1",
+      updated_at: "t",
+    })
   })
 
   it("leaves an unloaded list absent", async () => {
@@ -178,7 +190,10 @@ describe("useCancelAgentSession", () => {
     result.current.mutate()
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({ method: "POST", path: "/api/v1/agent/sessions/s1/cancel" })
+    expect(apiRequests(http).at(-1)).toMatchObject({
+      method: "POST",
+      path: "/api/v1/agent/sessions/s1/cancel",
+    })
     expect(keys(invalidated)).toEqual([])
   })
 })
@@ -193,7 +208,10 @@ describe("useDeleteAgentSession", () => {
     result.current.mutate("s1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(apiRequests(http).at(-1)).toMatchObject({ method: "DELETE", path: "/api/v1/agent/sessions/s1" })
+    expect(apiRequests(http).at(-1)).toMatchObject({
+      method: "DELETE",
+      path: "/api/v1/agent/sessions/s1",
+    })
     expect(client.getQueryData(agentKeys.session("s1"))).toBeUndefined()
     expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
   })
@@ -236,8 +254,15 @@ describe("effectKeys", () => {
 
   it("drops the project-scoped resources without a project and falls back to the report root", () => {
     expect(effectKeys(["project-contents", "workflow", "workdir", "networks"], bare)).toEqual([])
-    expect(effectKeys(["runs", "session"], bare)).toEqual([runKeys.lists(), adminKeys.runs(), agentKeys.session("s1")])
-    expect(effectKeys(["reports"], { ...full, boundReportId: null })).toEqual([reportKeys.root(), reportKeys.lists()])
+    expect(effectKeys(["runs", "session"], bare)).toEqual([
+      runKeys.lists(),
+      adminKeys.runs(),
+      agentKeys.session("s1"),
+    ])
+    expect(effectKeys(["reports"], { ...full, boundReportId: null })).toEqual([
+      reportKeys.root(),
+      reportKeys.lists(),
+    ])
   })
 
   it("invalidates nothing for an empty touched list", () => {
@@ -246,6 +271,12 @@ describe("effectKeys", () => {
 
   it("unions the resources' keys, deduplicated by key identity", () => {
     const union = effectKeys(["runs", "session", "runs", "reports", "reports"], full)
-    expect(union).toEqual([runKeys.lists(), adminKeys.runs(), agentKeys.session("s1"), reportKeys.detail("r1"), reportKeys.lists()])
+    expect(union).toEqual([
+      runKeys.lists(),
+      adminKeys.runs(),
+      agentKeys.session("s1"),
+      reportKeys.detail("r1"),
+      reportKeys.lists(),
+    ])
   })
 })

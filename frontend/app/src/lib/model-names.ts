@@ -34,7 +34,9 @@ export function shortNames(ids: readonly string[]): Record<string, string> {
   return result
 }
 
-export type ModelsTarget = { kind: "dialog"; section: "assistant-model" } | { kind: "link"; to: "/admin/models" }
+export type ModelsTarget =
+  | { kind: "dialog"; section: "assistant-model" }
+  | { kind: "link"; to: "/admin/models" }
 
 /**
  * Where "Manage models…" goes. Local mode has no Admin section, so it opens the

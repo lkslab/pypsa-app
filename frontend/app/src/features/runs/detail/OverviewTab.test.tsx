@@ -1,7 +1,14 @@
 /** The overview tab: a skeleton until the jobs and networks lists resolve. */
 import { screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { PROJECT_ID, RUN_ID, http, loaded, setup, installRunPageLifecycle } from "../RunPage.test.fixtures"
+import {
+  PROJECT_ID,
+  RUN_ID,
+  http,
+  loaded,
+  setup,
+  installRunPageLifecycle,
+} from "../RunPage.test.fixtures"
 
 installRunPageLifecycle()
 

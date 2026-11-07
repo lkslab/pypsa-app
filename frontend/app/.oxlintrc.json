@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
-  "jsPlugins": ["@shadcn/lint"],
+  "jsPlugins": ["@shadcn/lint", "./lint/design.ts"],
   "ignorePatterns": ["design-lint-fixtures"],
   "settings": {
     "shadcn": {
@@ -50,7 +50,12 @@
             "message": "import from the feature barrel @/features/<domain>"
           },
           {
-            "group": ["@/lib/api/client", "@/lib/api/stream", "@/lib/api/query-client", "@/lib/api/queries/*"],
+            "group": [
+              "@/lib/api/client",
+              "@/lib/api/stream",
+              "@/lib/api/query-client",
+              "@/lib/api/queries/*"
+            ],
             "message": "hooks from @/lib/api/queries, errors from @/lib/api/errors, types from @/lib/api/types"
           },
           {
@@ -60,6 +65,9 @@
         ]
       }
     ],
+
+    // Typographic DESIGN.md bans, see lint/banned-classes.ts.
+    "design/banned-classes": "error",
 
     // @shadcn/lint, the AST-based design-system gate, all six rules at error.
     // no-restyle allows everything globally so structural primitives compose
@@ -85,10 +93,33 @@
   },
   "overrides": [
     {
+      // The ban table's own string literals would trip the rule.
+      "files": ["lint/**"],
+      "rules": {
+        "design/banned-classes": "off"
+      }
+    },
+    {
+      // font-bold is the auth pages' title weight. `**/`-anchored so the mirrored
+      // fixture paths match.
+      "files": ["**/features/auth/**"],
+      "rules": {
+        "design/banned-classes": ["error", { "allow": ["font-bold"] }]
+      }
+    },
+    {
+      // Report documents use the larger text sizes.
+      "files": ["**/features/reports/**"],
+      "rules": {
+        "design/banned-classes": ["error", { "allow": ["text-size"] }]
+      }
+    },
+    {
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {
         "typescript/consistent-type-imports": "off",
-        "eslint/no-restricted-imports": "off"
+        "eslint/no-restricted-imports": "off",
+        "design/banned-classes": "off"
       }
     },
     {
@@ -123,7 +154,7 @@
     },
     {
       // Vendored, re-pulled from upstream. components/ui is the discovery
-      // source, not a policed target. The one dir design-lint.sh skips.
+      // source, not a policed target. The one dir the design gate skips.
       "files": ["src/components/ui/**"],
       "rules": {
         "shadcn/no-raw-colors": "off",
@@ -131,15 +162,13 @@
         "shadcn/no-inline-styles": "off",
         "shadcn/no-unknown-classes": "off",
         "shadcn/require-static-classes": "off",
-        "shadcn/no-restyle": "off"
+        "shadcn/no-restyle": "off",
+        "design/banned-classes": "off"
       }
     },
     {
       // The PyPSA brand marks: their colours have no theme token.
-      "files": [
-        "src/features/assistant/Logo.tsx",
-        "src/features/assistant/logo-shapes.ts"
-      ],
+      "files": ["src/features/assistant/Logo.tsx", "src/features/assistant/logo-shapes.ts"],
       "rules": {
         "shadcn/no-raw-colors": "off"
       }
@@ -164,10 +193,7 @@
     {
       // PINNED_CELL, per-column cell classes and a forwarded inputClassName are
       // dynamic by design on structural components.
-      "files": [
-        "src/components/list-controls.tsx",
-        "src/features/networks/tables/TablesView.tsx"
-      ],
+      "files": ["src/components/list-controls.tsx", "src/features/networks/tables/TablesView.tsx"],
       "rules": {
         "shadcn/require-static-classes": "off"
       }

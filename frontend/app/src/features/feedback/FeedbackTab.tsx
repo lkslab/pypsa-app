@@ -10,7 +10,13 @@ import { Badge } from "@/components/ui/badge"
 import type { BadgeVariant } from "@/components/ui/badge-variants"
 import type { FacetOption, ListColumn } from "@/components/list-controls"
 import { ListPage, type FacetDef } from "@/components/list-page"
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
 import type { FeedbackAdminResponse, MessagePart } from "@/lib/api/types"
@@ -58,9 +64,17 @@ const FEEDBACK_COLUMNS: ListColumn<FeedbackAdminResponse>[] = [
     sortField: "rating",
     cell: (f) =>
       f.rating === 1 ? (
-        <ThumbsUp role="img" aria-label="Thumbs up" className="size-3.5 fill-current text-muted-foreground" />
+        <ThumbsUp
+          role="img"
+          aria-label="Thumbs up"
+          className="size-3.5 fill-current text-muted-foreground"
+        />
       ) : f.rating === -1 ? (
-        <ThumbsDown role="img" aria-label="Thumbs down" className="size-3.5 fill-current text-muted-foreground" />
+        <ThumbsDown
+          role="img"
+          aria-label="Thumbs down"
+          className="size-3.5 fill-current text-muted-foreground"
+        />
       ) : null,
   },
   {
@@ -161,13 +175,18 @@ function FeedbackDetail({
           {shown.comment && <p className="text-sm">{shown.comment}</p>}
           {shown.kind === "rating" && snapshot ? (
             <>
-              <p className="text-xs text-muted-foreground">Model: {snapshot.model ?? "instance default"}</p>
+              <p className="text-xs text-muted-foreground">
+                Model: {snapshot.model ?? "instance default"}
+              </p>
               <SnapshotTurns snapshot={snapshot} />
             </>
           ) : (
             <dl className="flex flex-col text-sm">
               {Object.entries(shown.context).map(([key, value]) => (
-                <div key={key} className="grid grid-cols-fields gap-4 border-b py-2 last:border-b-0">
+                <div
+                  key={key}
+                  className="grid grid-cols-fields gap-4 border-b py-2 last:border-b-0"
+                >
                   <dt className="text-muted-foreground">{humanize(key)}</dt>
                   <dd className="min-w-0 text-right wrap-anywhere">{String(value)}</dd>
                 </div>

@@ -40,7 +40,9 @@ export function useBoxSize() {
     const measure = (rawWidth: number, rawHeight: number) => {
       const width = Math.round(rawWidth) || DEFAULT_WIDTH
       const height = Math.round(rawHeight) || undefined
-      setSize((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }))
+      setSize((prev) =>
+        prev && prev.width === width && prev.height === height ? prev : { width, height },
+      )
     }
     measure(el.clientWidth, el.clientHeight)
     const observer = new ResizeObserver(([entry]) => {

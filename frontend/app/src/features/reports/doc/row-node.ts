@@ -44,12 +44,20 @@ const EMPTY_COLUMN_PLACEHOLDER = "​"
 const TEXTBLOCK_TYPES = new Set(["paragraph", "heading", "codeBlock"])
 
 function isEmptyTextblock(child: JSONContent): boolean {
-  return !!child.type && TEXTBLOCK_TYPES.has(child.type) && (!child.content || child.content.length === 0)
+  return (
+    !!child.type &&
+    TEXTBLOCK_TYPES.has(child.type) &&
+    (!child.content || child.content.length === 0)
+  )
 }
 
 function placeholderTextblock(child: JSONContent): JSONContent {
   return isEmptyTextblock(child)
-    ? { type: child.type, attrs: child.attrs, content: [{ type: "text", text: EMPTY_COLUMN_PLACEHOLDER }] }
+    ? {
+        type: child.type,
+        attrs: child.attrs,
+        content: [{ type: "text", text: EMPTY_COLUMN_PLACEHOLDER }],
+      }
     : child
 }
 
@@ -85,7 +93,11 @@ export const RowContainer = Node.create({
   parseMarkdown: (token, helpers) => {
     const parseBlockChildren = helpers.parseBlockChildren ?? helpers.parseChildren
     const content = parseBlockChildren(token.tokens ?? []).map(stripPlaceholder)
-    return helpers.createNode(ROW_NAME, undefined, content.length ? content : [{ type: "paragraph" }])
+    return helpers.createNode(
+      ROW_NAME,
+      undefined,
+      content.length ? content : [{ type: "paragraph" }],
+    )
   },
 
   renderMarkdown: (node, h) => {

@@ -6,7 +6,12 @@ export function ProjectNameCell({
   project,
   showVisibility,
 }: {
-  project: { name: string; path?: string | null; path_missing?: boolean; instance_visible?: boolean }
+  project: {
+    name: string
+    path?: string | null
+    path_missing?: boolean
+    instance_visible?: boolean
+  }
   showVisibility: boolean
 }) {
   return (

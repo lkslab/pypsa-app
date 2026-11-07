@@ -13,7 +13,11 @@ const KINDS = ["run", "network", "report"]
 
 describe("leaf line", () => {
   it("accepts whitespace after the closing brace", () => {
-    expect(parseLeafLine('::chart{title="x"}  \t')).toEqual({ name: "chart", attrs: { title: "x" }, raw: '::chart{title="x"}' })
+    expect(parseLeafLine('::chart{title="x"}  \t')).toEqual({
+      name: "chart",
+      attrs: { title: "x" },
+      raw: '::chart{title="x"}',
+    })
   })
 
   it("accepts a bare name", () => {
@@ -73,7 +77,11 @@ describe("findContainer", () => {
 describe("entity ref", () => {
   it("parses a ref at the start of the source", () => {
     expect(parseEntityRef('`:run{id="a"} tail', KINDS)).toBeNull()
-    expect(parseEntityRef(':run{id="a"} tail', KINDS)).toEqual({ kind: "run", id: "a", raw: ':run{id="a"}' })
+    expect(parseEntityRef(':run{id="a"} tail', KINDS)).toEqual({
+      kind: "run",
+      id: "a",
+      raw: ':run{id="a"}',
+    })
   })
 
   it("rejects a missing or empty id and unknown kinds", () => {
@@ -84,7 +92,7 @@ describe("entity ref", () => {
   })
 
   it("round trips an id with quotes, backslashes and braces", () => {
-    const id = 'a"b\\c}d\'e'
+    const id = "a\"b\\c}d'e"
     const text = formatEntityRef("network", id)
     expect(parseEntityRef(text, KINDS)).toEqual({ kind: "network", id, raw: text })
   })
@@ -96,7 +104,7 @@ describe("entity ref", () => {
 
   it("matches a trailing partial ref only", () => {
     const re = trailingRefPattern(KINDS)
-    expect('see :network{id=\'a}b'.replace(re, "")).toBe("see ")
+    expect("see :network{id='a}b".replace(re, "")).toBe("see ")
     expect('see :run{id="a"} ok'.replace(re, "")).toBe('see :run{id="a"} ok')
   })
 })

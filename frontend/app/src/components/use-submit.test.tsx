@@ -16,8 +16,7 @@ beforeEach(() => {
 
 type Opts = Parameters<typeof useSubmit<typeof VARS, unknown>>[1]
 
-const setup = (opts?: Opts) =>
-  renderAppHook(() => useSubmit(useRegister(), opts), { stub: http })
+const setup = (opts?: Opts) => renderAppHook(() => useSubmit(useRegister(), opts), { stub: http })
 
 describe("useSubmit", () => {
   it("surfaces the server detail of a 409", async () => {
@@ -29,7 +28,9 @@ describe("useSubmit", () => {
 
   it("lets `message` replace the sentence, falling back when it returns undefined", async () => {
     http.route(PATH, { detail: "Username taken" }, 409)
-    const { result, rerender } = setup({ message: (e) => (e.status === 409 ? "Pick another name." : undefined) })
+    const { result, rerender } = setup({
+      message: (e) => (e.status === 409 ? "Pick another name." : undefined),
+    })
     await act(() => result.current.submit(VARS))
     expect(result.current.error).toBe("Pick another name.")
 

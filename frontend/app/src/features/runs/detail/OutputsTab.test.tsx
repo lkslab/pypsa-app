@@ -1,7 +1,14 @@
 /** The outputs tab: the networks a run produced and the project workdir tree. */
 import { screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { RUN_ID, PROJECT_ID, http, loaded, setup, installRunPageLifecycle } from "../RunPage.test.fixtures"
+import {
+  RUN_ID,
+  PROJECT_ID,
+  http,
+  loaded,
+  setup,
+  installRunPageLifecycle,
+} from "../RunPage.test.fixtures"
 
 installRunPageLifecycle()
 
@@ -11,8 +18,21 @@ describe("RunPage outputs tab", () => {
     setup({ runOverrides: { status: "COMPLETED" } })
     http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
       data: [
-        { path: "results/networks/base.record", name: "Base", state: "ready", origin: "workflow", run_id: RUN_ID, version: "v1" },
-        { path: "networks/other.record", name: "Other", state: "ready", origin: "upload", version: "v1" },
+        {
+          path: "results/networks/base.record",
+          name: "Base",
+          state: "ready",
+          origin: "workflow",
+          run_id: RUN_ID,
+          version: "v1",
+        },
+        {
+          path: "networks/other.record",
+          name: "Other",
+          state: "ready",
+          origin: "upload",
+          version: "v1",
+        },
       ],
     })
     // The workdir root is fetched when the outputs section mounts.
@@ -33,9 +53,13 @@ describe("RunPage outputs tab", () => {
     expect(await screen.findByRole("menuitem", { name: /download/i })).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
     // The tree mounted at the workdir root, not at some remembered directory.
-    const workdirCalls = http.requests.filter((r) => r.path === `/api/v1/projects/${PROJECT_ID}/workdir`)
+    const workdirCalls = http.requests.filter(
+      (r) => r.path === `/api/v1/projects/${PROJECT_ID}/workdir`,
+    )
     expect(workdirCalls.length).toBeGreaterThan(0)
-    expect(workdirCalls.every((r) => (new URL(r.url).searchParams.get("path") ?? "") === "")).toBe(true)
+    expect(workdirCalls.every((r) => (new URL(r.url).searchParams.get("path") ?? "") === "")).toBe(
+      true,
+    )
   })
 
   it("shows no networks section for a run that produced none", async () => {

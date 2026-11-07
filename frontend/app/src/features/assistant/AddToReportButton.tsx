@@ -28,7 +28,9 @@ export function AddToReportButton({ directive }: { directive: string }) {
             action: {
               label: "Open",
               onClick: () =>
-                navigate(tabHref({ kind: "report", reportId: report.id, projectId: report.project_id })),
+                navigate(
+                  tabHref({ kind: "report", reportId: report.id, projectId: report.project_id }),
+                ),
             },
           }),
         onError: showApiError,

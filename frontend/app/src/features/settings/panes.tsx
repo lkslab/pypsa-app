@@ -128,9 +128,9 @@ export function AboutSection() {
       <dd>
         {mode === "single-user"
           ? "single-user mode (authentication disabled)"
-          : (user
-              ? `${user.username} (${humanize(user.role)}, ${humanize(user.status)})`
-              : mode)}
+          : user
+            ? `${user.username} (${humanize(user.role)}, ${humanize(user.status)})`
+            : mode}
       </dd>
     </dl>
   )

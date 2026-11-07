@@ -14,7 +14,11 @@ const frame = () => useTabStore.getState().frame
 
 beforeEach(() => {
   localStorage.clear()
-  useTabStore.setState({ projects: {}, activeProjectId: "p1", frame: { ...DEFAULT_FRAME, chat: false } })
+  useTabStore.setState({
+    projects: {},
+    activeProjectId: "p1",
+    frame: { ...DEFAULT_FRAME, chat: false },
+  })
 })
 
 afterEach(() => setWidth(1024))

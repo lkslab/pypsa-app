@@ -69,9 +69,13 @@ export function RunCard({ entity: run }: { entity: RunResponse }) {
 
 export function NetworkCard({ entity: entry }: { entity: NetworkRefEntity }) {
   const sourceRun = useRun(entry.run_id ?? undefined, { throwOnError: false })
-  const { data: network } = useNetworkDetail(entry.projectId, entry.state === "ready" ? entry.path : undefined, {
-    throwOnError: false,
-  })
+  const { data: network } = useNetworkDetail(
+    entry.projectId,
+    entry.state === "ready" ? entry.path : undefined,
+    {
+      throwOnError: false,
+    },
+  )
   const snapshots = network?.dimensions?.timesteps.count
   const buses = network?.components_count?.Bus
   const totalComponents = network?.components_count

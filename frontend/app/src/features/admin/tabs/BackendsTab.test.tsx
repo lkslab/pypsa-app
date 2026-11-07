@@ -59,6 +59,8 @@ describe("BackendsTab", () => {
   it("shows the empty copy when no backend is configured", async () => {
     http.route("/api/v1/admin/backends", [])
     renderApp(<BackendsTab />, { stub: http })
-    expect(await screen.findByText("No backends configured. Add one in the server configuration.")).toBeInTheDocument()
+    expect(
+      await screen.findByText("No backends configured. Add one in the server configuration."),
+    ).toBeInTheDocument()
   })
 })

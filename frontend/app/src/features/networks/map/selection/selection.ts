@@ -61,10 +61,16 @@ function edgeIndexOf(geo: MapGeoResponse, branch: SelectedBranch): number {
   return name.findIndex((n, i) => n === branch.name && component[i] === branch.component)
 }
 
-export type ResolvedPick = { kind: "bus"; glyph: BusGlyph } | { kind: "edge"; index: number; component: string; name: string }
+export type ResolvedPick =
+  | { kind: "bus"; glyph: BusGlyph }
+  | { kind: "edge"; index: number; component: string; name: string }
 
 /** An engine pick in the section's terms: a point id is a bus glyph, a line id a branch key. Null for an id the payload lacks. */
-export function resolvePick(pick: ScenePick, glyphs: MapGlyphs, geo: MapGeoResponse): ResolvedPick | null {
+export function resolvePick(
+  pick: ScenePick,
+  glyphs: MapGlyphs,
+  geo: MapGeoResponse,
+): ResolvedPick | null {
   if (pick.kind === "point") {
     const glyph = glyphs.buses.find((g) => g.id === pick.id)
     return glyph ? { kind: "bus", glyph } : null

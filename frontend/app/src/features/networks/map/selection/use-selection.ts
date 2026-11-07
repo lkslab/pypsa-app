@@ -1,6 +1,13 @@
 /** The selection stage's hook: picks, hover, lasso and search over the glyphs, with the picked set in the map scratch slot. */
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react"
-import { lassoHits, type LngLat, type MapCanvasHandle, type SceneHover, type ScenePick, type Viewport } from "@/components/map"
+import {
+  lassoHits,
+  type LngLat,
+  type MapCanvasHandle,
+  type SceneHover,
+  type ScenePick,
+  type Viewport,
+} from "@/components/map"
 import type { MapGeoResponse } from "@/lib/api/types"
 import { useScratch, useTabEntry } from "@/workspace"
 import type { MapGlyphs } from "../glyphs/glyphs"
@@ -74,7 +81,10 @@ export function useSelection(args: {
         setHover(null)
         return
       }
-      const target: HoverTarget = hit.kind === "bus" ? { kind: "bus", index: hit.glyph.index } : { kind: "edge", index: hit.index }
+      const target: HoverTarget =
+        hit.kind === "bus"
+          ? { kind: "bus", index: hit.glyph.index }
+          : { kind: "edge", index: hit.index }
       setHover({ target, x: next.x, y: next.y })
     },
     [geo, glyphs],

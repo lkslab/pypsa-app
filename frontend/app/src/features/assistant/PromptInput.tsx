@@ -178,22 +178,10 @@ function PromptInput({
         <div className="flex items-center gap-1">
           {/* Visual stubs: the affordances are discoverable before the features
               behind them (file upload, dictation) are wired up. */}
-          <Button
-            type="button"
-            size="icon"
-            variant="muted"
-            shape="pill"
-            aria-label="Attach"
-          >
+          <Button type="button" size="icon" variant="muted" shape="pill" aria-label="Attach">
             <Plus />
           </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="muted"
-            shape="pill"
-            aria-label="Dictate"
-          >
+          <Button type="button" size="icon" variant="muted" shape="pill" aria-label="Dictate">
             <Mic />
           </Button>
           {SKILL_NAMES.map((name) => {

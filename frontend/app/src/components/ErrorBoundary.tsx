@@ -37,7 +37,11 @@ export class ErrorBoundary extends Component<
     if (!error) return this.props.children
 
     const reset = () => this.setState({ error: null })
-    return this.props.fallback ? this.props.fallback(error, reset) : <ErrorDisclosure error={error} reset={reset} />
+    return this.props.fallback ? (
+      this.props.fallback(error, reset)
+    ) : (
+      <ErrorDisclosure error={error} reset={reset} />
+    )
   }
 }
 

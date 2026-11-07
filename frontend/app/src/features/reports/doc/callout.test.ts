@@ -27,17 +27,20 @@ describe("calloutNode rendering", () => {
     editor.destroy()
   })
 
-  it.each(CALLOUT_KINDS)("labels a %s callout and keeps the body inside the content wrapper", kind => {
-    const editor = newReportEditor({
-      content: `> [!${kind.toUpperCase()}]\n> Body text.`,
-      editable: true,
-    })
-    const el = editor.view.dom.querySelector('[data-type="calloutNode"]')
-    expect(el?.getAttribute("data-kind")).toBe(kind)
-    expect(el?.querySelector(".report-callout-label svg")).not.toBeNull()
-    expect(el?.querySelector(".report-callout-body")).not.toBeNull()
-    editor.destroy()
-  })
+  it.each(CALLOUT_KINDS)(
+    "labels a %s callout and keeps the body inside the content wrapper",
+    (kind) => {
+      const editor = newReportEditor({
+        content: `> [!${kind.toUpperCase()}]\n> Body text.`,
+        editable: true,
+      })
+      const el = editor.view.dom.querySelector('[data-type="calloutNode"]')
+      expect(el?.getAttribute("data-kind")).toBe(kind)
+      expect(el?.querySelector(".report-callout-label svg")).not.toBeNull()
+      expect(el?.querySelector(".report-callout-body")).not.toBeNull()
+      editor.destroy()
+    },
+  )
 
   it("does not touch a plain blockquote", () => {
     const editor = newReportEditor({ content: "> Just a quote.", editable: true })

@@ -86,7 +86,11 @@ describe("QueryBoundary", () => {
     stub.route(PATH, { id: "p1", name: "P" }, 200)
     function Probe() {
       const qc = useQueryClient()
-      return <button onClick={() => void qc.refetchQueries({ queryKey: projectKeys.detail("p1") })}>refetch</button>
+      return (
+        <button onClick={() => void qc.refetchQueries({ queryKey: projectKeys.detail("p1") })}>
+          refetch
+        </button>
+      )
     }
     renderApp(
       <QueryBoundary>
@@ -99,7 +103,9 @@ describe("QueryBoundary", () => {
 
     stub.route(PATH, { detail: "down" }, 500)
     await userEvent.click(screen.getByRole("button", { name: "refetch" }))
-    await waitFor(() => expect(stub.requests.filter((r) => r.path === PATH).length).toBeGreaterThan(1))
+    await waitFor(() =>
+      expect(stub.requests.filter((r) => r.path === PATH).length).toBeGreaterThan(1),
+    )
     expect(screen.getByText("loaded")).toBeInTheDocument()
     expect(screen.queryByText("down")).not.toBeInTheDocument()
   })

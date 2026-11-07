@@ -27,7 +27,8 @@ export interface ContentDropData extends Record<string | symbol, unknown> {
   region: "split-right" | "center"
 }
 
-export const isTabDragData = (data: Record<string | symbol, unknown>): data is TabDragData => data.type === "tab"
+export const isTabDragData = (data: Record<string | symbol, unknown>): data is TabDragData =>
+  data.type === "tab"
 
 /** What a drop should do to the store, or null for a drop that changes nothing. */
 export type TabDropAction =
@@ -74,7 +75,8 @@ export function resolveTabDrop(
 
   if (targetData.type === "content") {
     const dst = targetData as ContentDropData
-    if (dst.region === "split-right") return { kind: "split-right", groupId: src.groupId, key: src.key }
+    if (dst.region === "split-right")
+      return { kind: "split-right", groupId: src.groupId, key: src.key }
     // Same-group center: the tab goes back where it was.
     if (src.groupId === dst.groupId) return null
     return move(dst.groupId, entryCount(dst.groupId))

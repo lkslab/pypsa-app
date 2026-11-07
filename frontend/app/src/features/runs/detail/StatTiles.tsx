@@ -21,7 +21,9 @@ function Tile({
     <div className="flex flex-col gap-1">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      {context && <div className={cn("text-xs text-muted-foreground", contextClassName)}>{context}</div>}
+      {context && (
+        <div className={cn("text-xs text-muted-foreground", contextClassName)}>{context}</div>
+      )}
     </div>
   )
 }

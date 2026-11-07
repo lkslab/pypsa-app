@@ -71,7 +71,12 @@ vi.mock("maplibre-gl", () => {
       return fake.center
     }
     getBounds() {
-      return { toArray: () => [[-180, -90], [180, 90]] }
+      return {
+        toArray: () => [
+          [-180, -90],
+          [180, 90],
+        ],
+      }
     }
     unproject([x, y]: [number, number]) {
       return { lng: x / 10, lat: y / 10 }
@@ -129,7 +134,10 @@ function canvas(overrides: Partial<Props> = {}) {
 const click = (object: unknown, layer: string | null, shift = false) =>
   act(() => {
     const onClick = fake.overlayProps.onClick as (info: unknown, event: unknown) => void
-    onClick({ object, layer: layer ? { id: layer } : null, x: 1, y: 2 }, { srcEvent: { shiftKey: shift } })
+    onClick(
+      { object, layer: layer ? { id: layer } : null, x: 1, y: 2 },
+      { srcEvent: { shiftKey: shift } },
+    )
   })
 
 beforeEach(() => {

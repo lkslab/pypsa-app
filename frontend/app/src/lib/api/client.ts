@@ -32,7 +32,10 @@ function toApiError(result: { error?: unknown; response: Response }): ApiError {
     const body = error as Record<string, unknown>
     return new ApiError(response.status, typeof body.detail === "string" ? body.detail : "", body)
   }
-  return new ApiError(response.status, typeof error === "string" && error ? error : response.statusText)
+  return new ApiError(
+    response.status,
+    typeof error === "string" && error ? error : response.statusText,
+  )
 }
 
 /**

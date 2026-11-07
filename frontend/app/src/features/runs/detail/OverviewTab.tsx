@@ -63,12 +63,7 @@ export function OverviewTab({
           </div>
         )}
         {failed && (
-          <FailureBanner
-            run={run}
-            job={job}
-            onOpenLogs={onOpenSection}
-            onShowJob={onShowJob}
-          />
+          <FailureBanner run={run} job={job} onOpenLogs={onOpenSection} onShowJob={onShowJob} />
         )}
         <StatTiles run={run} jobs={jobs} />
         {networks.length > 0 && (
@@ -76,13 +71,20 @@ export function OverviewTab({
             <div className="mb-2 text-sm font-medium">Networks from this run</div>
             <div className="flex flex-col gap-1">
               {networks.map((n) => (
-                <div key={n.path} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
+                <div
+                  key={n.path}
+                  className="flex items-center gap-2 border-b py-1.5 last:border-b-0"
+                >
                   <span className="truncate">{n.name}</span>
                   <Button
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={tabHref({ kind: "network", path: n.path, projectId: run.project_id })} />}
+                    render={
+                      <Link
+                        to={tabHref({ kind: "network", path: n.path, projectId: run.project_id })}
+                      />
+                    }
                   >
                     <ExternalLink className="size-3.5" />
                     Open

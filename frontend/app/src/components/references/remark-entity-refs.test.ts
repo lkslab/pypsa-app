@@ -35,7 +35,11 @@ describe("a } inside a quoted id", () => {
   it("yields one ref with the whole id", () => {
     const processor = unified().use(remarkParse).use(remarkEntityRefs)
     const tree = processor.runSync(processor.parse(':network{id="a}b.nc"} done'))
-    const para = ((tree as unknown as { children: unknown[] }).children[0] as { children: { type: string; data?: { hProperties: { refid: string } } }[] }).children
+    const para = (
+      (tree as unknown as { children: unknown[] }).children[0] as {
+        children: { type: string; data?: { hProperties: { refid: string } } }[]
+      }
+    ).children
     const refs = para.filter((n) => n.type === "entityRef")
     expect(refs).toHaveLength(1)
     expect(refs[0].data?.hProperties.refid).toBe("a}b.nc")
@@ -52,7 +56,8 @@ describe("strict refs", () => {
   it.each([":run{}", ':run{other="x"}'])("leaves %s as text", (src) => {
     const processor = unified().use(remarkParse).use(remarkEntityRefs)
     const tree = processor.runSync(processor.parse(`see ${src}`))
-    const para = (tree as unknown as { children: { children: { type: string }[] }[] }).children[0].children
+    const para = (tree as unknown as { children: { children: { type: string }[] }[] }).children[0]
+      .children
     expect(para.some((n) => n.type === "entityRef")).toBe(false)
   })
 })

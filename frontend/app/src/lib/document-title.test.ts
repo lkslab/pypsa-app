@@ -28,9 +28,12 @@ describe("useDocumentTitle", () => {
   })
 
   it("follows a title that changes while mounted, still restoring the original", () => {
-    const { rerender, unmount } = renderHook(({ title }: { title: string }) => useDocumentTitle(title), {
-      initialProps: { title: "Runs" },
-    })
+    const { rerender, unmount } = renderHook(
+      ({ title }: { title: string }) => useDocumentTitle(title),
+      {
+        initialProps: { title: "Runs" },
+      },
+    )
 
     rerender({ title: "Networks" })
     expect(document.title).toBe("Networks · PyPSA App")

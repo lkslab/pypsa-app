@@ -36,7 +36,9 @@ describe("ApiError", () => {
 
   it("keeps the code and body of a refusal", () => {
     const body = { detail: "Your account is pending approval", code: "account_pending" }
-    const error = catchError(() => unwrap({ error: body, response: new Response(null, { status: 403 }) })) as ApiError
+    const error = catchError(() =>
+      unwrap({ error: body, response: new Response(null, { status: 403 }) }),
+    ) as ApiError
     expect(error.detail).toBe(body.detail)
     expect(error.code).toBe("account_pending")
     expect(error.body).toEqual(body)
@@ -44,7 +46,9 @@ describe("ApiError", () => {
 
   it("keeps top-level extras such as the report on a 409", () => {
     const body = { detail: "This report changed since you opened it.", report: { id: "r1" } }
-    const error = catchError(() => unwrapVoid({ error: body, response: new Response(null, { status: 409 }) })) as ApiError
+    const error = catchError(() =>
+      unwrapVoid({ error: body, response: new Response(null, { status: 409 }) }),
+    ) as ApiError
     expect(error.body.report).toEqual({ id: "r1" })
     expect(error.code).toBeUndefined()
   })
@@ -68,7 +72,9 @@ describe("ApiError", () => {
   })
 
   it("prefers the detail over the status table", () => {
-    expect(new ApiError(403, "Your account is pending approval").message).toBe("Your account is pending approval")
+    expect(new ApiError(403, "Your account is pending approval").message).toBe(
+      "Your account is pending approval",
+    )
   })
 })
 

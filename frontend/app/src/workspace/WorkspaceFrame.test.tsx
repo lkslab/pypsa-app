@@ -92,7 +92,12 @@ vi.mock("@/components/ui/resizable", () => ({
     maxSize?: string
     children?: React.ReactNode
   }) => (
-    <div data-testid={id} data-default-size={defaultSize} data-min-size={minSize} data-max-size={maxSize}>
+    <div
+      data-testid={id}
+      data-default-size={defaultSize}
+      data-min-size={minSize}
+      data-max-size={maxSize}
+    >
       {children}
     </div>
   ),
@@ -111,7 +116,10 @@ beforeEach(() => {
   fetchStub.route("/api/v1/projects/", { data: [], meta: { ...LIST_META, limit: 100 } })
   fetchStub.route("/api/v1/reports/", [])
   // The network tabs the tests open mount the real network pane.
-  fetchStub.route("/api/v1/projects/A/networks/detail", { ...NETWORK_ENTRY, effective_role: "owner" })
+  fetchStub.route("/api/v1/projects/A/networks/detail", {
+    ...NETWORK_ENTRY,
+    effective_role: "owner",
+  })
   fetchStub.route("/api/v1/projects/A/networks/map", EMPTY_MAP_GEO)
   fetchStub.route("/api/v1/projects/A/networks/map/sources", EMPTY_MAP_SOURCES)
   fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
@@ -162,7 +170,11 @@ const renderFrame = ({
   )
 
 /** The frame plus a standalone header toggle beside it, as the shell composes them. */
-const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, path = "/projects/A" } = {}) =>
+const renderFrameWithToggle = ({
+  chat = true,
+  agent = "ready" as AgentState,
+  path = "/projects/A",
+} = {}) =>
   renderApp(
     <>
       <AgentProbe />
@@ -183,7 +195,9 @@ const closeTab = () => useTabStore.getState().close("g1", "network:n1")
 /** mod+B, with both modifiers set so the assertion holds on either platform. */
 const press = (altKey = false) =>
   act(() => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true, altKey }))
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true, altKey }),
+    )
   })
 
 describe("WorkspaceFrame", () => {
@@ -207,7 +221,15 @@ describe("WorkspaceFrame", () => {
   it("fills the frame with the chat for a project with content but no open tab", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      sessions: [{ id: "s1", name: "First chat", model: null, project_id: "A", updated_at: "2026-01-01T00:00:00Z" }],
+      sessions: [
+        {
+          id: "s1",
+          name: "First chat",
+          model: null,
+          project_id: "A",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
     })
     renderFrame()
 
@@ -337,7 +359,10 @@ describe("WorkspaceFrame", () => {
     await screen.findByTestId("chat-pane")
     act(() => openTab())
 
-    expect(await screen.findByTestId("panel-group")).toHaveAttribute("data-default-layout", JSON.stringify(layout))
+    expect(await screen.findByTestId("panel-group")).toHaveAttribute(
+      "data-default-layout",
+      JSON.stringify(layout),
+    )
   })
 })
 
@@ -494,7 +519,9 @@ describe("ChatToggle", () => {
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     await userEvent.hover(toggle)
 
-    expect(await screen.findByText(/cannot be hidden while nothing else is open/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/cannot be hidden while nothing else is open/i),
+    ).toBeInTheDocument()
   })
 })
 
@@ -518,7 +545,9 @@ describe("on mobile", () => {
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggle).toHaveAttribute("aria-disabled", "true")
     await userEvent.hover(toggle)
-    expect(await screen.findByText(/cannot be hidden while nothing else is open/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/cannot be hidden while nothing else is open/i),
+    ).toBeInTheDocument()
   })
 
   it("swaps the frame to the full-frame chat and back, keeping the active tab", async () => {
@@ -573,7 +602,10 @@ describe("on mobile", () => {
     act(() => closeTab())
 
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
-    expect(screen.getByRole("button", { name: /hide chat/i })).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByRole("button", { name: /hide chat/i })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    )
   })
 
   it("never reads or writes the persisted desktop chat preference", async () => {

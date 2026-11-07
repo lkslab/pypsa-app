@@ -11,11 +11,35 @@ const geo: MapGeoResponse = {
   dropped: 0,
   units: {},
   locations: { name: ["A"], bus: ["A"], x: [0], y: [0], country: [null], v_nom: [null] },
-  edges: { name: [], component: [], carrier: [], loc0: [], loc1: [], x0: [], y0: [], x1: [], y1: [], length: [], geometry: [] },
+  edges: {
+    name: [],
+    component: [],
+    carrier: [],
+    loc0: [],
+    loc1: [],
+    x0: [],
+    y0: [],
+    x1: [],
+    y1: [],
+    length: [],
+    geometry: [],
+  },
 }
 
 const glyphs: MapGlyphs = {
-  buses: [{ id: "A", index: 0, location: "A", bus: "A", position: [0, 0], total: 10, wedges: [{ carrier: "wind", value: 10 }], negTotal: 0, negWedges: [] }],
+  buses: [
+    {
+      id: "A",
+      index: 0,
+      location: "A",
+      bus: "A",
+      position: [0, 0],
+      total: 10,
+      wedges: [{ carrier: "wind", value: 10 }],
+      negTotal: 0,
+      negWedges: [],
+    },
+  ],
   branchValues: null,
   flowValues: null,
   busColorValues: null,
@@ -54,7 +78,9 @@ function inputOf(overrides: Partial<LayersInput> = {}): LayersInput {
 describe("useLayers", () => {
   it("rebuilds only the legend when a legend-only input changes, only the scene for a scene-only one", () => {
     const base = inputOf()
-    const { result, rerender } = renderHook((input: LayersInput) => useLayers(input), { initialProps: base })
+    const { result, rerender } = renderHook((input: LayersInput) => useLayers(input), {
+      initialProps: base,
+    })
     const first = result.current
     expect(first.scene.points.map((p) => p.id)).toEqual(["A"])
     expect(first.legend.entries.map((e) => e.name)).toEqual(["wind"])
@@ -74,7 +100,9 @@ describe("useLayers", () => {
 
   it("keeps both when the encoding object is rebuilt with the same fields, as useEncoding does every render", () => {
     const base = inputOf()
-    const { result, rerender } = renderHook((input: LayersInput) => useLayers(input), { initialProps: base })
+    const { result, rerender } = renderHook((input: LayersInput) => useLayers(input), {
+      initialProps: base,
+    })
     const first = result.current
     rerender({ ...base, encoding: { ...base.encoding } })
     expect(result.current.scene).toBe(first.scene)
@@ -84,7 +112,9 @@ describe("useLayers", () => {
 
 describe("useLayers without a payload", () => {
   it("yields an empty scene that still carries the hidden set, and a legend without content", () => {
-    const { result } = renderHook(() => useLayers(inputOf({ geo: null, glyphs: null, hidden: new Set(["Line:"]) })))
+    const { result } = renderHook(() =>
+      useLayers(inputOf({ geo: null, glyphs: null, hidden: new Set(["Line:"]) })),
+    )
     expect(result.current.scene).toEqual({ points: [], lines: [], hidden: new Set(["Line:"]) })
     expect(result.current.legend.hasContent).toBe(false)
   })

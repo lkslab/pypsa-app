@@ -40,14 +40,20 @@ describe("MapLegend", () => {
     expect(screen.getByText("MW")).toBeInTheDocument()
     screen.getByText("Wind").closest("button")!.click()
     expect(onToggle).toHaveBeenCalledWith("wind")
-    expect(screen.getByText("Solar").closest("button")!.className).not.toBe(screen.getByText("Wind").closest("button")!.className)
+    expect(screen.getByText("Solar").closest("button")!.className).not.toBe(
+      screen.getByText("Wind").closest("button")!.className,
+    )
   })
 
   it("formats the ladder references in the bus and branch units", () => {
-    const { container } = render(<MapLegend legend={legendOf({ branchUnit: "currency" })} onToggle={vi.fn()} />)
+    const { container } = render(
+      <MapLegend legend={legendOf({ branchUnit: "currency" })} onToggle={vi.fn()} />,
+    )
     expect(container.querySelectorAll("circle")).toHaveLength(2)
     expect(screen.getByText("900 MW")).toBeInTheDocument()
-    expect(container.querySelector("svg[data-slot=line-reference] line")!.getAttribute("stroke-width")).toBe("8")
+    expect(
+      container.querySelector("svg[data-slot=line-reference] line")!.getAttribute("stroke-width"),
+    ).toBe("8")
     expect(screen.getByText("500")).toBeInTheDocument()
   })
 
@@ -57,7 +63,15 @@ describe("MapLegend", () => {
         legend={legendOf({
           entries: [],
           references: { circles: [], line: null },
-          colorbars: [{ label: "Capacity", unit: "MW", min: 0, max: 12500, gradient: "linear-gradient(to right, red, blue)" }],
+          colorbars: [
+            {
+              label: "Capacity",
+              unit: "MW",
+              min: 0,
+              max: 12500,
+              gradient: "linear-gradient(to right, red, blue)",
+            },
+          ],
         })}
         onToggle={vi.fn()}
       />,
@@ -67,7 +81,12 @@ describe("MapLegend", () => {
   })
 
   it("caps the entries at 12 with a non-interactive +N more row", () => {
-    const many = Array.from({ length: 13 }, (_, i) => ({ carrier: `c${i}`, name: `Carrier ${i}`, color: "#000000", hidden: false }))
+    const many = Array.from({ length: 13 }, (_, i) => ({
+      carrier: `c${i}`,
+      name: `Carrier ${i}`,
+      color: "#000000",
+      hidden: false,
+    }))
     render(<MapLegend legend={legendOf({ entries: many })} onToggle={vi.fn()} />)
     expect(screen.getByText("Carrier 11")).toBeInTheDocument()
     expect(screen.queryByText("Carrier 12")).not.toBeInTheDocument()
@@ -75,7 +94,9 @@ describe("MapLegend", () => {
   })
 
   it("renders nothing without content", () => {
-    const { container } = render(<MapLegend legend={legendOf({ hasContent: false })} onToggle={vi.fn()} />)
+    const { container } = render(
+      <MapLegend legend={legendOf({ hasContent: false })} onToggle={vi.fn()} />,
+    )
     expect(container.firstChild).toBeNull()
   })
 })

@@ -39,7 +39,16 @@ const network: components["schemas"]["NetworkDetail"] = {
   components_count: { Generator: 2 },
 }
 
-const emptyTable = { component: "Carrier", limit: 50, offset: 0, columns: [], index: [], data: [], dtypes: {}, total: 0 }
+const emptyTable = {
+  component: "Carrier",
+  limit: 50,
+  offset: 0,
+  columns: [],
+  index: [],
+  data: [],
+  dtypes: {},
+  total: 0,
+}
 
 let http: FetchStub
 
@@ -58,11 +67,20 @@ function Harness() {
   )
 }
 
-const setup = (fields: TabEntry["state"]["fields"] = {}, scratch: TabEntry["state"]["scratch"] = {}) => {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID, projectId: "p1" }, state: { fields, scratch } }
+const setup = (
+  fields: TabEntry["state"]["fields"] = {},
+  scratch: TabEntry["state"]["scratch"] = {},
+) => {
+  const entry: TabEntry = {
+    key: KEY,
+    desc: { kind: "network", path: NETWORK_ID, projectId: "p1" },
+    state: { fields, scratch },
+  }
   useTabStore.setState({
     activeProjectId: "p1",
-    projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+    projects: {
+      p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" },
+    },
   })
 
   renderApp(<Harness />, { stub: http })
@@ -82,7 +100,8 @@ beforeEach(() => {
 
 describe("TablesView", () => {
   it("shows the network's rename note above the table", async () => {
-    const note = "3 clashing names were suffixed with their component type: Link 1, Load 1, Store 1."
+    const note =
+      "3 clashing names were suffixed with their component type: Link 1, Load 1, Store 1."
     http.route(`/api/v1/projects/p1/networks/detail`, { ...network, rename_note: note })
     setup()
 
@@ -151,17 +170,24 @@ describe("TablesView", () => {
   })
 
   it("seeds the search from the row field and keeps the scratch sort and hidden columns", async () => {
-    setup({ component: "Generator", row: "bus7" }, { tables: { Generator: { sortBy: "p_nom", hiddenCols: ["carrier"] } } })
+    setup(
+      { component: "Generator", row: "bus7" },
+      { tables: { Generator: { sortBy: "p_nom", hiddenCols: ["carrier"] } } },
+    )
     await screen.findByText("gen1")
 
     expect(screen.getByPlaceholderText("Search…")).toHaveValue("bus7")
     expect(screen.queryByRole("columnheader", { name: "carrier" })).not.toBeInTheDocument()
     await waitFor(() => {
-      const queries = http.requests.filter((r) => r.path.endsWith("/components/Generator")).map((r) => r.url)
+      const queries = http.requests
+        .filter((r) => r.path.endsWith("/components/Generator"))
+        .map((r) => r.url)
       expect(queries.at(-1)).toContain("search=bus7")
       expect(queries.at(-1)).toContain("sort_by=p_nom")
     })
-    expect(entryOf()?.state.scratch).toEqual({ tables: { Generator: { sortBy: "p_nom", hiddenCols: ["carrier"] } } })
+    expect(entryOf()?.state.scratch).toEqual({
+      tables: { Generator: { sortBy: "p_nom", hiddenCols: ["carrier"] } },
+    })
   })
 
   it("keeps a typed search out of scratch and across a row click", async () => {

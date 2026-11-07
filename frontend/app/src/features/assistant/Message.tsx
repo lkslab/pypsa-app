@@ -19,11 +19,7 @@ function Message({ from, className, children }: MessageProps) {
       <div
         data-slot="ai-message"
         data-from={from}
-        className={cn(
-          "flex w-full",
-          from === "user" ? "justify-end" : "justify-start",
-          className
-        )}
+        className={cn("flex w-full", from === "user" ? "justify-end" : "justify-start", className)}
       >
         {children}
       </div>
@@ -52,7 +48,7 @@ function MessageContent({ className, children }: MessageContentProps) {
         role === "user"
           ? "max-w-4/5 bg-primary/10 px-3.5 py-2 text-foreground dark:bg-primary/16"
           : "w-full",
-        className
+        className,
       )}
     >
       {children}

@@ -1,8 +1,19 @@
 import type { ComponentType, ReactNode } from "react"
-import { keepPreviousData, useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  useQuery,
+  type QueryKey,
+  type UseQueryOptions,
+} from "@tanstack/react-query"
 import { Loader2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import {
   ColumnsMenu,
   FacetFilter,
@@ -40,7 +51,9 @@ export function ListShell({
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             {description && <p className="text-sm text-muted-foreground">{description}</p>}
           </div>
-          {actions && <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>}
+          {actions && (
+            <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
+          )}
         </div>
         {children}
       </div>
@@ -172,12 +185,17 @@ export function ListPage<T, R extends ListResult<T>, N extends string, K extends
   filteredEmpty: string
   toolbar?: ReactNode
 }) {
-  const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState<N, ListColumn<T>>(
-    storageKey,
-    columns,
-    { sortBy: sort.by, sortDir: sort.dir, pageSize: PAGE_SIZE, facets: (facets ?? []).map((f) => f.name) },
-  )
-  const { data, isPending, isFetching } = useQuery({ ...query(params), placeholderData: keepPreviousData })
+  const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } =
+    useListState<N, ListColumn<T>>(storageKey, columns, {
+      sortBy: sort.by,
+      sortDir: sort.dir,
+      pageSize: PAGE_SIZE,
+      facets: (facets ?? []).map((f) => f.name),
+    })
+  const { data, isPending, isFetching } = useQuery({
+    ...query(params),
+    placeholderData: keepPreviousData,
+  })
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(list.offset, total, isPending, setList as (patch: { offset: number }) => void)
@@ -204,7 +222,11 @@ export function ListPage<T, R extends ListResult<T>, N extends string, K extends
       trailing={
         <>
           {isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-          <ColumnsMenu columns={columns} hidden={list.hiddenCols} onChange={(v) => setList({ hiddenCols: v } as Partial<ListState<N>>)} />
+          <ColumnsMenu
+            columns={columns}
+            hidden={list.hiddenCols}
+            onChange={(v) => setList({ hiddenCols: v } as Partial<ListState<N>>)}
+          />
           {toolbar}
         </>
       }

@@ -53,7 +53,13 @@ function halfWedgeAngles(wedges: SceneWedge[], half: "upper" | "lower"): WedgeAn
 }
 
 /** A closed lng/lat polygon for one wedge, its arc sampled at 5 points per radian like PyPSA. */
-function wedgePolygon(center: LngLat, radiusPx: number, start: number, end: number, dpp: { x: number; y: number }): LngLat[] {
+function wedgePolygon(
+  center: LngLat,
+  radiusPx: number,
+  start: number,
+  end: number,
+  dpp: { x: number; y: number },
+): LngLat[] {
   const [cx, cy] = center
   const span = end - start
   const pointCount = Math.ceil(5 * Math.abs(span)) + 1
@@ -66,7 +72,12 @@ function wedgePolygon(center: LngLat, radiusPx: number, start: number, end: numb
 }
 
 /** An isosceles arrow head centred on the `from`-`to` midpoint, tip toward `to`, empty for a zero head or coincident points. */
-function arrowPolygon(from: LngLat, to: LngLat, headPx: number, dpp: { x: number; y: number }): LngLat[] {
+function arrowPolygon(
+  from: LngLat,
+  to: LngLat,
+  headPx: number,
+  dpp: { x: number; y: number },
+): LngLat[] {
   if (headPx === 0) return []
   const [x0, y0] = from
   const [x1, y1] = to
@@ -114,7 +125,8 @@ interface RingRow {
   radius: number
 }
 
-const visibleLines = (scene: Scene): SceneLine[] => scene.lines.filter((l) => !scene.hidden.has(l.layer))
+const visibleLines = (scene: Scene): SceneLine[] =>
+  scene.lines.filter((l) => !scene.hidden.has(l.layer))
 
 /** The zoom-independent layers: visible lines, and a dot for every point without wedges. */
 export function buildBaseLayers(scene: Scene): Layer[] {
@@ -136,7 +148,12 @@ export function buildBaseLayers(scene: Scene): Layer[] {
 
   const dotRows: DotRow[] = scene.points
     .filter((p) => p.wedges.length === 0 && !p.lower)
-    .map((p) => ({ id: p.id, position: p.position, radius: p.radiusPx, color: withAlpha(p.fill, p.alpha) }))
+    .map((p) => ({
+      id: p.id,
+      position: p.position,
+      radius: p.radiusPx,
+      color: withAlpha(p.fill, p.alpha),
+    }))
   const dots = new ScatterplotLayer<DotRow>({
     id: "dots",
     data: dotRows,

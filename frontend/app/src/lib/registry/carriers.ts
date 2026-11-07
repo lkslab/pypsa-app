@@ -50,7 +50,9 @@ export const CARRIER_ALIASES: Record<string, string> = {
   "storage hydro": "hydro",
 }
 
-const TOKENS_LOWER = new Map(Object.entries(CARRIER_TOKENS).map(([id, token]) => [id.toLowerCase(), token]))
+const TOKENS_LOWER = new Map(
+  Object.entries(CARRIER_TOKENS).map(([id, token]) => [id.toLowerCase(), token]),
+)
 
 /** The token for an id: exact, then case-insensitive, then through the alias table. */
 function tokenFor(id: string): CarrierToken | undefined {
@@ -63,13 +65,20 @@ function tokenFor(id: string): CarrierToken | undefined {
 
 /** A raw id made presentable for display: the first letter of each word capitalised, the rest kept. */
 function humanize(id: string): string {
-  return id.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
+  return id.replace(
+    /(^|\s)(\p{L})/gu,
+    (_, space: string, letter: string) => space + letter.toUpperCase(),
+  )
 }
 
 /**
  * The colour for a carrier id: the record's, else the token's, else a hash of the id, lifted on the dark ground.
  */
-export function carrierColor(id: string, records: Record<string, CarrierRecord>, isDark: boolean): string {
+export function carrierColor(
+  id: string,
+  records: Record<string, CarrierRecord>,
+  isDark: boolean,
+): string {
   const resolve = () => {
     for (const candidate of candidates(id)) {
       const record = records[candidate]?.color
@@ -95,10 +104,14 @@ export function carrierName(id: string, records: Record<string, CarrierRecord>):
 }
 
 /** The network's carrier records: facets first, each refined by the `Carrier` table where it has a value. */
-export function buildCarrierMap(network: NetworkDetail | undefined, table: ComponentDataResponse | undefined): CarrierMap {
+export function buildCarrierMap(
+  network: NetworkDetail | undefined,
+  table: ComponentDataResponse | undefined,
+): CarrierMap {
   const map: CarrierMap = {}
 
-  const facetCarriers = (network?.facets as { carriers?: Record<string, CarrierRecord> } | null)?.carriers
+  const facetCarriers = (network?.facets as { carriers?: Record<string, CarrierRecord> } | null)
+    ?.carriers
   if (facetCarriers) {
     for (const [name, info] of Object.entries(facetCarriers)) {
       map[name] = { color: info?.color, nice_name: info?.nice_name }

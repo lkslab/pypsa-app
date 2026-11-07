@@ -1,4 +1,12 @@
-import { Check, ChevronDown, ChevronRight, ListChecks, Loader2, Play, TriangleAlert } from "lucide-react"
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ListChecks,
+  Loader2,
+  Play,
+  TriangleAlert,
+} from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { EmbedCard } from "@/components/embed-card"
@@ -98,7 +106,9 @@ export function MonitorCard({
  * until the queries answer.
  */
 function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
-  const { status, projectId } = useResolvedRun(monitor.subject_id, monitor.run_status, { throwOnError: false })
+  const { status, projectId } = useResolvedRun(monitor.subject_id, monitor.run_status, {
+    throwOnError: false,
+  })
 
   const content = (
     <>

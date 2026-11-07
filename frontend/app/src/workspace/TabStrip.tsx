@@ -15,12 +15,7 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
 import { closeOthers, closeTab } from "./close"
-import {
-  focusedGroupIdOf,
-  groupsOf,
-  useTabStore,
-  type TabGroup,
-} from "./store"
+import { focusedGroupIdOf, groupsOf, useTabStore, type TabGroup } from "./store"
 import { kindOf, type TabDescriptor } from "./kinds"
 import type { TabEntry } from "./types"
 
@@ -106,27 +101,27 @@ function Tab({
           />
         }
       >
-          {closestEdge && (
-            <span
-              className={cn(
-                "pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary",
-                closestEdge === "left" ? "-left-px" : "-right-px",
-              )}
-            />
-          )}
-          <TabLabel desc={entry.desc} />
-          <span className={cn("ml-1 flex", !active && "opacity-0 group-hover:opacity-100")}>
-            <IconButton
-              label="Close tab"
-              size="icon-xs"
-              onClick={(e) => {
-                e.stopPropagation()
-                close()
-              }}
-            >
-              <X className="size-3.5" />
-            </IconButton>
-          </span>
+        {closestEdge && (
+          <span
+            className={cn(
+              "pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary",
+              closestEdge === "left" ? "-left-px" : "-right-px",
+            )}
+          />
+        )}
+        <TabLabel desc={entry.desc} />
+        <span className={cn("ml-1 flex", !active && "opacity-0 group-hover:opacity-100")}>
+          <IconButton
+            label="Close tab"
+            size="icon-xs"
+            onClick={(e) => {
+              e.stopPropagation()
+              close()
+            }}
+          >
+            <X className="size-3.5" />
+          </IconButton>
+        </span>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={close}>Close</ContextMenuItem>
@@ -134,9 +129,14 @@ function Tab({
           Close Others
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem onClick={() => splitRight(groupId, entry.key)}>Split Right</ContextMenuItem>
+        <ContextMenuItem onClick={() => splitRight(groupId, entry.key)}>
+          Split Right
+        </ContextMenuItem>
         {/* Moving the sole group's only tab out would just recreate the same layout. */}
-        <ContextMenuItem onClick={() => moveToOtherGroup(groupId, entry.key)} disabled={onlyTab && soleGroup}>
+        <ContextMenuItem
+          onClick={() => moveToOtherGroup(groupId, entry.key)}
+          disabled={onlyTab && soleGroup}
+        >
           Move to Other Group
         </ContextMenuItem>
       </ContextMenuContent>
@@ -167,8 +167,15 @@ export function TabStrip({ group }: { group: TabGroup }) {
   }, [group.id])
 
   return (
-    <div data-tabstrip={group.id} className="flex h-9 shrink-0 items-stretch border-b border-chrome-border bg-chrome print:hidden">
-      <div ref={listRef} role="tablist" className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+    <div
+      data-tabstrip={group.id}
+      className="flex h-9 shrink-0 items-stretch border-b border-chrome-border bg-chrome print:hidden"
+    >
+      <div
+        ref={listRef}
+        role="tablist"
+        className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
+      >
         {group.entries.map((entry, index) => (
           <Tab
             key={entry.key}

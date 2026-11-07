@@ -100,7 +100,12 @@ export const CodeHighlight = Extension.create({
     // Languages this editor met before their grammar loaded, drained by the view hook.
     const pending = new Set<string>()
 
-    const decorate = (set: DecorationSet, doc: PMNode, node: PMNode, pos: number): DecorationSet => {
+    const decorate = (
+      set: DecorationSet,
+      doc: PMNode,
+      node: PMNode,
+      pos: number,
+    ): DecorationSet => {
       const lang = highlightLanguage(node.attrs.language as string | null)
       const stale = set.find(pos, pos + node.nodeSize)
       const next = blockDecorations(node, pos, lang)
@@ -124,19 +129,24 @@ export const CodeHighlight = Extension.create({
         state: {
           init: (_config, state) => decorateAll(state.doc),
           apply: (tr, set) => {
-            if ((tr.getMeta(key) as { refresh?: boolean } | undefined)?.refresh) return decorateAll(tr.doc)
+            if ((tr.getMeta(key) as { refresh?: boolean } | undefined)?.refresh)
+              return decorateAll(tr.doc)
             if (!tr.docChanged) return set
             let next = set.map(tr.mapping, tr.doc)
             const seen = new Set<number>()
             for (const [from, to] of touchedRanges(tr)) {
-              tr.doc.nodesBetween(Math.max(0, from), Math.min(to, tr.doc.content.size), (node, pos) => {
-                if (node.type.name !== CODE_BLOCK) return true
-                if (!seen.has(pos)) {
-                  seen.add(pos)
-                  next = decorate(next, tr.doc, node, pos)
-                }
-                return false
-              })
+              tr.doc.nodesBetween(
+                Math.max(0, from),
+                Math.min(to, tr.doc.content.size),
+                (node, pos) => {
+                  if (node.type.name !== CODE_BLOCK) return true
+                  if (!seen.has(pos)) {
+                    seen.add(pos)
+                    next = decorate(next, tr.doc, node, pos)
+                  }
+                  return false
+                },
+              )
             }
             return next
           },
@@ -163,7 +173,10 @@ export const CodeHighlight = Extension.create({
           // destroyed view dropped is requested again for every language in the doc.
           const inDoc = new Set<string>()
           editorView.state.doc.descendants((node) => {
-            const lang = node.type.name === CODE_BLOCK ? highlightLanguage(node.attrs.language as string | null) : null
+            const lang =
+              node.type.name === CODE_BLOCK
+                ? highlightLanguage(node.attrs.language as string | null)
+                : null
             if (lang) inDoc.add(lang)
             return !node.isTextblock
           })

@@ -59,7 +59,10 @@ export function buildGlyphs(
 ): MapGlyphs {
   const { busTable, busColorTable, branchTable, branchColorTable, flowTable } = data
   return {
-    buses: busGlyphs(geo, busTable, hiddenCarriers, { split: encoding.splitActive, grouped: encoding.grouped }),
+    buses: busGlyphs(geo, busTable, hiddenCarriers, {
+      split: encoding.splitActive,
+      grouped: encoding.grouped,
+    }),
     branchValues: branchTable ? branchValues(geo, branchTable) : null,
     flowValues: flowTable ? branchValues(geo, flowTable) : null,
     busColorValues: busColorTable ? busColorValues(geo, busColorTable) : null,

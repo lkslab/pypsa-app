@@ -70,9 +70,15 @@ describe("MapPalette layers menu", () => {
     await user.click(screen.getByRole("button", { name: "Layers" }))
 
     expect(await screen.findAllByRole("menuitemradio")).toHaveLength(3)
-    expect(screen.getByRole("menuitemradio", { name: "Light" })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByRole("menuitemradio", { name: "Light" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    )
     await user.click(screen.getByRole("menuitemradio", { name: "Dark" }))
-    expect(renderHook(() => useBasemap()).result.current).toMatchObject({ basemap: "dark", explicit: true })
+    expect(renderHook(() => useBasemap()).result.current).toMatchObject({
+      basemap: "dark",
+      explicit: true,
+    })
   })
 
   it("opens without throwing and lists the basemap label and branch-key checkboxes", async () => {
@@ -94,7 +100,9 @@ describe("MapPalette layers menu", () => {
     await user.click(screen.getByRole("button", { name: "Layers" }))
 
     expect(await screen.findByText("Basemap")).toBeInTheDocument()
-    expect(screen.queryByRole("menuitemcheckbox", { name: "Real line paths" })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitemcheckbox", { name: "Real line paths" }),
+    ).not.toBeInTheDocument()
   })
 
   it("shows the real line paths item checked per geometry when hasGeometry is true", async () => {
@@ -112,10 +120,9 @@ describe("MapPalette layers menu", () => {
 
     await user.click(screen.getByRole("button", { name: "Layers" }))
 
-    expect(await screen.findByRole("menuitemcheckbox", { name: "Real line paths" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    )
+    expect(
+      await screen.findByRole("menuitemcheckbox", { name: "Real line paths" }),
+    ).toHaveAttribute("aria-checked", "true")
   })
 
   it("toggles onGeometry with the flipped value", async () => {

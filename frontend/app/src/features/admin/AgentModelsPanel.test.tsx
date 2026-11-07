@@ -67,7 +67,10 @@ const MODELS: AgentModelsResponse = {
 }
 
 /** MODELS with `patch` merged onto the row `id`. */
-const withRow = (id: string, patch: Partial<AgentModelsResponse["models"][number]>): AgentModelsResponse => ({
+const withRow = (
+  id: string,
+  patch: Partial<AgentModelsResponse["models"][number]>,
+): AgentModelsResponse => ({
   ...MODELS,
   models: MODELS.models.map((m) => (m.id === id ? { ...m, ...patch } : m)),
 })
@@ -186,11 +189,23 @@ describe("AgentModelsPanel test connection", () => {
 
   it.each([
     [
-      { ...TEST_OK, outcome: "unreachable", model_count: null, status_code: null, message: "timed out" },
+      {
+        ...TEST_OK,
+        outcome: "unreachable",
+        model_count: null,
+        status_code: null,
+        message: "timed out",
+      },
       "Unreachable: timed out",
     ],
     [
-      { ...TEST_OK, outcome: "key_rejected", model_count: null, status_code: 401, message: "bad key" },
+      {
+        ...TEST_OK,
+        outcome: "key_rejected",
+        model_count: null,
+        status_code: 401,
+        message: "bad key",
+      },
       "Key rejected (401): bad key",
     ],
   ] as const)("renders the %# failure line in warning colour", async (result, line) => {
@@ -227,7 +242,9 @@ describe("AgentModelsPanel test connection", () => {
 
     http.route(TEST_PATH, { detail: "boom" }, 500)
     await userEvent.click(testButton())
-    await waitFor(() => expect(apiRequests(http).filter((r) => r.path === TEST_PATH)).toHaveLength(2))
+    await waitFor(() =>
+      expect(apiRequests(http).filter((r) => r.path === TEST_PATH)).toHaveLength(2),
+    )
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
   })
 
@@ -262,7 +279,9 @@ describe("AgentModelsPanel test connection", () => {
       return { ...settings, test: TEST_OK }
     })
     http.route(MODELS_PATH, () =>
-      saved ? withRow("openai/gpt-4o", { probe_status: "ok", probe_checked_at: minutesAgo(0) }) : MODELS,
+      saved
+        ? withRow("openai/gpt-4o", { probe_status: "ok", probe_checked_at: minutesAgo(0) })
+        : MODELS,
     )
     await screen.findByText("gpt-4o")
     expect(screen.queryByText("Verified")).toBeNull()
@@ -280,7 +299,9 @@ describe("AgentModelsPanel model table", () => {
     await screen.findByText("gpt-4o")
 
     // Group headers are the only buttons carrying aria-expanded, unlike the star and switch controls inside the rows.
-    const headers = screen.getAllByRole("button").filter((b) => b.getAttribute("aria-expanded") !== null)
+    const headers = screen
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-expanded") !== null)
     const headerFor = (text: string) => headers.find((b) => b.textContent === text)
 
     const unlabelled = headerFor("1 enabled")
@@ -335,7 +356,9 @@ describe("AgentModelsPanel model table", () => {
 
   it("warns when starring a model the provider refused", async () => {
     setup(withRow("mistral-large", { probe_status: "refused", probe_message: "model not found" }))
-    await userEvent.click(await screen.findByRole("button", { name: "Make mistral-large the default" }))
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Make mistral-large the default" }),
+    )
 
     await waitFor(() => expect(toasts().filter((t) => t.kind === "warning")).toHaveLength(1))
     const warning = toasts().find((t) => t.kind === "warning")
@@ -345,7 +368,9 @@ describe("AgentModelsPanel model table", () => {
 
   it("does not warn when starring a model that was not refused", async () => {
     setup()
-    await userEvent.click(await screen.findByRole("button", { name: "Make mistral-large the default" }))
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Make mistral-large the default" }),
+    )
     await waitFor(() => expect(apiRequests(http).some((r) => r.method === "PATCH")).toBe(true))
     expect(toasts().filter((t) => t.kind === "warning")).toEqual([])
   })
@@ -355,7 +380,9 @@ describe("AgentModelsPanel model table", () => {
     await screen.findByText("gpt-4o")
     const field = screen.getByLabelText("Add model id")
     expect(field).toHaveAttribute("placeholder", "gpt-4o-mini")
-    expect(screen.getByText("For a model the endpoint serves without listing it.")).toBeInTheDocument()
+    expect(
+      screen.getByText("For a model the endpoint serves without listing it."),
+    ).toBeInTheDocument()
     const add = screen.getByRole("button", { name: "Enable model" })
     expect(add).toBeDisabled()
 

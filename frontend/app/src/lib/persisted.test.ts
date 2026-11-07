@@ -11,7 +11,10 @@ describe("persisted", () => {
   const options = persisted<S, { count: number }>(
     "test-key",
     (raw) => ({
-      count: typeof (raw as { count?: unknown })?.count === "number" ? (raw as { count: number }).count : 0,
+      count:
+        typeof (raw as { count?: unknown })?.count === "number"
+          ? (raw as { count: number }).count
+          : 0,
     }),
     (s) => ({ count: s.count }),
   )

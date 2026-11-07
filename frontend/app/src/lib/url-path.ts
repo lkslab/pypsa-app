@@ -5,4 +5,5 @@
  * instead of a plain `encodeURIComponent`, which would also escape those
  * slashes into `%2F`, a form the server-side route does not expect.
  */
-export const encodeUrlPath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
+export const encodeUrlPath = (path: string): string =>
+  path.split("/").map(encodeURIComponent).join("/")

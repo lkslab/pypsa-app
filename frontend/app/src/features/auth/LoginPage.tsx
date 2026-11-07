@@ -36,8 +36,14 @@ function oidcErrorMessage(code: string | null): string | null {
 }
 
 export default function LoginPage() {
-  const { mode, setupRequired, registrationEnabled, passwordLoginEnabled, oidcEnabled, oidcProviderName } =
-    useAuth()
+  const {
+    mode,
+    setupRequired,
+    registrationEnabled,
+    passwordLoginEnabled,
+    oidcEnabled,
+    oidcProviderName,
+  } = useAuth()
   const [searchParams] = useSearchParams()
   const next = safeNext(searchParams.get("next"))
   const [identifier, setIdentifier] = useState("")
@@ -48,7 +54,8 @@ export default function LoginPage() {
     initialError: oidcErrorMessage(searchParams.get("error")),
     // A correct password on an unapproved account comes back 403 with code "account_pending".
     message: (err) => {
-      if (err.code === "account_pending") return "Your account is awaiting approval by an administrator."
+      if (err.code === "account_pending")
+        return "Your account is awaiting approval by an administrator."
       if (err.status === 401) return "Incorrect username or password."
     },
     onSuccess: () => window.location.assign(next),
@@ -131,9 +138,7 @@ export default function LoginPage() {
                 variant="outline"
                 className="w-full"
                 onClick={() =>
-                  window.location.assign(
-                    `${OIDC_LOGIN_PATH}?next=${encodeURIComponent(next)}`,
-                  )
+                  window.location.assign(`${OIDC_LOGIN_PATH}?next=${encodeURIComponent(next)}`)
                 }
               >
                 Sign in with {oidcProviderName}

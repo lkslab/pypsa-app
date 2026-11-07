@@ -82,17 +82,25 @@ export function channelTarget(channel: Channel): MapTarget {
 
 /** Whether an attribute ref's component is valid for this channel's group (bus allows only `Bus`, branch allows `Line`/`Link`/`Transformer`). */
 function componentAllowed(channel: Channel, component: string): boolean {
-  return isBusChannel(channel) ? component === "Bus" : (BRANCH_ATTRIBUTE_COMPONENTS as readonly string[]).includes(component)
+  return isBusChannel(channel)
+    ? component === "Bus"
+    : (BRANCH_ATTRIBUTE_COMPONENTS as readonly string[]).includes(component)
 }
 
-function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef): SourceEntry | undefined {
+function findEntry(
+  sources: MapSourcesResponse,
+  channel: Channel,
+  ref: SourceRef,
+): SourceEntry | undefined {
   if (ref.kind === "statistic") {
     return sources.statistics[channelTarget(channel)]?.find((e) => e.name === ref.name)
   }
   if (!componentAllowed(channel, ref.component)) return undefined
   // dtype === "numeric" only - the picker never offers a categorical attribute,
   // so a deep-linked one must not resolve either (there's nothing to draw).
-  return sources.attributes[ref.component]?.find((e) => e.name === ref.name && e.dtype === "numeric")
+  return sources.attributes[ref.component]?.find(
+    (e) => e.name === ref.name && e.dtype === "numeric",
+  )
 }
 
 /** Resolves a raw tab field, falling back to the channel's default unless it is `NONE` or a ref the catalog holds. */
@@ -119,7 +127,10 @@ export function flowEntry(sources: MapSourcesResponse | undefined): SourceEntry 
 }
 
 /** The flow channel, the `transmission` statistic when switched on and listed. */
-export function resolveFlow(sources: MapSourcesResponse | undefined, on: boolean): ChannelResolution {
+export function resolveFlow(
+  sources: MapSourcesResponse | undefined,
+  on: boolean,
+): ChannelResolution {
   const entry = flowEntry(sources)
   return on && entry ? { state: "active", ref: FLOW, entry } : { state: "off" }
 }
@@ -139,11 +150,16 @@ function toPickerItem(entry: SourceEntry, ref: SourceRef): PickerItem {
  * bus channel or one "<Component> attributes" group per component actually
  * present in the catalog for a branch channel.
  */
-export function pickerGroups(sources: MapSourcesResponse | undefined, channel: PickerChannel): PickerGroup[] {
+export function pickerGroups(
+  sources: MapSourcesResponse | undefined,
+  channel: PickerChannel,
+): PickerGroup[] {
   if (!sources) return []
   const groups: PickerGroup[] = []
 
-  const statistics = (sources.statistics[channelTarget(channel)] ?? []).filter((e) => e.dtype === "numeric")
+  const statistics = (sources.statistics[channelTarget(channel)] ?? []).filter(
+    (e) => e.dtype === "numeric",
+  )
   if (statistics.length > 0) {
     groups.push({
       label: "Statistics",

@@ -78,7 +78,9 @@ export const ChatMessage = memo(function ChatMessage({
               <span className="text-muted-foreground">{SKILLS[name].label}</span>
             </Badge>
           ))}
-          {text && <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>}
+          {text && (
+            <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>
+          )}
           <TurnActions view={view} isLast={isLast} />
         </div>
       </Message>
@@ -256,7 +258,9 @@ function TurnActions({
     <div
       data-slot="ai-turn-actions"
       className={`flex items-center gap-2 text-2xs text-muted-foreground ${
-        isLast ? "" : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+        isLast
+          ? ""
+          : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
       }`}
     >
       {text && (
@@ -271,7 +275,13 @@ function TurnActions({
         </IconButton>
       )}
       {view.status === "complete" && onRegenerate && (
-        <IconButton label="Regenerate" type="button" variant="muted" size="icon-xs" onClick={onRegenerate}>
+        <IconButton
+          label="Regenerate"
+          type="button"
+          variant="muted"
+          size="icon-xs"
+          onClick={onRegenerate}
+        >
           <RotateCw className="size-3.5" />
         </IconButton>
       )}
@@ -302,7 +312,9 @@ function TurnActions({
           </IconButton>
         </div>
       )}
-      {showFeedback && <TurnFeedback sessionId={view.sessionId} messageId={view.id} rating={view.rating} />}
+      {showFeedback && (
+        <TurnFeedback sessionId={view.sessionId} messageId={view.id} rating={view.rating} />
+      )}
       {usage && isLast && (
         <Tooltip>
           <TooltipTrigger

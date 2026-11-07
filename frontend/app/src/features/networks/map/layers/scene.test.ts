@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { colorScale, MAX_RADIUS_PX, MAX_WIDTH_PX, themeForeground, type Bounds } from "@/components/map"
+import {
+  colorScale,
+  MAX_RADIUS_PX,
+  MAX_WIDTH_PX,
+  themeForeground,
+  type Bounds,
+} from "@/components/map"
 import type { MapGeoResponse } from "@/lib/api/types"
 import type { BusGlyph, MapGlyphs } from "../glyphs/glyphs"
 import { branchKeys, buildScene, type LayerEncoding, type SceneInput } from "./scene"
@@ -54,7 +60,8 @@ const encoding: LayerEncoding = {
   branchColormap: "viridis",
 }
 
-const colorFor = (c: string): string => ({ wind: "#112233", solar: "#445566", H2: "no-such-colour" })[c] ?? "gray"
+const colorFor = (c: string): string =>
+  ({ wind: "#112233", solar: "#445566", H2: "no-such-colour" })[c] ?? "gray"
 
 function bus(id: string, index: number, total: number, carrier = "wind"): BusGlyph {
   const [x, y] = [geo.locations.x[index]!, geo.locations.y[index]!]
@@ -131,7 +138,9 @@ describe("buildScene points", () => {
   })
 
   it("falls back to every glyph when none is in view, and honours the scale", () => {
-    const { points } = buildScene(inputOf({ viewBounds: null, encoding: { ...encoding, scale: 0.5 } }))
+    const { points } = buildScene(
+      inputOf({ viewBounds: null, encoding: { ...encoding, scale: 0.5 } }),
+    )
     expect(points[2]!.radiusPx).toBeCloseTo(MAX_RADIUS_PX / 2)
     expect(points[0]!.radiusPx).toBeCloseTo(MAX_RADIUS_PX / 4)
   })
@@ -175,9 +184,17 @@ describe("buildScene points", () => {
       negTotal: 25,
       negWedges: [{ carrier: "solar", value: 25 }],
     }
-    const { points } = buildScene(inputOf({ glyphs: glyphsOf({ buses: [a, bus("B", 1, 0)] }), encoding: { ...encoding, splitActive: true } }))
+    const { points } = buildScene(
+      inputOf({
+        glyphs: glyphsOf({ buses: [a, bus("B", 1, 0)] }),
+        encoding: { ...encoding, splitActive: true },
+      }),
+    )
     expect(points[0]!.radiusPx).toBeCloseTo(MAX_RADIUS_PX)
-    expect(points[0]!.lower).toEqual({ radiusPx: MAX_RADIUS_PX / 2, wedges: [{ value: 25, color: [0x44, 0x55, 0x66] }] })
+    expect(points[0]!.lower).toEqual({
+      radiusPx: MAX_RADIUS_PX / 2,
+      wedges: [{ value: 25, color: [0x44, 0x55, 0x66] }],
+    })
     // A split glyph with nothing negative still carries an (empty) lower half, so it draws as a semicircle.
     const { points: plain } = buildScene(inputOf({ encoding: { ...encoding, splitActive: true } }))
     expect(plain[0]!.lower).toEqual({ radiusPx: 0, wedges: [] })
@@ -187,7 +204,12 @@ describe("buildScene points", () => {
   it("fills by value through the bus colormap, grey for a bus without a value", () => {
     const values = [10, null, 30]
     const scale = colorScale(values, "plasma")!
-    const { points } = buildScene(inputOf({ glyphs: glyphsOf({ busColorValues: values }), encoding: { ...encoding, busColormap: "plasma" } }))
+    const { points } = buildScene(
+      inputOf({
+        glyphs: glyphsOf({ busColorValues: values }),
+        encoding: { ...encoding, busColormap: "plasma" },
+      }),
+    )
     expect(points[0]!.fill).toEqual(scale.rgb(10))
     expect(points[2]!.fill).toEqual(scale.rgb(30))
     expect(points[1]!.fill).toEqual([128, 128, 128])
@@ -273,13 +295,20 @@ describe("buildScene lines", () => {
   it("colours by value through the branch colormap, grey for an edge without a value", () => {
     const values = [2, null]
     const scale = colorScale(values, "magma")!
-    const { lines } = buildScene(inputOf({ glyphs: glyphsOf({ branchColorValues: values }), encoding: { ...encoding, branchColormap: "magma" } }))
+    const { lines } = buildScene(
+      inputOf({
+        glyphs: glyphsOf({ branchColorValues: values }),
+        encoding: { ...encoding, branchColormap: "magma" },
+      }),
+    )
     expect(lines[0]!.color).toEqual(scale.rgb(2))
     expect(lines[1]!.color).toEqual([128, 128, 128])
   })
 
   it("rings the selected line and keeps it and any edge touching a selected point undimmed", () => {
-    const { lines } = buildScene(inputOf({ selection: new Set(["A"]), selectedBranch: "Link:K_BC" }))
+    const { lines } = buildScene(
+      inputOf({ selection: new Set(["A"]), selectedBranch: "Link:K_BC" }),
+    )
     const [ab, bc] = lines
     expect(ab!.ring).toBe(false)
     expect(ab!.alpha).toBe(1)

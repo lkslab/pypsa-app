@@ -76,7 +76,9 @@ export const NETWORK_KIND = {
   content: lazy(() => import("./NetworkTab")),
   Icon: PypsaIcon,
   // The path names the tab until the listing says better, so a restored tab never flashes a placeholder.
-  useName: (desc) => useProjectNetwork(desc.projectId, desc.path, { throwOnError: false })?.name || networkFileName(desc.path),
+  useName: (desc) =>
+    useProjectNetwork(desc.projectId, desc.path, { throwOnError: false })?.name ||
+    networkFileName(desc.path),
   useOwner: (desc) => {
     const { data } = useNetworkDetail(desc.projectId, desc.path)
     return { projectId: data ? desc.projectId : undefined }
@@ -102,8 +104,14 @@ export const NETWORK_KIND = {
             ? createElement(CircleAlert, { className: "size-3.5 shrink-0 text-destructive" })
             : createElement(PypsaIcon, { className: "size-3.5 shrink-0 text-muted-foreground" }),
       status: n.state === "converting" ? "active" : n.state === "failed" ? "failed" : undefined,
-      title: n.state === "failed" ? (n.error ?? n.path) : n.state === "converting" ? n.path : undefined,
-      note: n.state === "converting" ? "Converting…" : n.state === "failed" ? (n.error ?? "Conversion failed") : undefined,
+      title:
+        n.state === "failed" ? (n.error ?? n.path) : n.state === "converting" ? n.path : undefined,
+      note:
+        n.state === "converting"
+          ? "Converting…"
+          : n.state === "failed"
+            ? (n.error ?? "Conversion failed")
+            : undefined,
       links: n.run_id ? [{ kind: "run", id: n.run_id }] : [],
     }),
     actions: (n, ctx): RowMenuItem[] =>
@@ -113,13 +121,25 @@ export const NETWORK_KIND = {
               label: "Delete",
               icon: Trash2,
               destructive: true,
-              onSelect: () => showDialog({ kind: "delete-network", projectId: ctx.projectId, path: n.path, label: n.name }),
+              onSelect: () =>
+                showDialog({
+                  kind: "delete-network",
+                  projectId: ctx.projectId,
+                  path: n.path,
+                  label: n.name,
+                }),
             },
           ]
         : [],
     categoryActions: (ctx): RowMenuItem[] =>
       ctx.canEdit
-        ? [{ label: "Upload network", icon: Upload, onSelect: () => showDialog({ kind: "upload-network", projectId: ctx.projectId }) }]
+        ? [
+            {
+              label: "Upload network",
+              icon: Upload,
+              onSelect: () => showDialog({ kind: "upload-network", projectId: ctx.projectId }),
+            },
+          ]
         : [],
   },
 } as const satisfies TabKind<NetworkDescriptor, NetworkDescriptor, NetworkEntry>

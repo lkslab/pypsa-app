@@ -58,7 +58,9 @@ describe("carrierColor", () => {
   })
 
   it("keeps a record keyed by the suffixed id", () => {
-    expect(carrierColor("electricity-Carrier", { "electricity-Carrier": { color: "grey" } }, false)).toBe("grey")
+    expect(
+      carrierColor("electricity-Carrier", { "electricity-Carrier": { color: "grey" } }, false),
+    ).toBe("grey")
   })
 
   it("lifts a navy on the dark ground only", () => {
@@ -87,10 +89,13 @@ describe("carrierName", () => {
 })
 
 describe("CARRIER_ALIASES", () => {
-  const fixtures = import.meta.glob<ChartRenderResponse>("@/features/charts/gallery/fixtures/*.json", {
-    eager: true,
-    import: "default",
-  })
+  const fixtures = import.meta.glob<ChartRenderResponse>(
+    "@/features/charts/gallery/fixtures/*.json",
+    {
+      eager: true,
+      import: "default",
+    },
+  )
 
   /** Every carrier id a fixture draws: the carrier-dimension column values, node ids, leaf names and pie slices. */
   function carrierIds(chart: ChartRenderResponse): string[] {
@@ -132,12 +137,15 @@ describe("CARRIER_ALIASES", () => {
     expect(files.length).toBeGreaterThan(10)
   })
 
-  it.each(Object.entries(CARRIER_ALIASES))("'%s' -> '%s' is hit by a fixture carrier and names a token", (alias, target) => {
-    expect(alias).toBe(alias.toLowerCase())
-    expect(seen.has(alias)).toBe(true)
-    expect(tokenKeys.has(alias)).toBe(false)
-    expect(CARRIER_TOKENS[target]).toBeDefined()
-  })
+  it.each(Object.entries(CARRIER_ALIASES))(
+    "'%s' -> '%s' is hit by a fixture carrier and names a token",
+    (alias, target) => {
+      expect(alias).toBe(alias.toLowerCase())
+      expect(seen.has(alias)).toBe(true)
+      expect(tokenKeys.has(alias)).toBe(false)
+      expect(CARRIER_TOKENS[target]).toBeDefined()
+    },
+  )
 })
 
 describe("buildCarrierMap", () => {
@@ -146,7 +154,10 @@ describe("buildCarrierMap", () => {
   })
 
   it("takes facets as records, leaving an unusable colour to the resolver", () => {
-    const map = buildCarrierMap(network({ coal: { color: "#000", nice_name: "Coal" }, wind: { color: "nan" } }), undefined)
+    const map = buildCarrierMap(
+      network({ coal: { color: "#000", nice_name: "Coal" }, wind: { color: "nan" } }),
+      undefined,
+    )
     expect(map.coal).toEqual({ color: "#000", nice_name: "Coal" })
     expect(carrierColor("wind", map, false)).toBe(hashColor("wind"))
     expect(carrierName("wind", map)).toBe("Wind")

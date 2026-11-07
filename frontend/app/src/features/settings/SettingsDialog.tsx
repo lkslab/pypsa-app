@@ -49,7 +49,10 @@ export function SettingsDialog({ request, onOpenChange }: DialogProps<"settings"
               </Button>
             ))}
           </nav>
-          <section aria-labelledby="settings-section-title" className="min-h-0 flex-1 overflow-y-auto">
+          <section
+            aria-labelledby="settings-section-title"
+            className="min-h-0 flex-1 overflow-y-auto"
+          >
             <div className="mb-4 flex flex-col gap-1">
               <h3 id="settings-section-title" className="text-sm font-medium">
                 {current.label}

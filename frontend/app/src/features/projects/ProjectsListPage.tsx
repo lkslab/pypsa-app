@@ -1,4 +1,12 @@
-import { FolderOpen, FolderPlus, Loader2, MoreHorizontal, Pencil, Trash2, Users } from "lucide-react"
+import {
+  FolderOpen,
+  FolderPlus,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+  Users,
+} from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -59,17 +67,23 @@ function NewProjectLauncher({
 
 const projectRowMenu = (p: ProjectResponse) => (
   <DropdownMenu>
-    <DropdownMenuTrigger render={<IconButton label="Project actions" size="icon" className="size-7" />}>
+    <DropdownMenuTrigger
+      render={<IconButton label="Project actions" size="icon" className="size-7" />}
+    >
       <MoreHorizontal className="size-4" />
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      <DropdownMenuItem onClick={() => showDialog({ kind: "edit-project", projectId: p.id, tab: "members" })}>
+      <DropdownMenuItem
+        onClick={() => showDialog({ kind: "edit-project", projectId: p.id, tab: "members" })}
+      >
         <Users className="size-4" />
         Members
       </DropdownMenuItem>
       {canOwn(p.effective_role) && (
         <>
-          <DropdownMenuItem onClick={() => showDialog({ kind: "edit-project", projectId: p.id, tab: "general" })}>
+          <DropdownMenuItem
+            onClick={() => showDialog({ kind: "edit-project", projectId: p.id, tab: "general" })}
+          >
             <Pencil className="size-4" />
             Settings
           </DropdownMenuItem>
@@ -135,7 +149,8 @@ export default function ProjectsListPage() {
           rowMenu={projectRowMenu}
           empty={{
             title: "No projects yet",
-            description: "A project keeps the networks, runs, reports and chats of one piece of work together.",
+            description:
+              "A project keeps the networks, runs, reports and chats of one piece of work together.",
             action: <NewProjectLauncher variant="outline" />,
           }}
           filteredEmpty="No projects match this filter."

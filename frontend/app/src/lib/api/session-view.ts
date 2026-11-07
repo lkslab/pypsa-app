@@ -24,7 +24,8 @@ export function isAfter(id: string, cursor: string): boolean {
  * by `view.seq`. `seq` only moves forwards, and a frame that changes nothing returns the same object.
  */
 export function apply(view: AgentSessionView, frame: WireFrame, id: string): AgentSessionView {
-  const live = frame.event === "text-delta" || frame.event === "part" || frame.event === "tool-result"
+  const live =
+    frame.event === "text-delta" || frame.event === "part" || frame.event === "tool-result"
   if (!live && !isAfter(id, view.seq)) return view
   const next = reduce(view, frame, id)
   return isAfter(id, view.seq) ? { ...next, seq: id } : next
@@ -49,7 +50,9 @@ function reduce(view: AgentSessionView, frame: WireFrame, id: string): AgentSess
     case "tool-result":
       return patchParts(view, frame.message_id, id, (parts) =>
         parts.map((part) =>
-          part.type === "tool-call" && part.id === frame.id ? { ...part, summary: frame.summary } : part,
+          part.type === "tool-call" && part.id === frame.id
+            ? { ...part, summary: frame.summary }
+            : part,
         ),
       )
     case "message":
@@ -82,7 +85,11 @@ function patchParts(
   const row = messages[index]
   if (!row || !isAfter(id, row.parts_seq)) return view
   const next = [...messages]
-  next[index] = { ...row, parts: { ...row.parts, parts: update(row.parts.parts ?? []) }, parts_seq: id }
+  next[index] = {
+    ...row,
+    parts: { ...row.parts, parts: update(row.parts.parts ?? []) },
+    parts_seq: id,
+  }
   return { ...view, messages: next }
 }
 
@@ -113,7 +120,10 @@ function upsert(view: AgentSessionView, message: Message, id: string): AgentSess
  * Newest wins: the later `seq` supplies the session fields and row order, each row comes from the
  * greater `parts_seq`, and `rating` is `fresh`'s. Ties go to `fresh`, unchanged rows keep `old`'s identity.
  */
-export function merge(old: AgentSessionView | undefined, fresh: AgentSessionView): AgentSessionView {
+export function merge(
+  old: AgentSessionView | undefined,
+  fresh: AgentSessionView,
+): AgentSessionView {
   if (!old) return fresh
   const newer = isAfter(old.seq, fresh.seq) ? old : fresh
   const oldRows = new Map((old.messages ?? []).map((m) => [m.id, m]))

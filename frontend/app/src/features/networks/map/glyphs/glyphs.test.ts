@@ -109,7 +109,12 @@ describe("buildGlyphs", () => {
   })
 
   it("drops a hidden carrier from the wedges and the total", () => {
-    const { buses } = buildGlyphs(geo, dataOf({ busTable: busTableOf() }), GROUPED, new Set(["solar"]))
+    const { buses } = buildGlyphs(
+      geo,
+      dataOf({ busTable: busTableOf() }),
+      GROUPED,
+      new Set(["solar"]),
+    )
     expect(buses[0]!.wedges).toEqual([
       { carrier: "wind", value: 100 },
       { carrier: "H2", value: 20 },
@@ -118,13 +123,23 @@ describe("buildGlyphs", () => {
   })
 
   it("collapses every row of a bus into one unnamed wedge when not grouped", () => {
-    const { buses } = buildGlyphs(geo, dataOf({ busTable: busTableOf() }), { grouped: false, splitActive: false }, NONE_HIDDEN)
+    const { buses } = buildGlyphs(
+      geo,
+      dataOf({ busTable: busTableOf() }),
+      { grouped: false, splitActive: false },
+      NONE_HIDDEN,
+    )
     expect(buses[0]!.wedges).toEqual([{ carrier: "", value: 170 }])
     expect(buses[0]!.total).toBe(170)
   })
 
   it("puts a negative value in the lower half, as its magnitude, when split is active", () => {
-    const { buses } = buildGlyphs(geo, dataOf({ busTable: busTableOf() }), { grouped: true, splitActive: true }, NONE_HIDDEN)
+    const { buses } = buildGlyphs(
+      geo,
+      dataOf({ busTable: busTableOf() }),
+      { grouped: true, splitActive: true },
+      NONE_HIDDEN,
+    )
     expect(buses[0]!.wedges).toEqual([
       { carrier: "wind", value: 100 },
       { carrier: "solar", value: 50 },
@@ -135,7 +150,12 @@ describe("buildGlyphs", () => {
   })
 
   it("lists the carriers with any value, hidden or not", () => {
-    const { carriers } = buildGlyphs(geo, dataOf({ busTable: busTableOf() }), GROUPED, new Set(["solar"]))
+    const { carriers } = buildGlyphs(
+      geo,
+      dataOf({ busTable: busTableOf() }),
+      GROUPED,
+      new Set(["solar"]),
+    )
     expect(carriers).toEqual(["wind", "solar", "H2"])
   })
 
@@ -152,7 +172,12 @@ describe("buildGlyphs", () => {
     const flow = valuesBranchTable({ ...branchValuesPayload, values: [[-3]] }, 0)
     const glyphs = buildGlyphs(
       geo,
-      dataOf({ branchTable: branch, flowTable: flow, branchColorTable: branch, busColorTable: busTableOf() }),
+      dataOf({
+        branchTable: branch,
+        flowTable: flow,
+        branchColorTable: branch,
+        busColorTable: busTableOf(),
+      }),
       GROUPED,
       NONE_HIDDEN,
     )
@@ -182,7 +207,12 @@ describe("buildGlyphs", () => {
       },
     }
     const branch = valuesBranchTable(branchValuesPayload, 0)
-    const glyphs = buildGlyphs(geoWithExtraEdge, dataOf({ branchTable: branch }), GROUPED, NONE_HIDDEN)
+    const glyphs = buildGlyphs(
+      geoWithExtraEdge,
+      dataOf({ branchTable: branch }),
+      GROUPED,
+      NONE_HIDDEN,
+    )
     expect(glyphs.branchValues).toEqual([7, null])
   })
 
@@ -195,7 +225,15 @@ describe("buildGlyphs", () => {
 
 describe("glyphSize", () => {
   it("is the larger of total and negTotal", () => {
-    const base = { id: "A", index: 0, location: "A", bus: "A", position: [0, 0] as const, wedges: [], negWedges: [] }
+    const base = {
+      id: "A",
+      index: 0,
+      location: "A",
+      bus: "A",
+      position: [0, 0] as const,
+      wedges: [],
+      negWedges: [],
+    }
     expect(glyphSize({ ...base, total: 150, negTotal: 20 })).toBe(150)
     expect(glyphSize({ ...base, total: 10, negTotal: 20 })).toBe(20)
   })
@@ -233,7 +271,12 @@ describe("breakdown", () => {
 describe("aggregate", () => {
   it("sums per carrier across the given buses and counts them", () => {
     const other = valuesBusTable(
-      { ...busValues, members: ["A", "A", "B"], carrier: ["wind", "solar", "wind"], values: [[100, 50, 30]] },
+      {
+        ...busValues,
+        members: ["A", "A", "B"],
+        carrier: ["wind", "solar", "wind"],
+        values: [[100, 50, 30]],
+      },
       0,
       "AC",
     )

@@ -88,7 +88,10 @@ export function ChatPane({
   const regenerateRef = useRef(regenerate)
   regenerateRef.current = regenerate
   const regenerateCacheRef = useRef<Map<string, () => void>>(new Map())
-  const getRegenerate = (message: AgentMessageResponse, index: number): (() => void) | undefined => {
+  const getRegenerate = (
+    message: AgentMessageResponse,
+    index: number,
+  ): (() => void) | undefined => {
     if (busy || live) return undefined
     const eligible =
       index === last &&
@@ -114,11 +117,15 @@ export function ChatPane({
   const setVersionRef = useRef(setVersion)
   setVersionRef.current = setVersion
   const setVersionCacheRef = useRef<Map<string, (index: number) => void>>(new Map())
-  const getSetVersion = (message: AgentMessageResponse, index: number): ((index: number) => void) | undefined => {
+  const getSetVersion = (
+    message: AgentMessageResponse,
+    index: number,
+  ): ((index: number) => void) | undefined => {
     if (live || index !== last || message.version_count == null) return undefined
     const cached = setVersionCacheRef.current.get(message.id)
     if (cached) return cached
-    const callback = (target: number) => setVersionRef.current.mutate({ messageId: message.id, index: target })
+    const callback = (target: number) =>
+      setVersionRef.current.mutate({ messageId: message.id, index: target })
     setVersionCacheRef.current.set(message.id, callback)
     return callback
   }
