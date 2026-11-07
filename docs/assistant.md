@@ -1,0 +1,62 @@
+# The assistant
+
+A per-project chat that reads the project's networks, runs analyses as code in the sandbox,
+starts and watches runs, and writes reports and charts. Contributors: see
+[dev/agent.md](dev/agent.md) for how it is built.
+
+## What it can do
+
+The assistant works through tools, grouped in families. A family shows up only while its
+condition holds, so the list a session sees depends on the mode and the project.
+
+| Family | Tools | Available when |
+| --- | --- | --- |
+| `exec` | run Python and shell, read, write and edit files, dry-run a workflow | execution is active |
+| `runs` | start a run from a config, cancel a run, clone the workflow, read a run's status, monitor a run or clone | always |
+| `reports` | read, edit and save a report | always |
+| `charts` | create a chart | always |
+| `networks` | list the project's networks | always |
+| `knowledge` | list topics, read a topic card, data quality, a method or a carrier, list carriers | the project has a profiled workflow with a model and the knowledge base is present |
+| `policy` | policy coverage and policy queries | the knowledge base is present |
+| `backends` | register a cluster from an ssh alias | local mode |
+| `study` | settle or drop a spec, write, check and submit a bundle, close the study | the study skill is loaded |
+| `skills` | load a skill by name | always |
+| `subagents` | `delegate` | a registered subagent's requirements hold |
+
+`delegate` hands a failed run to a specialist, which diagnoses it and applies a config fix
+checked by a dry run; it is available while execution is active.
+
+## Choosing the model
+
+A session runs on one model, which also serves its titles and subagents, chosen from the
+instance's curated catalogue. The settings page lists the catalogue and tests the
+connection. An instance configured through the environment syncs the catalogue once at boot
+while it is empty, so it is ready without an admin opening the settings page.
+
+## The knowledge base
+
+The knowledge base holds topic cards, carriers, methods, per-country data quality and the
+policy registry. It is a private git submodule, shipped inside the wheel and the image. Only
+the worker reads it; the api never opens it.
+
+## Configuration
+
+Local mode: the settings page sets the model connection. `KNOWLEDGE_DIR` points the assistant at
+a local checkout of the knowledge base instead of the bundled one.
+
+Server mode: set these env vars, described in [configuration.md](configuration.md). The model
+connection comes from the environment, and the catalogue is then synced at boot. The admin page's
+Models tab lists the catalogue, tests the connection and overrides the environment values; the
+settings page is local mode only.
+
+- `AGENT_LLM_API_KEY` and `AGENT_LLM_BASE_URL` for the model provider.
+- `AGENT_TURN_TIMEOUT` for the limit on one turn.
+- `AGENT_EXEC_TIMEOUT`, `AGENT_EXEC_OUTPUT_CAP`, `AGENT_EXEC_PYTHON` and `AGENT_DRYRUN_TIMEOUT` for execution calls.
+- `KNOWLEDGE_DIR`, as above; in server mode the path must be visible in both the `api` and `worker` containers.
+
+### Tracing
+
+Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` env var makes the assistant export
+OpenTelemetry traces — one `turn` span per assistant reply, tagged with the session and message
+id, with pydantic-ai's model request and tool spans beneath it and prompt content included — over
+OTLP/HTTP to that endpoint. Unset, nothing is configured and nothing is exported.

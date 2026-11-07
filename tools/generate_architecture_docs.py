@@ -1,4 +1,4 @@
-"""Generate docs/architecture.md from module docstrings and feature-barrel comments.
+"""Generate docs/dev/architecture.md from module docstrings and feature-barrel comments.
 
 Walks the `PY_ROOTS` (`src/pypsa_app`, `src/knowledge`, `src/runner`,
 `src/recordstats`), skipping `src/pypsa_app/knowledge`,
@@ -266,6 +266,6 @@ def generate_architecture_docs(root: Path = ROOT) -> str:
 
 
 if __name__ == "__main__":
-    (ROOT / "docs").mkdir(exist_ok=True)
-    (ROOT / "docs/architecture.md").write_text(generate_architecture_docs())
-    logger.info("Generated docs/architecture.md")
+    (ROOT / "docs/dev").mkdir(parents=True, exist_ok=True)
+    (ROOT / "docs/dev/architecture.md").write_text(generate_architecture_docs())
+    logger.info("Generated docs/dev/architecture.md")

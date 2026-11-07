@@ -1,12 +1,11 @@
-"""Routes hold no ORM or session work.
+"""Routes hold no ORM or session work, checked by the rules `sqlalchemy-import`,
+`session-call`, `schema-call` and `response-model`.
 
 Reports ``path:line: rule`` for ``sqlalchemy-import`` (anything but
-``from sqlalchemy.orm import Session``) and ``session-call`` (an attribute call
-on a ``Session`` parameter, or any attribute access on one, which also catches
-bound methods like ``db.add`` and aliases like ``s = db``), ``schema-call``
-(a call to, or an attribute call on, a name or module imported from
-``pypsa_app.backend.schemas``, however aliased) and ``response-model`` (a
-``response_model`` keyword on a decorator call).
+``from sqlalchemy.orm import Session``), ``session-call`` (any attribute
+access on a ``Session`` parameter, including bound methods and aliases),
+``schema-call`` (a call on a name imported from ``pypsa_app.backend.schemas``,
+however aliased) and ``response-model`` (a ``response_model`` decorator keyword).
 """
 
 from __future__ import annotations

@@ -1,13 +1,8 @@
 # Project workdirs
 
 A project's workdir *is* the workflow git checkout: repo content at the root, so a rule's
-`results/output.txt` lists as `results/output.txt` with no prefix. `backend/workdir/` is
-the one package that names the project root, the containment guard and the app's layout;
-other modules do I/O on the paths it returns and read the checkout's own files under a
-root they were handed. The runner and the exec host build control dirs under their own
-`APP_DIR` contract, and two containment guards exist by design (the app's in
-`workdir.tree`, the runner's). The app hands runner and the agent the resolved absolute
-path (`workdir_path`, `ProjectDirInfo.workdir`); neither derives a project directory from an id.
+`results/output.txt` lists as `results/output.txt` with no prefix. The app never derives a
+project directory from an id.
 
 ## Provisioned and registered
 
@@ -34,19 +29,9 @@ row on re-registration.
 
 ## App-owned state
 
-App-owned state lives in a git-excluded `.pypsa-app/` inside the workdir (`project.json`, the run
-control files runner writes). Only `backend/workdir/` names its layout; the database holds every
-fact the app coordinates on, and the workdir holds only what another party reads as a
-file. For a provisioned project the `.pypsa-app/` container is created eagerly at
-project creation, and the session dir at session creation. The session dir holds
-`runs/<run_id>/config.yaml` only, the one session file snakemake reads; the study lives in
-rows (`Study`, `StudyRun`), as does the session's Findings report, so the study tools work
-before any workflow clone. The workflow checkout is cloned lazily (`clone_workflow`, an
-init+fetch into the pre-existing container), and only runs and config writes gate on it via
-`has_workflow`, never study ops.
-
-Listings and file resolution hide every dot-prefixed segment, so `.pypsa-app/`, `.git/` and
-`.snakemake/` never surface through the API.
+App-owned state lives in a git-excluded `.pypsa-app/` inside the workdir, holding `project.json`,
+per-run config files and the runner's per-run control files. Dot-prefixed paths never surface through the API. The database holds
+every other fact the app coordinates on.
 
 ## Charts
 

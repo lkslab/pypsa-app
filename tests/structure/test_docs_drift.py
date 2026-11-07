@@ -1,4 +1,8 @@
-"""Prose docs name only paths, links, make targets, npm scripts and hooks that exist.
+"""Prose docs name only what exists; operator docs name no source path.
+
+Operator docs (`docs/*.md`) name no path under `src/`, `tests/` or `frontend/app/src/`
+and are linked from `README.md`. Contributor docs (`docs/dev/`, `frontend/DESIGN.md`,
+`frontend/app/README.md`) may name them and are linked from `AGENTS.md`.
 
 The scanned docs are the root `README.md`, `AGENTS.md` and `SECURITY.md`,
 `frontend/DESIGN.md`, `frontend/app/README.md` and every markdown file under
@@ -7,9 +11,11 @@ directory, match one from the right, or be gitignored (a runtime path). A
 relative markdown link must resolve from the doc's directory. `make`,
 `npm run` and `pre-commit run` in code spans and fenced blocks must name a
 Makefile target, a `frontend/app/package.json` script or a hook id. Every doc
-under `docs/` must be linked from `README.md` or `AGENTS.md`. A token that is
-none of these but still right (an image name, a path on a remote host) goes in
-`ALLOWED` with a reason.
+under `docs/` must be linked from the index of its audience: `README.md` for
+operator docs (`docs/*.md`), `AGENTS.md` for contributor docs (`docs/dev/`,
+`frontend/DESIGN.md`, `frontend/app/README.md`). A token that is none of these
+but still right (an image name, a path on a remote host) goes in `ALLOWED` with a
+reason.
 """
 
 from __future__ import annotations
@@ -36,36 +42,52 @@ NAMED_DOCS = (
     "frontend/DESIGN.md",
     "frontend/app/README.md",
 )
+SOURCE_PREFIXES = ("src/", "tests/", "frontend/app/src/")
+INDEX_OF = {
+    "docs/dev/": "AGENTS.md",
+    "docs/": "README.md",
+    "frontend/DESIGN.md": "AGENTS.md",
+    "frontend/app/README.md": "AGENTS.md",
+}
 INDEX_DOCS = ("README.md", "AGENTS.md")
 
+
+def index_of(rel: str) -> str | None:
+    """The index doc that must link `rel`, by the longest matching `INDEX_OF` key."""
+    keys = [k for k in INDEX_OF if rel.startswith(k)]
+    return INDEX_OF[max(keys, key=len)] if keys else None
+
+
 ALLOWED: dict[str, dict[str, str]] = {
-    "README.md": {
-        "ghcr.io/lkslab/pypsa-app-vm": "image name",
-        "VM_PIXI_DIR/envs": "path under an env var",
+    "frontend/app/README.md": {
         "map/sources": "map endpoint sub-path",
         ".ts": "an extension",
     },
     "AGENTS.md": {
         "lkslab/pypsa-app": "repository slug",
-        "lkslab/pypsa-eur": "repository slug",
-        "lkslab/zygon-knowledge": "repository slug",
         "lkstrp/pypsa-app": "repository slug",
+        "design/banned-classes": "oxlint rule id",
     },
-    "docs/agent.md": {
+    "docs/dev/agent.md": {
         "lkslab/zygon-knowledge": "repository slug",
     },
-    "docs/development.md": {
+    "docs/dev/development.md": {
         "lkslab/pypsa-eur": "repository slug",
         "lkslab/zygon-knowledge": "repository slug",
         "CLAUDE.md": "in the knowledge submodule",
-        "try/except": "Python syntax",
+        "design/banned-classes": "oxlint rule id",
     },
     "docs/backends.md": {
         "data_dir/backends.yaml": "runtime path under the data dir",
         "config.v8+.yaml": "a profile file on the remote",
+        "config.yaml": "a profile file on the remote",
+        "pypsa-app.yaml": "a workflow file on the remote",
     },
     "docs/runs.md": {
         "config/test/config.validator.yaml": "a pypsa-eur path",
+    },
+    "docs/dev/architecture.md": {
+        ".pypsa-app/project.json": "workdir runtime file",
     },
     "docs/workdirs.md": {
         "results/output.txt": "example workdir file",
@@ -126,20 +148,23 @@ class _Tree:
             for i in range(1, len(parts))
         }
         self.paths = files | dirs
-        self.suffixes = {s for p in self.paths for s in _component_suffixes(p)}
-        self.stems = {
-            s for p in files for s in _component_suffixes(_strip_extension(p))
-        }
         self._ignored: dict[str, bool] = {}
+
+    def matches(self, token: str) -> set[str]:
+        """Tracked files and directories the token names, matched from the right."""
+        stripped = _strip_extension(token)
+        by_extension = not token.endswith(tuple(_PATH_EXTENSIONS))
+        return {
+            p
+            for p in self.paths
+            if token in _component_suffixes(p)
+            or token in _component_suffixes(_strip_extension(p))
+            or (by_extension and stripped in _component_suffixes(_strip_extension(p)))
+        }
 
     def has_path(self, token: str) -> bool:
         return (
-            token in self.suffixes
-            or token in self.stems
-            or (
-                not token.endswith(tuple(_PATH_EXTENSIONS))
-                and _strip_extension(token) in self.stems
-            )
+            bool(self.matches(token))
             or self.is_ignored(token)
             or self.is_ignored(f"{token}/x")
         )
@@ -259,6 +284,10 @@ def _command_findings(
             yield "unknown-hook-id", word
 
 
+def _is_operator_doc(rel: str) -> bool:
+    return index_of(rel) == "README.md"
+
+
 def doc_findings(
     root: Path, allowlist: Mapping[str, Mapping[str, str]] = ALLOWED
 ) -> list[Finding]:
@@ -266,7 +295,7 @@ def doc_findings(
     tree = _Tree(root)
     targets, scripts, hooks = _make_targets(root), _npm_scripts(root), _hook_ids(root)
     findings: list[Finding] = []
-    indexed: set[str] = set()
+    indexed: dict[str, set[str]] = {}
     for doc in docs_in(root):
         rel = doc.relative_to(root).as_posix()
         allowed = allowlist.get(rel, {})
@@ -278,20 +307,29 @@ def doc_findings(
             if fenced:
                 continue
             for span in spans:
-                token = _path_token(span)
-                if token and token not in allowed and not tree.has_path(token):
-                    findings.append(Finding(rel, number, "dead-path", token))
+                path = _path_token(span)
+                if not path or path in allowed:
+                    continue
+                if not tree.has_path(path):
+                    findings.append(Finding(rel, number, "dead-path", path))
+                elif _is_operator_doc(rel):
+                    found = tree.matches(path)
+                    if found and all(
+                        f"{m}/".startswith(SOURCE_PREFIXES) for m in found
+                    ):
+                        findings.append(Finding(rel, number, "code-path", path))
             for target in _LINK_RE.findall(_SPAN_RE.sub("", line)):
                 resolved = _resolve_link(rel, target)
                 if resolved is None:
                     continue
                 if rel in INDEX_DOCS:
-                    indexed.add(resolved)
+                    indexed.setdefault(rel, set()).add(resolved)
                 if resolved not in tree.paths:
                     findings.append(Finding(rel, number, "dead-link", target))
     for doc in docs_in(root):
         rel = doc.relative_to(root).as_posix()
-        if rel.startswith("docs/") and rel not in indexed:
+        index = index_of(rel)
+        if index and rel not in indexed.get(index, set()):
             findings.append(Finding(rel, 1, "unindexed-doc", rel))
     return findings
 
@@ -331,8 +369,12 @@ def _scaffold(tmp_path: Path, docs: dict[str, str]) -> Path:
     return tmp_path
 
 
-def _findings(tmp_path: Path, readme: str, **docs: str) -> list[Finding]:
-    files = {"README.md": readme} | {f"docs/{k}.md": v for k, v in docs.items()}
+def _findings(
+    tmp_path: Path, readme: str, agents: str = "# a\n", **docs: str
+) -> list[Finding]:
+    files = {"README.md": readme, "AGENTS.md": agents} | {
+        f"{k.replace('__', '/')}.md": v for k, v in docs.items()
+    }
     return doc_findings(_scaffold(tmp_path, files), allowlist={})
 
 
@@ -389,9 +431,49 @@ def test_unknown_hook_id_is_flagged(tmp_path: Path) -> None:
 
 def test_unindexed_doc_is_flagged(tmp_path: Path) -> None:
     findings = _findings(
-        tmp_path, "See [linked](docs/linked.md).\n", linked="# a\n", orphan="# b\n"
+        tmp_path,
+        "See [linked](docs/linked.md).\n",
+        docs__linked="# a\n",
+        docs__orphan="# b\n",
     )
     assert findings == [Finding("docs/orphan.md", 1, "unindexed-doc", "docs/orphan.md")]
+
+
+def test_operator_doc_naming_source_path_is_flagged(tmp_path: Path) -> None:
+    findings = _findings(
+        tmp_path,
+        "See [ops](docs/ops.md).\n",
+        docs__ops="Edit `src/pkg/module.py`.\n",
+    )
+    assert findings == [Finding("docs/ops.md", 1, "code-path", "src/pkg/module.py")]
+
+
+def test_contributor_doc_may_name_source_paths(tmp_path: Path) -> None:
+    findings = _findings(
+        tmp_path,
+        "# x\n",
+        agents="See [x](docs/dev/x.md).\n",
+        docs__dev__x="Edit `src/pkg/module.py`.\n",
+    )
+    assert findings == []
+
+
+def test_doc_listed_by_the_wrong_index_is_flagged(tmp_path: Path) -> None:
+    ops = _findings(
+        tmp_path / "a", "# x\n", agents="[o](docs/ops.md)\n", docs__ops="# o\n"
+    )
+    assert ops == [Finding("docs/ops.md", 1, "unindexed-doc", "docs/ops.md")]
+    dev = _findings(tmp_path / "b", "[x](docs/dev/x.md)\n", docs__dev__x="# x\n")
+    assert dev == [Finding("docs/dev/x.md", 1, "unindexed-doc", "docs/dev/x.md")]
+
+
+def test_frontend_docs_index_is_agents_md(tmp_path: Path) -> None:
+    findings = _findings(
+        tmp_path, "[d](frontend/DESIGN.md)\n", frontend__DESIGN="# d\n"
+    )
+    assert findings == [
+        Finding("frontend/DESIGN.md", 1, "unindexed-doc", "frontend/DESIGN.md")
+    ]
 
 
 def test_allowlisted_token_passes(tmp_path: Path) -> None:

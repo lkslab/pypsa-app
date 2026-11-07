@@ -74,9 +74,19 @@ Four stores persist, each under its own key: `workspace/store.ts` as `pypsa-work
 not validate is dropped (`workspace/persistence.ts`). Alpha users lose their open tabs and layout
 once; the old `pypsa-editor-tabs` key is no longer read.
 
+`lib/storage.ts` is the one sanctioned direct-`localStorage` path (`readString`/`writeString`/
+`readJson`/`writeJson`): raw `localStorage` throws in a private window or on a full quota, so these
+helpers catch that and degrade to `null` / a no-op; zustand's `persist` is the other sanctioned path.
+The raw keys of `lib/storage.ts` are `pypsa-dev-banner-dismissed`, `pypsa-version-cache` and `pypsa-cols-*` (one per
+table, suffixed by the caller's own storage key).
+
 `features/networks/map` and `features/networks/tables` are the two sections of a network tab, declared in
 `features/networks/kind.ts`, rendered by `features/networks/sections.tsx` and `workspace/TabPage.tsx`,
 the section stored on the tab as `section`. `features/networks/map/fields.ts` declares the map's URL fields.
+`features/networks/map` reads four endpoints under `GET /projects/{id}/networks/map`: the bare path for
+geometry, `map/snapshots` for the snapshot axis, `map/sources` for the catalog of statistics and
+attributes the record can show, and `map/values` for one source's values per bus or branch, per step
+when it varies in time.
 
 The report is a Tiptap document: `features/reports/doc/` holds the editor extensions
 (`chart-node.ts`, `row-node.ts`, `callout.ts`, `code-block.ts`, `entity-ref-node.ts`,
@@ -98,3 +108,11 @@ saved first.
   `ErrorState`, so a dead backend never reads as "nothing here yet".
 - Cross-feature dialogs are requested through `stores/dialogs.ts` and hosted once in
   `shell/AppDialogs.tsx`, so a feature never imports another feature's dialog.
+- Imports go downward only, checked by `src/test/structure/layers.test.ts`: `lib`/`hooks` < `components`
+  root, `ui`, `chart` < `components/map` and `stores` < `workspace` < `components/references` < `features` < `shell` <
+  `App`/`main`. Deep feature paths (`@/features/<domain>/...`) appear in four files only: `App.tsx`,
+  `shell/AppDialogs.tsx`, `workspace/kinds.ts` and `features/networks/sections.tsx`. `workspace/kinds.ts` is the one upward
+  edge, to `features/<kind>/kind.ts`.
+- Run state is worded and coloured in one place: `components/run-status` with `lib/run-status`.
+- Fast Refresh: component files export only components; constants, hooks and helpers live in sibling
+  `.ts` files (`ui/*-variants.ts`, `reports/use-report-doc.ts`, `workspace/section-context.ts`).

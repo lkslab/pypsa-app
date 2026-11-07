@@ -4,7 +4,7 @@ Which clusters a deployment can run workflows on, and how. `BACKENDS_FILE` names
 file with a top-level `backends` list; each entry declares one compute backend by `type`.
 This page covers the file format, what boot does with it, and the `slurm-ssh` backend in
 full. See [docs/authorization.md](authorization.md) for who may pick a given backend once
-it exists (`services/runs/access.py::get_user_backends`, the allowlist).
+it exists (the allowlist).
 
 ## File location and boot sync
 
@@ -111,10 +111,9 @@ list entirely, including its other keys. The app merges only its own two layers 
 
 ### Environment bootstrap
 
-The cluster account needs no pixi. A `slurm-ssh` backend is a `SlurmSshTransport`
-(`src/runner/transports/slurm_ssh.py`, over one ssh session) under the same `ShellBackend` the
-local runtimes use, so `create` runs one sequence and the environment is made ready there, before
-the job starts:
+The cluster account needs no pixi. A `slurm-ssh` backend runs over one ssh session through the same shell
+backend the local runtimes use, so creating a job runs one sequence and the environment is made
+ready there, before the job starts:
 
 1. **Home probe.** Under the default `~/pypsa-app` root, the first ssh call of a backend is
    `printf %s "$HOME"` on the login node, once per transport, to resolve the `~`. When it prints
@@ -204,7 +203,7 @@ hub.
 
 ### Retrieved inputs stay on the cluster
 
-A workflow's profile (`backend/workflows/profiles/<id>.yaml`) declares the directories it
+The app's built-in workflow profile (not the Snakemake profile above) declares the directories it
 retrieves into rather than versions (`data/` and `cutouts/` for pypsa-eur), and the
 cluster owns what lands there. The workflow is found by matching the basename of the
 workdir's `origin` remote against the profiles,
