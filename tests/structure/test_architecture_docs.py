@@ -191,10 +191,45 @@ def test_real_runner_toolkit_open_surface_lists_public_modules() -> None:
 def test_unknown_contract_type_fails_fast(tmp_path: Path) -> None:
     _scaffold(
         tmp_path,
-        _FORBIDDEN_PYPROJECT.replace('type = "forbidden"', 'type = "independence"'),
+        _FORBIDDEN_PYPROJECT.replace('type = "forbidden"', 'type = "frobnicate"'),
     )
-    with pytest.raises(ValueError, match="independence"):
+    with pytest.raises(ValueError, match="frobnicate"):
         generate_architecture_docs(root=tmp_path)
+
+
+def test_independence_contract_renders_modules(tmp_path: Path) -> None:
+    _scaffold(
+        tmp_path,
+        _MINIMAL_PYPROJECT
+        + """
+[[tool.importlinter.contracts]]
+name = "siblings"
+type = "independence"
+modules = ["pkg.a", "pkg.b"]
+""",
+    )
+    doc = generate_architecture_docs(root=tmp_path)
+    (line,) = [ln for ln in doc.splitlines() if ln.startswith("- Modules:")]
+    assert "pkg.a" in line
+    assert "pkg.b" in line
+
+
+def test_wildcard_forbidden_contract_renders_no_open_surface(tmp_path: Path) -> None:
+    _scaffold(
+        tmp_path,
+        _MINIMAL_PYPROJECT
+        + """
+[[tool.importlinter.contracts]]
+name = "door"
+type = "forbidden"
+source_modules = ["pkg"]
+forbidden_modules = ["pkg.inner.*"]
+""",
+    )
+    (tmp_path / "src" / "pkg" / "inner").mkdir(parents=True)
+    (tmp_path / "src" / "pkg" / "inner" / "__init__.py").write_text("")
+    doc = generate_architecture_docs(root=tmp_path)
+    assert "Open surface" not in doc
 
 
 def test_missing_contracts_section_fails_fast(tmp_path: Path) -> None:

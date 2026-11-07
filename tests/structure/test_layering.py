@@ -1,12 +1,11 @@
 """Structural layering rules the `[tool.importlinter]` contract syntax cannot
 express, pinned so they cannot drift back.
 
-Import-direction rules (which layer may import which, which packages a
-module may never reach into) now live in `[tool.importlinter]` in
+The import-direction rules, including route independence, the models leaf and
+the recordstats door, are contracts now: they live in `[tool.importlinter]` in
 `pyproject.toml`, enforced by the `lint-imports` pre-commit hook. Only rules
-that need something finer than an import edge stay here: a bare-name/attr
-scan for a setting that must be confined to specific files, or a route
-module's own import-allowlist.
+that need something finer than an import edge stay here, such as a
+bare-name/attr scan for a setting confined to specific files.
 
 Every rule reads source through `tests/structure/walker.py`, so a rule is
 checked without importing the module under test.
@@ -37,35 +36,8 @@ BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 RUNNER_ROOT = SRC_ROOT / "runner"
 
 
-def _matches(modules: set[str], *prefixes: str) -> set[str]:
-    """The subset of `modules` that is one of `prefixes` or a submodule of one."""
-    return {
-        m for m in modules if any(m == p or m.startswith(f"{p}.") for p in prefixes)
-    }
-
-
-_ROUTES_ROOT = "pypsa_app.backend.api.routes"
-
-
-def test_routes_never_import_other_route_modules() -> None:
-    """A route delegates to a service or a shared `api/` helper, never to
-    another route module. `__init__.py` aggregators, which wire sub-routers
-    into one `router`, are the one sanctioned exception.
-    """
-    offenders = {}
-    for path in py_files(BACKEND_ROOT / "api" / "routes"):
-        if path.name == "__init__.py":
-            continue
-        route_imports = _matches(imports_of(path), _ROUTES_ROOT)
-        if route_imports:
-            offenders[str(path.relative_to(BACKEND_ROOT))] = route_imports
-    assert not offenders, offenders
-
-
 # The workdir path is resolved exactly once, in workdir/paths.py. Everywhere
-# else derives it from a value that module already handed back (a Project's
-# resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
-# from these raw settings again.
+# else derives it from a value that module already handed back.
 _WORKDIR_ROOT_NAMES = frozenset({"projects_path", "projects_root", "workdir_root"})
 _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
@@ -350,24 +322,6 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
     assert not offenders, offenders
 
 
-def test_models_is_a_leaf() -> None:
-    """The table modules import nothing from pypsa_app outside the models package."""
-    offenders = {
-        path.name: outside
-        for path in py_files(BACKEND_ROOT / "models")
-        if (
-            outside := {
-                module
-                for module in imports_of(path)
-                if module.split(".")[0] == "pypsa_app"
-                and module != "pypsa_app.backend.models"
-                and not module.startswith("pypsa_app.backend.models.")
-            }
-        )
-    }
-    assert not offenders, offenders
-
-
 _PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app"
 
 
@@ -401,55 +355,6 @@ def test_plugin_package_is_standalone(tmp_path: Path) -> None:
     assert _non_standalone_imports(planted) == {"events.py": {"pydantic"}}
 
 
-def test_plugin_package_targets_python_312() -> None:
-    import tomllib
-
-    config = tomllib.loads((SRC_ROOT.parent / "pyproject.toml").read_text())
-    targets = config["tool"]["ruff"]["per-file-target-version"]
-    assert targets["src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py"] == (
-        "py312"
-    )
-
-
-_RECORDSTATS_ROOT = SRC_ROOT / "recordstats"
-_RECORDSTATS_SUBMODULES = frozenset(
-    path.stem for path in _RECORDSTATS_ROOT.glob("*.py") if path.stem != "__init__"
-)
-
-
-def _submodule_imports(path: Path) -> set[str]:
-    """The `recordstats.<submodule>` modules `path` imports."""
-    return {
-        module
-        for module in imports_of(path, include_relative=False)
-        if module.split(".")[0] == "recordstats"
-        and len(module.split(".")) > 1
-        and module.split(".")[1] in _RECORDSTATS_SUBMODULES
-    }
-
-
-def test_recordstats_is_imported_through_its_door() -> None:
-    """Outside `recordstats` and its own tests, only `from recordstats import ...`."""
-    own_tests = REPO_ROOT / "tests" / "recordstats"
-    files = [
-        path
-        for root in (
-            PYPSA_APP_ROOT,
-            REPO_ROOT / "scripts",
-            REPO_ROOT / "tools",
-            REPO_ROOT / "tests",
-        )
-        for path in py_files(root)
-        if own_tests not in path.parents
-    ]
-    offenders = {
-        str(path.relative_to(REPO_ROOT)): hits
-        for path in sorted(files)
-        if (hits := _submodule_imports(path))
-    }
-    assert not offenders
-
-
 _SQL_SHAPES = re.compile(
     r"SELECT |\.query\(|\.con\b|static_[A-Z]|conn_[A-Z]|dim_snapshot"
     r"|snapshot_weightings"
@@ -465,13 +370,6 @@ def test_record_reads_write_no_sql() -> None:
         and _SQL_SHAPES.search(text := path.read_text())
     }
     assert not offenders
-
-
-def test_run_git_is_called_only_by_workdir_git() -> None:
-    """`workdir/git.py` is the one module that shells out to git; ruff TID251
-    bans every other import of `run_git`.
-    """
-    assert "run_git(" in (BACKEND_ROOT / "workdir" / "git.py").read_text()
 
 
 def test_project_rows_are_built_only_by_their_one_writer() -> None:

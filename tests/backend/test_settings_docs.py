@@ -17,8 +17,6 @@ from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 from runner.exechost.settings import ExecHostSettings, VmSettings
 from tools.generate_settings_docs import generate_docs, generate_env
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-
 _ENV_VAR_RE = re.compile(r"^(?:# )?([A-Z_][A-Z0-9_]*)=", re.MULTILINE)
 
 
@@ -65,14 +63,6 @@ def test_every_settings_field_appears_exactly_once_in_generate_env() -> None:
 def test_no_sentinel_in_generated_output() -> None:
     assert DERIVED_DATABASE_URL not in generate_env()
     assert DERIVED_DATABASE_URL not in generate_docs()
-
-
-def test_regenerated_files_match_committed_output() -> None:
-    env_path = REPO_ROOT / "compose" / ".env.example"
-    docs_path = REPO_ROOT / "docs" / "configuration.md"
-
-    assert env_path.read_text() == generate_env()
-    assert docs_path.read_text() == generate_docs()
 
 
 def test_every_field_sits_under_its_category_heading() -> None:

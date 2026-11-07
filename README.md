@@ -143,11 +143,10 @@ npm run build
 **Regenerate API types** after backend schema changes:
 
 ```bash
-uv run --no-sync python tools/dump_openapi.py && tools/generate_schema_types.sh
+uv run --no-sync pre-commit run dump-openapi --all-files; uv run --no-sync pre-commit run generate-schema-types --all-files
 ```
 
-Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because a bare
-`npx openapi-typescript` breaks on the repo's typescript 7 native preview.
+Both steps are enforced by pre-commit.
 
 **Layout** (paths below relative to `frontend/app/`):
 
