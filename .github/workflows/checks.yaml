@@ -375,6 +375,14 @@ jobs:
       if: matrix.stack == 'slurm'
       run: echo "STACK=slurm" >> "$GITHUB_ENV"
 
+    # The image runs as appuser (uid 1000) from its first process and the
+    # hosted runner is uid 1001, so hand the bind sources the containers write
+    # (the restored pixi cache included) to uid 1000 once, the job the old
+    # entrypoint's chown did at every boot. data-exec/guest-image is a
+    # read-only bind and stays as is.
+    - name: Own the bind sources as the image's appuser
+      run: mkdir -p data/projects data-exec/runner && sudo chown -R 1000:1000 data/projects data-exec/runner
+
     - name: Start the test stack
       id: stack
       run: make test-stack-up

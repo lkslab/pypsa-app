@@ -407,7 +407,7 @@ backends:
 ```
 
 The key must be readable by the container's `appuser`: a bind mount keeps the host file's
-own owner and mode, and the entrypoint's ownership fix only reaches `/data`. Own the key by
+own owner and mode, and the image changes no ownership at boot. Own the key by
 uid 1000 with mode `0400`; a key `appuser` cannot read, or one group- or world-readable
 that ssh refuses outright, surfaces only as a run that fails at its first ssh call. Place
 the directory before the first deploy with the mount: Docker creates a missing bind source

@@ -24,11 +24,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # ubuntu:24.04 ships a built-in `ubuntu` user at uid 1000; remove it first so
 # `hpc` can take that uid instead. It must match the app containers'
-# `appuser` (also uid 1000): the api/worker entrypoints `chown -R`
-# every rw child of /data to appuser at boot, and the fixture shares
-# data/slurm-fixture/pixi-cache through a bind mount, so a uid mismatch would
-# leave `hpc` unable to write the cache on a cold-cache pixi install on a
-# real-uid Linux host (Docker Desktop on macOS masks this).
+# `appuser` (also uid 1000), so files both sides share through
+# data/slurm-fixture carry one owner on a real-uid Linux host (Docker Desktop
+# on macOS masks a mismatch).
 RUN userdel -r ubuntu
 
 # useradd locks the password field (`!`) by default and sshd refuses even

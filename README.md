@@ -76,8 +76,7 @@ guest image it needs through one `VM_*` env surface (`runner.exechost.settings.V
 certificates, no app code, no python interpreter on the default PATH, plus a baked pixi env at
 `/opt/tools` the assistant's tool-call jobs put ahead of it; self-host pulls it from
 `ghcr.io/lkslab/pypsa-app-vm`, `make dev` uses the local `data-exec/guest-image/guest.tar` that
-`make guest-image` builds). The overlay adds the KVM group with `group_add`, inert until the
-entrypoint's own `usermod` join is removed; `make dev` picks the overlay up automatically when `/dev/kvm` exists
+`make guest-image` builds). The overlay adds the KVM group with `group_add`; `make dev` picks the overlay up automatically when `/dev/kvm` exists
 (`KVM_GID` in the `Makefile`, which makes `make dev` and `make test-stack-up` refuse gid 0); everywhere else the base stack is unchanged.
 Force it off on a KVM host with `KVM_GID= make dev`.
 `tests/runner/vm/test_transport_kvm.py` boots the guest image in the `kvm` test suite.
