@@ -10,7 +10,15 @@ import { useLocation } from "react-router"
 import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/workspace"
 import { useThemeStore } from "@/lib/theme"
-import { EMPTY_CONTENTS, LIST_META, PROJECT, RUN, renderApp, routeProject, stubFetch } from "@/test/query-harness"
+import {
+  EMPTY_CONTENTS,
+  LIST_META,
+  PROJECT,
+  RUN,
+  renderApp,
+  routeProject,
+  stubFetch,
+} from "@/test/query-harness"
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import * as commandsModule from "./commands"
 import { CommandPalette } from "./CommandPalette"
@@ -166,7 +174,18 @@ describe("Chat sessions in the palette", () => {
     const http = setup()
     http.route("/api/v1/projects/", projectList("p1", "editor"))
     routeProject(http, { ...PROJECT, id: "p1" })
-    http.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, sessions: [{ id: "s1", name: "Grid tweaks", model: null, project_id: "p1", updated_at: "2026-01-01T00:00:00Z" }] })
+    http.route("/api/v1/projects/p1/contents", {
+      ...EMPTY_CONTENTS,
+      sessions: [
+        {
+          id: "s1",
+          name: "Grid tweaks",
+          model: null,
+          project_id: "p1",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    })
     useTabStore.setState({ activeProjectId: "p1" })
 
     const user = userEvent.setup()
@@ -196,19 +215,47 @@ const setupScoped = () => {
   http.route("/api/v1/projects/", projectList("A", "editor"))
   http.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
-    reports: [{ id: "ra", name: "Alpha summary", network_paths: [], updated_at: REF.created_at, ...REF }],
-    sessions: [{ id: "sa", name: "Alpha chat", model: null, project_id: "A", updated_at: "2026-01-01T00:00:00Z" }],
+    reports: [
+      { id: "ra", name: "Alpha summary", network_paths: [], updated_at: REF.created_at, ...REF },
+    ],
+    sessions: [
+      {
+        id: "sa",
+        name: "Alpha chat",
+        model: null,
+        project_id: "A",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ],
   })
   http.route("/api/v1/projects/B/networks", {
-    data: [{ path: "networks/nb.record", name: "Beta grid", state: "ready", origin: "upload", version: "v1" }],
+    data: [
+      {
+        path: "networks/nb.record",
+        name: "Beta grid",
+        state: "ready",
+        origin: "upload",
+        version: "v1",
+      },
+    ],
   })
   http.route("/api/v1/projects/A/networks", {
-    data: [{ path: "networks/na.record", name: "Alpha grid", state: "ready", origin: "upload", version: "v1" }],
+    data: [
+      {
+        path: "networks/na.record",
+        name: "Alpha grid",
+        state: "ready",
+        origin: "upload",
+        version: "v1",
+      },
+    ],
   })
   http.route("/api/v1/runs/", (req) => {
     const mine = req.url.includes("%22A%22") || req.url.includes('"A"')
     const rows = mine
-      ? Array.from({ length: 60 }, (_, i) => runRow(`run${i + 1}`, "A", `config/alpha-${i + 1}.yaml`))
+      ? Array.from({ length: 60 }, (_, i) =>
+          runRow(`run${i + 1}`, "A", `config/alpha-${i + 1}.yaml`),
+        )
       : [runRow("runb", "B", "config/beta.yaml")]
     return { data: rows, meta: { ...LIST_META, total: rows.length, count: rows.length } }
   })

@@ -58,7 +58,10 @@ const CALLOUT_ICON_PATHS: Record<CalloutKind, [string, Record<string, string>][]
     [`${SVG_NS} path`, { d: "M12 7v4" }],
   ],
   warning: [
-    [`${SVG_NS} path`, { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }],
+    [
+      `${SVG_NS} path`,
+      { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" },
+    ],
     [`${SVG_NS} path`, { d: "M12 9v4" }],
     [`${SVG_NS} path`, { d: "M12 17h.01" }],
   ],
@@ -110,7 +113,7 @@ const calloutTokenizer: MarkdownTokenizer = {
       return undefined
     }
 
-    const stripped = quoteLines.map(line => line.replace(/^>\s?/, ""))
+    const stripped = quoteLines.map((line) => line.replace(/^>\s?/, ""))
     const marker = MARKER.exec(stripped[0])
     if (!marker) {
       return undefined
@@ -140,8 +143,8 @@ export const CalloutNode = Node.create({
     return {
       kind: {
         default: "note",
-        parseHTML: element => element.getAttribute("data-kind") ?? "note",
-        renderHTML: attributes => ({ "data-kind": attributes.kind as string }),
+        parseHTML: (element) => element.getAttribute("data-kind") ?? "note",
+        renderHTML: (attributes) => ({ "data-kind": attributes.kind as string }),
       },
     }
   },
@@ -188,7 +191,7 @@ export const CalloutNode = Node.create({
       const rendered = h.renderChild ? h.renderChild(child, index) : h.renderChildren([child])
       return rendered
         .split("\n")
-        .map(line => (line.trim() === "" ? ">" : `> ${line}`))
+        .map((line) => (line.trim() === "" ? ">" : `> ${line}`))
         .join("\n")
     })
 

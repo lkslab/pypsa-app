@@ -35,7 +35,9 @@ function focusReportTab(reportId: string) {
   }
   useTabStore.setState({
     activeProjectId: "p1",
-    projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" } },
+    projects: {
+      p1: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
+    },
   })
 }
 
@@ -52,8 +54,7 @@ function mount(sessionReportId: string | null = null) {
   return http
 }
 
-const appends = (http: FetchStub) =>
-  http.requests.filter((r) => r.path.endsWith("/append"))
+const appends = (http: FetchStub) => http.requests.filter((r) => r.path.endsWith("/append"))
 
 describe("AddToReportButton", () => {
   it("renders nothing with no report tab and no bound session report", () => {
@@ -67,7 +68,11 @@ describe("AddToReportButton", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Add to report" }))
 
     await waitFor(() => expect(appends(http)).toHaveLength(1))
-    expect(appends(http)[0]).toMatchObject({ method: "POST", path: "/api/v1/reports/r1/append", body: { markdown: DIRECTIVE } })
+    expect(appends(http)[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/reports/r1/append",
+      body: { markdown: DIRECTIVE },
+    })
   })
 
   it("falls back to the session's bound report", async () => {

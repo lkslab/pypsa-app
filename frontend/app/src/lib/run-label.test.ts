@@ -17,9 +17,9 @@ describe("repoName", () => {
 
 describe("runLabel", () => {
   it("prefers the config basename", () => {
-    expect(runLabel("config/test/config.validator.yaml", "https://github.com/PyPSA/pypsa-eur")).toBe(
-      "config.validator.yaml",
-    )
+    expect(
+      runLabel("config/test/config.validator.yaml", "https://github.com/PyPSA/pypsa-eur"),
+    ).toBe("config.validator.yaml")
   })
 
   it("falls back to the repo name when configfile is null", () => {

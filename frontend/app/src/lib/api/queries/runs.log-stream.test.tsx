@@ -80,7 +80,9 @@ describe("useLogStream", () => {
   })
 
   it("starts fresh and empties the buffer when the url changes", async () => {
-    const { result, rerender } = renderHook(({ url }) => useLogStream(url), { initialProps: { url: "/logs/a" } })
+    const { result, rerender } = renderHook(({ url }) => useLogStream(url), {
+      initialProps: { url: "/logs/a" },
+    })
     await act(async () => last().emitRaw("message", "from a"))
     await flush()
     expect(result.current.lines).toEqual(["from a"])

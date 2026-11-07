@@ -38,7 +38,10 @@ export default function SetupPage() {
   }
 
   return (
-    <AuthLayout title="Create the first admin" description="This account administers the deployment.">
+    <AuthLayout
+      title="Create the first admin"
+      description="This account administers the deployment."
+    >
       <form onSubmit={onSubmit} className="flex flex-col gap-6">
         <FieldGroup>
           <Field>

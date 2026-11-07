@@ -18,7 +18,11 @@ export interface BranchTable {
 }
 
 /** A bus table from a values payload at frame `k`, stamping `fallbackCarrier` where the payload has no carrier column. */
-export function valuesBusTable(values: SourceValuesResponse, k: number, fallbackCarrier: string): BusTable {
+export function valuesBusTable(
+  values: SourceValuesResponse,
+  k: number,
+  fallbackCarrier: string,
+): BusTable {
   const { members } = values
   return {
     bus: members,
@@ -29,6 +33,7 @@ export function valuesBusTable(values: SourceValuesResponse, k: number, fallback
 
 /** A branch table from a values payload at frame `k`, throwing on a null component column. */
 export function valuesBranchTable(values: SourceValuesResponse, k: number): BranchTable {
-  if (values.component === null) throw new Error("map values: a branch channel received a payload without a component column")
+  if (values.component === null)
+    throw new Error("map values: a branch channel received a payload without a component column")
   return { component: values.component, name: values.members, value: frameValues(values, k) }
 }

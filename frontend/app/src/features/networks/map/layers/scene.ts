@@ -86,10 +86,15 @@ function rgbOf(css: string): Rgb {
 }
 
 /** A branch's colour: fixed per component, except a carrier-carrying Link takes its carrier's colour. */
-function branchColor(component: string, carrier: string | null, colorFor: (c: string) => string): Rgb {
+function branchColor(
+  component: string,
+  carrier: string | null,
+  colorFor: (c: string) => string,
+): Rgb {
   if (component === "Line") return rgbOf("rosybrown")
   if (component === "Transformer") return rgbOf("orange")
-  if (component === "Link" && (carrier === null || carrier === "" || carrier === "DC")) return rgbOf("darkseagreen")
+  if (component === "Link" && (carrier === null || carrier === "" || carrier === "DC"))
+    return rgbOf("darkseagreen")
   return rgbOf(colorFor(carrier ?? ""))
 }
 
@@ -103,7 +108,10 @@ function within(bounds: Bounds, [lng, lat]: LngLat): boolean {
 }
 
 /** The ladder's domain: the largest glyph in view (every glyph when none is) and the largest branch magnitude. */
-export function sizeDomain(glyphs: MapGlyphs, viewBounds: Bounds | null): { maxTotal: number; maxBranch: number } {
+export function sizeDomain(
+  glyphs: MapGlyphs,
+  viewBounds: Bounds | null,
+): { maxTotal: number; maxBranch: number } {
   const totals = glyphs.buses.map(glyphSize)
   const visible = glyphs.buses.map((g) => viewBounds !== null && within(viewBounds, g.position))
   return {
@@ -113,21 +121,40 @@ export function sizeDomain(glyphs: MapGlyphs, viewBounds: Bounds | null): { maxT
 }
 
 /** The two by-value colour scales, null for a channel without values. */
-export function colorScales(glyphs: MapGlyphs, encoding: LayerEncoding): { bus: ColorScale | null; branch: ColorScale | null } {
+export function colorScales(
+  glyphs: MapGlyphs,
+  encoding: LayerEncoding,
+): { bus: ColorScale | null; branch: ColorScale | null } {
   return {
     bus: glyphs.busColorValues ? colorScale(glyphs.busColorValues, encoding.busColormap) : null,
-    branch: glyphs.branchColorValues ? colorScale(glyphs.branchColorValues, encoding.branchColormap) : null,
+    branch: glyphs.branchColorValues
+      ? colorScale(glyphs.branchColorValues, encoding.branchColormap)
+      : null,
   }
 }
 
 /** A value column through its scale, grey for a null value; null without a column. */
-function colorColumn(values: (number | null)[] | null, scale: ColorScale | null): (Rgb | null)[] | null {
+function colorColumn(
+  values: (number | null)[] | null,
+  scale: ColorScale | null,
+): (Rgb | null)[] | null {
   if (!values) return null
   return values.map((v) => (v === null || !scale ? null : scale.rgb(v)))
 }
 
 export function buildScene(input: SceneInput): Scene {
-  const { geo, glyphs, encoding, selection, selectedBranch, hidden, viewBounds, colorFor, geometry, theme } = input
+  const {
+    geo,
+    glyphs,
+    encoding,
+    selection,
+    selectedBranch,
+    hidden,
+    viewBounds,
+    colorFor,
+    geometry,
+    theme,
+  } = input
   const { scale, splitActive, mono } = encoding
   const foreground = themeForeground(theme)
   const dimOthers = selection.size > 0
@@ -144,9 +171,20 @@ export function buildScene(input: SceneInput): Scene {
     const selected = selection.has(g.id)
     const alpha = dimOthers && !selected ? DIM_ALPHA : 1
     const fill = busRgb ? (busRgb[g.index] ?? GREY) : foreground
-    const toWedge = (w: Wedge): SceneWedge => ({ value: w.value, color: mono ? fill : rgbOf(colorFor(w.carrier)) })
+    const toWedge = (w: Wedge): SceneWedge => ({
+      value: w.value,
+      color: mono ? fill : rgbOf(colorFor(w.carrier)),
+    })
     if (glyphSize(g) <= 0) {
-      return { id: g.id, position: g.position, radiusPx: busRgb ? COLOURED_DOT_PX : DOT_PX, fill, wedges: [], alpha, ring: selected }
+      return {
+        id: g.id,
+        position: g.position,
+        radiusPx: busRgb ? COLOURED_DOT_PX : DOT_PX,
+        fill,
+        wedges: [],
+        alpha,
+        ring: selected,
+      }
     }
     const point: ScenePoint = {
       id: g.id,
@@ -157,7 +195,11 @@ export function buildScene(input: SceneInput): Scene {
       alpha,
       ring: selected,
     }
-    if (splitActive) point.lower = { radiusPx: radiusFor(g.negTotal, maxTotal, maxRadiusPx), wedges: g.negWedges.map(toWedge) }
+    if (splitActive)
+      point.lower = {
+        radiusPx: radiusFor(g.negTotal, maxTotal, maxRadiusPx),
+        wedges: g.negWedges.map(toWedge),
+      }
     return point
   })
 
@@ -186,7 +228,10 @@ export function buildScene(input: SceneInput): Scene {
     const flow = glyphs.flowValues?.[i] ?? null
     if (flow !== null && flow !== 0) {
       // The head is area-true in |flow| like a radius is in its total.
-      line.arrow = { headPx: radiusFor(Math.abs(flow), maxFlow, maxArrowPx), direction: flow > 0 ? 1 : -1 }
+      line.arrow = {
+        headPx: radiusFor(Math.abs(flow), maxFlow, maxArrowPx),
+        direction: flow > 0 ? 1 : -1,
+      }
     }
     return line
   })

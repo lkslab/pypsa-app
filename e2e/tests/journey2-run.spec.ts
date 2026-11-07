@@ -50,7 +50,10 @@ test.setTimeout(WORKFLOW_TIMEOUT_MS + RUN_TIMEOUT_MS + 2 * 60_000)
  * authorizes both. Returns the project and run id so the caller can hand back
  * to the browser and watch the run itself, in its project's run tab.
  */
-async function launchRun(page: Page, configfile: string): Promise<{ projectId: string; runId: string }> {
+async function launchRun(
+  page: Page,
+  configfile: string,
+): Promise<{ projectId: string; runId: string }> {
   await page.goto("/projects")
   // The one-click launcher makes a project (auto-named) with no workflow yet
   // and drops us in it. Two New project buttons exist while the list is empty
@@ -128,7 +131,9 @@ function runStatusGlyph(page: Page): Locator {
  * `toHaveText` would.
  */
 async function readStatus(status: Locator): Promise<string> {
-  const label = await status.getAttribute("aria-label", { timeout: POLL_INTERVAL_MS }).catch(() => null)
+  const label = await status
+    .getAttribute("aria-label", { timeout: POLL_INTERVAL_MS })
+    .catch(() => null)
   return (label ?? "").split(":")[0].trim()
 }
 
@@ -157,7 +162,8 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
       async () => {
         // Only a terminal label may abort the poll.
         const label = await readStatus(status)
-        if (terminalFailures.includes(label)) throw new Error(`the run ended ${label}, not Completed`)
+        if (terminalFailures.includes(label))
+          throw new Error(`the run ended ${label}, not Completed`)
         return label
       },
       { timeout: RUN_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },

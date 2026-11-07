@@ -2,7 +2,12 @@ import type { ComponentProps, FocusEvent } from "react"
 import { MoreHorizontal, Pin } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,17 +67,17 @@ export function ExplorerRow({
       )}
     >
       <IconButton
-      label={pin.pinned ? "Unpin" : "Pin"}
-      size="icon-xs"
-      aria-pressed={pin.pinned}
-      onClick={(e) => {
-        e.stopPropagation()
-        pin.onToggle()
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <Pin className={cn("size-3.5", pin.pinned && "fill-current")} />
-    </IconButton>
+        label={pin.pinned ? "Unpin" : "Pin"}
+        size="icon-xs"
+        aria-pressed={pin.pinned}
+        onClick={(e) => {
+          e.stopPropagation()
+          pin.onToggle()
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <Pin className={cn("size-3.5", pin.pinned && "fill-current")} />
+      </IconButton>
     </span>
   )
   const withPin = (
@@ -100,9 +105,7 @@ export function ExplorerRow({
                 className="flex opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100"
               >
                 <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={<IconButton label="Row actions" size="icon-xs" />}
-                  >
+                  <DropdownMenuTrigger render={<IconButton label="Row actions" size="icon-xs" />}>
                     <MoreHorizontal className="size-3.5" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">

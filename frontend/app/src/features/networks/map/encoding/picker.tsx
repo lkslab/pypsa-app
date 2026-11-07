@@ -24,12 +24,20 @@ export function SourcePicker(props: {
 
   return (
     <div role="listbox" className="max-h-72 overflow-y-auto">
-      <button type="button" role="option" aria-selected={valueKey === null} onClick={() => onChange(null)} className={rowClassName(valueKey === null)}>
+      <button
+        type="button"
+        role="option"
+        aria-selected={valueKey === null}
+        onClick={() => onChange(null)}
+        className={rowClassName(valueKey === null)}
+      >
         None
       </button>
       {groups.map((group) => (
         <div key={group.label}>
-          <div className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</div>
+          <div className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+            {group.label}
+          </div>
           {group.items.map((item) => {
             const key = formatSourceRef(item.ref)
             const selected = valueKey !== null && key === valueKey
@@ -43,8 +51,12 @@ export function SourcePicker(props: {
                 className={rowClassName(selected)}
               >
                 <span>{item.label}</span>
-                {item.unit !== null && <span className="text-xs text-muted-foreground">{item.unit}</span>}
-                {item.timeVarying && <Clock className="size-3 text-muted-foreground" aria-label="time-varying" />}
+                {item.unit !== null && (
+                  <span className="text-xs text-muted-foreground">{item.unit}</span>
+                )}
+                {item.timeVarying && (
+                  <Clock className="size-3 text-muted-foreground" aria-label="time-varying" />
+                )}
               </button>
             )
           })}

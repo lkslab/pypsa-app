@@ -191,14 +191,14 @@ Both steps are enforced by pre-commit. The script pins typescript 5.9.3 because 
     (`query-client.ts` is imported by `App.tsx` and the test harness). Mutations declare their invalidations
     and imperative creators take the `qc` they are given, so no write reaches into `workspace/`.
     `fetch(`, `new EventSource(` and `useMutation(` appear only under `lib/api/`; the shape rule
-    in `layers.test.ts` enforces this, along with the list of files allowed to opt a read out of
+    in `structure/layers.test.ts` enforces this, along with the list of files allowed to opt a read out of
     the error boundary with `throwOnError: false`.
   - `lib/storage.ts` is the one sanctioned direct-`localStorage` path (`readString`/`writeString`/
     `readJson`/`writeJson`): raw `localStorage` throws in a private window or on a full quota, so
     these helpers catch that and degrade to `null` / a no-op. zustand's `persist` middleware is the
     other sanctioned path; nothing else touches `localStorage` directly.
 
-**Import rules:** `src/test/layers.test.ts` holds the layer order and fails on a violation.
+**Import rules:** `src/test/structure/layers.test.ts` holds the layer order and fails on a violation.
 Imports go downward only: `lib`/`hooks` < `components` root, `ui`, `chart` <
 `stores` < `workspace` < `components/references` < `features` <
 `shell` < `App`/`main`. Type-only imports are not edges. The one permanent upward

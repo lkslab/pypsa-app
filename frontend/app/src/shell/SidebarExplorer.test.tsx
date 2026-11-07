@@ -7,12 +7,25 @@ import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/workspace"
 import { UrlSync } from "@/workspace"
 import { useShellStore } from "./store"
-import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, PROJECT, RUN, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  EMPTY_CONTENTS,
+  LIST_META,
+  NETWORK_ENTRY,
+  PROJECT,
+  RUN,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { SidebarExplorer } from "./SidebarExplorer"
 
 const PROJECTS = "/api/v1/projects/"
 
-const projectSummary = (id: string, name: string, effective_role: "owner" | "editor" | "viewer" = "owner") => ({
+const projectSummary = (
+  id: string,
+  name: string,
+  effective_role: "owner" | "editor" | "viewer" = "owner",
+) => ({
   id,
   name,
   effective_role,
@@ -24,7 +37,11 @@ const projectSummary = (id: string, name: string, effective_role: "owner" | "edi
   updated_at: "2026-01-01T00:00:00Z",
 })
 
-const projectList = (id: string, name: string, effective_role: "owner" | "editor" | "viewer" = "owner") => ({
+const projectList = (
+  id: string,
+  name: string,
+  effective_role: "owner" | "editor" | "viewer" = "owner",
+) => ({
   data: [projectSummary(id, name, effective_role)],
   meta: { ...LIST_META, total: 1, count: 1 },
 })
@@ -88,7 +105,10 @@ function renderExplorer(initialPath = "/projects/A", expanded = true, runsEnable
 
 /** The explorer with runs enabled and the given runs list for project A. */
 function renderWithRuns(runs: ReturnType<typeof runRow>[]) {
-  fetchStub.route("/api/v1/runs/", { data: runs, meta: { ...LIST_META, total: runs.length, count: runs.length } })
+  fetchStub.route("/api/v1/runs/", {
+    data: runs,
+    meta: { ...LIST_META, total: runs.length, count: runs.length },
+  })
   return renderExplorer("/projects/A", true, true)
 }
 
@@ -116,7 +136,9 @@ describe("SidebarExplorer", () => {
     const headings = screen.getAllByRole("button", { name: /^(Networks|Reports|Runs)$/ })
     expect(headings.map((h) => h.textContent)).toEqual(["Reports", "Networks", "Runs"])
     await screen.findByText("Net two")
-    expect(screen.getByRole("button", { name: "Networks" }).parentElement).toHaveTextContent("Networks2")
+    expect(screen.getByRole("button", { name: "Networks" }).parentElement).toHaveTextContent(
+      "Networks2",
+    )
     expect(screen.getByRole("button", { name: "Runs" }).parentElement).toHaveTextContent("Runs1")
   })
 
@@ -128,7 +150,10 @@ describe("SidebarExplorer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Networks" }))
 
     expect(screen.queryByText("Base case")).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Networks" })).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("button", { name: "Networks" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    )
     expect(path()).toBe("/projects/A")
   })
 
@@ -160,7 +185,9 @@ describe("SidebarExplorer", () => {
       activeProjectId: "A",
     })
     renderExplorer()
-    expect(await screen.findByRole("button", { name: /net one/i })).not.toHaveAttribute("aria-current")
+    expect(await screen.findByRole("button", { name: /net one/i })).not.toHaveAttribute(
+      "aria-current",
+    )
     expect(screen.getByRole("button", { name: /net two/i })).toHaveAttribute("aria-current", "true")
   })
 
@@ -227,7 +254,9 @@ describe("SidebarExplorer", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "New report" }))
 
-    await waitFor(() => expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]))
+    await waitFor(() =>
+      expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]),
+    )
   })
 
   it("moves a pinned row above the separator and keeps the pin across a rehydrate", async () => {
@@ -236,9 +265,15 @@ describe("SidebarExplorer", () => {
     await screen.findByText("Net one")
     expect(screen.queryByRole("separator")).not.toBeInTheDocument()
 
-    await userEvent.click(within(screen.getByTitle("Net three")).getByRole("button", { name: "Pin" }))
+    await userEvent.click(
+      within(screen.getByTitle("Net three")).getByRole("button", { name: "Pin" }),
+    )
 
-    expect(titlesInOrder(["Net one", "Net two", "Net three"])).toEqual(["Net three", "Net one", "Net two"])
+    expect(titlesInOrder(["Net one", "Net two", "Net three"])).toEqual([
+      "Net three",
+      "Net one",
+      "Net two",
+    ])
     expect(screen.getAllByRole("separator")).toHaveLength(1)
 
     const persisted = localStorage.getItem("pypsa-sidebar")!
@@ -249,7 +284,10 @@ describe("SidebarExplorer", () => {
   })
 
   it("fills a hovered run's network and fades the others", async () => {
-    routeNetworks([network("n1", "Net one", { run_id: "r1" }), network("n2", "Net two", { run_id: null })])
+    routeNetworks([
+      network("n1", "Net one", { run_id: "r1" }),
+      network("n2", "Net two", { run_id: null }),
+    ])
     renderWithRuns([runRow("r1", "config/one.yaml")])
     await screen.findByText("Net one")
     await screen.findByTitle(/one.yaml/)
@@ -274,7 +312,10 @@ describe("SidebarExplorer", () => {
     fetchStub.route("/api/v1/projects/B/contents", EMPTY_CONTENTS)
     fetchStub.route("/api/v1/projects/B/networks", { data: [] })
     fetchStub.route("/api/v1/projects/B", { ...PROJECT, id: "B", name: "Beta" })
-    fetchStub.route("/api/v1/runs/", { data: [runRow("r1", "config/a.yaml")], meta: { ...LIST_META, total: 1, count: 1 } })
+    fetchStub.route("/api/v1/runs/", {
+      data: [runRow("r1", "config/a.yaml")],
+      meta: { ...LIST_META, total: 1, count: 1 },
+    })
     // B's runs never answer, so only a placeholder could fill its list.
     const stubbed = globalThis.fetch
     vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {

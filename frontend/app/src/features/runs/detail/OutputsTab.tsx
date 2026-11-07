@@ -27,7 +27,10 @@ export function OutputsTab({
             <div className="mb-2 text-sm font-medium">Networks from this run</div>
             <div className="flex flex-col gap-1">
               {networks.map((n) => (
-                <div key={n.path} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
+                <div
+                  key={n.path}
+                  className="flex items-center gap-2 border-b py-1.5 last:border-b-0"
+                >
                   <span className="truncate">{n.name}</span>
                   <Button
                     variant="outline"

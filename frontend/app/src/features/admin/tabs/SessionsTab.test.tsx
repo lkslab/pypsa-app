@@ -67,13 +67,19 @@ describe("SessionsTab", () => {
   })
 
   it("shows an empty state with no sessions", async () => {
-    http.route("/api/v1/admin/sessions", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
+    http.route("/api/v1/admin/sessions", {
+      data: [],
+      meta: { count: 0, limit: 25, offset: 0, total: 0 },
+    })
     renderApp(<SessionsTab />, { stub: http })
     expect(await screen.findByText("No assistant sessions")).toBeInTheDocument()
   })
 
   it("offers to clear filters when q matches nothing", async () => {
-    http.route("/api/v1/admin/sessions", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
+    http.route("/api/v1/admin/sessions", {
+      data: [],
+      meta: { count: 0, limit: 25, offset: 0, total: 0 },
+    })
     renderApp(<SessionsTab />, { stub: http, route: "/?q=zzz" })
     expect(await screen.findByText("No sessions match this filter.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()

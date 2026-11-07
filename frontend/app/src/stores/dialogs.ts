@@ -21,7 +21,12 @@ export type DialogRequest =
   /** The Chart slash item's picker; `insert` replaces the block the item was invoked on, bound to the caller's editor. */
   | { kind: "insert-chart"; projectId: string; insert: (directive: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. `discard` is the close the workspace deferred. */
-  | { kind: "discard-tab"; tabs: { key: string; desc: TabDescriptor }[]; mode: "close" | "closeOthers"; discard: () => void }
+  | {
+      kind: "discard-tab"
+      tabs: { key: string; desc: TabDescriptor }[]
+      mode: "close" | "closeOthers"
+      discard: () => void
+    }
   | { kind: "delete-user"; id: string; label: string }
   /** `admin` picks the /admin endpoint and cache, for the same dialog. */
   | { kind: "delete-session"; id: string; label: string; admin?: boolean }
@@ -62,4 +67,5 @@ export const useDialogStore = create<DialogStore>((set) => ({
 
 export const showDialog = (dialog: DialogRequest) => useDialogStore.getState().show(dialog)
 
-export const openSettings = (section?: SettingsSectionId) => showDialog({ kind: "settings", section })
+export const openSettings = (section?: SettingsSectionId) =>
+  showDialog({ kind: "settings", section })

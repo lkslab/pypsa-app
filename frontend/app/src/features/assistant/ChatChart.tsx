@@ -42,7 +42,11 @@ export function ChatChart({ part }: { part: ChartPart }) {
           title: part.title || "chart",
           extra: (
             <>
-              <IconButton label={copied ? "Copied" : "Copy directive"} type="button" onClick={copyDirective}>
+              <IconButton
+                label={copied ? "Copied" : "Copy directive"}
+                type="button"
+                onClick={copyDirective}
+              >
                 {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
               </IconButton>
               <AddToReportButton directive={part.directive} />
@@ -51,7 +55,9 @@ export function ChatChart({ part }: { part: ChartPart }) {
         }}
         className={CHART_PILL_HOVER_REVEAL_CLASSES}
       />
-      {part.title && <div className="mb-1 pr-24 text-sm font-medium text-foreground">{part.title}</div>}
+      {part.title && (
+        <div className="mb-1 pr-24 text-sm font-medium text-foreground">{part.title}</div>
+      )}
       <ChartView
         projectId={part.project_id}
         definition={part.definition}

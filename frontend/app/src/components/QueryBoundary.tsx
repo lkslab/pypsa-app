@@ -53,7 +53,11 @@ export function QueryBoundary({
           fallback={(error, resetBoundary) => {
             if (isNotFound(error)) {
               return framed(
-                <NotFoundFallback error={error as ApiError} notFound={notFound} onNotFound={onNotFound} />
+                <NotFoundFallback
+                  error={error as ApiError}
+                  notFound={notFound}
+                  onNotFound={onNotFound}
+                />,
               )
             }
             if (error instanceof ApiError) {
@@ -65,7 +69,7 @@ export function QueryBoundary({
                     reset()
                     resetBoundary()
                   }}
-                />
+                />,
               )
             }
             return framed(
@@ -75,7 +79,7 @@ export function QueryBoundary({
                   reset()
                   resetBoundary()
                 }}
-              />
+              />,
             )
           }}
         >

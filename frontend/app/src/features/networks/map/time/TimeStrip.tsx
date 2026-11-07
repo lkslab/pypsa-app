@@ -37,12 +37,29 @@ function fracOf(time: number, axis: Axis): number {
 }
 
 /** One tick/band layer, individual ticks above (`bucket`) or below (`snapshot`) the baseline, or a single density band once ticks would sit too close together. */
-function TickLayer({ layout, kind, width }: { layout: TickLayout; kind: "bucket" | "snapshot"; width: number }) {
+function TickLayer({
+  layout,
+  kind,
+  width,
+}: {
+  layout: TickLayout
+  kind: "bucket" | "snapshot"
+  width: number
+}) {
   const above = kind === "bucket"
   const y1 = above ? BASELINE_Y - TICK_LEN : BASELINE_Y
   const y2 = above ? BASELINE_Y : BASELINE_Y + TICK_LEN
   if (layout.kind === "band") {
-    return <rect data-band={kind} x={0} y={y1} width={width} height={TICK_LEN} className="fill-muted-foreground/20" />
+    return (
+      <rect
+        data-band={kind}
+        x={0}
+        y={y1}
+        width={width}
+        height={TICK_LEN}
+        className="fill-muted-foreground/20"
+      />
+    )
   }
   return (
     <>
@@ -161,7 +178,12 @@ export function TimeStrip(props: {
   /** Commits on release of the arrow keys `onSliderKeyDown` handles - a Tab
    * landing focus on the slider must not commit a selection nobody chose. */
   const onSliderKeyUp = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowDown") {
+    if (
+      e.key === "ArrowRight" ||
+      e.key === "ArrowUp" ||
+      e.key === "ArrowLeft" ||
+      e.key === "ArrowDown"
+    ) {
       commitPending()
     }
   }
@@ -175,7 +197,13 @@ export function TimeStrip(props: {
   return (
     <div className="flex shrink-0 flex-col border-t bg-background">
       <div className="flex flex-wrap items-center gap-3 px-3 pt-2 text-xs">
-        <ToggleGroup variant="outline" spacing={0} size="sm" value={[value.step]} onValueChange={onToggleChange}>
+        <ToggleGroup
+          variant="outline"
+          spacing={0}
+          size="sm"
+          value={[value.step]}
+          onValueChange={onToggleChange}
+        >
           {axis.offered.map((step) => (
             <ToggleGroupItem key={step} value={step} aria-label={STEP_LABEL[step]}>
               {STEP_LABEL[step]}
@@ -238,13 +266,7 @@ export function TimeStrip(props: {
                   className="stroke-primary"
                   strokeWidth={2}
                 />
-                <circle
-                  data-current
-                  cx={currentX}
-                  cy={BASELINE_Y}
-                  r={5}
-                  className="fill-primary"
-                />
+                <circle data-current cx={currentX} cy={BASELINE_Y} r={5} className="fill-primary" />
               </>
             )}
           </svg>

@@ -52,7 +52,12 @@ describe("lassoHits", () => {
 
 describe("boundsOf", () => {
   it("spans every position", () => {
-    expect(boundsOf(square.map((p) => p.position))).toEqual({ west: 0, south: 0, east: 20, north: 20 })
+    expect(boundsOf(square.map((p) => p.position))).toEqual({
+      west: 0,
+      south: 0,
+      east: 20,
+      north: 20,
+    })
   })
 
   it("is null with no positions", () => {

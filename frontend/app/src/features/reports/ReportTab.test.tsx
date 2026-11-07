@@ -70,7 +70,10 @@ function Harness() {
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <QueryBoundary notFound={null} onNotFound={() => useTabStore.getState().close("g1", entry.key)}>
+      <QueryBoundary
+        notFound={null}
+        onNotFound={() => useTabStore.getState().close("g1", entry.key)}
+      >
         <OwnerGuard groupId="g1" entry={entry}>
           <QueryBoundary>
             <ReportTab />
@@ -93,7 +96,10 @@ const seedTab = () => {
   useTabStore.setState({
     activeProjectId: PROJECT_ID,
     projects: {
-      [PROJECT_ID]: { groups: [{ id: "g1", entries: [entry], activeKey: TAB_KEY }], focusedGroupId: "g1" },
+      [PROJECT_ID]: {
+        groups: [{ id: "g1", entries: [entry], activeKey: TAB_KEY }],
+        focusedGroupId: "g1",
+      },
     },
   })
 }
@@ -166,7 +172,10 @@ describe("ReportTab", () => {
     await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
     liveEditor().chain().focus("end").insertContent(" Mine.").run()
 
-    const server = report({ markdown: "## Section\n\nTheir text.", updated_at: "2026-08-04T11:00:00" })
+    const server = report({
+      markdown: "## Section\n\nTheir text.",
+      updated_at: "2026-08-04T11:00:00",
+    })
     http.reply({ detail: "This report changed since you opened it.", report: server }, 409)
     await vi.advanceTimersByTimeAsync(900)
 
@@ -325,7 +334,9 @@ describe("ReportTab", () => {
     expect(screen.queryByText("Mine, unsaved.")).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: "Discard" }))
-    expect(screen.queryByText("Edits from an earlier session were not saved.")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Edits from an earlier session were not saved."),
+    ).not.toBeInTheDocument()
     expect(peekStash(REPORT_ID)).toBeUndefined()
   })
 
@@ -486,7 +497,9 @@ describe("ReportTab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Stop" }))
 
     await waitFor(() =>
-      expect(apiRequests(http).some((r) => r.method === "POST" && r.path === STOP_ROUTE)).toBe(true),
+      expect(apiRequests(http).some((r) => r.method === "POST" && r.path === STOP_ROUTE)).toBe(
+        true,
+      ),
     )
   })
 
@@ -521,7 +534,9 @@ describe("ReportTab", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Clear outputs" }))
 
     await waitFor(() =>
-      expect(apiRequests(http).some((r) => r.method === "DELETE" && r.path === OUTPUTS_ROUTE)).toBe(true),
+      expect(apiRequests(http).some((r) => r.method === "DELETE" && r.path === OUTPUTS_ROUTE)).toBe(
+        true,
+      ),
     )
   })
 
@@ -532,7 +547,9 @@ describe("ReportTab", () => {
       report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }),
     )
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [
+        { hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] },
+      ],
       run: null,
     })
     setup()
@@ -544,7 +561,9 @@ describe("ReportTab", () => {
     // Present but inert, the same "disabled, not hidden" pattern the menu's
     // other write actions (Swap network, Delete report) already follow for a
     // role that can't use them.
-    expect(await screen.findByRole("menuitem", { name: "Clear outputs" })).toHaveAttribute("data-disabled")
+    expect(await screen.findByRole("menuitem", { name: "Clear outputs" })).toHaveAttribute(
+      "data-disabled",
+    )
     await userEvent.keyboard("{Escape}")
 
     await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
@@ -564,7 +583,9 @@ describe("ReportTab", () => {
       report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }),
     )
     http.route(OUTPUTS_ROUTE, {
-      cells: [{ hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] }],
+      cells: [
+        { hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] },
+      ],
       run: {
         state: "running",
         started: "2026-08-04T10:00:00Z",

@@ -7,7 +7,14 @@
 import { act, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { describe, expect, it } from "vitest"
-import { LIST_META, clickToastAction, renderAppHook, stubFetch, testQueryClient, toasts } from "@/test/query-harness"
+import {
+  LIST_META,
+  clickToastAction,
+  renderAppHook,
+  stubFetch,
+  testQueryClient,
+  toasts,
+} from "@/test/query-harness"
 import { useRunCompletionNotices } from "./use-run-notices"
 
 const RUNS_KEY = ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }]
@@ -46,7 +53,10 @@ describe("useRunCompletionNotices", () => {
     })
 
     await waitFor(() => expect(toasts()).toHaveLength(1))
-    expect(toasts()[0]).toMatchObject({ kind: "success", message: expect.stringContaining("pypsa-eur") })
+    expect(toasts()[0]).toMatchObject({
+      kind: "success",
+      message: expect.stringContaining("pypsa-eur"),
+    })
   })
 
   it("never toasts an agent-dispatched run, even alongside a manual one", async () => {
@@ -56,14 +66,20 @@ describe("useRunCompletionNotices", () => {
 
     act(() => {
       client.setQueryData(RUNS_KEY, {
-        data: [{ ...manual, status: "COMPLETED" }, { ...agent, status: "COMPLETED" }],
+        data: [
+          { ...manual, status: "COMPLETED" },
+          { ...agent, status: "COMPLETED" },
+        ],
         meta: {},
       })
     })
 
     await waitFor(() => expect(toasts()).toHaveLength(1))
     // The one toast is the manual run, the agent run never announces itself here.
-    expect(toasts()[0]).toMatchObject({ kind: "success", message: expect.stringContaining("pypsa-eur") })
+    expect(toasts()[0]).toMatchObject({
+      kind: "success",
+      message: expect.stringContaining("pypsa-eur"),
+    })
     expect(toasts().filter((t) => t.kind === "error")).toEqual([])
   })
 

@@ -20,7 +20,9 @@ const DAY = 24 * HOUR
 
 /** `count` ISO strings `stepMs` apart from `startMs`, offset-less like the server's naive timestamps. */
 function isoRange(startMs: number, count: number, stepMs: number): string[] {
-  return Array.from({ length: count }, (_, i) => new Date(startMs + i * stepMs).toISOString().slice(0, 19))
+  return Array.from({ length: count }, (_, i) =>
+    new Date(startMs + i * stepMs).toISOString().slice(0, 19),
+  )
 }
 
 /**
@@ -76,7 +78,9 @@ function rankAxis(count: number): Axis {
 
 describe("axisOf", () => {
   it("is null when the horizon is null", () => {
-    expect(axisOf({ datetime: true, horizon: null, snapshots: [], steps: {}, offered: [] })).toBeNull()
+    expect(
+      axisOf({ datetime: true, horizon: null, snapshots: [], steps: {}, offered: [] }),
+    ).toBeNull()
   })
 
   it("parses a timestamp axis via epoch ms, offset-less values as UTC", () => {
@@ -196,7 +200,11 @@ describe("parseSelection / formatSelection round trip", () => {
 
   it("reads a step the response does not offer as ALL", () => {
     const monthly = axisOf(
-      snapshotsResponse("2013-03-05T00:00:00Z", 5, 672, { M: ["2013-03-01T00:00:00"] }, ["all", "M", "snapshot"]),
+      snapshotsResponse("2013-03-05T00:00:00Z", 5, 672, { M: ["2013-03-01T00:00:00"] }, [
+        "all",
+        "M",
+        "snapshot",
+      ]),
     )!
     expect(parseSelection("D/2013-03-01T00:00:00.000Z", monthly)).toEqual(ALL)
   })
@@ -232,7 +240,13 @@ describe("requestFor", () => {
 
   it("gives the [0, 48) block for indices 0..47 at snapshot", () => {
     const starts = bucketStarts(a, "snapshot")
-    const expected = { step: "snapshot", window: { start: new Date(starts[0]!).toISOString(), end: new Date(starts[48]!).toISOString() } }
+    const expected = {
+      step: "snapshot",
+      window: {
+        start: new Date(starts[0]!).toISOString(),
+        end: new Date(starts[48]!).toISOString(),
+      },
+    }
     expect(requestFor({ step: "snapshot", index: 0 }, a)).toEqual(expected)
     expect(requestFor({ step: "snapshot", index: 47 }, a)).toEqual(expected)
   })
@@ -257,7 +271,10 @@ describe("requestFor", () => {
   })
 
   it("is null on a non-timestamp axis regardless of step", () => {
-    expect(requestFor({ step: "snapshot", index: 0 }, rankAxis(60))).toEqual({ step: "snapshot", window: null })
+    expect(requestFor({ step: "snapshot", index: 0 }, rankAxis(60))).toEqual({
+      step: "snapshot",
+      window: null,
+    })
   })
 })
 
@@ -306,14 +323,25 @@ describe("frameValues", () => {
       component: null,
       carrier: null,
       steps: { start: ["s0", "s1", "s2"], weight: [24, 24, 24] },
-      values: [[1, 2], [3, 4], [5, 6]],
+      values: [
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ],
     }
     expect(frameValues(values, 1)).toEqual([3, 4])
   })
 })
 
 describe("tickLayout", () => {
-  const a: Axis = { datetime: false, snapshots: [], start: 0, end: 1000, buckets: { M: [], W: [], D: [] }, offered: [] }
+  const a: Axis = {
+    datetime: false,
+    snapshots: [],
+    start: 0,
+    end: 1000,
+    buckets: { M: [], W: [], D: [] },
+    offered: [],
+  }
 
   it("gives ticks when width/n is not below BAND_PX", () => {
     const times = Array.from({ length: 200 }, (_, i) => i * 5)
@@ -333,7 +361,9 @@ describe("tickLayout", () => {
 
 describe("densityText", () => {
   it("is the snapshot count", () => {
-    expect(densityText(axisOf(snapshotsResponse("2013-03-05T00:00:00Z", 48, 1))!)).toBe("48 snapshots")
+    expect(densityText(axisOf(snapshotsResponse("2013-03-05T00:00:00Z", 48, 1))!)).toBe(
+      "48 snapshots",
+    )
   })
 
   it("is the snapshot count on a non-timestamp axis too", () => {

@@ -1,7 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { act, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { RUN, RUN_JOBS, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  RUN,
+  RUN_JOBS,
+  apiRequests,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import type { RunResponse } from "@/lib/api/types"
 import { TabProvider } from "@/workspace"
 import { useTabStore } from "@/workspace"
@@ -25,7 +32,19 @@ beforeEach(() => {
     activeProjectId: "p1",
     projects: {
       p1: {
-        groups: [{ id: "g1", entries: [{ key: TAB_KEY, desc: { kind: "run", runId: RUN_ID, projectId: "p1" }, state: { fields: {}, scratch: {} } }], activeKey: TAB_KEY }],
+        groups: [
+          {
+            id: "g1",
+            entries: [
+              {
+                key: TAB_KEY,
+                desc: { kind: "run", runId: RUN_ID, projectId: "p1" },
+                state: { fields: {}, scratch: {} },
+              },
+            ],
+            activeKey: TAB_KEY,
+          },
+        ],
         focusedGroupId: "g1",
       },
     },
@@ -237,9 +256,7 @@ describe("JobsTab", () => {
     renderTab()
 
     expect(await screen.findByText("No job records for this run")).toBeInTheDocument()
-    expect(
-      screen.getByText(/Snakemake 8 or a run that never started/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Snakemake 8 or a run that never started/)).toBeInTheDocument()
   })
 
   it("shows a cached badge and the Dim cached switch, and the per_sample lane's cached count", async () => {
@@ -251,9 +268,7 @@ describe("JobsTab", () => {
     // cell, so the assertions below pin both: one outside any table cell
     // (the header badge), one scoped into that lane's own <td>.
     expect(screen.getAllByText("1 cached")).toHaveLength(2)
-    expect(
-      screen.getAllByText("1 cached").find((el) => !el.closest("td")),
-    ).toBeDefined()
+    expect(screen.getAllByText("1 cached").find((el) => !el.closest("td"))).toBeDefined()
     expect(screen.getByRole("switch", { name: "Dim cached" })).toBeInTheDocument()
     expect(screen.getByText("2/2").closest("td")).toHaveTextContent("1 cached")
     expect(screen.getByText("Cached")).toBeInTheDocument()

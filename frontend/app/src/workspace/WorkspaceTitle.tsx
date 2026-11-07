@@ -27,5 +27,9 @@ function ProjectTitle({ projectId }: { projectId: string | undefined }) {
 export function WorkspaceTitle(): ReactElement {
   const { projectId } = useParams()
   const desc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
-  return desc ? <TabTitle key={desc.kind} desc={desc} projectId={projectId} /> : <ProjectTitle projectId={projectId} />
+  return desc ? (
+    <TabTitle key={desc.kind} desc={desc} projectId={projectId} />
+  ) : (
+    <ProjectTitle projectId={projectId} />
+  )
 }

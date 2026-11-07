@@ -36,21 +36,30 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
   const totals = data.pies.map((pie) => pie.slices.reduce((sum, slice) => sum + slice.value, 0))
   const largest = Math.max(...totals)
   if (!(largest > 0)) throw new Error("every bus has zero capacity; nothing to draw")
-  const carriers = [...new Set(data.pies.flatMap((pie) => pie.slices.map((slice) => slice.carrier)))]
-  const legend = houseLegend(carriers, (carrier) => style.nameFor(carrier, "carrier"), width, style.theme)
-  const series = data.pies.map(
-    (pie, i): PieSeriesOption => ({
-      type: "pie",
-      name: pie.bus,
-      coordinateSystem: "geo",
-      center: [pie.lon, pie.lat],
-      radius: Math.max(MIN_RADIUS, radiusFor(totals[i]!, largest, CAPACITY_MAX_RADIUS_PX)),
-      label: { show: false },
-      labelLine: { show: false },
-      emphasis: { scale: false },
-      data: pie.slices.map((slice) => ({ name: slice.carrier, value: slice.value, itemStyle: { color: style.colorFor(slice.carrier, "carrier") } })),
-    }),
+  const carriers = [
+    ...new Set(data.pies.flatMap((pie) => pie.slices.map((slice) => slice.carrier))),
+  ]
+  const legend = houseLegend(
+    carriers,
+    (carrier) => style.nameFor(carrier, "carrier"),
+    width,
+    style.theme,
   )
+  const series = data.pies.map((pie, i): PieSeriesOption => ({
+    type: "pie",
+    name: pie.bus,
+    coordinateSystem: "geo",
+    center: [pie.lon, pie.lat],
+    radius: Math.max(MIN_RADIUS, radiusFor(totals[i]!, largest, CAPACITY_MAX_RADIUS_PX)),
+    label: { show: false },
+    labelLine: { show: false },
+    emphasis: { scale: false },
+    data: pie.slices.map((slice) => ({
+      name: slice.carrier,
+      value: slice.value,
+      itemStyle: { color: style.colorFor(slice.carrier, "carrier") },
+    })),
+  }))
   const geo: GeoComponentOption = {
     map: data.basemap,
     roam: false,

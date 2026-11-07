@@ -51,7 +51,10 @@ export function legendReferences(
   const full = ladderFloor(maxTotal)
   const quarter = ladderFloor(maxTotal / 4)
   const values = maxTotal <= 0 ? [] : full === quarter ? [full] : [full, quarter]
-  const circles = values.map((value) => ({ value, radiusPx: radiusFor(value, maxTotal, maxRadiusPx) }))
+  const circles = values.map((value) => ({
+    value,
+    radiusPx: radiusFor(value, maxTotal, maxRadiusPx),
+  }))
 
   let line: { value: number; widthPx: number } | null = null
   if (maxBranch !== 0) {

@@ -8,7 +8,13 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useTabStore } from "@/workspace"
 import { useActiveSessions } from "@/features/assistant"
-import { apiRequests, renderApp, stubClipboard, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  apiRequests,
+  renderApp,
+  stubClipboard,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { FeedbackDialog } from "./FeedbackDialog"
 
 let http: FetchStub

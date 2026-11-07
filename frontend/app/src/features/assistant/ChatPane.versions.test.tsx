@@ -2,7 +2,19 @@
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
-import { MESSAGES_PATH, type TestMessage, assistantMessage, http, isSend, settled, setup, source, streamingMessage, installChatPaneLifecycle, userMessage } from "./chat-pane.test.fixtures"
+import {
+  MESSAGES_PATH,
+  type TestMessage,
+  assistantMessage,
+  http,
+  isSend,
+  settled,
+  setup,
+  source,
+  streamingMessage,
+  installChatPaneLifecycle,
+  userMessage,
+} from "./chat-pane.test.fixtures"
 
 installChatPaneLifecycle()
 
@@ -44,11 +56,18 @@ describe("ChatPane regenerate and versions", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }))
 
-    await waitFor(() => expect(http.requests.some((r) => r.method === "POST" && r.path === REGENERATE)).toBe(true))
+    await waitFor(() =>
+      expect(http.requests.some((r) => r.method === "POST" && r.path === REGENERATE)).toBe(true),
+    )
     expect(http.requests.some(isSend)).toBe(false)
 
     // The new reply replaces the shown one for the same prompt, queued and live.
-    act(() => source().emit({ event: "message", message: assistantMessage({ id: "a3", status: "queued", prompt_id: "u2" }) }))
+    act(() =>
+      source().emit({
+        event: "message",
+        message: assistantMessage({ id: "a3", status: "queued", prompt_id: "u2" }),
+      }),
+    )
     await waitFor(() => expect(screen.queryByText("Second answer")).toBeNull())
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
@@ -87,7 +106,9 @@ describe("ChatPane regenerate and versions", () => {
     hangRequests((r) => r.method === "PUT" && r.url.endsWith("/active-version"))
     await userEvent.click(await screen.findByRole("button", { name: "Previous version" }))
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled())
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Previous version" })).toBeDisabled(),
+    )
     expect(screen.getByRole("button", { name: "Next version" })).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull()
   })
@@ -102,12 +123,18 @@ describe("ChatPane regenerate and versions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Previous version" }))
 
     await waitFor(() =>
-      expect(http.requests.find((r) => r.method === "PUT" && r.path === ACTIVE)?.body).toEqual({ index: 1 }),
+      expect(http.requests.find((r) => r.method === "PUT" && r.path === ACTIVE)?.body).toEqual({
+        index: 1,
+      }),
     )
     act(() =>
       source().emit({
         event: "message",
-        message: reply("a2b", "Older answer", { prompt_id: "u2", version_index: 1, version_count: 2 }),
+        message: reply("a2b", "Older answer", {
+          prompt_id: "u2",
+          version_index: 1,
+          version_count: 2,
+        }),
       }),
     )
 

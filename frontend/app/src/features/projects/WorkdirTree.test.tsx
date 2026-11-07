@@ -9,7 +9,13 @@
 import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { apiRequests, renderApp, stubFetch, type FetchStub, type RecordedRequest } from "@/test/query-harness"
+import {
+  apiRequests,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+  type RecordedRequest,
+} from "@/test/query-harness"
 import { WorkdirTree } from "./WorkdirTree"
 
 const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -147,7 +153,9 @@ describe("WorkdirTree", () => {
     await screen.findByText("base.nc")
 
     for (const name of ["base.nc", "config.yaml"]) {
-      await userEvent.click(within(screen.getByTitle(name)).getByRole("button", { name: /actions/i }))
+      await userEvent.click(
+        within(screen.getByTitle(name)).getByRole("button", { name: /actions/i }),
+      )
       expect(await screen.findByRole("menuitem", { name: /download/i })).toBeInTheDocument()
       expect(screen.queryByRole("menuitem", { name: /promote/i })).not.toBeInTheDocument()
       await userEvent.keyboard("{Escape}")

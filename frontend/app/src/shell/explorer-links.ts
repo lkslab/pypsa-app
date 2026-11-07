@@ -13,7 +13,9 @@ export type RowLink = "fill" | "fade" | undefined
 export const linkKey = (ref: LinkRef): string => `${ref.kind}:${ref.id}`
 
 /** Links are symmetric: each entry's links point back at it. */
-export function buildLinkIndex(entries: readonly { ref: LinkRef; links: readonly LinkRef[] }[]): LinkIndex {
+export function buildLinkIndex(
+  entries: readonly { ref: LinkRef; links: readonly LinkRef[] }[],
+): LinkIndex {
   const index = new Map<string, Set<string>>()
   const add = (a: LinkRef, b: LinkRef) => {
     const key = linkKey(a)

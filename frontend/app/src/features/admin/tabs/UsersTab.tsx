@@ -105,7 +105,9 @@ export function UsersTab() {
       rowMenu={(u) => (
         <div className="flex justify-end">
           <DropdownMenu>
-            <DropdownMenuTrigger render={<IconButton label="User actions" size="icon" className="size-7" />}>
+            <DropdownMenuTrigger
+              render={<IconButton label="User actions" size="icon" className="size-7" />}
+            >
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

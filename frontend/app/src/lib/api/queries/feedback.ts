@@ -6,7 +6,13 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, unwrap, unwrapVoid } from "../client"
 import type { ApiError } from "../errors"
-import type { AgentSessionView, FeedbackCreate, FeedbackListResponse, FeedbackResponse, FeedbackTag } from "../types"
+import type {
+  AgentSessionView,
+  FeedbackCreate,
+  FeedbackListResponse,
+  FeedbackResponse,
+  FeedbackTag,
+} from "../types"
 import type { paths } from "../schema"
 import { agentKeys } from "./agent"
 import { showApiError } from "./shared"
@@ -15,7 +21,9 @@ export const feedbackKeys = {
   list: (params: AdminFeedbackListParams) => ["feedback", params],
 }
 
-export type AdminFeedbackListParams = NonNullable<paths["/api/v1/admin/feedback"]["get"]["parameters"]["query"]>
+export type AdminFeedbackListParams = NonNullable<
+  paths["/api/v1/admin/feedback"]["get"]["parameters"]["query"]
+>
 
 /** Writes `rating` onto one row of the cached session view, snapshotting the previous view for rollback. */
 function writeRating(

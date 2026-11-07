@@ -66,7 +66,13 @@ export interface ChartPillActions {
   extra?: ReactNode
 }
 
-function EditDirective({ directive, onSave }: { directive: string; onSave: (directive: string) => string | null }) {
+function EditDirective({
+  directive,
+  onSave,
+}: {
+  directive: string
+  onSave: (directive: string) => string | null
+}) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(directive)
   const [error, setError] = useState<string | null>(null)
@@ -82,7 +88,9 @@ function EditDirective({ directive, onSave }: { directive: string; onSave: (dire
         }
       }}
     >
-      <PopoverTrigger render={<IconButton label="Edit directive" variant="ghost" size="icon-sm" shape="pill" />}>
+      <PopoverTrigger
+        render={<IconButton label="Edit directive" variant="ghost" size="icon-sm" shape="pill" />}
+      >
         <Pencil />
       </PopoverTrigger>
       <PopoverContent className="w-96 gap-2">
@@ -114,7 +122,13 @@ function EditDirective({ directive, onSave }: { directive: string; onSave: (dire
   )
 }
 
-function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: WidthClass) => void }) {
+function WidthControl({
+  value,
+  onChange,
+}: {
+  value: WidthClass
+  onChange: (w: WidthClass) => void
+}) {
   return (
     <div className="flex items-center gap-0.5" role="group" aria-label="Chart width">
       {ROW_WIDTHS.map((w) => (
@@ -124,7 +138,9 @@ function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: Wi
           aria-pressed={value === w}
           className={cn(
             "rounded-full px-2 py-1 text-xs font-normal",
-            value === w ? "bg-secondary text-secondary-foreground" : "text-muted-foreground hover:bg-muted",
+            value === w
+              ? "bg-secondary text-secondary-foreground"
+              : "text-muted-foreground hover:bg-muted",
           )}
           onClick={() => onChange(w)}
         >
@@ -143,7 +159,11 @@ function FullscreenChart({ payload }: { payload: ChartRenderResponse }) {
     if (!size) return { option: null, problem: null }
     try {
       const style = chartStyle(payload, isDark)
-      return { option: compileChart(payload, { width: size.width, height: size.height, isDark, style }).option, problem: null }
+      return {
+        option: compileChart(payload, { width: size.width, height: size.height, isDark, style })
+          .option,
+        problem: null,
+      }
     } catch (error) {
       return { option: null, problem: error instanceof Error ? error.message : String(error) }
     }
@@ -153,7 +173,10 @@ function FullscreenChart({ payload }: { payload: ChartRenderResponse }) {
     <div ref={ref} className="h-full w-full">
       {option && <EChart option={option} />}
       {problem && (
-        <div role="alert" className="flex h-full items-center justify-center text-sm text-destructive">
+        <div
+          role="alert"
+          className="flex h-full items-center justify-center text-sm text-destructive"
+        >
           {problem}
         </div>
       )}
@@ -228,7 +251,13 @@ export function ChartPill({
       )}
 
       {edit && (
-        <IconButton label="Delete" variant="ghost" size="icon-sm" shape="pill" onClick={edit.onDelete}>
+        <IconButton
+          label="Delete"
+          variant="ghost"
+          size="icon-sm"
+          shape="pill"
+          onClick={edit.onDelete}
+        >
           <Trash2 />
         </IconButton>
       )}
@@ -240,7 +269,9 @@ export function ChartPill({
           <DialogHeader>
             <DialogTitle>{actions.title}</DialogTitle>
           </DialogHeader>
-          <div className="min-h-0 flex-1">{fullscreen && payload && <FullscreenChart payload={payload} />}</div>
+          <div className="min-h-0 flex-1">
+            {fullscreen && payload && <FullscreenChart payload={payload} />}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

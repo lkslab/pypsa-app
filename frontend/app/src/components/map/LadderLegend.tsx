@@ -41,9 +41,17 @@ function CircleReferences({
         return (
           <g key={c.value}>
             {split ? (
-              <path d={upperSemicirclePath(cx, baseline, c.radiusPx)} className="fill-none stroke-foreground/50" />
+              <path
+                d={upperSemicirclePath(cx, baseline, c.radiusPx)}
+                className="fill-none stroke-foreground/50"
+              />
             ) : (
-              <circle cx={cx} cy={baseline - c.radiusPx} r={c.radiusPx} className="fill-none stroke-foreground/50" />
+              <circle
+                cx={cx}
+                cy={baseline - c.radiusPx}
+                r={c.radiusPx}
+                className="fill-none stroke-foreground/50"
+              />
             )}
             <line x1={cx} y1={top} x2={labelX - 3} y2={top} className="stroke-foreground/30" />
             <text x={labelX} y={top} dominantBaseline="central" className="fill-current text-2xs">
@@ -73,12 +81,25 @@ export function LadderLegend(props: {
   return (
     <div className="flex flex-col gap-1">
       {circles.length > 0 && (
-        <CircleReferences circles={circles} split={split} unit={unit} maxRadiusPx={maxRadiusPx} format={format} />
+        <CircleReferences
+          circles={circles}
+          split={split}
+          unit={unit}
+          maxRadiusPx={maxRadiusPx}
+          format={format}
+        />
       )}
       {line && (
         <div className="flex items-center gap-2 text-2xs text-muted-foreground">
           <svg data-slot="line-reference" width={LINE_SAMPLE_PX} height={12} className="shrink-0">
-            <line x1={0} y1={6} x2={LINE_SAMPLE_PX} y2={6} strokeWidth={line.widthPx} className="stroke-foreground/50" />
+            <line
+              x1={0}
+              y1={6}
+              x2={LINE_SAMPLE_PX}
+              y2={6}
+              strokeWidth={line.widthPx}
+              className="stroke-foreground/50"
+            />
           </svg>
           {format(line.value, lineUnit ?? unit)}
         </div>

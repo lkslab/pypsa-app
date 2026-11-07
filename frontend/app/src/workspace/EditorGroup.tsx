@@ -44,12 +44,17 @@ function ContentDropZone({ groupId, children }: { groupId: string; children: Rea
         // the same layout — don't even light up.
         const groups = groupsOf(useTabStore.getState())
         const from = groups.find((g) => g.id === source.data.groupId)
-        return !(groups.length === 1 && source.data.groupId === groupId && from?.entries.length === 1)
+        return !(
+          groups.length === 1 &&
+          source.data.groupId === groupId &&
+          from?.entries.length === 1
+        )
       },
       getData: ({ input, element }): ContentDropData => {
         const soleGroup = groupsOf(useTabStore.getState()).length === 1
         const rect = element.getBoundingClientRect()
-        const region = soleGroup && input.clientX > rect.left + rect.width / 2 ? "split-right" : "center"
+        const region =
+          soleGroup && input.clientX > rect.left + rect.width / 2 ? "split-right" : "center"
         return { type: "content", groupId, region }
       },
       onDrag: ({ self, source }) => {
@@ -107,13 +112,7 @@ export function EmptyEditor() {
  * workbench; one that merely lacks an active tab is showing an unresolvable
  * URL, which is exactly the notFound case.
  */
-export function EditorGroup({
-  group,
-  notFound = false,
-}: {
-  group: TabGroup
-  notFound?: boolean
-}) {
+export function EditorGroup({ group, notFound = false }: { group: TabGroup; notFound?: boolean }) {
   const isFocused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
   const entry = activeEntry(group)
   const Content = entry && kindOf(entry.desc).content

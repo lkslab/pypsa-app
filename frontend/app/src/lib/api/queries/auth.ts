@@ -68,7 +68,8 @@ export function useChangePassword() {
  */
 export function useLogin() {
   return useMutation({
-    mutationFn: async (body: LoginRequest) => unwrap(await api.POST("/api/v1/auth/login", { body })),
+    mutationFn: async (body: LoginRequest) =>
+      unwrap(await api.POST("/api/v1/auth/login", { body })),
   })
 }
 
@@ -81,6 +82,7 @@ export function useRegister() {
 
 export function useSetup() {
   return useMutation({
-    mutationFn: async (body: SetupRequest) => unwrap(await api.POST("/api/v1/auth/setup", { body })),
+    mutationFn: async (body: SetupRequest) =>
+      unwrap(await api.POST("/api/v1/auth/setup", { body })),
   })
 }

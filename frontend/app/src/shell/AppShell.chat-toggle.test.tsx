@@ -42,7 +42,10 @@ const session = (id: string, name: string) => ({
 type AgentSessionView = components["schemas"]["AgentSessionView"]
 
 /** The view the session's own route answers: the list item plus the fields only the view carries. */
-const view = (s: ReturnType<typeof session>, over: Partial<AgentSessionView> = {}): AgentSessionView => ({
+const view = (
+  s: ReturnType<typeof session>,
+  over: Partial<AgentSessionView> = {},
+): AgentSessionView => ({
   ...s,
   seq: "0",
   monitors: [],
@@ -155,7 +158,9 @@ describe("shell header chat toggle", () => {
   })
 
   it("closes the session stream while hidden and reopens it on reveal, the reply still on screen", async () => {
-    ScriptedEventSource.script = [{ event: "text-delta", message_id: "m-live", delta: "Replayed answer." }]
+    ScriptedEventSource.script = [
+      { event: "text-delta", message_id: "m-live", delta: "Replayed answer." },
+    ]
     routes({ sessions: [session("s1", "Grid capacity")] })
     http.route(
       viewPath("s1"),

@@ -2,7 +2,14 @@
 import { describe, expect, it } from "vitest"
 import { chartLine, chartLineAttrs, chartNodeAttrs } from "@/features/reports/doc/chart-node"
 import directives from "@fixtures/directives.json"
-import { formatAttrs, formatEntityRef, formatLeafLine, parseAttrs, parseEntityRef, parseLeafLine } from "."
+import {
+  formatAttrs,
+  formatEntityRef,
+  formatLeafLine,
+  parseAttrs,
+  parseEntityRef,
+  parseLeafLine,
+} from "."
 
 type Attrs = Record<string, string>
 
@@ -20,11 +27,18 @@ const fixtures = directives as unknown as Fixtures
 const KINDS = ["run", "network", "report"]
 
 const galleries = Object.entries(
-  import.meta.glob<{ directive: string }>("@/features/charts/gallery/fixtures/*.json", { eager: true, import: "default" }),
-).map(([file, payload]) => ({ name: file.split("/").pop() as string, directive: payload.directive }))
+  import.meta.glob<{ directive: string }>("@/features/charts/gallery/fixtures/*.json", {
+    eager: true,
+    import: "default",
+  }),
+).map(([file, payload]) => ({
+  name: file.split("/").pop() as string,
+  directive: payload.directive,
+}))
 
 /** The editor's serialization of a directive line: through the node attrs and back out. */
-const reserialized = (line: string): string => chartLine(chartLineAttrs(chartNodeAttrs(parseLeafLine(line)!.attrs)))
+const reserialized = (line: string): string =>
+  chartLine(chartLineAttrs(chartNodeAttrs(parseLeafLine(line)!.attrs)))
 
 describe("attrs", () => {
   it.each(fixtures.attrs)("$src", ({ src, attrs, canonical }) => {

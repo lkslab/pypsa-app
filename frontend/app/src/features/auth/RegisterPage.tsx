@@ -63,7 +63,9 @@ export default function RegisterPage() {
   return (
     <AuthLayout
       title="Create an account"
-      description={approvalRequired ? "New accounts need admin approval" : "You can sign in right away"}
+      description={
+        approvalRequired ? "New accounts need admin approval" : "You can sign in right away"
+      }
     >
       <form onSubmit={onSubmit} className="flex flex-col gap-6">
         <FieldGroup>
@@ -105,7 +107,10 @@ export default function RegisterPage() {
         </FieldGroup>
         <div className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
-          <Link to="/login" className="font-medium text-foreground underline-offset-4 hover:underline">
+          <Link
+            to="/login"
+            className="font-medium text-foreground underline-offset-4 hover:underline"
+          >
             Sign in
           </Link>
         </div>

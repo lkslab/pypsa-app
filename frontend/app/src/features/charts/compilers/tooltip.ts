@@ -1,5 +1,9 @@
 /** Tooltips showing display names and `formatTick(value) + " " + unit`: an axis trigger with a header line, or one item. */
-import type { DefaultLabelFormatterCallbackParams, TooltipComponentFormatterCallbackParams, TooltipComponentOption } from "echarts"
+import type {
+  DefaultLabelFormatterCallbackParams,
+  TooltipComponentFormatterCallbackParams,
+  TooltipComponentOption,
+} from "echarts"
 import type { ChartStyle } from "../style"
 import { formatTick } from "./axes"
 import { seriesDimension, xDimension } from "./series"
@@ -47,7 +51,8 @@ export function axisTooltip(spec: AxisTooltipSpec): TooltipComponentOption {
   }
   return {
     trigger: "axis",
-    axisPointer: spec.pointer === "cross" ? { type: "cross", animation: false } : { type: "shadow" },
+    axisPointer:
+      spec.pointer === "cross" ? { type: "cross", animation: false } : { type: "shadow" },
     formatter: (params: TooltipComponentFormatterCallbackParams) => {
       if (!Array.isArray(params)) return line(params)
       if (params.length === 0) return ""

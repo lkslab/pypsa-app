@@ -33,7 +33,9 @@ export default function AdminPage() {
   const { resource = "users" } = useParams()
   const navigate = useNavigate()
   const { canAdminister, mode } = useAuth()
-  const active = (RESOURCES as readonly string[]).includes(resource) ? (resource as Resource) : "users"
+  const active = (RESOURCES as readonly string[]).includes(resource)
+    ? (resource as Resource)
+    : "users"
 
   // Nothing to name for someone who is being turned away. The shell's Admin
   // baseline stands over the access-denied state.
@@ -59,8 +61,8 @@ export default function AdminPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Administration</h1>
           <p className="text-sm text-muted-foreground">
-            Every account, project, run, backend, assistant session, model and piece of
-            feedback on this server.
+            Every account, project, run, backend, assistant session, model and piece of feedback on
+            this server.
           </p>
         </div>
 

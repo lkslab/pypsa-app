@@ -1,17 +1,13 @@
 {
   "name": "app",
-  "private": true,
   "version": "0.0.0",
+  "private": true,
   "type": "module",
-  "overrides": {
-    "openapi-typescript": {
-      "typescript": "$typescript"
-    }
-  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vitest run && vite build",
     "lint": "oxlint --deny-warnings",
+    "format": "oxfmt",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "preview": "vite preview",
@@ -77,9 +73,15 @@
     "@vitest/coverage-v8": "^5.0.3",
     "jsdom": "^30.0.1",
     "openapi-typescript": "^7.13.0",
+    "oxfmt": "0.77.0",
     "oxlint": "^1.86.0",
     "typescript": "~7.0.2",
     "vite": "^8.3.2",
     "vitest": "^5.0.0"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }

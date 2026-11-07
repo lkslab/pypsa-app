@@ -6,9 +6,14 @@ import { TabProvider, useTabStore, type TabEntry } from "@/workspace"
 import { useVisibility } from "./use-visibility"
 
 const KEY = "network:n1"
-const NET: TabEntry = { key: KEY, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
+const NET: TabEntry = {
+  key: KEY,
+  desc: { kind: "network", path: "n1", projectId: "p1" },
+  state: { fields: {}, scratch: {} },
+}
 
-const stored = () => useTabStore.getState().projects.p1.groups[0].entries.find((e) => e.key === KEY)!
+const stored = () =>
+  useTabStore.getState().projects.p1.groups[0].entries.find((e) => e.key === KEY)!
 
 function Live({ children }: { children: ReactNode }) {
   const entry = useTabStore((s) => s.projects.p1.groups[0].entries.find((e) => e.key === KEY)!)
@@ -22,7 +27,9 @@ function Live({ children }: { children: ReactNode }) {
 beforeEach(() => {
   useTabStore.setState(useTabStore.getInitialState())
   useTabStore.setState({
-    projects: { p1: { groups: [{ id: "g1", entries: [NET], activeKey: KEY }], focusedGroupId: "g1" } },
+    projects: {
+      p1: { groups: [{ id: "g1", entries: [NET], activeKey: KEY }], focusedGroupId: "g1" },
+    },
     activeProjectId: "p1",
   })
 })

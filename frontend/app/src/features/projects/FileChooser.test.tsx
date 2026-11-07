@@ -154,7 +154,10 @@ describe("FileChooser", () => {
     await screen.findByRole("option", { name: /alpha/ })
     screen.getByRole("listbox").focus()
     await userEvent.keyboard("py")
-    expect(screen.getByRole("option", { name: /pypsa-eur/ })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("option", { name: /pypsa-eur/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
   })
 
   it("keeps a failed navigation inside the listing boundary, whose retry refetches the directory", async () => {

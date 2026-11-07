@@ -1,4 +1,10 @@
-import type { AgentMessageResponse, MessageFailure, MessagePart, TokenUsage, TurnOutcome } from "@/lib/api/types"
+import type {
+  AgentMessageResponse,
+  MessageFailure,
+  MessagePart,
+  TokenUsage,
+  TurnOutcome,
+} from "@/lib/api/types"
 
 /** One turn as `ChatMessage` renders it, built from a view row. */
 export interface TurnView {
@@ -33,7 +39,9 @@ export function isSettingsRefusal(failure: MessageFailure | null | undefined): b
 
 /** The last assistant row still open, which is the reply in flight. */
 export function liveReply(messages: AgentMessageResponse[]): AgentMessageResponse | undefined {
-  return messages.findLast((m) => m.role === "assistant" && (m.status === "queued" || m.status === "streaming"))
+  return messages.findLast(
+    (m) => m.role === "assistant" && (m.status === "queued" || m.status === "streaming"),
+  )
 }
 
 /** A view row as a TurnView. A queued reply is in flight like a streaming one. */

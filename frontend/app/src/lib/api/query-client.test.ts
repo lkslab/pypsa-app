@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest"
 import { ApiError } from "./errors"
 import { queryClientOptions } from "./query-client"
 
-const retry = queryClientOptions.defaultOptions!.queries!.retry as (count: number, error: Error) => boolean
+const retry = queryClientOptions.defaultOptions!.queries!.retry as (
+  count: number,
+  error: Error,
+) => boolean
 
 describe("default retry", () => {
   it("never retries a 4xx", () => {

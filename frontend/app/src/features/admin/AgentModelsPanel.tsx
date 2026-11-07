@@ -27,7 +27,12 @@ import { SearchInput } from "@/components/list-controls"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import type { AgentConnectionTestRequest, AgentConnectionTestResult, AgentLLMSettingsUpdate, AgentModelEntry } from "@/lib/api/types"
+import type {
+  AgentConnectionTestRequest,
+  AgentConnectionTestResult,
+  AgentLLMSettingsUpdate,
+  AgentModelEntry,
+} from "@/lib/api/types"
 import {
   showApiError,
   useAgentLLMSettings,
@@ -133,7 +138,10 @@ function ConnectionForm() {
       {result && (
         <p
           role="status"
-          className={cn("text-sm", result.outcome === "ok" ? "text-muted-foreground" : "text-warning")}
+          className={cn(
+            "text-sm",
+            result.outcome === "ok" ? "text-muted-foreground" : "text-warning",
+          )}
         >
           {testLine(result)}
         </p>
@@ -215,7 +223,9 @@ function ModelRow({ model }: { model: AgentModelEntry }) {
         {model.enabled && (
           <button
             type="button"
-            aria-label={model.default ? `${model.id} is the default model` : `Make ${model.id} the default`}
+            aria-label={
+              model.default ? `${model.id} is the default model` : `Make ${model.id} the default`
+            }
             aria-pressed={model.default}
             disabled={model.default}
             onClick={() =>
@@ -244,19 +254,27 @@ function ModelRow({ model }: { model: AgentModelEntry }) {
         <div className="flex min-w-0 items-baseline gap-2">
           {/* Only the prefix shrinks when the row is tight, never the name. */}
           <span className="shrink-0 truncate font-medium">{name}</span>
-          {prefix && <span className="min-w-0 truncate text-xs text-muted-foreground">{prefix}</span>}
+          {prefix && (
+            <span className="min-w-0 truncate text-xs text-muted-foreground">{prefix}</span>
+          )}
           {model.probe_status === "ok" && (
-            <Badge variant="success" className="shrink-0 self-center">Verified</Badge>
+            <Badge variant="success" className="shrink-0 self-center">
+              Verified
+            </Badge>
           )}
           {model.probe_status === "refused" && (
-            <Badge variant="destructive" className="shrink-0 self-center">Refused</Badge>
+            <Badge variant="destructive" className="shrink-0 self-center">
+              Refused
+            </Badge>
           )}
           {!model.available && (
             <Tooltip>
               <TooltipTrigger render={<span className="shrink-0 self-center" />}>
                 <Badge variant="secondary">Unlisted</Badge>
               </TooltipTrigger>
-              <TooltipContent>Not in the endpoint's model list, offered to the assistant anyway</TooltipContent>
+              <TooltipContent>
+                Not in the endpoint's model list, offered to the assistant anyway
+              </TooltipContent>
             </Tooltip>
           )}
         </div>
@@ -304,7 +322,9 @@ function GroupSection({
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
-          <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+          <ChevronRight
+            className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
+          />
           <span className="truncate">{prefix}</span>
         </span>
         <span className="shrink-0">{enabledCount} enabled</span>
@@ -394,7 +414,11 @@ export function AgentModelsPanel() {
               <ToggleGroupItem value="enabled">Enabled</ToggleGroupItem>
             </ToggleGroup>
             <Button variant="outline" size="sm" onClick={onRefresh} disabled={isFetching}>
-              {isFetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              {isFetching ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
               Refresh
             </Button>
           </div>
@@ -411,7 +435,8 @@ export function AgentModelsPanel() {
             <AlertTitle>No default model yet</AlertTitle>
             <AlertDescription>
               The provider refused the first model it listed: {refusal.message} (checked{" "}
-              {formatRelative(refusal.checked_at)}). Enable a model id below, or enable one and star it.
+              {formatRelative(refusal.checked_at)}). Enable a model id below, or enable one and star
+              it.
             </AlertDescription>
           </Alert>
         )}
@@ -423,7 +448,9 @@ export function AgentModelsPanel() {
                 key={prefix}
                 prefix={prefix}
                 models={groupModels}
-                open={searching ? true : (openOverrides[prefix] ?? defaultOpen.get(prefix) ?? false)}
+                open={
+                  searching ? true : (openOverrides[prefix] ?? defaultOpen.get(prefix) ?? false)
+                }
                 onOpenChange={(open) => setOpenOverrides((prev) => ({ ...prev, [prefix]: open }))}
               />
             ))}

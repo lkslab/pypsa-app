@@ -29,7 +29,9 @@ describe("useMemberLookup", () => {
 
   it("stays idle when the caller disables it", async () => {
     const stub = stubFetch()
-    const { result } = renderAppHook(() => useMemberLookup("p1", "alice", { enabled: false }), { stub })
+    const { result } = renderAppHook(() => useMemberLookup("p1", "alice", { enabled: false }), {
+      stub,
+    })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(result.current.fetchStatus).toBe("idle")
     expect(apiRequests(stub)).toHaveLength(0)

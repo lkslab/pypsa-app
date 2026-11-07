@@ -21,7 +21,9 @@ export const entityRefTokenizer: MarkdownTokenizer = {
 
   tokenize(src: string): MarkdownToken | undefined {
     const ref = parseEntityRef(src, REF_KINDS)
-    return ref ? { type: ENTITY_REF_NAME, raw: ref.raw, attributes: { kind: ref.kind, id: ref.id } } : undefined
+    return ref
+      ? { type: ENTITY_REF_NAME, raw: ref.raw, attributes: { kind: ref.kind, id: ref.id } }
+      : undefined
   },
 }
 
@@ -63,7 +65,10 @@ export const EntityRefNode = Node.create({
         if (!selection.empty || $from.nodeBefore?.type.name !== ENTITY_REF_NAME) {
           return false
         }
-        return this.editor.commands.deleteRange({ from: $from.pos - $from.nodeBefore.nodeSize, to: $from.pos })
+        return this.editor.commands.deleteRange({
+          from: $from.pos - $from.nodeBefore.nodeSize,
+          to: $from.pos,
+        })
       },
     }
   },
@@ -77,7 +82,7 @@ export const EntityRefNode = Node.create({
     return helpers.createNode(ENTITY_REF_NAME, { kind, id })
   },
 
-  renderMarkdown: node => {
+  renderMarkdown: (node) => {
     const attrs = (node.attrs ?? {}) as { kind?: string; id?: string }
     return formatEntityRef(attrs.kind ?? "", attrs.id ?? "")
   },

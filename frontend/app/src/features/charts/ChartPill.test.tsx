@@ -75,11 +75,23 @@ describe("ChartPill", () => {
 
   it("offers no CSV for a sankey payload, nor before the payload arrives", () => {
     const { rerender } = render(
-      <ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ payload: fixture("sankey.sankey") })} />,
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ payload: fixture("sankey.sankey") })}
+      />,
     )
     expect(screen.queryByRole("button", { name: "Download CSV" })).not.toBeInTheDocument()
 
-    rerender(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ payload: null })} />)
+    rerender(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ payload: null })}
+      />,
+    )
     expect(screen.queryByRole("button", { name: "Download CSV" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Download PNG" })).toBeInTheDocument()
   })
@@ -100,9 +112,19 @@ describe("ChartPill", () => {
   })
 
   it("downloads a PNG from the live chart instance when one is mounted", async () => {
-    const chart = { getDataURL, setOption, dispose: vi.fn(), resize: vi.fn() } as unknown as ChartPillActions["chart"]
+    const chart = {
+      getDataURL,
+      setOption,
+      dispose: vi.fn(),
+      resize: vi.fn(),
+    } as unknown as ChartPillActions["chart"]
     render(
-      <ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ chart, title: "My chart" })} />,
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ chart, title: "My chart" })}
+      />,
     )
 
     await userEvent.click(screen.getByRole("button", { name: "Download PNG" }))
@@ -110,14 +132,28 @@ describe("ChartPill", () => {
   })
 
   it("does nothing when PNG is clicked before the chart has mounted", async () => {
-    render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ chart: null })} />)
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ chart: null })}
+      />,
+    )
 
     await userEvent.click(screen.getByRole("button", { name: "Download PNG" }))
     expect(getDataURL).not.toHaveBeenCalled()
   })
 
   it("opens a fullscreen dialog that compiles the payload into its own EChart", async () => {
-    render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ title: "My chart" })} />)
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ title: "My chart" })}
+      />,
+    )
     expect(init).not.toHaveBeenCalled()
 
     await userEvent.click(screen.getByRole("button", { name: "Fullscreen" }))
@@ -131,7 +167,14 @@ describe("ChartPill", () => {
   })
 
   it("renders no edit actions when edit is absent, view-only", () => {
-    render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ edit: undefined })} />)
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ edit: undefined })}
+      />,
+    )
 
     expect(screen.getByRole("button", { name: "Download PNG" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument()
@@ -144,11 +187,19 @@ describe("ChartPill", () => {
         inRow={false}
         widthValue="full"
         onWidth={vi.fn()}
-        actions={actions({ extra: <button type="button" aria-label="Extra">Extra</button> })}
+        actions={actions({
+          extra: (
+            <button type="button" aria-label="Extra">
+              Extra
+            </button>
+          ),
+        })}
       />,
     )
 
-    const names = Array.from(container.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))
+    const names = Array.from(container.querySelectorAll("button")).map((b) =>
+      b.getAttribute("aria-label"),
+    )
     expect(names).toEqual(["Download PNG", "Download CSV", "Fullscreen", "Extra", "Delete"])
   })
 })

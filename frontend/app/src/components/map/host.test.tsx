@@ -62,7 +62,10 @@ vi.mock("maplibre-gl", () => {
       return this
     }
     remove() {}
-    fitBounds([[west, south], [east, north]]: [[number, number], [number, number]], options?: unknown) {
+    fitBounds(
+      [[west, south], [east, north]]: [[number, number], [number, number]],
+      options?: unknown,
+    ) {
       fake.fits += 1
       fake.fitOptions.push(options)
       fake.calls.push("fit")
@@ -81,7 +84,12 @@ vi.mock("maplibre-gl", () => {
       return fake.center
     }
     getBounds() {
-      return { toArray: () => [[-180, -90], [180, 90]] }
+      return {
+        toArray: () => [
+          [-180, -90],
+          [180, 90],
+        ],
+      }
     }
   }
   return { Map: FakeMap, setWorkerUrl: (url: string) => fake.workerUrls.push(url) }
@@ -99,8 +107,19 @@ function flushFrames(): void {
 const zoomLog: number[] = []
 const viewLog: MapHost["view"][] = []
 
-function Probe({ mode = "pan", firstFit = true }: { mode?: "pan" | "lasso"; firstFit?: boolean }): ReactElement {
-  const host = useMapHost({ style: "https://tiles.test/style.json", mode, fitBounds: null, firstFit })
+function Probe({
+  mode = "pan",
+  firstFit = true,
+}: {
+  mode?: "pan" | "lasso"
+  firstFit?: boolean
+}): ReactElement {
+  const host = useMapHost({
+    style: "https://tiles.test/style.json",
+    mode,
+    fitBounds: null,
+    firstFit,
+  })
   zoomLog.push(host.zoom)
   viewLog.push(host.view)
   return <div ref={host.containerRef} />
@@ -235,8 +254,19 @@ describe("useMapHost drag pan", () => {
 describe("useMapHost first fit", () => {
   const fitBounds: Bounds = { west: 0, south: 0, east: 10, north: 5 }
 
-  function FitProbe({ firstFit = true, bounds = fitBounds }: { firstFit?: boolean; bounds?: Bounds | null }): ReactElement {
-    const host = useMapHost({ style: "https://tiles.test/style.json", mode: "pan", fitBounds: bounds, firstFit })
+  function FitProbe({
+    firstFit = true,
+    bounds = fitBounds,
+  }: {
+    firstFit?: boolean
+    bounds?: Bounds | null
+  }): ReactElement {
+    const host = useMapHost({
+      style: "https://tiles.test/style.json",
+      mode: "pan",
+      fitBounds: bounds,
+      firstFit,
+    })
     viewLog.push(host.view)
     return <div ref={host.containerRef} data-testid="c" />
   }
@@ -255,8 +285,12 @@ describe("useMapHost first fit", () => {
       },
     )
     let size = 0
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => size)
-    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => size)
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => size)
+    const height = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockImplementation(() => size)
     try {
       render(<FitProbe />)
       expect(fake.fits).toBe(0)
@@ -278,11 +312,20 @@ describe("useMapHost first fit", () => {
   })
 
   it("fits immediately for a container sized at mount, and again for a recreated map", () => {
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
-    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => 400)
+    const height = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockImplementation(() => 300)
     const generations: number[] = []
     function GenProbe(): ReactElement {
-      const host = useMapHost({ style: "https://tiles.test/style.json", mode: "pan", fitBounds, firstFit: true })
+      const host = useMapHost({
+        style: "https://tiles.test/style.json",
+        mode: "pan",
+        fitBounds,
+        firstFit: true,
+      })
       generations.push(host.generation)
       return <div ref={host.containerRef} />
     }
@@ -314,8 +357,12 @@ describe("useMapHost first fit", () => {
   })
 
   it("publishes no view before the first fit, and the fit's own camera as the first", () => {
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
-    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => 400)
+    const height = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockImplementation(() => 300)
     try {
       const { rerender } = render(<FitProbe bounds={null} />)
       // A resize or a pan before the geo arrives lands at a camera the caller must not mistake for its own.
@@ -340,8 +387,12 @@ describe("useMapHost first fit", () => {
   })
 
   it("publishes nothing for a map that never gets bounds to fit", () => {
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
-    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => 400)
+    const height = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockImplementation(() => 300)
     try {
       render(<FitProbe bounds={null} />)
       act(() => fake.emit("moveend"))
@@ -354,8 +405,12 @@ describe("useMapHost first fit", () => {
   })
 
   it("skips the first fit while the caller holds a viewport of its own", () => {
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
-    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => 400)
+    const height = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockImplementation(() => 300)
     try {
       render(<FitProbe firstFit={false} />)
       expect(fake.fits).toBe(0)

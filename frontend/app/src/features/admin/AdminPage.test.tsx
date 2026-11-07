@@ -68,7 +68,9 @@ describe("AdminPage", () => {
   })
 
   it("renders the Feedback tab at /admin/feedback", async () => {
-    renderAt("/admin/feedback", (http) => http.route("/api/v1/admin/feedback", { data: [], meta: LIST_META }))
+    renderAt("/admin/feedback", (http) =>
+      http.route("/api/v1/admin/feedback", { data: [], meta: LIST_META }),
+    )
     expect(await screen.findByText(/no feedback/i)).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Feedback" })).toHaveAttribute("aria-selected", "true")
   })
@@ -77,13 +79,24 @@ describe("AdminPage", () => {
     renderAt("/admin/models", routeModels)
     await screen.findByLabelText("Base URL")
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
-    expect(tabs).toEqual(["Users", "Projects", "Runs", "Backends", "Sessions", "Models", "Feedback"])
+    expect(tabs).toEqual([
+      "Users",
+      "Projects",
+      "Runs",
+      "Backends",
+      "Sessions",
+      "Models",
+      "Feedback",
+    ])
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
   })
 
   it("falls back to Users on the withdrawn /admin/networks resource", async () => {
     renderAt("/admin/networks", routeUsers)
-    expect(await screen.findByRole("tab", { name: "Users" })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByRole("tab", { name: "Users" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
     expect(screen.queryByRole("tab", { name: "Networks" })).not.toBeInTheDocument()
   })
 

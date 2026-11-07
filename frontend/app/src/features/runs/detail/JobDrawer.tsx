@@ -5,10 +5,23 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { DateTime } from "@/components/date-time"
 import { RunStatusBadge } from "@/components/run-status"
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import type { RunJob, RunResponse } from "@/lib/api/types"
 import { formatMb, formatSeconds } from "@/lib/format"
-import { causeClassBadge, formatWildcards, jobDurationNow, jobLogHref, requestedMb } from "./jobs-model"
+import {
+  causeClassBadge,
+  formatWildcards,
+  jobDurationNow,
+  jobLogHref,
+  requestedMb,
+} from "./jobs-model"
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -65,7 +78,12 @@ export function JobDrawer({
   const noBenchmark = shown.max_rss_mb === null || shown.max_rss_mb === undefined
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) onClose() }}>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+    >
       <SheetContent className="gap-0">
         <SheetHeader className="border-b">
           <SheetTitle className="font-mono">{shown.rule}</SheetTitle>
@@ -123,7 +141,10 @@ export function JobDrawer({
                 </p>
               )}
               {shown.traceback && (
-                <FoldedText trigger={`Show traceback (${tracebackLines} lines)`} text={shown.traceback} />
+                <FoldedText
+                  trigger={`Show traceback (${tracebackLines} lines)`}
+                  text={shown.traceback}
+                />
               )}
             </div>
           )}
@@ -133,7 +154,9 @@ export function JobDrawer({
           <SheetFooter className="flex-row justify-end border-t px-6 py-4">
             <Button
               variant="outline"
-              render={<a href={jobLogHref(run.id, shown.log_path)} target="_blank" rel="noopener" />}
+              render={
+                <a href={jobLogHref(run.id, shown.log_path)} target="_blank" rel="noopener" />
+              }
             >
               <ExternalLink data-icon="inline-start" />
               Open log

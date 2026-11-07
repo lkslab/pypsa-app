@@ -33,7 +33,10 @@ describe("useBasemap", () => {
   })
 
   it("resets a persisted value it does not know to following the theme", async () => {
-    localStorage.setItem("pypsa-basemap", JSON.stringify({ state: { basemap: "sepia" }, version: 0 }))
+    localStorage.setItem(
+      "pypsa-basemap",
+      JSON.stringify({ state: { basemap: "sepia" }, version: 0 }),
+    )
     await useBasemapStore.persist.rehydrate()
     const { result } = renderHook(() => useBasemap())
     expect(result.current).toMatchObject({ basemap: "light", explicit: false })
@@ -47,7 +50,10 @@ describe("useBasemapStyle", () => {
     act(() => useBasemapStore.getState().set("dark"))
     expect(result.current).toBe(URLS.dark)
     act(() => useBasemapStore.getState().set("none"))
-    expect(result.current).toMatchObject({ version: 8, layers: [{ id: "ground", type: "background" }] })
+    expect(result.current).toMatchObject({
+      version: 8,
+      layers: [{ id: "ground", type: "background" }],
+    })
   })
 
   it("falls back to the ground-only style while the chosen URL is missing", () => {

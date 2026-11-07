@@ -17,7 +17,14 @@ import {
 } from "@/test/query-harness"
 import { ApiError } from "@/lib/api/errors"
 import type { SourceEntry, Step } from "@/lib/api/types"
-import { networkKeys, useDeleteNetwork, useMapValues, useNetworkDetail, useProjectNetworks, useUploadNetwork } from "./networks"
+import {
+  networkKeys,
+  useDeleteNetwork,
+  useMapValues,
+  useNetworkDetail,
+  useProjectNetworks,
+  useUploadNetwork,
+} from "./networks"
 
 const LIST = "/api/v1/projects/p1/networks"
 const listing = (...data: (typeof NETWORK_ENTRY)[]) => ({ data })
@@ -50,14 +57,16 @@ describe("useProjectNetworks", () => {
 
   it("does not poll a settled listing", async () => {
     const http = stubFetch()
-    http.route(LIST, listing(NETWORK_ENTRY, { ...NETWORK_ENTRY, path: "x.nc", state: "failed", error: "bad" }))
+    http.route(
+      LIST,
+      listing(NETWORK_ENTRY, { ...NETWORK_ENTRY, path: "x.nc", state: "failed", error: "bad" }),
+    )
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { result } = renderAppHook(() => useProjectNetworks("p1"), { stub: http })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     await act(() => vi.advanceTimersByTimeAsync(10_000))
     expect(http.requests.filter((r) => r.path === LIST)).toHaveLength(1)
   })
-
 })
 
 describe("version-gated record reads", () => {
@@ -255,10 +264,21 @@ describe("useMapValues", () => {
     const frame = { ...EMPTY_SOURCE_VALUES, members: ["b1"], values: [[1]] }
     http.route(LIST, listing())
     http.route(VALUES, frame)
-    const capacity: Pick<SourceEntry, "ref" | "kind"> = { ref: "s:optimal_capacity", kind: "statistic" }
+    const capacity: Pick<SourceEntry, "ref" | "kind"> = {
+      ref: "s:optimal_capacity",
+      kind: "statistic",
+    }
     const { result, rerender } = renderAppHook(
       ({ source, step }: { source: Pick<SourceEntry, "ref" | "kind">; step: Step }) =>
-        useMapValues("p1", "n.record", "AC", "bus", source, step, step === "D" ? { start: "a", end: "b" } : null),
+        useMapValues(
+          "p1",
+          "n.record",
+          "AC",
+          "bus",
+          source,
+          step,
+          step === "D" ? { start: "a", end: "b" } : null,
+        ),
       { stub: http, initialProps: { source: capacity, step: "all" } },
     )
     await waitFor(() => expect(result.current.data).toEqual(frame))

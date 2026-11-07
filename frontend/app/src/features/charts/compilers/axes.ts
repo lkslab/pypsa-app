@@ -40,11 +40,18 @@ export function clampHeight(px: number): number {
 
 /** Whether crowded or long category labels call for horizontal bars; never on a time axis. */
 export function goesHorizontal(labels: string[], time: boolean): boolean {
-  return !time && (labels.length > HORIZONTAL_ABOVE || labels.some((label) => label.length > LONG_LABEL))
+  return (
+    !time && (labels.length > HORIZONTAL_ABOVE || labels.some((label) => label.length > LONG_LABEL))
+  )
 }
 
 /** The grid, with room for the value axis' unit (below a horizontal one, above a vertical one), an x title, and the legend below. */
-export function grid(opts: { horizontal: boolean; xTitle?: boolean; legendHeight: number; leftInset?: number }): GridComponentOption {
+export function grid(opts: {
+  horizontal: boolean
+  xTitle?: boolean
+  legendHeight: number
+  leftInset?: number
+}): GridComponentOption {
   return {
     left: Math.max(GRID_LEFT, opts.leftInset ?? 0),
     right: GRID_RIGHT,
@@ -58,7 +65,8 @@ export function grid(opts: { horizontal: boolean; xTitle?: boolean; legendHeight
 export function formatTick(value: number): string {
   if (value === 0) return "0"
   const abs = Math.abs(value)
-  if (abs < 1e-4 || abs >= 1e6) return value.toExponential(1).replace(/\.0e/, "e").replace("e+", "e")
+  if (abs < 1e-4 || abs >= 1e6)
+    return value.toExponential(1).replace(/\.0e/, "e").replace("e+", "e")
   return value.toLocaleString("en-US", { maximumFractionDigits: 4 })
 }
 
@@ -81,18 +89,31 @@ export function breakAtHyphens(name: string, width: number | undefined, fontSize
 }
 
 /** A value axis; the unit sits below a horizontal one and above a vertical one, left-aligned at the axis line. */
-export function valueAxis(unit: string | null | undefined, theme: ChartTheme, opts: { horizontal?: boolean } = {}): CartesianAxis {
+export function valueAxis(
+  unit: string | null | undefined,
+  theme: ChartTheme,
+  opts: { horizontal?: boolean } = {},
+): CartesianAxis {
   const chrome = axisChrome(theme)
   const base: CartesianAxis = {
     type: "value",
     name: unit ?? "",
     axisLine: chrome.axisLine,
     splitLine: { lineStyle: { ...chrome.splitLine.lineStyle, opacity: 0.4 } },
-    axisLabel: { ...chrome.axisLabel, hideOverlap: true, formatter: (value: number) => formatTick(value) },
+    axisLabel: {
+      ...chrome.axisLabel,
+      hideOverlap: true,
+      formatter: (value: number) => formatTick(value),
+    },
     nameTextStyle: chrome.nameTextStyle,
   }
   if (opts.horizontal) return { ...base, nameLocation: "middle", nameGap: 26 }
-  return { ...base, nameLocation: "end", nameGap: 12, nameTextStyle: { ...chrome.nameTextStyle, align: "left" } }
+  return {
+    ...base,
+    nameLocation: "end",
+    nameGap: 12,
+    nameTextStyle: { ...chrome.nameTextStyle, align: "left" },
+  }
 }
 
 export interface CategoryLabels {
@@ -118,7 +139,11 @@ export function tiltInset(categories: string[], plotWidth?: number): number {
 }
 
 /** A category axis; horizontal lists the first category at the top, vertical gives each label a slot and breaks hyphens. */
-export function categoryAxis(categories: string[], theme: ChartTheme, opts: CategoryLabels): CartesianAxis {
+export function categoryAxis(
+  categories: string[],
+  theme: ChartTheme,
+  opts: CategoryLabels,
+): CartesianAxis {
   const chrome = axisChrome(theme)
   const cols = opts.cols ?? 1
   const base: CartesianAxis = {
@@ -130,18 +155,40 @@ export function categoryAxis(categories: string[], theme: ChartTheme, opts: Cate
   }
   const formatter = (value: string) => opts.label(value)
   if (opts.horizontal) {
-    const slot = cols > 1 ? { width: Math.floor(LABEL_PX / cols), overflow: "truncate" as const } : {}
-    return { ...base, inverse: true, axisLabel: { ...chrome.axisLabel, hideOverlap: true, ...slot, formatter } }
+    const slot =
+      cols > 1 ? { width: Math.floor(LABEL_PX / cols), overflow: "truncate" as const } : {}
+    return {
+      ...base,
+      inverse: true,
+      axisLabel: { ...chrome.axisLabel, hideOverlap: true, ...slot, formatter },
+    }
   }
   if (cols > 1) {
-    return { ...base, axisLabel: { ...chrome.axisLabel, interval: 0, width: Math.floor(LABEL_PX / cols), overflow: "truncate", rotate: 30, formatter } }
+    return {
+      ...base,
+      axisLabel: {
+        ...chrome.axisLabel,
+        interval: 0,
+        width: Math.floor(LABEL_PX / cols),
+        overflow: "truncate",
+        rotate: 30,
+        formatter,
+      },
+    }
   }
   const room = slotRoom(categories, opts.plotWidth)
   if (room < MIN_SLOT) {
     // Too narrow to give each label a slot: tilt them and let ECharts drop any that would still overprint.
     return {
       ...base,
-      axisLabel: { ...chrome.axisLabel, hideOverlap: true, rotate: TILT, width: TILT_WIDTH, overflow: "truncate", formatter },
+      axisLabel: {
+        ...chrome.axisLabel,
+        hideOverlap: true,
+        rotate: TILT,
+        width: TILT_WIDTH,
+        overflow: "truncate",
+        formatter,
+      },
     }
   }
   const slot = Math.min(LABEL_PX, room)
@@ -171,7 +218,13 @@ export function timeAxis(theme: ChartTheme): CartesianAxis {
       hideOverlap: true,
       showMinLabel: false,
       showMaxLabel: false,
-      formatter: { year: "{yyyy}", month: "{MMM}", day: "{d} {MMM}", hour: "{HH}:{mm}", minute: "{HH}:{mm}" },
+      formatter: {
+        year: "{yyyy}",
+        month: "{MMM}",
+        day: "{d} {MMM}",
+        hour: "{HH}:{mm}",
+        minute: "{HH}:{mm}",
+      },
     },
   }
 }
@@ -192,5 +245,7 @@ export function niceBounds(low: number, high: number): Bounds {
   const step = STEPS.map((s) => s * magnitude).find((s) => s >= raw * (1 - 1e-9)) ?? 10 * magnitude
   const min = round12(Math.floor(low / step + 1e-9) * step)
   const max = round12(Math.ceil(high / step - 1e-9) * step)
-  return min < max ? { min, max, interval: step } : { min, max: round12(min + step), interval: step }
+  return min < max
+    ? { min, max, interval: step }
+    : { min, max: round12(min + step), interval: step }
 }

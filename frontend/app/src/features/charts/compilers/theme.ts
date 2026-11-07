@@ -27,12 +27,20 @@ export function axisChrome(theme: ChartTheme): AxisChrome {
 }
 
 /** A panel title: small, medium weight, in the ink. */
-export function titleStyle(theme: ChartTheme): { fontSize: number; fontWeight: number; color: string } {
+export function titleStyle(theme: ChartTheme): {
+  fontSize: number
+  fontWeight: number
+  color: string
+} {
   return { fontSize: 12, fontWeight: 500, color: theme.ink }
 }
 
 /** Land a step off the ground, not ECharts' mid-grey, and a hairline border. */
-export function landStyle(theme: ChartTheme): { areaColor: string; borderColor: string; borderWidth: number } {
+export function landStyle(theme: ChartTheme): {
+  areaColor: string
+  borderColor: string
+  borderWidth: number
+} {
   return { areaColor: theme.land, borderColor: theme.landBorder, borderWidth: 0.5 }
 }
 

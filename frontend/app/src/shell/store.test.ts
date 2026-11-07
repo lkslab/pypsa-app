@@ -79,7 +79,9 @@ describe("palette open flag", () => {
     store().setPaletteOpen(true)
     expect(store().paletteOpen).toBe(true)
     store().setDesktopExpanded(false)
-    expect(JSON.parse(localStorage.getItem("pypsa-sidebar")!).state).not.toHaveProperty("paletteOpen")
+    expect(JSON.parse(localStorage.getItem("pypsa-sidebar")!).state).not.toHaveProperty(
+      "paletteOpen",
+    )
   })
 })
 
@@ -140,7 +142,12 @@ describe("persistence", () => {
 
   it("falls back to defaults for non-record input", () => {
     for (const bad of ["x", null, 7, ["a"]]) {
-      expect(parseShellState(bad)).toEqual({ desktopExpanded: true, foldedKinds: [], pins: {}, recentProjects: [] })
+      expect(parseShellState(bad)).toEqual({
+        desktopExpanded: true,
+        foldedKinds: [],
+        pins: {},
+        recentProjects: [],
+      })
     }
     expect(parseShellState({ pins: ["a"] }).pins).toEqual({})
   })

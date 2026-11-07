@@ -15,7 +15,14 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IconButton } from "@/components/icon-button"
 import { SkeletonRows } from "@/components/skeletons"
@@ -125,9 +132,7 @@ export function FacetFilter({
       <DropdownMenuTrigger render={<Button variant="outline" size={size} className={className} />}>
         {Icon && <Icon />}
         <span className={labelClassName}>{title}</span>
-        {selected.length > 0 && (
-          <Badge size="sm">{selected.length}</Badge>
-        )}
+        {selected.length > 0 && <Badge size="sm">{selected.length}</Badge>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         {options.map((o) => (
@@ -245,8 +250,7 @@ function HeaderHint({ hint, children }: { hint?: string; children: ReactNode }):
 
 // A pinned cell paints over its neighbours, so it carries its own opaque
 // background, plus the row hover tint the row can no longer show through it.
-export const PINNED_CELL =
-  "sticky left-0 z-10 bg-card group-hover/row:bg-row-hover"
+export const PINNED_CELL = "sticky left-0 z-10 bg-card group-hover/row:bg-row-hover"
 
 /**
  * The table shell every list surface draws: sortable header, loading skeletons,
@@ -284,7 +288,12 @@ export function ListTable<T>({
   /** Shown instead of `empty` when filters are what emptied the list. */
   filteredEmpty?: ReactNode
 } & (
-  | { primarySortField: string; sortBy: string; sortDir: "asc" | "desc"; onSort: (field: string) => void }
+  | {
+      primarySortField: string
+      sortBy: string
+      sortDir: "asc" | "desc"
+      onSort: (field: string) => void
+    }
   | { primarySortField?: undefined; sortBy?: undefined; sortDir?: undefined; onSort?: undefined }
 )) {
   // Primary column, the optional ones, and the row-menu column when there is one.
@@ -299,7 +308,12 @@ export function ListTable<T>({
             <TableHead className={cn("px-4 py-3", PINNED_CELL)}>
               <HeaderHint hint={primaryHint}>
                 {sort && primarySortField ? (
-                  <SortButton field={primarySortField} sortBy={sort.by} sortDir={sort.dir} onSort={sort.on}>
+                  <SortButton
+                    field={primarySortField}
+                    sortBy={sort.by}
+                    sortDir={sort.dir}
+                    onSort={sort.on}
+                  >
                     {primaryHeader}
                   </SortButton>
                 ) : (
@@ -311,7 +325,12 @@ export function ListTable<T>({
               <TableHead key={col.value} className={cn("px-4 py-3", col.className)}>
                 <HeaderHint hint={col.hint}>
                   {sort && col.sortField ? (
-                    <SortButton field={col.sortField} sortBy={sort.by} sortDir={sort.dir} onSort={sort.on}>
+                    <SortButton
+                      field={col.sortField}
+                      sortBy={sort.by}
+                      sortDir={sort.dir}
+                      onSort={sort.on}
+                    >
                       {col.label}
                     </SortButton>
                   ) : (
@@ -350,9 +369,14 @@ export function ListTable<T>({
                 })
               }
             >
-              <TableCell className={cn("px-4 py-3", PINNED_CELL)}>{renderPrimaryCell(row)}</TableCell>
+              <TableCell className={cn("px-4 py-3", PINNED_CELL)}>
+                {renderPrimaryCell(row)}
+              </TableCell>
               {columns.map((col) => (
-                <TableCell key={col.value} className={cn("px-4 py-3", col.className, col.cellClassName)}>
+                <TableCell
+                  key={col.value}
+                  className={cn("px-4 py-3", col.className, col.cellClassName)}
+                >
                   {col.cell(row)}
                 </TableCell>
               ))}

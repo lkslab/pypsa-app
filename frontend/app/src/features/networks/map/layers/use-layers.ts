@@ -14,8 +14,20 @@ export type LayersInput = Omit<SceneInput, "geo" | "glyphs"> & {
 }
 
 export function useLayers(input: LayersInput): { scene: Scene; legend: Legend } {
-  const { geo, glyphs, encoding, selection, selectedBranch, hidden, viewBounds, colorFor, geometry, theme, nameFor, hiddenCarriers } =
-    input
+  const {
+    geo,
+    glyphs,
+    encoding,
+    selection,
+    selectedBranch,
+    hidden,
+    viewBounds,
+    colorFor,
+    geometry,
+    theme,
+    nameFor,
+    hiddenCarriers,
+  } = input
   const { resolutions, scale, grouped, splitActive, mono, busColormap, branchColormap } = encoding
 
   // Keyed on the fields, not the encoding object, which useEncoding rebuilds every render.
@@ -27,12 +39,42 @@ export function useLayers(input: LayersInput): { scene: Scene; legend: Legend } 
   const scene = useMemo<Scene>(
     () =>
       geo && glyphs
-        ? buildScene({ geo, glyphs, encoding: layerEncoding, selection, selectedBranch, hidden, viewBounds, colorFor, geometry, theme })
+        ? buildScene({
+            geo,
+            glyphs,
+            encoding: layerEncoding,
+            selection,
+            selectedBranch,
+            hidden,
+            viewBounds,
+            colorFor,
+            geometry,
+            theme,
+          })
         : { points: [], lines: [], hidden },
-    [geo, glyphs, layerEncoding, selection, selectedBranch, hidden, viewBounds, colorFor, geometry, theme],
+    [
+      geo,
+      glyphs,
+      layerEncoding,
+      selection,
+      selectedBranch,
+      hidden,
+      viewBounds,
+      colorFor,
+      geometry,
+      theme,
+    ],
   )
   const legend = useMemo(
-    () => buildLegend({ glyphs: glyphs ?? EMPTY_GLYPHS, encoding: layerEncoding, viewBounds, colorFor, nameFor, hiddenCarriers }),
+    () =>
+      buildLegend({
+        glyphs: glyphs ?? EMPTY_GLYPHS,
+        encoding: layerEncoding,
+        viewBounds,
+        colorFor,
+        nameFor,
+        hiddenCarriers,
+      }),
     [glyphs, layerEncoding, viewBounds, colorFor, nameFor, hiddenCarriers],
   )
 

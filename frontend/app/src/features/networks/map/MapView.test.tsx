@@ -4,7 +4,13 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { MapCanvasProps } from "@/components/map"
 import type { ComponentDataResponse, MapGeoResponse } from "@/lib/api/types"
-import { EMPTY_MAP_GEO, EMPTY_MAP_SOURCES, NETWORK_ENTRY, renderApp, stubFetch } from "@/test/query-harness"
+import {
+  EMPTY_MAP_GEO,
+  EMPTY_MAP_SOURCES,
+  NETWORK_ENTRY,
+  renderApp,
+  stubFetch,
+} from "@/test/query-harness"
 import { TabProvider, useTabStore, type TabEntry } from "@/workspace"
 import MapView from "./MapView"
 
@@ -24,7 +30,14 @@ const GEO: MapGeoResponse = {
   ...EMPTY_MAP_GEO,
   carrier: "AC",
   carriers: ["AC"],
-  locations: { name: ["A", "B"], bus: ["A", "B"], x: [0, 10], y: [0, 10], country: [null, null], v_nom: [null, null] },
+  locations: {
+    name: ["A", "B"],
+    bus: ["A", "B"],
+    x: [0, 10],
+    y: [0, 10],
+    country: [null, null],
+    v_nom: [null, null],
+  },
   edges: {
     name: ["L1"],
     component: ["Line"],
@@ -41,11 +54,21 @@ const GEO: MapGeoResponse = {
 }
 
 /** The carrier table the colour registry reads on mount, empty so every carrier falls back to the palette. */
-const CARRIERS: ComponentDataResponse = { component: "Carrier", columns: [], dtypes: {}, index: [], data: [], limit: 500, offset: 0, total: 0 }
+const CARRIERS: ComponentDataResponse = {
+  component: "Carrier",
+  columns: [],
+  dtypes: {},
+  index: [],
+  data: [],
+  limit: 500,
+  offset: 0,
+  total: 0,
+}
 
 let http: ReturnType<typeof stubFetch>
 
-const stored = () => useTabStore.getState().projects.p1.groups[0].entries.find((e) => e.key === KEY)!
+const stored = () =>
+  useTabStore.getState().projects.p1.groups[0].entries.find((e) => e.key === KEY)!
 
 function Harness() {
   const entry = useTabStore((s) => s.projects.p1.groups[0].entries.find((e) => e.key === KEY)!)
@@ -57,10 +80,16 @@ function Harness() {
 }
 
 async function setup(fields: TabEntry["state"]["fields"] = {}) {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields, scratch: {} } }
+  const entry: TabEntry = {
+    key: KEY,
+    desc: { kind: "network", path: "n1", projectId: "p1" },
+    state: { fields, scratch: {} },
+  }
   useTabStore.setState({
     activeProjectId: "p1",
-    projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+    projects: {
+      p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" },
+    },
   })
   renderApp(<Harness />, { stub: http })
   await waitFor(() => expect(canvas.props?.scene.points).toHaveLength(2))
@@ -71,7 +100,11 @@ beforeEach(() => {
   useTabStore.setState(useTabStore.getInitialState())
   http = stubFetch()
   http.route("/api/v1/projects/p1/networks", { data: [] })
-  http.route("/api/v1/projects/p1/networks/detail", { ...NETWORK_ENTRY, path: "n1", effective_role: "owner" })
+  http.route("/api/v1/projects/p1/networks/detail", {
+    ...NETWORK_ENTRY,
+    path: "n1",
+    effective_role: "owner",
+  })
   http.route("/api/v1/projects/p1/networks/map", GEO)
   http.route("/api/v1/projects/p1/networks/map/sources", EMPTY_MAP_SOURCES)
   http.route("/api/v1/projects/p1/networks/components/Carrier", CARRIERS)
@@ -134,7 +167,12 @@ describe("MapView", () => {
 
   it("writes the reported camera to v", async () => {
     await setup()
-    act(() => canvas.props!.onViewport({ center: [1, 2], zoom: 5 }, { west: 0, south: 0, east: 2, north: 4 }))
+    act(() =>
+      canvas.props!.onViewport(
+        { center: [1, 2], zoom: 5 },
+        { west: 0, south: 0, east: 2, north: 4 },
+      ),
+    )
     expect(stored().state.fields).toEqual({ v: "1.000,2.000,5.0" })
   })
 

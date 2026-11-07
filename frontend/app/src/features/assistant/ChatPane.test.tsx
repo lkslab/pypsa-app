@@ -2,7 +2,16 @@
 import { act, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { RUN } from "@/test/query-harness"
-import { assistantMessage, runMonitor, setFill, settled, setup, source, installChatPaneLifecycle, userMessage } from "./chat-pane.test.fixtures"
+import {
+  assistantMessage,
+  runMonitor,
+  setFill,
+  settled,
+  setup,
+  source,
+  installChatPaneLifecycle,
+  userMessage,
+} from "./chat-pane.test.fixtures"
 
 installChatPaneLifecycle()
 

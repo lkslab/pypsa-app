@@ -44,7 +44,10 @@ describe("valuesBusTable", () => {
       ...busValues,
       time_varying: true,
       steps: { start: ["a", "b"], weight: [1, 1] },
-      values: [[1, 2, 3, 4], [5, 6, 7, 8]],
+      values: [
+        [1, 2, 3, 4],
+        [5, 6, 7, 8],
+      ],
     }
     expect(valuesBusTable(varying, 1, "AC").value).toEqual([5, 6, 7, 8])
   })

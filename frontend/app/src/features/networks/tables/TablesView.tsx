@@ -3,7 +3,13 @@ import { Info } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Toolbar } from "@/workspace"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import {
   TableBody,
@@ -15,7 +21,13 @@ import {
 } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TableSkeleton } from "@/components/skeletons"
-import { ColumnsMenu, Pager, PINNED_CELL, SearchInput, SortButton } from "@/components/list-controls"
+import {
+  ColumnsMenu,
+  Pager,
+  PINNED_CELL,
+  SearchInput,
+  SortButton,
+} from "@/components/list-controls"
 import { ComponentValue } from "@/components/ComponentValue"
 import type { NetworkDetail } from "@/lib/api/types"
 import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
@@ -92,22 +104,28 @@ function ComponentTable({
   const table: TableState = { ...TABLE_DEFAULTS, ...slot[component] }
   // The updater merges against the slot at call time, so the callback stays stable across renders.
   const setTable = useCallback(
-    (patch: Partial<TableState>) => patchSlot((cur) => ({ ...cur, [component]: { ...cur[component], ...patch } })),
+    (patch: Partial<TableState>) =>
+      patchSlot((cur) => ({ ...cur, [component]: { ...cur[component], ...patch } })),
     [component, patchSlot],
   )
   const { offset, sortBy, sortDir } = table
   const debouncedSearch = useDebounced(search, 300)
   const hiddenCols = useMemo(() => new Set(table.hiddenCols), [table.hiddenCols])
 
-  const { data, isLoading, isFetching, isPlaceholderData } = useComponentData(projectId, path, component, {
-    offset,
-    limit: PAGE_SIZE,
-    // The name column's SortButton uses `index` as its field key since it renders
-    // the record's index labeled `name`, but the backend's real column is `name`.
-    sort_by: sortBy === "index" ? "name" : sortBy || undefined,
-    sort_dir: sortDir,
-    search: debouncedSearch || undefined,
-  })
+  const { data, isLoading, isFetching, isPlaceholderData } = useComponentData(
+    projectId,
+    path,
+    component,
+    {
+      offset,
+      limit: PAGE_SIZE,
+      // The name column's SortButton uses `index` as its field key since it renders
+      // the record's index labeled `name`, but the backend's real column is `name`.
+      sort_by: sortBy === "index" ? "name" : sortBy || undefined,
+      sort_dir: sortDir,
+      search: debouncedSearch || undefined,
+    },
+  )
 
   const spec = getComponentSpec(component)
 
@@ -122,15 +140,18 @@ function ComponentTable({
   const columnOptions = useMemo(
     () =>
       columnGroups.flatMap(([group, fields]) =>
-        fields.map((f) => ({ value: f, label: <span className="font-mono text-xs">{f}</span>, group })),
+        fields.map((f) => ({
+          value: f,
+          label: <span className="font-mono text-xs">{f}</span>,
+          group,
+        })),
       ),
     [columnGroups],
   )
 
   // [name, index] pairs so the cell loop does not indexOf() per cell.
   const visibleColumns = useMemo(
-    () =>
-      data?.columns.flatMap((c, i) => (hiddenCols.has(c) ? [] : [[c, i] as const])) ?? [],
+    () => data?.columns.flatMap((c, i) => (hiddenCols.has(c) ? [] : [[c, i] as const])) ?? [],
     [data, hiddenCols],
   )
 
@@ -156,7 +177,12 @@ function ComponentTable({
               onChange={(v) => setTable({ hiddenCols: v })}
             />
             <span className="whitespace-nowrap">{total} rows</span>
-            <Pager offset={offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setTable({ offset: o })} />
+            <Pager
+              offset={offset}
+              pageSize={PAGE_SIZE}
+              total={total}
+              onOffset={(o) => setTable({ offset: o })}
+            />
           </>
         }
       >

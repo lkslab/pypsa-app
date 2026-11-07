@@ -9,7 +9,14 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea, groupsOf, useTabStore } from "@/workspace"
-import { PROJECT, apiRequests, renderApp, routeProject, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  PROJECT,
+  apiRequests,
+  renderApp,
+  routeProject,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { DeleteNetworkConfirm } from "./confirms"
 
 let http: FetchStub

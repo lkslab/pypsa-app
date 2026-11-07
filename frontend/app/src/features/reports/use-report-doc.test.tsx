@@ -10,7 +10,13 @@ import { act, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { clearDirty, isDirtyKey, useTabStore } from "@/workspace"
 import { clearStash, peekStash, stashDraft } from "./drafts"
-import { renderAppHook, stubFetch, testQueryClient, toasts, type FetchStub } from "@/test/query-harness"
+import {
+  renderAppHook,
+  stubFetch,
+  testQueryClient,
+  toasts,
+  type FetchStub,
+} from "@/test/query-harness"
 import type { ReportResponse } from "@/lib/api/types"
 import { useReportDoc } from "./use-report-doc"
 
@@ -64,7 +70,8 @@ beforeEach(() => {
 /** GET body for the hand-rolled fetch mocks: the report, or an empty list for the `@` picker's reads. */
 function getBody(url: string): unknown {
   const path = new URL(url).pathname
-  if (path === "/api/v1/runs/") return { data: [], meta: { total: 0, count: 0, offset: 0, limit: 500 } }
+  if (path === "/api/v1/runs/")
+    return { data: [], meta: { total: 0, count: 0, offset: 0, limit: 500 } }
   if (path.endsWith("/networks")) return { data: [] }
   if (path === "/api/v1/reports/") return []
   return report()
@@ -118,7 +125,10 @@ describe("useReportDoc", () => {
     })
 
     expect(puts()).toHaveLength(1)
-    expect(puts()[0]).toMatchObject({ path: "/api/v1/reports/r1", body: { updated_at: "2026-08-04T10:00:00" } })
+    expect(puts()[0]).toMatchObject({
+      path: "/api/v1/reports/r1",
+      body: { updated_at: "2026-08-04T10:00:00" },
+    })
     const body = puts()[0].body as { markdown: string }
     expect(body.markdown).toContain("First.")
     expect(body.markdown).toContain("Second.")
@@ -158,7 +168,10 @@ describe("useReportDoc", () => {
       resolveFirstPut = resolve
     })
     const json = (body: unknown) =>
-      new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: Request | string, init?: RequestInit) => {
@@ -211,7 +224,10 @@ describe("useReportDoc", () => {
       resolveFirstPut = resolve
     })
     const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      })
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: Request | string, init?: RequestInit) => {
@@ -248,7 +264,9 @@ describe("useReportDoc", () => {
     // The first save 409s, a co-author saved first.
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
     await act(async () => {
-      resolveFirstPut(json({ detail: "This report changed since you opened it.", report: theirs }, 409))
+      resolveFirstPut(
+        json({ detail: "This report changed since you opened it.", report: theirs }, 409),
+      )
     })
     await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
 
@@ -275,7 +293,10 @@ describe("useReportDoc", () => {
       resolveFirstPut = resolve
     })
     const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      })
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: Request | string, init?: RequestInit) => {
@@ -305,7 +326,9 @@ describe("useReportDoc", () => {
     // The in-flight save 409s, a co-author saved first.
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
     await act(async () => {
-      resolveFirstPut(json({ detail: "This report changed since you opened it.", report: theirs }, 409))
+      resolveFirstPut(
+        json({ detail: "This report changed since you opened it.", report: theirs }, 409),
+      )
     })
     await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
 
@@ -411,7 +434,9 @@ describe("useReportDoc", () => {
     expect(result.current.editor?.getText()).toContain("Theirs.")
     expect(result.current.editor?.getText()).not.toContain("Mine.")
     expect(result.current.saveState).toBe("saved")
-    expect(toasts()).toEqual([expect.objectContaining({ kind: "warning", action: "Copy my version" })])
+    expect(toasts()).toEqual([
+      expect.objectContaining({ kind: "warning", action: "Copy my version" }),
+    ])
     expect(peekStash("r1")?.report.markdown).toContain("Mine.")
   })
 
@@ -559,7 +584,7 @@ describe("useReportDoc", () => {
 
   it("seeds the fetched copy on remount and offers the stash as a draft", async () => {
     stashDraft("r1", {
-      report: report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T10:30:00" })
+      report: report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T10:30:00" }),
     })
     http.route(
       "/api/v1/reports/r1",

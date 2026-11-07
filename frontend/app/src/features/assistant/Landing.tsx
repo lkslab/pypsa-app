@@ -11,8 +11,7 @@ export default function Landing() {
   const { data, isLoading } = useProjects()
   const [engaged, setEngaged] = useState(false)
 
-  const showComposer =
-    engaged || (!isLoading && agent === "ready" && (data?.meta.total ?? 0) === 0)
+  const showComposer = engaged || (!isLoading && agent === "ready" && (data?.meta.total ?? 0) === 0)
 
   if (showComposer) {
     return (

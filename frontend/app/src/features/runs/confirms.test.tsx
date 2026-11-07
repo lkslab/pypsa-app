@@ -29,7 +29,10 @@ describe("DeleteRunConfirm", () => {
   const renderDelete = () => {
     const onOpenChange = vi.fn()
     renderApp(
-      <DeleteRunConfirm request={{ kind: "delete-run", id: "r1", label: "pypsa-eur" }} onOpenChange={onOpenChange} />,
+      <DeleteRunConfirm
+        request={{ kind: "delete-run", id: "r1", label: "pypsa-eur" }}
+        onOpenChange={onOpenChange}
+      />,
       { stub: http },
     )
     return { onOpenChange }

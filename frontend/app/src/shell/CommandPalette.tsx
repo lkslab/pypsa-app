@@ -67,7 +67,18 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       selectSession,
       queryClient,
     }),
-    [networkPath, runsEnabled, canAdminister, inWorkspace, isLocal, canEditActiveProject, navigate, toggleSidebar, selectSession, queryClient],
+    [
+      networkPath,
+      runsEnabled,
+      canAdminister,
+      inWorkspace,
+      isLocal,
+      canEditActiveProject,
+      navigate,
+      toggleSidebar,
+      selectSession,
+      queryClient,
+    ],
   )
 
   const kindItems = lists.map((l) => (l.unavailable ? undefined : l.items))
@@ -124,7 +135,8 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "k" || !(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (e.key.toLowerCase() !== "k" || !(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey)
+        return
       const s = useShellStore.getState()
       if (!s.paletteOpen && isTypingTarget(e.target)) return
       e.preventDefault()

@@ -8,7 +8,12 @@ import { cn } from "@/lib/utils"
 import type { SuggestionMenuProps } from "./doc/extensions"
 import type { SlashItem } from "./slash-items"
 
-export function SlashMenu({ items, selectedIndex, onHighlight, onSelect }: SuggestionMenuProps<SlashItem>) {
+export function SlashMenu({
+  items,
+  selectedIndex,
+  onHighlight,
+  onSelect,
+}: SuggestionMenuProps<SlashItem>) {
   if (items.length === 0) return null
 
   return (

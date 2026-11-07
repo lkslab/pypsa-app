@@ -1,6 +1,11 @@
 /** The layer stage's legend half, sharing the ladder domain and colour scales with the scene so the two never drift. */
 
-import { legendReferences, MAX_RADIUS_PX, MAX_WIDTH_PX, type LegendReferences } from "@/components/map"
+import {
+  legendReferences,
+  MAX_RADIUS_PX,
+  MAX_WIDTH_PX,
+  type LegendReferences,
+} from "@/components/map"
 import { channelLabel, channelUnit } from "../encoding/model"
 import { colorScales, sizeDomain, type SceneInput } from "./scene"
 
@@ -75,7 +80,12 @@ export function buildLegend(input: LegendInput): Legend {
   const legendScale = legendScaleOf(scale)
   const cap = (legendScale / scale) ** 2
   const { maxTotal, maxBranch } = sizeDomain(glyphs, viewBounds)
-  const refs = legendReferences(maxTotal * cap, MAX_RADIUS_PX * legendScale, maxBranch * cap, MAX_WIDTH_PX * legendScale)
+  const refs = legendReferences(
+    maxTotal * cap,
+    MAX_RADIUS_PX * legendScale,
+    maxBranch * cap,
+    MAX_WIDTH_PX * legendScale,
+  )
   const references: LegendReferences = {
     circles: resolutions.size.state === "active" ? refs.circles : [],
     line: resolutions.width.state === "active" ? refs.line : null,
@@ -85,11 +95,23 @@ export function buildLegend(input: LegendInput): Legend {
   const colorbars: LegendColorbar[] = []
   if (scales.bus) {
     const { min, max, gradient } = scales.bus
-    colorbars.push({ label: channelLabel(resolutions.buscolor) ?? "", unit: channelUnit(resolutions.buscolor), min, max, gradient })
+    colorbars.push({
+      label: channelLabel(resolutions.buscolor) ?? "",
+      unit: channelUnit(resolutions.buscolor),
+      min,
+      max,
+      gradient,
+    })
   }
   if (scales.branch) {
     const { min, max, gradient } = scales.branch
-    colorbars.push({ label: channelLabel(resolutions.branchcolor) ?? "", unit: channelUnit(resolutions.branchcolor), min, max, gradient })
+    colorbars.push({
+      label: channelLabel(resolutions.branchcolor) ?? "",
+      unit: channelUnit(resolutions.branchcolor),
+      min,
+      max,
+      gradient,
+    })
   }
 
   return {
@@ -105,6 +127,10 @@ export function buildLegend(input: LegendInput): Legend {
     colorbars,
     split: splitActive,
     maxRadiusPx: MAX_RADIUS_PX * legendScale,
-    hasContent: entries.length > 0 || references.circles.length > 0 || references.line !== null || colorbars.length > 0,
+    hasContent:
+      entries.length > 0 ||
+      references.circles.length > 0 ||
+      references.line !== null ||
+      colorbars.length > 0,
   }
 }

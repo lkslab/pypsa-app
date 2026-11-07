@@ -4,7 +4,21 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { stubClipboard, type RecordedRequest } from "@/test/query-harness"
 import { ScriptedEventSource, settledFrame } from "@/test/scripted-event-source"
-import { MESSAGES_PATH, assistantMessage, eventMessage, http, isSend, setRestoreClipboard, settled, setup, source, streamingMessage, toolCall, installChatPaneLifecycle, userMessage } from "./chat-pane.test.fixtures"
+import {
+  MESSAGES_PATH,
+  assistantMessage,
+  eventMessage,
+  http,
+  isSend,
+  setRestoreClipboard,
+  settled,
+  setup,
+  source,
+  streamingMessage,
+  toolCall,
+  installChatPaneLifecycle,
+  userMessage,
+} from "./chat-pane.test.fixtures"
 
 installChatPaneLifecycle()
 
@@ -55,7 +69,11 @@ describe("ChatPane live turn", () => {
 
     act(() => {
       source().emit({ event: "text-delta", message_id: "m2", delta: "Done." })
-      source().emit(settledFrame("m2", "complete", { parts: { version: 1, parts: [{ type: "text", text: "Done." }] } }))
+      source().emit(
+        settledFrame("m2", "complete", {
+          parts: { version: 1, parts: [{ type: "text", text: "Done." }] },
+        }),
+      )
     })
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
     expect(await screen.findByText("Done.")).toBeTruthy()
@@ -197,7 +215,9 @@ describe("ChatPane persisted turn states", () => {
     await screen.findByRole("button", { name: "Stop" })
 
     act(() => {
-      source().emit(settledFrame("m2", "error", { failure: { kind: "timeout", message: "Turn timed out" } }))
+      source().emit(
+        settledFrame("m2", "error", { failure: { kind: "timeout", message: "Turn timed out" } }),
+      )
     })
 
     expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
@@ -252,7 +272,9 @@ describe("ChatPane persisted turn states", () => {
     })
 
     it("renders the refusal from a reloaded view the same way", async () => {
-      setup({ messages: [userMessage("hi"), assistantMessage({ status: "error", failure: refusal })] })
+      setup({
+        messages: [userMessage("hi"), assistantMessage({ status: "error", failure: refusal })],
+      })
 
       expect(await screen.findByText(REFUSAL)).toBeTruthy()
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
@@ -277,9 +299,7 @@ describe("ChatPane turn controls", () => {
 
   it("adds the cached count to the token tooltip when tokens were reused", async () => {
     setup({
-      messages: [
-        { ...answered, input_tokens: 1200, output_tokens: 340, cache_read_tokens: 900 },
-      ],
+      messages: [{ ...answered, input_tokens: 1200, output_tokens: 340, cache_read_tokens: 900 }],
     })
     await userEvent.hover(await screen.findByLabelText("Token usage"))
     expect(await screen.findByText("1k tokens (1k in / 340 out / 900 cached)")).toBeTruthy()
@@ -318,7 +338,9 @@ describe("ChatPane turn controls", () => {
 
     await screen.findByRole("button", { name: "Stop" })
     await screen.findByText("Tools used (1)")
-    act(() => source().emit(settledFrame("m2", "cancelled", { parts: { version: 1, parts: [call] } })))
+    act(() =>
+      source().emit(settledFrame("m2", "cancelled", { parts: { version: 1, parts: [call] } })),
+    )
 
     expect(await screen.findByText("Stopped")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /copy/i })).toBeNull()

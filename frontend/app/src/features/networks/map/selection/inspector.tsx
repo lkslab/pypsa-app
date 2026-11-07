@@ -115,7 +115,14 @@ function BusPanel({
         <div className="mb-3 flex flex-col gap-1">
           <div className="text-xs font-medium text-muted-foreground">By carrier</div>
           {rows.map((r) => (
-            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={busUnit} colorFor={colorFor} nameFor={nameFor} />
+            <CarrierRow
+              key={r.carrier}
+              carrier={r.carrier}
+              value={r.value}
+              unit={busUnit}
+              colorFor={colorFor}
+              nameFor={nameFor}
+            />
           ))}
         </div>
       )}
@@ -127,7 +134,14 @@ function BusPanel({
             <span>{formatValue(supplyTotal, busUnit)}</span>
           </div>
           {supply.map((r) => (
-            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={busUnit} colorFor={colorFor} nameFor={nameFor} />
+            <CarrierRow
+              key={r.carrier}
+              carrier={r.carrier}
+              value={r.value}
+              unit={busUnit}
+              colorFor={colorFor}
+              nameFor={nameFor}
+            />
           ))}
         </div>
       )}
@@ -139,7 +153,14 @@ function BusPanel({
             <span>{formatValue(withdrawalTotal, busUnit)}</span>
           </div>
           {withdrawal.map((r) => (
-            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={busUnit} colorFor={colorFor} nameFor={nameFor} />
+            <CarrierRow
+              key={r.carrier}
+              carrier={r.carrier}
+              value={r.value}
+              unit={busUnit}
+              colorFor={colorFor}
+              nameFor={nameFor}
+            />
           ))}
         </div>
       )}
@@ -227,12 +248,18 @@ function BranchPanel({
         </Row>
         <Row label="Route">{`${loc0[index]} → ${loc1[index]}`}</Row>
         {/* Length carries no unit in the payload, assumed km per PyPSA/pypsa-eur convention. */}
-        <Row label="Length">{length[index] != null ? `${formatNumber(length[index])} km` : "–"}</Row>
+        <Row label="Length">
+          {length[index] != null ? `${formatNumber(length[index])} km` : "–"}
+        </Row>
         {branchVals !== null && (
-          <Row label={branchLabel ?? ""}>{width !== null ? formatValue(width, branchUnit) : "–"}</Row>
+          <Row label={branchLabel ?? ""}>
+            {width !== null ? formatValue(width, branchUnit) : "–"}
+          </Row>
         )}
         {branchColorVals !== null && (
-          <Row label={branchColorLabel ?? ""}>{color !== null ? formatValue(color, branchColorUnit) : "–"}</Row>
+          <Row label={branchColorLabel ?? ""}>
+            {color !== null ? formatValue(color, branchColorUnit) : "–"}
+          </Row>
         )}
         {flowVals !== null && (
           <Row label="Flow">
@@ -241,7 +268,9 @@ function BranchPanel({
             ) : (
               <span className="flex items-center justify-end gap-1.5">
                 {`${flowFrom} → ${flowTo}`}
-                <span className="text-muted-foreground">{formatValue(Math.abs(flow), flowUnit)}</span>
+                <span className="text-muted-foreground">
+                  {formatValue(Math.abs(flow), flowUnit)}
+                </span>
               </span>
             )}
           </Row>
@@ -274,7 +303,9 @@ function SetPanel({
   onSelect: (location: string) => void
   onClose: () => void
 }) {
-  const busByLocation = new Map(geo.locations.name.map((locationName, i) => [locationName, geo.locations.bus[i]]))
+  const busByLocation = new Map(
+    geo.locations.name.map((locationName, i) => [locationName, geo.locations.bus[i]]),
+  )
   const buses = locations.flatMap((loc) => {
     const bus = busByLocation.get(loc)
     return bus ? [bus] : []
@@ -288,7 +319,14 @@ function SetPanel({
       {rows.length > 0 && (
         <div className="mb-3 flex flex-col gap-1">
           {rows.map((r) => (
-            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={busUnit} colorFor={colorFor} nameFor={nameFor} />
+            <CarrierRow
+              key={r.carrier}
+              carrier={r.carrier}
+              value={r.value}
+              unit={busUnit}
+              colorFor={colorFor}
+              nameFor={nameFor}
+            />
           ))}
         </div>
       )}

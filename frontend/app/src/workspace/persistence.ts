@@ -1,7 +1,14 @@
 import { isRecord } from "@/lib/persisted"
 import { normalizeField, tabKey } from "./codec"
 import { parseFrame, type FrameState } from "./frame"
-import { KINDS, allFields, kindOf, type FieldName, type ScratchSection, type TabDescriptor } from "./kinds"
+import {
+  KINDS,
+  allFields,
+  kindOf,
+  type FieldName,
+  type ScratchSection,
+  type TabDescriptor,
+} from "./kinds"
 import type { ProjectTabs, TabGroup } from "./store"
 import type { TabEntry } from "./types"
 
@@ -61,7 +68,9 @@ function parseGroup(raw: Record<string, unknown> & { id: string }, projectId: st
   const entries = (Array.isArray(raw.entries) ? raw.entries : [])
     .map((e) => parseEntry(e, projectId))
     .filter((e): e is TabEntry => e !== null && !keys.has(e.key) && keys.add(e.key) !== undefined)
-  const activeKey = entries.some((e) => e.key === raw.activeKey) ? (raw.activeKey as string) : (entries[0]?.key ?? null)
+  const activeKey = entries.some((e) => e.key === raw.activeKey)
+    ? (raw.activeKey as string)
+    : (entries[0]?.key ?? null)
   return { id: raw.id, entries, activeKey }
 }
 
@@ -75,14 +84,18 @@ export function parseProjectTabs(raw: unknown, projectId: string): ProjectTabs {
   const p = isRecord(raw) ? raw : {}
   const ids = new Set<string>()
   const parsed = (Array.isArray(p.groups) ? p.groups : [])
-    .filter((g): g is Record<string, unknown> & { id: string } => isRecord(g) && typeof g.id === "string")
+    .filter(
+      (g): g is Record<string, unknown> & { id: string } => isRecord(g) && typeof g.id === "string",
+    )
     .filter((g) => !ids.has(g.id) && ids.add(g.id) !== undefined)
     .slice(0, MAX_GROUPS)
     .map((g) => parseGroup(g, projectId))
   const nonEmpty = parsed.filter((g) => g.entries.length > 0)
   const groups = nonEmpty.length > 0 ? nonEmpty : parsed.slice(0, 1)
   if (groups.length === 0) return emptyTabs()
-  const focusedGroupId = groups.some((g) => g.id === p.focusedGroupId) ? (p.focusedGroupId as string) : groups[0].id
+  const focusedGroupId = groups.some((g) => g.id === p.focusedGroupId)
+    ? (p.focusedGroupId as string)
+    : groups[0].id
   return { groups, focusedGroupId }
 }
 

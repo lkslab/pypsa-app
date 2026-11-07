@@ -3,7 +3,12 @@ import { useState } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import { MIN_PASSWORD, isValidPassword } from "@/components/password-rule"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group"
 
 interface PasswordInputProps {
   id?: string
@@ -62,7 +67,15 @@ interface PasswordFieldProps {
 }
 
 /** A labelled password input that states the length rule, turning it into an error once the value falls short. */
-export function PasswordField({ id, label, value, onChange, autoComplete, autoFocus, error }: PasswordFieldProps) {
+export function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  autoComplete,
+  autoFocus,
+  error,
+}: PasswordFieldProps) {
   const tooShort = value.length > 0 && !isValidPassword(value)
   const hint = `At least ${MIN_PASSWORD} characters.`
   return (

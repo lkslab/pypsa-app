@@ -83,7 +83,9 @@ describe("ReferenceChip", () => {
 
   it("uses the ref id as the network path, quotes included", async () => {
     http.route("/api/v1/projects/p1/networks", {
-      data: [{ path: 'results/"special".record', name: "Special", state: "ready", origin: "workflow" }],
+      data: [
+        { path: 'results/"special".record', name: "Special", state: "ready", origin: "workflow" },
+      ],
     })
 
     setup("network", 'results/"special".record')

@@ -17,7 +17,8 @@ export function TabProvider({
     [groupId, key],
   )
   const setScratch = useCallback(
-    (section: ScratchSection, patch: ScratchPatch) => useTabStore.getState().setScratch(groupId, key, section, patch),
+    (section: ScratchSection, patch: ScratchPatch) =>
+      useTabStore.getState().setScratch(groupId, key, section, patch),
     [groupId, key],
   )
   const value = useMemo(

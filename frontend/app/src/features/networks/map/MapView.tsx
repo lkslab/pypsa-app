@@ -1,6 +1,12 @@
 /** The map section's composer: the stages in order, each reading only the earlier ones, drawn by the engine's `MapCanvas`. */
 import { useMemo, useRef, useState } from "react"
-import { boundsOf, MapCanvas, type Bounds, type LngLat, type MapCanvasHandle } from "@/components/map"
+import {
+  boundsOf,
+  MapCanvas,
+  type Bounds,
+  type LngLat,
+  type MapCanvasHandle,
+} from "@/components/map"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { useMapGeo, useMapSources, useVersion } from "@/lib/api/queries"
@@ -28,15 +34,29 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   const [geometry, setGeometry] = useTabField("geometry")
   const [viewport, setViewport] = useTabField("v")
   const { data: version } = useVersion({ throwOnError: false })
-  const { data: geo, isLoading, error } = useMapGeo(projectId, path, carrier, { throwOnError: false })
-  const { data: sources, error: sourcesError } = useMapSources(projectId, path, carrier, { throwOnError: false })
+  const {
+    data: geo,
+    isLoading,
+    error,
+  } = useMapGeo(projectId, path, carrier, { throwOnError: false })
+  const { data: sources, error: sourcesError } = useMapSources(projectId, path, carrier, {
+    throwOnError: false,
+  })
   const { colorFor, nameFor } = useCarrierColors(projectId, path)
   const isDark = useIsDark()
 
   const encoding = useEncoding(sources)
   const { resolutions, splitActive, grouped, timeVarying } = encoding
 
-  const { axis, live, setLive, onCommit, request, current, error: timeError } = useTime(projectId, path, timeVarying)
+  const {
+    axis,
+    live,
+    setLive,
+    onCommit,
+    request,
+    current,
+    error: timeError,
+  } = useTime(projectId, path, timeVarying)
 
   const data = useData({
     projectId,
@@ -74,7 +94,10 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
     hiddenCarriers,
   })
 
-  const fitBounds = useMemo(() => (geo ? boundsOf(geo.locations.x.map((x, i): LngLat => [x, geo.locations.y[i]])) : null), [geo])
+  const fitBounds = useMemo(
+    () => (geo ? boundsOf(geo.locations.x.map((x, i): LngLat => [x, geo.locations.y[i]])) : null),
+    [geo],
+  )
   const layerKeys = useMemo(() => (geo ? branchKeys(geo) : []), [geo])
   const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
   const hasGeometry = !!geo && geo.edges.geometry.some((g) => g !== null)
@@ -87,7 +110,8 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   const surfaceRef = useRef<HTMLDivElement>(null)
   const focusSurface = () => surfaceRef.current?.focus()
 
-  const { busUnit, branchUnit, branchLabel, branchColorLabel, branchColorUnit, flowUnit } = layers.legend
+  const { busUnit, branchUnit, branchLabel, branchColorLabel, branchColorUnit, flowUnit } =
+    layers.legend
   const firstError = error ?? sourcesError ?? timeError ?? data.error
 
   return (
@@ -148,7 +172,11 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
                   className="bg-popover shadow-sm ring-1 ring-foreground/10"
                 >
                   <AlertDescription>
-                    {firstError ? firstError instanceof Error ? firstError.message : String(firstError) : `${geo!.dropped} buses without coordinates are not on the map`}
+                    {firstError
+                      ? firstError instanceof Error
+                        ? firstError.message
+                        : String(firstError)
+                      : `${geo!.dropped} buses without coordinates are not on the map`}
                   </AlertDescription>
                 </Alert>
               </div>

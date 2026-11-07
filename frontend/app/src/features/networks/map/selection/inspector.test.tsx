@@ -106,7 +106,13 @@ describe("MapInspector bus target", () => {
 
   it("calls onClose when the close button is clicked", async () => {
     let closed = false
-    render(<MapInspector {...baseProps} target={{ kind: "bus", index: 0 }} onClose={() => (closed = true)} />)
+    render(
+      <MapInspector
+        {...baseProps}
+        target={{ kind: "bus", index: 0 }}
+        onClose={() => (closed = true)}
+      />,
+    )
     await userEvent.click(screen.getByRole("button", { name: "Close" }))
     expect(closed).toBe(true)
   })
@@ -167,7 +173,14 @@ describe("MapInspector split bus panel", () => {
       carrier: ["wind", "solar", "gas", "coal"],
       value: [70, 50, -25, -15],
     }
-    render(<MapInspector {...baseProps} busTable={splitBusTable} split={true} target={{ kind: "bus", index: 0 }} />)
+    render(
+      <MapInspector
+        {...baseProps}
+        busTable={splitBusTable}
+        split={true}
+        target={{ kind: "bus", index: 0 }}
+      />,
+    )
 
     expect(screen.getByText("Supply")).toBeInTheDocument()
     expect(screen.getByText("Withdrawal")).toBeInTheDocument()
@@ -274,9 +287,15 @@ describe("MapInspector show-in-tables tab store patch", () => {
   }
 
   it("switches the section to tables, selects the row and seeds the table's search", async () => {
-    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
+    const entry: TabEntry = {
+      key: KEY,
+      desc: { kind: "network", path: "n1", projectId: "p1" },
+      state: { fields: {}, scratch: {} },
+    }
     useTabStore.setState({
-      projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+      projects: {
+        p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" },
+      },
       activeProjectId: "p1",
     })
 

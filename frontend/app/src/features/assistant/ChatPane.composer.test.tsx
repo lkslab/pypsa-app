@@ -4,7 +4,20 @@ import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { renderApp } from "@/test/query-harness"
-import { Host, MESSAGES_PATH, assistantMessage, holdBack, http, isSend, session, settled, setup, source, installChatPaneLifecycle, userMessage } from "./chat-pane.test.fixtures"
+import {
+  Host,
+  MESSAGES_PATH,
+  assistantMessage,
+  holdBack,
+  http,
+  isSend,
+  session,
+  settled,
+  setup,
+  source,
+  installChatPaneLifecycle,
+  userMessage,
+} from "./chat-pane.test.fixtures"
 
 installChatPaneLifecycle()
 
@@ -32,7 +45,10 @@ describe("ChatPane composer", () => {
 
     act(() => {
       source().emit({ event: "message", message: userMessage("hi", { id: "u9" }) })
-      source().emit({ event: "message", message: assistantMessage({ id: "m9", status: "queued", prompt_id: "u9" }) })
+      source().emit({
+        event: "message",
+        message: assistantMessage({ id: "m9", status: "queued", prompt_id: "u9" }),
+      })
     })
     const stop = await screen.findByRole("button", { name: "Stop" })
     expect(screen.getByText("hi")).toBeTruthy()
@@ -42,7 +58,9 @@ describe("ChatPane composer", () => {
     await userEvent.click(stop)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/cancel"),
+        http.requests.some(
+          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/cancel",
+        ),
       ).toBe(true),
     )
   })
@@ -155,13 +173,18 @@ describe("ChatPane draft stash", () => {
       http.route(`/api/v1/agent/sessions/${id}`, session({ id }), 200)
     }
     const view = renderApp(<Switcher initial={`${prefix}-a`} />, { stub: http })
-    const remount = (id: string) => renderApp(<Switcher initial={id} />, { stub: http, client: view.client })
+    const remount = (id: string) =>
+      renderApp(<Switcher initial={id} />, { stub: http, client: view.client })
     return { view, remount, a: `${prefix}-a`, b: `${prefix}-b` }
   }
   /** The mount's requests for one session have gone out, as `settled` checks for s1. */
   const settledFor = async (id: string) => {
     await waitFor(() => {
-      expect(http.requests.filter((r) => r.method === "GET" && r.path === `/api/v1/agent/sessions/${id}`)).toHaveLength(2)
+      expect(
+        http.requests.filter(
+          (r) => r.method === "GET" && r.path === `/api/v1/agent/sessions/${id}`,
+        ),
+      ).toHaveLength(2)
       expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true)
     })
   }

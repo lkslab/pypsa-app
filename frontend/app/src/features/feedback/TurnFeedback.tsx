@@ -77,12 +77,18 @@ export function TurnFeedback({
         }}
       >
         <PopoverTrigger
-          render={<IconButton label="Bad answer" variant="muted" size="icon-xs" aria-pressed={down} />}
+          render={
+            <IconButton label="Bad answer" variant="muted" size="icon-xs" aria-pressed={down} />
+          }
         >
           <ThumbsDown className={cn("size-3.5", down && "fill-current")} />
         </PopoverTrigger>
         <PopoverContent align="end" className="w-80 gap-3 p-3.5">
-          <div role="group" aria-labelledby={`turn-feedback-${messageId}-label`} className="flex flex-col gap-2">
+          <div
+            role="group"
+            aria-labelledby={`turn-feedback-${messageId}-label`}
+            className="flex flex-col gap-2"
+          >
             <span id={`turn-feedback-${messageId}-label`} className="text-sm font-medium">
               What went wrong?
             </span>
@@ -113,7 +119,9 @@ export function TurnFeedback({
             />
           </Field>
           <div className="flex items-center gap-3">
-            <p className="flex-1 text-2xs text-muted-foreground">Shares this chat with the operator.</p>
+            <p className="flex-1 text-2xs text-muted-foreground">
+              Shares this chat with the operator.
+            </p>
             <Button size="sm" onClick={send}>
               Send feedback
             </Button>

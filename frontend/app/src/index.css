@@ -198,8 +198,8 @@
   --color-chrome: var(--chrome);
   --color-chrome-border: var(--chrome-border);
   --font-sans:
-    ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
-    "Segoe UI Symbol", "Noto Color Emoji";
+    ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+    "Noto Color Emoji";
   --font-mono:
     "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
@@ -466,15 +466,15 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   backdrop-filter: none;
 }
 :is(
-    [data-slot="dialog-content"],
-    [data-slot="alert-dialog-content"],
-    [data-slot="sheet-content"][data-side="right"],
-    [data-slot="popover-content"],
-    [data-slot="dropdown-menu-content"],
-    [data-slot="context-menu-content"],
-    [data-slot="select-content"],
-    [data-slot="hover-card-content"]
-  ) {
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"][data-side="right"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="context-menu-content"],
+  [data-slot="select-content"],
+  [data-slot="hover-card-content"]
+) {
   border-radius: calc(var(--radius) + 2px);
   box-shadow: var(--shadow-overlay);
 }
@@ -482,8 +482,8 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 /* Dialog shell: 24px padding, header, body and footer 20px apart, no footer band.
    The command palette keeps its own edge-to-edge layout. */
 :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(
-    :has(> [data-slot="command"])
-  ) {
+  :has(> [data-slot="command"])
+) {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
@@ -544,7 +544,8 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   line-height: 1.5rem;
   letter-spacing: -0.01em;
 }
-:is([data-slot="dialog-content"], [data-slot="sheet-content"]) > :is([data-slot="dialog-close"], [data-slot="sheet-close"]) {
+:is([data-slot="dialog-content"], [data-slot="sheet-content"])
+  > :is([data-slot="dialog-close"], [data-slot="sheet-close"]) {
   top: 1rem;
   right: 1rem;
 }
@@ -658,7 +659,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 
 /* The report page's 900px reading column and its title, exact px per the
    report page contract rather than Tailwind's rem-based scale, set here
-   instead of an arbitrary-value class so design-lint's px/rem rule (which
+   instead of an arbitrary-value class so the px/rem lint rule (which
    exists to keep spacing off the type scale, not to fight a spec'd column
    width) does not have to special-case this one feature. */
 .report-doc {
@@ -887,7 +888,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 }
 
 /* The floating table of contents only has room from 1,280px per the report
-   page's global constraints, but design-lint bans Tailwind's sm/xl/2xl
+   page's global constraints, but the `design/banned-classes` rule bans Tailwind's sm/xl/2xl
    breakpoint variants outright, hence a plain class with its own explicit
    media query here instead of `hidden xl:block` in the component. */
 .report-toc {

@@ -36,12 +36,7 @@ export function FailureBanner({
           This run failed without reporting a rule error. The reason is usually near the end of the
           log.
         </span>
-        <Button
-          variant="outline"
-          size="xs"
-          className="ml-auto h-8 md:h-6"
-          onClick={onOpenLogs}
-        >
+        <Button variant="outline" size="xs" className="ml-auto h-8 md:h-6" onClick={onOpenLogs}>
           View logs
         </Button>
       </div>
@@ -51,7 +46,11 @@ export function FailureBanner({
   const wildcardEntries = failedJob?.wildcards ? Object.entries(failedJob.wildcards) : []
   const wildcards = failedJob ? formatWildcards(failedJob.wildcards) : null
   const text = failedJob
-    ? [`rule: ${failedJob.rule}`, wildcards ? `wildcards: ${wildcards}` : undefined, failedJob.error_message]
+    ? [
+        `rule: ${failedJob.rule}`,
+        wildcards ? `wildcards: ${wildcards}` : undefined,
+        failedJob.error_message,
+      ]
         .filter(Boolean)
         .join("\n")
     : (error ?? "")
@@ -96,7 +95,9 @@ export function FailureBanner({
               variant="outline"
               size="xs"
               className="h-8 md:h-6"
-              render={<a href={jobLogHref(run.id, failedJob.log_path)} target="_blank" rel="noopener" />}
+              render={
+                <a href={jobLogHref(run.id, failedJob.log_path)} target="_blank" rel="noopener" />
+              }
             >
               <ExternalLink className="size-3" />
               Open log
@@ -112,12 +113,7 @@ export function FailureBanner({
               Show job
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="xs"
-            className="h-8 md:h-6"
-            onClick={onOpenLogs}
-          >
+          <Button variant="outline" size="xs" className="h-8 md:h-6" onClick={onOpenLogs}>
             View logs
           </Button>
         </div>
@@ -141,9 +137,7 @@ export function FailureBanner({
           )}
           {failedJob.traceback && (
             <Collapsible>
-              <CollapsibleTrigger
-                render={<Button variant="ghost" size="xs" className="px-1" />}
-              >
+              <CollapsibleTrigger render={<Button variant="ghost" size="xs" className="px-1" />}>
                 Show traceback ({tracebackLines} lines)
               </CollapsibleTrigger>
               <CollapsibleContent>

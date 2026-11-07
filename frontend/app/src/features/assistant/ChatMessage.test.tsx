@@ -7,7 +7,14 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart, ReportResponse } from "@/lib/api/types"
 import { useTabStore } from "@/workspace"
-import { LIST_META, RUN, renderApp, stubFetch, type FetchStub, type RenderAppOptions } from "@/test/query-harness"
+import {
+  LIST_META,
+  RUN,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+  type RenderAppOptions,
+} from "@/test/query-harness"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 
@@ -15,7 +22,12 @@ import type { TurnView } from "./turn"
 // EChart. Stand in for the real module the same way EChart.test.tsx does,
 // since jsdom cannot render one.
 vi.mock("echarts", () => ({
-  init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),
+  init: vi.fn(() => ({
+    setOption: vi.fn(),
+    dispose: vi.fn(),
+    resize: vi.fn(),
+    dispatchAction: vi.fn(),
+  })),
 }))
 
 const RUN_ID = "33333333-3333-3333-3333-333333333333"
@@ -124,7 +136,10 @@ describe("ChatMessage parts", () => {
 
     const marker = screen.getByText("Context compacted")
     expect(screen.getByText(/now works from a summary of the conversation/)).toBeInTheDocument()
-    for (const before of [screen.getByText("All done here"), screen.getByText("config/config.yaml")]) {
+    for (const before of [
+      screen.getByText("All done here"),
+      screen.getByText("config/config.yaml"),
+    ]) {
       expect(before.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
   })
@@ -221,7 +236,9 @@ describe("event-role message", () => {
 
 describe("event text line with no ref part", () => {
   it("still renders the first line when nothing else covers it", () => {
-    renderTurn(eventTurn([{ type: "text", text: "Plain status update\nmore detail" } as MessagePart]))
+    renderTurn(
+      eventTurn([{ type: "text", text: "Plain status update\nmore detail" } as MessagePart]),
+    )
 
     expect(screen.getByText("Plain status update")).toBeInTheDocument()
   })
@@ -323,7 +340,9 @@ describe("tool entries", () => {
   it("keeps a call whose parent is missing at the top level", async () => {
     const user = userEvent.setup()
     const { container } = renderTurn(
-      assistantTurn([call({ id: "c9", name: "read_file", agent: "diagnostician", parent_id: "gone" })]),
+      assistantTurn([
+        call({ id: "c9", name: "read_file", agent: "diagnostician", parent_id: "gone" }),
+      ]),
     )
     await user.click(screen.getByRole("button", { name: /Tools used \(1\)/ }))
     expect(container.querySelector('[data-slot="ai-tool-children"]')).toBeNull()
@@ -370,7 +389,10 @@ describe("inline reference chips in text", () => {
     fetch.route(`/api/v1/reports/${REPORT_ID}`, REPORT)
     renderTurn(
       assistantTurn([
-        { type: "text", text: `See :network{id="${NETWORK_PATH}"} and :report{id="${REPORT_ID}"}.` },
+        {
+          type: "text",
+          text: `See :network{id="${NETWORK_PATH}"} and :report{id="${REPORT_ID}"}.`,
+        },
       ]),
     )
 
@@ -388,7 +410,9 @@ describe("inline reference chips in text", () => {
   })
 
   it("leaves an unknown-kind directive and an id-less run directive as literal text", () => {
-    renderTurn(assistantTurn([{ type: "text", text: 'Task :task{id="x"} and empty :run{} stay literal.' }]))
+    renderTurn(
+      assistantTurn([{ type: "text", text: 'Task :task{id="x"} and empty :run{} stay literal.' }]),
+    )
 
     expect(screen.getByText(/:task\{id="x"\}/)).toBeInTheDocument()
     expect(screen.getByText(/:run\{\}/)).toBeInTheDocument()
@@ -487,7 +511,13 @@ describe("turn thumbs", () => {
   })
 
   it("shows no thumbs on a user turn", () => {
-    renderTurn({ id: "m1", sessionId: "s1", role: "user", status: "complete", parts: [{ type: "text", text: "Hi" }] })
+    renderTurn({
+      id: "m1",
+      sessionId: "s1",
+      role: "user",
+      status: "complete",
+      parts: [{ type: "text", text: "Hi" }],
+    })
 
     expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Bad answer" })).not.toBeInTheDocument()
@@ -503,7 +533,9 @@ describe("turn thumbs", () => {
   it("renders no footer at all in local mode for an otherwise-empty complete turn", async () => {
     renderTurn(assistantTurn([]), { auth: { version: { mode: "local" } } })
 
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument(),
+    )
     expect(document.querySelector('[data-slot="ai-turn-actions"]')).toBeNull()
   })
 })

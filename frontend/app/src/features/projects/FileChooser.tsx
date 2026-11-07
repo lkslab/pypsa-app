@@ -171,7 +171,9 @@ export const FileChooser = memo(function FileChooser({
             <DirectoryLoader cwd={cwd} onData={onData} onFetching={setIsFetching} />
           </QueryBoundary>
           {shown && entries.length === 0 && (
-            <p className="px-3 py-8 text-center text-xs text-muted-foreground">Nothing to show here.</p>
+            <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+              Nothing to show here.
+            </p>
           )}
           {entries.map((entry) => {
             const disabled = !selectable(entry.kind)

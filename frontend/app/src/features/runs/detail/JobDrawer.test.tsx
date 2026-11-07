@@ -10,7 +10,9 @@ const job = RUN_JOBS.jobs[0]!
 
 describe("JobDrawer", () => {
   it("renders nothing before any job has ever been shown", () => {
-    const { container } = render(<JobDrawer run={RUN} job={undefined} open={false} onClose={vi.fn()} />)
+    const { container } = render(
+      <JobDrawer run={RUN} job={undefined} open={false} onClose={vi.fn()} />,
+    )
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -56,7 +58,11 @@ describe("JobDrawer", () => {
   })
 
   it("shows the cause badge and scheduler job id when present", () => {
-    const failed = { ...RUN_JOBS.jobs[2]!, cause_class: "resource-kill" as const, scheduler_job_id: "12345_7" }
+    const failed = {
+      ...RUN_JOBS.jobs[2]!,
+      cause_class: "resource-kill" as const,
+      scheduler_job_id: "12345_7",
+    }
     render(<JobDrawer run={RUN} job={failed} open={true} onClose={vi.fn()} />)
     expect(screen.getByText("Cause").nextElementSibling).toHaveTextContent("Resource kill")
     expect(screen.getByText("Scheduler job").nextElementSibling).toHaveTextContent("12345_7")

@@ -44,7 +44,10 @@ function AuthProbe() {
 }
 
 /** Mounts the composer under the real `AuthProvider`, once the routed version and user have resolved. */
-const mountComposer = async (props: React.ComponentProps<typeof NewChatComposer>, ui?: React.ReactElement) => {
+const mountComposer = async (
+  props: React.ComponentProps<typeof NewChatComposer>,
+  ui?: React.ReactElement,
+) => {
   authMode = undefined
   const view = renderApp(
     <>
@@ -71,7 +74,9 @@ const NEW_PROJECT = "p9"
 const REPORT_ID = "r1"
 
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
-const sessionView = (over: Partial<components["schemas"]["AgentSessionView"]> = {}): components["schemas"]["AgentSessionView"] => ({
+const sessionView = (
+  over: Partial<components["schemas"]["AgentSessionView"]> = {},
+): components["schemas"]["AgentSessionView"] => ({
   id: "s9",
   name: "New session",
   model: null,
@@ -84,8 +89,12 @@ const sessionView = (over: Partial<components["schemas"]["AgentSessionView"]> = 
 
 /** The session creates and message posts the composer sent, in request order. */
 const creates = () => http.requests.filter((r) => r.method === "POST" && r.path === SESSIONS_PATH)
-const posts = () => http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages")
-const projectCreates = () => http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/")
+const posts = () =>
+  http.requests.filter(
+    (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
+  )
+const projectCreates = () =>
+  http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/")
 const errorToasts = () => toasts().filter((t) => t.kind === "error")
 
 const failCreate = () => http.route(SESSIONS_PATH, { detail: "boom" }, 500)
@@ -104,11 +113,18 @@ const failPost = () => http.route("/api/v1/agent/sessions/s9/messages", { detail
 
 /** Seeds a focused report tab, the same shape `ReportTab.test.tsx` seeds. */
 function focusReportTab(reportId: string) {
-  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId, projectId: PROJECT }, state: { fields: {}, scratch: {} } }
+  const entry: TabEntry = {
+    key: `report:${reportId}`,
+    desc: { kind: "report", reportId, projectId: PROJECT },
+    state: { fields: {}, scratch: {} },
+  }
   useTabStore.setState({
     activeProjectId: PROJECT,
     projects: {
-      [PROJECT]: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
+      [PROJECT]: {
+        groups: [{ id: "g1", entries: [entry], activeKey: entry.key }],
+        focusedGroupId: "g1",
+      },
     },
   })
 }
@@ -152,7 +168,10 @@ describe("NewChatComposer", () => {
     await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByPlaceholderText("No working model yet")).toBeDisabled()
-    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/admin/models")
+    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute(
+      "href",
+      "/admin/models",
+    )
   })
 
   it("points a local-mode user to Settings, and anyone else to an admin", async () => {
@@ -222,7 +241,9 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT, model: "model-b" }]))
+    await waitFor(() =>
+      expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT, model: "model-b" }]),
+    )
   })
 
   it("hands an armed skill back with the first message, even with no text", async () => {
@@ -231,9 +252,7 @@ describe("NewChatComposer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Study" }))
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() =>
-      expect(onStarted).toHaveBeenCalledWith(PROJECT),
-    )
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(PROJECT))
   })
 
   it("keeps the text and skips onStarted when the create fails", async () => {
@@ -272,7 +291,9 @@ describe("NewChatComposer", () => {
     await userEvent.type(box, "Hello")
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT, report_id: REPORT_ID }]))
+    await waitFor(() =>
+      expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT, report_id: REPORT_ID }]),
+    )
   })
 
   it("dismissing the chip creates the session without a report id", async () => {
@@ -311,7 +332,13 @@ describe("NewChatComposer", () => {
 let switchProject: (id: string) => void = () => {}
 
 /** The composer for one project, switchable in place the way the panel's project route does. */
-function ProjectSwitcher({ initial, onStarted }: { initial: string; onStarted: (projectId: string) => void }) {
+function ProjectSwitcher({
+  initial,
+  onStarted,
+}: {
+  initial: string
+  onStarted: (projectId: string) => void
+}) {
   const [id, setId] = useState(initial)
   useEffect(() => {
     switchProject = setId
@@ -323,7 +350,10 @@ describe("NewChatComposer draft stash", () => {
   // The stash is module-level, so each test owns its project ids.
   it("keeps a draft per project across a switch and back", async () => {
     const onStarted = vi.fn()
-    await mountComposer({ projectId: "dp-a", onStarted }, <ProjectSwitcher initial="dp-a" onStarted={onStarted} />)
+    await mountComposer(
+      { projectId: "dp-a", onStarted },
+      <ProjectSwitcher initial="dp-a" onStarted={onStarted} />,
+    )
     await userEvent.type(screen.getByPlaceholderText(/ask/i), "For project A")
 
     act(() => switchProject("dp-b"))
@@ -430,6 +460,9 @@ describe("NewChatComposer with no project yet", () => {
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(NEW_PROJECT))
     expect(projectCreates()).toHaveLength(1)
-    expect(creates().map((r) => r.body)).toEqual([{ project_id: NEW_PROJECT }, { project_id: NEW_PROJECT }])
+    expect(creates().map((r) => r.body)).toEqual([
+      { project_id: NEW_PROJECT },
+      { project_id: NEW_PROJECT },
+    ])
   })
 })

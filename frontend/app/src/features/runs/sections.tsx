@@ -37,13 +37,7 @@ export function LogsSection({ entity: run }: { entity: RunResponse }) {
 }
 
 export function OutputsSection({ entity: run }: { entity: RunResponse }) {
-  return (
-    <OutputsTab
-      projectId={run.project_id}
-      runId={run.id}
-      live={!isTerminalRun(run.status)}
-    />
-  )
+  return <OutputsTab projectId={run.project_id} runId={run.id} live={!isTerminalRun(run.status)} />
 }
 
 export function ConfigSection({ entity: run }: { entity: RunResponse }) {

@@ -29,7 +29,9 @@ describe("InsertChartDialog", () => {
     await userEvent.click(screen.getByLabelText("Chart directive"))
     await userEvent.paste(`::chart{source="statistics" form="bar"}`)
     await userEvent.click(screen.getByRole("button", { name: "Insert" }))
-    expect(screen.getByRole("alert")).toHaveTextContent("This chart's definition is incomplete: no networks")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This chart's definition is incomplete: no networks",
+    )
     expect(insert).not.toHaveBeenCalled()
   })
 

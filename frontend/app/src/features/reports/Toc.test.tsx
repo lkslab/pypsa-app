@@ -49,7 +49,14 @@ describe("Toc", () => {
     render(<Harness content={"## Only"} />)
     expect(await screen.findByRole("button", { name: "Only" })).toBeTruthy()
 
-    editor.chain().insertContentAt(editor.state.doc.content.size, { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Added" }] }).run()
+    editor
+      .chain()
+      .insertContentAt(editor.state.doc.content.size, {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Added" }],
+      })
+      .run()
 
     expect(await screen.findByRole("button", { name: "Added" })).toBeTruthy()
   })

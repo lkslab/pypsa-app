@@ -90,7 +90,11 @@ describe("Landing", () => {
     })
 
     expect(
-      await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 }),
+      await screen.findByRole(
+        "heading",
+        { name: "Where would you like to start?" },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument()
     expect(location()).toBe("/")
   })
@@ -139,7 +143,10 @@ describe("Landing", () => {
         listCalls += 1
         return listCalls === 1
           ? { data: [], meta: { ...LIST_META, total: 0 } }
-          : { data: [projectRow(NEW_ID, "Untitled project 1")], meta: { ...LIST_META, total: 1, count: 1 } }
+          : {
+              data: [projectRow(NEW_ID, "Untitled project 1")],
+              meta: { ...LIST_META, total: 1, count: 1 },
+            }
       })
       h.route(`/api/v1/projects/${NEW_ID}`, {
         ...POPULATED_PROJECT,
@@ -165,7 +172,11 @@ describe("Landing", () => {
       )
     })
 
-    await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 })
+    await screen.findByRole(
+      "heading",
+      { name: "Where would you like to start?" },
+      { timeout: 5000 },
+    )
 
     const gate = () => {
       let release!: () => void
@@ -236,7 +247,10 @@ describe("Landing", () => {
     messageGate.release()
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
-    expect(http.requests.find(messagesPost)?.body).toEqual({ content: "Let's get started", skill: null })
+    expect(http.requests.find(messagesPost)?.body).toEqual({
+      content: "Let's get started",
+      skill: null,
+    })
     expect(useActiveSessions.getState().activeSessions[NEW_ID]).toBe(SESSION_ID)
     expect(
       http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
@@ -257,12 +271,19 @@ describe("Landing", () => {
         listCalls += 1
         return listCalls === 1
           ? { data: [], meta: { ...LIST_META, total: 0 } }
-          : { data: [projectRow(NEW_ID, "Untitled project 1")], meta: { ...LIST_META, total: 1, count: 1 } }
+          : {
+              data: [projectRow(NEW_ID, "Untitled project 1")],
+              meta: { ...LIST_META, total: 1, count: 1 },
+            }
       })
       h.route("/api/v1/agent/sessions/", { detail: "Session limit reached" }, 500)
     })
 
-    await screen.findByRole("heading", { name: "Where would you like to start?" }, { timeout: 5000 })
+    await screen.findByRole(
+      "heading",
+      { name: "Where would you like to start?" },
+      { timeout: 5000 },
+    )
 
     let releaseSession!: () => void
     const sessionGate = new Promise<void>((resolve) => {
@@ -273,7 +294,10 @@ describe("Landing", () => {
       "fetch",
       vi.fn(async (input: Request | string, init?: RequestInit) => {
         const request = typeof input === "string" ? new Request(input, init) : input
-        if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/agent/sessions/") {
+        if (
+          request.method === "POST" &&
+          new URL(request.url).pathname === "/api/v1/agent/sessions/"
+        ) {
           await sessionGate
         }
         return inner(input, init)

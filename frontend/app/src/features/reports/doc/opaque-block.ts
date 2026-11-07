@@ -65,7 +65,8 @@ export const OpaqueBlock = Node.create({
   markdownTokenName: OPAQUE_NAME,
   markdownTokenizer: opaqueBlockTokenizer,
 
-  parseMarkdown: (token, helpers) => helpers.createNode(OPAQUE_NAME, { raw: (token.attributes?.raw ?? "") as string }),
+  parseMarkdown: (token, helpers) =>
+    helpers.createNode(OPAQUE_NAME, { raw: (token.attributes?.raw ?? "") as string }),
 
   renderMarkdown: (node) => (node.attrs?.raw ?? "") as string,
 })

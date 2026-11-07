@@ -55,7 +55,9 @@ const ResetPasswordDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.ResetPasswordDialog })),
 )
 const BackendAllowlistDialog = lazy(() =>
-  import("@/features/admin/BackendAllowlistDialog").then((m) => ({ default: m.BackendAllowlistDialog })),
+  import("@/features/admin/BackendAllowlistDialog").then((m) => ({
+    default: m.BackendAllowlistDialog,
+  })),
 )
 const FeedbackDialog = lazy(() =>
   import("@/features/feedback/FeedbackDialog").then((m) => ({ default: m.FeedbackDialog })),
@@ -107,22 +109,18 @@ export function AppDialogs() {
       )}
       {open?.kind === "delete-network" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <DeleteNetworkConfirm
-            request={open}
-            onOpenChange={onOpenChange}
-          />
+          <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
       {open?.kind === "delete-run" && (
         <DialogBoundary onOpenChange={onOpenChange}>
-          <DeleteRunConfirm
-            request={open}
-            onOpenChange={onOpenChange}
-          />
+          <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
       {open?.kind === "cancel-run" && (
-        <DialogBoundary onOpenChange={onOpenChange}><CancelRunConfirm request={open} onOpenChange={onOpenChange} /></DialogBoundary>
+        <DialogBoundary onOpenChange={onOpenChange}>
+          <CancelRunConfirm request={open} onOpenChange={onOpenChange} />
+        </DialogBoundary>
       )}
       {open?.kind === "delete-report" && (
         <DialogBoundary onOpenChange={onOpenChange}>
@@ -145,7 +143,9 @@ export function AppDialogs() {
         </DialogBoundary>
       )}
       {open?.kind === "delete-user" && (
-        <DialogBoundary onOpenChange={onOpenChange}><DeleteUserConfirm request={open} onOpenChange={onOpenChange} /></DialogBoundary>
+        <DialogBoundary onOpenChange={onOpenChange}>
+          <DeleteUserConfirm request={open} onOpenChange={onOpenChange} />
+        </DialogBoundary>
       )}
       {open?.kind === "delete-session" && (
         <DialogBoundary onOpenChange={onOpenChange}>
@@ -153,7 +153,9 @@ export function AppDialogs() {
         </DialogBoundary>
       )}
       {open?.kind === "create-user" && (
-        <DialogBoundary onOpenChange={onOpenChange}><CreateUserDialog request={open} onOpenChange={onOpenChange} /></DialogBoundary>
+        <DialogBoundary onOpenChange={onOpenChange}>
+          <CreateUserDialog request={open} onOpenChange={onOpenChange} />
+        </DialogBoundary>
       )}
       {open?.kind === "reset-password" && (
         <DialogBoundary onOpenChange={onOpenChange}>
@@ -166,7 +168,9 @@ export function AppDialogs() {
         </DialogBoundary>
       )}
       {open?.kind === "open-local" && (
-        <DialogBoundary onOpenChange={onOpenChange}><OpenLocalDialog request={open} onOpenChange={onOpenChange} /></DialogBoundary>
+        <DialogBoundary onOpenChange={onOpenChange}>
+          <OpenLocalDialog request={open} onOpenChange={onOpenChange} />
+        </DialogBoundary>
       )}
       {open?.kind === "edit-project" && (
         <DialogBoundary onOpenChange={onOpenChange}>
@@ -179,7 +183,9 @@ export function AppDialogs() {
         </DialogBoundary>
       )}
       {open?.kind === "feedback" && (
-        <DialogBoundary onOpenChange={onOpenChange}><FeedbackDialog request={open} onOpenChange={onOpenChange} /></DialogBoundary>
+        <DialogBoundary onOpenChange={onOpenChange}>
+          <FeedbackDialog request={open} onOpenChange={onOpenChange} />
+        </DialogBoundary>
       )}
       {open?.kind === "settings" && (
         <DialogBoundary onOpenChange={onOpenChange}>

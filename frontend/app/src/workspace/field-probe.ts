@@ -1,7 +1,9 @@
 import { KINDS } from "./kinds"
 import type { FieldDef, SectionDef } from "./types"
 
-const SECTION_IDS = Object.values(KINDS).flatMap((k) => (k.sections as readonly SectionDef[]).map((s) => s.id))
+const SECTION_IDS = Object.values(KINDS).flatMap((k) =>
+  (k.sections as readonly SectionDef[]).map((s) => s.id),
+)
 
 /** A raw value the field accepts that differs from its default and is not empty. */
 export const nonDefault = (f: FieldDef): string => {

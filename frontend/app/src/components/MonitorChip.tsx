@@ -45,7 +45,13 @@ export function MonitorChip({
       {content}
     </Link>
   ) : onClick ? (
-    <button type="button" title={title} disabled={disabled} onClick={onClick} className={CHIP_CLASS}>
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={CHIP_CLASS}
+    >
       {content}
     </button>
   ) : (

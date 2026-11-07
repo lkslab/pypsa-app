@@ -16,7 +16,10 @@ import {
 } from "./model"
 
 /** A catalog entry; pass `component` for an attribute entry, omit it for a statistic. */
-function entry(overrides: Partial<SourceEntry> & { name: string }, component?: string): SourceEntry {
+function entry(
+  overrides: Partial<SourceEntry> & { name: string },
+  component?: string,
+): SourceEntry {
   const merged = {
     unit: null,
     dtype: "numeric" as const,
@@ -40,7 +43,10 @@ const sources: MapSourcesResponse = {
   },
   attributes: {
     Bus: [entry({ name: "v_nom" }, "Bus")],
-    Line: [entry({ name: "s_nom" }, "Line"), entry({ name: "carrier", dtype: "categorical" }, "Line")],
+    Line: [
+      entry({ name: "s_nom" }, "Line"),
+      entry({ name: "carrier", dtype: "categorical" }, "Line"),
+    ],
     Link: [entry({ name: "p_nom" }, "Link")],
   },
 }
@@ -49,11 +55,18 @@ describe("source refs", () => {
   const refOf = (res: ChannelResolution) => (res.state === "active" ? res.ref : null)
 
   it("reads a statistic field", () => {
-    expect(refOf(resolveChannel(sources, "width", "s:transmission"))).toEqual({ kind: "statistic", name: "transmission" })
+    expect(refOf(resolveChannel(sources, "width", "s:transmission"))).toEqual({
+      kind: "statistic",
+      name: "transmission",
+    })
   })
 
   it("reads an attribute field, splitting on the first dot", () => {
-    expect(refOf(resolveChannel(sources, "width", "a:Line.s_nom"))).toEqual({ kind: "attribute", component: "Line", name: "s_nom" })
+    expect(refOf(resolveChannel(sources, "width", "a:Line.s_nom"))).toEqual({
+      kind: "attribute",
+      component: "Line",
+      name: "s_nom",
+    })
   })
 
   it("keeps further dots inside the name", () => {
@@ -61,7 +74,11 @@ describe("source refs", () => {
       ...sources,
       attributes: { ...sources.attributes, Line: [entry({ name: "a.b" }, "Line")] },
     }
-    expect(refOf(resolveChannel(dotted, "width", "a:Line.a.b"))).toEqual({ kind: "attribute", component: "Line", name: "a.b" })
+    expect(refOf(resolveChannel(dotted, "width", "a:Line.a.b"))).toEqual({
+      kind: "attribute",
+      component: "Line",
+      name: "a.b",
+    })
   })
 
   it("treats the old c: prefix and malformed fields as no ref", () => {
@@ -109,15 +126,23 @@ describe("resolveChannel defaults", () => {
   const solved: MapSourcesResponse = {
     statistics: {
       bus: [capacity("installed_capacity"), capacity("optimal_capacity")],
-      branch: [capacity("installed_capacity"), capacity("optimal_capacity"), entry({ name: "transmission", time_varying: true })],
+      branch: [
+        capacity("installed_capacity"),
+        capacity("optimal_capacity"),
+        entry({ name: "transmission", time_varying: true }),
+      ],
     },
-    attributes: { Bus: [entry({ name: "v_nom" }, "Bus")], Line: [entry({ name: "s_nom" }, "Line")] },
+    attributes: {
+      Bus: [entry({ name: "v_nom" }, "Bus")],
+      Line: [entry({ name: "s_nom" }, "Line")],
+    },
   }
   const unsolved: MapSourcesResponse = {
     statistics: { bus: [capacity("installed_capacity")], branch: [capacity("installed_capacity")] },
     attributes: solved.attributes,
   }
-  const nameOf = (res: ChannelResolution) => (res.state === "active" ? formatSourceRef(res.ref) : res.state)
+  const nameOf = (res: ChannelResolution) =>
+    res.state === "active" ? formatSourceRef(res.ref) : res.state
 
   it("defaults Size and Width to optimal capacity on a solved network", () => {
     expect(nameOf(resolveChannel(solved, "size", ""))).toBe("s:optimal_capacity")
@@ -135,7 +160,9 @@ describe("resolveChannel defaults", () => {
   })
 
   it("falls back to the default for a stale or malformed ref", () => {
-    expect(nameOf(resolveChannel(unsolved, "size", "s:optimal_capacity"))).toBe("s:installed_capacity")
+    expect(nameOf(resolveChannel(unsolved, "size", "s:optimal_capacity"))).toBe(
+      "s:installed_capacity",
+    )
     expect(nameOf(resolveChannel(unsolved, "size", "a:Bus.nope"))).toBe("s:installed_capacity")
     expect(nameOf(resolveChannel(unsolved, "width", "c:Line.s_nom"))).toBe("s:installed_capacity")
   })
@@ -152,12 +179,18 @@ describe("resolveChannel defaults", () => {
 
 describe("resolveFlow", () => {
   it("is the transmission statistic when on and listed", () => {
-    expect(resolveFlow(sources, true)).toMatchObject({ state: "active", ref: { kind: "statistic", name: "transmission" } })
+    expect(resolveFlow(sources, true)).toMatchObject({
+      state: "active",
+      ref: { kind: "statistic", name: "transmission" },
+    })
   })
 
   it("is off when switched off or when the catalog has no flow", () => {
     expect(resolveFlow(sources, false)).toEqual({ state: "off" })
-    const unsolved: MapSourcesResponse = { ...sources, statistics: { ...sources.statistics, branch: [] } }
+    const unsolved: MapSourcesResponse = {
+      ...sources,
+      statistics: { ...sources.statistics, branch: [] },
+    }
     expect(resolveFlow(unsolved, true)).toEqual({ state: "off" })
     expect(resolveFlow(undefined, true)).toEqual({ state: "off" })
   })
@@ -211,7 +244,10 @@ describe("channelLabel / channelUnit", () => {
 
   it("falls back to an empty string unit off, and the entry's unit when set", () => {
     const withUnit = resolveChannel(
-      { ...sources, attributes: { ...sources.attributes, Bus: [entry({ name: "v_nom", unit: "kV" }, "Bus")] } },
+      {
+        ...sources,
+        attributes: { ...sources.attributes, Bus: [entry({ name: "v_nom", unit: "kV" }, "Bus")] },
+      },
       "size",
       "a:Bus.v_nom",
     )

@@ -1,6 +1,7 @@
 import type { PersistOptions } from "zustand/middleware"
 
-export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v)
 
 /**
  * Persist options for a store whose stored blob is parsed, never migrated: the

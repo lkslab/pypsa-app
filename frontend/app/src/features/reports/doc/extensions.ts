@@ -35,7 +35,10 @@ import { Image } from "@tiptap/extension-image"
 import { TableKit } from "@tiptap/extension-table"
 import { StarterKit } from "@tiptap/starter-kit"
 import { ReactRenderer } from "@tiptap/react"
-import Suggestion, { type SuggestionFloatingUiOptions, type SuggestionProps } from "@tiptap/suggestion"
+import Suggestion, {
+  type SuggestionFloatingUiOptions,
+  type SuggestionProps,
+} from "@tiptap/suggestion"
 import { AtMenu } from "../AtMenu"
 import type { AtItem, AtPickerOptions } from "../at-items"
 import { SlashMenu } from "../SlashMenu"
@@ -49,7 +52,12 @@ import { OpaqueBlock } from "./opaque-block"
 import { RowContainer } from "./row-node"
 
 export function reportExtensions(
-  opts: { placeholder?: string; slashMenu?: boolean; atPicker?: AtPickerOptions; projectId?: string } = {},
+  opts: {
+    placeholder?: string
+    slashMenu?: boolean
+    atPicker?: AtPickerOptions
+    projectId?: string
+  } = {},
 ): Extensions {
   return [
     StarterKit.configure({
@@ -77,7 +85,13 @@ export function reportExtensions(
  *  `shouldShow` runs from inside the suggestion plugin's own `apply` while that transaction
  *  is still being folded into a new state, so `editor.state` at that point is still the
  *  state from *before* this transaction. */
-function shouldShowAtEmptyBlock({ query, transaction }: { query: string; transaction: Transaction }): boolean {
+function shouldShowAtEmptyBlock({
+  query,
+  transaction,
+}: {
+  query: string
+  transaction: Transaction
+}): boolean {
   const { $from } = transaction.selection
   return $from.parent.type.name === "paragraph" && $from.parent.textContent === `/${query}`
 }
@@ -105,7 +119,12 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
     const highlight = (index: number) => {
       if (currentItems.length === 0) return
       selectedIndex = ((index % currentItems.length) + currentItems.length) % currentItems.length
-      component?.updateProps({ items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select })
+      component?.updateProps({
+        items: currentItems,
+        selectedIndex,
+        onHighlight: highlight,
+        onSelect: select,
+      })
     }
 
     /** Keeps `selectedIndex` in range when the filtered list shrinks under it, otherwise it
@@ -152,7 +171,12 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
           clampSelection()
         }
         select = (item) => props.command(item)
-        component?.updateProps({ items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select })
+        component?.updateProps({
+          items: currentItems,
+          selectedIndex,
+          onHighlight: highlight,
+          onSelect: select,
+        })
       },
       onKeyDown: ({ event }: { event: KeyboardEvent }) => {
         // Escape isn't handled here, the suggestion plugin's own `handleKeyDown` already
@@ -236,7 +260,9 @@ export function clampX(x: number, floatingWidth: number, viewportWidth: number):
  *  only picks the vertical side, and this runs after it. */
 export const clampToViewport: FloatingUiMiddleware = {
   name: "clampToViewport",
-  fn: ({ x, rects }) => ({ x: clampX(x, rects.floating.width, document.documentElement.clientWidth) }),
+  fn: ({ x, rects }) => ({
+    x: clampX(x, rects.floating.width, document.documentElement.clientWidth),
+  }),
 }
 
 /** The `@` reference picker, gated behind the `atPicker` option (see `reportExtensions`).

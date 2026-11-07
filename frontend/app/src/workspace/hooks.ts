@@ -1,7 +1,17 @@
 import { createContext, useCallback, useContext, useMemo } from "react"
 import { useStoredDefaults } from "@/lib/use-stored-defaults"
 import type { FieldPatch } from "./codec"
-import { fieldOf, kindOf, type DescriptorOf, type FieldName, type FieldValue, type ScratchOf, type ScratchSection, type TabDescriptor, type TabKindId } from "./kinds"
+import {
+  fieldOf,
+  kindOf,
+  type DescriptorOf,
+  type FieldName,
+  type FieldValue,
+  type ScratchOf,
+  type ScratchSection,
+  type TabDescriptor,
+  type TabKindId,
+} from "./kinds"
 import { activeEntry, focusedGroup, useTabStore } from "./store"
 import type { ScratchPatch, TabEntry } from "./types"
 
@@ -63,7 +73,9 @@ export function useSetFields(): (patch: FieldPatch) => void {
 }
 
 /** One URL-carried field of this tab: the stored value or the kind's default, and its setter. */
-export function useTabField<N extends FieldName>(name: N): readonly [FieldValue<N>, (v: FieldValue<N>) => void] {
+export function useTabField<N extends FieldName>(
+  name: N,
+): readonly [FieldValue<N>, (v: FieldValue<N>) => void] {
   const { entry, setFields } = useTabEntry()
   const def = fieldOf(kindOf(entry.desc), name)
   if (!def) throw new Error(`A ${entry.desc.kind} tab declares no field "${name}"`)
@@ -86,9 +98,13 @@ export function useScratch<S extends ScratchSection>(
 ): readonly [ScratchOf<S>, (patch: ScratchPatch<ScratchOf<S>>) => void] {
   const { entry, setScratch } = useTabEntry()
   const def = kindOf(entry.desc).sections.find((s) => s.id === section)
-  if (!def?.scratch) throw new Error(`A ${entry.desc.kind} tab declares no scratch for section "${section}"`)
+  if (!def?.scratch)
+    throw new Error(`A ${entry.desc.kind} tab declares no scratch for section "${section}"`)
   const stored = entry.state.scratch[section] as Partial<Record<string, unknown>> | undefined
-  const value = useStoredDefaults(stored, def.scratch.initial as Record<string, unknown>) as ScratchOf<S>
+  const value = useStoredDefaults(
+    stored,
+    def.scratch.initial as Record<string, unknown>,
+  ) as ScratchOf<S>
   const patch = useCallback(
     (next: ScratchPatch<ScratchOf<S>>) => setScratch(section, next as ScratchPatch),
     [setScratch, section],

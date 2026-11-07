@@ -18,7 +18,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Editor, EditorEvents } from "@tiptap/core"
 import { useReportOutputs, useRunReport, useStopReportRun } from "@/lib/api/queries"
-import { bindCells, CellRunContext, cellHash, collectCellCodes, type CellRunState } from "./cell-bindings"
+import {
+  bindCells,
+  CellRunContext,
+  cellHash,
+  collectCellCodes,
+  type CellRunState,
+} from "./cell-bindings"
 
 // Re-hashing on every keystroke would hash the whole doc's cells that often;
 // a burst of edits settles onto one recompute instead.

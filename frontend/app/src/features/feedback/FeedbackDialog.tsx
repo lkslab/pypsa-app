@@ -78,7 +78,13 @@ export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
   const userAgent = diagnostics ? navigator.userAgent : ""
   const shownRoute = diagnostics ? route : ""
   const shownSession = diagnostics ? sessionId : undefined
-  const ctx: IssueContext = { route: shownRoute, appVersion, mode, userAgent, sessionId: shownSession }
+  const ctx: IssueContext = {
+    route: shownRoute,
+    appVersion,
+    mode,
+    userAgent,
+    sessionId: shownSession,
+  }
   const apiContext = {
     route: shownRoute,
     app_version: appVersion,
@@ -144,7 +150,9 @@ export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
           {!server && (
-            <DialogDescription>Opens a prefilled GitHub issue. Nothing is sent from this app.</DialogDescription>
+            <DialogDescription>
+              Opens a prefilled GitHub issue. Nothing is sent from this app.
+            </DialogDescription>
           )}
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
@@ -192,7 +200,10 @@ export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
                 onClick={() => setPreview(!preview)}
               >
                 {preview ? "Hide" : "Preview"}
-                <ChevronDown data-icon="inline-end" className={preview ? "rotate-180" : undefined} />
+                <ChevronDown
+                  data-icon="inline-end"
+                  className={preview ? "rotate-180" : undefined}
+                />
               </Button>
             </div>
             {preview && (
@@ -203,12 +214,20 @@ export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
           </div>
           <DialogFooter>
             {server && (
-              <Button type="button" variant="muted" className="md:mr-auto" onClick={openIssue} disabled={!valid}>
+              <Button
+                type="button"
+                variant="muted"
+                className="md:mr-auto"
+                onClick={openIssue}
+                disabled={!valid}
+              >
                 <ExternalLink data-icon="inline-start" />
                 GitHub issue instead
               </Button>
             )}
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
             <Button type="submit" className="min-w-24" disabled={!valid || send.isPending}>
               {send.isPending && <Loader2 className="size-4 animate-spin" />}
               {!server && <ExternalLink data-icon="inline-start" />}

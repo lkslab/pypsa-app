@@ -9,7 +9,9 @@ function outputs(cells: ReportOutputs["cells"], run: ReportOutputs["run"] = null
 const STREAM = { output_type: "stream", name: "stdout", text: "hi\n" }
 const ERROR = { output_type: "error", ename: "ValueError", evalue: "boom", traceback: ["boom\n"] }
 
-function run(overrides: Partial<NonNullable<ReportOutputs["run"]>> = {}): NonNullable<ReportOutputs["run"]> {
+function run(
+  overrides: Partial<NonNullable<ReportOutputs["run"]>> = {},
+): NonNullable<ReportOutputs["run"]> {
   return {
     state: "running",
     started: "2026-01-01T00:00:00Z",
@@ -50,15 +52,21 @@ describe("cellHash", () => {
   // and `hashlib.sha256("π = 3.14".encode()).hexdigest()`, both computed with
   // `uv run python -c ...` in this repo, not hand-derived.
   it("matches the backend's SHA-256 hex for a known ASCII vector", async () => {
-    expect(await cellHash("x = 1")).toBe("8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26")
+    expect(await cellHash("x = 1")).toBe(
+      "8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26",
+    )
   })
 
   it("matches the backend's SHA-256 hex for a known non-ASCII vector", async () => {
-    expect(await cellHash("π = 3.14")).toBe("3e1633a686771602c12ce0ef89743b865d5b06344d79fdd2209758ca5f211f0f")
+    expect(await cellHash("π = 3.14")).toBe(
+      "3e1633a686771602c12ce0ef89743b865d5b06344d79fdd2209758ca5f211f0f",
+    )
   })
 
   it("hashes a trailing-newline vector the same as its stripped form", async () => {
-    expect(await cellHash("x = 1\n")).toBe("8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26")
+    expect(await cellHash("x = 1\n")).toBe(
+      "8ff436def1451285599a1b1ad70800493b8dcafde2912e1a38345633054e4c26",
+    )
   })
 })
 
@@ -86,7 +94,10 @@ describe("bindCells", () => {
   it("gives a changed cell (no hash match) its positional entry as stale", () => {
     // The cell's current hash is h1-new, but the sidecar still carries the
     // old h1-old entry at the same document position.
-    const result = bindCells(["h1-new"], outputs([{ hash: "h1-old", stale: false, outputs: [STREAM] }]))
+    const result = bindCells(
+      ["h1-new"],
+      outputs([{ hash: "h1-old", stale: false, outputs: [STREAM] }]),
+    )
     expect(result).toEqual([{ state: "stale", outputs: [STREAM] }])
   })
 
@@ -155,7 +166,10 @@ describe("bindCells", () => {
   it("does not overlay a run that isn't running", () => {
     const result = bindCells(
       ["h1"],
-      outputs([{ hash: "h1", stale: false, outputs: [STREAM] }], run({ state: "done", total: 1, index: 1 })),
+      outputs(
+        [{ hash: "h1", stale: false, outputs: [STREAM] }],
+        run({ state: "done", total: 1, index: 1 }),
+      ),
     )
     expect(result[0].state).toBe("done")
   })
@@ -167,7 +181,10 @@ describe("bindCells", () => {
     // to completion (and marks entry 0 consumed) before pass 2 looks for
     // fallbacks, so cell 0 must see it as already claimed and stay `none`,
     // not reuse it as a stale positional match.
-    const result = bindCells(["hX", "h0"], outputs([{ hash: "h0", stale: false, outputs: [STREAM] }]))
+    const result = bindCells(
+      ["hX", "h0"],
+      outputs([{ hash: "h0", stale: false, outputs: [STREAM] }]),
+    )
     expect(result).toEqual([
       { state: "none", outputs: [] },
       { state: "done", outputs: [STREAM] },
@@ -193,7 +210,10 @@ describe("bindCells", () => {
   it("treats index === total as past the overlay's own range", () => {
     // i(0) < total(1) but index(1) === total(1): nothing is "running" or
     // "queued" under it, so the bound state passes through untouched.
-    const result = bindCells(["h0"], outputs([{ hash: "h0", stale: false, outputs: [STREAM] }], run({ total: 1, index: 1 })))
+    const result = bindCells(
+      ["h0"],
+      outputs([{ hash: "h0", stale: false, outputs: [STREAM] }], run({ total: 1, index: 1 })),
+    )
     expect(result[0].state).toBe("done")
   })
 })

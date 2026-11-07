@@ -52,7 +52,11 @@ export const VIEW_PATH = "/api/v1/agent/sessions/s1"
 export const MESSAGES_PATH = `${VIEW_PATH}/messages`
 
 /** A tool-call part as the backend's `part` event carries it, still without a result. */
-export const toolCall = (id: string, name: string, args: Record<string, unknown> = {}): MessagePart => ({
+export const toolCall = (
+  id: string,
+  name: string,
+  args: Record<string, unknown> = {},
+): MessagePart => ({
   type: "tool-call",
   id,
   name,
@@ -62,7 +66,8 @@ export const toolCall = (id: string, name: string, args: Record<string, unknown>
 
 export const isSend = (r: RecordedRequest) => r.method === "POST" && r.path === MESSAGES_PATH
 
-export const viewGets = () => http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH).length
+export const viewGets = () =>
+  http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH).length
 
 export const source = () => ScriptedEventSource.instances.at(-1)!
 
@@ -119,13 +124,7 @@ export const session = (over: Partial<AgentSession> = {}): AgentSession => ({
 })
 
 /** The pane under the view query, the seam the panel mounts it through. */
-export function Host({
-  sessionId = "s1",
-  fill,
-}: {
-  sessionId?: string
-  fill?: boolean
-}) {
+export function Host({ sessionId = "s1", fill }: { sessionId?: string; fill?: boolean }) {
   const { data } = useSessionView(sessionId, "p1")
   return createElement(ChatPane, { sessionId, view: data, fill })
 }

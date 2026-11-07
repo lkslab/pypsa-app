@@ -95,7 +95,11 @@ export const RUN_KIND = {
       desc: { kind: "run", runId: r.id, projectId },
       label: runLabel(r.configfile, r.workflow),
       icon: createElement(RunStatusDot, { status: r.status, cancelling: r.cancelling }),
-      status: !isTerminalRun(r.status) ? "active" : r.status === "FAILED" || r.status === "CRASHED" ? "failed" : undefined,
+      status: !isTerminalRun(r.status)
+        ? "active"
+        : r.status === "FAILED" || r.status === "CRASHED"
+          ? "failed"
+          : undefined,
       trailing: createElement(
         "span",
         { className: "text-2xs text-muted-foreground" },
@@ -109,8 +113,19 @@ export const RUN_KIND = {
       return [
         ...(isTerminalRun(r.status)
           ? []
-          : [{ label: "Cancel run", icon: Ban, onSelect: () => showDialog({ kind: "cancel-run", id: r.id, label }) }]),
-        { label: "Delete", icon: Trash2, destructive: true, onSelect: () => showDialog({ kind: "delete-run", id: r.id, label }) },
+          : [
+              {
+                label: "Cancel run",
+                icon: Ban,
+                onSelect: () => showDialog({ kind: "cancel-run", id: r.id, label }),
+              },
+            ]),
+        {
+          label: "Delete",
+          icon: Trash2,
+          destructive: true,
+          onSelect: () => showDialog({ kind: "delete-run", id: r.id, label }),
+        },
       ]
     },
     categoryActions: () => [],

@@ -119,10 +119,7 @@ export function ResetPasswordDialog({ request, onOpenChange }: DialogProps<"rese
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!valid) return
-    reset.mutate(
-      { userId: request.id, password },
-      { onSuccess: () => onOpenChange(false) },
-    )
+    reset.mutate({ userId: request.id, password }, { onSuccess: () => onOpenChange(false) })
   }
 
   return (

@@ -17,7 +17,12 @@ describe("dialog store", () => {
   })
 
   it("carries the subject with the request, so the confirm needs no other source", () => {
-    showDialog({ kind: "delete-network", projectId: "p1", path: "networks/grid.record", label: "grid" })
+    showDialog({
+      kind: "delete-network",
+      projectId: "p1",
+      path: "networks/grid.record",
+      label: "grid",
+    })
     expect(useDialogStore.getState().open).toEqual({
       kind: "delete-network",
       projectId: "p1",

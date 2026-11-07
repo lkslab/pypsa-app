@@ -58,7 +58,10 @@ export const REPORT_KIND = {
         r.network_paths.length > 0
           ? createElement(
               "span",
-              { "aria-label": `${r.network_paths.length} networks`, className: "text-2xs text-muted-foreground" },
+              {
+                "aria-label": `${r.network_paths.length} networks`,
+                className: "text-2xs text-muted-foreground",
+              },
               r.network_paths.length,
             )
           : undefined,
@@ -82,7 +85,8 @@ export const REPORT_KIND = {
               icon: Plus,
               onSelect: () => {
                 void createProjectReport(ctx.queryClient, ctx.projectId).then((report) => {
-                  if (report) ctx.open({ kind: "report", reportId: report.id, projectId: ctx.projectId })
+                  if (report)
+                    ctx.open({ kind: "report", reportId: report.id, projectId: ctx.projectId })
                 })
               },
             },

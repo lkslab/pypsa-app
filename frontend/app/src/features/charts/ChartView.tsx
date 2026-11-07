@@ -58,15 +58,23 @@ export function ChartView({
   const onChartRef = useRef(onChart)
   onChartRef.current = onChart
 
-  const { compiled, compileError } = useMemo<{ compiled: Compiled | null; compileError: string | null }>(() => {
+  const { compiled, compileError } = useMemo<{
+    compiled: Compiled | null
+    compileError: string | null
+  }>(() => {
     if (!data || width === undefined) return { compiled: null, compileError: null }
     try {
-      return { compiled: compileChart(data, { width, isDark, style: chartStyle(data, isDark) }), compileError: null }
+      return {
+        compiled: compileChart(data, { width, isDark, style: chartStyle(data, isDark) }),
+        compileError: null,
+      }
     } catch (err) {
       return { compiled: null, compileError: errorText(err) }
     }
   }, [data, isDark, width])
-  const { ready, error: basemapError } = useBasemap(data?.data.kind === "geo" ? data.data.basemap : null)
+  const { ready, error: basemapError } = useBasemap(
+    data?.data.kind === "geo" ? data.data.basemap : null,
+  )
 
   useEffect(() => {
     onChartRef.current?.(chart, data ?? null)

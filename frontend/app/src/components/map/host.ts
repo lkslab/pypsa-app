@@ -153,7 +153,10 @@ export function useMapHost(args: {
   }, [fitBounds])
 
   const flyTo = useCallback((center: LngLat, zoom?: number) => {
-    mapRef.current?.flyTo({ center: [center[0], center[1]], ...(zoom === undefined ? {} : { zoom }) })
+    mapRef.current?.flyTo({
+      center: [center[0], center[1]],
+      ...(zoom === undefined ? {} : { zoom }),
+    })
   }, [])
 
   // A map fitted while its pane is 0x0 gets a world-zoom camera that `resize()` never corrects.

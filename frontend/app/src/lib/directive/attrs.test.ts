@@ -3,7 +3,10 @@ import { formatAttrs, parseAttrs } from "./attrs"
 
 describe("parseAttrs", () => {
   it("parses quoted values", () => {
-    expect(parseAttrs('kind="capacity" network="base"')).toEqual({ kind: "capacity", network: "base" })
+    expect(parseAttrs('kind="capacity" network="base"')).toEqual({
+      kind: "capacity",
+      network: "base",
+    })
   })
 
   it("parses unquoted tokens", () => {

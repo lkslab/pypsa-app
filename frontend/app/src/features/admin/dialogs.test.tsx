@@ -17,7 +17,9 @@ describe("CreateUserDialog", () => {
   it("posts the entered user and closes on 201", async () => {
     http.route("/api/v1/admin/users", { id: "u9", username: "maggie" }, 201)
     const onOpenChange = vi.fn()
-    renderApp(<CreateUserDialog request={{ kind: "create-user" }} onOpenChange={onOpenChange} />, { stub: http })
+    renderApp(<CreateUserDialog request={{ kind: "create-user" }} onOpenChange={onOpenChange} />, {
+      stub: http,
+    })
 
     await userEvent.type(screen.getByLabelText("Username"), "maggie")
     await userEvent.type(screen.getByLabelText(/Email/), "maggie@example.org")

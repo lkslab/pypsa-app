@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { NETWORK_ENTRY, RUN, testQueryClient } from "@/test/query-harness"
 import { useShellStore } from "./store"
-import { buildExplorer, EXPLORER_KINDS, type ExplorerInput, type ExplorerRowModel } from "./explorer-model"
+import {
+  buildExplorer,
+  EXPLORER_KINDS,
+  type ExplorerInput,
+  type ExplorerRowModel,
+} from "./explorer-model"
 
 const net = (path: string, over: Record<string, unknown> = {}) => ({
   ...NETWORK_ENTRY,
@@ -10,7 +15,11 @@ const net = (path: string, over: Record<string, unknown> = {}) => ({
   origin: "upload",
   ...over,
 })
-const report = (id: string, network_paths: string[] = []) => ({ id, name: `Report ${id}`, network_paths })
+const report = (id: string, network_paths: string[] = []) => ({
+  id,
+  name: `Report ${id}`,
+  network_paths,
+})
 const run = (id: string, status: string) => ({ ...RUN, id, status, configfile: `${id}.yaml` })
 
 const input = (over: Partial<ExplorerInput> = {}): ExplorerInput => ({
@@ -26,7 +35,8 @@ const input = (over: Partial<ExplorerInput> = {}): ExplorerInput => ({
   ...over,
 })
 
-const section = (model: ReturnType<typeof buildExplorer>, kind: string) => model.find((s) => s.kind === kind)!
+const section = (model: ReturnType<typeof buildExplorer>, kind: string) =>
+  model.find((s) => s.kind === kind)!
 const rowsOf = (model: ReturnType<typeof buildExplorer>, kind: string): ExplorerRowModel[] => {
   const body = section(model, kind).body
   if (body.state !== "rows") throw new Error(`body is ${body.state}`)
@@ -68,7 +78,11 @@ describe("buildExplorer", () => {
         lists: [
           {
             kind: "network",
-            items: [net("results/networks/a.nc"), net("results/networks/b.nc"), net("networks/c.nc")],
+            items: [
+              net("results/networks/a.nc"),
+              net("results/networks/b.nc"),
+              net("networks/c.nc"),
+            ],
           },
         ],
         pins: { network: ["results/networks/a.nc"] },
@@ -109,7 +123,9 @@ describe("buildExplorer", () => {
 
   it("carries a converting note and badges it, and a failed newest row turns the badge failed", () => {
     const converting = buildExplorer(
-      input({ lists: [{ kind: "network", items: [net("networks/a.nc", { state: "converting" })] }] }),
+      input({
+        lists: [{ kind: "network", items: [net("networks/a.nc", { state: "converting" })] }],
+      }),
     )
     expect(rowsOf(converting, "network")[0]!.note).toBe("Converting…")
     expect(section(converting, "network").badge).toEqual({ active: 1, failed: false })
@@ -119,7 +135,10 @@ describe("buildExplorer", () => {
         lists: [
           {
             kind: "network",
-            items: [net("networks/a.nc", { state: "failed", error: "boom" }), net("networks/b.nc", { state: "converting" })],
+            items: [
+              net("networks/a.nc", { state: "failed", error: "boom" }),
+              net("networks/b.nc", { state: "converting" }),
+            ],
           },
         ],
       }),
@@ -133,7 +152,9 @@ describe("buildExplorer", () => {
     )
     expect(section(live, "run").badge).toEqual({ active: 1, failed: false })
     expect(section(live, "run").count).toBe(2)
-    const clean = buildExplorer(input({ lists: [{ kind: "run", items: [run("r2", "COMPLETED")] }] }))
+    const clean = buildExplorer(
+      input({ lists: [{ kind: "run", items: [run("r2", "COMPLETED")] }] }),
+    )
     expect(section(clean, "run").badge).toBeNull()
   })
 
@@ -145,7 +166,9 @@ describe("buildExplorer", () => {
     const links = (source: ExplorerInput["source"]) => {
       const model = buildExplorer(input({ lists, source }))
       return Object.fromEntries(
-        ["report", "network"].flatMap((k) => rowsOf(model, k).map((r) => [r.ref.id, r.link] as const)),
+        ["report", "network"].flatMap((k) =>
+          rowsOf(model, k).map((r) => [r.ref.id, r.link] as const),
+        ),
       )
     }
 
@@ -170,7 +193,10 @@ describe("buildExplorer", () => {
 
   it("marks the active row", () => {
     const model = buildExplorer(
-      input({ lists: [{ kind: "report", items: [report("a"), report("b")] }], activeKey: "report:b" }),
+      input({
+        lists: [{ kind: "report", items: [report("a"), report("b")] }],
+        activeKey: "report:b",
+      }),
     )
     expect(rowsOf(model, "report").map((r) => r.active)).toEqual([false, true])
   })
@@ -202,6 +228,9 @@ describe("buildExplorer", () => {
     )
     expect(section(model, "network").folded).toBe(true)
     expect(section(model, "network").body).toEqual({ state: "rows", pinned: [], rows: [] })
-    expect(section(model, "run").body).toEqual({ state: "empty", message: "The assistant starts runs." })
+    expect(section(model, "run").body).toEqual({
+      state: "empty",
+      message: "The assistant starts runs.",
+    })
   })
 })

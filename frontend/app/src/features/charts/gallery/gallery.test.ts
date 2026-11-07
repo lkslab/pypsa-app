@@ -20,7 +20,10 @@ type Missing = { [S in Source]: Exclude<FormOf<S>, (typeof DECLARED)[S][number]>
 const NONE_MISSING: [Missing] extends [never] ? true : never = true
 void NONE_MISSING
 
-const modules = import.meta.glob<ChartRenderResponse>("./fixtures/*.json", { eager: true, import: "default" })
+const modules = import.meta.glob<ChartRenderResponse>("./fixtures/*.json", {
+  eager: true,
+  import: "default",
+})
 const fixtures = Object.entries(modules).map(([file, payload]) => ({
   name: file.replace("./fixtures/", "").replace(/\.json$/, ""),
   payload,
@@ -28,7 +31,9 @@ const fixtures = Object.entries(modules).map(([file, payload]) => ({
 
 describe("gallery fixtures", () => {
   it("cover every (source, form) the definition union declares", () => {
-    const present = new Set(fixtures.map(({ payload }) => `${payload.definition.source}.${payload.definition.form}`))
+    const present = new Set(
+      fixtures.map(({ payload }) => `${payload.definition.source}.${payload.definition.form}`),
+    )
     const declared = Object.entries(DECLARED).flatMap(([source, forms]) =>
       (forms as readonly string[]).map((form) => `${source}.${form}`),
     )

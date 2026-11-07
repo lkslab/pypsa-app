@@ -22,7 +22,8 @@ export function parseSessions(raw: unknown): SessionsData {
   const activeSessions: Record<string, string | null> = {}
   if (isRecord(p.activeSessions)) {
     for (const [projectId, sessionId] of Object.entries(p.activeSessions)) {
-      if (sessionId === null || (typeof sessionId === "string" && sessionId)) activeSessions[projectId] = sessionId
+      if (sessionId === null || (typeof sessionId === "string" && sessionId))
+        activeSessions[projectId] = sessionId
     }
   }
   return { activeSessions }
@@ -39,9 +40,13 @@ export const useActiveSessions = create<ActiveSessionsState>()(
       startNewChat: (projectId) =>
         set((s) => ({ activeSessions: { ...s.activeSessions, [projectId]: null } })),
     }),
-    persisted<ActiveSessionsState, SessionsData>("pypsa-assistant-sessions", parseSessions, (s) => ({
-      activeSessions: s.activeSessions,
-    })),
+    persisted<ActiveSessionsState, SessionsData>(
+      "pypsa-assistant-sessions",
+      parseSessions,
+      (s) => ({
+        activeSessions: s.activeSessions,
+      }),
+    ),
   ),
 )
 

@@ -3,7 +3,10 @@ import { parseSkillCommand } from "./skills"
 
 describe("parseSkillCommand", () => {
   it("parses a known skill and the text after it", () => {
-    expect(parseSkillCommand("/study model Germany")).toEqual({ skill: "study", rest: "model Germany" })
+    expect(parseSkillCommand("/study model Germany")).toEqual({
+      skill: "study",
+      rest: "model Germany",
+    })
   })
 
   it("parses a bare skill with an empty rest", () => {

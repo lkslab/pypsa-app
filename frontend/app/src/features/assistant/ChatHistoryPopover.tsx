@@ -218,7 +218,10 @@ function HistoryRow({
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <IconButton label={`Actions for ${session.name}`} onClick={(e) => e.stopPropagation()} />
+                <IconButton
+                  label={`Actions for ${session.name}`}
+                  onClick={(e) => e.stopPropagation()}
+                />
               }
             >
               <Ellipsis className="size-4" />

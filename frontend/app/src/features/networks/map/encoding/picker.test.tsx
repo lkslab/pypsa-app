@@ -7,20 +7,39 @@ const GROUPS: PickerGroup[] = [
   {
     label: "Statistics",
     items: [
-      { ref: { kind: "statistic", name: "opt" }, label: "Optimal capacity", unit: "MW", timeVarying: false },
-      { ref: { kind: "statistic", name: "transmission" }, label: "Flow", unit: null, timeVarying: true },
+      {
+        ref: { kind: "statistic", name: "opt" },
+        label: "Optimal capacity",
+        unit: "MW",
+        timeVarying: false,
+      },
+      {
+        ref: { kind: "statistic", name: "transmission" },
+        label: "Flow",
+        unit: null,
+        timeVarying: true,
+      },
       { ref: { kind: "statistic", name: "cost" }, label: "Cost", unit: "EUR", timeVarying: false },
     ],
   },
   {
     label: "Bus attributes",
-    items: [{ ref: { kind: "attribute", component: "Bus", name: "x" }, label: "X", unit: null, timeVarying: false }],
+    items: [
+      {
+        ref: { kind: "attribute", component: "Bus", name: "x" },
+        label: "X",
+        unit: null,
+        timeVarying: false,
+      },
+    ],
   },
 ]
 
 function renderPicker(overrides: Partial<Parameters<typeof SourcePicker>[0]> = {}) {
   const onChange = vi.fn()
-  const utils = render(<SourcePicker groups={GROUPS} value={null} onChange={onChange} {...overrides} />)
+  const utils = render(
+    <SourcePicker groups={GROUPS} value={null} onChange={onChange} {...overrides} />,
+  )
   return { onChange, ...utils }
 }
 
@@ -72,7 +91,10 @@ describe("SourcePicker", () => {
 
   it("marks the current value's item selected via aria-selected", () => {
     renderPicker({ value: { kind: "statistic", name: "opt" } })
-    expect(screen.getByRole("option", { name: /Optimal capacity/ })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("option", { name: /Optimal capacity/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
     expect(screen.getByRole("option", { name: /None/ })).toHaveAttribute("aria-selected", "false")
     expect(screen.getByRole("option", { name: /^X$/ })).toHaveAttribute("aria-selected", "false")
   })
@@ -81,5 +103,4 @@ describe("SourcePicker", () => {
     renderPicker({ value: null })
     expect(screen.getByRole("option", { name: /None/ })).toHaveAttribute("aria-selected", "true")
   })
-
 })

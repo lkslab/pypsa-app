@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest"
-import type { DefaultLabelFormatterCallbackParams, TooltipComponentFormatterCallbackParams } from "echarts"
+import type {
+  DefaultLabelFormatterCallbackParams,
+  TooltipComponentFormatterCallbackParams,
+} from "echarts"
 import { axisTooltip, formatValue, itemTooltip, numberAt } from "./tooltip"
 
-const point = (over: Partial<DefaultLabelFormatterCallbackParams>): DefaultLabelFormatterCallbackParams => ({
+const point = (
+  over: Partial<DefaultLabelFormatterCallbackParams>,
+): DefaultLabelFormatterCallbackParams => ({
   componentType: "series",
   componentSubType: "bar",
   componentIndex: 0,
@@ -56,7 +61,10 @@ describe("axisTooltip", () => {
   it("shows the display names, the formatted value and the unit, escaped", () => {
     expect(tooltip.trigger).toBe("axis")
     expect(tooltip.axisPointer?.type).toBe("shadow")
-    const html = render(tooltip.formatter, [point({}), point({ seriesName: "<b>", value: 1e-13, marker: "" })])
+    const html = render(tooltip.formatter, [
+      point({}),
+      point({ seriesName: "<b>", value: 1e-13, marker: "" }),
+    ])
     const lines = html.split("<br/>")
     expect(lines[0]).toBe("Solar")
     expect(lines[1]).toBe("<m>Onshore Wind <b>12.345</b> GW")
@@ -65,7 +73,13 @@ describe("axisTooltip", () => {
   })
 
   it("drops the series label when the series has no name to show", () => {
-    const bare = axisTooltip({ pointer: "cross", header: () => "h", series: () => "", unit: null, valueIndex: 1 })
+    const bare = axisTooltip({
+      pointer: "cross",
+      header: () => "h",
+      series: () => "",
+      unit: null,
+      valueIndex: 1,
+    })
     expect(render(bare.formatter, [point({ value: 2 })])).toBe("h<br/><m><b>2</b>")
     expect(render(bare.formatter, point({ value: 2 }))).toBe("<m><b>2</b>")
     expect(render(bare.formatter, [])).toBe("")

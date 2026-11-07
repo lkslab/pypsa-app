@@ -76,7 +76,12 @@ interface RawRow {
 }
 
 export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
-  const ctx: ExplorerCtx = { projectId: input.projectId, canEdit: input.canEdit, open: input.open, queryClient: input.queryClient }
+  const ctx: ExplorerCtx = {
+    projectId: input.projectId,
+    canEdit: input.canEdit,
+    open: input.open,
+    queryClient: input.queryClient,
+  }
 
   const loaded = EXPLORER_KINDS.flatMap((kind) => {
     const list = input.lists.find((l) => l.kind === kind.id)

@@ -72,7 +72,11 @@ export type LocationResolution =
   | { status: "unknown" }
 
 /** Classify a location inside a project: its root, a tab, or a route no tab speaks for. */
-export function resolveLocation(pathname: string, search: string, projectId: string): LocationResolution {
+export function resolveLocation(
+  pathname: string,
+  search: string,
+  projectId: string,
+): LocationResolution {
   if (matchPath({ path: `/projects/${projectId}`, end: true }, pathname)) return { status: "root" }
   const tab = resolveTab(pathname, search)
   return tab ? { status: "tab", tab } : { status: "unknown" }

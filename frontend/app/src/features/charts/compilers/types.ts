@@ -19,17 +19,25 @@ export interface Compiled {
   height: number
 }
 
-export type ChartPayload = Pick<ChartRenderResponse, "definition" | "data" | "unit" | "notes" | "carriers" | "networks" | "lint">
+export type ChartPayload = Pick<
+  ChartRenderResponse,
+  "definition" | "data" | "unit" | "notes" | "carriers" | "networks" | "lint"
+>
 
 export type ChartData = Schemas["ChartData"]
 export type TableData = Schemas["TableData"]
 export type Encoding = Schemas["Encoding"]
 
 /** The payload with its `data` narrowed to one kind. */
-export type PayloadOf<K extends ChartData["kind"]> = Omit<ChartPayload, "data"> & { data: Extract<ChartData, { kind: K }> }
+export type PayloadOf<K extends ChartData["kind"]> = Omit<ChartPayload, "data"> & {
+  data: Extract<ChartData, { kind: K }>
+}
 export type TablePayload = PayloadOf<"table">
 
-export type Compiler<K extends ChartData["kind"]> = (payload: PayloadOf<K>, options: CompileOptions) => Compiled
+export type Compiler<K extends ChartData["kind"]> = (
+  payload: PayloadOf<K>,
+  options: CompileOptions,
+) => Compiled
 
 export type CartesianSeries = BarSeriesOption | LineSeriesOption
 

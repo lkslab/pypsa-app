@@ -4,7 +4,13 @@
  */
 import { waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import { ME, apiRequests, recordInvalidations, renderAppHook, stubFetch } from "@/test/query-harness"
+import {
+  ME,
+  apiRequests,
+  recordInvalidations,
+  renderAppHook,
+  stubFetch,
+} from "@/test/query-harness"
 import { useAdminDeleteSession, useDisableUser, useEnableUser, useSetUserRole } from "./admin"
 
 const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
@@ -34,7 +40,10 @@ describe("useDisableUser", () => {
     const invalidated = recordInvalidations(client)
     result.current.mutate("u1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({ method: "POST", path: "/api/v1/admin/users/u1/disable" })
+    expect(apiRequests(http).at(-1)).toMatchObject({
+      method: "POST",
+      path: "/api/v1/admin/users/u1/disable",
+    })
     expect(keys(invalidated)).toEqual([`["admin","users"]`])
   })
 })
@@ -47,7 +56,10 @@ describe("useEnableUser", () => {
     const invalidated = recordInvalidations(client)
     result.current.mutate("u1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({ method: "POST", path: "/api/v1/admin/users/u1/enable" })
+    expect(apiRequests(http).at(-1)).toMatchObject({
+      method: "POST",
+      path: "/api/v1/admin/users/u1/enable",
+    })
     expect(keys(invalidated)).toEqual([`["admin","users"]`])
   })
 })
@@ -60,7 +72,10 @@ describe("useAdminDeleteSession", () => {
     const invalidated = recordInvalidations(client)
     result.current.mutate("s1")
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiRequests(http).at(-1)).toMatchObject({ method: "DELETE", path: "/api/v1/admin/sessions/s1" })
+    expect(apiRequests(http).at(-1)).toMatchObject({
+      method: "DELETE",
+      path: "/api/v1/admin/sessions/s1",
+    })
     expect(keys(invalidated)).toEqual([`["admin","sessions"]`])
   })
 })

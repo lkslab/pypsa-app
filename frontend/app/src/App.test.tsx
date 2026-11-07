@@ -200,7 +200,10 @@ describe("AppRoutes sidebar", () => {
         path: "networks/n1.record",
         state: "ready",
       })
-      h.route("/api/v1/projects/", { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } })
+      h.route("/api/v1/projects/", {
+        data: [projectRow("p1", "Acme")],
+        meta: { ...LIST_META, total: 1, count: 1 },
+      })
     })
 
     const sidebar = await sidebarInner()
@@ -268,7 +271,11 @@ describe("AppRoutes bare project route", () => {
   // non-empty here and split the frame these tests want filled. Reset before
   // and after.
   const resetStores = () => {
-    useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME, chat: false } })
+    useTabStore.setState({
+      projects: {},
+      activeProjectId: null,
+      frame: { ...DEFAULT_FRAME, chat: false },
+    })
     useDialogStore.setState({ open: null })
   }
   beforeEach(resetStores)
@@ -324,7 +331,12 @@ describe("AppRoutes bare project route", () => {
     })
     const { default: userEvent } = await import("@testing-library/user-event")
     const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
-    http.reply({ ...POPULATED_PROJECT, id: NEW_ID, name: "Untitled project 1", name_is_default: true })
+    http.reply({
+      ...POPULATED_PROJECT,
+      id: NEW_ID,
+      name: "Untitled project 1",
+      name_is_default: true,
+    })
 
     await userEvent.click(launcher)
 
@@ -382,9 +394,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"), { timeout: 5000 })
     await waitFor(
       () =>
-        expect(
-          within(editorTabStrip()).getByRole("tab", { name: /Findings/ }),
-        ).toBeInTheDocument(),
+        expect(within(editorTabStrip()).getByRole("tab", { name: /Findings/ })).toBeInTheDocument(),
       { timeout: 5000 },
     )
   })
@@ -409,7 +419,13 @@ describe("AppRoutes mis-filed artifacts", () => {
           groups: [
             {
               id: "g1",
-              entries: [{ key: "report:r1", desc: { kind: "report", reportId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }],
+              entries: [
+                {
+                  key: "report:r1",
+                  desc: { kind: "report", reportId: "r1", projectId: "p1" },
+                  state: { fields: {}, scratch: {} },
+                },
+              ],
               activeKey: "report:r1",
             },
           ],
@@ -440,10 +456,9 @@ describe("AppRoutes mis-filed artifacts", () => {
     setup("/projects/p1/networks/networks/n1.record", (h) => {
       h.route("/api/v1/projects/p1/contents", { detail: "Server error" }, 500)
     })
-    await waitFor(
-      () => expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1),
-      { timeout: 5000 },
-    )
+    await waitFor(() => expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1), {
+      timeout: 5000,
+    })
   })
 })
 

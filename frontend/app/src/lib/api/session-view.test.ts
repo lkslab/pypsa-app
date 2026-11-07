@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import type { AgentMessageResponse, AgentSessionView, MessagePart, MonitorResponse, WireFrame } from "./types"
+import type {
+  AgentMessageResponse,
+  AgentSessionView,
+  MessagePart,
+  MonitorResponse,
+  WireFrame,
+} from "./types"
 import { apply, isAfter, logOrder, merge } from "./session-view"
 
 const row = (id: string, extra: Partial<AgentMessageResponse> = {}): AgentMessageResponse => ({
@@ -13,7 +19,12 @@ const row = (id: string, extra: Partial<AgentMessageResponse> = {}): AgentMessag
   ...extra,
 })
 const text = (text: string): MessagePart => ({ type: "text", text })
-const call = (id: string, summary = ""): MessagePart => ({ type: "tool-call", id, name: "read", summary })
+const call = (id: string, summary = ""): MessagePart => ({
+  type: "tool-call",
+  id,
+  name: "read",
+  summary,
+})
 const monitor = (id: string): MonitorResponse => ({
   id,
   kind: "run",
@@ -22,7 +33,10 @@ const monitor = (id: string): MonitorResponse => ({
   state: "armed",
   subject_id: `subject-${id}`,
 })
-const view = (messages: AgentMessageResponse[], extra: Partial<AgentSessionView> = {}): AgentSessionView => ({
+const view = (
+  messages: AgentMessageResponse[],
+  extra: Partial<AgentSessionView> = {},
+): AgentSessionView => ({
   id: "s1",
   project_id: "p1",
   name: "Session",
@@ -37,8 +51,17 @@ const view = (messages: AgentMessageResponse[], extra: Partial<AgentSessionView>
   ...extra,
 })
 
-const delta = (message_id: string, delta: string): WireFrame => ({ event: "text-delta", message_id, delta })
-const part = (message_id: string, index: number, part: MessagePart): WireFrame => ({ event: "part", message_id, index, part })
+const delta = (message_id: string, delta: string): WireFrame => ({
+  event: "text-delta",
+  message_id,
+  delta,
+})
+const part = (message_id: string, index: number, part: MessagePart): WireFrame => ({
+  event: "part",
+  message_id,
+  index,
+  part,
+})
 const result = (message_id: string, id: string, summary: string): WireFrame => ({
   event: "tool-result",
   message_id,
@@ -87,7 +110,10 @@ describe("apply", () => {
     ["part", part("m1", 0, text("x"))],
     ["tool-result", result("m1", "c1", "ok")],
   ])("applies a %s frame after the row's parts_seq and drops it at or before", (_, frame) => {
-    const old = view([row("m1", { parts_seq: "3-0", parts: { version: 1, parts: [call("c1")] } })], { seq: "2-0" })
+    const old = view(
+      [row("m1", { parts_seq: "3-0", parts: { version: 1, parts: [call("c1")] } })],
+      { seq: "2-0" },
+    )
     const stale = apply(old, frame, "3-0")
     expect(stale.seq).toBe("3-0")
     expect(stale.messages).toBe(old.messages)
@@ -133,7 +159,9 @@ describe("apply", () => {
   })
 
   it("sets the summary of the tool-call part with the result's id", () => {
-    const base = view([row("m1", { parts: { version: 1, parts: [call("c1"), text("t"), call("c2")] } })])
+    const base = view([
+      row("m1", { parts: { version: 1, parts: [call("c1"), text("t"), call("c2")] } }),
+    ])
     const next = apply(base, result("m1", "c2", "two rows"), "2-0")
     expect(next.messages?.[0]?.parts.parts).toEqual([call("c1"), text("t"), call("c2", "two rows")])
   })
@@ -141,7 +169,10 @@ describe("apply", () => {
   it("replaces a row by id, keeps the old rating and bumps parts_seq to the frame id", () => {
     const old = view([row("m1", { rating: 1, status: "streaming" }), row("m2")])
     const next = apply(old, message(row("m1", { status: "complete", parts_seq: "0" })), "4-0")
-    expect(next.messages).toEqual([row("m1", { rating: 1, status: "complete", parts_seq: "4-0" }), row("m2")])
+    expect(next.messages).toEqual([
+      row("m1", { rating: 1, status: "complete", parts_seq: "4-0" }),
+      row("m2"),
+    ])
     expect(next.messages?.[1]).toBe(old.messages?.[1])
     expect(next.seq).toBe("4-0")
   })
@@ -162,7 +193,11 @@ describe("apply", () => {
   })
 
   it("replaces the shown reply with a new active reply for the same prompt", () => {
-    const old = view([row("u1", { role: "user" }), row("m1", { prompt_id: "u1" }), row("m2", { prompt_id: "u2" })])
+    const old = view([
+      row("u1", { role: "user" }),
+      row("m1", { prompt_id: "u1" }),
+      row("m2", { prompt_id: "u2" }),
+    ])
     const next = apply(old, message(row("m1b", { prompt_id: "u1", status: "streaming" })), "4-0")
     expect(next.messages?.map((m) => m.id)).toEqual(["u1", "m1b", "m2"])
     expect(next.messages?.[1]?.parts_seq).toBe("4-0")
@@ -189,7 +224,14 @@ describe("apply", () => {
     const old = view([row("m1")])
     const next = apply(
       old,
-      { event: "session", name: "Renamed", model: "opus", skills: ["study"], invoked_skills: ["study"], report_id: "r1" },
+      {
+        event: "session",
+        name: "Renamed",
+        model: "opus",
+        skills: ["study"],
+        invoked_skills: ["study"],
+        report_id: "r1",
+      },
       "2-0",
     )
     expect(next).toEqual({
@@ -220,7 +262,11 @@ describe("merge", () => {
 
   it("takes membership, order, seq, session fields and monitors from the newer view", () => {
     const old = view([row("m1"), row("m2")], { seq: "3-0", name: "Old", monitors: [monitor("a")] })
-    const fresh = view([row("m3"), row("m1")], { seq: "4-0", name: "Fresh", monitors: [monitor("b")] })
+    const fresh = view([row("m3"), row("m1")], {
+      seq: "4-0",
+      name: "Fresh",
+      monitors: [monitor("b")],
+    })
     const merged = merge(old, fresh)
     expect(merged.messages?.map((m) => m.id)).toEqual(["m3", "m1"])
     expect(merged.seq).toBe("4-0")
@@ -241,7 +287,9 @@ describe("merge", () => {
     const liveOld = row("m1", { parts_seq: "5-0", parts: { version: 1, parts: [text("live")] } })
     const refetched = row("m1", { parts_seq: "4-0", parts: { version: 1, parts: [text("stale")] } })
     const tied = row("m2", { parts_seq: "4-0", status: "complete" })
-    const old = view([liveOld, row("m2", { parts_seq: "4-0", status: "streaming" })], { seq: "5-0" })
+    const old = view([liveOld, row("m2", { parts_seq: "4-0", status: "streaming" })], {
+      seq: "5-0",
+    })
     const fresh = view([refetched, tied], { seq: "6-0" })
     const merged = merge(old, fresh)
     expect(merged.messages?.[0]).toBe(liveOld)
@@ -249,7 +297,11 @@ describe("merge", () => {
   })
 
   it("takes the rating from fresh even when old wins the row", () => {
-    const liveOld = row("m1", { parts_seq: "5-0", rating: null, parts: { version: 1, parts: [text("live")] } })
+    const liveOld = row("m1", {
+      parts_seq: "5-0",
+      rating: null,
+      parts: { version: 1, parts: [text("live")] },
+    })
     const rated = row("m1", { parts_seq: "4-0", rating: 1 })
     const merged = merge(view([liveOld], { seq: "5-0" }), view([rated], { seq: "6-0" }))
     expect(merged.messages?.[0]).toEqual({ ...liveOld, rating: 1 })
@@ -277,7 +329,17 @@ describe("merge", () => {
     ["message by prompt", message(row("m1b", { prompt_id: "u1" }))],
     ["message append", message(row("u2", { role: "user" }))],
     ["monitors", { event: "monitors", monitors: [monitor("z")] }],
-    ["session", { event: "session", name: "N", model: null, skills: ["study"], invoked_skills: [], report_id: null }],
+    [
+      "session",
+      {
+        event: "session",
+        name: "N",
+        model: null,
+        skills: ["study"],
+        invoked_skills: [],
+        report_id: null,
+      },
+    ],
     ["project", { event: "project", project_id: "p1", name: "P" }],
   ])("merge(old, apply(old, %s)) equals the applied view", (_, frame) => {
     const old = view(
@@ -299,7 +361,10 @@ describe("merge", () => {
   })
 
   it("merge(old, apply(old, delta)) equals the applied view when the view's seq is already past the delta", () => {
-    const old = view([row("m1", { parts_seq: "3-0", parts: { version: 1, parts: [call("c1")] } })], { seq: "5-0" })
+    const old = view(
+      [row("m1", { parts_seq: "3-0", parts: { version: 1, parts: [call("c1")] } })],
+      { seq: "5-0" },
+    )
     const applied = apply(old, delta("m1", "x"), "4-0")
     expect(applied).not.toBe(old)
     expect(merge(old, applied)).toEqual(applied)

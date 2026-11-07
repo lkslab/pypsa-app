@@ -80,7 +80,9 @@ describe("DeleteSessionConfirm", () => {
   it("shows Delete chat? with the labelled description", () => {
     setupSession()
     expect(screen.getByText("Delete chat?")).toBeInTheDocument()
-    expect(screen.getByText(/“Grid study” and its messages are removed permanently/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/“Grid study” and its messages are removed permanently/),
+    ).toBeInTheDocument()
   })
 
   it("deletes through the user endpoint once confirmed, without admin", async () => {

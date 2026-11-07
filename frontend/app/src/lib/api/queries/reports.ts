@@ -1,7 +1,13 @@
 /**
  * Reports: the document itself, its save/conflict handling, and creation.
  */
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api, unwrap } from "../client"
 import type { ReportResponse, ReportUpdate } from "../types"
@@ -53,7 +59,10 @@ export const reportQuery = (reportId: string | undefined) =>
     queryKey: reportKeys.detail(reportId),
     queryFn: async ({ signal }) =>
       unwrap(
-        await api.GET("/api/v1/reports/{report_id}", { signal, params: { path: { report_id: reportId! } } }),
+        await api.GET("/api/v1/reports/{report_id}", {
+          signal,
+          params: { path: { report_id: reportId! } },
+        }),
       ),
     enabled: !!reportId,
     staleTime: 60_000,
@@ -111,7 +120,9 @@ export function useSaveReport() {
         body,
       })
       if (result.response.status === 409) {
-        throw new ReportConflictError((result.error as { report?: ReportResponse } | undefined)?.report)
+        throw new ReportConflictError(
+          (result.error as { report?: ReportResponse } | undefined)?.report,
+        )
       }
       return unwrap(result)
     },
@@ -181,7 +192,9 @@ export function useDeleteReport() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) =>
-      unwrap(await api.DELETE("/api/v1/reports/{report_id}", { params: { path: { report_id: id } } })),
+      unwrap(
+        await api.DELETE("/api/v1/reports/{report_id}", { params: { path: { report_id: id } } }),
+      ),
     onSuccess: (_data, id) => {
       toast.success("Report deleted")
       // Reset, not remove: a mounted pane refetches and meets the 404.
@@ -228,7 +241,13 @@ export async function createProjectReport(
 export function useAppendReport() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ reportId, markdown }: { reportId: string; markdown: string }): Promise<ReportResponse> =>
+    mutationFn: async ({
+      reportId,
+      markdown,
+    }: {
+      reportId: string
+      markdown: string
+    }): Promise<ReportResponse> =>
       unwrap(
         await api.POST("/api/v1/reports/{report_id}/append", {
           params: { path: { report_id: reportId } },

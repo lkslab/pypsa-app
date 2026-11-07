@@ -3,7 +3,14 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useAuth } from "@/stores/auth"
-import { ME, VERSION, apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  ME,
+  VERSION,
+  apiRequests,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import SetupPage from "./SetupPage"
 
 let http: FetchStub

@@ -10,8 +10,8 @@ export function CompactionMarker() {
         <Separator className="flex-1" />
       </div>
       <p className="text-2xs text-muted-foreground">
-        The assistant now works from a summary of the conversation before this message; the transcript above is
-        unchanged.
+        The assistant now works from a summary of the conversation before this message; the
+        transcript above is unchanged.
       </p>
     </div>
   )

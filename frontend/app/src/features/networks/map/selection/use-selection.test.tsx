@@ -10,11 +10,22 @@ import type { MapGlyphs } from "../glyphs/glyphs"
 import { useSelection } from "./use-selection"
 
 const KEY = "network:n1"
-const NET: TabEntry = { key: KEY, desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
+const NET: TabEntry = {
+  key: KEY,
+  desc: { kind: "network", path: "n1", projectId: "p1" },
+  state: { fields: {}, scratch: {} },
+}
 
 const geo: MapGeoResponse = {
   ...EMPTY_MAP_GEO,
-  locations: { name: ["A", "B"], bus: ["A", "B"], x: [0, 10], y: [0, 10], country: [null, null], v_nom: [null, null] },
+  locations: {
+    name: ["A", "B"],
+    bus: ["A", "B"],
+    x: [0, 10],
+    y: [0, 10],
+    country: [null, null],
+    v_nom: [null, null],
+  },
   edges: {
     name: ["L1"],
     component: ["Line"],
@@ -32,8 +43,28 @@ const geo: MapGeoResponse = {
 
 const glyphs: MapGlyphs = {
   buses: [
-    { id: "A", index: 0, location: "A", bus: "A", position: [0, 0], total: 1, wedges: [], negTotal: 0, negWedges: [] },
-    { id: "B", index: 1, location: "B", bus: "B", position: [10, 10], total: 1, wedges: [], negTotal: 0, negWedges: [] },
+    {
+      id: "A",
+      index: 0,
+      location: "A",
+      bus: "A",
+      position: [0, 0],
+      total: 1,
+      wedges: [],
+      negTotal: 0,
+      negWedges: [],
+    },
+    {
+      id: "B",
+      index: 1,
+      location: "B",
+      bus: "B",
+      position: [10, 10],
+      total: 1,
+      wedges: [],
+      negTotal: 0,
+      negWedges: [],
+    },
   ],
   branchValues: null,
   flowValues: null,
@@ -42,7 +73,8 @@ const glyphs: MapGlyphs = {
   carriers: [],
 }
 
-const stored = () => useTabStore.getState().projects.p1.groups[0].entries.find((e) => e.key === KEY)!
+const stored = () =>
+  useTabStore.getState().projects.p1.groups[0].entries.find((e) => e.key === KEY)!
 
 function Live({ children }: { children: ReactNode }) {
   const entry = useTabStore((s) => s.projects.p1.groups[0].entries.find((e) => e.key === KEY)!)
@@ -55,14 +87,19 @@ function Live({ children }: { children: ReactNode }) {
 
 const renderSelection = (viewport: Viewport | null = null) => {
   const handle: MapCanvasHandle = { fit: vi.fn(), flyTo: vi.fn() }
-  const hook = renderHook(() => useSelection({ geo, glyphs, canvas: { current: handle }, viewport }), { wrapper: Live })
+  const hook = renderHook(
+    () => useSelection({ geo, glyphs, canvas: { current: handle }, viewport }),
+    { wrapper: Live },
+  )
   return { ...hook, handle }
 }
 
 beforeEach(() => {
   useTabStore.setState(useTabStore.getInitialState())
   useTabStore.setState({
-    projects: { p1: { groups: [{ id: "g1", entries: [NET], activeKey: KEY }], focusedGroupId: "g1" } },
+    projects: {
+      p1: { groups: [{ id: "g1", entries: [NET], activeKey: KEY }], focusedGroupId: "g1" },
+    },
     activeProjectId: "p1",
   })
 })
@@ -134,7 +171,11 @@ describe("useSelection", () => {
   it("shows a row in tables by writing exactly section, component and row", () => {
     const { result } = renderSelection()
     act(() => result.current.onShowInTables("Generator", "gen1"))
-    expect(stored().state.fields).toEqual({ section: "tables", component: "Generator", row: "gen1" })
+    expect(stored().state.fields).toEqual({
+      section: "tables",
+      component: "Generator",
+      row: "gen1",
+    })
     expect(stored().state.scratch).toEqual({})
   })
 })

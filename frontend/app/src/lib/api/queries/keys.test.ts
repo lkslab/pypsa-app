@@ -47,19 +47,65 @@ describe("keys", () => {
   it("keys every network read under one version of one record", () => {
     expect(networkKeys.list("p1")).toEqual(["project-networks", "p1"])
     expect(networkKeys.project("p1")).toEqual(["network-data", "p1"])
-    expect(networkKeys.data("p1", "a/b.record", "v1")).toEqual(["network-data", "p1", "a/b.record", "v1"])
-    expect(networkKeys.detail("p1", "a/b.record", "v1")).toEqual(["network-data", "p1", "a/b.record", "v1", "detail"])
-    expect(networkKeys.components("p1", "n1", "v1", "generators", { limit: 10 })).toEqual([
-      "network-data", "p1", "n1", "v1", "components", "generators", { limit: 10 },
+    expect(networkKeys.data("p1", "a/b.record", "v1")).toEqual([
+      "network-data",
+      "p1",
+      "a/b.record",
+      "v1",
     ])
-    expect(networkKeys.mapGeo("p1", "n1", "v1", "AC")).toEqual(["network-data", "p1", "n1", "v1", "map-geo", "AC"])
-    expect(networkKeys.mapGeo("p1", "n1", null, undefined)).toEqual(["network-data", "p1", "n1", null, "map-geo", ""])
-    expect(networkKeys.mapSnapshots("p1", "n1", "v1")).toEqual(["network-data", "p1", "n1", "v1", "map-snapshots"])
-    expect(networkKeys.mapSources("p1", "n1", "v1", "AC")).toEqual(["network-data", "p1", "n1", "v1", "map-sources", "AC"])
+    expect(networkKeys.detail("p1", "a/b.record", "v1")).toEqual([
+      "network-data",
+      "p1",
+      "a/b.record",
+      "v1",
+      "detail",
+    ])
+    expect(networkKeys.components("p1", "n1", "v1", "generators", { limit: 10 })).toEqual([
+      "network-data",
+      "p1",
+      "n1",
+      "v1",
+      "components",
+      "generators",
+      { limit: 10 },
+    ])
+    expect(networkKeys.mapGeo("p1", "n1", "v1", "AC")).toEqual([
+      "network-data",
+      "p1",
+      "n1",
+      "v1",
+      "map-geo",
+      "AC",
+    ])
+    expect(networkKeys.mapGeo("p1", "n1", null, undefined)).toEqual([
+      "network-data",
+      "p1",
+      "n1",
+      null,
+      "map-geo",
+      "",
+    ])
+    expect(networkKeys.mapSnapshots("p1", "n1", "v1")).toEqual([
+      "network-data",
+      "p1",
+      "n1",
+      "v1",
+      "map-snapshots",
+    ])
+    expect(networkKeys.mapSources("p1", "n1", "v1", "AC")).toEqual([
+      "network-data",
+      "p1",
+      "n1",
+      "v1",
+      "map-sources",
+      "AC",
+    ])
   })
 
   it("moves every read of a record to a new key when its version moves", () => {
-    expect(hashKey(networkKeys.detail("p1", "n1", "v1"))).not.toBe(hashKey(networkKeys.detail("p1", "n1", "v2")))
+    expect(hashKey(networkKeys.detail("p1", "n1", "v1"))).not.toBe(
+      hashKey(networkKeys.detail("p1", "n1", "v2")),
+    )
     expect(networkKeys.detail("p1", "n1", "v1").slice(0, 2)).toEqual(networkKeys.project("p1"))
   })
 
@@ -72,7 +118,13 @@ describe("keys", () => {
     expect(projectKeys.workdir("p1", "a")).toEqual(["project", "p1", "workdir", "a"])
     expect(projectKeys.workdirRoot("p1")).toEqual(["project", "p1", "workdir"])
     expect(projectKeys.members("p1")).toEqual(["project", "p1", "members"])
-    expect(projectKeys.memberLookup("p1", "al")).toEqual(["project", "p1", "members", "lookup", "al"])
+    expect(projectKeys.memberLookup("p1", "al")).toEqual([
+      "project",
+      "p1",
+      "members",
+      "lookup",
+      "al",
+    ])
     expect(projectKeys.fsBrowse("/x")).toEqual(["fs-browse", "/x"])
   })
 
@@ -104,22 +156,51 @@ describe("keys", () => {
       step: "D",
       window: { start: "a", end: "b" },
     }
-    expect(networkKeys.mapValues(params)).toEqual(["network-data", "p1", "n1", "v1", "map-values", params])
-    const reordered: MapValuesKey = { window: { end: "b", start: "a" }, step: "D", source: { kind: "statistic", ref: "s:optimal_capacity" }, target: "bus", carrier: "AC", version: "v1", path: "n1", projectId: "p1" }
+    expect(networkKeys.mapValues(params)).toEqual([
+      "network-data",
+      "p1",
+      "n1",
+      "v1",
+      "map-values",
+      params,
+    ])
+    const reordered: MapValuesKey = {
+      window: { end: "b", start: "a" },
+      step: "D",
+      source: { kind: "statistic", ref: "s:optimal_capacity" },
+      target: "bus",
+      carrier: "AC",
+      version: "v1",
+      path: "n1",
+      projectId: "p1",
+    }
     expect(hashKey(networkKeys.mapValues(reordered))).toBe(hashKey(networkKeys.mapValues(params)))
-    expect(hashKey(networkKeys.mapValues({ ...params, step: "W" }))).not.toBe(hashKey(networkKeys.mapValues(params)))
+    expect(hashKey(networkKeys.mapValues({ ...params, step: "W" }))).not.toBe(
+      hashKey(networkKeys.mapValues(params)),
+    )
   })
 
   it("keys a chart render on the request body, hashed by sorted keys", () => {
-    const a: ChartDefinition = { source: "sankey", form: "sankey", query: { threshold: 0.01 }, networks: ["a.record"] }
-    const b: ChartDefinition = { networks: ["a.record"], query: { threshold: 0.01 }, form: "sankey", source: "sankey" }
+    const a: ChartDefinition = {
+      source: "sankey",
+      form: "sankey",
+      query: { threshold: 0.01 },
+      networks: ["a.record"],
+    }
+    const b: ChartDefinition = {
+      networks: ["a.record"],
+      query: { threshold: 0.01 },
+      form: "sankey",
+      source: "sankey",
+    }
     expect(chartKeys.render("p1", a)).toEqual(["chart-render", "p1", a])
     expect(chartKeys.render("p1", null)).toEqual(["chart-render", "p1", null])
     expect(hashKey(chartKeys.render("p1", a))).toBe(hashKey(chartKeys.render("p1", b)))
-    expect(hashKey(chartKeys.render("p1", a))).not.toBe(hashKey(chartKeys.render("p1", { ...a, networks: ["b.record"] })))
+    expect(hashKey(chartKeys.render("p1", a))).not.toBe(
+      hashKey(chartKeys.render("p1", { ...a, networks: ["b.record"] })),
+    )
   })
 })
-
 
 /** One `<domain>Keys` factory: its tokens are the key's leading literals, a `null` for each argument. */
 interface Factory {
@@ -133,7 +214,9 @@ interface Factory {
 }
 
 function stripComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
 }
 
 /** The top-level comma-separated elements of the array literal that opens a factory body. */
@@ -175,8 +258,14 @@ export function parseFactories(sources: Record<string, string>): Factory[] {
       const heads = [...obj[2].matchAll(/^ {2}(\w+): /gm)]
       heads.forEach((h, i) => {
         const from = bodyStart + h.index!
-        const to = i + 1 < heads.length ? bodyStart + heads[i + 1].index! : bodyStart + obj[2].length
-        raw.push({ id: `${obj[1]}.${h[1]}`, file, elements: elementsOf(src.slice(from, to)), span: [from, to] })
+        const to =
+          i + 1 < heads.length ? bodyStart + heads[i + 1].index! : bodyStart + obj[2].length
+        raw.push({
+          id: `${obj[1]}.${h[1]}`,
+          file,
+          elements: elementsOf(src.slice(from, to)),
+          span: [from, to],
+        })
       })
     }
   }
@@ -214,7 +303,10 @@ export function rootOwners(factories: Factory[]): Map<string, Set<string>> {
 const USES = /\b(\w+Keys\.\w+)\(/g
 
 /** Factory ids named inside `queryKey:` (readers) and inside a cache write or invalidation (writers). */
-export function usesOf(sources: Record<string, string>): { readers: Set<string>; writers: Set<string> } {
+export function usesOf(sources: Record<string, string>): {
+  readers: Set<string>
+  writers: Set<string>
+} {
   const readers = new Set<string>()
   const writers = new Set<string>()
   for (const text of Object.values(sources)) {
@@ -222,29 +314,46 @@ export function usesOf(sources: Record<string, string>): { readers: Set<string>;
     for (const m of src.matchAll(/queryKey:\s*(?:\[\.\.\.)?(\w+Keys\.\w+)\(/g)) {
       // `queryKey:` inside an invalidation call is that call's filter, a write, not a read.
       const before = src.slice(Math.max(0, m.index! - 80), m.index!)
-      const write = /(?:invalidateQueries|resetQueries|removeQueries|cancelQueries|setQueriesData)\(\s*\{[^{}]*$/.test(before)
+      const write =
+        /(?:invalidateQueries|resetQueries|removeQueries|cancelQueries|setQueriesData)\(\s*\{[^{}]*$/.test(
+          before,
+        )
       ;(write ? writers : readers).add(m[1])
     }
-    for (const m of src.matchAll(/(?:setQueryData|getQueryData)(?:<[^()]*?>)?\(\s*(\w+Keys\.\w+)\(/g)) writers.add(m[1])
+    for (const m of src.matchAll(
+      /(?:setQueryData|getQueryData)(?:<[^()]*?>)?\(\s*(\w+Keys\.\w+)\(/g,
+    ))
+      writers.add(m[1])
   }
   return { readers, writers }
 }
 
 /** Writers that no reader sits under: the key is the reader's, or a prefix of it. */
-export function strayWriters(factories: Factory[], readers: Set<string>, writers: Set<string>): string[] {
+export function strayWriters(
+  factories: Factory[],
+  readers: Set<string>,
+  writers: Set<string>,
+): string[] {
   const tokens = new Map(factories.map((f) => [f.id, f.tokens]))
-  const isPrefix = (a: (string | null)[], b: (string | null)[]) => a.length <= b.length && a.every((t, i) => t === b[i])
-  return [...writers].filter((w) => !tokens.has(w) || ![...readers].some((r) => isPrefix(tokens.get(w)!, tokens.get(r) ?? [])))
+  const isPrefix = (a: (string | null)[], b: (string | null)[]) =>
+    a.length <= b.length && a.every((t, i) => t === b[i])
+  return [...writers].filter(
+    (w) =>
+      !tokens.has(w) || ![...readers].some((r) => isPrefix(tokens.get(w)!, tokens.get(r) ?? [])),
+  )
 }
 
 /** Factories no source mentions outside the factory's own definition. */
 export function deadFactories(factories: Factory[], sources: Record<string, string>): string[] {
-  const stripped = Object.fromEntries(Object.entries(sources).map(([f, t]) => [f, stripComments(t)]))
+  const stripped = Object.fromEntries(
+    Object.entries(sources).map(([f, t]) => [f, stripComments(t)]),
+  )
   return factories
     .filter((f) => {
       const used = Object.entries(stripped).some(([file, src]) =>
         [...src.matchAll(USES)].some(
-          (m) => m[1] === f.id && !(file === f.file && m.index! >= f.span[0] && m.index! < f.span[1]),
+          (m) =>
+            m[1] === f.id && !(file === f.file && m.index! >= f.span[0] && m.index! < f.span[1]),
         ),
       )
       return !used
@@ -263,9 +372,18 @@ describe("key structure over lib/api/queries sources", () => {
   const factories = parseFactories(SOURCES)
 
   it("finds every domain's factories", () => {
-    expect([...new Set(factories.map((f) => f.id.split(".")[0]))].sort()).toEqual(
-      ["adminKeys", "agentKeys", "authKeys", "chartKeys", "feedbackKeys", "networkKeys", "projectKeys", "reportKeys", "runKeys", "settingsKeys"],
-    )
+    expect([...new Set(factories.map((f) => f.id.split(".")[0]))].sort()).toEqual([
+      "adminKeys",
+      "agentKeys",
+      "authKeys",
+      "chartKeys",
+      "feedbackKeys",
+      "networkKeys",
+      "projectKeys",
+      "reportKeys",
+      "runKeys",
+      "settingsKeys",
+    ])
   })
 
   it("gives every root literal to exactly one file", () => {
@@ -286,18 +404,25 @@ describe("key structure over lib/api/queries sources", () => {
 
   it("catches a root claimed by two files, a stray writer and a dead factory", () => {
     const fake = {
-      "a.ts": 'export const aKeys = {\n  all: () => ["x"] as const,\n  one: (id: string) => ["x", id] as const,\n  dead: () => ["dead"] as const,\n}\n',
-      "b.ts": 'export const bKeys = {\n  all: () => ["x"] as const,\n}\nuse(bKeys.all(), aKeys.one("1"), aKeys.all())\nqc.invalidateQueries({ queryKey: aKeys.all() })\nqc.invalidateQueries({ queryKey: bKeys.all() })\nuseQuery({ queryKey: aKeys.one("1") })\n',
-      "c.ts": 'qc.invalidateQueries({ queryKey: aKeys.dead() })\nqc.invalidateQueries({ queryKey: [...aKeys.one(1)] })\n',
+      "a.ts":
+        'export const aKeys = {\n  all: () => ["x"] as const,\n  one: (id: string) => ["x", id] as const,\n  dead: () => ["dead"] as const,\n}\n',
+      "b.ts":
+        'export const bKeys = {\n  all: () => ["x"] as const,\n}\nuse(bKeys.all(), aKeys.one("1"), aKeys.all())\nqc.invalidateQueries({ queryKey: aKeys.all() })\nqc.invalidateQueries({ queryKey: bKeys.all() })\nuseQuery({ queryKey: aKeys.one("1") })\n',
+      "c.ts":
+        "qc.invalidateQueries({ queryKey: aKeys.dead() })\nqc.invalidateQueries({ queryKey: [...aKeys.one(1)] })\n",
     }
     const parsed = parseFactories(fake)
     expect([...rootOwners(parsed).get("x")!].sort()).toEqual(["a.ts", "b.ts"])
     const { readers, writers } = usesOf(fake)
     expect([...readers]).toEqual(["aKeys.one"])
-    expect(strayWriters(parsed, readers, new Set([...writers, "aKeys.dead", "zKeys.missing"]))).toEqual([
+    expect(
+      strayWriters(parsed, readers, new Set([...writers, "aKeys.dead", "zKeys.missing"])),
+    ).toEqual(["aKeys.dead", "zKeys.missing"])
+    expect(deadFactories(parsed, { "a.ts": fake["a.ts"] })).toEqual([
+      "aKeys.all",
+      "aKeys.one",
       "aKeys.dead",
-      "zKeys.missing",
+      "bKeys.all",
     ])
-    expect(deadFactories(parsed, { "a.ts": fake["a.ts"] })).toEqual(["aKeys.all", "aKeys.one", "aKeys.dead", "bKeys.all"])
   })
 })

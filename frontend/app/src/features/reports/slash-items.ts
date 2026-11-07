@@ -120,7 +120,11 @@ export const SLASH_ITEMS: SlashItem[] = [
           const node = editor.markdown?.parse(directive)?.content?.[0]
           if (!node) return
           const { $from } = editor.state.selection
-          editor.chain().focus().insertContentAt({ from: $from.before(), to: $from.after() }, node).run()
+          editor
+            .chain()
+            .focus()
+            .insertContentAt({ from: $from.before(), to: $from.after() }, node)
+            .run()
         },
       })
     },

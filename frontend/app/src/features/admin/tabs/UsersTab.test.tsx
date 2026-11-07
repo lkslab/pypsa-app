@@ -38,8 +38,10 @@ const openMenu = async () => {
   await userEvent.click(screen.getByRole("button", { name: "User actions" }))
 }
 
-const posted = (path: string) => apiRequests(http).find((r) => r.method === "POST" && r.path === path)
-const patched = (path: string) => apiRequests(http).find((r) => r.method === "PATCH" && r.path === path)
+const posted = (path: string) =>
+  apiRequests(http).find((r) => r.method === "POST" && r.path === path)
+const patched = (path: string) =>
+  apiRequests(http).find((r) => r.method === "PATCH" && r.path === path)
 
 describe("UsersTab", () => {
   it("approves a pending user", async () => {
@@ -112,7 +114,11 @@ describe("UsersTab", () => {
     setup("active")
     await screen.findByText("maggie")
     const lastUrl = () =>
-      new URL(apiRequests(http).filter((r) => r.path === "/api/v1/admin/users").at(-1)!.url)
+      new URL(
+        apiRequests(http)
+          .filter((r) => r.path === "/api/v1/admin/users")
+          .at(-1)!.url,
+      )
     expect(lastUrl().searchParams.get("sort_by")).toBe("created_at")
     expect(lastUrl().searchParams.get("sort_dir")).toBe("desc")
 
@@ -121,7 +127,10 @@ describe("UsersTab", () => {
   })
 
   it("offers to clear filters when q matches nothing", async () => {
-    http.route("/api/v1/admin/users", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
+    http.route("/api/v1/admin/users", {
+      data: [],
+      meta: { count: 0, limit: 25, offset: 0, total: 0 },
+    })
     renderApp(<UsersTab />, { stub: http, route: "/?q=zzz" })
     expect(await screen.findByText("No users match this filter.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()

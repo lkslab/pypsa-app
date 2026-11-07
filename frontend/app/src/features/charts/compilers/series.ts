@@ -26,7 +26,8 @@ export function columnIndex(frame: Frame, name: string): number {
 export const label = (cell: Cell): string => (cell == null ? "" : String(cell))
 
 /** A drawable number: missing and non-finite cells are null. */
-export const finite = (cell: Cell): number | null => (typeof cell === "number" && Number.isFinite(cell) ? cell : null)
+export const finite = (cell: Cell): number | null =>
+  typeof cell === "number" && Number.isFinite(cell) ? cell : null
 
 /** The distinct labels of `column` in first-seen order. */
 export function distinct(frame: Frame, column: string): string[] {
@@ -84,7 +85,9 @@ export function pairs(part: Frame, enc: Encoding): [string, number | null][] {
 /** `part`'s finite values in row order. */
 export function finiteValues(part: Frame): number[] {
   const values = columnIndex(part, VALUE)
-  return part.rows.map((row) => finite(row[values])).filter((value): value is number => value !== null)
+  return part.rows
+    .map((row) => finite(row[values]))
+    .filter((value): value is number => value !== null)
 }
 
 /** The facet values in first-seen order, those in `order` first. */

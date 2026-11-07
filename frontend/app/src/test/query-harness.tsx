@@ -351,12 +351,15 @@ export function stubFetch(): FetchStub {
           : next.body
       // A string body is a text endpoint's payload (a config snapshot); everything else is JSON.
       const isText = typeof resolved === "string"
-      return new Response(next.status === 204 ? null : isText ? resolved : JSON.stringify(resolved), {
-        status: next.status,
-        headers: {
-          "content-type": isText ? "text/plain" : "application/json",
+      return new Response(
+        next.status === 204 ? null : isText ? resolved : JSON.stringify(resolved),
+        {
+          status: next.status,
+          headers: {
+            "content-type": isText ? "text/plain" : "application/json",
+          },
         },
-      })
+      )
     }),
   )
 

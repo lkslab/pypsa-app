@@ -36,7 +36,9 @@ const setup = async () => {
       route: "/register",
       auth: {
         me: null,
-        version: { auth: { ...VERSION.auth, registration_enabled: true, registration_approval: true } },
+        version: {
+          auth: { ...VERSION.auth, registration_enabled: true, registration_approval: true },
+        },
       },
     },
   )

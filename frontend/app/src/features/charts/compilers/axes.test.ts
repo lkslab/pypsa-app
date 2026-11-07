@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { chartTheme } from "@/lib/registry/chart-tokens"
-import { breakAtHyphens, categoryAxis, clampHeight, formatTick, goesHorizontal, GRID_LEFT, grid, niceBounds, tiltInset } from "./axes"
+import {
+  breakAtHyphens,
+  categoryAxis,
+  clampHeight,
+  formatTick,
+  goesHorizontal,
+  GRID_LEFT,
+  grid,
+  niceBounds,
+  tiltInset,
+} from "./axes"
 
 describe("formatTick", () => {
   it("prints a readable tick for any magnitude", () => {
@@ -51,7 +61,11 @@ describe("clampHeight", () => {
 
 describe("tilted category labels", () => {
   const names = ["Bremen Converter", "Kiel", "Hamburg", "Lübeck"]
-  const axis = categoryAxis(names, chartTheme(false), { horizontal: false, plotWidth: 300, label: (id) => id })
+  const axis = categoryAxis(names, chartTheme(false), {
+    horizontal: false,
+    plotWidth: 300,
+    label: (id) => id,
+  })
 
   it("tilts at a narrow plot width", () => {
     const label = axis.axisLabel as { rotate?: number; width?: number }
@@ -62,9 +76,13 @@ describe("tilted category labels", () => {
   it("leaves the first label's leftward extent inside the canvas", () => {
     const label = axis.axisLabel as { width: number }
     const inset = tiltInset(names, 300)
-    const overhang = Math.cos(Math.PI / 6) * Math.min(label.width, names[0].length * 12 * 0.55) - 300 / names.length / 2
+    const overhang =
+      Math.cos(Math.PI / 6) * Math.min(label.width, names[0].length * 12 * 0.55) -
+      300 / names.length / 2
     expect(inset).toBeGreaterThanOrEqual(overhang)
-    expect(grid({ horizontal: false, legendHeight: 0, leftInset: inset }).left).toBe(Math.max(GRID_LEFT, inset))
+    expect(grid({ horizontal: false, legendHeight: 0, leftInset: inset }).left).toBe(
+      Math.max(GRID_LEFT, inset),
+    )
   })
 
   it("sizes the inset from the first label, not the full tilt width", () => {

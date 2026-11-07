@@ -37,7 +37,9 @@ export function DiscardEditsConfirm({
   request: DiscardRequest
   onOpenChange: (open: boolean) => void
 }) {
-  const reportIds = request.tabs.flatMap(({ desc }) => (desc.kind === "report" ? [desc.reportId] : []))
+  const reportIds = request.tabs.flatMap(({ desc }) =>
+    desc.kind === "report" ? [desc.reportId] : [],
+  )
   const single = request.mode === "close" ? reportIds[0] : undefined
   // The warm cache, not a fetch: the tab being closed was just rendered from it.
   const { data: report } = useReport(single)
@@ -55,7 +57,9 @@ export function DiscardEditsConfirm({
 
   return (
     <ConfirmDialog
-      title={request.mode === "close" ? "Discard unsaved edits?" : "Discard unsaved edits in other tabs?"}
+      title={
+        request.mode === "close" ? "Discard unsaved edits?" : "Discard unsaved edits in other tabs?"
+      }
       description={description}
       confirmLabel="Discard changes"
       cancelLabel="Keep editing"

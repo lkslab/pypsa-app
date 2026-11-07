@@ -50,8 +50,12 @@ function representativeOf(jobs: RunJob[], now: number): RunJob {
 }
 
 export function buildJobsView(data: RunJobsResponse, now: number): JobsView {
-  const startTimes = data.jobs.map((job) => toMs(job.started_at)).filter((ms): ms is number => ms !== null)
-  const finishTimes = data.jobs.map((job) => toMs(job.finished_at)).filter((ms): ms is number => ms !== null)
+  const startTimes = data.jobs
+    .map((job) => toMs(job.started_at))
+    .filter((ms): ms is number => ms !== null)
+  const finishTimes = data.jobs
+    .map((job) => toMs(job.finished_at))
+    .filter((ms): ms is number => ms !== null)
   const anyRunning = data.jobs.some((job) => job.status === "RUNNING")
 
   let domain: TimeDomain
@@ -92,7 +96,9 @@ export function buildJobsView(data: RunJobsResponse, now: number): JobsView {
   }
 
   const firstStart = (lane: Lane): number | null => {
-    const times = lane.jobs.map((job) => toMs(job.started_at)).filter((ms): ms is number => ms !== null)
+    const times = lane.jobs
+      .map((job) => toMs(job.started_at))
+      .filter((ms): ms is number => ms !== null)
     return times.length > 0 ? Math.min(...times) : null
   }
   lanes.sort((a, b) => {
@@ -164,13 +170,16 @@ export function peakMemory(rules: RuleAggregate[]): { rule: string; mb: number }
   let best: { rule: string; mb: number } | null = null
   for (const rule of rules) {
     if (rule.peak_rss_mb === null || rule.peak_rss_mb === undefined) continue
-    if (best === null || rule.peak_rss_mb > best.mb) best = { rule: rule.rule, mb: rule.peak_rss_mb }
+    if (best === null || rule.peak_rss_mb > best.mb)
+      best = { rule: rule.rule, mb: rule.peak_rss_mb }
   }
   return best
 }
 
 export function totalCpuSeconds(rules: RuleAggregate[]): number | null {
-  const values = rules.map((rule) => rule.cpu_seconds).filter((v): v is number => v !== null && v !== undefined)
+  const values = rules
+    .map((rule) => rule.cpu_seconds)
+    .filter((v): v is number => v !== null && v !== undefined)
   if (values.length === 0) return null
   return values.reduce((sum, v) => sum + v, 0)
 }
@@ -181,7 +190,9 @@ export function jobLogHref(runId: string, logPath: string): string {
 }
 
 /** "key=value" pairs, in the order the job reported them. Null when there are none. */
-export function formatWildcards(wildcards: Record<string, unknown> | null | undefined): string | null {
+export function formatWildcards(
+  wildcards: Record<string, unknown> | null | undefined,
+): string | null {
   if (!wildcards) return null
   const entries = Object.entries(wildcards)
   if (entries.length === 0) return null

@@ -49,7 +49,9 @@ describe("ChatPane skills", () => {
     await userEvent.type(box, "Model Germany")
     http.reply({ message_id: "m9" })
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
+    await waitFor(() =>
+      expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]),
+    )
   })
 
   it("parses a typed /study command on submit without a pick", async () => {
@@ -59,7 +61,9 @@ describe("ChatPane skills", () => {
     await userEvent.type(box, "/study Model Germany")
     http.reply({ message_id: "m9" })
     await userEvent.keyboard("{Enter}")
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
+    await waitFor(() =>
+      expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]),
+    )
   })
 
   it("allows an empty send only while a skill is armed", async () => {

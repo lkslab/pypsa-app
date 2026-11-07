@@ -204,7 +204,10 @@ describe("MapHoverCard placement", () => {
 
   /** jsdom lays nothing out, so stand in a 300x200 parent and a 224x100 card. */
   function layOut() {
-    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue({ clientWidth: 300, clientHeight: 200 } as Element)
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue({
+      clientWidth: 300,
+      clientHeight: 200,
+    } as Element)
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(224)
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100)
   }

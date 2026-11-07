@@ -54,9 +54,7 @@ function Response({ children, className }: ResponseProps) {
     const root = ref.current
     if (!root) return
     const mark = () => {
-      const bodies = root.querySelectorAll(
-        '[data-streamdown="code-block-body"]',
-      )
+      const bodies = root.querySelectorAll('[data-streamdown="code-block-body"]')
       for (const el of Array.from(bodies)) {
         const text = (el.textContent ?? "").replace(/\n+$/, "")
         el.toggleAttribute("data-single-line", !text.includes("\n"))

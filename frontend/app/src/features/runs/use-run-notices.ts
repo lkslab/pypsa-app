@@ -58,7 +58,8 @@ export function useRunCompletionNotices(enabled = true) {
       next.set(run.id, run.status)
       if (!before || isTerminalRun(before) || !isTerminalRun(run.status)) continue
 
-      const open = () => navigate(tabHref({ kind: "run", runId: run.id, projectId: run.project_id }))
+      const open = () =>
+        navigate(tabHref({ kind: "run", runId: run.id, projectId: run.project_id }))
       const label = RUN_STATUS_LABEL[run.status]
       const failed = run.status === "FAILED" || run.status === "CRASHED"
       const line = `${run.workflow} — ${label.toLowerCase()}`

@@ -20,7 +20,12 @@ function itemIcon(item: AtItem) {
   return KINDS[item.kind].Icon(undefined)
 }
 
-export function AtMenu({ items, selectedIndex, onHighlight, onSelect }: SuggestionMenuProps<AtItem>) {
+export function AtMenu({
+  items,
+  selectedIndex,
+  onHighlight,
+  onSelect,
+}: SuggestionMenuProps<AtItem>) {
   if (items.length === 0) return null
 
   let index = -1
@@ -36,7 +41,9 @@ export function AtMenu({ items, selectedIndex, onHighlight, onSelect }: Suggesti
         if (rows.length === 0) return null
         return (
           <div key={kind}>
-            <div className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">{heading}</div>
+            <div className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
+              {heading}
+            </div>
             {rows.map((item) => {
               index += 1
               const itemIndex = index
@@ -56,7 +63,9 @@ export function AtMenu({ items, selectedIndex, onHighlight, onSelect }: Suggesti
                 >
                   {itemIcon(item)}
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  <span className="max-w-28 shrink truncate text-xs text-muted-foreground">{item.meta}</span>
+                  <span className="max-w-28 shrink truncate text-xs text-muted-foreground">
+                    {item.meta}
+                  </span>
                 </button>
               )
             })}

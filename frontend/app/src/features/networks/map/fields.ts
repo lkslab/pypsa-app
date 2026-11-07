@@ -15,7 +15,9 @@ const cameraCodec: FieldCodec<Viewport | null> = {
     return { center: [lng, lat], zoom }
   },
   format: (value) =>
-    value ? `${value.center[0].toFixed(3)},${value.center[1].toFixed(3)},${value.zoom.toFixed(1)}` : "",
+    value
+      ? `${value.center[0].toFixed(3)},${value.center[1].toFixed(3)},${value.zoom.toFixed(1)}`
+      : "",
 }
 
 /** The map section's URL-carried state. `hidden` lists branch layer keys (`component:carrier`). */

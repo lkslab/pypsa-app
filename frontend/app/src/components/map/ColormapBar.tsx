@@ -17,7 +17,11 @@ export function ColormapBar(props: {
         <span>{label}</span>
         <span>{unit}</span>
       </div>
-      <div data-slot="colorbar-gradient" className="h-2 w-full rounded-full border border-border" style={{ background: gradient }} />
+      <div
+        data-slot="colorbar-gradient"
+        className="h-2 w-full rounded-full border border-border"
+        style={{ background: gradient }}
+      />
       <div className="flex justify-between text-2xs text-muted-foreground">
         <span>{format(min, unit)}</span>
         <span>{format(max, unit)}</span>

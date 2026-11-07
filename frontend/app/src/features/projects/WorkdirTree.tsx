@@ -32,13 +32,7 @@ interface WorkdirEntry {
 const downloadHref = (projectId: string, path: string) =>
   `/api/v1/projects/${projectId}/workdir/${encodeUrlPath(path)}`
 
-function FileRow({
-  file,
-  projectId,
-}: {
-  file: WorkdirEntry
-  projectId: string
-}) {
+function FileRow({ file, projectId }: { file: WorkdirEntry; projectId: string }) {
   return (
     <Row
       icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -46,10 +40,14 @@ function FileRow({
       title={file.path}
       trailing={
         <div className="flex items-center gap-1">
-          <span className="shrink-0 text-2xs text-muted-foreground">{formatBytes(file.size ?? 0)}</span>
+          <span className="shrink-0 text-2xs text-muted-foreground">
+            {formatBytes(file.size ?? 0)}
+          </span>
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<IconButton label={`Actions for ${file.name}`} size="icon" className="size-6" />}
+              render={
+                <IconButton label={`Actions for ${file.name}`} size="icon" className="size-6" />
+              }
             >
               <MoreHorizontal className="size-3.5" />
             </DropdownMenuTrigger>
@@ -87,7 +85,12 @@ function DirBranch({
   return (
     <Collapsible open={open} onOpenChange={() => expansion.toggle(dir.path)}>
       <CollapsibleTrigger className="flex h-6 w-full items-center gap-1.5 px-5 text-panel hover:bg-list-item-hover">
-        <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+        <ChevronRight
+          className={cn(
+            "size-3 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90",
+          )}
+        />
         <Folder className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate">{dir.name}</span>
       </CollapsibleTrigger>
@@ -149,7 +152,9 @@ export function WorkdirTree({
     () => ({
       openPaths,
       toggle: (path) =>
-        setOpenPaths((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path])),
+        setOpenPaths((prev) =>
+          prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path],
+        ),
     }),
     [openPaths],
   )

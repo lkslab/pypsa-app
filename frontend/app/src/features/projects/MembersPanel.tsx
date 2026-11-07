@@ -9,10 +9,21 @@ import { IconButton } from "@/components/icon-button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import type { ProjectResponse, UserPublicResponse } from "@/lib/api/types"
-import { useAddMember, useChangeMemberRole, useProjectMembers, useRemoveMember } from "@/lib/api/queries"
+import {
+  useAddMember,
+  useChangeMemberRole,
+  useProjectMembers,
+  useRemoveMember,
+} from "@/lib/api/queries"
 import { canOwn, ROLE_LABEL, type ProjectRole } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { MemberPicker } from "./MemberPicker"

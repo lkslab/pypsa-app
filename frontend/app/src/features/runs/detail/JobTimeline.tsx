@@ -1,4 +1,11 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import type { RunJob } from "@/lib/api/types"
 import { formatMb, formatSeconds } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -160,7 +167,11 @@ export function JobTimeline({
           <TableHead className="whitespace-nowrap">Wall max</TableHead>
           <TableHead className="whitespace-nowrap">Peak mem</TableHead>
           <TableHead className="w-full min-w-48 p-0">
-            <TimeAxis ticks={ticks} failedPercent={failedPercent} failedElapsedSeconds={failedElapsedSeconds} />
+            <TimeAxis
+              ticks={ticks}
+              failedPercent={failedPercent}
+              failedElapsedSeconds={failedElapsedSeconds}
+            />
           </TableHead>
         </TableRow>
       </TableHeader>

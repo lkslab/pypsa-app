@@ -14,11 +14,17 @@ import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartStyle } from "../style"
 import type { CompileOptions, TablePayload } from "./types"
 
-const files = import.meta.glob<ChartRenderResponse>("../gallery/fixtures/*.json", { eager: true, import: "default" })
+const files = import.meta.glob<ChartRenderResponse>("../gallery/fixtures/*.json", {
+  eager: true,
+  import: "default",
+})
 
 /** Every fixture by case name (`statistics.bar`, `capacity_map.capacity_map.scigrid`, ...). */
 export const FIXTURES: Record<string, ChartRenderResponse> = Object.fromEntries(
-  Object.entries(files).map(([path, payload]) => [path.replace(/^.*\//, "").replace(/\.json$/, ""), payload]),
+  Object.entries(files).map(([path, payload]) => [
+    path.replace(/^.*\//, "").replace(/\.json$/, ""),
+    payload,
+  ]),
 )
 
 export function fixture(name: string): ChartRenderResponse {
@@ -35,23 +41,31 @@ export function tableFixture(name: string): TablePayload {
 }
 
 /** The object items of a series' data: the named entries, with bare values, pairs and dates left out. */
-export function objectItems<T extends object>(data: (T | string | number | Date | null | undefined | unknown[])[] | undefined): T[] {
+export function objectItems<T extends object>(
+  data: (T | string | number | Date | null | undefined | unknown[])[] | undefined,
+): T[] {
   const items: T[] = []
   for (const item of data ?? []) {
-    if (item && typeof item === "object" && !Array.isArray(item) && !(item instanceof Date)) items.push(item)
+    if (item && typeof item === "object" && !Array.isArray(item) && !(item instanceof Date))
+      items.push(item)
   }
   return items
 }
 
 export const WIDTH = 720
 
-export function compileOptions(payload: Pick<ChartRenderResponse, "carriers" | "networks">, isDark: boolean, extra: Partial<CompileOptions> = {}): CompileOptions {
+export function compileOptions(
+  payload: Pick<ChartRenderResponse, "carriers" | "networks">,
+  isDark: boolean,
+  extra: Partial<CompileOptions> = {},
+): CompileOptions {
   return { width: WIDTH, isDark, style: chartStyle(payload, isDark), ...extra }
 }
 
 /** A component given as one entry; throws on a list or nothing. */
 export function one<T>(value: T | T[] | undefined, what: string): T {
-  if (value === undefined || Array.isArray(value)) throw new Error(`expected one ${what}, got ${JSON.stringify(value)}`)
+  if (value === undefined || Array.isArray(value))
+    throw new Error(`expected one ${what}, got ${JSON.stringify(value)}`)
   return value
 }
 
@@ -65,13 +79,16 @@ export const xAxesOf = (option: EChartsOption): XAXisComponentOption[] => list(o
 export const yAxesOf = (option: EChartsOption): YAXisComponentOption[] => list(option.yAxis)
 export const gridsOf = (option: EChartsOption): GridComponentOption[] => list(option.grid)
 export const titlesOf = (option: EChartsOption): TitleComponentOption[] => list(option.title)
-export const legendOf = (option: EChartsOption): LegendComponentOption => one(option.legend, "legend")
+export const legendOf = (option: EChartsOption): LegendComponentOption =>
+  one(option.legend, "legend")
 
 /** The display names a legend shows: its data run through its formatter. */
 export function legendLabels(legend: LegendComponentOption): string[] {
   const formatter = legend.formatter
   if (typeof formatter !== "function") throw new Error("legend has no formatter function")
-  return list(legend.data).map((entry) => formatter(typeof entry === "string" ? entry : (entry.name ?? "")))
+  return list(legend.data).map((entry) =>
+    formatter(typeof entry === "string" ? entry : (entry.name ?? "")),
+  )
 }
 
 /** The keys that appear anywhere in a plain-data view of the option (functions dropped). */
@@ -90,6 +107,7 @@ export function keysIn(value: unknown, found = new Set<string>()): Set<string> {
 export function stringsIn(value: unknown, found: string[] = []): string[] {
   if (typeof value === "string") found.push(value)
   else if (Array.isArray(value)) value.forEach((entry) => stringsIn(entry, found))
-  else if (value && typeof value === "object") Object.values(value).forEach((entry) => stringsIn(entry, found))
+  else if (value && typeof value === "object")
+    Object.values(value).forEach((entry) => stringsIn(entry, found))
   return found
 }

@@ -56,7 +56,11 @@ const partlessRating: FeedbackAdminResponse = {
     version: 1,
     model: "gpt-test",
     messages: [
-      { role: "user", status: "complete", parts: { version: 1, parts: [{ type: "text", text: "Hi" }] } },
+      {
+        role: "user",
+        status: "complete",
+        parts: { version: 1, parts: [{ type: "text", text: "Hi" }] },
+      },
       { role: "assistant", status: "interrupted", parts: {} },
     ],
   },
@@ -138,7 +142,10 @@ describe("FeedbackTab", () => {
   })
 
   it("offers to clear filters when q matches nothing", async () => {
-    http.route("/api/v1/admin/feedback", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
+    http.route("/api/v1/admin/feedback", {
+      data: [],
+      meta: { count: 0, limit: 25, offset: 0, total: 0 },
+    })
     renderApp(<FeedbackTab />, { stub: http, route: "/?q=zzz" })
     expect(await screen.findByText("No feedback matches this filter.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()

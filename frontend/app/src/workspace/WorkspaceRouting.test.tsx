@@ -4,7 +4,14 @@
  * and shows "not found".
  */
 import { act, screen, waitFor, within } from "@testing-library/react"
-import { Route, Routes, useLocation, useNavigate, type NavigateFunction, type Location } from "react-router"
+import {
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  type NavigateFunction,
+  type Location,
+} from "react-router"
 import { beforeEach, describe, expect, it } from "vitest"
 import { EditorArea } from "./EditorArea"
 import type { RunSummary } from "@/lib/api/types"
@@ -54,7 +61,13 @@ beforeEach(() => {
   fetchStub = stubFetch()
   routeProject(
     fetchStub,
-    { ...PROJECT, id: "A", name: "Alpha", effective_role: "owner", workflow_url: "https://github.com/PyPSA/pypsa-eur" },
+    {
+      ...PROJECT,
+      id: "A",
+      name: "Alpha",
+      effective_role: "owner",
+      workflow_url: "https://github.com/PyPSA/pypsa-eur",
+    },
     { contents: { ...EMPTY_CONTENTS, runs: [RUN] } },
   )
   fetchStub.route("/api/v1/projects/A/workflow", {
@@ -64,7 +77,10 @@ beforeEach(() => {
     workflow_sha: null,
     branch: null,
   })
-  fetchStub.route("/api/v1/projects/A/networks/detail", { ...NETWORK_ENTRY, effective_role: "owner" })
+  fetchStub.route("/api/v1/projects/A/networks/detail", {
+    ...NETWORK_ENTRY,
+    effective_role: "owner",
+  })
   fetchStub.route("/api/v1/projects/A/networks/map", EMPTY_MAP_GEO)
   fetchStub.route("/api/v1/projects/A/networks/map/sources", EMPTY_MAP_SOURCES)
   fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
@@ -135,7 +151,12 @@ describe("workspace page routing", () => {
   })
 
   it("opens a run URL as a tab beside an open network tab, and back restores the network", async () => {
-    fetchStub.route("/api/v1/runs/r1", { ...RUN_DETAIL, id: "r1", project_id: "A", status: "RUNNING" })
+    fetchStub.route("/api/v1/runs/r1", {
+      ...RUN_DETAIL,
+      id: "r1",
+      project_id: "A",
+      status: "RUNNING",
+    })
     runsEnabled = false
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
@@ -203,7 +224,9 @@ describe("workspace page routing", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/runs/r1"))
     expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1)
-    expect(useTabStore.getState().projects.A.groups[0].entries.map((e) => e.key)).toEqual(["run:r1"])
+    expect(useTabStore.getState().projects.A.groups[0].entries.map((e) => e.key)).toEqual([
+      "run:r1",
+    ])
   })
 
   it("opens a foreign descriptor in its own project", async () => {
@@ -242,7 +265,13 @@ describe("workspace page routing", () => {
           groups: [
             {
               id: "g1",
-              entries: [{ key: "network:n1", desc: { kind: "network", path: "n1", projectId: "Z" }, state: { fields: {}, scratch: {} } }],
+              entries: [
+                {
+                  key: "network:n1",
+                  desc: { kind: "network", path: "n1", projectId: "Z" },
+                  state: { fields: {}, scratch: {} },
+                },
+              ],
               activeKey: "network:n1",
             },
           ],
@@ -265,7 +294,13 @@ describe("workspace page routing", () => {
           groups: [
             {
               id: "g1",
-              entries: [{ key: "network:n1", desc: { kind: "network", path: "n1", projectId: "Z" }, state: { fields: {}, scratch: {} } }],
+              entries: [
+                {
+                  key: "network:n1",
+                  desc: { kind: "network", path: "n1", projectId: "Z" },
+                  state: { fields: {}, scratch: {} },
+                },
+              ],
               activeKey: "network:n1",
             },
           ],
@@ -317,7 +352,9 @@ describe("workspace page routing", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/B/runs/r9"))
     expect(router.state.location.search).toBe("?section=jobs&job=3")
     await waitFor(() =>
-      expect(useTabStore.getState().projects.B?.groups[0].entries.map((e) => e.key)).toEqual(["run:r9"]),
+      expect(useTabStore.getState().projects.B?.groups[0].entries.map((e) => e.key)).toEqual([
+        "run:r9",
+      ]),
     )
     expect(useTabStore.getState().projects.A.groups.every((g) => g.entries.length === 0)).toBe(true)
   })

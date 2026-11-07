@@ -5,14 +5,25 @@
 import { act, waitFor } from "@testing-library/react"
 import { Route, Routes } from "react-router"
 import { beforeEach, describe, expect, it } from "vitest"
-import { PROJECT, RUN, renderApp, routeProject, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  PROJECT,
+  RUN,
+  renderApp,
+  routeProject,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { useTabStore } from "./store"
 import type { TabEntry } from "./types"
 import { WorkspaceTitle } from "./WorkspaceTitle"
 
 let fetchStub: FetchStub
 
-const entry = (key: string, desc: TabEntry["desc"]): TabEntry => ({ key, desc, state: { fields: {}, scratch: {} } })
+const entry = (key: string, desc: TabEntry["desc"]): TabEntry => ({
+  key,
+  desc,
+  state: { fields: {}, scratch: {} },
+})
 
 const NETWORK_TAB = entry("network:n1", { kind: "network", path: "n1", projectId: "A" })
 const REPORT_TAB = entry("report:r1", { kind: "report", reportId: "r1", projectId: "A" })
@@ -69,7 +80,11 @@ describe("WorkspaceTitle", () => {
   })
 
   it("titles a focused run tab by its config basename over the project", async () => {
-    fetchStub.route("/api/v1/runs/run1", { ...RUN, id: "run1", configfile: "config/test/config.validator.yaml" })
+    fetchStub.route("/api/v1/runs/run1", {
+      ...RUN,
+      id: "run1",
+      configfile: "config/test/config.validator.yaml",
+    })
     seedTabs([RUN_TAB], "run:run1")
     renderTitle()
     await waitFor(() => expect(document.title).toBe("config.validator.yaml · Alpha · PyPSA App"))

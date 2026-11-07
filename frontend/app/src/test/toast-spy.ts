@@ -21,7 +21,10 @@ export interface ToastOptions {
 }
 
 export function recordToast(kind: ToastKind, message: unknown, options?: ToastOptions): void {
-  const entry: RecordedToast = { kind, message: typeof message === "string" ? message : String(message) }
+  const entry: RecordedToast = {
+    kind,
+    message: typeof message === "string" ? message : String(message),
+  }
   if (options?.description !== undefined) entry.description = String(options.description)
   const label = (options?.action as { label?: unknown } | undefined)?.label
   if (label !== undefined) entry.action = String(label)

@@ -64,7 +64,12 @@ describe("FailureBanner", () => {
 
   it("hides Open log when the failed job has no log_path", () => {
     render(
-      <FailureBanner run={{ ...RUN, failed_job: FAILED_JOB_BASE }} job={undefined} onOpenLogs={vi.fn()} onShowJob={vi.fn()} />,
+      <FailureBanner
+        run={{ ...RUN, failed_job: FAILED_JOB_BASE }}
+        job={undefined}
+        onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
+      />,
     )
     expect(screen.queryByRole("link", { name: /open log/i })).not.toBeInTheDocument()
   })

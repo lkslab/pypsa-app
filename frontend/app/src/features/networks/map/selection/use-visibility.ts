@@ -16,7 +16,10 @@ export function useVisibility(): MapVisibility {
   const [hiddenCarrierList, setHiddenCarrierList] = useTabField("hiddencarriers")
   const hidden = useMemo(() => new Set(hiddenList), [hiddenList])
   const hiddenCarriers = useMemo(() => new Set(hiddenCarrierList), [hiddenCarrierList])
-  const toggleHiddenLayer = useCallback((key: string) => setHiddenList([...toggle(hidden, key)]), [hidden, setHiddenList])
+  const toggleHiddenLayer = useCallback(
+    (key: string) => setHiddenList([...toggle(hidden, key)]),
+    [hidden, setHiddenList],
+  )
   const toggleHiddenCarrier = useCallback(
     (carrier: string) => setHiddenCarrierList([...toggle(hiddenCarriers, carrier)]),
     [hiddenCarriers, setHiddenCarrierList],

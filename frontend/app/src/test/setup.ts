@@ -81,7 +81,12 @@ vi.mock("maplibre-gl", () => {
       return { lng: 0, lat: 0 }
     }
     getBounds() {
-      return { toArray: () => [[-180, -90], [180, 90]] }
+      return {
+        toArray: () => [
+          [-180, -90],
+          [180, 90],
+        ],
+      }
     }
   }
   // The map feature registers its bundled worker at module scope, so the
@@ -117,7 +122,10 @@ vi.mock("sonner", async () => {
 const NodeRequest = globalThis.Request
 globalThis.Request = class extends NodeRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
-    super(typeof input === "string" && input.startsWith("/") ? new URL(input, location.origin) : input, init)
+    super(
+      typeof input === "string" && input.startsWith("/") ? new URL(input, location.origin) : input,
+      init,
+    )
   }
 } as typeof Request
 

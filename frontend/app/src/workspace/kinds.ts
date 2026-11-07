@@ -27,7 +27,7 @@ type SectionFields<K> = K extends { sections: readonly (infer S)[] }
 type KindFields<K> = K extends { fields: readonly (infer F)[] } ? F : never
 
 /** Every field name any kind or section declares. */
-export type FieldName = (KindFields<Kinds> | SectionFields<Kinds>) extends infer F
+export type FieldName = KindFields<Kinds> | SectionFields<Kinds> extends infer F
   ? F extends { name: infer N extends string }
     ? N
     : never
@@ -36,18 +36,22 @@ export type FieldName = (KindFields<Kinds> | SectionFields<Kinds>) extends infer
 type FieldOf<N extends string> = Extract<KindFields<Kinds> | SectionFields<Kinds>, { name: N }>
 
 /** The value type of a field, inferred from its codec (the default is `as const`-narrowed to a literal). */
-export type FieldValue<N extends FieldName> = FieldOf<N> extends { codec: FieldCodec<infer T> } ? T : never
+export type FieldValue<N extends FieldName> =
+  FieldOf<N> extends { codec: FieldCodec<infer T> } ? T : never
 
 type KindSections<K> = K extends { sections: readonly (infer S)[] } ? S : never
 type ScratchSections = Extract<KindSections<Kinds>, { scratch: unknown }>
 
 /** The ids of the sections that declare scratch. */
-export type ScratchSection = ScratchSections extends infer S ? (S extends { id: infer I extends string } ? I : never) : never
+export type ScratchSection = ScratchSections extends infer S
+  ? S extends { id: infer I extends string }
+    ? I
+    : never
+  : never
 
 /** The scratch type of one section, from its declared `initial`. */
-export type ScratchOf<S extends ScratchSection> = Extract<ScratchSections, { id: S }> extends { scratch: { initial: infer T } }
-  ? T
-  : never
+export type ScratchOf<S extends ScratchSection> =
+  Extract<ScratchSections, { id: S }> extends { scratch: { initial: infer T } } ? T : never
 
 export function kindOf(desc: TabDescriptor): TabKind {
   return KINDS[desc.kind] as unknown as TabKind

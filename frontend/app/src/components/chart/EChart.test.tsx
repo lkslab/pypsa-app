@@ -20,7 +20,9 @@ describe("EChart", () => {
 
     await waitFor(() => expect(init).toHaveBeenCalled())
     await waitFor(() => expect(onInit).toHaveBeenCalledWith(expect.objectContaining({ setOption })))
-    await waitFor(() => expect(setOption).toHaveBeenCalledWith({ aria: { enabled: true }, series: [] }, true))
+    await waitFor(() =>
+      expect(setOption).toHaveBeenCalledWith({ aria: { enabled: true }, series: [] }, true),
+    )
   })
 
   it("inits without a theme name: the option carries its own colours", async () => {
@@ -73,7 +75,9 @@ describe("EChart", () => {
     const onOptionSet = vi.fn(() => calls.push("onOptionSet"))
     render(<EChart option={{ series: [] }} onOptionSet={onOptionSet} />)
 
-    await waitFor(() => expect(onOptionSet).toHaveBeenCalledWith(expect.objectContaining({ setOption })))
+    await waitFor(() =>
+      expect(onOptionSet).toHaveBeenCalledWith(expect.objectContaining({ setOption })),
+    )
     expect(calls).toEqual(["setOption", "onOptionSet"])
   })
 

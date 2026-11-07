@@ -29,7 +29,9 @@ function Task({ title, status, defaultOpen = false, className, children }: TaskP
         <span>{title}</span>
         <ChevronDown className="size-3.5 shrink-0 transition-transform group-data-[panel-open]/task:rotate-180" />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-0.5 py-1 pl-1">{children}</CollapsibleContent>
+      <CollapsibleContent className="flex flex-col gap-0.5 py-1 pl-1">
+        {children}
+      </CollapsibleContent>
     </Collapsible>
   )
 }

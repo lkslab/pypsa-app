@@ -47,7 +47,9 @@ describe("PasswordInput", () => {
 
 describe("PasswordField", () => {
   const field = (value: string, error?: string | null) =>
-    render(<PasswordField id="pw" label="Password" value={value} onChange={() => {}} error={error} />)
+    render(
+      <PasswordField id="pw" label="Password" value={value} onChange={() => {}} error={error} />,
+    )
 
   it("describes the rule, then errors below 8 characters, then shows the given error", () => {
     const { rerender } = field("")
@@ -58,7 +60,15 @@ describe("PasswordField", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("At least 8 characters.")
     expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true")
 
-    rerender(<PasswordField id="pw" label="Password" value="long enough" onChange={() => {}} error="Passwords do not match." />)
+    rerender(
+      <PasswordField
+        id="pw"
+        label="Password"
+        value="long enough"
+        onChange={() => {}}
+        error="Passwords do not match."
+      />,
+    )
     expect(screen.getByRole("alert")).toHaveTextContent("Passwords do not match.")
     expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true")
   })

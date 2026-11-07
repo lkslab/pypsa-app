@@ -120,7 +120,8 @@ function commandScoreInner(
       (score < SCORE_TRANSPOSITION &&
         lowerString.charAt(index - 1) === lowerAbbreviation.charAt(abbreviationIndex + 1)) ||
       // Allow duplicate letters.
-      (lowerAbbreviation.charAt(abbreviationIndex + 1) === lowerAbbreviation.charAt(abbreviationIndex) &&
+      (lowerAbbreviation.charAt(abbreviationIndex + 1) ===
+        lowerAbbreviation.charAt(abbreviationIndex) &&
         lowerString.charAt(index - 1) !== lowerAbbreviation.charAt(abbreviationIndex))
     ) {
       const transposedScore = commandScoreInner(
@@ -158,5 +159,13 @@ export function commandScore(string: string, abbreviation: string, aliases: stri
   // Lower-casing on each recursive call dominated the cost in the original,
   // so both cases are passed down instead.
   const haystack = aliases.length > 0 ? `${string} ${aliases.join(" ")}` : string
-  return commandScoreInner(haystack, abbreviation, formatInput(haystack), formatInput(abbreviation), 0, 0, {})
+  return commandScoreInner(
+    haystack,
+    abbreviation,
+    formatInput(haystack),
+    formatInput(abbreviation),
+    0,
+    0,
+    {},
+  )
 }

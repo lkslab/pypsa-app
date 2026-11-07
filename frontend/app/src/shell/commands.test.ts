@@ -19,7 +19,8 @@ import { EXPLORER_KINDS } from "./explorer-model"
 
 const explorerKind = (id: string) => EXPLORER_KINDS.find((k) => k.id === id)!
 
-const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) => cs.map((c) => c.id))
+const ids = (groups: [string, { id: string }[]][]) =>
+  groups.flatMap(([, cs]) => cs.map((c) => c.id))
 const navigate = () => {}
 const toggleSidebar = () => {}
 /** Every gate open, so a command missing from this list is one that is gated. */
@@ -146,7 +147,11 @@ describe("groupedCommands", () => {
   })
 
   it("appends dynamic commands into their group", () => {
-    const dynamic = entityCommands(explorerKind("network"), [{ path: "n1", name: "Grid", state: "ready" }], "p1")
+    const dynamic = entityCommands(
+      explorerKind("network"),
+      [{ path: "n1", name: "Grid", state: "ready" }],
+      "p1",
+    )
     const all = ids(groupedCommands(FULL, dynamic))
     for (const cmd of dynamic) expect(all).toContain(cmd.id)
   })
@@ -164,7 +169,13 @@ describe("create.report", () => {
   /** Run the command, returning the routes it navigated to. */
   const run = (ctx: Partial<CommandCtx> = {}) => {
     const routes: string[] = []
-    create.run({ navigate: (to) => routes.push(to), toggleSidebar, selectSession: () => {}, queryClient, ...ctx })
+    create.run({
+      navigate: (to) => routes.push(to),
+      toggleSidebar,
+      selectSession: () => {},
+      queryClient,
+      ...ctx,
+    })
     return routes
   }
 
@@ -234,7 +245,11 @@ describe("dynamic command builders", () => {
   })
 
   it("opens a network as a tab in the project without navigating", () => {
-    const [cmd] = entityCommands(explorerKind("network"), [{ path: "n1", name: "Grid", state: "ready" }], "p1")
+    const [cmd] = entityCommands(
+      explorerKind("network"),
+      [{ path: "n1", name: "Grid", state: "ready" }],
+      "p1",
+    )
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(openKeys()).toEqual(["network:n1"])
@@ -262,7 +277,11 @@ describe("dynamic command builders", () => {
         ],
         "p1",
       ),
-      ...entityCommands(explorerKind("report"), [{ id: "r1", name: "R", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }], "p1"),
+      ...entityCommands(
+        explorerKind("report"),
+        [{ id: "r1", name: "R", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }],
+        "p1",
+      ),
       ...entityCommands(explorerKind("run"), [{ id: "r1", workflow: "wf" }], "p1"),
       ...projectCommands([{ id: "p1", name: "P" }]),
     ]
@@ -283,7 +302,11 @@ describe("dynamic command builders", () => {
   })
 
   it("opens a report as a tab without navigating, grouped as Open report", () => {
-    const [cmd] = entityCommands(explorerKind("report"), [{ id: "rp1", name: "Summary", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }], "p1")
+    const [cmd] = entityCommands(
+      explorerKind("report"),
+      [{ id: "rp1", name: "Summary", network_paths: [], updated_at: "2026-01-01T00:00:00Z" }],
+      "p1",
+    )
     expect(cmd.id).toBe("report.rp1")
     expect(cmd.label).toBe("Summary")
     expect(cmd.group).toBe("Open report")

@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest"
 import { MAP_FIELDS, MAP_SCRATCH } from "./fields"
 
-const cameraCodec = MAP_FIELDS.find((f): f is Extract<(typeof MAP_FIELDS)[number], { name: "v" }> => f.name === "v")!.codec
+const cameraCodec = MAP_FIELDS.find(
+  (f): f is Extract<(typeof MAP_FIELDS)[number], { name: "v" }> => f.name === "v",
+)!.codec
 
 describe("cameraCodec", () => {
   it("round-trips a viewport quantized to 3/3/1 decimals", () => {

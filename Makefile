@@ -92,10 +92,12 @@ sync:
 	uv sync --extra dev --extra server
 
 lint:
+	cd frontend/app && { [ -d node_modules ] || npm ci; }
 	uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
 typecheck:
 	uv run --no-sync mypy
+	cd frontend/app && { [ -d node_modules ] || npm ci; } && npx tsc -b
 
 # Later flags win, so `PYTEST_ARGS="-n 0"` runs in-process.
 test:
@@ -107,13 +109,8 @@ test-slow:
 test-scale:
 	uv run --no-sync pytest -m scale -v --durations=0 $(PYTEST_ARGS)
 
-# design-lint runs from the repo root, the rest in frontend/app.
 test-frontend:
 	cd frontend/app && { [ -d node_modules ] || npm ci; }
-	cd frontend/app && npm run lint
-	bash scripts/design-lint.sh
-	bash scripts/design-lint-config.sh
-	cd frontend/app && npx tsc -b
 	cd frontend/app && npm run test:coverage
 	cd frontend/app && npx vite build
 

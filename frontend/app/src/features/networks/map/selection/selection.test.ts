@@ -2,11 +2,28 @@ import { describe, expect, it } from "vitest"
 import type { MapGeoResponse } from "@/lib/api/types"
 import { EMPTY_MAP_GEO } from "@/test/query-harness"
 import type { MapGlyphs } from "../glyphs/glyphs"
-import { branchKeyOf, clear, click, inspectorTargetOf, lasso, parseBranch, resolvePick, searchHits, toggle } from "./selection"
+import {
+  branchKeyOf,
+  clear,
+  click,
+  inspectorTargetOf,
+  lasso,
+  parseBranch,
+  resolvePick,
+  searchHits,
+  toggle,
+} from "./selection"
 
 const geo: MapGeoResponse = {
   ...EMPTY_MAP_GEO,
-  locations: { name: ["Bus A", "bus b"], bus: ["A", "B"], x: [0, 1], y: [0, 1], country: [null, null], v_nom: [null, null] },
+  locations: {
+    name: ["Bus A", "bus b"],
+    bus: ["A", "B"],
+    x: [0, 1],
+    y: [0, 1],
+    country: [null, null],
+    v_nom: [null, null],
+  },
   edges: {
     name: ["L1", "K1"],
     component: ["Line", "Link"],
@@ -24,8 +41,28 @@ const geo: MapGeoResponse = {
 
 const glyphs: MapGlyphs = {
   buses: [
-    { id: "Bus A", index: 0, location: "Bus A", bus: "A", position: [0, 0], total: 1, wedges: [], negTotal: 0, negWedges: [] },
-    { id: "bus b", index: 1, location: "bus b", bus: "B", position: [1, 1], total: 1, wedges: [], negTotal: 0, negWedges: [] },
+    {
+      id: "Bus A",
+      index: 0,
+      location: "Bus A",
+      bus: "A",
+      position: [0, 0],
+      total: 1,
+      wedges: [],
+      negTotal: 0,
+      negWedges: [],
+    },
+    {
+      id: "bus b",
+      index: 1,
+      location: "bus b",
+      bus: "B",
+      position: [1, 1],
+      total: 1,
+      wedges: [],
+      negTotal: 0,
+      negWedges: [],
+    },
   ],
   branchValues: null,
   flowValues: null,
@@ -111,11 +148,19 @@ describe("branchKeyOf / parseBranch", () => {
 
 describe("resolvePick", () => {
   it("resolves a point pick to its bus glyph", () => {
-    expect(resolvePick({ kind: "point", id: "bus b" }, glyphs, geo)).toEqual({ kind: "bus", glyph: glyphs.buses[1] })
+    expect(resolvePick({ kind: "point", id: "bus b" }, glyphs, geo)).toEqual({
+      kind: "bus",
+      glyph: glyphs.buses[1],
+    })
   })
 
   it("resolves a line pick to its edge index, component and name", () => {
-    expect(resolvePick({ kind: "line", id: "Link:K1" }, glyphs, geo)).toEqual({ kind: "edge", index: 1, component: "Link", name: "K1" })
+    expect(resolvePick({ kind: "line", id: "Link:K1" }, glyphs, geo)).toEqual({
+      kind: "edge",
+      index: 1,
+      component: "Link",
+      name: "K1",
+    })
   })
 
   it("returns null for an unknown id of either kind", () => {
@@ -140,22 +185,33 @@ describe("searchHits", () => {
 
 describe("inspectorTargetOf", () => {
   it("resolves one selected location to its bus index", () => {
-    expect(inspectorTargetOf(new Set(["bus b"]), null, glyphs, geo)).toEqual({ kind: "bus", index: 1 })
+    expect(inspectorTargetOf(new Set(["bus b"]), null, glyphs, geo)).toEqual({
+      kind: "bus",
+      index: 1,
+    })
   })
 
   it("resolves several locations to a set", () => {
-    expect(inspectorTargetOf(new Set(["Bus A", "bus b"]), null, glyphs, geo)).toEqual({ kind: "set", locations: ["Bus A", "bus b"] })
+    expect(inspectorTargetOf(new Set(["Bus A", "bus b"]), null, glyphs, geo)).toEqual({
+      kind: "set",
+      locations: ["Bus A", "bus b"],
+    })
   })
 
   it("prefers a branch over an empty selection, and a selection over a branch", () => {
     const branch = { component: "Line", name: "L1" }
     expect(inspectorTargetOf(new Set(), branch, glyphs, geo)).toEqual({ kind: "branch", index: 0 })
-    expect(inspectorTargetOf(new Set(["Bus A"]), branch, glyphs, geo)).toEqual({ kind: "bus", index: 0 })
+    expect(inspectorTargetOf(new Set(["Bus A"]), branch, glyphs, geo)).toEqual({
+      kind: "bus",
+      index: 0,
+    })
   })
 
   it("returns null for nothing selected or a selection geo no longer has", () => {
     expect(inspectorTargetOf(new Set(), null, glyphs, geo)).toBeNull()
     expect(inspectorTargetOf(new Set(["gone"]), null, glyphs, geo)).toBeNull()
-    expect(inspectorTargetOf(new Set(), { component: "Line", name: "gone" }, glyphs, geo)).toBeNull()
+    expect(
+      inspectorTargetOf(new Set(), { component: "Line", name: "gone" }, glyphs, geo),
+    ).toBeNull()
   })
 })

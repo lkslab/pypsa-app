@@ -36,7 +36,12 @@ export function TabPage<D extends { kind: string }, E>({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {kind.sections.length > 1 && (
-        <SectionBar sections={kind.sections} value={section} onChange={setSection} label="Sections" />
+        <SectionBar
+          sections={kind.sections}
+          value={section}
+          onChange={setSection}
+          label="Sections"
+        />
       )}
       <div className="min-h-0 flex-1">
         <InsideTabPage.Provider value={true}>

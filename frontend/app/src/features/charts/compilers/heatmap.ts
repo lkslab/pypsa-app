@@ -1,7 +1,16 @@
 /** Heatmaps: time steps on x, one row per series value, colour by value through the theme ramp. */
 import type { ContinuousVisualMapComponentOption, HeatmapSeriesOption } from "echarts"
 import { clampHeight, formatTick, GRID_LEFT, GRID_RIGHT, type CartesianAxis } from "./axes"
-import { columnIndex, distinct, finite, label, seriesDimension, TOTAL, VALUE, type Cell } from "./series"
+import {
+  columnIndex,
+  distinct,
+  finite,
+  label,
+  seriesDimension,
+  TOTAL,
+  VALUE,
+  type Cell,
+} from "./series"
 import { applyTheme, axisChrome, ramp } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, CompileOptions, TablePayload } from "./types"
@@ -17,7 +26,9 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
 function tickLabels(steps: string[]): string[] | null {
   if (!steps.every((step) => TIMESTAMP.test(step))) return null
   const wholeDays = steps.every((step) => /T00:00(:00)?(\.0+)?$/.test(step))
-  const shown = steps.map((step) => (wholeDays ? step.slice(0, 10) : `${step.slice(0, 10)} ${step.slice(11, 16)}`))
+  const shown = steps.map((step) =>
+    wholeDays ? step.slice(0, 10) : `${step.slice(0, 10)} ${step.slice(11, 16)}`,
+  )
   return new Set(shown).size === shown.length ? shown : null
 }
 
@@ -27,7 +38,8 @@ function orderedSteps(cells: Cell[]): Cell[] {
   for (const cell of cells) if (!seen.has(label(cell))) seen.set(label(cell), cell)
   const steps = [...seen.values()]
   if (steps.every((step) => typeof step === "number")) return steps.sort((a, b) => a - b)
-  if (steps.every((step) => typeof step === "string" && TIMESTAMP.test(step))) return steps.sort((a, b) => (label(a) < label(b) ? -1 : 1))
+  if (steps.every((step) => typeof step === "string" && TIMESTAMP.test(step)))
+    return steps.sort((a, b) => (label(a) < label(b) ? -1 : 1))
   return steps
 }
 
@@ -56,7 +68,11 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
   for (const row of data.rows) {
     const cell = finite(row[values])
     if (cell === null) continue
-    cells.push([stepIndex.get(label(row[x]))!, memberIndex.get(series < 0 ? TOTAL : label(row[series]))!, cell])
+    cells.push([
+      stepIndex.get(label(row[x]))!,
+      memberIndex.get(series < 0 ? TOTAL : label(row[series]))!,
+      cell,
+    ])
   }
   const present = cells.map((cell) => cell[2])
   let low = present.length ? Math.min(...present) : 0
@@ -109,7 +125,10 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
     data: members,
     inverse: true,
     axisLine: chrome.axisLine,
-    axisLabel: { ...chrome.axisLabel, formatter: (member: string) => style.nameFor(member, seriesDim) },
+    axisLabel: {
+      ...chrome.axisLabel,
+      formatter: (member: string) => style.nameFor(member, seriesDim),
+    },
   }
   const heatmap: HeatmapSeriesOption = { type: "heatmap", data: cells, emphasis: { focus: "self" } }
   const option = applyTheme(

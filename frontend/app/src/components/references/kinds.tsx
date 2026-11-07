@@ -51,7 +51,12 @@ const run: RefKindSpec<RunResponse> = {
   useEntity: (id) => useRun(id, decorative),
   projectId: (r) => r.project_id,
   label: (r) => r.configfile ?? runLabel(undefined, r.workflow),
-  Icon: (r) => (r ? <RunStatusDot status={r.status} cancelling={r.cancelling} className="size-3" /> : <TAB_KINDS.run.Icon className="size-3" />),
+  Icon: (r) =>
+    r ? (
+      <RunStatusDot status={r.status} cancelling={r.cancelling} className="size-3" />
+    ) : (
+      <TAB_KINDS.run.Icon className="size-3" />
+    ),
   target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "run", runId: id, projectId }) },
   Card: RunCard,
 }
@@ -65,7 +70,10 @@ function useNetworkRef(id: string): RefQuery<NetworkRefEntity> {
   const { data, isPending } = useProjectNetworks(projectId, decorative)
   const path = id
   const entry = data?.data.find((n) => n.path === path)
-  const entity = useMemo(() => (entry && projectId ? { ...entry, projectId } : undefined), [entry, projectId])
+  const entity = useMemo(
+    () => (entry && projectId ? { ...entry, projectId } : undefined),
+    [entry, projectId],
+  )
   return { data: entity, isPending: !!projectId && isPending }
 }
 
@@ -76,7 +84,10 @@ const network: RefKindSpec<NetworkRefEntity> = {
   projectId: (n) => n.projectId,
   label: (n) => n.name,
   Icon: () => <TAB_KINDS.network.Icon className="size-3.5" />,
-  target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "network", path: id, projectId }) },
+  target: {
+    kind: "tab",
+    descriptor: (id, projectId) => ({ kind: "network", path: id, projectId }),
+  },
   Card: NetworkCard,
 }
 
@@ -86,7 +97,10 @@ const report: RefKindSpec<ReportResponse> = {
   projectId: (r) => r.project_id,
   label: (r) => r.name,
   Icon: () => <TAB_KINDS.report.Icon className="size-3.5" />,
-  target: { kind: "tab", descriptor: (id, projectId) => ({ kind: "report", reportId: id, projectId }) },
+  target: {
+    kind: "tab",
+    descriptor: (id, projectId) => ({ kind: "report", reportId: id, projectId }),
+  },
   Card: ReportCard,
 }
 

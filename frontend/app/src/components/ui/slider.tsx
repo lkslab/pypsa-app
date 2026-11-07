@@ -8,10 +8,18 @@ function Slider({ className, ...props }: SliderPrimitive.Root.Props & { classNam
   // A range slider (an array value) gets one thumb per entry, plain sliders
   // (a bare number) keep the single thumb they always had.
   const { value, defaultValue } = props
-  const count = Array.isArray(value) ? value.length : Array.isArray(defaultValue) ? defaultValue.length : 1
+  const count = Array.isArray(value)
+    ? value.length
+    : Array.isArray(defaultValue)
+      ? defaultValue.length
+      : 1
 
   return (
-    <SliderPrimitive.Root data-slot="slider" className={cn("relative flex w-full items-center", className)} {...props}>
+    <SliderPrimitive.Root
+      data-slot="slider"
+      className={cn("relative flex w-full items-center", className)}
+      {...props}
+    >
       <SliderPrimitive.Control
         data-slot="slider-control"
         className="relative flex w-full items-center py-2"

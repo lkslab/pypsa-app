@@ -15,7 +15,9 @@ function unescapeValue(raw: string): string {
 
 function quoteValue(raw: string): string {
   const quote = raw.includes('"') ? "'" : '"'
-  const escaped = raw.replace(/[\\\n]/g, char => (char === "\n" ? "\\n" : "\\\\")).replaceAll(quote, `\\${quote}`)
+  const escaped = raw
+    .replace(/[\\\n]/g, (char) => (char === "\n" ? "\\n" : "\\\\"))
+    .replaceAll(quote, `\\${quote}`)
   return `${quote}${escaped}${quote}`
 }
 

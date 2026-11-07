@@ -143,7 +143,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
         })
         // Keep the local metadata, a rename may have landed since, take the new token.
         const latest = current.current
-        if (latest && latest.id === saved.id) apply({ ...latest, updated_at: saved.updated_at, markdown })
+        if (latest && latest.id === saved.id)
+          apply({ ...latest, updated_at: saved.updated_at, markdown })
         setSaveError(null)
         if (!draftOpen.current) clearStash(meta.id)
         clearDirty(tabKey({ kind: "report", reportId: meta.id, projectId: meta.project_id }))
@@ -165,7 +166,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
           // the editor, and `setContent` below is about to overwrite it with
           // the server's copy, so it has to be captured before that happens.
           const liveEditor = editorRef.current
-          const currentMarkdown = liveEditor && !liveEditor.isDestroyed ? editorMarkdown(liveEditor) : markdown
+          const currentMarkdown =
+            liveEditor && !liveEditor.isDestroyed ? editorMarkdown(liveEditor) : markdown
           // Disarm the debounce a keystroke during the in-flight save may
           // have re-armed: the editor content it would have sent is already
           // gone (folded into the stash above, then overwritten below), so
@@ -183,12 +185,18 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
           }
           apply(server)
           if (liveEditor && !liveEditor.isDestroyed) {
-            liveEditor.commands.setContent(server.markdown, { contentType: "markdown", emitUpdate: false })
+            liveEditor.commands.setContent(server.markdown, {
+              contentType: "markdown",
+              emitUpdate: false,
+            })
           }
           setSaveError(null)
           markDirty(tabKey({ kind: "report", reportId: server.id, projectId: server.project_id }))
           toast.warning("This report was changed elsewhere — reloaded the newer version.", {
-            action: { label: "Copy my version", onClick: () => void copyToClipboard(currentMarkdown) },
+            action: {
+              label: "Copy my version",
+              onClick: () => void copyToClipboard(currentMarkdown),
+            },
           })
           return false
         }
@@ -263,7 +271,10 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     [apply, schedule],
   )
 
-  const rename = useCallback((name: string) => patchMeta((report) => ({ ...report, name })), [patchMeta])
+  const rename = useCallback(
+    (name: string) => patchMeta((report) => ({ ...report, name })),
+    [patchMeta],
+  )
 
   // Seed on arrival, by identity rather than by value, the server's own copy
   // of the report already being edited must not clobber the draft mid-edit.
@@ -353,7 +364,10 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     handledFetch.current = fetched
     const liveEditor = editorRef.current
     if (liveEditor && !liveEditor.isDestroyed) {
-      liveEditor.commands.setContent(fetched.markdown, { contentType: "markdown", emitUpdate: false })
+      liveEditor.commands.setContent(fetched.markdown, {
+        contentType: "markdown",
+        emitUpdate: false,
+      })
     }
   }, [fetched, save.isPending, saveError, apply])
 
@@ -427,7 +441,10 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     setStashedMarkdown(null)
   }, [])
 
-  const draft = stashedMarkdown === null ? null : { markdown: stashedMarkdown, restore: restoreDraft, discard: discardDraft }
+  const draft =
+    stashedMarkdown === null
+      ? null
+      : { markdown: stashedMarkdown, restore: restoreDraft, discard: discardDraft }
 
   const retry = useCallback(() => {
     pending.current = true

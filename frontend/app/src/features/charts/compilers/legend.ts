@@ -49,7 +49,12 @@ export interface LegendBlock {
   height: number
 }
 
-export function houseLegend(names: string[], nameFor: (name: string) => string, width: number, theme: ChartTheme): LegendBlock {
+export function houseLegend(
+  names: string[],
+  nameFor: (name: string) => string,
+  width: number,
+  theme: ChartTheme,
+): LegendBlock {
   if (names.length === 0) return { legend: undefined, height: 0 }
   return {
     legend: {
@@ -70,6 +75,16 @@ export function houseLegend(names: string[], nameFor: (name: string) => string, 
 }
 
 /** The house legend over a panel's series ids, named by the series dimension. */
-export function houseLegendFor(panel: Panel, enc: Encoding, style: ChartStyle, width: number): LegendBlock {
-  return houseLegend(panel.legend, (name) => style.nameFor(name, seriesDimension(enc)), width, style.theme)
+export function houseLegendFor(
+  panel: Panel,
+  enc: Encoding,
+  style: ChartStyle,
+  width: number,
+): LegendBlock {
+  return houseLegend(
+    panel.legend,
+    (name) => style.nameFor(name, seriesDimension(enc)),
+    width,
+    style.theme,
+  )
 }

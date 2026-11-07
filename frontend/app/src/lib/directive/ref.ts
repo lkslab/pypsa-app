@@ -12,7 +12,10 @@ export function entityRefPattern(kinds: readonly string[], flags?: string): RegE
 const anchoredPatterns = new Map<string, RegExp>()
 
 /** The ref at the start of `src`; null unless its attrs carry a non-empty `id`. */
-export function parseEntityRef(src: string, kinds: readonly string[]): { kind: string; id: string; raw: string } | null {
+export function parseEntityRef(
+  src: string,
+  kinds: readonly string[],
+): { kind: string; id: string; raw: string } | null {
   const key = kinds.join("|")
   let anchored = anchoredPatterns.get(key)
   if (!anchored) {
@@ -31,7 +34,7 @@ export function formatEntityRef(kind: string, id: string): string {
 
 /** A trailing, half-written ref (`:ru`, `:network{id="a`) at the end of streaming text. */
 export function trailingRefPattern(kinds: readonly string[]): RegExp {
-  const longest = Math.max(...kinds.map(k => k.length))
+  const longest = Math.max(...kinds.map((k) => k.length))
   const partialQuote = String.raw`(?:"(?:\\.|[^"\\\n])*|'(?:\\.|[^'\\\n])*)?`
   return new RegExp(String.raw`(?<!\w):[a-z]{0,${longest}}(?:\{${BODY}${partialQuote})?$`)
 }

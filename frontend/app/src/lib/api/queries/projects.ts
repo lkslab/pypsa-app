@@ -1,20 +1,37 @@
 /**
  * Projects: their metadata, workdir tree, workflow diffs, and membership.
  */
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { ROLE_LABEL } from "@/lib/roles"
 import type { paths } from "../schema"
 import { api, unwrap, unwrapVoid } from "../client"
-import type { MemberLookupResponse, ProjectCreate, ProjectMemberListResponse, ProjectMemberResponse, ProjectRegisterRequest, ProjectUpdate, UserPublicResponse } from "../types"
+import type {
+  MemberLookupResponse,
+  ProjectCreate,
+  ProjectMemberListResponse,
+  ProjectMemberResponse,
+  ProjectRegisterRequest,
+  ProjectUpdate,
+  UserPublicResponse,
+} from "../types"
 import { agentKeys } from "./agent"
 import { networkKeys } from "./networks"
 import { reportKeys } from "./reports"
 import { invalidateRunLists } from "./runs"
 import { gated, showApiError, type FilterAst, type ReadOptions } from "./shared"
 
-export type ProjectListParams = NonNullable<paths["/api/v1/projects/"]["get"]["parameters"]["query"]>
+export type ProjectListParams = NonNullable<
+  paths["/api/v1/projects/"]["get"]["parameters"]["query"]
+>
 
 export const projectKeys = {
   lists: () => ["projects"] as const,
@@ -23,12 +40,14 @@ export const projectKeys = {
   root: () => ["project"] as const,
   detail: (id: string | undefined) => ["project", id] as const,
   contents: (id: string | undefined) => ["project", id, "contents"] as const,
-  workdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path] as const,
+  workdir: (projectId: string | undefined, path: string) =>
+    ["project", projectId, "workdir", path] as const,
   /** The whole workdir tree of one project, every directory at once. */
   workdirRoot: (projectId: string) => ["project", projectId, "workdir"] as const,
   members: (id: string | undefined) => ["project", id, "members"] as const,
   /** One search's results, nested under the member list its own invalidation also covers. */
-  memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q] as const,
+  memberLookup: (id: string | undefined, q: string) =>
+    ["project", id, "members", "lookup", q] as const,
   fsBrowse: (path: string | undefined) => ["fs-browse", path] as const,
 }
 
@@ -44,12 +63,17 @@ export const projectFilterQ = (projectId: string) =>
  * Params for the consumers that only need names, such as recent projects and the
  * palette. One shared cache entry rather than one per surface.
  */
-export const PROJECT_NAME_LOOKUP: ProjectListParams = { limit: 100, sort_by: "name", sort_dir: "asc" }
+export const PROJECT_NAME_LOOKUP: ProjectListParams = {
+  limit: 100,
+  sort_by: "name",
+  sort_dir: "asc",
+}
 
 export const projectsQuery = (params: ProjectListParams = PROJECT_NAME_LOOKUP) =>
   queryOptions({
     queryKey: projectKeys.list(params),
-    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/projects/", { signal, params: { query: params } })),
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET("/api/v1/projects/", { signal, params: { query: params } })),
     staleTime: 60_000,
   })
 
@@ -61,7 +85,12 @@ export const projectQuery = (id: string | undefined) =>
   queryOptions({
     queryKey: projectKeys.detail(id),
     queryFn: async ({ signal }) =>
-      unwrap(await api.GET("/api/v1/projects/{project_id}", { signal, params: { path: { project_id: id! } } })),
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}", {
+          signal,
+          params: { path: { project_id: id! } },
+        }),
+      ),
     enabled: !!id,
     staleTime: 60_000,
   })
@@ -75,7 +104,12 @@ export const projectContentsQuery = (id: string | undefined) =>
   queryOptions({
     queryKey: projectKeys.contents(id),
     queryFn: async ({ signal }) =>
-      unwrap(await api.GET("/api/v1/projects/{project_id}/contents", { signal, params: { path: { project_id: id! } } })),
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/contents", {
+          signal,
+          params: { path: { project_id: id! } },
+        }),
+      ),
     enabled: !!id,
     staleTime: 30_000,
   })
@@ -105,7 +139,12 @@ export const workdirDirQuery = (projectId: string | undefined, path: string) =>
  * query per expanded directory, so a run page mounting with `live` polls exactly
  * the directories on screen, at the same cadence the run itself polls.
  */
-export function useWorkdirDir(projectId: string | undefined, path: string, live = false, opts?: ReadOptions) {
+export function useWorkdirDir(
+  projectId: string | undefined,
+  path: string,
+  live = false,
+  opts?: ReadOptions,
+) {
   const query = workdirDirQuery(projectId, path)
   return useQuery({ ...query, refetchInterval: live ? 5000 : false, ...gated(query, opts) })
 }
@@ -113,7 +152,8 @@ export function useWorkdirDir(projectId: string | undefined, path: string, live 
 export function useCreateProject() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (body: ProjectCreate) => unwrap(await api.POST("/api/v1/projects/", { body })),
+    mutationFn: async (body: ProjectCreate) =>
+      unwrap(await api.POST("/api/v1/projects/", { body })),
     onSuccess: () => {
       toast.success("Project created")
       invalidateProjectLists(qc)
@@ -169,7 +209,8 @@ export function useOpenNetworkFile() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
-    mutationFn: async (path: string) => unwrap(await api.POST("/api/v1/projects/open-file", { body: { path } })),
+    mutationFn: async (path: string) =>
+      unwrap(await api.POST("/api/v1/projects/open-file", { body: { path } })),
     onSuccess: (project) => {
       invalidateProjectLists(qc)
       toast.success("Network opened as a project", {
@@ -184,7 +225,12 @@ export function useUpdateProject(id: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (body: ProjectUpdate) =>
-      unwrap(await api.PATCH("/api/v1/projects/{project_id}", { params: { path: { project_id: id } }, body })),
+      unwrap(
+        await api.PATCH("/api/v1/projects/{project_id}", {
+          params: { path: { project_id: id } },
+          body,
+        }),
+      ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: projectKeys.detail(id) })
       invalidateProjectLists(qc)
@@ -206,7 +252,9 @@ export function useDeleteProject() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) =>
-      unwrap(await api.DELETE("/api/v1/projects/{project_id}", { params: { path: { project_id: id } } })),
+      unwrap(
+        await api.DELETE("/api/v1/projects/{project_id}", { params: { path: { project_id: id } } }),
+      ),
     onSuccess: (data, id) => {
       // The server knows whether this was a delete or an unregister, so the message comes from it.
       toast.success(data.message)

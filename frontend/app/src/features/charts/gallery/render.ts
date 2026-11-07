@@ -9,7 +9,10 @@ import { renderFixtureSvg } from "./ssr"
 const MODES = ["light", "dark"] as const
 const WIDTH = 900
 
-const modules = import.meta.glob<ChartRenderResponse>("./fixtures/*.json", { eager: true, import: "default" })
+const modules = import.meta.glob<ChartRenderResponse>("./fixtures/*.json", {
+  eager: true,
+  import: "default",
+})
 const cases = Object.entries(modules)
   .map(([file, payload]) => ({ name: path.basename(file, ".json"), payload }))
   .sort((a, b) => a.name.localeCompare(b.name))
@@ -19,7 +22,10 @@ const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;
 function indexHtml(): string {
   const cells = cases
     .map(
-      ({ name, payload }) => `<section><h2>${escape(name)} <small>${escape(payload.definition.source)} / ${escape(payload.definition.form)}</small></h2>
+      ({
+        name,
+        payload,
+      }) => `<section><h2>${escape(name)} <small>${escape(payload.definition.source)} / ${escape(payload.definition.form)}</small></h2>
 <div class="pair">${MODES.map((mode) => `<img src="${name}-${mode}.svg" alt="${escape(name)} ${mode}">`).join("")}</div></section>`,
     )
     .join("\n")
@@ -43,7 +49,11 @@ test("renders every gallery fixture in light and dark", async () => {
   expect(cases.length).toBeGreaterThan(0)
   mkdirSync(output, { recursive: true })
   for (const { name, payload } of cases) {
-    for (const mode of MODES) writeFileSync(path.join(output, `${name}-${mode}.svg`), await renderFixtureSvg(payload, mode, WIDTH))
+    for (const mode of MODES)
+      writeFileSync(
+        path.join(output, `${name}-${mode}.svg`),
+        await renderFixtureSvg(payload, mode, WIDTH),
+      )
   }
   writeFileSync(path.join(output, "index.html"), indexHtml())
 })

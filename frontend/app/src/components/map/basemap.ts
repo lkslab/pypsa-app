@@ -36,12 +36,18 @@ function parse(raw: unknown): Partial<BasemapState> {
 export const useBasemapStore = create<BasemapState>()(
   persist(
     (set) => ({ basemap: null, set: (basemap) => set({ basemap }) }),
-    persisted<BasemapState, Pick<BasemapState, "basemap">>("pypsa-basemap", parse, (s) => ({ basemap: s.basemap })),
+    persisted<BasemapState, Pick<BasemapState, "basemap">>("pypsa-basemap", parse, (s) => ({
+      basemap: s.basemap,
+    })),
   ),
 )
 
 /** The effective basemap: the explicit pick, else the theme's own. */
-export function useBasemap(): { basemap: Basemap; explicit: boolean; set: (basemap: Basemap) => void } {
+export function useBasemap(): {
+  basemap: Basemap
+  explicit: boolean
+  set: (basemap: Basemap) => void
+} {
   const stored = useBasemapStore((s) => s.basemap)
   const set = useBasemapStore((s) => s.set)
   const isDark = useIsDark()
@@ -79,5 +85,8 @@ export function useBasemapStyle(urls: StyleUrls): BasemapStyle {
     setGround(resolveThemeColor("--canvas"))
   }, [isDark])
   const { light, dark } = urls
-  return useMemo(() => basemapStyle(basemap, { light, dark }, ground), [basemap, light, dark, ground])
+  return useMemo(
+    () => basemapStyle(basemap, { light, dark }, ground),
+    [basemap, light, dark, ground],
+  )
 }

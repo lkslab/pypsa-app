@@ -65,13 +65,14 @@ before trusting the row.
 ## Frontend gates
 
 **Design lint.** The design system is enforced by `@shadcn/lint`, an AST-based gate folded into
-`npm run lint` (`oxlint --deny-warnings`). Its rules and contracts live in
-`frontend/app/.oxlintrc.json`, and `scripts/design-lint.sh` keeps only the typographic opinions it
-cannot express. Its errors name the offending class and the token or variant to use instead.
-Fixtures under `frontend/app/design-lint-fixtures/` lock the config via
-`scripts/design-lint-config.sh` (in `make check`). The gate runs through oxlint's JS-plugin host; a
-dedicated `@shadcn/lint`-under-ESLint pass is the documented fallback if that host ever stops
-honouring `settings.shadcn`/`contracts`. The same file's `no-restricted-imports` rule enforces the
+`npm run lint` (`oxlint --deny-warnings`, run by `make lint`). Its rules and contracts live in
+`frontend/app/.oxlintrc.json`, and the local `design/banned-classes` rule
+(`frontend/app/lint/banned-classes.ts`) keeps the typographic opinions it cannot express, with
+overrides in the same file. Its errors name the offending class and the token or variant to use
+instead. Fixtures under `frontend/app/design-lint-fixtures/` lock the config via
+`src/test/structure/lint-config.test.ts` (in `make test-frontend`). The gate runs through
+oxlint's JS-plugin host; a dedicated `@shadcn/lint`-under-ESLint pass is the documented fallback
+if that host ever stops honouring `settings.shadcn`/`contracts`. The same file's `no-restricted-imports` rule enforces the
 barrel rule (curated named re-exports, no `export *`; intra-feature imports stay relative; dynamic
 `import()` keeps deep paths for code splitting), with overrides for tests and the files that
 legitimately lazy-import deep feature paths.

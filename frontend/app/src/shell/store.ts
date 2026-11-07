@@ -44,7 +44,8 @@ const cleanIds = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === "string"))] : []
 
 /** Known kinds only, deduped, order preserved. */
-const cleanKinds = (v: unknown): TabKindId[] => cleanIds(v).filter((id): id is TabKindId => id in KINDS)
+const cleanKinds = (v: unknown): TabKindId[] =>
+  cleanIds(v).filter((id): id is TabKindId => id in KINDS)
 
 /** Known kinds with string ids only, empty entries dropped. */
 function cleanPins(v: unknown): ShellData["pins"] {
@@ -63,7 +64,12 @@ function cleanPins(v: unknown): ShellData["pins"] {
 }
 
 /** `pins` with `kind` of `projectId` set to `ids`, pruning emptied entries. */
-function withPins(pins: ShellData["pins"], projectId: string, kind: TabKindId, ids: string[]): ShellData["pins"] {
+function withPins(
+  pins: ShellData["pins"],
+  projectId: string,
+  kind: TabKindId,
+  ids: string[],
+): ShellData["pins"] {
   const { [projectId]: current, ...rest } = pins
   const { [kind]: _old, ...other } = current ?? {}
   const entry = ids.length ? { ...other, [kind]: ids } : other
@@ -95,13 +101,17 @@ export const useShellStore = create<ShellState>()(
 
       toggleFold: (kind) =>
         set((s) => ({
-          foldedKinds: s.foldedKinds.includes(kind) ? s.foldedKinds.filter((k) => k !== kind) : [...s.foldedKinds, kind],
+          foldedKinds: s.foldedKinds.includes(kind)
+            ? s.foldedKinds.filter((k) => k !== kind)
+            : [...s.foldedKinds, kind],
         })),
 
       togglePin: (projectId, kind, id) =>
         set((s) => {
           const ids = s.pins[projectId]?.[kind] ?? []
-          const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id].slice(-PINS_CAP)
+          const next = ids.includes(id)
+            ? ids.filter((x) => x !== id)
+            : [...ids, id].slice(-PINS_CAP)
           return { pins: withPins(s.pins, projectId, kind, next) }
         }),
 
@@ -109,7 +119,12 @@ export const useShellStore = create<ShellState>()(
         set((s) =>
           s.recentProjects[0] === projectId
             ? s
-            : { recentProjects: [projectId, ...s.recentProjects.filter((id) => id !== projectId)].slice(0, RECENTS_CAP) },
+            : {
+                recentProjects: [
+                  projectId,
+                  ...s.recentProjects.filter((id) => id !== projectId),
+                ].slice(0, RECENTS_CAP),
+              },
         ),
     }),
     persisted<ShellState, ShellData>("pypsa-sidebar", parseShellState, (s) => ({

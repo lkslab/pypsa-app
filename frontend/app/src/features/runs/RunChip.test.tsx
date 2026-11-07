@@ -5,7 +5,15 @@
 import type { QueryClient } from "@tanstack/react-query"
 import { screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { LIST_META, RUN, apiRequests, renderApp, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import {
+  LIST_META,
+  RUN,
+  apiRequests,
+  renderApp,
+  stubFetch,
+  testQueryClient,
+  type FetchStub,
+} from "@/test/query-harness"
 import { RunChip } from "./RunChip"
 
 const RUN_ID = "22222222-2222-2222-2222-222222222222"
@@ -20,7 +28,12 @@ describe("RunChip", () => {
   it("links to the run's in-project path and shows the name", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED", project_id: "p1" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      status: "COMPLETED",
+      project_id: "p1",
+    })
     renderChip(fetch)
 
     const link = await screen.findByRole("link")
@@ -31,7 +44,12 @@ describe("RunChip", () => {
   it("renders as a plain span with no link before the project id is known, then upgrades", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED", project_id: "p1" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      status: "COMPLETED",
+      project_id: "p1",
+    })
     renderChip(fetch)
 
     // Neither query has resolved yet, so there is nowhere to link to.
@@ -49,10 +67,10 @@ describe("RunChip", () => {
     })
     // The shell keeps this list warm, so it is already cached when a chip mounts.
     const client = testQueryClient()
-    client.setQueryData(
-      ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }],
-      { data: [{ id: RUN_ID, status: "RUNNING", project_id: "p1" }], meta: {} },
-    )
+    client.setQueryData(["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }], {
+      data: [{ id: RUN_ID, status: "RUNNING", project_id: "p1" }],
+      meta: {},
+    })
     renderChip(fetch, client)
 
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Running"))
@@ -64,7 +82,12 @@ describe("RunChip", () => {
   it("falls back to the run query when absent from the active list", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED", project_id: "p1" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      status: "FAILED",
+      project_id: "p1",
+    })
     renderChip(fetch)
 
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Failed"))
@@ -89,7 +112,12 @@ describe("RunChip", () => {
   it("shows no exit code for a completed run", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED", project_id: "p1" })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      status: "COMPLETED",
+      project_id: "p1",
+    })
     renderChip(fetch)
 
     const link = await screen.findByRole("link")

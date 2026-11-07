@@ -1,15 +1,30 @@
 import { act, renderHook } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { setFocusedFields, useDescriptor, useProjectId, useScratch, useSetFields, useTabField } from "./hooks"
+import {
+  setFocusedFields,
+  useDescriptor,
+  useProjectId,
+  useScratch,
+  useSetFields,
+  useTabField,
+} from "./hooks"
 import { resolveTab, tabHref } from "./codec"
 import { parseProjectTabs } from "./persistence"
 import { useTabStore } from "./store"
 import { TabProvider } from "./TabProvider"
 import type { TabEntry } from "./types"
 
-const NET: TabEntry = { key: "network:n1", desc: { kind: "network", path: "n1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
-const RUN: TabEntry = { key: "run:r1", desc: { kind: "run", runId: "r1", projectId: "p1" }, state: { fields: {}, scratch: {} } }
+const NET: TabEntry = {
+  key: "network:n1",
+  desc: { kind: "network", path: "n1", projectId: "p1" },
+  state: { fields: {}, scratch: {} },
+}
+const RUN: TabEntry = {
+  key: "run:r1",
+  desc: { kind: "run", runId: "r1", projectId: "p1" },
+  state: { fields: {}, scratch: {} },
+}
 
 const seed = (entries: TabEntry[], activeKey: string) =>
   useTabStore.setState({
@@ -75,7 +90,9 @@ describe("useTabField", () => {
 
   it("keeps a structured value's identity across renders", () => {
     seed([{ ...NET, state: { fields: { hidden: "Line%3A,Link%3AH2" }, scratch: {} } }], NET.key)
-    const { result, rerender } = renderHook(() => useTabField("hidden")[0], { wrapper: inTab(NET.key) })
+    const { result, rerender } = renderHook(() => useTabField("hidden")[0], {
+      wrapper: inTab(NET.key),
+    })
     const first = result.current
     expect(first).toEqual(["Line:", "Link:H2"])
     rerender()
@@ -95,7 +112,9 @@ describe("useTabField", () => {
   it("throws for a field the tab's kind does not declare", () => {
     const quiet = () => {}
     const spy = vi.spyOn(console, "error").mockImplementation(quiet)
-    expect(() => renderHook(() => useTabField("pie"), { wrapper: inTab(RUN.key) })).toThrow(/declares no field "pie"/)
+    expect(() => renderHook(() => useTabField("pie"), { wrapper: inTab(RUN.key) })).toThrow(
+      /declares no field "pie"/,
+    )
     spy.mockRestore()
   })
 })
@@ -103,7 +122,9 @@ describe("useTabField", () => {
 describe("field urls", () => {
   it("omits defaults and drops a rejected value", () => {
     expect(tabHref(NET.desc, { pie: "1", section: "map" })).toBe("/projects/p1/networks/n1")
-    expect(tabHref(NET.desc, { pie: "0", section: "tables" })).toBe("/projects/p1/networks/n1?section=tables&pie=0")
+    expect(tabHref(NET.desc, { pie: "0", section: "tables" })).toBe(
+      "/projects/p1/networks/n1?section=tables&pie=0",
+    )
     expect(tabHref(NET.desc, { pie: "maybe" })).toBe("/projects/p1/networks/n1")
   })
 })
@@ -118,7 +139,9 @@ describe("useScratch", () => {
   })
 
   it("keeps slots apart", () => {
-    const { result } = renderHook(() => ({ logs: useScratch("logs"), jobs: useScratch("jobs") }), { wrapper: inTab(RUN.key) })
+    const { result } = renderHook(() => ({ logs: useScratch("logs"), jobs: useScratch("jobs") }), {
+      wrapper: inTab(RUN.key),
+    })
     act(() => result.current.logs[1]({ query: "x" }))
     expect(result.current.logs[0].query).toBe("x")
     expect(result.current.jobs[0]).toEqual({ query: "", dimCached: false })
@@ -155,7 +178,16 @@ describe("useScratch", () => {
   })
 
   it("falls back to initial for a stale persisted slot", () => {
-    const blob = { groups: [{ id: "g1", entries: [{ ...RUN, state: { fields: {}, scratch: { logs: { query: 3, wrap: "no" } } } }], activeKey: RUN.key }], focusedGroupId: "g1" }
+    const blob = {
+      groups: [
+        {
+          id: "g1",
+          entries: [{ ...RUN, state: { fields: {}, scratch: { logs: { query: 3, wrap: "no" } } } }],
+          activeKey: RUN.key,
+        },
+      ],
+      focusedGroupId: "g1",
+    }
     useTabStore.setState({ projects: { p1: parseProjectTabs(blob, "p1") }, activeProjectId: "p1" })
     const { result } = renderHook(() => useScratch("logs"), { wrapper: inTab(RUN.key) })
     expect(result.current[0]).toEqual({ query: "", wrap: true })
@@ -178,7 +210,9 @@ describe("useDescriptor", () => {
 
   it("throws on a kind mismatch", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {})
-    expect(() => renderHook(() => useDescriptor("report"), { wrapper: inTab(NET.key) })).toThrow(/Expected a report/)
+    expect(() => renderHook(() => useDescriptor("report"), { wrapper: inTab(NET.key) })).toThrow(
+      /Expected a report/,
+    )
     spy.mockRestore()
   })
 })

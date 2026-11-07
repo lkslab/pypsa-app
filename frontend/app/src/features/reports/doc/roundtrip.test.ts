@@ -117,15 +117,15 @@ describe("callouts", () => {
 describe("retired directives", () => {
   /** `::plot` and `::figure` no longer have nodes, so an old report keeps its lines
    *  byte-identical through the opaque fallback instead of losing them. */
-  it.each(['::plot{kind="capacity" network="base"}', '::figure{id="fig-1" width="1/2" title="A figure"}'])(
-    "round trips %s as an unknown directive",
-    md => {
-      expect(roundtrip(md)).toBe(md)
-      const editor = newReportEditor({ content: md, editable: true })
-      expect(editor.getJSON().content?.[0]?.type).toBe(OPAQUE_NAME)
-      editor.destroy()
-    },
-  )
+  it.each([
+    '::plot{kind="capacity" network="base"}',
+    '::figure{id="fig-1" width="1/2" title="A figure"}',
+  ])("round trips %s as an unknown directive", (md) => {
+    expect(roundtrip(md)).toBe(md)
+    const editor = newReportEditor({ content: md, editable: true })
+    expect(editor.getJSON().content?.[0]?.type).toBe(OPAQUE_NAME)
+    editor.destroy()
+  })
 })
 
 describe("chart directive", () => {
@@ -148,13 +148,15 @@ describe("chart directive", () => {
   })
 
   it("round trips every frame attr and an unknown brace attr", () => {
-    const md =
-      `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T" subtitle="S" caption="C" credit="Src" width="1/2" note="n"}`
+    const md = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T" subtitle="S" caption="C" credit="Src" width="1/2" note="n"}`
     expect(roundtrip(md)).toBe(md)
   })
 
   it("parses into a chart node, not the unknown fallback", () => {
-    const editor = newReportEditor({ content: '::chart{source="statistics" networks=\'["a"]\'}', editable: true })
+    const editor = newReportEditor({
+      content: '::chart{source="statistics" networks=\'["a"]\'}',
+      editable: true,
+    })
     const node = editor.getJSON().content?.[0]
     expect(node?.type).toBe(CHART_NAME)
     expect(node?.attrs?.source).toBe("statistics")
@@ -180,7 +182,7 @@ describe("entity references", () => {
   function entityRefNodes(md: string): unknown[] {
     const editor = newReportEditor({ content: md, editable: true })
     const nodes: unknown[] = []
-    editor.state.doc.descendants(node => {
+    editor.state.doc.descendants((node) => {
       if (node.type.name === ENTITY_REF_NAME) nodes.push(node)
     })
     editor.destroy()
@@ -250,7 +252,7 @@ describe("entity references", () => {
     expect(roundtrip(md)).toBe(md)
     const editor = newReportEditor({ content: md, editable: true })
     const ids: unknown[] = []
-    editor.state.doc.descendants(node => {
+    editor.state.doc.descendants((node) => {
       if (node.type.name === ENTITY_REF_NAME) ids.push(node.attrs.id)
     })
     editor.destroy()
@@ -294,7 +296,7 @@ describe("directive paste", () => {
     const content = editor.getJSON().content
     expect(content).toHaveLength(1)
     expect(content?.[0].type).toBe("paragraph")
-    const text = (content?.[0].content ?? []).map(n => ("text" in n ? n.text : "")).join("")
+    const text = (content?.[0].content ?? []).map((n) => ("text" in n ? n.text : "")).join("")
     expect(text).toBe('start ::chart{source="statistics"}end')
     editor.destroy()
   })
@@ -302,8 +304,7 @@ describe("directive paste", () => {
 
 describe("row container", () => {
   it("round trips two children without widths", () => {
-    const md =
-      ':::row\n\n::chart{source="statistics"}\n\n::chart{source="statistics"}\n\n:::'
+    const md = ':::row\n\n::chart{source="statistics"}\n\n::chart{source="statistics"}\n\n:::'
     expect(roundtrip(md)).toBe(md)
   })
 
@@ -425,7 +426,7 @@ describe("html comment lines", () => {
 
 describe("fidelity regressions (review findings)", () => {
   it("a table inside a row does not grow on repeated saves", () => {
-    const md = ':::row\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\n:::'
+    const md = ":::row\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\n:::"
     const once = roundtrip(md)
     expect(once).toBe(md)
     expect(roundtrip(once)).toBe(once)
@@ -438,21 +439,21 @@ describe("fidelity regressions (review findings)", () => {
   })
 
   it("a fenced code block containing ::: inside a row is not treated as the closing marker", () => {
-    const md = ':::row\n\n```text\n:::\n```\n\nAfter the fence.\n\n:::'
+    const md = ":::row\n\n```text\n:::\n```\n\nAfter the fence.\n\n:::"
     expect(roundtrip(md)).toBe(md)
   })
 
   it("a fenced code block with two consecutive blank lines inside a row round trips byte-stable", () => {
-    const md = ':::row\n\n```text\nline1\n\n\nline2\n```\n\n:::'
+    const md = ":::row\n\n```text\nline1\n\n\nline2\n```\n\n:::"
     expect(roundtrip(md)).toBe(md)
   })
 
   it("a ~~~ fence containing ::: inside a row survives", () => {
-    const md = ':::row\n\n~~~text\n:::\n~~~\n\nAfter the fence.\n\n:::'
+    const md = ":::row\n\n~~~text\n:::\n~~~\n\nAfter the fence.\n\n:::"
     const editor = newReportEditor({ content: md, editable: true })
     const row = editor.getJSON().content?.[0]
     expect(row?.type).toBe("rowContainer")
-    const types = (row?.content ?? []).map(child => child.type)
+    const types = (row?.content ?? []).map((child) => child.type)
     expect(types).toContain("codeBlock")
     expect(types).toContain("paragraph")
     editor.destroy()

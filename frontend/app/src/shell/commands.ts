@@ -144,7 +144,13 @@ export const commands: Command[] = [
     icon: Folder,
     run: (c) => c.navigate("/projects"),
   },
-  { id: "nav.settings", label: "Settings", group: "Navigation", icon: Settings, run: () => openSettings() },
+  {
+    id: "nav.settings",
+    label: "Settings",
+    group: "Navigation",
+    icon: Settings,
+    run: () => openSettings(),
+  },
   {
     id: "nav.admin",
     label: "Administration",
@@ -202,7 +208,9 @@ export const commands: Command[] = [
     enabled: (c) => {
       if (!inWorkspace(c)) return false
       const { group, entry } = focusedTab()
-      return !!entry && group.entries.findIndex((e) => e.key === entry.key) < group.entries.length - 1
+      return (
+        !!entry && group.entries.findIndex((e) => e.key === entry.key) < group.entries.length - 1
+      )
     },
     run: () => moveFocusedTab(1),
   },
@@ -295,7 +303,11 @@ export const commands: Command[] = [
 ]
 
 /** One command per listed item of a kind; rows that cannot open (a `note`) are skipped. */
-export function entityCommands(kind: TabKind, items: readonly unknown[], projectId: string): Command[] {
+export function entityCommands(
+  kind: TabKind,
+  items: readonly unknown[],
+  projectId: string,
+): Command[] {
   const explorer = kind.explorer!
   return items.flatMap((item) => {
     const row = explorer.rowOf(item, projectId)
@@ -322,7 +334,10 @@ export function projectCommands(projects: { id: string; name: string }[]): Comma
   }))
 }
 
-export function sessionCommands(sessions: { id: string; name: string }[], projectId: string): Command[] {
+export function sessionCommands(
+  sessions: { id: string; name: string }[],
+  projectId: string,
+): Command[] {
   return sessions.map((s) => ({
     id: `chat.${s.id}`,
     label: s.name,
