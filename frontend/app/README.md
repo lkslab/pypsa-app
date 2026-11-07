@@ -43,7 +43,7 @@ composed domain lists.
 `workspace/kinds.ts`. `workspace/store.ts` is the source of truth; the URL is a projection of the
 focused group's active tab, maintained by `workspace/UrlSync.tsx`, which is the only code that
 writes the router from the store. There are two doors: `tabHref` (`workspace/codec.ts`) for
-anything a user may middle-click or copy, and `openTab` (`workspace/open.ts`) for programmatic
+anything a user may middle-click or copy, and `openTab` (`workspace/actions.ts`) for programmatic
 opens. Content reads *its own* tab through `useTabEntry`/`useTabField` (`workspace/hooks.ts`),
 never "the active tab", so the same component works in both editor groups.
 
@@ -64,7 +64,7 @@ explain most of the shell.
 | `src/features/<domain>/` | One domain each: its pages, its panels, its dialogs |
 | `src/stores/` | Zustand stores and the hooks that read them. `auth.ts` is the session and capability source of truth |
 | `src/lib/` (root) | Leaf utilities — formatting, keys, small hooks. Imports nothing from the app |
-| `src/lib/api/` | `client.ts` is the HTTP boundary, `queries/` the cached reads and writes (barrel `index.ts`, one file per domain, `keys.ts` cache-key factories, `shared.ts`) |
+| `src/lib/api/` | `client.ts` is the HTTP boundary, `queries/` the cached reads and writes (barrel `index.ts`, one file per domain, each `lib/api/queries/<domain>.ts` exports its own key factory, `shared.ts`) |
 | `src/lib/registry/` | Static PyPSA knowledge: component specs, carrier colours |
 
 Four stores persist, each under its own key: `workspace/store.ts` as `pypsa-workspace`,

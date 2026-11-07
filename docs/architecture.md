@@ -158,6 +158,31 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   7. `runs`
   8. `monitor_subjects | llm`
 
+## Rules
+
+Each line is the first paragraph of a `tests/structure` module's docstring.
+
+- `tests/structure/test_architecture_docs.py`: Every Python module the architecture doc indexes carries a docstring.
+- `tests/structure/test_calls_boundary.py`: The per-call executor seam, checked over the source tree and the agent's text tree.
+- `tests/structure/test_check_compose.py`: The compose shape check over rendered-compose JSON fixtures.
+- `tests/structure/test_conftests.py`: The root conftest stays import-light, so suites without the app never load it.
+- `tests/structure/test_docs_drift.py`: Prose docs name only paths, links, make targets, npm scripts and hooks that exist.
+- `tests/structure/test_layering.py`: Structural layering rules the `[tool.importlinter]` contract syntax cannot express, pinned so they cannot drift back.
+- `tests/structure/test_microvm_import_isolation.py`: The app and the worker never import the microVM stack.
+- `tests/structure/test_mode_reads.py`: Backend code reads the deployment mode in the assembly modules only.
+- `tests/structure/test_no_sleep.py`: No test sleeps to wait for something.
+- `tests/structure/test_node_pin.py`: `.nvmrc` and the Dockerfile's node base image pin the same major.
+- `tests/structure/test_patch_allowlist.py`: The patch allowlist: which in-tree targets a test may monkeypatch.
+- `tests/structure/test_python_pin.py`: `.python-version` and the Dockerfile's python base images pin the same minor.
+- `tests/structure/test_recordstats_door.py`: The `recordstats` door: export lists agree and importing it stays light.
+- `tests/structure/test_recordstats_standalone.py`: The recordstats suite runs without the app, so the package stays extractable.
+- `tests/structure/test_route_thinness.py`: Routes hold no ORM or session work.
+- `tests/structure/test_test_imports.py`: No test module imports another test module or a conftest.
+- `tests/structure/test_vm_boundary.py`: The microVM package rule, checked with `ast` over the source tree.
+- `tests/structure/test_walker.py`: The shared AST walker, exercised over files written to `tmp_path`.
+- `tests/structure/test_wire_layer.py`: The wire schemas sit below the services: no heavy imports, plain helpers.
+- `tests/structure/test_worker_kinds.py`: The KINDS table is the one place a job kind is described.
+
 ## src/pypsa_app
 
 ### src/pypsa_app
@@ -187,6 +212,8 @@ PyPSA App
 ### src/pypsa_app/backend/agent
 
 The assistant loop for pypsa-app.
+
+Runs inside the worker as the `turn` job runner (`turn_job.py`), calling services directly with the turn's own `Access`.
 
 - `backends_tools.py`: The backends family: `add_backend`, local mode only.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
@@ -242,6 +269,8 @@ The assistant loop for pypsa-app.
 
 Admin routes (users, projects, runs, backends, cache).
 
+Combines per-resource sub-routers into a single `router` that `main.py` mounts under `/api/v1/admin`.
+
 - `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
 - `feedback.py`: Admin feedback listing: every rating and report, across every user.
@@ -253,6 +282,8 @@ Admin routes (users, projects, runs, backends, cache).
 ### src/pypsa_app/backend/api/routes/agent
 
 Agent routes (chat sessions).
+
+Combines sub-routers into a single `router` that `main.py` mounts under `/api/v1/agent`.
 
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes.
 
@@ -416,6 +447,8 @@ The exec view: what a turn or a report cell run executes against.
 
 The model connection and the curated catalogue, off the turn hot path.
 
+Layers, top-down: `connection` over `catalogue` over `probe`.
+
 - `catalogue.py`: The curated model catalogue, one `agent_models` row per enabled model.
 - `connection.py`: Resolve the instance's chat connection and serve the settings page.
 - `probe.py`: The httpx calls to the model endpoints. No database, no rows.
@@ -459,6 +492,8 @@ Project lifecycle: listing, creation, deletion, membership, workflow and the loc
 
 Reports: the report document, its cells, and the runs that execute them.
 
+`document` owns the report row and the one lock on the row. `cells` owns the `{python}` fences and the `report_cells` rows holding their outputs. `runs` owns the run rows. The worker side (`cell_job`, `cell_run`, `cell_driver`, `cell_events`, `run_sink`) executes a claimed run and reports into its row.
+
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
 - `cell_job.py`: The domain of the worker's `cell_run` job: run a begun report run's cells.
@@ -496,6 +531,8 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend` is the seam between run orchestration and where a job runs.
 
+The protocol's vocabulary is runner's own pydantic models (`JobCreate`, `JobStatusResponse`, `TailResponse`) and its `Stream` literal, so a caller (the run flow, later phases) speaks one language regardless of which backend answers. `services/runs/compute/adapter.py`'s `ComputeAdapter` is the one implementation. It wraps three surfaces: a `JobSurface` (the in-process `runner.backend.ShellBackend`, or the exec-host client), a `Mirror` for the workdir's path and output verbs (`compute/mirror.py`'s `HubMirror` for the `local` sentinel backend, or the `SlurmSshTransport` for a `slurm-ssh` one), and the transport underneath the shell. `compute_backend_for` is the one place a `ComputeBackendRow` becomes one of them.
+
 - `adapter.py`: `ComputeBackend` over any `JobSurface` plus a `Mirror`.
 - `mirror.py`: `Mirror` is how a backend's workdir reaches the hub after a run.
 
@@ -532,6 +569,8 @@ The bundle checks: config-static, citations and cross-field, pure functions.
 
 The one package that names the project root, the containment guard and the layout.
 
+Callers may use a path it returned but never join into the layout or restate its names, which `tests/structure/test_layering.py` enforces. The agent layer may not import it (#297). `workdir.git` is the one module that shells out to git.
+
 - `git.py`: Read-only git access to a project's workflow clone.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
@@ -553,6 +592,8 @@ Workflow profiles (per-model data: repo, pin, config layout, run templates) and 
 
 The worker: claims jobs from the ``jobs`` table and runs each in a child process.
 
+``loop`` is the claim, lease and supervision loop, ``child`` the per-job process entry, ``__main__`` the server-mode service.
+
 - `__main__.py`: The server-mode worker service: ``python -m pypsa_app.worker``.
 - `child.py`: The per-job child process, ``python -m pypsa_app.worker.child <kind> <ref_id>``.
 - `host.py`: The one place a `Worker` is built from settings, for the api and the service.
@@ -565,6 +606,8 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 ### src/pypsa_app/worker/jobs
 
 The job kinds a worker runs, as one table.
+
+A job kind counts under the cap of its carrier, the capacity it rides on.
 
 - `attempts.py`: The attempts count of a kind's open job row, shared by the child entries.
 - `cell_run.py`: The `cell_run` job: the in-loop runner of one report's cell run.
@@ -581,15 +624,19 @@ The job kinds a worker runs, as one table.
 
 The knowledge reader: cards and policy tables as a pure function of a root.
 
+`Knowledge.open(root, model)` and `Policy.open(root)` are the only availability checks and return bound handles over the knowledge tree. The package never imports the app, so the tree's format has one owner.
+
 - `cards.py`: Typed reader for the assistant's knowledge cards.
 - `errors.py`: The knowledge package's one error.
-- `policy.py`: Query the assistant's policy registry, the knowledge base's `policy/` CSV tables.
+- `policy.py`: Query the assistant's policy registry, the knowledge tree's `policy/*.csv` tables.
 
 ## src/runner
 
 ### src/runner
 
 runner - a toolkit for running workflow jobs in processes and microVMs.
+
+VM host checks, guest image resolution, the batch wrapper script, the logger plugin, the control-file layout, and the process and microVM runtimes a compute backend builds `ShellBackend` from.
 
 - `backend.py`: `ShellBackend`, runner's whole orchestration, over a `Transport`.
 - `caching.py`: Snakemake's between-workflow cache layout, built into the wrapper script.
@@ -610,6 +657,8 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 
 runner's per-call execution shape: ephemeral, one call, one executor.
 
+The counterpart of the per-job transports (`runner.transports`): one command or script runs under an `Executor` built by `runner.calls.runtime`, with no state surviving the call.
+
 - `call.py`: One per-call request, `Call`, and its result, `ExecResult`.
 - `executor.py`: Command execution seam for per-call execution.
 - `locks.py`: The per-host table of workdir locks.
@@ -621,6 +670,8 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 
 The exec-host process, serving runner's job and call surfaces over HTTP.
 
+Only this process holds `/dev/kvm`.
+
 - `__main__.py`: Serve the exec-host app with uvicorn.
 - `app.py`: The exec-host FastAPI app, `JobSurface` on `/jobs` and `ExecRuntime` on `/calls`.
 - `auth.py`: Bearer-secret auth for every exec-host route but `/health`.
@@ -628,15 +679,27 @@ The exec-host process, serving runner's job and call surfaces over HTTP.
 - `settings.py`: The exec host's own environment configuration.
 - `wire.py`: The exec host's wire models and its one exception-to-status table.
 
+### src/runner/plugin
+
+The standalone logger plugin's source files, as package data.
+
+`runner.events` imports the package's `events.py`, which runs the handler `__init__`, so `snakemake-interface-logger-plugins` is a core dependency. Snakemake itself loads the deployed copy under the workflow's pixi environment, as a package because `snakemake_interface_common` skips flat modules on `PYTHONPATH`.
+
 ### src/runner/plugin/snakemake_logger_plugin_pypsa_app
 
 Standalone Snakemake logger plugin, turns log records into JSONL events.
+
+This module is copied into a run's control directory and imported by Snakemake itself, running under the workflow's pixi environment rather than the app's own interpreter, so it must stay importable on Python >= 3.12 with nothing beyond the standard library and `snakemake_interface_logger_plugins` on the path. Do not import `pypsa_app`, `runner` or anything else from this file.
+
+Snakemake derives the plugin name from the module name (the `snakemake_logger_plugin_` prefix stripped, underscores turned to dashes), so this file registers as `pypsa-app` and its CLI flags are `--logger pypsa-app --logger-pypsa-app-events <path>`.
 
 - `events.py`: The run telemetry's wire schema: one frozen dataclass per event kind.
 
 ### src/runner/transports
 
 Transport implementations, local files and process execution exposed eagerly.
+
+The microVM transport lives in `runner.vm`, outside this package, so importing this package never loads the microVM SDK.
 
 - `local_files.py`: Host-side files, commands and the launch window shared by local transports.
 - `process.py`: Transport that runs commands and touches files on the local machine.
@@ -646,6 +709,8 @@ Transport implementations, local files and process execution exposed eagerly.
 ### src/runner/vm
 
 The microVM substrate, the one package importing `microsandbox`.
+
+Consumers drive `Vm` handles and never name `Sandbox`. One `VmHost` per exec host hands out `Vm` handles sized by `VmSpec`, all counted by one `VmCap`. Only `runner.exechost.app` and `runner.exechost.settings` import this package.
 
 - `executor.py`: The microVM call runtime: `ExecRuntime` and `Executor` over a `VmHost`.
 - `handle.py`: `Vm` and `VmExec`, the handles `VmHost` hands out.
@@ -661,6 +726,10 @@ The microVM substrate, the one package importing `microsandbox`.
 ### src/recordstats
 
 Statistics over stored network records, free of the app and any web stack.
+
+The read side of a stored record. `open_record` hands out a cached `RecordReader`: one DuckDB cursor over the record's views, with typed reads for attributes, the snapshot axis and static tables. `compute_statistics` runs a `StatisticsQuery` over the same reader. Nothing here writes a record or touches a database other than the record's own.
+
+Import from `recordstats`, not from its submodules. Names load on first use, so a caller that only needs the parameter models does not pull in pandas, DuckDB or pypsa.
 
 - `aggregate.py`: Time and group aggregation, all in DuckDB.
 - `assets.py`: The asset-port layer: one row per (component, scenario, name, port).

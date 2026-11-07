@@ -171,8 +171,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   safe path ("Keep project"), dialog stays open in a loading state until the mutation settles
   (`ConfirmDialog.tsx`). Cascading deletes state the blast radius as a `ConsequenceList` (counted rows,
   first names, "+N more") and require type-to-confirm.
-- Long operations register a task before the request starts and poll it to a result
-  (`lib/api/tasks.ts`).
+- Long operations register a task before the request starts and poll it to a result.
 
 ## 6. Copy
 

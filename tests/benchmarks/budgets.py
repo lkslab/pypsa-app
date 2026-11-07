@@ -4,7 +4,17 @@ A case absent here is measured and reported but never fails.
 
 Rule: `max(0.02, 3 x p95)` rounded up to two significant figures, p95 being the
 higher of two full `make bench` passes on an Apple M1 Pro (the open cases: two
-runs, the higher p95). The 3 covers slower CI cores.
+runs, the higher p95). The factor of 3 covers the CI runner's slower cores and
+the run-to-run noise at 3 to 5 samples, where p95 is the maximum. A case without
+a budget is measured and cannot fail.
+
+The open cases measure the record cache in `src/recordstats/cache.py`. Its key
+is the record path plus the manifest's mtime. It shares one `RecordViews` per
+record and hands every `open_record` caller its own DuckDB cursor. The static
+and output views are built on first use. It is an LRU of `record_cache_size`
+records, and an entry evicted while held is closed by its last release. The
+chart LRU answers before any open, so the record cache serves misses,
+non-chart statistics and the map.
 """
 
 from __future__ import annotations
