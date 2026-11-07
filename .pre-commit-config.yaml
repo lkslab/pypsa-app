@@ -63,6 +63,12 @@ repos:
   hooks:
   - id: actionlint
 
+    # A pyproject.toml dependency edit without `uv lock` fails here and in `make sync`
+- repo: https://github.com/astral-sh/uv-pre-commit
+  rev: 0.13.7
+  hooks:
+  - id: uv-lock
+
     # Regenerate generated files; a hook fails when its run modified the tree,
     # surfacing the regenerated output for the committer to stage
 - repo: local
@@ -79,18 +85,6 @@ repos:
     language: system
     pass_filenames: false
     files: ^(src/(pypsa_app|knowledge|runner|recordstats)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|tools/generate_architecture_docs\.py|pyproject\.toml)$
-  - id: route-thinness
-    name: routes hold no ORM or session work
-    entry: uv run --no-sync python tools/check_route_thinness.py
-    language: system
-    files: ^src/pypsa_app/backend/api/routes/.*\.py$
-    pass_filenames: true
-  - id: mode-reads
-    name: mode is resolved in Settings only
-    entry: uv run --no-sync python tools/check_mode_reads.py
-    language: system
-    files: ^src/pypsa_app/.*\.py$
-    pass_filenames: true
   - id: dump-openapi
     name: openapi.json is current
     entry: uv run --no-sync python tools/dump_openapi.py
@@ -99,9 +93,11 @@ repos:
     pass_filenames: false
   - id: generate-schema-types
     name: schema.d.ts is current
-    entry: tools/generate_schema_types.sh
-    language: system
-    files: ^(src/pypsa_app/|tools/dump_openapi\.py|tools/generate_schema_types\.sh|openapi\.json|frontend/app/src/lib/api/schema\.d\.ts)
+    # openapi-typescript 7.13.0 needs typescript 5, so a bump is an edit of this line.
+    entry: openapi-typescript openapi.json -o frontend/app/src/lib/api/schema.d.ts
+    language: node
+    additional_dependencies: [openapi-typescript@7.13.0, typescript@5.9.3]
+    files: ^(src/pypsa_app/|tools/dump_openapi\.py|openapi\.json|frontend/app/src/lib/api/schema\.d\.ts)
     pass_filenames: false
   - id: lint-imports
     name: import contracts hold

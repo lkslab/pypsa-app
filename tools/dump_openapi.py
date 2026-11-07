@@ -3,9 +3,7 @@
 No single mode mounts every router, so the spec merges a server app with a local one.
 
 Run after changing backend routes or schemas, then regenerate the frontend types
-from the file, from frontend/app/, with
-    npx --yes --package typescript@5.9.3 --package openapi-typescript@7.13.0
-        openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
+from the file with `pre-commit run generate-schema-types --all-files`.
 """
 
 import json

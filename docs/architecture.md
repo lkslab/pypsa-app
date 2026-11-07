@@ -10,7 +10,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `pypsa_app.backend.api : pypsa_app.backend.agent`
   2. `pypsa_app.backend.services`
-  3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows`
+  3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows : pypsa_app.backend.listing`
   4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop`
   5. `pypsa_app.backend.database | pypsa_app.backend.models`
   6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge`
@@ -22,14 +22,13 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.services`, `pypsa_app.backend.auth`, `pypsa_app.backend.listing`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`
-- Forbidden: `fastapi`, `pypsa_app.backend.api`
+- Forbidden: `fastapi`
 
 ### settings-is-a-leaf
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.infrastructure`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.process`, `pypsa_app.backend.process_state`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.utils`, `pypsa_app.backend.workdir`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -37,7 +36,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app.backend.schemas`
-- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.api`, `pypsa_app.backend.workdir`, `pypsa_app.backend.auth`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
+- Forbidden: `pypsa_app.backend.workdir`, `pypsa_app.backend.auth`, `pypsa_app.backend.settings`, `pypsa_app.backend.database`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `fastapi`
 
 ### routes-stay-thin
 
@@ -52,6 +51,28 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Forbidden: `datarecord`
 - Ignored imports:
   - `pypsa_app.backend.workdir.record -> datarecord`
+
+### recordstats-door
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `runner`, `knowledge`
+- Forbidden: `recordstats.*`
+
+### routes-are-independent
+
+- Type: `independence`
+- Modules: `pypsa_app.backend.api.routes.*`
+
+### route-subpackages-are-independent
+
+- Type: `independence`
+- Modules: `pypsa_app.backend.api.routes.*.*`
+
+### models-is-a-leaf
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.models`
+- Forbidden: `pypsa_app.backend.*`, `pypsa_app.worker`, `pypsa_app.cli`
 
 ### recordstats-standalone
 

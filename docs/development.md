@@ -76,11 +76,9 @@ barrel rule (curated named re-exports, no `export *`; intra-feature imports stay
 `import()` keeps deep paths for code splitting), with overrides for tests and the files that
 legitimately lazy-import deep feature paths.
 
-**API types.** Regenerate after backend route or schema changes with `uv run --no-sync python tools/dump_openapi.py && tools/generate_schema_types.sh`, both enforced by pre-commit. `tools/dump_openapi.py` merges server and local mode into repo-root
+**API types.** Regenerate after backend route or schema changes with `uv run --no-sync pre-commit run dump-openapi --all-files; uv run --no-sync pre-commit run generate-schema-types --all-files`, both enforced by pre-commit. `tools/dump_openapi.py` merges server and local mode into repo-root
 `openapi.json` (auth, feedback and admin mount when `auth_enabled`, OIDC when `auth_enabled` and
-`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent and settings always); `tools/generate_schema_types.sh` then runs `openapi-typescript`
-pinned to typescript 5.9.3, because the repo's typescript 7 native preview breaks a bare
-`npx openapi-typescript`.
+`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent and settings always); the `generate-schema-types` hook then regenerates `schema.d.ts` from it.
 
 **Typed fixtures.** Frontend test fixtures typecheck against `schema.d.ts`: the harness's `route`
 (`src/test/query-harness.tsx`) checks two-arg bodies against the matched path's response schema,
@@ -95,7 +93,7 @@ route body that needs more than one service call plus response assembly is a sig
 service. A route returns what one service call returns and never names a schema at runtime.
 `services/accounts/auth.py` and `services/accounts/users.py` are the reference shape.
 Routes never import from other route modules; shared HTTP helpers live in `api/` (`cookies`, `ratelimit`, `streaming`), everything
-else in a service. The `route-thinness` pre-commit hook (`tools/check_route_thinness.py`) fails
+else in a service. `tests/structure/test_route_thinness.py` (run by `make test`) fails
 any `sqlalchemy` import other than `Session` (`sqlalchemy-import`), any attribute call on a
 `Session` parameter (`session-call`), any call to a name imported from `backend/schemas`
 (`schema-call`) and any `response_model` keyword on a decorator (`response-model`) under
