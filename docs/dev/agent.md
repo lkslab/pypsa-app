@@ -1,6 +1,6 @@
 # The assistant
 
-Where the assistant runs, where its instructions and knowledge come from, and how a turn flows.
+Where the assistant runs, where its instructions and knowledge come from, and how a turn flows. What it does for users: [../assistant.md](../assistant.md).
 
 ## Where it runs
 
@@ -24,8 +24,7 @@ device.
 `services/llm` owns the instance's model connection: `connection` resolves the saved and env
 settings and serves the settings page, `catalogue` curates the `AgentModel` rows every read uses
 (no read fetches `/models`), and `probe` holds the httpx calls (list, probe, the test button).
-Boot syncs an empty catalogue once from the resolved connection, so an env-configured instance is
-ready without an admin opening the models page.
+Boot syncs an empty catalogue once from the resolved connection.
 `backend/agent/model.py` builds the in-process model from a `ModelConfig`.
 
 A turn runs on one model: the session's choice, resolved against the curated catalogue. It
@@ -81,27 +80,27 @@ part, or be a reliability-critical structured op; anything else is skill instruc
 exec. Analysis is the exec path (`run_python` over the project's records); actions the app must own
 stay typed. Each current family stands on at least one leg:
 
-| Family | Tools | Gate | Criterion leg |
-| --- | --- | --- | --- |
-| `exec` | `run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`, `dry_run` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `dry_run` is the local validation; dispatch is `run_config` in `runs`. |
-| `runs` | `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`, `monitor` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or the project's workflow clone the session did not start and ends the turn; the session resumes when it fires. |
-| `reports` | `read_report`, `edit_report`, `save_report` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
-| `charts` | `create_chart` | always | UI part: the result adds a chart part the UI renders. The prose lists the presets from `services/charts/presets.py`. |
-| `networks` | `list_networks` | always | Auth boundary and ref strings the UI renders. |
-| `knowledge` | `list_topics`, `get_topic_card`, `get_data_quality`, `get_method`, `get_carrier`, `list_carriers` | the turn carries a knowledge handle (a profiled workflow with a model and the tree present) | Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. |
-| `policy` | `get_policy_coverage`, `query_policy` | the knowledge tree is present | Same as knowledge, over the country policy registry. |
-| `backends` | `add_backend` | local mode | Auth boundary: it registers a cluster from an ssh alias through the backend service. |
-| `study` | `settle_spec`, `drop_spec`, `write_bundle`, `check_study`, `submit_bundle`, `close_study` | the study skill is loaded; `submit_bundle` from pre-bundle, `close_study` at post-oracle | Reliability-critical structured ops over the study row. |
-| `skills` | `load_skill` | always | Reliability-critical structured op: it loads a skill by name, adding it to the turn's skills. |
-| `subagents` | `delegate` | some registered subagent's requirements hold | Reliability-critical structured op: it runs an in-process subagent (`run_subagent`) and returns its typed output, with the child's tool events tagged on the turn's stream. |
-| diagnostician (subagent) | `get_run_status`, `read_file`, `run_shell`, `edit_file`, `dry_run` | exec active | Reliability: the specialist behind `delegate` that diagnoses a failed run and applies a dry-run-checked config fix. |
+| Family | Gate | Criterion leg |
+| --- | --- | --- |
+| `exec` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `dry_run` is the local validation; dispatch is `run_config` in `runs`. |
+| `runs` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or the project's workflow clone the session did not start and ends the turn; the session resumes when it fires. |
+| `reports` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
+| `charts` | always | UI part: the result adds a chart part the UI renders. The prose lists the presets from `services/charts/presets.py`. |
+| `networks` | always | Auth boundary and ref strings the UI renders. |
+| `knowledge` | the turn carries a knowledge handle (a profiled workflow with a model and the tree present) | Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. |
+| `policy` | the knowledge tree is present | Same as knowledge, over the country policy registry. |
+| `backends` | local mode | Auth boundary: it registers a cluster from an ssh alias through the backend service. |
+| `study` | the study skill is loaded; `submit_bundle` from pre-bundle, `close_study` at post-oracle | Reliability-critical structured ops over the study row. |
+| `skills` | always | Reliability-critical structured op: it loads a skill by name, adding it to the turn's skills. |
+| `subagents` | some registered subagent's requirements hold | Reliability-critical structured op: it runs an in-process subagent (`run_subagent`) and returns its typed output, with the child's tool events tagged on the turn's stream. |
+| diagnostician (subagent) | exec active | Reliability: the specialist behind `delegate` that diagnoses a failed run and applies a dry-run-checked config fix. |
 
 ## Knowledge base
 
 The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),
 read in place at `settings.knowledge_path` by the worker alone; the api never opens it. Bump the
-gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for a local checkout
-(or one visible at the same path in the `api` and `worker` containers).
+gitlink to ship new content. `KNOWLEDGE_DIR` overrides the root; in containers it must be visible
+at the same path in `api` and `worker`.
 
 `src/knowledge/` is the standalone reader. `Knowledge.open(root, model)` and `Policy.open(root)`
 are its only doors, and each returns nothing when the tree is absent. A session binds one model:

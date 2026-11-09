@@ -1,12 +1,12 @@
 # frontend/DESIGN.md
 
 Rules for anyone touching `frontend/`. Paths are relative to `frontend/app/`. Each rule cites the file that
-defines or exemplifies it. A rule the code does not yet meet is still the rule.
+defines or exemplifies it.
 
 ## 1. Tokens
 
 - Fonts: `--font-sans` system stack, `--font-mono` JetBrains Mono Variable (`src/index.css` `@theme inline`,
-  import on line 1). No other font, no Inter (`@fontsource-variable/inter` leaves `package.json`).
+  import on line 1). No other font.
 - Type scale, app chrome: 11 (`text-2xs`, panel caption), 12 (`text-xs`, caption), 13 (`text-panel`, panel body),
   14 (`text-sm`, body), 24 (`text-2xl`, page title). 11 and 13 are named `--text-*` tokens in `src/index.css`,
   never `text-[13px]` (`src/components/list-rows.tsx`). No `text-base`, `text-lg`, `text-xl` in chrome.
@@ -54,10 +54,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   the `section` URL field; anything that switches rendering inside a section is a toolbar control
   (`features/runs/detail/ConfigTab.tsx`), never a second bar; one item's detail is a drawer addressed in
   the URL (`features/runs/detail/JobDrawer.tsx`); the tab strip names the entity, so no pane repeats it.
-- Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one section per topic:
-  `grid md:grid-cols-[14rem_minmax(0,1fr)] gap-8 py-6 border-b last:border-b-0`, left cell
-  `h2.text-sm.font-medium` + one-line `p.text-xs.text-muted-foreground`, right cell the controls at
-  `max-w-sm`. No `Card`. No page uses this layout yet. Settings is a dialog, not a page: a section list
+- Settings is a dialog, not a page: a section list
   in a 14rem column (`grid-cols-settings`) beside a scrolling pane (`features/settings/SettingsDialog.tsx`,
   panes in `panes.tsx`).
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
@@ -124,7 +121,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Overlays: dialogs, sheets, popovers and menus share one surface, 12px radius, `--shadow-overlay` and
   the `--scrim` backdrop, set by the `[data-slot]` block in `src/index.css`. Dialogs have 24px padding and
   no footer band. Width comes from `DialogContent size`: `sm` 384 (default, short forms and confirms),
-  `md` 480, `lg` 640, `full` (viewers), never a `max-w-*` class. A body that can outgrow the viewport
+  `md` 480, `lg` 640, `xl` 896 (fixed 80vh height), `full` 85vw (viewers), never a `max-w-*` class. A body that can outgrow the viewport
   goes in `DialogBody` (`components/DialogBody.tsx`), which scrolls and shows hairlines only on overflow.
   Tabs in a dialog sit under the header with one footer below them (`features/projects/dialogs.tsx`).
   Sheets float inset from the edge, header ruled off, actions pinned at the bottom
@@ -170,8 +167,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Confirms: consequence in one sentence, confirm button verb + noun ("Delete project"), cancel names the
   safe path ("Keep project"), dialog stays open in a loading state until the mutation settles
   (`ConfirmDialog.tsx`). Cascading deletes state the blast radius as a `ConsequenceList` (counted rows,
-  first names, "+N more") and require type-to-confirm.
-- Long operations register a task before the request starts and poll it to a result.
+  first names, "+N more").
 
 ## 6. Copy
 
@@ -208,8 +204,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 
 ## 9. Forbidden
 
-- Gradients, hero sections, heading-over-three-cards, marketing layouts. Exempt: the `text-shimmer`
-  keyframe in `src/index.css`; `features/auth/*Page.tsx` keep the shadcn login split (brand panel
+- Gradients, hero sections, heading-over-three-cards, marketing layouts. Exempt: `features/auth/*Page.tsx` keep the shadcn login split (brand panel
   `lg:block`, `text-2xl font-bold` title, centered intro); the section bar's trailing fade
   (`[data-section-bar]::after` in `src/index.css`), masking its scrollable cut edge.
 - Decorative icons, decorative badges, sparkline squiggles, emoji.
@@ -235,5 +230,5 @@ New screens must match one of these (`src/App.tsx` route table):
 - `/projects/:projectId/runs/:runId` run tab: `features/runs/RunPage.tsx`
 - settings dialog: `features/settings/SettingsDialog.tsx`, opened only through `openSettings` (the sidebar's Settings button); `/settings` renders NotFound
 
-Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) are captured once the code
-conforms to this document, not before. Until then the source files are the reference.
+Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) would be captured as these screens;
+the three components above are the reference.

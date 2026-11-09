@@ -137,7 +137,7 @@ exclude = ["pypsa_app.knowledge*"]
   "knowledge/policy/*.csv",
   "backend/workflows/profiles/*.yaml",
 ]
-"pypsa_app.backend" = ["static/**/*", "templates/*.j2", "alembic/README", "alembic/script.py.mako"]
+"pypsa_app.backend" = ["static/**/*", "templates/*.j2", "alembic/script.py.mako"]
 "pypsa_app.backend.agent" = ["context/**/*"]
 
 [tool.setuptools_scm]

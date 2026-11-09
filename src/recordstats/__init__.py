@@ -4,7 +4,8 @@ The read side of a stored record. `open_record` hands out a cached
 `RecordReader`: one DuckDB cursor over the record's views, with typed reads for
 attributes, the snapshot axis and static tables. `compute_statistics` runs a
 `StatisticsQuery` over the same reader. Nothing here writes a record or touches
-a database other than the record's own.
+a database other than the record's own. SQL text lives only inside this
+package.
 
 Import from `recordstats`, not from its submodules. Names load on first use,
 so a caller that only needs the parameter models does not pull in pandas,
