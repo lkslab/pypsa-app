@@ -5,6 +5,9 @@ import { Map as MaplibreMap, setWorkerUrl } from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import type { BasemapStyle } from "./basemap"
 import type { Bounds, LngLat, Viewport } from "./scene"
+import { webgl2Available } from "./webgl"
+
+const NO_WEBGL2 = "Restart the browser or enable graphics acceleration to turn WebGL2 back on."
 
 /** The camera after a move: centre to 3 decimals, zoom to 1, plus the visible bounds. */
 interface MapView {
@@ -17,6 +20,8 @@ export interface MapHost {
   mapRef: RefObject<MaplibreMap | null>
   overlayRef: RefObject<MapboxOverlay | null>
   ready: boolean
+  /** Why no map could be built (no WebGL2, or a constructor throw), shown in its place so it never reaches the error boundary. */
+  failure: string | null
   /** Bumps per created map; deck layers built for an earlier one are dead in the new WebGL context. */
   generation: number
   /** Quantized to 0.1, at most one update per animation frame. */
@@ -45,6 +50,7 @@ export function useMapHost(args: {
   const mapRef = useRef<MaplibreMap | null>(null)
   const overlayRef = useRef<MapboxOverlay | null>(null)
   const [ready, setReady] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
   const [generation, setGeneration] = useState(0)
   const [zoom, setZoom] = useState(0)
   const [view, setView] = useState<MapView | null>(null)
@@ -58,24 +64,43 @@ export function useMapHost(args: {
 
   useEffect(() => {
     if (!containerRef.current) return
+    if (!webgl2Available()) {
+      setFailure(NO_WEBGL2)
+      return
+    }
     // Vite cannot see maplibre's runtime worker path, so the ?worker&url import is what ships the file.
     setWorkerUrl(maplibreWorkerUrl)
-    const map = new MaplibreMap({
-      container: containerRef.current,
-      style: styleRef.current,
-      attributionControl: { compact: true },
-    })
-    // Swallowed so an offline user still gets the network on the ground colour.
-    map.on("error", () => {})
-    const overlay = new MapboxOverlay({ interleaved: false, layers: [] })
-    map.addControl(overlay)
+    let map: MaplibreMap | null = null
+    let overlay: MapboxOverlay
+    try {
+      map = new MaplibreMap({
+        container: containerRef.current,
+        style: styleRef.current,
+        attributionControl: { compact: true },
+      })
+      // Swallowed so an offline user still gets the network on the ground colour.
+      map.on("error", () => {})
+      overlay = new MapboxOverlay({ interleaved: false, layers: [] })
+      map.addControl(overlay)
+    } catch (error: unknown) {
+      console.error("Failed to build the map", error)
+      try {
+        map?.remove()
+      } catch {
+        // A half-built map may throw on teardown too.
+      }
+      setFailure(NO_WEBGL2)
+      return
+    }
+    setFailure(null)
     mapRef.current = map
     overlayRef.current = overlay
     fitted.current = false
     setReady(true)
     setGeneration((g) => g + 1)
+    const built = map
     return () => {
-      map.remove()
+      built.remove()
       mapRef.current = null
       overlayRef.current = null
       setReady(false)
@@ -177,5 +202,5 @@ export function useMapHost(args: {
     firstFitIfSized()
   }, [firstFitIfSized])
 
-  return { containerRef, mapRef, overlayRef, ready, generation, zoom, view, fit, flyTo }
+  return { containerRef, mapRef, overlayRef, ready, failure, generation, zoom, view, fit, flyTo }
 }

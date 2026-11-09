@@ -24,6 +24,10 @@ const fake = vi.hoisted(() => {
     calls: [] as string[],
     workerUrls: [] as string[],
     dragPan: [] as boolean[],
+    constructed: 0,
+    removed: 0,
+    throwOnConstruct: false,
+    webgl2: true,
     on(event: string, fn: () => void) {
       const set = handlers.get(event) ?? new Set<() => void>()
       set.add(fn)
@@ -40,6 +44,10 @@ const fake = vi.hoisted(() => {
 
 vi.mock("maplibre-gl", () => {
   class FakeMap {
+    constructor() {
+      fake.constructed += 1
+      if (fake.throwOnConstruct) throw new Error("Failed to initialize WebGL")
+    }
     dragPan = { enable: () => fake.dragPan.push(true), disable: () => fake.dragPan.push(false) }
     on(event: string, fn: () => void) {
       fake.on(event, fn)
@@ -61,7 +69,9 @@ vi.mock("maplibre-gl", () => {
       fake.emit("moveend")
       return this
     }
-    remove() {}
+    remove() {
+      fake.removed += 1
+    }
     fitBounds(
       [[west, south], [east, north]]: [[number, number], [number, number]],
       options?: unknown,
@@ -95,6 +105,8 @@ vi.mock("maplibre-gl", () => {
   return { Map: FakeMap, setWorkerUrl: (url: string) => fake.workerUrls.push(url) }
 })
 
+vi.mock("./webgl", () => ({ webgl2Available: () => fake.webgl2 }))
+
 let frames: Map<number, FrameRequestCallback>
 let nextFrame: number
 
@@ -106,6 +118,7 @@ function flushFrames(): void {
 
 const zoomLog: number[] = []
 const viewLog: MapHost["view"][] = []
+const hostLog: MapHost[] = []
 
 function Probe({
   mode = "pan",
@@ -120,6 +133,7 @@ function Probe({
     fitBounds: null,
     firstFit,
   })
+  hostLog.push(host)
   zoomLog.push(host.zoom)
   viewLog.push(host.view)
   return <div ref={host.containerRef} />
@@ -137,6 +151,11 @@ beforeEach(() => {
   fake.calls.length = 0
   fake.workerUrls.length = 0
   fake.dragPan.length = 0
+  fake.constructed = 0
+  fake.removed = 0
+  fake.throwOnConstruct = false
+  fake.webgl2 = true
+  hostLog.length = 0
   zoomLog.length = 0
   viewLog.length = 0
   frames = new Map()
@@ -153,6 +172,39 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe("useMapHost failure", () => {
+  it("builds no map and reports the failure when the browser has no WebGL2", () => {
+    fake.webgl2 = false
+    render(<Probe />)
+    const host = hostLog.at(-1)!
+    expect(fake.constructed).toBe(0)
+    expect(fake.workerUrls).toEqual([])
+    expect(host.failure).toMatch(/WebGL2/)
+    expect(host.ready).toBe(false)
+    expect(host.mapRef.current).toBeNull()
+  })
+
+  it("catches a constructor throw and reports it instead of escaping", () => {
+    fake.throwOnConstruct = true
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(() => render(<Probe />)).not.toThrow()
+    expect(logged).toHaveBeenCalledWith("Failed to build the map", expect.any(Error))
+    logged.mockRestore()
+    const host = hostLog.at(-1)!
+    expect(fake.constructed).toBe(1)
+    expect(host.failure).toMatch(/WebGL2/)
+    expect(host.ready).toBe(false)
+    expect(host.mapRef.current).toBeNull()
+  })
+
+  it("reports no failure for a map that builds", () => {
+    render(<Probe />)
+    const host = hostLog.at(-1)!
+    expect(host.failure).toBeNull()
+    expect(host.ready).toBe(true)
+  })
 })
 
 describe("useMapHost worker", () => {

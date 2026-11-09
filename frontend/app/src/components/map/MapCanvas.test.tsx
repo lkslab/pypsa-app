@@ -15,6 +15,7 @@ const fake = vi.hoisted(() => {
     jumps: [] as { center: [number, number]; zoom: number }[],
     flights: [] as unknown[],
     overlayProps: {} as Record<string, unknown>,
+    webgl2: true,
     emit(event: string) {
       for (const fn of [...(handlers.get(event) ?? [])]) fn()
     },
@@ -94,6 +95,8 @@ vi.mock("@deck.gl/mapbox", () => {
   return { MapboxOverlay: FakeMapboxOverlay }
 })
 
+vi.mock("./webgl", () => ({ webgl2Available: () => fake.webgl2 }))
+
 const EMPTY: Scene = { points: [], lines: [], hidden: new Set() }
 const FIT = { west: 0, south: 0, east: 10, north: 5 }
 const WORLD = { west: -180, south: -90, east: 180, north: 90 }
@@ -148,6 +151,7 @@ beforeEach(() => {
   fake.jumps.length = 0
   fake.flights.length = 0
   fake.overlayProps = {}
+  fake.webgl2 = true
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
 })
@@ -272,6 +276,19 @@ describe("MapCanvas lasso", () => {
 
   it("draws no lasso surface in pan mode", () => {
     const { container } = canvas()
+    expect(container.querySelector("svg")).toBeNull()
+  })
+})
+
+describe("MapCanvas without WebGL2", () => {
+  it("shows the notice in the map's place, keeps the children and draws no lasso", () => {
+    fake.webgl2 = false
+    const { container, getByText } = canvas({
+      mode: "lasso",
+      children: <div>legend</div>,
+    })
+    expect(getByText(/needs WebGL2/)).toBeTruthy()
+    expect(getByText("legend")).toBeTruthy()
     expect(container.querySelector("svg")).toBeNull()
   })
 })
