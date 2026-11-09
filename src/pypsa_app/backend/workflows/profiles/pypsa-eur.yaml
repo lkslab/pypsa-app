@@ -1,7 +1,7 @@
 id: pypsa-eur
 display_name: PyPSA-Eur
 repo_url: https://github.com/lkslab/pypsa-eur
-pinned_ref: 09e8910ae03ace9af8ff821514cda7822fdd473f
+pinned_ref: 0abdceb5798c641a859fa0dbc8ba61db13f9cc06
 # Workdir-relative directories, trailing slash, that the workflow retrieves
 # into rather than versions. A remote compute backend leaves them on the
 # executing side.
