@@ -11,6 +11,7 @@ import {
 } from "react"
 import type { PickingInfo } from "@deck.gl/core"
 import type { MapboxOverlayProps } from "@deck.gl/mapbox"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/lib/theme"
 import { useBasemapStyle, type StyleUrls } from "./basemap"
@@ -189,7 +190,16 @@ export function MapCanvas(props: MapCanvasProps) {
       <div className="absolute inset-0">
         {/* maplibre's stylesheet forces position relative on its container, so size it explicitly. */}
         <div ref={host.containerRef} className="h-full w-full" />
-        {mode === "lasso" && (
+        {/* The legend fills the top of a phone-sized map, so the notice sits in the band above the dock. */}
+        {host.failure && (
+          <Empty className="absolute inset-0 border-0 max-md:justify-end max-md:pb-40">
+            <EmptyHeader>
+              <EmptyTitle>The map needs WebGL2</EmptyTitle>
+              <EmptyDescription>{host.failure}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+        {mode === "lasso" && !host.failure && (
           <svg
             className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
             onPointerDown={onLassoDown}

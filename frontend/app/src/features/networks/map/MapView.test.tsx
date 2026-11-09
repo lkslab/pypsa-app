@@ -14,15 +14,26 @@ import {
 import { TabProvider, useTabStore, type TabEntry } from "@/workspace"
 import MapView from "./MapView"
 
-const canvas = vi.hoisted(() => ({ props: null as MapCanvasProps | null }))
-
-vi.mock("@/components/map", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/components/map")>()),
-  MapCanvas: (props: MapCanvasProps) => {
-    canvas.props = props
-    return <div data-testid="map-canvas">{props.children}</div>
-  },
+// `real` mounts the actual engine surface instead of the recording stand-in.
+const canvas = vi.hoisted(() => ({
+  props: null as MapCanvasProps | null,
+  real: false,
+  webgl2: true,
 }))
+
+vi.mock("@/components/map", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/components/map")>()
+  return {
+    ...original,
+    MapCanvas: (props: MapCanvasProps) => {
+      canvas.props = props
+      if (canvas.real) return <original.MapCanvas {...props} />
+      return <div data-testid="map-canvas">{props.children}</div>
+    },
+  }
+})
+
+vi.mock("@/components/map/webgl", () => ({ webgl2Available: () => canvas.webgl2 }))
 
 const KEY = "network:n1"
 
@@ -97,6 +108,8 @@ async function setup(fields: TabEntry["state"]["fields"] = {}) {
 
 beforeEach(() => {
   canvas.props = null
+  canvas.real = false
+  canvas.webgl2 = true
   useTabStore.setState(useTabStore.getInitialState())
   http = stubFetch()
   http.route("/api/v1/projects/p1/networks", { data: [] })
@@ -111,6 +124,14 @@ beforeEach(() => {
 })
 
 describe("MapView", () => {
+  it("still renders the tab with a notice in the map's place when the browser has no WebGL2", async () => {
+    canvas.real = true
+    canvas.webgl2 = false
+    await setup()
+    expect(await screen.findByText(/needs WebGL2/)).toBeInTheDocument()
+    expect(canvas.props!.scene.points).toHaveLength(2)
+  })
+
   it("keeps the map and shows a notice when the sources read fails", async () => {
     http.route("/api/v1/projects/p1/networks/map/sources", { detail: "Sources unavailable" }, 500)
     await setup()
