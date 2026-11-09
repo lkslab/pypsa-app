@@ -72,12 +72,13 @@ describe("AppRoutes error containment", () => {
     expect(container).not.toBeEmptyDOMElement()
   })
 
-  it("shows the error surface when a lazy route chunk fails to load", async () => {
+  it("offers a reload of the app when a lazy route chunk fails to load", async () => {
     const { container } = setup(["/admin/users"])
 
     expect(
-      await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 }),
+      await screen.findByText(/the app was updated/i, undefined, { timeout: 5000 }),
     ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Reload app" })).toBeInTheDocument()
     expect(container).not.toBeEmptyDOMElement()
   })
 
