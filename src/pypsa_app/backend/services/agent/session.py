@@ -55,6 +55,27 @@ logger = logging.getLogger(__name__)
 _SESSION_FIELD_MAP: FieldMap = {}
 
 
+def _stop_open_turns(
+    db: Session, session: AgentSession
+) -> tuple[bool, list[uuid.UUID]]:
+    """Flag the session's open turn jobs, close unheld ones: (any found, closed ids)."""
+    open_ids = db.scalars(
+        select(AgentMessage.id).where(
+            AgentMessage.session_id == session.id,
+            AgentMessage.status.in_(OPEN_STATUSES),
+        )
+    ).all()
+    found = False
+    closed: list[uuid.UUID] = []
+    for message_id in open_ids:
+        target = jobs.request_cancel(db, "turn", message_id)
+        found = found or target.found
+        if target.found and not target.held:
+            jobs.mark_done(db, "turn", message_id)
+            closed.append(message_id)
+    return found, closed
+
+
 def request_cancel(
     db: Session, session: AgentSession
 ) -> tuple[AgentCancelResponse, list[uuid.UUID]]:
@@ -63,27 +84,16 @@ def request_cancel(
     A job no worker holds is settled CANCELLED here, a held one is left to its worker.
     Also returns the ids settled here, whose log streams the caller ends.
     """
-    open_ids = db.scalars(
-        select(AgentMessage.id).where(
-            AgentMessage.session_id == session.id,
-            AgentMessage.status.in_(OPEN_STATUSES),
-        )
-    ).all()
-    cancelled = False
-    settled: list[uuid.UUID] = []
-    for message_id in open_ids:
-        target = jobs.request_cancel(db, "turn", message_id)
-        cancelled = cancelled or target.found
-        if target.found and not target.held:
-            settle_message(db, message_id, MessageStatus.CANCELLED)
-            jobs.mark_done(db, "turn", message_id)
-            settled.append(message_id)
+    cancelled, settled = _stop_open_turns(db, session)
+    for message_id in settled:
+        settle_message(db, message_id, MessageStatus.CANCELLED)
     db.commit()
     return AgentCancelResponse(cancelled=cancelled), settled
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:
-    """Delete a session, leaving the project directory."""
+    """Stop the session's open turns and delete it, leaving the project directory."""
+    _stop_open_turns(db, session)
     db.delete(session)
     db.commit()
 
