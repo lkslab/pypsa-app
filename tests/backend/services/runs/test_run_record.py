@@ -21,6 +21,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Project,
     Run,
+    RunJob,
     RunJobCache,
     RunJobCauseClass,
     RunJobStatus,
@@ -463,6 +464,280 @@ class TestApplyEventsJobStartedRacesJobInfo:
         assert job.threads == 2
         assert job.status == RunJobStatus.RUNNING
         assert job.started_at is not None
+
+
+class TestApplyEventsRetry:
+    """Snakemake retries a failed job under the same job id: `job_error`,
+    then `job_started` and `job_finished` (or another `job_error`)."""
+
+    def test_unretried_failure_without_evidence_is_listed(self, db: Session) -> None:
+        run = _run(db)
+        applied = apply_events(
+            db,
+            run,
+            [
+                job_info(1),
+                job_started(1),
+                _job_error(
+                    1, exception="ValueError: boom", log=["a.log"], external_jobid="42"
+                ),
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.FAILED
+        assert job.error_message == "ValueError: boom\nError in rule solve:"
+        assert job.cause is not None
+        assert job.finished_at is not None
+        assert job.scheduler_job_id == "42"
+        assert [(f.job.snakemake_job_id, f.log_paths) for f in applied.failures] == [
+            (1, ["a.log"])
+        ]
+
+    def test_unretried_failure_with_evidence_is_not_listed(self, db: Session) -> None:
+        run = _run(db)
+        applied = apply_events(
+            db,
+            run,
+            [
+                job_info(1),
+                job_started(1),
+                evidence.job_error_event(
+                    1, external_jobid="5346061", sections=[], sacct=evidence.SACCT_OOM
+                ),
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.FAILED
+        assert job.traceback is not None
+        assert job.cause is not None
+        assert applied.failures == []
+
+    def test_replay_from_job_started_keeps_an_enriched_row_and_does_not_list_it(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [job_info(1), job_started(1), _job_error(1, log=["logs/a.log"])]
+        apply_events(db, run, events)
+        db.commit()
+        job = _reload(db, run).jobs[0]
+        enriched = f"{TAIL_HEADER}logs/a.log (last 4 of 4 bytes) ==\nboom"
+        job.traceback = enriched
+        job.error_message = f"ValueError: boom\n{job.error_message}"
+        db.commit()
+
+        replayed = apply_events(db, run, events)
+        db.commit()
+
+        job = _reload(db, run).jobs[0]
+        assert replayed.failures == []
+        assert job.traceback == enriched
+        assert job.error_message == "ValueError: boom\nError in rule solve:"
+
+    def test_replayed_completed_job_keeps_benchmark_and_cache(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        apply_events(
+            db,
+            run,
+            [
+                job_info(1),
+                job_started(1, ts=TS),
+                job_finished(1, cache="hit", ts=T5),
+                benchmark(1, s=12.5),
+            ],
+        )
+        db.commit()
+
+        apply_events(
+            db, run, [job_started(1, ts=TS), job_finished(1, cache="hit", ts=T5)]
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.COMPLETED
+        assert job.wall_seconds == 12.5
+        assert job.cache == RunJobCache.HIT
+        assert job.started_at == TS.replace(tzinfo=None)
+        assert job.finished_at == T5.replace(tzinfo=None)
+
+    @staticmethod
+    def _retry_success() -> list[RunEvent]:
+        return [
+            job_info(1),
+            job_started(1, ts=TS),
+            _job_error(
+                1,
+                exception="ValueError: boom",
+                log=["a.log"],
+                external_jobid="42",
+                ts=T1,
+            ),
+            job_started(1, ts=T5),
+            job_finished(1, ts=T6),
+        ]
+
+    @staticmethod
+    def _assert_clean_success(job: RunJob) -> None:
+        assert job.status == RunJobStatus.COMPLETED
+        assert job.error_message is None
+        assert job.traceback is None
+        assert job.cause is None
+        assert job.cause_class is None
+        assert job.started_at == T5.replace(tzinfo=None)
+        assert job.finished_at == T6.replace(tzinfo=None)
+        assert job.wall_seconds == 60
+
+    def test_successful_retry_in_one_batch_is_clean(self, db: Session) -> None:
+        run = _run(db)
+        applied = apply_events(db, run, self._retry_success())
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        self._assert_clean_success(job)
+        assert applied.failures == []
+
+    @pytest.mark.parametrize("enriched", [False, True], ids=["bare", "enriched"])
+    def test_successful_retry_across_batches_is_clean(
+        self,
+        db: Session,
+        enriched: bool,  # noqa: FBT001
+    ) -> None:
+        run = _run(db)
+        events = self._retry_success()
+        first = apply_events(db, run, events[:3])
+        db.commit()
+        assert [f.job.snakemake_job_id for f in first.failures] == [1]
+        if enriched:
+            job = _reload(db, run).jobs[0]
+            job.traceback = f"{TAIL_HEADER}a.log (last 4 of 4 bytes) ==\nboom"
+            job.error_message = f"ValueError: boom\n{job.error_message}"
+            db.commit()
+
+        second = apply_events(db, run, events[3:])
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        self._assert_clean_success(job)
+        assert second.failures == []
+
+    def test_failed_retry_keeps_only_the_last_attempt(self, db: Session) -> None:
+        run = _run(db)
+        applied = apply_events(
+            db,
+            run,
+            [
+                job_info(1),
+                job_started(1, ts=TS),
+                _job_error(1, exception="ValueError: boom", log=["a.log"], ts=T1),
+                job_started(1, ts=T5),
+                _job_error(1, "Error in rule solve: second", log=["b.log"], ts=T6),
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.FAILED
+        assert job.error_message == "Error in rule solve: second"
+        assert job.finished_at == T6.replace(tzinfo=None)
+        assert job.cause is None
+        assert job.cause_class is None
+        assert [(f.job.snakemake_job_id, f.log_paths) for f in applied.failures] == [
+            (1, ["b.log"])
+        ]
+
+    def test_failed_retry_with_evidence_keeps_only_its_evidence(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        retry_error = dataclasses.replace(
+            evidence.job_error_event(
+                1, external_jobid="5346061", sections=[], sacct=evidence.SACCT_OOM
+            ),
+            ts=T6,
+        )
+        applied = apply_events(
+            db,
+            run,
+            [
+                job_info(1),
+                job_started(1, ts=TS),
+                _job_error(1, exception="ValueError: boom", log=["a.log"], ts=T1),
+                job_started(1, ts=T5),
+                retry_error,
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.FAILED
+        assert job.cause_class == RunJobCauseClass.RESOURCE_KILL
+        assert "OUT_OF_MEMORY" in job.traceback
+        assert "ValueError" not in job.error_message
+        assert applied.failures == []
+
+    def test_full_replay_of_a_successful_retry_leaves_the_row_unchanged(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = self._retry_success()
+        apply_events(db, run, events)
+        db.commit()
+
+        def snapshot() -> tuple:
+            (job,) = job_rows(db, run.id)
+            return (
+                job.status,
+                job.error_message,
+                job.traceback,
+                job.cause,
+                job.cause_class,
+                job.started_at,
+                job.finished_at,
+                job.wall_seconds,
+                job.scheduler_job_id,
+            )
+
+        before = snapshot()
+        replayed = apply_events(db, run, events)
+        db.commit()
+        db.expire_all()
+
+        assert snapshot() == before
+        assert replayed.failures == []
+
+    def test_full_replay_of_a_failed_retry_keeps_its_enrichment(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            job_info(1),
+            job_started(1, ts=TS),
+            _job_error(1, exception="ValueError: boom", log=["a.log"], ts=T1),
+            job_started(1, ts=T5),
+            _job_error(1, log=["b.log"], ts=T6),
+        ]
+        apply_events(db, run, events)
+        db.commit()
+        job = _reload(db, run).jobs[0]
+        enriched = f"{TAIL_HEADER}b.log (last 4 of 4 bytes) ==\nboom"
+        job.traceback = enriched
+        job.error_message = f"ValueError: boom\n{job.error_message}"
+        db.commit()
+
+        replayed = apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.FAILED
+        assert job.traceback == enriched
+        assert job.error_message == "ValueError: boom\nError in rule solve:"
+        assert job.finished_at == T6.replace(tzinfo=None)
+        assert replayed.failures == []
 
 
 class TestApplyEventsBenchmark:
