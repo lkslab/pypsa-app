@@ -14,6 +14,7 @@ from runner import control
 from runner.backend import (
     HEARTBEAT_STALE,
     REASON_NEVER_STARTED,
+    REASON_UNREADABLE_EXIT,
     ShellBackend,
     build_backend,
 )
@@ -64,6 +65,14 @@ def _heartbeat_path(job_id: str = JOB_ID) -> str:
 
 def _cancelled_path(job_id: str = JOB_ID) -> str:
     return str(control.control_file(WORKDIR, job_id, control.CANCELLED_FILE))
+
+
+def _git_path(job_id: str = JOB_ID) -> str:
+    return str(control.control_file(WORKDIR, job_id, control.GIT_FILE))
+
+
+def _reason_path(job_id: str = JOB_ID) -> str:
+    return str(control.control_file(WORKDIR, job_id, control.REASON_FILE))
 
 
 def _console_path() -> str:
@@ -440,6 +449,19 @@ class TestCreateWorkdirBusyGuard:
         assert created is True
         assert status.job_id == JOB_ID
 
+    async def test_proceeds_when_the_sibling_exit_file_is_garbage(self) -> None:
+        transport = FakeTransport(live_on_spawn=True)
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
+        transport.files[_exit_path(SIBLING_ID)] = b"garbage"
+        backend = ShellBackend(transport, _config())
+
+        status, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is True
+        assert status.job_id == JOB_ID
+
 
 class TestStatus:
     async def test_maps_exitcode(self) -> None:
@@ -544,6 +566,142 @@ class TestStatus:
 
         with pytest.raises(JobNotFoundError):
             await backend.status(JOB_ID, WORKDIR)
+
+    @pytest.mark.parametrize(
+        ("exit_bytes", "code"),
+        [(b"0", 0), (b"137", 137), (b"-15", -15), (b" 2\n", 2)],
+    )
+    async def test_reads_a_valid_exit_code(self, exit_bytes: bytes, code: int) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = exit_bytes
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert (status.state, status.exit_code) == ("exited", code)
+
+    @pytest.mark.parametrize("exit_bytes", [b"", b"  \n"])
+    async def test_blank_exit_file_falls_through_to_the_heartbeat(
+        self, exit_bytes: bytes
+    ) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = exit_bytes
+        transport.touch(_heartbeat_path())
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "running"
+        assert transport.released == []
+
+    async def test_no_git_file_leaves_git_fields_unknown(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert (status.git_sha, status.git_dirty) == (None, None)
+
+    async def test_reads_a_well_formed_git_file(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        transport.files[_git_path()] = b'{"sha": "abc123", "dirty": true}'
+        backend = ShellBackend(transport, _config())
+
+        status = await backend.status(JOB_ID, WORKDIR)
+
+        assert (status.git_sha, status.git_dirty) == ("abc123", True)
+
+    @pytest.mark.parametrize("exit_bytes", [b"1\x00", b"garbage"])
+    async def test_unreadable_exit_file_is_exited_without_code(
+        self, exit_bytes: bytes, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = exit_bytes
+        backend = ShellBackend(transport, _config())
+
+        with caplog.at_level("WARNING", logger="runner.backend"):
+            status = await backend.status(JOB_ID, WORKDIR)
+
+        assert status.state == "exited"
+        assert status.exit_code is None
+        assert status.reason == REASON_UNREADABLE_EXIT
+        assert transport.released == [JOB_ID]
+        assert JOB_ID in caplog.text
+        assert control.EXIT_FILE in caplog.text
+        assert exit_bytes.decode().strip() not in caplog.text
+
+    async def test_unreadable_exit_file_keeps_the_reason_file(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"garbage"
+        transport.files[_reason_path()] = b"oom\n"
+        backend = ShellBackend(transport, _config())
+
+        with caplog.at_level("WARNING", logger="runner.backend"):
+            status = await backend.status(JOB_ID, WORKDIR)
+
+        assert (status.state, status.exit_code, status.reason) == (
+            "exited",
+            None,
+            "oom",
+        )
+        assert control.EXIT_FILE in caplog.text
+
+    @pytest.mark.parametrize("git_bytes", [b'{"sha": "ab', b"[]"])
+    async def test_corrupt_git_file_leaves_git_fields_unknown(
+        self, git_bytes: bytes, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        transport.files[_git_path()] = git_bytes
+        backend = ShellBackend(transport, _config())
+
+        with caplog.at_level("WARNING", logger="runner.backend"):
+            status = await backend.status(JOB_ID, WORKDIR)
+
+        assert (status.state, status.exit_code) == ("exited", 0)
+        assert (status.git_sha, status.git_dirty) == (None, None)
+        assert JOB_ID in caplog.text
+        assert control.GIT_FILE in caplog.text
+        assert git_bytes.decode() not in caplog.text
+
+    @pytest.mark.parametrize(
+        ("git_bytes", "expected"),
+        [
+            (b'{"sha": 5, "dirty": "yes"}', (None, None)),
+            (b'{"sha": "abc", "dirty": 1}', ("abc", None)),
+        ],
+    )
+    async def test_wrongly_typed_git_fields_are_unknown(
+        self,
+        git_bytes: bytes,
+        expected: tuple[str | None, bool | None],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        transport.files[_git_path()] = git_bytes
+        backend = ShellBackend(transport, _config())
+
+        with caplog.at_level("WARNING", logger="runner.backend"):
+            status = await backend.status(JOB_ID, WORKDIR)
+
+        assert (status.state, status.exit_code) == ("exited", 0)
+        assert (status.git_sha, status.git_dirty) == expected
+        assert JOB_ID in caplog.text
+        assert control.GIT_FILE in caplog.text
+        assert git_bytes.decode() not in caplog.text
 
 
 class TestTail:

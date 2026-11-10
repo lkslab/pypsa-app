@@ -62,6 +62,23 @@ async def test_status_tail_cancel_delete_round_trip(tmp_path: Path) -> None:
     assert deleted.status_code == 204
 
 
+async def test_status_of_a_corrupt_exit_file_is_200_exited(tmp_path: Path) -> None:
+    wd = workdir(tmp_path)
+    transport = FakeTransport()
+    transport.files[str(control.control_file(wd, "job-1", control.RUN_SCRIPT))] = (
+        b"#!/bin/bash\n"
+    )
+    transport.files[str(control.control_file(wd, "job-1", control.EXIT_FILE))] = (
+        b"garbage"
+    )
+    async with exec_host_http(backend(transport), projects_root=tmp_path) as http:
+        response = await http.get("/jobs/job-1", params={"workdir": wd})
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "exited"
+    assert response.json()["exit_code"] is None
+
+
 async def test_unknown_job_is_404(tmp_path: Path) -> None:
     wd = workdir(tmp_path)
     async with exec_host_http(projects_root=tmp_path) as http:
