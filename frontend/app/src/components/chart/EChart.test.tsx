@@ -5,7 +5,14 @@ import { EChart } from "./EChart"
 const setOption = vi.fn()
 const dispose = vi.fn()
 const resize = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose, resize }))
+const init = vi.fn(() => ({
+  setOption,
+  dispose,
+  resize,
+  on: vi.fn(),
+  off: vi.fn(),
+  getDom: vi.fn(),
+}))
 
 vi.mock("echarts", () => ({ init }))
 

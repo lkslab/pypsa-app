@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { inkOn, liftForDark, luminance, parseColor } from "./colour"
+import { inkOn, liftForDark, luminance, mix, parseColor } from "./colour"
 
 describe("colour maths", () => {
   it("parses hex, rgb and hsl, and rejects gradients", () => {
@@ -44,5 +44,14 @@ describe("colour maths", () => {
     expect(lifted).not.toBe("blue")
     expect(luminance(parseColor(lifted)!)).toBeGreaterThanOrEqual(0.2)
     expect(liftForDark("white")).toBe("white")
+  })
+})
+
+describe("mix", () => {
+  it("blends a toward b and leaves a alone when either is unparseable", () => {
+    expect(mix("#000000", "#ffffff", 0)).toBe("#000000")
+    expect(mix("#000000", "#ffffff", 1)).toBe("#ffffff")
+    expect(mix("#ff0000", "#0000ff", 0.5)).toBe("#800080")
+    expect(mix("#123456", "linear-gradient(red, blue)", 0.5)).toBe("#123456")
   })
 })

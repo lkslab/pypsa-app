@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { carrierColor } from "@/lib/registry/carriers"
+import { chartTheme } from "@/lib/registry/chart-tokens"
+import { mix } from "@/lib/registry/colour"
 import { compileChart } from "./index"
 import { compileOptions, fixture, objectItems, seriesOf } from "./test-fixtures"
 
@@ -25,7 +27,15 @@ describe("compileConversionGraph", () => {
     expect(Math.max(...nodes.map((n) => n.y ?? 0))).toBe(height - 48)
     const bus = nodes.find((n) => n.name === "electricity-Carrier")
     expect(bus).toMatchObject({ symbol: "circle", symbolSize: 22 })
-    expect(bus?.label).toMatchObject({ fontSize: 12, fontWeight: "bold" })
+    expect(bus?.label).toMatchObject({ fontSize: 12, fontWeight: 500 })
+    expect(bus?.itemStyle).toMatchObject({ borderColor: chartTheme(false).surface, borderWidth: 2 })
+    const part = nodes.find((n) => n.symbol !== "circle")
+    const hue = String(part?.itemStyle?.borderColor)
+    expect(part?.itemStyle).toMatchObject({ borderWidth: 1.15 })
+    expect(part?.itemStyle?.color).toBe(mix(hue, chartTheme(false).surface, 0.4))
+    expect(series.lineStyle).toMatchObject({ opacity: 0.45, width: 1.5, curveness: 0.25 })
+    expect(series.edgeSymbolSize).toBe(6)
+    expect(series.emphasis?.lineStyle).toMatchObject({ width: 3 })
     expect(bus?.itemStyle?.color).toBe(
       carrierColor("electricity-Carrier", payload.carriers ?? {}, false),
     )

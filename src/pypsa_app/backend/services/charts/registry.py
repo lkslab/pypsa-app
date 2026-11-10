@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.services.charts.currency import letter_currency, letter_notes
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
@@ -38,4 +39,10 @@ def render_definition(
     network_ids: Sequence[str],
 ) -> ChartPayload:
     """Draw the validated `definition` over `records`, aligned with `network_ids`."""
-    return SOURCES[definition.source].render(definition, records, network_ids)
+    payload = SOURCES[definition.source].render(definition, records, network_ids)
+    return payload.model_copy(
+        update={
+            "unit": letter_currency(payload.unit, records),
+            "notes": letter_notes(payload.notes, records),
+        }
+    )

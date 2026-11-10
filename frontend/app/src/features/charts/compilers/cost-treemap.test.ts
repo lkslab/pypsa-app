@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { ChartRenderResponse } from "@/lib/api/types"
 import { carrierColor } from "@/lib/registry/carriers"
 import { chartTheme } from "@/lib/registry/chart-tokens"
-import { inkOn } from "@/lib/registry/colour"
+import { inkOn, mix } from "@/lib/registry/colour"
 import { compileChart } from "./index"
 import { compileOptions, fixture, seriesOf, titlesOf } from "./test-fixtures"
 
@@ -32,7 +32,17 @@ describe("compileCostTreemap", () => {
     expect(panel.data).toHaveLength(1)
     const group = panel.data?.[0]
     expect(group?.name).toBe("AC")
-    expect(group?.itemStyle?.color).toBe(carrierColor("AC", payload.carriers ?? {}, false))
+    expect(group?.itemStyle?.color).toBe(
+      mix(carrierColor("AC", payload.carriers ?? {}, false), chartTheme(false).surface, 0.8),
+    )
+    expect(panel.levels?.[0].itemStyle).toMatchObject({ borderRadius: 5 })
+    expect(panel.levels?.[1].itemStyle).toMatchObject({ borderRadius: 5 })
+    expect(panel.levels?.[2].itemStyle).toMatchObject({ borderRadius: 3 })
+    expect(panel.label).toMatchObject({ position: "insideTopLeft", fontWeight: 500 })
+    expect(panel.label?.rich).toMatchObject({
+      amount: { fontSize: 9.5 },
+      share: { fontSize: 8.5 },
+    })
     const leaf = group?.children?.[0]
     expect(leaf?.name).toBe("gas")
     expect(leaf?.value).toBeGreaterThan(0)

@@ -10,6 +10,7 @@ import {
 } from "./axes"
 import { barLayout, barPanel } from "./bar"
 import { durationPanel } from "./duration-curve"
+import { axisScale, type AxisScale } from "./format"
 import { houseLegend } from "./legend"
 import { linePanel } from "./line"
 import {
@@ -107,9 +108,17 @@ function extent(panels: Panel[], form: FacetForm): [number, number] | null {
   return ZERO_FORMS.includes(form) ? [Math.min(low, 0), Math.max(high, 0)] : [low, high]
 }
 
-const withBounds = (axis: CartesianAxis, bounds: Bounds): CartesianAxis =>
+/** The shared bounds, with the shared scale's unit name and tick labels so every panel reads alike. */
+const withBounds = (axis: CartesianAxis, bounds: Bounds, scale: AxisScale): CartesianAxis =>
   axis.type === "value"
-    ? { ...axis, min: bounds.min, max: bounds.max, interval: bounds.interval }
+    ? {
+        ...axis,
+        name: scale.unit,
+        axisLabel: { ...axis.axisLabel, formatter: (value: number) => scale.format(value) },
+        min: bounds.min,
+        max: bounds.max,
+        interval: bounds.interval,
+      }
     : axis
 
 const withTimeExtent = (axis: CartesianAxis, first: string, last: string): CartesianAxis =>
@@ -151,9 +160,24 @@ export function compileFacets(
   const layout = BAR_FORMS.includes(form) ? barLayout(data, enc, style.nameFor) : undefined
   const categories = enc.time ? undefined : xLabels(data, enc)
   const horizontal = layout?.horizontal ?? false
+  // Value labels read the shared scale when they draw, after the panels fix it.
+  const shared: { scale?: AxisScale } = {}
+  const lone = seriesGroups(data, inner).length === 1
   const panels = values.map((value): Panel => {
     const part = filterRows(data, facet, value)
-    if (layout) return barPanel(part, inner, unit, style, { stacked, layout, cols, plotWidth })
+    if (layout) {
+      return barPanel(part, inner, unit, style, {
+        stacked,
+        layout,
+        cols,
+        plotWidth,
+        lone,
+        labelScale: () => {
+          if (!shared.scale) throw new Error("facet value labels read the scale before it was set")
+          return shared.scale
+        },
+      })
+    }
     if (form === "duration_curve") return durationPanel(part, inner, unit, style)
     return linePanel(part, inner, unit, style, {
       area: form === "area",
@@ -163,10 +187,12 @@ export function compileFacets(
     })
   })
 
-  const bounds = (() => {
-    const range = extent(panels, form)
-    return range ? niceBounds(range[0], range[1]) : undefined
-  })()
+  const range = extent(panels, form)
+  const bounds = range ? niceBounds(range[0], range[1]) : undefined
+  // One scale from the data extent (not the rounded-up bounds, so 990 MW stays MW as it does
+  // unfaceted), so tick labels and the one visible unit name agree.
+  const scale = axisScale(range ? Math.max(Math.abs(range[0]), Math.abs(range[1])) : 0, unit)
+  shared.scale = scale
   const stamps = enc.time
     ? panels.flatMap((panel) =>
         panel.series.flatMap((series) => points(series).map(([key]) => String(key))),
@@ -189,7 +215,7 @@ export function compileFacets(
     const top = Math.round(row * cell)
     const inset = cols === 1 && !horizontal && categories ? tiltInset(categories, plotWidth) : 0
     grids.push({
-      left: inset ? Math.max(inset, GRID_LEFT) : left,
+      left: inset ? Math.max(inset, GRID_LEFT) : col === 0 ? MARGIN_PX : left,
       width: pct(100 / cols - RIGHT_PCT),
       top: top + TITLE_PX + UNIT_PX,
       height: panelPx,
@@ -207,8 +233,8 @@ export function compileFacets(
     let yAxis: CartesianAxis = { ...panel.yAxis, gridIndex: i }
     // The value-axis side only: a duration curve's x is a value axis of shares.
     if (bounds) {
-      if (horizontal) xAxis = withBounds(xAxis, bounds)
-      else yAxis = withBounds(yAxis, bounds)
+      if (horizontal) xAxis = withBounds(xAxis, bounds, scale)
+      else yAxis = withBounds(yAxis, bounds, scale)
     }
     if (timeExtent) xAxis = withTimeExtent(xAxis, ...timeExtent)
     if (!keepsUnit) {

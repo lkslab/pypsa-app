@@ -4,24 +4,15 @@ import {
   breakAtHyphens,
   categoryAxis,
   clampHeight,
-  formatTick,
   goesHorizontal,
   GRID_LEFT,
   grid,
   niceBounds,
   tiltInset,
+  timeAxis,
+  valueAxis,
 } from "./axes"
-
-describe("formatTick", () => {
-  it("prints a readable tick for any magnitude", () => {
-    expect(formatTick(0)).toBe("0")
-    expect(formatTick(150000)).toBe("150,000")
-    expect(formatTick(12.345678)).toBe("12.3457")
-    expect(formatTick(1.1e-13)).toBe("1.1e-13")
-    expect(formatTick(2.5e7)).toBe("2.5e7")
-    expect(formatTick(-3)).toBe("-3")
-  })
-})
+import { axisScale } from "./format"
 
 describe("breakAtHyphens", () => {
   it("breaks a hyphenated word at the hyphen when it would not fit the label width", () => {
@@ -77,7 +68,7 @@ describe("tilted category labels", () => {
     const label = axis.axisLabel as { width: number }
     const inset = tiltInset(names, 300)
     const overhang =
-      Math.cos(Math.PI / 6) * Math.min(label.width, names[0].length * 12 * 0.55) -
+      Math.cos(Math.PI / 6) * Math.min(label.width, names[0].length * 11 * 0.55) -
       300 / names.length / 2
     expect(inset).toBeGreaterThanOrEqual(overhang)
     expect(grid({ horizontal: false, legendHeight: 0, leftInset: inset }).left).toBe(
@@ -92,5 +83,36 @@ describe("tilted category labels", () => {
 
   it("asks for no extra room when the labels sit flat", () => {
     expect(tiltInset(names, 640)).toBe(0)
+  })
+})
+
+describe("axis chrome by type", () => {
+  const theme = chartTheme(false)
+
+  it("gives category and time axes the spine and no split lines", () => {
+    const category = categoryAxis(["a", "b"], theme, { label: (id) => id, horizontal: false })
+    for (const axis of [category, timeAxis(theme)]) {
+      expect(axis.axisLine).toMatchObject({
+        show: true,
+        lineStyle: { color: theme.ink, width: 1.4 },
+      })
+      expect(axis.axisTick).toMatchObject({ length: 3.6 })
+      expect(axis.splitLine).toEqual({ show: false })
+      expect(axis.axisLabel).toMatchObject({ color: theme.muted, fontSize: 11 })
+    }
+  })
+
+  it("gives a value axis the pale grid at 0.86 and no line or ticks, muted labels and name", () => {
+    for (const horizontal of [false, true]) {
+      const axis = valueAxis(axisScale(5, "MW"), theme, { horizontal })
+      expect(axis.axisLine).toEqual({ show: false })
+      expect(axis.axisTick).toEqual({ show: false })
+      expect(axis.splitLine).toMatchObject({
+        show: true,
+        lineStyle: { color: theme.pale, width: 0.86 },
+      })
+      expect(axis.axisLabel).toMatchObject({ color: theme.muted, fontSize: 11 })
+      expect(axis.nameTextStyle).toMatchObject({ color: theme.muted, fontSize: 11 })
+    }
   })
 })

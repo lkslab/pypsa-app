@@ -85,7 +85,7 @@ GRANDFATHERED: dict[tuple[str, str], int] = {
     ("pypsa_app.backend.services.charts.aggregate", "compute_statistics"): 3,
     ("pypsa_app.backend.services.charts.cache", "ENGINE_SALT"): 1,
     ("pypsa_app.backend.services.charts.limits", "MAX_ROWS"): 2,
-    ("pypsa_app.backend.services.charts.sources.cost_treemap", "pair_frame"): 2,
+    ("pypsa_app.backend.services.charts.sources.cost_treemap", "pair_frame"): 1,
     ("pypsa_app.backend.services.charts.sources.statistics", "compute_statistics"): 2,
     ("pypsa_app.backend.services.llm.catalogue", "probe_model"): 1,
     ("pypsa_app.backend.services.networks.export", "FileResponse"): 1,

@@ -5,17 +5,33 @@ import type { LegendComponentOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { ChartStyle } from "../style"
 import { seriesDimension } from "./series"
+import { FONT, textStyle } from "./theme"
 import type { Encoding, Panel } from "./types"
 
-const FONT_SIZE = 12
-const ITEM_WIDTH = 12
-const ITEM_HEIGHT = 12
-const ITEM_GAP = 14
+const FONT_SIZE = FONT.text
+const ITEM_WIDTH = 10
+const ITEM_HEIGHT = 10
+const ITEM_GAP = 12
 const PADDING = 5
 /** ECharts' fixed gap between a swatch and its label. */
 const ICON_TEXT_GAP = 5
-/** Width of one character in em, a sans face's mixed-case average with a little margin. */
-const CHAR_EM = 0.55
+/** Advance widths in em by glyph class, set above measured averages so the estimate errs high. */
+const GLYPH_EM: [RegExp, number][] = [
+  [/[A-Z]/, 0.74],
+  [/[0-9]/, 0.58],
+  [/[mw]/, 0.84],
+  [/[ijl'.,:| ]/, 0.28],
+  [/[ftr()-]/, 0.33],
+  [/[a-z]/, 0.57],
+]
+const OTHER_GLYPH_EM = 0.8
+
+/** The px `text` takes in the house face at `fontSize`, estimated glyph by glyph, rounded up. */
+function textWidth(text: string, fontSize: number): number {
+  let em = 0
+  for (const glyph of text) em += GLYPH_EM.find(([of]) => of.test(glyph))?.[1] ?? OTHER_GLYPH_EM
+  return Math.ceil(em * fontSize)
+}
 
 /** The rows the house legend wraps `labels` into at `width`. */
 export function legendRows(labels: string[], width: number): number {
@@ -24,7 +40,7 @@ export function legendRows(labels: string[], width: number): number {
   let rows = 1
   let used = 0
   for (const label of labels) {
-    const item = ITEM_WIDTH + ICON_TEXT_GAP + Math.ceil(label.length * CHAR_EM * FONT_SIZE)
+    const item = ITEM_WIDTH + ICON_TEXT_GAP + textWidth(label, FONT_SIZE)
     const next = used === 0 ? item : used + ITEM_GAP + item
     if (used > 0 && next > usable) {
       rows += 1
@@ -59,7 +75,7 @@ export function houseLegend(
   return {
     legend: {
       type: "plain",
-      icon: "roundRect",
+      icon: "rect",
       itemWidth: ITEM_WIDTH,
       itemHeight: ITEM_HEIGHT,
       itemGap: ITEM_GAP,
@@ -68,7 +84,8 @@ export function houseLegend(
       left: 0,
       data: names,
       formatter: (name: string) => nameFor(name),
-      textStyle: { color: theme.ink, fontSize: FONT_SIZE },
+      itemStyle: { borderColor: theme.ink, borderWidth: 1 },
+      textStyle: textStyle(theme),
     },
     height: legendHeight(legendRows(names.map(nameFor), width)),
   }

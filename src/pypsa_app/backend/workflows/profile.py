@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from knowledge import Model
 
@@ -73,6 +73,8 @@ class WorkflowProfile(_Frozen):
     display_name: str
     repo_url: str
     pinned_ref: str
+    # ISO 4217 code of the model's costs, three upper-case letters.
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     retrieved_inputs: tuple[str, ...] = ()
     knowledge_model: Model | None = None
     config: ConfigLayout = GENERIC_CONFIG

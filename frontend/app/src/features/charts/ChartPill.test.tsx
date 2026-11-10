@@ -12,7 +12,15 @@ import { ChartPill, type ChartPillActions } from "./ChartPill"
 
 const setOption = vi.fn()
 const getDataURL = vi.fn(() => "data:image/png;base64,x")
-const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn(), getDataURL }))
+const init = vi.fn(() => ({
+  setOption,
+  dispose: vi.fn(),
+  resize: vi.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+  getDom: vi.fn(),
+  getDataURL,
+}))
 vi.mock("echarts", () => ({ init }))
 
 afterEach(() => {

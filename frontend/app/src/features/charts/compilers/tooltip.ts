@@ -1,12 +1,14 @@
-/** Tooltips showing display names and `formatTick(value) + " " + unit`: an axis trigger with a header line, or one item. */
+/** Tooltips showing display names and scaled amounts: an axis trigger with a header line, or one item. */
 import type {
   DefaultLabelFormatterCallbackParams,
   TooltipComponentFormatterCallbackParams,
   TooltipComponentOption,
 } from "echarts"
+import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { ChartStyle } from "../style"
-import { formatTick } from "./axes"
+import { quantityParts } from "./format"
 import { seriesDimension, xDimension } from "./series"
+import { tooltipCard } from "./theme"
 import type { Encoding } from "./types"
 
 export type TooltipParams = DefaultLabelFormatterCallbackParams
@@ -17,7 +19,8 @@ export const escapeHtml = (text: string): string =>
 /** The number in bold with the unit beside it; a dash for a missing value. */
 export function formatValue(value: number | null, unit: string | null | undefined): string {
   if (value === null) return "<b>–</b>"
-  return `<b>${formatTick(value)}</b>${unit ? ` ${escapeHtml(unit)}` : ""}`
+  const parts = quantityParts(value, unit)
+  return `${parts.number ? `<b>${parts.number}</b>` : ""}${parts.unit ? ` ${escapeHtml(parts.unit)}` : ""}`
 }
 
 /** A point's number: the value itself, or slot `index` of a pair or triple; null for anything else. */
@@ -34,6 +37,7 @@ export function numberAt(p: TooltipParams, index: number): number | null {
 const marker = (p: TooltipParams): string => (typeof p.marker === "string" ? p.marker : "")
 
 export interface AxisTooltipSpec {
+  theme: ChartTheme
   pointer: "shadow" | "cross"
   /** The header line from the first point under the pointer. */
   header: (first: TooltipParams) => string
@@ -45,24 +49,31 @@ export interface AxisTooltipSpec {
 }
 
 export function axisTooltip(spec: AxisTooltipSpec): TooltipComponentOption {
-  const line = (p: TooltipParams) => {
+  const text = (p: TooltipParams) => {
     const name = escapeHtml(spec.series(p))
     return `${marker(p)}${name ? `${name} ` : ""}${formatValue(numberAt(p, spec.valueIndex), spec.unit)}`
   }
+  // The mount bolds the row whose data-series matches the hovered series.
+  const row = (p: TooltipParams) => `<div data-series="${p.seriesIndex}">${text(p)}</div>`
   return {
+    ...tooltipCard(spec.theme),
     trigger: "axis",
     axisPointer:
       spec.pointer === "cross" ? { type: "cross", animation: false } : { type: "shadow" },
     formatter: (params: TooltipComponentFormatterCallbackParams) => {
-      if (!Array.isArray(params)) return line(params)
+      if (!Array.isArray(params)) return text(params)
       if (params.length === 0) return ""
-      return [escapeHtml(spec.header(params[0])), ...params.map(line)].join("<br/>")
+      return escapeHtml(spec.header(params[0])) + params.map(row).join("")
     },
   }
 }
 
-export function itemTooltip(line: (p: TooltipParams) => string): TooltipComponentOption {
+export function itemTooltip(
+  line: (p: TooltipParams) => string,
+  theme: ChartTheme,
+): TooltipComponentOption {
   return {
+    ...tooltipCard(theme),
     trigger: "item",
     formatter: (params: TooltipComponentFormatterCallbackParams) => {
       const p = Array.isArray(params) ? params[0] : params
@@ -89,6 +100,7 @@ export function tableTooltip(
   const x = xDimension(enc)
   const series = seriesDimension(enc)
   return axisTooltip({
+    theme: style.theme,
     pointer,
     header: header ?? ((first) => (enc.time ? timeLabel(first) : style.nameFor(first.name, x))),
     series: (p) => (enc.series ? style.nameFor(p.seriesName ?? "", series) : ""),

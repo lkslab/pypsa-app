@@ -1,9 +1,10 @@
 /** Cost treemaps: groups with their members inside, sized by value; revenues (negative values) get a panel of their own below. */
 import type { TitleComponentOption, TreemapSeriesOption } from "echarts"
-import { inkOn } from "@/lib/registry/colour"
+import { inkOn, mix } from "@/lib/registry/colour"
 import type { ChartStyle } from "../style"
-import { clampHeight, GRID_LEFT, GRID_RIGHT } from "./axes"
-import { applyTheme, groundStyle, titleStyle } from "./theme"
+import { clampHeight, GRID_LEFT } from "./axes"
+import { formatQuantity, formatShare } from "./format"
+import { applyTheme, CHART_FONT, FONT, groundStyle, textStyle, titleStyle } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, CompileOptions, PayloadOf } from "./types"
 
@@ -19,6 +20,10 @@ const GAP_PX = 16
 const EDGE_PX = 12
 /** Vertical inset of a panel title above its treemap. */
 const TITLE_INSET = 8
+/** How far a group is washed toward the surface. */
+const GROUP_WASH = 0.8
+const LEAF_RADIUS = 3
+const GROUP_RADIUS = 5
 const LABEL_DARK = "#0b0b0b"
 const LABEL_LIGHT = "#ffffff"
 
@@ -47,6 +52,7 @@ function panel(
   items: Leaf[],
   style: ChartStyle,
   nameOf: (name: string) => string,
+  unit: string | null | undefined,
   top: number,
   height: number,
 ): TreemapSeriesOption {
@@ -65,11 +71,30 @@ function panel(
     else
       groups.set(group.name, {
         name: group.name,
-        itemStyle: { color: style.colorFor(group.name, group.dimension) },
+        itemStyle: {
+          color: mix(style.colorFor(group.name, group.dimension), style.theme.surface, GROUP_WASH),
+        },
         children: [leaf],
       })
   }
   const ground = groundStyle(style.theme)
+  const total = items.reduce((sum, { value }) => sum + Math.abs(value), 0)
+  const labelText = (p: { name: string; value?: unknown }) => {
+    const value = Array.isArray(p.value) ? Number(p.value[0]) : Number(p.value)
+    const share = total > 0 ? formatShare((100 * value) / total) : ""
+    return `${nameOf(p.name)}  {amount|${formatQuantity(value, unit)}} {share|${share}}`
+  }
+  const rich = {
+    // Bottom-aligned, so the smaller segments share the name's baseline instead of floating on its centre.
+    amount: { fontFamily: CHART_FONT, fontSize: FONT.amount, verticalAlign: "bottom" as const },
+    share: {
+      fontFamily: CHART_FONT,
+      fontSize: FONT.credit,
+      verticalAlign: "bottom" as const,
+      padding: [0, 0, 0, 4],
+    },
+  }
+  const labelChrome = { ...textStyle(style.theme), fontWeight: FONT.emphasis, rich }
   return {
     type: "treemap",
     name,
@@ -77,22 +102,30 @@ function panel(
     top,
     height,
     left: GRID_LEFT,
-    right: GRID_RIGHT,
+    right: GRID_LEFT,
     roam: false,
     nodeClick: false,
     breadcrumb: { show: false },
     itemStyle: ground,
-    label: { show: true, formatter: (p) => nameOf(p.name) },
+    label: {
+      ...labelChrome,
+      show: true,
+      position: "insideTopLeft",
+      formatter: labelText,
+    },
     // A group header is drawn on the page ground, so it keeps the theme ink.
     upperLabel: {
+      ...labelChrome,
       show: true,
       height: 20,
+      position: "insideLeft",
       color: style.theme.ink,
-      formatter: (p) => nameOf(p.name),
+      formatter: labelText,
     },
     levels: [
-      { itemStyle: { gapWidth: 3, borderWidth: 0, ...ground } },
-      { itemStyle: { gapWidth: 1, borderWidth: 0, ...ground } },
+      { itemStyle: { gapWidth: 3, borderWidth: 0, borderRadius: GROUP_RADIUS, ...ground } },
+      { itemStyle: { gapWidth: 1, borderWidth: 0, borderRadius: GROUP_RADIUS, ...ground } },
+      { itemStyle: { gapWidth: 0, borderWidth: 0, borderRadius: LEAF_RADIUS } },
     ],
   }
 }
@@ -122,8 +155,17 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
       {
         tooltip: itemTooltip(
           (p) => `${escapeHtml(nameOf(p.name))} ${formatValue(numberAt(p, 0), unit)}`,
+          style.theme,
         ),
-        series: panel(only.title, only.items, style, nameOf, 0, height - EDGE_PX),
+        series: panel(
+          only.title,
+          only.items,
+          style,
+          nameOf,
+          unit,
+          TITLE_INSET,
+          height - EDGE_PX - TITLE_INSET,
+        ),
       },
       style.theme,
     )
@@ -142,12 +184,12 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
       id: `panel-${index}`,
       text: entry.title,
       left: GRID_LEFT,
-      top: top + TITLE_INSET / 2,
+      top: top + TITLE_INSET,
       textStyle: titleStyle(style.theme),
     })
     top += TITLE_PX
     const panelHeight = Math.round(entry.wanted * scale)
-    series.push(panel(entry.title, entry.items, style, nameOf, top, panelHeight))
+    series.push(panel(entry.title, entry.items, style, nameOf, unit, top, panelHeight))
     top += panelHeight + GAP_PX
   })
   const option = applyTheme(
@@ -156,6 +198,7 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
       tooltip: itemTooltip(
         (p) =>
           `${escapeHtml(`${p.seriesName ?? ""} · ${nameOf(p.name)}`)} ${formatValue(numberAt(p, 0), unit)}`,
+        style.theme,
       ),
       series,
     },

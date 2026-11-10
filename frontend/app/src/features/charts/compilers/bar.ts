@@ -1,5 +1,6 @@
 /** Bars: one bar per x category, one series per series value; many or long categories flip the chart horizontal. */
 import type { BarSeriesOption } from "echarts"
+import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import { isCarrierDimension, type ChartStyle } from "../style"
 import {
   BAR_MAX_WIDTH,
@@ -13,18 +14,21 @@ import {
   tiltInset,
   valueAxis,
 } from "./axes"
+import { axisScale, formatNumber, type AxisScale } from "./format"
 import { houseLegendFor } from "./legend"
 import {
   align,
+  maxMagnitude,
   partition,
   seriesDimension,
   seriesGroups,
+  stackMagnitude,
   xDimension,
   xLabels,
   type Encoding,
   type Frame,
 } from "./series"
-import { applyTheme } from "./theme"
+import { applyTheme, FONT, groundStrip, INK, textStyle } from "./theme"
 import { tableTooltip } from "./tooltip"
 import type { Compiled, CompileOptions, Panel, TablePayload } from "./types"
 
@@ -63,6 +67,37 @@ export interface BarPanelSpec {
   cols?: number
   /** The px width of the panel's plot, for the category label slots. */
   plotWidth?: number
+  /** Whether the whole table holds one series, so the panel labels its bars; defaults to this panel's own series count. */
+  lone?: boolean
+  /** The scale the value labels divide by, read when a label draws; defaults to the panel's own axis scale. */
+  labelScale?: () => AxisScale
+}
+
+/** A muted value label past the bar end, inside the end for a negative bar; hidden where labels would overprint. */
+function valueLabels(
+  item: BarSeriesOption,
+  horizontal: boolean,
+  scale: () => AxisScale,
+  theme: ChartTheme,
+): void {
+  const label = (position: "right" | "top" | "insideLeft" | "insideBottom") => ({
+    show: true,
+    ...textStyle(theme, FONT.amount, theme.muted),
+    position,
+    formatter: (p: { value?: unknown }) =>
+      typeof p.value === "number" ? formatNumber(p.value / scale().divisor) : "",
+  })
+  const outward = horizontal ? "right" : "top"
+  const inward = horizontal ? "insideLeft" : "insideBottom"
+  item.label = label(outward)
+  item.labelLayout = { hideOverlap: true }
+  item.data = (item.data ?? []).map((entry) => {
+    const value =
+      entry !== null && typeof entry === "object" && "value" in entry ? entry.value : entry
+    if (typeof value !== "number" || value >= 0) return entry
+    const base = entry !== null && typeof entry === "object" && "value" in entry ? entry : { value }
+    return { ...base, label: label(inward) }
+  })
 }
 
 /** One bar panel over `enc.x` with one series per `enc.series` value; without a series column the bars share one colour, or take their carrier's colour when the category is a carrier. */
@@ -77,7 +112,13 @@ export function barPanel(
   const groups = seriesGroups(frame, enc)
   const x = xDimension(enc)
   const seriesDim = seriesDimension(enc)
-  const series = groups.map(({ name, frame: part }): BarSeriesOption => {
+  const theme = style.theme
+  const scale = axisScale(spec.stacked ? stackMagnitude(frame, enc) : maxMagnitude(frame), unit)
+  const lone = !spec.stacked && (spec.lone ?? groups.length === 1)
+  const border = spec.stacked
+    ? { borderColor: theme.surface, borderWidth: INK.seam, borderRadius: 0 }
+    : { borderColor: theme.ink, borderWidth: INK.edge, borderRadius: INK.radius }
+  const series = groups.map(({ name, frame: part }, index): BarSeriesOption => {
     const values = align(part, enc, categories)
     const item: BarSeriesOption = {
       type: "bar",
@@ -86,10 +127,11 @@ export function barPanel(
       emphasis: { focus: "series" },
     }
     if (enc.series) {
-      item.itemStyle = { color: style.colorFor(name, seriesDim) }
+      item.itemStyle = { ...border, color: style.colorFor(name, seriesDim) }
       item.data = values
     } else if (isCarrierDimension(x)) {
       item.colorBy = "data"
+      item.itemStyle = border
       item.data = categories.map((category, i) => ({
         name: category,
         value: values[i],
@@ -97,22 +139,28 @@ export function barPanel(
       }))
     } else {
       // One series, and the category is no carrier: colour would encode nothing, so one hue.
-      item.itemStyle = { color: style.colorFor(name, seriesDim) }
+      item.itemStyle = { ...border, color: style.colorFor(name, seriesDim) }
       item.data = values
     }
     if (spec.stacked) {
       item.stack = "total"
       item.stackStrategy = "samesign"
     }
+    if (lone) valueLabels(item, horizontal, spec.labelScale ?? (() => scale), theme)
+    if (index === 0) item.markLine = groundStrip(theme, horizontal)
     return item
   })
-  const category = categoryAxis(categories, style.theme, {
-    horizontal,
-    cols: spec.cols,
-    plotWidth: spec.plotWidth,
-    label: (id) => style.nameFor(id, x),
-  })
-  const value = valueAxis(unit, style.theme, { horizontal })
+  const category = {
+    ...categoryAxis(categories, theme, {
+      horizontal,
+      cols: spec.cols,
+      plotWidth: spec.plotWidth,
+      label: (id) => style.nameFor(id, x),
+    }),
+    // The ground strip stands in for the spine.
+    axisLine: { show: false },
+  }
+  const value = valueAxis(scale, theme, { horizontal })
   return {
     xAxis: horizontal ? value : category,
     yAxis: horizontal ? category : value,

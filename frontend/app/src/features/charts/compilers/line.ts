@@ -11,18 +11,21 @@ import {
   timeAxis,
   valueAxis,
 } from "./axes"
+import { axisScale } from "./format"
 import { houseLegendFor } from "./legend"
 import {
   align,
+  maxMagnitude,
   pairs,
   seriesDimension,
   seriesGroups,
+  stackMagnitude,
   xDimension,
   xLabels,
   type Encoding,
   type Frame,
 } from "./series"
-import { applyTheme } from "./theme"
+import { applyTheme, INK } from "./theme"
 import { tableTooltip } from "./tooltip"
 import type { Compiled, CompileOptions, Panel, TablePayload } from "./types"
 
@@ -61,11 +64,12 @@ export function linePanel(
       // Samesign: withdrawal stacks below zero instead of cancelling supply.
       item.stack = "total"
       item.stackStrategy = "samesign"
-      item.areaStyle = { color }
+      item.areaStyle = { color, opacity: INK.stackOpacity }
+      item.lineStyle = { color: style.theme.surface, width: INK.seam }
     }
     return item
   })
-  const xAxis = enc.time
+  const base = enc.time
     ? timeAxis(style.theme)
     : categoryAxis(categories, style.theme, {
         horizontal: false,
@@ -73,9 +77,14 @@ export function linePanel(
         plotWidth: spec.plotWidth,
         label: (id) => style.nameFor(id, xDimension(enc)),
       })
+  // Negative values must not drag the spine and ticks to zero mid-plot: keep them at the plot edge with the labels.
+  const xAxis = { ...base, axisLine: { ...base.axisLine, onZero: false } }
   return {
     xAxis,
-    yAxis: valueAxis(unit, style.theme),
+    yAxis: valueAxis(
+      axisScale(spec.area ? stackMagnitude(frame, enc) : maxMagnitude(frame), unit),
+      style.theme,
+    ),
     series,
     legend: enc.series ? groups.map((group) => group.name) : [],
   }

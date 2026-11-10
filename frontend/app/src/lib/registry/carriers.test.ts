@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 import type { ChartRenderResponse, ComponentDataResponse, NetworkDetail } from "@/lib/api/types"
-import { CARRIER_ALIASES, buildCarrierMap, carrierColor, carrierName, hashColor } from "./carriers"
+import {
+  CARRIER_ALIASES,
+  buildCarrierMap,
+  carrierColor,
+  carrierName,
+  displayName,
+  hashColor,
+} from "./carriers"
+import names from "./carrier-names.json"
 import { CARRIER_TOKENS } from "./chart-tokens"
 import { liftForDark } from "./colour"
 
@@ -73,18 +81,34 @@ describe("carrierColor", () => {
 })
 
 describe("carrierName", () => {
-  it("resolves the record's nice_name, then the token, then humanizes the id", () => {
+  it("resolves the record's nice_name, then the token, then the raw id", () => {
     expect(carrierName("solar", { solar: { nice_name: "Sun" } })).toBe("Sun")
     expect(carrierName("solar", { solar: { nice_name: null } })).toBe(CARRIER_TOKENS.solar.niceName)
     expect(carrierName("solar", { solar: { nice_name: "" } })).toBe(CARRIER_TOKENS.solar.niceName)
     expect(carrierName("solar", {})).toBe(CARRIER_TOKENS.solar.niceName)
     expect(carrierName("Wind Onshore", {})).toBe(CARRIER_TOKENS.onwind.niceName)
     expect(carrierName("mystery", {})).toBe("Mystery")
+    expect(carrierName("foo bar", {})).toBe("Foo bar")
   })
 
   it("drops the -Carrier suffix from a humanized name", () => {
     expect(carrierName("solar-Carrier", {})).toBe(CARRIER_TOKENS.solar.niceName)
-    expect(carrierName("foo bar-Carrier", {})).toBe("Foo Bar")
+    expect(carrierName("foo bar-Carrier", {})).toBe("Foo bar")
+  })
+})
+
+describe("display names", () => {
+  it.each(names.examples as { name: string; dimension: string; expected: string }[])(
+    "$name on $dimension is $expected",
+    ({ name, dimension, expected }) => {
+      expect(displayName(name, dimension)).toBe(expected)
+    },
+  )
+
+  it("applies the rules to a record's nice_name and passes the dimension through", () => {
+    expect(carrierName("x", { x: { nice_name: "urban central heat" } })).toBe("District heat")
+    expect(carrierName("AC", {}, "bus_carrier")).toBe("Electricity")
+    expect(carrierName("AC", {})).toBe("AC")
   })
 })
 

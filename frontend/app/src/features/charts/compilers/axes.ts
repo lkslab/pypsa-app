@@ -1,7 +1,8 @@
 /** Axes, grid margins, tick formatting and nice bounds shared by the cartesian compilers. */
 import type { GridComponentOption, XAXisComponentOption, YAXisComponentOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
-import { axisChrome } from "./theme"
+import type { AxisScale } from "./format"
+import { categoryAxisChrome, FONT, valueAxisChrome } from "./theme"
 
 /** An axis the compilers place on either side: the shape the x and y option types share. */
 export type CartesianAxis = XAXisComponentOption & YAXisComponentOption
@@ -18,7 +19,7 @@ const UNIT_BAND = 36
 export const DEFAULT_HEIGHT = 360
 export const MIN_HEIGHT = 240
 export const MAX_HEIGHT = 960
-const LABEL_FONT = 12
+const LABEL_FONT = FONT.text
 /** Estimated glyph width as a share of the font size. */
 const GLYPH_EM = 0.55
 /** The shared horizontal grid insets, so every form keeps the same margin to the canvas edge. */
@@ -61,15 +62,6 @@ export function grid(opts: {
   }
 }
 
-/** A readable tick for any magnitude: exponent form where decimals would print noise or run long. */
-export function formatTick(value: number): string {
-  if (value === 0) return "0"
-  const abs = Math.abs(value)
-  if (abs < 1e-4 || abs >= 1e6)
-    return value.toExponential(1).replace(/\.0e/, "e").replace("e+", "e")
-  return value.toLocaleString("en-US", { maximumFractionDigits: 4 })
-}
-
 /** Breaks a hyphenated word that would not fit `width` after its hyphens, since ECharts wraps only at spaces. */
 export function breakAtHyphens(name: string, width: number | undefined, fontSize: number): string {
   if (width === undefined || !name.includes("-")) return name
@@ -90,20 +82,21 @@ export function breakAtHyphens(name: string, width: number | undefined, fontSize
 
 /** A value axis; the unit sits below a horizontal one and above a vertical one, left-aligned at the axis line. */
 export function valueAxis(
-  unit: string | null | undefined,
+  scale: AxisScale,
   theme: ChartTheme,
   opts: { horizontal?: boolean } = {},
 ): CartesianAxis {
-  const chrome = axisChrome(theme)
+  const chrome = valueAxisChrome(theme)
   const base: CartesianAxis = {
     type: "value",
-    name: unit ?? "",
+    name: scale.unit,
     axisLine: chrome.axisLine,
-    splitLine: { lineStyle: { ...chrome.splitLine.lineStyle, opacity: 0.4 } },
+    axisTick: chrome.axisTick,
+    splitLine: chrome.splitLine,
     axisLabel: {
       ...chrome.axisLabel,
       hideOverlap: true,
-      formatter: (value: number) => formatTick(value),
+      formatter: (value: number) => scale.format(value),
     },
     nameTextStyle: chrome.nameTextStyle,
   }
@@ -144,13 +137,14 @@ export function categoryAxis(
   theme: ChartTheme,
   opts: CategoryLabels,
 ): CartesianAxis {
-  const chrome = axisChrome(theme)
+  const chrome = categoryAxisChrome(theme)
   const cols = opts.cols ?? 1
   const base: CartesianAxis = {
     type: "category",
     data: categories,
-    axisTick: { alignWithLabel: true },
+    axisTick: { ...chrome.axisTick, alignWithLabel: true },
     axisLine: chrome.axisLine,
+    splitLine: chrome.splitLine,
     nameTextStyle: chrome.nameTextStyle,
   }
   const formatter = (value: string) => opts.label(value)
@@ -163,7 +157,9 @@ export function categoryAxis(
       axisLabel: { ...chrome.axisLabel, hideOverlap: true, ...slot, formatter },
     }
   }
-  if (cols > 1) {
+  const room = slotRoom(categories, opts.plotWidth)
+  // Facet panels tilt only when their slot is too narrow for a flat label.
+  if (cols > 1 && (opts.plotWidth === undefined || room < MIN_SLOT)) {
     return {
       ...base,
       axisLabel: {
@@ -176,7 +172,6 @@ export function categoryAxis(
       },
     }
   }
-  const room = slotRoom(categories, opts.plotWidth)
   if (room < MIN_SLOT) {
     // Too narrow to give each label a slot: tilt them and let ECharts drop any that would still overprint.
     return {
@@ -208,11 +203,13 @@ export function categoryAxis(
 
 /** A time axis whose labels say only what the zoom level needs. */
 export function timeAxis(theme: ChartTheme): CartesianAxis {
-  const chrome = axisChrome(theme)
+  const chrome = categoryAxisChrome(theme)
   return {
     type: "time",
     axisLine: chrome.axisLine,
-    splitLine: { show: false },
+    axisTick: chrome.axisTick,
+    splitLine: chrome.splitLine,
+    nameTextStyle: chrome.nameTextStyle,
     axisLabel: {
       ...chrome.axisLabel,
       hideOverlap: true,

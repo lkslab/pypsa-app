@@ -97,3 +97,24 @@ export function panelValues(frame: Frame, facet: string, order?: string[]): stri
   const wanted = [...new Set(order)].filter((value) => seen.includes(value))
   return [...wanted, ...seen.filter((value) => !wanted.includes(value))]
 }
+
+/** The largest |value| of `frame`, or 0 without a finite value. */
+export function maxMagnitude(frame: Frame): number {
+  return finiteValues(frame).reduce((max, value) => Math.max(max, Math.abs(value)), 0)
+}
+
+/** The largest per-x stack of either sign (samesign stacking; one `total` stack without an x), or 0 without a finite value. */
+export function stackMagnitude(frame: Frame, enc: Encoding): number {
+  const x = enc.x ? columnIndex(frame, enc.x) : -1
+  const values = columnIndex(frame, VALUE)
+  const up = new Map<string, number>()
+  const down = new Map<string, number>()
+  for (const row of frame.rows) {
+    const value = finite(row[values])
+    if (value === null) continue
+    const sums = value < 0 ? down : up
+    const key = x < 0 ? TOTAL : label(row[x])
+    sums.set(key, (sums.get(key) ?? 0) + Math.abs(value))
+  }
+  return Math.max(0, ...up.values(), ...down.values())
+}

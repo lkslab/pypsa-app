@@ -25,8 +25,8 @@ describe("compileHeatmap", () => {
       (compileOptions(payload, true).width - Number(grid.left) - Number(grid.right)) / 2
     const barBox = 140 + (highEnd.length + lowEnd.length) * 7 + 2 * 10
     expect(Number(map.left) + barBox / 2).toBeCloseTo(plotMid, 0)
-    expect(typeof map.formatter === "function" && map.formatter(1234.5, 0)).toBe("1,230 MW")
-    expect(typeof map.formatter === "function" && map.formatter(-32547.6281, 0)).toBe("-32,500 MW")
+    expect(typeof map.formatter === "function" && map.formatter(1234.5, 0)).toBe("1.23 GW")
+    expect(typeof map.formatter === "function" && map.formatter(-32547.6281, 0)).toBe("-32.5 GW")
     const [series] = seriesOf(option)
     if (series.type !== "heatmap") throw new Error("expected a heatmap series")
     expect(series.data?.[0]).toEqual([0, 0, -399.6077327])
@@ -35,7 +35,7 @@ describe("compileHeatmap", () => {
     expect(members).toHaveLength(4)
     expect(members?.[0]).toBe("Bremen Converter")
     expect(y.inverse).toBe(true)
-    // 120 + 28 * 4 = 232, clamped to the minimum.
+    // 128 + 28 * 4 = 240, clamped to the minimum.
     expect(height).toBe(240)
   })
 
