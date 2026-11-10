@@ -326,6 +326,11 @@ class Settings(BaseSettings):
         return self.mode == "server"
 
     @property
+    def serves_publicly(self) -> bool:
+        """The CLI binds all interfaces, opens no browser and adopts no TARGET."""
+        return self.mode == "server"
+
+    @property
     def auth_enabled(self) -> bool:
         """Auth is on in server mode, off in local mode."""
         return self.mode == "server"

@@ -26,7 +26,7 @@ from pypsa_app.backend.settings import (
     SERVER_ONLY_FIELDS,
     Settings,
 )
-from pypsa_app.cli import main
+from pypsa_app.cli import _redact_url, main
 from tests.support.git import mark_checkout
 from tests.support.settings import settings_override
 
@@ -115,6 +115,13 @@ def test_server_mode_binds_all_interfaces_and_opens_no_browser(cli):
     assert browser_url(calls) is None
 
 
+def test_mode_local_in_env_binds_loopback_and_opens_browser(cli):
+    os.environ["MODE"] = "local"
+    calls = cli()
+    assert calls.uvicorn.call_args.kwargs["host"] == "127.0.0.1"
+    assert browser_url(calls) == "http://127.0.0.1:8000/"
+
+
 def test_no_browser_flag_suppresses_the_browser(cli):
     calls = cli("--no-browser")
     assert calls.uvicorn.called
@@ -181,6 +188,56 @@ def test_info_prints_version_and_exits_without_serving(cli):
     assert "DATABASE_URL" in calls.result.output
     assert "REDIS_URL" in calls.result.output
     assert not calls.uvicorn.called
+
+
+def test_info_shows_not_set_for_an_unset_key(cli):
+    calls = cli("--info")
+    assert "REDIS_URL: (not set)" in calls.result.output
+    assert not calls.uvicorn.called
+
+
+def test_database_password_is_masked_in_banner_and_info(cli):
+    os.environ["MODE"] = "server"
+    os.environ["DATABASE_URL"] = "postgresql://u:secret@h/db"
+    for args in (["--no-browser"], ["--info"]):
+        output = cli(*args).result.output
+        assert "secret" not in output
+        assert "postgresql://u:***@h/db" in output
+
+
+def test_redis_password_is_masked_in_info(cli):
+    os.environ["REDIS_URL"] = "redis://:pw@r:6379/0"
+    output = cli("--info").result.output
+    assert "redis://:***@r:6379/0" in output
+    assert ":pw@" not in output
+
+
+def test_banner_shows_derived_sqlite_url_in_local(
+    cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    output = cli("--data-dir", tmp_path, "--no-browser").result.output
+    assert f"sqlite:///{tmp_path.resolve()}/pypsa-app.db" in output
+    assert "Not configured" not in output
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("postgresql://u:secret@h/db", "postgresql://u:***@h/db"),
+        ("redis://:pw@r:6379/0", "redis://:***@r:6379/0"),
+        ("postgresql://u@h/db", "postgresql://u@h/db"),
+        ("sqlite:////data/pypsa-app.db", "sqlite:////data/pypsa-app.db"),
+        ("(not set)", "(not set)"),
+        (
+            "postgresql://u:p@ss@Db.Example:5432/x?sslmode=require",
+            "postgresql://u:***@Db.Example:5432/x?sslmode=require",
+        ),
+    ],
+    ids=["user-password", "empty-user", "no-password", "sqlite", "not-set", "query"],
+)
+def test_redact_url(value: str, expected: str):
+    assert _redact_url(value) == expected
 
 
 def test_version_exits_without_serving(cli):
@@ -259,6 +316,39 @@ def test_target_in_server_mode_is_a_usage_error(cli, tmp_path: Path):
     calls = cli(workdir, exit_code=2)
     assert not calls.project.called
     assert not calls.migrations.called
+    assert not calls.uvicorn.called
+
+
+@pytest.fixture
+def dotenv_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A cwd whose `.env` sets MODE=server, read the way the app reads it."""
+    monkeypatch.setitem(Settings.model_config, "env_file", ".env")
+    with CliRunner().isolated_filesystem(temp_dir=tmp_path) as cwd:
+        Path(cwd, ".env").write_text("MODE=server\n")
+        yield Path(cwd)
+
+
+def test_mode_from_dotenv_binds_all_interfaces_and_opens_no_browser(cli, dotenv_server):
+    calls = cli()
+    assert calls.uvicorn.call_args.kwargs["host"] == "0.0.0.0"
+    assert not calls.thread.called
+
+
+def test_target_with_mode_from_dotenv_is_a_usage_error(
+    cli, dotenv_server, tmp_path: Path
+):
+    workdir = tmp_path / "study"
+    mark_checkout(workdir)
+    calls = cli(workdir, exit_code=2)
+    assert not calls.project.called
+    assert not calls.migrations.called
+    assert not calls.uvicorn.called
+
+
+def test_invalid_setting_fails_before_serving(cli):
+    os.environ["WORKER_KINDS"] = "bogus"
+    calls = cli("--no-browser", exit_code=1)
+    assert "WORKER_KINDS" in calls.result.output
     assert not calls.uvicorn.called
 
 

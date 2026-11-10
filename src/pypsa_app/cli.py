@@ -14,6 +14,7 @@ import urllib.request
 import webbrowser
 from importlib.metadata import version
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import click
 import uvicorn
@@ -25,6 +26,16 @@ BROWSER_POLL_SECONDS = 0.25
 BROWSER_READY_TIMEOUT = 30.0
 
 _INFO_ENV_KEYS = ("DATA_DIR", "DATABASE_URL", "REDIS_URL")
+
+
+def _redact_url(value: str) -> str:
+    """Mask the password in a URL's userinfo, returning anything else unchanged."""
+    parts = urlsplit(value)
+    if not parts.netloc or parts.password is None:
+        return value
+    userinfo, _, hostport = parts.netloc.rpartition("@")
+    user = userinfo.split(":", 1)[0]
+    return urlunsplit(parts._replace(netloc=f"{user}:***@{hostport}"))
 
 
 def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None:  # noqa: FBT001 Click passes the flag's value positionally
@@ -40,7 +51,7 @@ def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None
 
     click.echo("\nEnvironment variables:")
     for key in _INFO_ENV_KEYS:
-        click.echo(f"  {key}: {os.getenv(key, '(not set)')}")
+        click.echo(f"  {key}: {_redact_url(os.getenv(key, '(not set)'))}")
 
     click.echo("=" * 60)
     ctx.exit()
@@ -117,23 +128,33 @@ def serve(
     if data_dir:
         os.environ["DATA_DIR"] = str(data_dir)
 
-    server_mode = os.getenv("MODE", "local").strip().lower() == "server"
+    from pydantic import ValidationError  # noqa: PLC0415
+
+    from pypsa_app.backend.settings import Settings  # noqa: PLC0415
+
+    # A fresh instance, not installed, so the app factory still builds its own.
+    # It reads `.env` the way the app does, so the two agree on the mode.
+    try:
+        app_settings = Settings()
+    except ValidationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    public = app_settings.serves_publicly
 
     if target is not None:
-        if server_mode:
+        if public:
             msg = "TARGET is local-mode only; a server registers through its API"
             raise click.UsageError(msg)
         _register(target.expanduser().resolve())
 
     if host is None:
-        host = "0.0.0.0" if server_mode else "127.0.0.1"  # noqa: S104
+        host = "0.0.0.0" if public else "127.0.0.1"  # noqa: S104
 
     url = f"http://{host}:{port}/"
     click.echo(f"   App: {url}")
     click.echo(f"   API docs: {url}docs")
-    click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")
+    click.echo(f"\n   Database: {_redact_url(app_settings.database_url)}")
 
-    if not server_mode and not no_browser:
+    if not public and not no_browser:
         # Daemon, so a failed start does not leave the waiter hanging.
         opener = threading.Thread(target=_open_when_ready, args=[url], daemon=True)
         opener.start()
