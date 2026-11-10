@@ -48,7 +48,34 @@ _POLL_INTERVAL = 0.5
 # A heartbeat older than this means the wrapper is gone.
 HEARTBEAT_STALE = 60.0
 REASON_NEVER_STARTED = "controller never started"
+REASON_UNREADABLE_EXIT = "unreadable exit file"
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
+
+
+def _parse_exit_code(text: str) -> int | None:
+    """The exit code in `text`, or None when it is not an integer."""
+    try:
+        return int(text.strip())
+    except ValueError:
+        return None
+
+
+def _parse_git(text: str) -> tuple[str | None, bool | None, bool]:
+    """`(sha, dirty, corrupt)` from a git.json body; bad parts read as None."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None, None, True
+    if not isinstance(data, dict):
+        return None, None, True
+    sha = data.get("sha")
+    dirty = data.get("dirty")
+    corrupt = False
+    if sha is not None and not isinstance(sha, str):
+        sha, corrupt = None, True
+    if dirty is not None and not isinstance(dirty, bool):
+        dirty, corrupt = None, True
+    return sha, dirty, corrupt
 
 
 class ShellBackend:
@@ -252,9 +279,17 @@ class ShellBackend:
         state: JobState
         exit_code: int | None = None
         never_started = False
+        unreadable_exit = False
         if exit_text is not None and exit_text.strip():
+            # A non-empty exit file means the wrapper finished, even if its
+            # content is lost.
             state = "exited"
-            exit_code = int(exit_text.strip())
+            exit_code = _parse_exit_code(exit_text)
+            if exit_code is None:
+                unreadable_exit = True
+                logger.warning(
+                    "Job %s: unreadable %s control file", job_id, control.EXIT_FILE
+                )
         elif (
             await self._transport.file_size(
                 str(control.control_file(workdir, job_id, control.CANCELLED_FILE))
@@ -286,16 +321,10 @@ class ShellBackend:
             reason = (reason_text or "").strip() or None
             if never_started:
                 reason = REASON_NEVER_STARTED
+            elif unreadable_exit and reason is None:
+                reason = REASON_UNREADABLE_EXIT
 
-        git_sha: str | None = None
-        git_dirty: bool | None = None
-        git_text = await self._read_text(
-            str(control.control_file(workdir, job_id, control.GIT_FILE))
-        )
-        if git_text is not None:
-            git_data = json.loads(git_text)
-            git_sha = git_data.get("sha")
-            git_dirty = git_data.get("dirty")
+        git_sha, git_dirty = await self._read_git(job_id, workdir)
 
         return JobStatusResponse(
             job_id=job_id,
@@ -305,6 +334,22 @@ class ShellBackend:
             git_sha=git_sha,
             git_dirty=git_dirty,
         )
+
+    async def _read_git(
+        self, job_id: str, workdir: str
+    ) -> tuple[str | None, bool | None]:
+        """The run's recorded git sha and dirty flag, None where unknown."""
+        git_text = await self._read_text(
+            str(control.control_file(workdir, job_id, control.GIT_FILE))
+        )
+        if git_text is None:
+            return None, None
+        git_sha, git_dirty, corrupt = _parse_git(git_text)
+        if corrupt:
+            logger.warning(
+                "Job %s: unreadable %s control file", job_id, control.GIT_FILE
+            )
+        return git_sha, git_dirty
 
     async def tail(
         self, job_id: str, workdir: str, stream: Stream, offset: int, limit: int
