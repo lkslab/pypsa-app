@@ -63,6 +63,7 @@ from tests.support.study import local_git_repo, registered_project, study_for, s
 from tests.support.users import add_project, add_user
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from fastapi import FastAPI
@@ -117,6 +118,40 @@ def _settled_pair(
         arm_run(db, session, run_a),
         arm_run(db, session, run_b),
     )
+
+
+def _stamp_after_read(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    settled: Sequence[AgentMonitor] = (),
+    early: Sequence[AgentMonitor] = (),
+) -> list[uuid.UUID]:
+    """Make the next ``pending_wakes`` read stale: right after it, another writer
+    stamps ``settled`` and ``early`` and commits. Returns the stamps it wrote, filled
+    once the read happens."""
+    real = resume_module.pending_wakes
+    stamps: list[uuid.UUID] = []
+
+    def stale(db_: Session, session_id: uuid.UUID) -> monitors_module.PendingWakes:
+        wakes = real(db_, session_id)
+        with new_session() as other:
+            for monitors, column in (
+                (settled, "delivered_message_id"),
+                (early, "early_delivered_message_id"),
+            ):
+                for monitor in monitors:
+                    stamp = uuid.uuid4()
+                    other.execute(
+                        update(AgentMonitor)
+                        .where(AgentMonitor.id == monitor.id)
+                        .values({column: stamp})
+                    )
+                    stamps.append(stamp)
+            other.commit()
+        return wakes
+
+    monkeypatch.setattr(resume_module, "pending_wakes", stale)
+    return stamps
 
 
 # --- deliver ------------------------------------------------------------------
@@ -417,6 +452,90 @@ async def test_a_delivered_monitor_leaves_the_active_list(
     assert monitors_module.active_monitors(db, [session.id]) == {}
 
 
+async def test_a_plain_delivery_notes_every_pending_wake_in_order(
+    app: FastAPI, db: Session
+) -> None:
+    session, run_a, run_b, monitor_a, monitor_b = _settled_pair(db)
+    await evaluate_monitors(MemorySessionLog())
+
+    event_id, _reply_id = resume_module.deliver(session.id)
+
+    event = db.get(AgentMessage, event_id)
+    assert event is not None
+    db.refresh(monitor_a)
+    db.refresh(monitor_b)
+    notes = [outcomes_module.outcome_text(db, m) for m in (monitor_a, monitor_b)]
+    assert event.parts["parts"] == [
+        {"type": "text", "text": "\n\n".join(notes)},
+        {"type": "run-ref", "run_id": str(run_a.id), "name": monitor_a.name},
+        {"type": "run-ref", "run_id": str(run_b.id), "name": monitor_b.name},
+    ]
+
+
+async def test_a_delivery_skips_a_wake_another_writer_stamped_after_its_read(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, run_a, run_b, monitor_a, monitor_b = _settled_pair(db)
+    await evaluate_monitors(MemorySessionLog())
+    stamps = _stamp_after_read(monkeypatch, settled=[monitor_a])
+
+    delivered = resume_module.deliver(session.id)
+
+    assert len(delivered) == 2
+    event = db.get(AgentMessage, delivered[0])
+    assert event is not None
+    text = _event_text(event)
+    assert str(run_a.id) not in text
+    assert f"Run {run_b.id} finished with status FAILED" in text
+    refs = [p for p in event.parts["parts"] if p["type"] != "text"]
+    assert [p["run_id"] for p in refs] == [str(run_b.id)]
+    db.refresh(monitor_a)
+    db.refresh(monitor_b)
+    assert monitor_a.delivered_message_id == stamps[0]
+    assert monitor_b.delivered_message_id == event.id
+
+
+async def test_a_delivery_that_wins_no_wake_only_closes_its_job(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, _, _, monitor_a, monitor_b = _settled_pair(db)
+    await evaluate_monitors(MemorySessionLog())
+    _stamp_after_read(monkeypatch, settled=[monitor_a, monitor_b])
+
+    assert resume_module.deliver(session.id) == []
+
+    assert _session_rows(db, session) == []
+    assert jobs_module.open_job(db, "delivery", session.id) is None
+    assert (
+        db.scalar(select(func.count()).select_from(Job).where(Job.kind == "turn")) == 0
+    )
+
+
+async def test_a_delivery_skips_an_early_wake_another_writer_stamped_after_its_read(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    running = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    running.agent_session_id = session.id
+    db.commit()
+    early = arm_run(db, session, running)
+    fail_job(db, running)
+    done = add_run(db, project=project, status=RunStatus.COMPLETED)
+    arm_run(db, session, done)
+    await evaluate_monitors(MemorySessionLog())
+    _stamp_after_read(monkeypatch, early=[early])
+
+    event_id, _reply_id = resume_module.deliver(session.id)
+
+    event = db.get(AgentMessage, event_id)
+    assert event is not None
+    text = _event_text(event)
+    assert "a job failed" not in text
+    assert f"Run {done.id} finished with status COMPLETED" in text
+
+
 # --- monitor_context ----------------------------------------------------------
 
 
@@ -527,21 +646,7 @@ def test_the_fold_does_not_commit_and_skips_a_row_stamped_first(
         monitor.state = MonitorState.FIRED
         monitor.settled_at = utcnow()
     db.commit()
-    real = resume_module.pending_wakes
-
-    def stale(db_: Session, session_id: uuid.UUID) -> monitors_module.PendingWakes:
-        wakes = real(db_, session_id)
-        # Another writer stamps the first row after this read.
-        with new_session() as other:
-            other.execute(
-                update(AgentMonitor)
-                .where(AgentMonitor.id == monitor_a.id)
-                .values(delivered_message_id=uuid.uuid4())
-            )
-            other.commit()
-        return wakes
-
-    monkeypatch.setattr(resume_module, "pending_wakes", stale)
+    _stamp_after_read(monkeypatch, settled=[monitor_a])
     prompt_id = uuid.uuid4()
 
     context = resume_module.monitor_context(db, session, delivered_message_id=prompt_id)
