@@ -2,10 +2,11 @@
 
 ``services/agent/monitors.py`` decides when a watched run or workflow clone fires,
 expires, clears or wakes early and enqueues one ``delivery`` job per session with a
-pending wake. ``deliver`` is that job's body: one ``event`` message carrying every
-pending note, a fresh ``queued`` assistant row and its ``turn`` job.
+pending wake. ``deliver`` is that job's body: one ``event`` message carrying the
+note of every pending wake, a fresh ``queued`` assistant row and its ``turn`` job.
 ``monitor_context`` is the fold a turn the user opens first calls, carrying the same
-notes in its own prompt.
+notes in its own prompt. Both stamp first and note only the rows their stamp won, so
+each wake is noted once.
 
 The monitor columns the delivery stamps (``delivered_message_id`` and
 ``early_delivered_message_id``) are written here and in ``monitors.py`` only.
@@ -128,45 +129,73 @@ def _stamp(
     )
 
 
+def _stamp_and_note(
+    db: Session,
+    settled: list[AgentMonitor],
+    early: list[AgentMonitor],
+    message_id: uuid.UUID,
+) -> tuple[list[AgentMonitor], list[str]]:
+    """Stamp ``message_id`` on ``settled`` and ``early`` through the guarded update
+    and note only the rows this call won, so a row another writer stamped first is
+    never noted twice.
+
+    Returns the won settled monitors in input order and their notes, settled notes
+    first, then early ones.
+    """
+    won = set(_stamp(db, [m.id for m in settled], message_id, early=False))
+    won_early = set(_stamp(db, [m.id for m in early], message_id, early=True))
+    won_settled = [m for m in settled if m.id in won]
+    notes = [_note(db, m, early=False) for m in won_settled]
+    notes += [_note(db, m, early=True) for m in early if m.id in won_early]
+    return won_settled, notes
+
+
 def deliver(session_id: uuid.UUID) -> list[uuid.UUID]:
     """Carry ``session_id``'s pending wakes into it as one event message, and close
     its ``delivery`` job.
 
-    A gone session, nothing pending, or an open row already in the session only
-    closes the job and returns ``[]``: the queued turn's fold carries the notes. Any
-    other failure propagates (leaving the session rolls back), so the lapsed lease
-    retries.
+    The event notes only the wakes this call stamped; a wake another writer stamped
+    after the read is left out. A gone session, nothing pending, an open row already
+    in the session, or no wake won only closes the job and returns ``[]``: the
+    queued turn's fold carries the notes. Any other failure propagates (leaving the
+    session rolls back), so the lapsed lease retries.
     Returns the event row's id and the queued reply's id once delivered.
     """
     with new_session() as db:
-        session = db.get(AgentSession, session_id)
-        wakes = pending_wakes(db, session_id)
-        if session is None or not (wakes.settled or wakes.early):
+
+        def close() -> list[uuid.UUID]:
             jobs.mark_done(db, "delivery", session_id)
             db.commit()
             return []
 
-        lines = [_note(db, monitor, early=False) for monitor in wakes.settled]
-        lines += [_note(db, monitor, early=True) for monitor in wakes.early]
-        parts: list[dict[str, Any]] = [{"type": "text", "text": "\n\n".join(lines)}]
-        parts += [_ref_part(monitor) for monitor in wakes.settled]
+        session = db.get(AgentSession, session_id)
+        wakes = pending_wakes(db, session_id)
+        if session is None or not (wakes.settled or wakes.early):
+            return close()
 
         # An "event" turn, a system-styled chat row the model still reads as user.
+        # Its parts are filled once the stamp says which wakes it carries.
         event_row = AgentMessage(
             session_id=session.id,
             role="event",
-            parts={"version": 1, "parts": parts},
+            parts={"version": 1, "parts": []},
         )
         reply_id = uuid.uuid4()
         try:
             open_spec(db, session, event_row, message_id=reply_id)
         except ConflictError:
             db.rollback()
-            jobs.mark_done(db, "delivery", session_id)
-            db.commit()
-            return []
-        _stamp(db, [m.id for m in wakes.settled], event_row.id, early=False)
-        _stamp(db, [m.id for m in wakes.early], event_row.id, early=True)
+            return close()
+        # Stamped after the message insert: the lock order an opening turn uses.
+        won_settled, notes = _stamp_and_note(
+            db, wakes.settled, wakes.early, event_row.id
+        )
+        if not notes:
+            db.rollback()
+            return close()
+        parts: list[dict[str, Any]] = [{"type": "text", "text": "\n\n".join(notes)}]
+        parts += [_ref_part(monitor) for monitor in won_settled]
+        event_row.parts = {"version": 1, "parts": parts}
         jobs.mark_done(db, "delivery", session_id)
         db.commit()
         return [event_row.id, reply_id]
@@ -215,12 +244,7 @@ def monitor_context(
         )
     ).all()
     settled = sorted([*wakes.settled, *cleared], key=lambda m: m.created_at)
-    won = set(_stamp(db, [m.id for m in settled], delivered_message_id, early=False))
-    won_early = set(
-        _stamp(db, [m.id for m in wakes.early], delivered_message_id, early=True)
-    )
-    notes = [_note(db, m, early=False) for m in settled if m.id in won]
-    notes += [_note(db, m, early=True) for m in wakes.early if m.id in won_early]
+    _, notes = _stamp_and_note(db, settled, wakes.early, delivered_message_id)
     return {"armed": armed, "notes": notes}
 
 
