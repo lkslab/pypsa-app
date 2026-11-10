@@ -1,7 +1,8 @@
 {
   "provenance": {
     "source": "pypsa-eur config/plotting.default.yaml (tech_colors, nice_names) at the workflows/pypsa-eur pointer",
-    "date": "2026-10-12"
+    "commit": "0abdceb5798c641a859fa0dbc8ba61db13f9cc06",
+    "date": "2026-11-04"
   },
   "carriers": {
     "AC": {
@@ -26,7 +27,7 @@
     },
     "BOF": {
       "niceName": "BOF",
-      "color": "#0A0908"
+      "color": "#0a0908"
     },
     "BioSNG": {
       "niceName": "BioSNG",
@@ -38,7 +39,7 @@
     },
     "BtL": {
       "niceName": "Biomass-to-liquid",
-      "color": "#32CD32"
+      "color": "#32cd32"
     },
     "CC": {
       "niceName": "CC",
@@ -54,11 +55,11 @@
     },
     "CCGT methanol": {
       "niceName": "CCGT methanol",
-      "color": "#B98F76"
+      "color": "#b98f76"
     },
     "CCGT methanol CC": {
       "niceName": "CCGT methanol CC",
-      "color": "#B98F76"
+      "color": "#b98f76"
     },
     "CCS": {
       "niceName": "CCS",
@@ -118,11 +119,11 @@
     },
     "DRI": {
       "niceName": "DRI",
-      "color": "#8E7C93"
+      "color": "#8e7c93"
     },
     "DRI reduction agent": {
       "niceName": "DRI reduction agent",
-      "color": "#3A86A8"
+      "color": "#3a86a8"
     },
     "EAF": {
       "niceName": "EAF",
@@ -146,7 +147,7 @@
     },
     "H2 DRI": {
       "niceName": "H2 DRI",
-      "color": "#618AB0"
+      "color": "#618ab0"
     },
     "H2 Electrolysis": {
       "niceName": "H2 Electrolysis",
@@ -230,11 +231,11 @@
     },
     "Methanol steam reforming": {
       "niceName": "Methanol steam reforming",
-      "color": "#FFBF00"
+      "color": "#ffbf00"
     },
     "Methanol steam reforming CC": {
       "niceName": "Methanol steam reforming CC",
-      "color": "#A2EA8A"
+      "color": "#a2ea8a"
     },
     "NH3": {
       "niceName": "NH3",
@@ -258,7 +259,7 @@
     },
     "OCGT methanol": {
       "niceName": "OCGT methanol",
-      "color": "#B98F76"
+      "color": "#b98f76"
     },
     "OCGT-heat": {
       "niceName": "OCGT-heat",
@@ -318,11 +319,11 @@
     },
     "allam": {
       "niceName": "Allam",
-      "color": "#B98F76"
+      "color": "#b98f76"
     },
     "allam methanol": {
       "niceName": "Allam methanol",
-      "color": "#B98F76"
+      "color": "#b98f76"
     },
     "ammonia": {
       "niceName": "Ammonia",
@@ -398,23 +399,23 @@
     },
     "biomass boiler": {
       "niceName": "Biomass boiler",
-      "color": "#8A9A5B"
+      "color": "#8a9a5b"
     },
     "biomass to liquid": {
       "niceName": "Biomass to liquid",
-      "color": "#32CD32"
+      "color": "#32cd32"
     },
     "biomass to liquid CC": {
       "niceName": "Biomass to liquid CC",
-      "color": "#228B22"
+      "color": "#228b22"
     },
     "biomass-to-methanol": {
       "niceName": "Biomass-to-methanol",
-      "color": "#EAD28A"
+      "color": "#ead28a"
     },
     "biomass-to-methanol CC": {
       "niceName": "Biomass-to-methanol CC",
-      "color": "#EADBAD"
+      "color": "#eadbad"
     },
     "blue methanol": {
       "niceName": "Blue methanol",
@@ -426,15 +427,15 @@
     },
     "cement": {
       "niceName": "Cement",
-      "color": "#C98349"
+      "color": "#c98349"
     },
     "cement emission": {
       "niceName": "Cement emission",
-      "color": "#119DA4"
+      "color": "#119da4"
     },
     "cement emission CC": {
       "niceName": "Cement emission CC",
-      "color": "#0C7489"
+      "color": "#0c7489"
     },
     "cement finishing": {
       "niceName": "Cement finishing",
@@ -442,23 +443,23 @@
     },
     "cement heat": {
       "niceName": "Cement heat",
-      "color": "#F4A261"
+      "color": "#f4a261"
     },
     "cement heat biomass": {
       "niceName": "Cement heat biomass",
-      "color": "#6A994E"
+      "color": "#6a994e"
     },
     "cement heat gas": {
       "niceName": "Cement heat gas",
-      "color": "#E9C46A"
+      "color": "#e9c46a"
     },
     "cement heat waste": {
       "niceName": "Cement heat waste",
-      "color": "#9B5DE5"
+      "color": "#9b5de5"
     },
     "cement kiln": {
       "niceName": "Cement kiln",
-      "color": "#D90368"
+      "color": "#d90368"
     },
     "central air-sourced heat pump": {
       "niceName": "Air heat pump (district)",
@@ -474,7 +475,7 @@
     },
     "clinker": {
       "niceName": "Clinker",
-      "color": "#F5FDC6"
+      "color": "#f5fdc6"
     },
     "co2": {
       "niceName": "Co2",
@@ -544,6 +545,14 @@
       "niceName": "Demand",
       "color": "#110d63"
     },
+    "direct firing gas": {
+      "niceName": "Gas direct firing",
+      "color": "#853403"
+    },
+    "direct firing solid fuels": {
+      "niceName": "Solid fuel direct firing",
+      "color": "#7a6d26"
+    },
     "district heating": {
       "niceName": "District heating",
       "color": "#e8beac"
@@ -559,6 +568,10 @@
     "e-biomethanol": {
       "niceName": "E-biomethanol",
       "color": "#c9a86a"
+    },
+    "electric boiler steam": {
+      "niceName": "Electric steam boiler",
+      "color": "#2d2a66"
     },
     "electric demand": {
       "niceName": "Electric demand",
@@ -578,7 +591,7 @@
     },
     "electrobiofuels": {
       "niceName": "Electrobiofuels",
-      "color": "red"
+      "color": "#ff0000"
     },
     "electrolysis": {
       "niceName": "Electrolysis",
@@ -602,7 +615,7 @@
     },
     "gas DRI": {
       "niceName": "Gas DRI",
-      "color": "#BAAF68"
+      "color": "#baaf68"
     },
     "gas boiler": {
       "niceName": "Gas boiler",
@@ -611,6 +624,10 @@
     "gas boiler marginal": {
       "niceName": "Gas boiler marginal",
       "color": "#db6a25"
+    },
+    "gas boiler steam": {
+      "niceName": "Gas steam boiler",
+      "color": "#853403"
     },
     "gas boilers": {
       "niceName": "Gas boilers",
@@ -650,7 +667,7 @@
     },
     "geothermal district heat": {
       "niceName": "Geothermal district heat",
-      "color": "#d19D00"
+      "color": "#d19d00"
     },
     "geothermal heat": {
       "niceName": "Geothermal heat",
@@ -664,13 +681,17 @@
       "niceName": "Geothermal heat pump",
       "color": "#4f2144"
     },
+    "geothermal industry heat": {
+      "niceName": "Geothermal industry heat",
+      "color": "#c46a8a"
+    },
     "geothermal organic rankine cycle": {
       "niceName": "Geothermal organic rankine cycle",
       "color": "#ffbf00"
     },
     "grey methanol": {
       "niceName": "Grey methanol",
-      "color": "#7C6C77"
+      "color": "#7c6c77"
     },
     "ground heat pump": {
       "niceName": "Ground heat pump",
@@ -678,7 +699,7 @@
     },
     "hbi": {
       "niceName": "Hbi",
-      "color": "#CCDBDC"
+      "color": "#ccdbdc"
     },
     "heat": {
       "niceName": "Heat",
@@ -864,6 +885,10 @@
       "niceName": "Imports",
       "color": "#70af1d"
     },
+    "industrial heat pump high temperature": {
+      "niceName": "Industrial heat pump",
+      "color": "#2fb537"
+    },
     "industry electricity": {
       "niceName": "Industry electricity",
       "color": "#2d2a66"
@@ -894,15 +919,15 @@
     },
     "lair": {
       "niceName": "Liquid-Air Storage",
-      "color": "#87CEEB"
+      "color": "#87ceeb"
     },
     "lair charger": {
       "niceName": "Lair charger",
-      "color": "#87CEEB"
+      "color": "#87ceeb"
     },
     "lair discharger": {
       "niceName": "Lair discharger",
-      "color": "#87CEEB"
+      "color": "#87ceeb"
     },
     "land transport EV": {
       "niceName": "Land transport EV",
@@ -994,19 +1019,19 @@
     },
     "methanol": {
       "niceName": "Methanol",
-      "color": "#FF7B00"
+      "color": "#ff7b00"
     },
     "methanol transport": {
       "niceName": "Methanol transport",
-      "color": "#FF7B00"
+      "color": "#ff7b00"
     },
     "methanol-to-kerosene": {
       "niceName": "Methanol-to-kerosene",
-      "color": "#C98468"
+      "color": "#c98468"
     },
     "methanol-to-olefins/aromatics": {
       "niceName": "Methanol-to-olefins/aromatics",
-      "color": "#FFA07A"
+      "color": "#ffa07a"
     },
     "methanolisation": {
       "niceName": "Methanolisation",
@@ -1440,6 +1465,10 @@
       "niceName": "Solid biomass",
       "color": "#baa741"
     },
+    "solid biomass boiler steam": {
+      "niceName": "Biomass steam boiler",
+      "color": "#7a6d26"
+    },
     "solid biomass for industry": {
       "niceName": "Solid biomass for industry",
       "color": "#7a6d26"
@@ -1470,15 +1499,15 @@
     },
     "steel": {
       "niceName": "Steel",
-      "color": "#22333B"
+      "color": "#22333b"
     },
     "steel emission": {
       "niceName": "Steel emission",
-      "color": "#5E503F"
+      "color": "#5e503f"
     },
     "steel emission CC": {
       "niceName": "Steel emission CC",
-      "color": "#A9927D"
+      "color": "#a9927d"
     },
     "transmission lines": {
       "niceName": "Transmission lines",
@@ -1486,7 +1515,7 @@
     },
     "unsustainable bioliquids": {
       "niceName": "Unsustainable bioliquids",
-      "color": "#32CD32"
+      "color": "#32cd32"
     },
     "unsustainable solid biomass": {
       "niceName": "Unsustainable solid biomass",
@@ -1578,15 +1607,15 @@
     },
     "vanadium": {
       "niceName": "Vanadium-Redox-Flow Storage",
-      "color": "#9B111E"
+      "color": "#9b111e"
     },
     "vanadium charger": {
       "niceName": "Vanadium charger",
-      "color": "#9B111E"
+      "color": "#9b111e"
     },
     "vanadium discharger": {
       "niceName": "Vanadium discharger",
-      "color": "#9B111E"
+      "color": "#9b111e"
     },
     "waste": {
       "niceName": "Waste",
@@ -1644,11 +1673,22 @@
     "diverging": ["#184f95", "#3987e5", "#b7d3f6", "#f0efec", "#f5b9a9", "#e34948", "#a82a2a"],
     "ink": "#0b0b0b",
     "muted": "#898781",
-    "grid": "#e1e0d9",
-    "axis": "#c3c2b7",
     "land": "#dedcd3",
     "landBorder": "#c3c2b7",
-    "surface": "#ffffff"
+    "surface": "#ffffff",
+    "steel": "#9aa9b7",
+    "steelLight": "#c9d3dc",
+    "pale": "#e8edf1",
+    "sectors": {
+      "Power": "#3b82f6",
+      "Heat": "#e5484d",
+      "Transport": "#f08c2e",
+      "Industry": "#8b5cf6",
+      "Hydrogen": "#12a594",
+      "Fuels": "#d19f17",
+      "Carbon": "#b9579a",
+      "Other": "#c3cbd5"
+    }
   },
   "dark": {
     "categorical": [
@@ -1669,10 +1709,21 @@
     "diverging": ["#6da7ec", "#3987e5", "#1c5cab", "#383835", "#a8483b", "#e66767", "#f5a0a0"],
     "ink": "#f0efec",
     "muted": "#898781",
-    "grid": "#2c2c2a",
-    "axis": "#383835",
-    "land": "#232326",
-    "landBorder": "#323236",
-    "surface": "#18181b"
+    "land": "#303035",
+    "landBorder": "#55555c",
+    "surface": "#18181b",
+    "steel": "#6b7a8a",
+    "steelLight": "#3d4a58",
+    "pale": "#2a333d",
+    "sectors": {
+      "Power": "#4589f2",
+      "Heat": "#cf3d55",
+      "Transport": "#c97f26",
+      "Industry": "#9370f2",
+      "Hydrogen": "#16ab94",
+      "Fuels": "#b08d18",
+      "Carbon": "#c463a6",
+      "Other": "#4a5563"
+    }
   }
 }

@@ -1,5 +1,11 @@
+import type { EChartsOption } from "echarts"
 import { describe, expect, it } from "vitest"
 import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/types"
+import { chartTheme } from "@/lib/registry/chart-tokens"
+import { CHART_FONT } from "../compilers/theme"
+import { compileChart } from "../compilers"
+import { chartStyle } from "../style"
+import { houseViolations } from "./invariants"
 import { renderFixtureSvg } from "./ssr"
 
 type Source = ChartDefinition["source"]
@@ -41,11 +47,63 @@ describe("gallery fixtures", () => {
   })
 
   describe.each(fixtures)("$name", ({ payload }) => {
+    it.each(["light", "dark"] as const)("keeps the house rules in %s", (mode) => {
+      const isDark = mode === "dark"
+      const { option } = compileChart(payload, {
+        width: 900,
+        isDark,
+        style: chartStyle(payload, isDark),
+      })
+      expect(houseViolations(option, chartTheme(isDark))).toEqual([])
+    })
+
     it.each(["light", "dark"] as const)("renders an SVG in %s", async (mode) => {
       const svg = await renderFixtureSvg(payload, mode)
       expect(svg.length).toBeGreaterThan(0)
       expect(svg.startsWith("<svg")).toBe(true)
       expect(svg.includes("<path") || svg.includes("<rect")).toBe(true)
     })
+  })
+})
+
+describe("houseViolations", () => {
+  it("names the missing font and bar border of a stripped option", () => {
+    const theme = chartTheme(false)
+    const stripped: EChartsOption = {
+      textStyle: { fontSize: 11 },
+      series: [{ type: "bar" as const, data: [1] }],
+    }
+    const violations = houseViolations(stripped, theme)
+    expect(violations).toEqual([
+      expect.stringContaining("textStyle: font family"),
+      expect.stringContaining("series[0]: unstacked bar border"),
+    ])
+  })
+
+  it("names an absent root text style", () => {
+    expect(houseViolations({ series: [] }, chartTheme(false))).toEqual([
+      expect.stringContaining("no root text style"),
+    ])
+  })
+
+  it("checks the font of treemap upper labels and end labels", () => {
+    const option: EChartsOption = {
+      textStyle: { fontFamily: CHART_FONT, fontSize: 12 },
+      series: [{ type: "treemap" as const, upperLabel: { fontSize: 9 } }],
+    }
+    expect(houseViolations(option, chartTheme(false))).toEqual([
+      expect.stringContaining("series[0].upperLabel: font size 9"),
+    ])
+  })
+
+  it("treats an untyped x axis as a category axis", () => {
+    const option: EChartsOption = {
+      textStyle: { fontFamily: CHART_FONT, fontSize: 12 },
+      xAxis: { splitLine: { show: true } },
+      series: [],
+    }
+    expect(houseViolations(option, chartTheme(false)).join()).toContain(
+      "category axis has a split line",
+    )
   })
 })

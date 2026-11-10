@@ -1,10 +1,18 @@
 /** Duration curves: each series sorted descending and sampled onto one shared grid of shares of snapshots. */
 import type { LineSeriesOption } from "echarts"
 import type { ChartStyle } from "../style"
-import { DEFAULT_HEIGHT, formatTick, grid, valueAxis } from "./axes"
+import { DEFAULT_HEIGHT, grid, valueAxis } from "./axes"
+import { axisScale, formatNumber } from "./format"
 import { houseLegendFor } from "./legend"
-import { finiteValues, seriesDimension, seriesGroups, type Encoding, type Frame } from "./series"
-import { applyTheme, axisChrome } from "./theme"
+import {
+  finiteValues,
+  maxMagnitude,
+  seriesDimension,
+  seriesGroups,
+  type Encoding,
+  type Frame,
+} from "./series"
+import { applyTheme } from "./theme"
 import { tableTooltip } from "./tooltip"
 import type { Compiled, CompileOptions, Panel, TablePayload } from "./types"
 
@@ -56,17 +64,15 @@ export function durationPanel(
       data: shares.map((share) => [round(share, 3), round(sample(values, share), 6)]),
     }
   })
-  const chrome = axisChrome(style.theme)
+  const peak = maxMagnitude(frame)
   const xAxis = {
-    ...valueAxis(SHARE_AXIS, style.theme, { horizontal: true }),
+    ...valueAxis(axisScale(100, SHARE_AXIS), style.theme, { horizontal: true }),
     min: 0,
     max: 100,
-    axisLine: { onZero: false, ...chrome.axisLine },
-    splitLine: { show: false },
   }
   return {
     xAxis,
-    yAxis: valueAxis(unit, style.theme),
+    yAxis: valueAxis(axisScale(peak, unit), style.theme),
     series,
     legend: enc.series ? curves.map((curve) => curve.name) : [],
   }
@@ -89,7 +95,7 @@ export function compileDurationCurve(payload: TablePayload, options: CompileOpti
         style,
         unit,
         "cross",
-        (first) => `${formatTick(shareOf(first.value))} % of snapshots`,
+        (first) => `${formatNumber(shareOf(first.value))} % of snapshots`,
       ),
       series: panel.series,
     },

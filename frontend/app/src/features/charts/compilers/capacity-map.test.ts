@@ -49,9 +49,17 @@ describe("compileCapacityMap", () => {
     expect(objectItems(first.data)[0].itemStyle?.color).toBe(
       carrierColor("gas", payload.carriers ?? {}, false),
     )
+    expect(objectItems(first.data)[0].itemStyle).toMatchObject({
+      borderColor: chartTheme(false).ink,
+      borderWidth: 1.15,
+    })
+    expect(option.tooltip).toMatchObject({
+      backgroundColor: chartTheme(false).surface,
+      borderColor: chartTheme(false).steelLight,
+    })
     expect(legendLabels(legendOf(option))).toEqual(["Gas", "Wind"])
-    expect(height).toBe(480 + 22)
-    expect(geo.bottom).toBe(8 + 22)
+    expect(height).toBe(480 + 21)
+    expect(geo.bottom).toBe(8 + 21)
   })
 
   it("compiles the scigrid map with a pie per bus and a legend of every carrier", () => {

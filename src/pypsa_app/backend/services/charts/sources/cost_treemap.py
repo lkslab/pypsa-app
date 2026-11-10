@@ -21,6 +21,7 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
+from pypsa_app.backend.services.charts.quantity import format_quantity
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -81,8 +82,8 @@ class CostTreemapSource:
         notes: list[str] = []
         if (frame["value"] < 0).any():
             notes.append(
-                f"net system cost {frame['value'].sum():g}"
-                f"{' ' + unit if unit else ''}: costs minus the revenues panel"
+                f"net system cost {format_quantity(frame['value'].sum(), unit)}"
+                ": costs minus the revenues panel"
             )
         names = {str(v) for col in ("bus_carrier", "carrier") for v in frame[col]}
         return ChartPayload(

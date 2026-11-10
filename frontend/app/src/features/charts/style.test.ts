@@ -69,7 +69,7 @@ describe("chartStyle", () => {
     const style = chartStyle(payload(), false)
     expect(style.colorFor("solar-Carrier", "carrier")).toBe(CARRIER_TOKENS.solar.color)
     expect(style.nameFor("solar-Carrier", "carrier")).toBe(CARRIER_TOKENS.solar.niceName)
-    expect(style.nameFor("foo bar-Carrier", "carrier")).toBe("Foo Bar")
+    expect(style.nameFor("foo bar-Carrier", "carrier")).toBe("Foo bar")
   })
 
   it("lifts very dark carrier colours on the dark ground only", () => {

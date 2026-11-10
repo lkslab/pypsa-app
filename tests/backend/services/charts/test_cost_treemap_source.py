@@ -25,6 +25,10 @@ def render(store: FixtureStore, fixture: str) -> dict[str, Any]:
     return render_payload("cost_treemap", {}, f.records, f.networks).model_dump()
 
 
+def stub_pair_frame(monkeypatch: pytest.MonkeyPatch, frame: pd.DataFrame) -> None:
+    monkeypatch.setattr(cost_treemap, "pair_frame", lambda *_a, **_k: (frame, "EUR"))
+
+
 def leaves(spec: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         leaf for group in spec["data"]["root"]["children"] for leaf in group["children"]
@@ -92,7 +96,7 @@ def test_signed_leaves_drop_zeros_and_carry_the_net_total_note(
             "value": [10.0, 6.0, 4.0, -7.5, 0.0],
         }
     )
-    monkeypatch.setattr(cost_treemap, "pair_frame", lambda *_a, **_k: (frame, "EUR"))
+    stub_pair_frame(monkeypatch, frame)
     f = stats_fixtures.get("ac_dc_meshed")
     spec = render_payload("cost_treemap", {}, f.records, f.networks).model_dump()
     assert [g["name"] for g in spec["data"]["root"]["children"]] == [
@@ -110,11 +114,29 @@ def test_signed_leaves_drop_zeros_and_carry_the_net_total_note(
     assert any("net system cost 12.5 EUR" in n for n in spec["notes"])
 
 
+def test_net_cost_note_is_formatted(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "bus_carrier": ["AC", "AC"],
+            "carrier": ["wind", "export"],
+            "value": [2156758815.0, -1000.0],
+        }
+    )
+    stub_pair_frame(monkeypatch, frame)
+    f = stats_fixtures.get("ac_dc_meshed")
+    spec = render_payload("cost_treemap", {}, f.records, f.networks).model_dump()
+    note = next(n for n in spec["notes"] if "net system cost" in n)
+    assert "2156757815" not in note
+    assert "2.16" in note
+
+
 def test_every_value_zero_is_refused(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     frame = pd.DataFrame({"bus_carrier": ["AC"], "carrier": ["wind"], "value": [0.0]})
-    monkeypatch.setattr(cost_treemap, "pair_frame", lambda *_a, **_k: (frame, "EUR"))
+    stub_pair_frame(monkeypatch, frame)
     f = stats_fixtures.get("ac_dc_meshed")
     with pytest.raises(UnprocessableError) as raised:
         render_payload("cost_treemap", {}, f.records, f.networks)

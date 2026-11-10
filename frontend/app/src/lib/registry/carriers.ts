@@ -9,6 +9,7 @@ import { useComponentData, useNetworkDetail } from "@/lib/api/queries"
 import { useIsDark } from "@/lib/theme"
 import { CARRIER_TOKENS, type CarrierToken } from "./chart-tokens"
 import { liftForDark } from "./colour"
+import table from "./carrier-names.json"
 
 /** What a record says about a carrier: the `Carrier` table's `color` and `nice_name`, either possibly missing. */
 export interface CarrierRecord {
@@ -63,12 +64,32 @@ function tokenFor(id: string): CarrierToken | undefined {
   return TOKENS_LOWER.get(lower) ?? (alias ? CARRIER_TOKENS[alias] : undefined)
 }
 
-/** A raw id made presentable for display: the first letter of each word capitalised, the rest kept. */
-function humanize(id: string): string {
-  return id.replace(
-    /(^|\s)(\p{L})/gu,
-    (_, space: string, letter: string) => space + letter.toUpperCase(),
-  )
+interface NameRule {
+  pattern: RegExp
+  to: string
+  dimension?: string
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/** A rule with a `dimension` matches the whole name on that dimension only; the others match whole words anywhere. */
+const NAME_RULES: NameRule[] = table.rules.map(
+  (rule: { from: string; to: string; dimension?: string }) => {
+    const phrase = escapeRegExp(rule.from)
+    const body = rule.dimension ? `^${phrase}$` : `(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`
+    return { pattern: new RegExp(body, "giu"), to: rule.to, dimension: rule.dimension }
+  },
+)
+
+/** `name` without a `-Carrier` suffix, rewritten by the rules of `dimension`, its first letter upper-cased. */
+export function displayName(name: string, dimension: string): string {
+  let shown = name.trim()
+  if (shown.endsWith(CARRIER_SUFFIX)) shown = shown.slice(0, -CARRIER_SUFFIX.length)
+  for (const rule of NAME_RULES) {
+    if (rule.dimension === undefined || rule.dimension === dimension)
+      shown = shown.replace(rule.pattern, () => rule.to)
+  }
+  return shown.charAt(0).toUpperCase() + shown.slice(1)
 }
 
 /**
@@ -92,15 +113,22 @@ export function carrierColor(
   return isDark ? liftForDark(color) : color
 }
 
-/** The display name for a carrier id: the record's `nice_name`, else the token's, else the id humanized. */
-export function carrierName(id: string, records: Record<string, CarrierRecord>): string {
-  for (const candidate of candidates(id)) {
-    const record = records[candidate]?.nice_name
-    if (record) return record
-    const token = tokenFor(candidate)?.niceName
-    if (token) return token
+/** The display name for a carrier id: the record's `nice_name`, else the token's, else the id, then `displayName`. */
+export function carrierName(
+  id: string,
+  records: CarrierMap,
+  dimension: string = "carrier",
+): string {
+  const resolve = () => {
+    for (const candidate of candidates(id)) {
+      const record = records[candidate]?.nice_name
+      if (record) return record
+      const token = tokenFor(candidate)?.niceName
+      if (token) return token
+    }
+    return candidates(id).at(-1)!
   }
-  return humanize(candidates(id).at(-1)!)
+  return displayName(resolve(), dimension)
 }
 
 /** The network's carrier records: facets first, each refined by the `Carrier` table where it has a value. */

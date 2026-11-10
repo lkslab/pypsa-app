@@ -61,6 +61,7 @@ def test_packaged_pypsa_eur_profile_carries_the_catalog_values() -> None:
     assert profile is not None
     assert profile.id == "pypsa-eur"
     assert profile.display_name == "PyPSA-Eur"
+    assert profile.currency == "EUR"
     assert profile.repo_url == "https://github.com/lkslab/pypsa-eur"
     assert profile.retrieved_inputs == ("data/", "cutouts/")
     assert profile.knowledge_model == "pypsa-eur"
@@ -174,6 +175,14 @@ def test_load_profiles_rejects_a_stem_that_differs_from_the_id(
 def test_load_profiles_rejects_an_unknown_field(tmp_path: Path) -> None:
     (tmp_path / "pypsa-eur.yaml").write_text(PACKAGED_EUR.read_text() + "bogus: 1\n")
     with pytest.raises(ValueError, match="bogus"):
+        load_profiles(tmp_path)
+
+
+@pytest.mark.parametrize("code", ["eur", "EU", "EURO", "E1R", ""])
+def test_load_profiles_rejects_a_malformed_currency(tmp_path: Path, code: str) -> None:
+    text = PACKAGED_EUR.read_text().replace("currency: EUR", f"currency: '{code}'")
+    (tmp_path / "pypsa-eur.yaml").write_text(text)
+    with pytest.raises(ValueError, match="currency"):
         load_profiles(tmp_path)
 
 

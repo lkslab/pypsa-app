@@ -1,0 +1,45 @@
+{
+  "rules": [
+    { "from": "urban central heat", "to": "district heat" },
+    { "from": "urban central", "to": "district" },
+    { "from": "urban decentral heat", "to": "urban individual heat" },
+    { "from": "urban decentral", "to": "urban individual" },
+    { "from": "electricity distribution grid", "to": "distribution grid" },
+    { "from": "low voltage", "to": "distribution grid" },
+    { "from": "co2", "to": "CO₂" },
+    { "from": "BEV charger", "to": "EV charger" },
+    { "from": "AC", "to": "electricity", "dimension": "bus_carrier" }
+  ],
+  "examples": [
+    { "name": "urban central heat", "dimension": "carrier", "expected": "District heat" },
+    {
+      "name": "Urban central gas boiler",
+      "dimension": "carrier",
+      "expected": "District gas boiler"
+    },
+    {
+      "name": "urban decentral heat",
+      "dimension": "bus_carrier",
+      "expected": "Urban individual heat"
+    },
+    {
+      "name": "residential urban decentral heat pump",
+      "dimension": "carrier",
+      "expected": "Residential urban individual heat pump"
+    },
+    { "name": "low voltage", "dimension": "bus_carrier", "expected": "Distribution grid" },
+    {
+      "name": "Electricity distribution grid",
+      "dimension": "carrier",
+      "expected": "Distribution grid"
+    },
+    { "name": "co2", "dimension": "bus_carrier", "expected": "CO₂" },
+    { "name": "co2 stored", "dimension": "bus_carrier", "expected": "CO₂ stored" },
+    { "name": "BEV charger", "dimension": "carrier", "expected": "EV charger" },
+    { "name": "AC", "dimension": "bus_carrier", "expected": "Electricity" },
+    { "name": "AC", "dimension": "carrier", "expected": "AC" },
+    { "name": "AC line", "dimension": "bus_carrier", "expected": "AC line" },
+    { "name": "Offshore Wind (DC)", "dimension": "carrier", "expected": "Offshore Wind (DC)" },
+    { "name": "hydrogen-Carrier", "dimension": "carrier", "expected": "Hydrogen" }
+  ]
+}

@@ -3,6 +3,8 @@ import type {
   DefaultLabelFormatterCallbackParams,
   TooltipComponentFormatterCallbackParams,
 } from "echarts"
+import { chartTheme } from "@/lib/registry/chart-tokens"
+import { tooltipCard } from "./theme"
 import { axisTooltip, formatValue, itemTooltip, numberAt } from "./tooltip"
 
 const point = (
@@ -32,7 +34,7 @@ function render(formatter: unknown, params: TooltipComponentFormatterCallbackPar
 
 describe("formatValue", () => {
   it("formats the number with the unit beside it, and marks a missing value", () => {
-    expect(formatValue(12.345, "GW")).toBe("<b>12.345</b> GW")
+    expect(formatValue(1234.5, "MWh")).toBe("<b>1.23</b> GWh")
     expect(formatValue(150000, null)).toBe("<b>150,000</b>")
     expect(formatValue(null, "GW")).toBe("<b>–</b>")
   })
@@ -50,7 +52,9 @@ describe("numberAt", () => {
 
 describe("axisTooltip", () => {
   const names: Record<string, string> = { onwind: "Onshore Wind", solar: "Solar" }
+  const theme = chartTheme(false)
   const tooltip = axisTooltip({
+    theme,
     pointer: "shadow",
     header: (first) => names[first.name] ?? first.name,
     series: (p) => names[p.seriesName ?? ""] ?? p.seriesName ?? "",
@@ -65,22 +69,35 @@ describe("axisTooltip", () => {
       point({}),
       point({ seriesName: "<b>", value: 1e-13, marker: "" }),
     ])
-    const lines = html.split("<br/>")
-    expect(lines[0]).toBe("Solar")
-    expect(lines[1]).toBe("<m>Onshore Wind <b>12.345</b> GW")
-    expect(lines[2]).toBe("&lt;b&gt; <b>1e-13</b> GW")
+    expect(html).toBe(
+      'Solar<div data-series="0"><m>Onshore Wind <b>12.3</b> GW</div>' +
+        '<div data-series="0">&lt;b&gt; <b>1e-4</b> W</div>',
+    )
     expect(html).not.toContain("onwind")
+  })
+
+  it("wraps each row in its series index", () => {
+    const html = render(tooltip.formatter, [point({ seriesIndex: 2 }), point({ seriesIndex: 5 })])
+    expect(html).toContain('<div data-series="2">')
+    expect(html).toContain('<div data-series="5">')
+  })
+
+  it("sits on the house card", () => {
+    expect(tooltip).toMatchObject(tooltipCard(theme))
   })
 
   it("drops the series label when the series has no name to show", () => {
     const bare = axisTooltip({
+      theme,
       pointer: "cross",
       header: () => "h",
       series: () => "",
       unit: null,
       valueIndex: 1,
     })
-    expect(render(bare.formatter, [point({ value: 2 })])).toBe("h<br/><m><b>2</b>")
+    expect(render(bare.formatter, [point({ value: 2 })])).toBe(
+      'h<div data-series="0"><m><b>2</b></div>',
+    )
     expect(render(bare.formatter, point({ value: 2 }))).toBe("<m><b>2</b>")
     expect(render(bare.formatter, [])).toBe("")
   })
@@ -88,8 +105,12 @@ describe("axisTooltip", () => {
 
 describe("itemTooltip", () => {
   it("renders one item through its line", () => {
-    const tooltip = itemTooltip((p) => `${p.name} ${formatValue(numberAt(p, 1), "MW")}`)
+    const tooltip = itemTooltip(
+      (p) => `${p.name} ${formatValue(numberAt(p, 1), "MW")}`,
+      chartTheme(false),
+    )
     expect(tooltip.trigger).toBe("item")
+    expect(tooltip).toMatchObject(tooltipCard(chartTheme(false)))
     expect(render(tooltip.formatter, point({ name: "gas", value: 7 }))).toBe("gas <b>7</b> MW")
     expect(render(tooltip.formatter, [point({ name: "gas", value: 7 })])).toBe("gas <b>7</b> MW")
   })

@@ -45,7 +45,7 @@ export function chartStyle(
       return slotColor(dimension, id)
     },
     nameFor(id, dimension) {
-      if (isCarrierDimension(dimension)) return carrierName(id, records)
+      if (isCarrierDimension(dimension)) return carrierName(id, records, dimension)
       if (dimension === NETWORK)
         return payload.networks.find((network) => network.id === id)?.name ?? id
       return id

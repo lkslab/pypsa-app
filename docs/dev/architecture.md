@@ -433,10 +433,13 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
+- `currency.py`: Lettering a chart's money unit with the records' currency.
 - `definition.py`: A chart definition: the one validation point for a `ChartDefinition`.
+- `display_names.py`: Carrier names as a chart letters them: the rules of `carrier_names.json`.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart, and the frame as the table payload.
 - `limits.py`: The most rows a chart's statistics result may have before it must be narrowed, and the most panels a facet may draw.
 - `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
+- `quantity.py`: Chart quantities as text, the Python mirror of `compilers/format.ts`.
 - `registry.py`: The source registry: the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache, flattened into the response with its title, directive and lint.
 - `source.py`: The protocol every chart source satisfies.

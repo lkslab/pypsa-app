@@ -28,7 +28,7 @@ describe("facets", () => {
     expect(ys[0].min).toBe(ys[1].min)
     expect(ys[0].max).toBe(ys[1].max)
     expect(ys[0].min).toBeLessThanOrEqual(0)
-    expect(ys[0].name).toBe("MW")
+    expect(ys[0].name).toBe("GW")
     expect(ys[1].name).toBe("")
     expect(xAxesOf(option).map((axis) => axis.gridIndex)).toEqual([0, 1])
     expect(height).toBe(256 + 8)
@@ -84,6 +84,88 @@ describe("facets", () => {
     expect(xs[0].min).toBe("2015-01-01T00:00:00")
     expect(xs[0].max).toBe(xs[1].max)
     expect(seriesOf(option).map((series) => series.type)).toEqual(["line", "line"])
+  })
+})
+
+describe("facets of different magnitudes", () => {
+  it("labels every panel's ticks on the one scale the visible unit names", () => {
+    const base = fixture("statistics.stacked_bar.facet")
+    if (base.data.kind !== "table") throw new Error("expected a table")
+    const rows = [
+      ["network-a", "gas", 1500],
+      ["network-a", "wind", 500],
+      ["network-b", "gas", 500],
+      ["network-b", "wind", 100],
+    ]
+    const payload = { ...base, data: { ...base.data, rows } }
+    const { option } = compileChart(payload, compileOptions(payload, false))
+    const [a, b] = yAxesOf(option)
+    const label = (axis: typeof a, value: number) => {
+      const formatter = (axis.axisLabel as { formatter: (value: number) => string }).formatter
+      return formatter(value)
+    }
+    expect(a.name).toBe("GW")
+    expect(b.name).toBe("")
+    expect([500, 1000, 1500].map((v) => label(a, v))).toEqual(["0.5", "1", "1.5"])
+    expect([500, 1000, 1500].map((v) => label(b, v))).toEqual(["0.5", "1", "1.5"])
+  })
+
+  it("takes the scale from the data extent, not the rounded-up bounds", () => {
+    const base = fixture("statistics.stacked_bar.facet")
+    if (base.data.kind !== "table") throw new Error("expected a table")
+    const rows = [
+      ["network-a", "gas", 600],
+      ["network-a", "wind", 380],
+      ["network-b", "gas", 100],
+      ["network-b", "wind", 100],
+    ]
+    const payload = { ...base, data: { ...base.data, rows } }
+    const { option } = compileChart(payload, compileOptions(payload, false))
+    expect(yAxesOf(option)[0].name).toBe("MW")
+  })
+})
+
+describe("facets of lone bars", () => {
+  const base = fixture("statistics.stacked_bar.facet")
+  if (base.data.kind !== "table") throw new Error("expected a table")
+  const table = (rows: (string | number)[][], extra: object = {}) => ({
+    ...base,
+    definition: { ...base.definition, form: "bar" } as typeof base.definition,
+    data: { ...base.data, rows, ...extra },
+  })
+  const labelOf = (item: unknown) => (item as { label?: { formatter?: unknown } }).label
+
+  it("letters every panel's value labels on the shared axis scale", () => {
+    const payload = table([
+      ["network-a", "gas", 5000],
+      ["network-b", "gas", 800],
+    ])
+    const { option } = compileChart(payload, compileOptions(payload, false))
+    const [a, b] = seriesOf(option)
+    const text = (item: unknown, value: number) => {
+      const format = labelOf(item)?.formatter
+      if (typeof format !== "function") throw new Error("expected a label formatter")
+      return format({ value })
+    }
+    expect(yAxesOf(option)[0].name).toBe("GW")
+    expect(text(a, 5000)).toBe("5")
+    expect(text(b, 800)).toBe("0.8")
+  })
+
+  it("decides lone from the whole table, so no panel labels when siblings hold more series", () => {
+    const payload = table(
+      [
+        ["network-a", "gas", "x", 5000],
+        ["network-a", "gas", "y", 800],
+        ["network-b", "gas", "x", 800],
+      ],
+      {
+        columns: ["network", "carrier", "kind", "value"],
+        encoding: { facet: "network", series: "kind", time: false, x: "carrier" },
+      },
+    )
+    const { option } = compileChart(payload, compileOptions(payload, false))
+    for (const item of seriesOf(option)) expect(labelOf(item)).toBeUndefined()
   })
 })
 

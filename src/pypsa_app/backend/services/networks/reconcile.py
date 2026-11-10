@@ -50,6 +50,7 @@ from pypsa_app.backend.workdir.record import (
     is_network_source,
     read_stamp,
 )
+from pypsa_app.backend.workflows.selection import profile_for_project_url
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -293,6 +294,8 @@ def _convert_source(
     path = workdir_tree.resolve_workdir_file(project, rel)
     started = _started_ns(run)
     run_id = run.id if run and source.mtime_ns >= (started or 0) else None
+    profile = profile_for_project_url(project.workflow_url)
+    currency = profile.currency if profile else None
     try:
         convert_to_record(
             path,
@@ -303,6 +306,7 @@ def _convert_source(
             run_id=run_id,
             display_name=PurePosixPath(rel).name,
             replace=True,
+            currency=currency,
         )
     except (UnprocessableError, UnavailableError, OSError) as exc:
         _log_failure(project, "Network conversion failed", source_path=rel)
@@ -400,6 +404,7 @@ def _convert_upload(project: Project, upload_id: str) -> str:
                 run_id=None,
                 display_name=filename,
                 replace=False,
+                currency=None,
             )
         except FileExistsError:
             placed.unlink(missing_ok=True)

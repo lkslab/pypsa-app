@@ -13,7 +13,14 @@ import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-
 import { newReportEditor } from "./doc/editor"
 
 const setOption = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
+const init = vi.fn(() => ({
+  setOption,
+  dispose: vi.fn(),
+  resize: vi.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+  getDom: vi.fn(),
+}))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
 
 let http: FetchStub

@@ -27,6 +27,9 @@ vi.mock("echarts", () => ({
     dispose: vi.fn(),
     resize: vi.fn(),
     dispatchAction: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+    getDom: vi.fn(),
   })),
 }))
 

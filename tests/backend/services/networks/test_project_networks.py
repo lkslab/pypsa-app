@@ -314,6 +314,7 @@ def test_losing_a_publish_race_keeps_the_winners_record(
         run_id=None,
         display_name="study.nc",
         replace=True,
+        currency=None,
     )
 
     assert (dest / "winner").read_text() == "won"
@@ -432,6 +433,7 @@ def test_losing_the_aside_step_of_a_publish_race_keeps_the_winners_record(
         run_id=None,
         display_name="study.nc",
         replace=True,
+        currency=None,
     )
 
     assert (dest / "winner").read_text() == "won"
@@ -479,6 +481,7 @@ def add_upload(project: Project, rel: str, network: pypsa.Network) -> str:
         run_id=None,
         display_name=f"{network.name}.nc",
         replace=False,
+        currency=None,
     )
     return rel
 
@@ -769,6 +772,7 @@ def _upload_record(project: Project, root: Path) -> str:
         run_id=None,
         display_name="up.nc",
         replace=False,
+        currency=None,
     )
     return "networks/up.nc"
 
@@ -866,6 +870,7 @@ def test_publishing_never_overwrites_a_file_that_appeared_meanwhile(env) -> None
         run_id=None,
         display_name="up.nc",
         replace=False,
+        currency=None,
     )
     (root / "networks" / "up.nc").write_bytes(b"theirs")
 
@@ -891,6 +896,7 @@ def test_a_failed_publish_takes_the_placed_source_and_record_with_it(
         run_id=None,
         display_name="up.nc",
         replace=False,
+        currency=None,
     )
 
     def boom(*_args, **_kwargs):
@@ -928,6 +934,7 @@ def test_the_kernel_classifies_a_full_disk_as_transient(
             run_id=None,
             display_name="study.nc",
             replace=True,
+            currency=None,
         )
     assert not (root / "study.record").exists()
     assert list((root / ".pypsa-app" / "staging").iterdir()) == []
@@ -948,6 +955,7 @@ def test_the_kernel_refuses_an_existing_dest_without_replace(env) -> None:
             run_id=None,
             display_name="study.nc",
             replace=False,
+            currency=None,
         )
 
 

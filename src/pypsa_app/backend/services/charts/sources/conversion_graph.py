@@ -23,6 +23,7 @@ from pypsa_app.backend.schemas.charts import (
     GraphNode,
 )
 from pypsa_app.backend.services.charts.carriers import carrier_styles
+from pypsa_app.backend.services.charts.display_names import display_name
 from recordstats import open_record
 
 if TYPE_CHECKING:
@@ -156,11 +157,12 @@ def _links(
     if transmission:
         notes.append(
             "transmission links between one bus carrier left out: "
-            + ", ".join(transmission)
+            + ", ".join(display_name(c) for c in transmission)
         )
     if half:
         notes.append(
-            "links with a port on a bus without a carrier left out: " + ", ".join(half)
+            "links with a port on a bus without a carrier left out: "
+            + ", ".join(display_name(c) for c in half)
         )
     return links, notes
 
@@ -187,7 +189,10 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
     notes: list[str] = []
     for carrier, bus in _attached(rec, "StorageUnit", carrier_of_bus).items():
         if carrier in storage:
-            notes.append(f"{carrier} is both a store and a storage unit; drawn once")
+            notes.append(
+                f"{display_name(carrier)} is both a store and a storage unit;"
+                " drawn once"
+            )
             continue
         storage[carrier] = bus
     links, link_notes = _links(rec, carrier_of_bus)

@@ -20,7 +20,7 @@ describe("compileDurationCurve", () => {
     expect(x.name).toBe("Share of snapshots (%)")
     expect(x.min).toBe(0)
     expect(x.max).toBe(100)
-    expect(height).toBe(360 + 22)
+    expect(height).toBe(360 + 21)
     const series = seriesOf(option)
     expect(series).toHaveLength(3)
     for (const entry of series) {

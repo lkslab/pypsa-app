@@ -207,7 +207,11 @@ def add_network(
 
 
 def stamp_record(
-    project: Project, rel: str, *, name: str, run_id: uuid.UUID | None = None
+    project: Project,
+    rel: str,
+    *,
+    name: str,
+    run_id: uuid.UUID | None = None,
 ) -> None:
     """Convert a one-bus network named ``name`` into a stamped record at ``rel`` through
     `convert_to_record`."""
@@ -225,6 +229,7 @@ def stamp_record(
             run_id=run_id,
             display_name=source.name,
             replace=True,
+            currency=None,
         )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -170,6 +171,7 @@ def test_threshold_drops_small_flows_and_notes_them(
     spec = render(stats_fixtures, "storage_hvdc", threshold=0.1)
     assert all(x["source"] != "gas" and x["target"] != "gas" for x in links(spec))
     assert any("left out" in n for n in spec["notes"])
+    assert not any(re.search(r"\d\.\d{4,}|\d{6,}", n) for n in spec["notes"])
 
 
 def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
@@ -192,8 +194,25 @@ def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
     assert len(kept) == 4
     assert sum(e.value for e in kept) == sum(e.value for e in edges)
     assert len(notes) == 1
-    assert "c -> a" in notes[0]
-    assert "back to a" in notes[0]
+    assert "C -> A" in notes[0]
+    assert "back to A" in notes[0]
+
+
+def test_loop_note_amount_is_compact() -> None:
+    edges = [
+        Edge("a", "b", 2156758815.0, "x"),
+        Edge("b", "a", 3156758815.0, "x"),
+    ]
+    _kept, notes = break_cycles(edges, "MWh")
+    assert "2156758815" not in notes[0]
+    assert "(2.16 PWh)" in notes[0]
+
+
+def test_loop_note_names_bus_carriers_as_bus_carriers() -> None:
+    edges = [Edge("AC", "b", 2.0, "x"), Edge("b", "AC", 1.0, "x")]
+    _kept, notes = break_cycles(edges, "MWh", frozenset({"AC"}))
+    assert "Electricity" in notes[0]
+    assert "AC" not in notes[0]
 
 
 def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:

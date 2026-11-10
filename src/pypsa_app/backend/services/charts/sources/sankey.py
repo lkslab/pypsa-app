@@ -21,6 +21,8 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
+from pypsa_app.backend.services.charts.display_names import display_name
+from pypsa_app.backend.services.charts.quantity import format_quantity
 from recordstats import COMPONENTS, open_record
 
 if TYPE_CHECKING:
@@ -83,14 +85,23 @@ def find_cycle(edges: list[Edge]) -> list[Edge] | None:
     return None
 
 
-def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[str]]:
+def break_cycles(
+    edges: list[Edge],
+    unit: str | None = None,
+    bus_carriers: frozenset[str] = frozenset(),
+) -> tuple[list[Edge], list[str]]:
     """`edges` with every loop broken at its weakest edge, and a note per loop.
 
     The weakest edge `a -> b` is redirected to a leaf `back to b`, so its flow
     stays drawn and every total stays exact. Ties go to the edge names, so a
-    summation order never decides.
+    summation order never decides. Nodes in `bus_carriers` are named as bus
+    carriers in the notes, the others as carriers.
     """
     kept = list(edges)
+
+    def shown(node: str) -> str:
+        return display_name(node, "bus_carrier" if node in bus_carriers else "carrier")
+
     notes: list[str] = []
     while (cycle := find_cycle(kept)) is not None:
         weakest = min(cycle, key=lambda e: (e.value, e.source, e.target))
@@ -112,14 +123,16 @@ def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[str]]:
                 twin.source, back, twin.value + weakest.value, twin.carrier
             )
         notes.append(
-            f"loop broken at {weakest.source} -> {weakest.target} "
-            f"({weakest.value:g}), drawn as {back!r}"
+            f"loop broken at {shown(weakest.source)} -> "
+            f"{shown(weakest.target)} "
+            f"({format_quantity(weakest.value, unit)}), "
+            f"drawn as {BACK_TO + shown(weakest.target)!r}"
         )
     return kept, notes
 
 
 def sankey_data(
-    edges: list[Edge], node_keys: dict[str, NodeKey]
+    edges: list[Edge], node_keys: dict[str, NodeKey], unit: str | None = None
 ) -> tuple[SankeyData, list[str]]:
     """The sankey over `edges`, with the notes for the loops it broke.
 
@@ -128,7 +141,10 @@ def sankey_data(
     the key of `X`. Nodes sit in the order they first appear in the edges,
     links run by descending value.
     """
-    kept, notes = break_cycles(edges)
+    bus_carriers = frozenset(
+        n for n, (dim, _) in node_keys.items() if dim == "bus_carrier"
+    )
+    kept, notes = break_cycles(edges, unit, bus_carriers)
     names: list[str] = []
     for edge in kept:
         for name in (edge.source, edge.target):
@@ -249,7 +265,10 @@ class SankeySource:
         edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
         notes: list[str] = []
         if mass:
-            listed = ", ".join(f"{c} ({u})" for c, u in sorted(mass.items()))
+            listed = ", ".join(
+                f"{display_name(c, 'bus_carrier')} ({u})"
+                for c, u in sorted(mass.items())
+            )
             notes.append(f"mass carriers left out, not energy: {listed}")
         if own_ports:
             notes.append(
@@ -268,8 +287,7 @@ class SankeySource:
                 f"{len(small) + noise_count} flows under "
                 f"{f'{params.threshold:.1%}' if params.threshold else f'{_NOISE:g}'}"
                 " of the total "
-                f"flow left out ({left_out:g}"
-                f"{' ' + unit if unit else ''})"
+                f"flow left out ({format_quantity(left_out, unit)})"
             )
         if not edges:
             msg = "threshold: every flow is under it; lower the threshold"
@@ -282,7 +300,7 @@ class SankeySource:
                     if node in bus_carriers
                     else ("carrier", raw.get(node, node))
                 )
-        data, loop_notes = sankey_data(edges, keys)
+        data, loop_notes = sankey_data(edges, keys, unit)
         return ChartPayload(
             data=data,
             unit=unit,

@@ -2,7 +2,8 @@
 import type { GraphSeriesOption } from "echarts"
 import { clampHeight } from "./axes"
 import { nodeDisplayName } from "./sankey"
-import { applyTheme } from "./theme"
+import { mix } from "@/lib/registry/colour"
+import { applyTheme, FONT, INK, textStyle } from "./theme"
 import { escapeHtml, itemTooltip } from "./tooltip"
 import type { Compiled, CompileOptions, PayloadOf } from "./types"
 
@@ -19,6 +20,8 @@ const INSET = 8
 const PAD = 40
 /** Past this share of the width a label sits left of its node, so it stays on the canvas. */
 const LABEL_FLIP = 0.8
+/** How far a component's fill is tinted toward the surface. */
+const TINT = 0.4
 const BASE_HEIGHT = 400
 const PER_NODE = 3.2
 
@@ -27,6 +30,25 @@ function fit(values: number[], extent: number, offset: number): number[] {
   const low = Math.min(...values)
   const span = Math.max(...values) - low || 1
   return values.map((value) => Math.round((offset + ((value - low) * extent) / span) * 10) / 10)
+}
+
+/** A bus hub: its hue with a surface ring; any other component: the hue tinted toward the surface with a full-hue border. */
+function nodeStyle(node: GraphNode, style: CompileOptions["style"]) {
+  const hue = style.colorFor(node.id, node.dimension)
+  // The ring is 2px of surface; the soft steel shadow outlines it so it reads on the card.
+  if (node.kind === "bus")
+    return {
+      color: hue,
+      borderColor: style.theme.surface,
+      borderWidth: 2,
+      shadowBlur: 2,
+      shadowColor: style.theme.steel,
+    }
+  return {
+    color: mix(hue, style.theme.surface, TINT),
+    borderColor: hue,
+    borderWidth: INK.mark,
+  }
 }
 
 export function compileConversionGraph(
@@ -59,10 +81,11 @@ export function compileConversionGraph(
     layout: "none",
     roam: true,
     scaleLimit: { min: 0.6, max: 4 },
-    top: INSET,
-    left: INSET,
-    right: INSET,
-    bottom: INSET,
+    // ECharts fits the nodes to this box, so it is what keeps the outermost symbols and labels on the canvas.
+    top: PAD,
+    left: PAD,
+    right: PAD,
+    bottom: PAD,
     data: data.nodes.map((node, i) => {
       const { symbol, size } = SYMBOL[node.kind]
       const flipped = xs[i] > LABEL_FLIP * width
@@ -72,10 +95,10 @@ export function compileConversionGraph(
         y: ys[i],
         symbol,
         symbolSize: size,
-        itemStyle: { color: style.colorFor(node.id, node.dimension) },
+        itemStyle: nodeStyle(node, style),
         ...((node.kind === "bus" || flipped) && {
           label: {
-            ...(node.kind === "bus" && { fontSize: 12, fontWeight: "bold" as const }),
+            ...(node.kind === "bus" && { fontSize: 12, fontWeight: FONT.emphasis }),
             ...(flipped && { position: "left" as const }),
           },
         }),
@@ -86,15 +109,22 @@ export function compileConversionGraph(
       target: edge.target,
       lineStyle: { color: style.colorFor(edge.bus_carrier, "bus_carrier") },
     })),
-    label: { show: true, position: "right", fontSize: 10, formatter: (p) => nameOf(p.name) },
+    label: {
+      ...textStyle(style.theme),
+      show: true,
+      position: "right",
+      textBorderColor: style.theme.surface,
+      textBorderWidth: INK.halo,
+      formatter: (p) => nameOf(p.name),
+    },
     labelLayout: { hideOverlap: true },
-    lineStyle: { curveness: 0.25, opacity: 0.75, width: 1.5 },
+    lineStyle: { curveness: 0.25, opacity: 0.45, width: INK.edge },
     edgeSymbol: ["none", "arrow"],
     edgeSymbolSize: 6,
     emphasis: { focus: "adjacency", lineStyle: { width: 3 } },
   }
   const option = applyTheme(
-    { tooltip: itemTooltip((p) => escapeHtml(nameOf(p.name))), series },
+    { tooltip: itemTooltip((p) => escapeHtml(nameOf(p.name)), style.theme), series },
     style.theme,
   )
   return { option, height }

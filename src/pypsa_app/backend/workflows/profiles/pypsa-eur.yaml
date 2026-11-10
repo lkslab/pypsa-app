@@ -2,6 +2,8 @@ id: pypsa-eur
 display_name: PyPSA-Eur
 repo_url: https://github.com/lkslab/pypsa-eur
 pinned_ref: 0abdceb5798c641a859fa0dbc8ba61db13f9cc06
+# ISO 4217 code of the model's costs, lettered onto charts in place of `currency`.
+currency: EUR
 # Workdir-relative directories, trailing slash, that the workflow retrieves
 # into rather than versions. A remote compute backend leaves them on the
 # executing side.

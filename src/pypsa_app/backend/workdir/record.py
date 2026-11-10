@@ -135,6 +135,7 @@ class ConversionStamp(BaseModel):
     source_mtime_ns: int | None = None
     run_id: str | None = None
     rename_note: str | None = None
+    currency: str | None = None
 
 
 def _read_manifest(record_dir: Path) -> dict[str, Any] | None:
@@ -211,6 +212,7 @@ def convert_to_record(  # noqa: PLR0913
     run_id: uuid.UUID | None,
     display_name: str,
     replace: bool,
+    currency: str | None,
 ) -> ConversionStamp:
     """Convert the network file `source` into a stamped record at `dest`, published by
     rename.
@@ -231,6 +233,7 @@ def convert_to_record(  # noqa: PLR0913
         source_mtime_ns=stat.st_mtime_ns,
         run_id=str(run_id) if run_id else None,
         rename_note=rename_note(renames),
+        currency=currency,
     )
     token = uuid.uuid4().hex
     staged = staging_root / token

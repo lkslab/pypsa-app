@@ -2,8 +2,9 @@
 import type { GeoComponentOption, PieSeriesOption } from "echarts"
 import { radiusFor } from "@/components/map"
 import { clampHeight } from "./axes"
+import { formatShare } from "./format"
 import { houseLegend } from "./legend"
-import { applyTheme, landStyle } from "./theme"
+import { applyTheme, INK, landStyle } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, CompileOptions, PayloadOf } from "./types"
 
@@ -57,7 +58,11 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
     data: pie.slices.map((slice) => ({
       name: slice.carrier,
       value: slice.value,
-      itemStyle: { color: style.colorFor(slice.carrier, "carrier") },
+      itemStyle: {
+        color: style.colorFor(slice.carrier, "carrier"),
+        borderColor: style.theme.ink,
+        borderWidth: INK.mark,
+      },
     })),
   }))
   const geo: GeoComponentOption = {
@@ -75,12 +80,19 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
   const option = applyTheme(
     {
       // Backed by the surface so legend text never sits on land, whatever the geo box does.
-      ...(legend.legend && { legend: { ...legend.legend, backgroundColor: style.theme.surface } }),
+      ...(legend.legend && {
+        legend: {
+          ...legend.legend,
+          left: INSET,
+          bottom: INSET,
+          backgroundColor: style.theme.surface,
+        },
+      }),
       tooltip: itemTooltip((p) => {
         const who = escapeHtml(`${p.seriesName ?? ""} · ${style.nameFor(p.name, "carrier")}`)
-        const share = p.percent == null ? "" : ` (${Number(p.percent.toFixed(1))}%)`
+        const share = p.percent == null ? "" : ` ${formatShare(p.percent)}`
         return `${who} ${formatValue(numberAt(p, 0), unit)}${share}`
-      }),
+      }, style.theme),
       geo,
       series,
     },

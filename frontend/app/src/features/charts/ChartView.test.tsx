@@ -9,7 +9,14 @@ import { ChartView } from "./ChartView"
 
 const setOption = vi.fn()
 const registerMap = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
+const init = vi.fn(() => ({
+  setOption,
+  dispose: vi.fn(),
+  resize: vi.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+  getDom: vi.fn(),
+}))
 vi.mock("echarts", () => ({ init, registerMap }))
 
 afterEach(() => {

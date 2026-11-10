@@ -13,7 +13,14 @@ import { renderApp, stubClipboard, stubFetch, toasts } from "@/test/query-harnes
 import { ChatChart } from "./ChatChart"
 
 const setOption = vi.fn()
-const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
+const init = vi.fn(() => ({
+  setOption,
+  dispose: vi.fn(),
+  resize: vi.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+  getDom: vi.fn(),
+}))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
 
 let restoreClipboard: (() => void) | undefined

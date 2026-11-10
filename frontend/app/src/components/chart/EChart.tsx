@@ -3,6 +3,7 @@
  */
 import { useEffect, useRef, useState } from "react"
 import type { ECharts, EChartsOption as FullEChartsOption } from "echarts"
+import { trackHoverRow } from "./hover-row"
 import { loadEcharts, type EchartsModule } from "./load-echarts"
 
 export type EChartsOption = FullEChartsOption
@@ -49,10 +50,12 @@ export function EChart({
     const chart = echarts.init(ref.current)
     chartRef.current = chart
     onInitRef.current?.(chart)
+    const untrackHoverRow = trackHoverRow(chart)
     const observer = new ResizeObserver(() => chart.resize())
     observer.observe(ref.current)
     return () => {
       observer.disconnect()
+      untrackHoverRow()
       chart.dispose()
       chartRef.current = null
       onInitRef.current?.(null)
