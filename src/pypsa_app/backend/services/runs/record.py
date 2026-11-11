@@ -95,6 +95,13 @@ class _EventProjector:
         }
         self._benchmarked: set[int] = set()
         self._failed: dict[int, FailedJobLogs] = {}
+        # When each stored FAILED row last failed, so a replayed start between
+        # earlier attempts never clears the evidence of the final one.
+        self._stored_failures: dict[int, datetime] = {
+            jobid: row.finished_at
+            for jobid, row in self._rows.items()
+            if row.status == RunJobStatus.FAILED and row.finished_at is not None
+        }
 
     def apply(self, events: Iterable[RunEvent]) -> Applied:
         for event in events:
@@ -151,6 +158,20 @@ class _EventProjector:
         ts = _naive(event.ts)
         for jobid in event.jobs:
             row = self._row(jobid)
+            # A FAILED row starting after its failure is a Snakemake retry under
+            # the same job id; a replayed start precedes the failure it led to.
+            if (
+                row.status == RunJobStatus.FAILED
+                and row.finished_at is not None
+                and ts > self._stored_failures.get(jobid, row.finished_at)
+                and ts > row.finished_at
+            ):
+                row.error_message = None
+                row.traceback = None
+                row.cause = None
+                row.cause_class = None
+                row.finished_at = None
+                self._failed.pop(jobid, None)
             row.status = RunJobStatus.RUNNING
             row.started_at = ts
 
