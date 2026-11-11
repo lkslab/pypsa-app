@@ -435,3 +435,50 @@ def test_parse_ps_reads_local_mode_instances() -> None:
         (105, 8020, Path("/d")),
     ]
     assert time.localtime(found[0].started)[:6] == (2026, 10, 8, 9, 5, 1)
+
+
+def _launch(tmp_path: Path, args: list[str], **extra: object) -> Path:
+    launch = tmp_path / "launch.json"
+    entry = {"name": "z3", "runtimeExecutable": "env", "runtimeArgs": args, **extra}
+    launch.write_text(json.dumps({"configurations": [entry]}))
+    return launch
+
+
+def test_launch_entry_reads_equals_form_flags(tmp_path: Path) -> None:
+    launch = _launch(
+        tmp_path, ["uv", "run", "pypsa-app", "--port=8010", "--data-dir=/tmp/z3"]
+    )
+
+    assert launch_entry(launch, "z3") == (Path("/tmp/z3"), 8010, {})
+
+
+def test_launch_entry_keeps_current_readings(tmp_path: Path) -> None:
+    launch = _launch(
+        tmp_path,
+        ["A=1", "pypsa-app", "--data-dir", "/a", "--data-dir=/b", "--port", "1"],
+        port=9000,
+    )
+    assert launch_entry(launch, "z3") == (Path("/a"), 9000, {"A": "1"})
+
+    trailing = _launch(tmp_path, ["pypsa-app", "--port", "8010", "--data-dir"])
+    assert launch_entry(trailing, "z3") == (None, 8010, {})
+
+    with pytest.raises(ValueError, match="abc"):
+        launch_entry(_launch(tmp_path, ["pypsa-app", "--port=abc"]), "z3")
+
+
+def test_parse_ps_reads_equals_form_data_dir() -> None:
+    out = (
+        "  101 Wed Oct  8 09:05:01 2026 uv run pypsa-app --port=8010"
+        " --data-dir=/tmp/z3\n"
+        "  102 Wed Oct  8 09:05:01 2026 pypsa-app --port 8020 --data-dir /a"
+        " --data-dir=/b --port 1\n"
+        "  103 Wed Oct  8 09:05:01 2026 pypsa-app --port 8030 --data-dir\n"
+        "  104 Wed Oct  8 09:05:01 2026 pypsa-app --data-dir /a --port\n"
+    )
+
+    assert [(i.pid, i.port, i.data_dir) for i in parse_ps(out)] == [
+        (101, 8010, Path("/tmp/z3")),
+        (102, 8020, Path("/a")),
+        (103, 8030, None),
+    ]
