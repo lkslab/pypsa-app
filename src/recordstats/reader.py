@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import narwhals as nw
 import pandas as pd
 
-from recordstats import attributes, axis, buses
+from recordstats import attributes, axis, buses, composition
 from recordstats.attributes import AttributeValues
 from recordstats.errors import (
     ComponentNotFoundError,
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     from recordstats.attributes import ResolvedAttribute
     from recordstats.axis import Horizon, StepAxis
+    from recordstats.composition import BusCarrierSummary, SnapshotSummary
     from recordstats.query import StatisticsFrame, StatisticsQuery
     from recordstats.time import Step
     from recordstats.views import RecordMeta, RecordViews, SourceSpec
@@ -235,6 +236,36 @@ class RecordReader:
             "WHERE carrier IS NOT NULL ORDER BY carrier"
         )
         return [str(carrier) for carrier in frame["carrier"]]
+
+    def bus_carrier_summaries(self) -> tuple[BusCarrierSummary, ...]:
+        """One summary per bus carrier: unit, buses, asset carriers and load."""
+        return composition.bus_carrier_summaries(self)
+
+    def asset_carriers(
+        self, component: str, *, energy_only: bool = False
+    ) -> tuple[str, ...]:
+        """The sorted carriers of `component`; `energy_only` drops mass-bus assets."""
+        return composition.asset_carriers(self, component, energy_only=energy_only)
+
+    def snapshot_summary(self) -> SnapshotSummary:
+        """The snapshot count, span, inferred step and weighted hours."""
+        return composition.snapshot_summary(self)
+
+    def component_counts(self) -> dict[str, int]:
+        """The member count of each component the record holds."""
+        return composition.component_counts(self)
+
+    def countries(self) -> tuple[str, ...]:
+        """The sorted bus countries, empty when Bus has no `country` column."""
+        return composition.countries(self)
+
+    def emission_factors(self) -> dict[str, float]:
+        """The non-zero `Carrier.co2_emissions` values by carrier."""
+        return composition.emission_factors(self)
+
+    def co2_limit(self) -> float | None:
+        """The tightest global CO2 cap below 1e12, None without one."""
+        return composition.co2_limit(self)
 
     def metadata(self) -> dict[str, Any]:
         """The network's `meta`, each top-level value decoded from JSON."""

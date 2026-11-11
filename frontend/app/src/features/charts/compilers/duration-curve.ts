@@ -3,6 +3,7 @@ import type { LineSeriesOption } from "echarts"
 import type { ChartStyle } from "../style"
 import { DEFAULT_HEIGHT, grid, valueAxis } from "./axes"
 import { axisScale, formatNumber } from "./format"
+import { applyMarks, marksOf, type DurationMarks } from "./duration-marks"
 import { houseLegendFor } from "./legend"
 import {
   finiteValues,
@@ -40,6 +41,7 @@ export function durationPanel(
   enc: Encoding,
   unit: string | null | undefined,
   style: ChartStyle,
+  marks?: DurationMarks | null,
 ): Panel {
   const seriesDim = seriesDimension(enc)
   const curves = seriesGroups(frame, enc).map(({ name, frame: part }) => {
@@ -64,6 +66,7 @@ export function durationPanel(
       data: shares.map((share) => [round(share, 3), round(sample(values, share), 6)]),
     }
   })
+  if (marks) applyMarks(series, curves, marks, unit, style, seriesDim)
   const peak = maxMagnitude(frame)
   const xAxis = {
     ...valueAxis(axisScale(100, SHARE_AXIS), style.theme, { horizontal: true }),
@@ -82,7 +85,7 @@ export function compileDurationCurve(payload: TablePayload, options: CompileOpti
   const { data, unit } = payload
   const enc = data.encoding
   const { style, width } = options
-  const panel = durationPanel(data, enc, unit, style)
+  const panel = durationPanel(data, enc, unit, style, marksOf(payload.definition))
   const legend = houseLegendFor(panel, enc, style, width)
   const option = applyTheme(
     {

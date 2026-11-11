@@ -161,8 +161,8 @@ def chart_directive(
     """The canonical directive line that draws `definition` in a report.
 
     A directive carries the whole definition, so a report needs no stored chart.
-    `networks` and `query` are compact JSON, quoted so a path holding `}`, `,` or
-    a quote survives the round trip.
+    `networks`, `query` and `marks` are compact JSON, quoted so a path holding `}`,
+    `,` or a quote survives the round trip.
     """
     attrs: dict[str, str] = {
         "source": definition.source,
@@ -175,6 +175,12 @@ def chart_directive(
     facet = getattr(definition, "facet", None)
     if facet:
         attrs["facet"] = facet
+    fold = getattr(definition, "fold", None)
+    if fold:
+        attrs["fold"] = str(fold)
+    marks = getattr(definition, "marks", None)
+    if marks is not None:
+        attrs["marks"] = _json(marks.model_dump(mode="json", exclude_unset=True))
     for name in _FRAME_ATTRS:
         value = (frame or {}).get(name)
         if value:

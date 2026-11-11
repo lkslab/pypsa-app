@@ -1,0 +1,120 @@
+{
+ "carriers": {},
+ "data": {
+  "columns": [
+   "step",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": null,
+   "time": true,
+   "x": "step"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "2015-01-01T00:00:00",
+    0.1011496268
+   ],
+   [
+    "2015-01-01T01:00:00",
+    1421.931066
+   ],
+   [
+    "2015-01-01T02:00:00",
+    0.11
+   ],
+   [
+    "2015-01-01T03:00:00",
+    0.11
+   ],
+   [
+    "2015-01-01T04:00:00",
+    0.11
+   ],
+   [
+    "2015-01-01T05:00:00",
+    1593.526633
+   ],
+   [
+    "2015-01-01T06:00:00",
+    0.1772915379
+   ],
+   [
+    "2015-01-01T07:00:00",
+    1007.02513
+   ],
+   [
+    "2015-01-01T08:00:00",
+    0.2642109662
+   ],
+   [
+    "2015-01-01T09:00:00",
+    1490.696488
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "duration_curve",
+  "marks": {
+   "above": [
+    100.0
+   ],
+   "below": [
+    10.0
+   ],
+   "mean": true
+  },
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": "AC",
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "bus_carrier"
+   ],
+   "groupby_time": null,
+   "metric": "prices",
+   "step": "snapshot",
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"duration_curve\" networks='[\"network-a\"]' query='{\"metric\":\"prices\",\"groupby\":[\"bus_carrier\"],\"filters\":{\"bus_carrier\":\"AC\"},\"step\":\"snapshot\"}' marks='{\"mean\":true,\"above\":[100.0],\"below\":[10.0]}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "bus_carrier: AC"
+  ],
+  "panels": 1,
+  "points": 10,
+  "series": null,
+  "series_count": 1,
+  "unit": "currency / MWh",
+  "x": "step"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "bus_carrier: AC"
+ ],
+ "title": "Prices duration curve",
+ "unit": "currency / MWh"
+}

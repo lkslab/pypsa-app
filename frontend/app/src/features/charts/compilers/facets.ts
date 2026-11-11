@@ -10,6 +10,7 @@ import {
 } from "./axes"
 import { barLayout, barPanel } from "./bar"
 import { durationPanel } from "./duration-curve"
+import { marksOf } from "./duration-marks"
 import { axisScale, type AxisScale } from "./format"
 import { houseLegend } from "./legend"
 import { linePanel } from "./line"
@@ -178,7 +179,8 @@ export function compileFacets(
         },
       })
     }
-    if (form === "duration_curve") return durationPanel(part, inner, unit, style)
+    if (form === "duration_curve")
+      return durationPanel(part, inner, unit, style, marksOf(payload.definition))
     return linePanel(part, inner, unit, style, {
       area: form === "area",
       categories,

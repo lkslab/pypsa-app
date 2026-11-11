@@ -26,6 +26,8 @@ def render_payload(
     network_ids: Sequence[str],
     form: str | None = None,
     facet: str | None = None,
+    fold: int | None = None,
+    marks: Any = None,
 ) -> ChartPayload:
     """Validate `(source, form, query)` as a mapping and draw it over `records`."""
     raw: dict[str, Any] = {
@@ -37,6 +39,10 @@ def render_payload(
         raw["form"] = form
     if facet is not None:
         raw["facet"] = facet
+    if fold is not None:
+        raw["fold"] = fold
+    if marks is not None:
+        raw["marks"] = marks
     return render_definition(parse_definition(raw), records, network_ids)
 
 

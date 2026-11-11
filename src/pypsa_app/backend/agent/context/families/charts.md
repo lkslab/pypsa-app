@@ -47,6 +47,16 @@ by a groupby column; the catalog flags the forms that facet and caps the
 panels. Read the lint's panels and its note to confirm the split. A refusal
 for more than two dimensions is fixed by a facet on one of them.
 
+Fold. A balance with many carriers can exceed the series cap. Pass fold to
+`create_chart` to keep the top n series by absolute total and sum the rest into
+one Other series (the x values, when the chart has no series). Additive metrics
+only; prices and other intensive metrics are refused. The lint note says how
+many were folded; name the folded count when you quote the chart.
+
+Marks. A duration_curve definition may carry marks (mean, above and below
+thresholds): the frontend draws the mean line and the share of snapshots above
+or below each threshold; the backend computes nothing. Other forms refuse marks.
+
 Paste the result's directive as the finding's chart line, as is. The
 directive is the full definition (source, form, networks, query). To change
 what a chart draws, call create_chart again with the new arguments: only that

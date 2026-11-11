@@ -1002,6 +1002,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/networks/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Catalogue
+         * @description The record's profile and the charts it can draw, each a definition or a skip.
+         */
+        get: operations["get_network_catalogue_api_v1_projects__project_id__networks_catalogue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/networks/components/{component_name}": {
         parameters: {
             query?: never;
@@ -2205,6 +2225,24 @@ export interface components {
             path: string;
         };
         /**
+         * BusCarrierProfile
+         * @description One bus carrier: its unit, buses, the asset carriers on it and its load.
+         */
+        BusCarrierProfile: {
+            /** Bus Count */
+            bus_count: number;
+            /** Carriers */
+            carriers: string[];
+            /** Load */
+            load: number;
+            /** Mass */
+            mass: boolean;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string | null;
+        };
+        /**
          * CapacityMapChart
          * @description The capacity of one network as pies on a map.
          */
@@ -2261,6 +2299,21 @@ export interface components {
             color?: string | null;
             /** Nice Name */
             nice_name?: string | null;
+        };
+        /**
+         * CatalogueEntry
+         * @description One chart the catalogue offers: drawn from `definition`, or `skipped`.
+         */
+        CatalogueEntry: {
+            definition?: components["schemas"]["ChartDefinition"] | null;
+            /** Role */
+            role: string;
+            /** Skipped */
+            skipped?: ("UNSOLVED" | "NO_ELECTRICITY" | "NO_LOAD" | "NO_WEEK" | "NO_EMISSIONS" | "NO_STORAGE" | "NO_GENERATOR" | "ONE_TOTAL" | "TOO_MANY_PERIODS" | "NO_TIME_AXIS") | null;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
         };
         /**
          * ChangeCardPart
@@ -2582,6 +2635,28 @@ export interface components {
             parent?: string | null;
             /** Path */
             path: string;
+        };
+        /**
+         * DurationMarks
+         * @description Reference marks on a duration curve; the frontend computes and draws them.
+         */
+        DurationMarks: {
+            /**
+             * Above
+             * @description Thresholds; each draws a line and the share of snapshots above it.
+             */
+            above?: number[];
+            /**
+             * Below
+             * @description Thresholds; each draws a line and the share of snapshots below it.
+             */
+            below?: number[];
+            /**
+             * Mean
+             * @description A dashed line at each series' mean, with its value.
+             * @default false
+             */
+            mean: boolean;
         };
         /**
          * Encoding
@@ -3067,6 +3142,15 @@ export interface components {
             monitors: components["schemas"]["MonitorResponse"][];
         };
         /**
+         * NetworkCatalogue
+         * @description A network's profile and every catalogue entry over it.
+         */
+        NetworkCatalogue: {
+            /** Entries */
+            entries: components["schemas"]["CatalogueEntry"][];
+            profile: components["schemas"]["RecordProfile"];
+        };
+        /**
          * NetworkDetail
          * @description A ready network's listing entry plus what its record says about itself.
          */
@@ -3463,6 +3547,59 @@ export interface components {
              * @default []
              */
             tags: ("not_factual" | "ignored_instructions" | "wrong_data" | "too_long" | "other")[];
+        };
+        /**
+         * RecordProfile
+         * @description What a record holds, as far as choosing charts for it needs.
+         */
+        RecordProfile: {
+            /** Atmosphere */
+            atmosphere: string | null;
+            /** Bus Carriers */
+            bus_carriers: components["schemas"]["BusCarrierProfile"][];
+            /** Bus Count */
+            bus_count: number;
+            /** Carriers */
+            carriers: string[];
+            /** Co2 Limit */
+            co2_limit: number | null;
+            /** Components */
+            components: {
+                [key: string]: number;
+            };
+            /** Countries */
+            countries: string[];
+            /**
+             * Electricity
+             * @description `AC` when present, else the non-mass bus carrier with the most buses.
+             */
+            readonly electricity: string | null;
+            /** Emission Factors */
+            emission_factors: {
+                [key: string]: number;
+            };
+            /** Generator Carriers */
+            generator_carriers: string[];
+            /** Horizon */
+            horizon: string | null;
+            /** Multi Period */
+            multi_period: boolean;
+            /** Periods */
+            periods: number[];
+            /** Snapshot Count */
+            snapshot_count: number;
+            /** Snapshot End */
+            snapshot_end: string | null;
+            /** Snapshot Start */
+            snapshot_start: string | null;
+            /** Snapshot Step */
+            snapshot_step: string | null;
+            /** Solved */
+            solved: boolean;
+            /** Storage Carriers */
+            storage_carriers: string[];
+            /** Weighted Hours */
+            weighted_hours: number;
         };
         /** RedisStatsResponse */
         RedisStatsResponse: {
@@ -4278,11 +4415,18 @@ export interface components {
              */
             facet?: string | null;
             /**
+             * Fold
+             * @description Keep the top n series (or x values, without a series) by absolute total and sum the rest into one `Other`. For additive metrics only.
+             */
+            fold?: number | null;
+            /**
              * Form
              * @default bar
              * @enum {string}
              */
             form: "bar" | "stacked_bar" | "line" | "area" | "duration_curve" | "heatmap";
+            /** @description Mean line and threshold shares on a duration_curve; drawn by the frontend. Refused on other forms. */
+            marks?: components["schemas"]["DurationMarks"] | null;
             /** Networks */
             networks: string[];
             query: components["schemas"]["StatisticsParams"];
@@ -4344,7 +4488,7 @@ export interface components {
              * @description The statistic to compute.
              * @enum {string}
              */
-            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
+            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "emissions" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
             /**
              * Step
              * @description Time resolution of the result.
@@ -6556,6 +6700,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_catalogue_api_v1_projects__project_id__networks_catalogue_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkCatalogue"];
                 };
             };
             /** @description Validation Error */

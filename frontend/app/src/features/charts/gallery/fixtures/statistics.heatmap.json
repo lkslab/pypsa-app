@@ -46,7 +46,9 @@
  },
  "definition": {
   "facet": null,
+  "fold": null,
   "form": "heatmap",
+  "marks": null,
   "networks": [
    "network-a"
   ],

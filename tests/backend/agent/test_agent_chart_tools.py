@@ -127,6 +127,11 @@ async def test_create_chart_passes_the_facet(
     assert render.args[1].facet == "network"
 
 
+def test_chart_prose_and_tool_docstring_name_fold() -> None:
+    assert "fold" in CHART_GUIDE
+    assert "`fold`" in (charts_tools.create_chart.__doc__ or "")
+
+
 async def test_create_chart_refusal_is_a_tool_error(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:

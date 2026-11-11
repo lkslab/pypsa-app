@@ -419,6 +419,17 @@ def _dynamic_efficiency() -> pypsa.Network:
     return solved(_declared(n))
 
 
+def _dynamic_generator_efficiency() -> pypsa.Network:
+    """A gas generator whose `efficiency` series overrides its static 0.5."""
+    n = _edge_network()
+    n.c.carriers.static.loc["gas", "co2_emissions"] = 0.2
+    n.c.generators.static.loc["gen", "efficiency"] = 0.5
+    n.c.generators.dynamic.efficiency = pd.DataFrame(
+        {"gen": [0.4, 0.25]}, index=n.snapshots
+    )
+    return solved(_declared(n))
+
+
 def _stochastic_costs() -> pypsa.Network:
     """Two scenarios in which the capital, overnight, fom and marginal costs differ.
 
@@ -530,6 +541,7 @@ BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
     "empty_ports": _empty_ports,
     "stochastic_nominal": _stochastic_nominal,
     "dynamic_efficiency": _dynamic_efficiency,
+    "dynamic_generator_efficiency": _dynamic_generator_efficiency,
     "stochastic_costs": _stochastic_costs,
     "price_buses": _price_buses,
 }

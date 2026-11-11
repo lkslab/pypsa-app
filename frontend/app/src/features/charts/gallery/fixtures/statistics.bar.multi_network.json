@@ -75,7 +75,9 @@
  },
  "definition": {
   "facet": null,
+  "fold": null,
   "form": "bar",
+  "marks": null,
   "networks": [
    "network-a",
    "network-b"

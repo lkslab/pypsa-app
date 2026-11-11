@@ -47,6 +47,31 @@ describe("definitionFromAttrs", () => {
     ).not.toHaveProperty("facet")
   })
 
+  it("parses fold and marks after facet", () => {
+    const directive = `::chart{source="statistics" form="duration_curve" networks='["a.record"]' query='{"metric":"x"}' facet="network" fold="3" marks='{"mean":true,"above":[100]}'}`
+    expect(definitionFromAttrs(line(directive)).definition).toEqual({
+      source: "statistics",
+      form: "duration_curve",
+      query: { metric: "x" },
+      networks: ["a.record"],
+      facet: "network",
+      fold: 3,
+      marks: { mean: true, above: [100] },
+    })
+    expect(CHART_ATTRS.indexOf("fold")).toBe(CHART_ATTRS.indexOf("facet") + 1)
+    expect(CHART_ATTRS.indexOf("marks")).toBe(CHART_ATTRS.indexOf("fold") + 1)
+  })
+
+  it("leaves fold and marks off when absent and names bad ones", () => {
+    const base = { source: "statistics", form: "bar", networks: '["a"]' }
+    const { definition } = definitionFromAttrs({ ...base, fold: null, marks: null })
+    expect(definition).not.toHaveProperty("fold")
+    expect(definition).not.toHaveProperty("marks")
+    expect(definitionFromAttrs({ ...base, fold: "x" }).problem).toBe("fold is not a number")
+    expect(definitionFromAttrs({ ...base, marks: "{" }).problem).toBe("marks is not valid JSON")
+    expect(definitionFromAttrs({ ...base, marks: "[1]" }).problem).toBe("marks is not an object")
+  })
+
   it("parses a single-form source with its form and an empty query", () => {
     const directive = `::chart{source="sankey" form="sankey" networks='["a.record"]'}`
     expect(definitionFromAttrs(line(directive)).definition).toEqual({

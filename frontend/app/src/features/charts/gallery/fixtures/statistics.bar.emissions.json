@@ -1,0 +1,81 @@
+{
+ "carriers": {
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  }
+ },
+ "data": {
+  "columns": [
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": null,
+   "time": false,
+   "x": "carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "gas",
+    1000.0
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "bar",
+  "marks": null,
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": null,
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "emissions",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics"
+ },
+ "directive": "::chart{source=\"statistics\" form=\"bar\" networks='[\"network-a\"]' query='{\"metric\":\"emissions\",\"groupby\":[\"carrier\"]}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "emissions: carrier emission factors \u00d7 generator primary energy"
+  ],
+  "panels": 1,
+  "points": 1,
+  "series": null,
+  "series_count": 1,
+  "unit": "t_co2",
+  "x": "carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "emissions: carrier emission factors \u00d7 generator primary energy"
+ ],
+ "title": "Emissions",
+ "unit": "t_co2"
+}

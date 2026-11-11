@@ -607,3 +607,14 @@ def test_facet_form_table_marks_the_five_cartesian_forms() -> None:
         if variant is not StatisticsChart
         for r in variant.FORMS.values()
     )
+
+
+def test_a_metric_note_reaches_the_payload_notes(stats_fixtures: FixtureStore) -> None:
+    payload = render(
+        stats_fixtures,
+        "comparison",
+        {"metric": "emissions", "groupby_time": "none"},
+    )
+    note = "emissions: carrier emission factors \u00d7 generator primary energy"
+    assert payload["notes"].count(note) == 1
+    assert payload["unit"] == "t_co2"

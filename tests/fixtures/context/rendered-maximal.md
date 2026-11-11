@@ -95,7 +95,7 @@ statistics: Any statistic. Dimensions map to axes by one rule: time (or the firs
 - stacked_bar: Bars with the series stacked. [facets]
 - line: Lines of the statistic. [facets]
 - area: Stacked areas of the statistic. [facets]
-- duration_curve: Each series sorted descending over the share of snapshots (0-100 %). Needs a time-resolved metric with groupby_time="none" or a step. [needs time, facets]
+- duration_curve: Each series sorted descending over the share of snapshots (0-100 %). Needs a time-resolved metric with groupby_time="none" or a step. [needs time, facets, marks]
 - heatmap: Time on x, one row per series value, colour by value. Needs a time-resolved metric with groupby_time="none" or a step. [needs time]
 
 attribute: Any numeric attribute of a component type (static, input or output). bar: one bar per component over the whole horizon, top `limit` by absolute value. line: the attribute aggregated over components per step. heatmap: the top `limit` components per step. (draws one network)
@@ -151,6 +151,16 @@ by a groupby column; the catalog flags the forms that facet and caps the
 panels. Read the lint's panels and its note to confirm the split. A refusal
 for more than two dimensions is fixed by a facet on one of them.
 
+Fold. A balance with many carriers can exceed the series cap. Pass fold to
+`create_chart` to keep the top n series by absolute total and sum the rest into
+one Other series (the x values, when the chart has no series). Additive metrics
+only; prices and other intensive metrics are refused. The lint note says how
+many were folded; name the folded count when you quote the chart.
+
+Marks. A duration_curve definition may carry marks (mean, above and below
+thresholds): the frontend draws the mean line and the share of snapshots above
+or below each threshold; the backend computes nothing. Other forms refuse marks.
+
 Paste the result's directive as the finding's chart line, as is. The
 directive is the full definition (source, form, networks, query). To change
 what a chart draws, call create_chart again with the new arguments: only that
@@ -171,10 +181,7 @@ the question needs it:
 - price_duration: the statistics: each bus carrier's price sorted descending over the share of snapshots. source=statistics form=duration_curve query={"metric":"prices","groupby":["bus_carrier"],"step":"snapshot"}
 - price_heatmap: the temporal shape: daily price per bus carrier, time on x. source=statistics form=heatmap query={"metric":"prices","groupby":["bus_carrier"],"step":"D"}
 
-`list_networks` lists the project's networks. Open a network as `pypsa.Network("<path>")`, where `<path>` is the
-project-relative record path `list_networks` returns. The code runs in the
-project directory, so that path resolves as written, not as a filesystem
-path of your own.
+`list_networks` lists the project's networks; `describe_network` profiles one (solved, periods, horizon, step, bus carriers, storage, CO₂ bus and limit) and lists chart entries, each a definition or a skip reason: copy or edit a definition into `create_chart`. Open a network as `pypsa.Network("<path>")`, where `<path>` is the project-relative record path `list_networks` returns. The code runs in the project directory, so that path resolves as written, not as a filesystem path of your own.
 
 Network names follow one rule on conversion: when a name clashes across
 component types, the first type in the order Bus, Carrier, Line,

@@ -25,6 +25,8 @@ class GalleryCase(NamedTuple):
     fixture: str
     query: dict[str, Any]
     facet: str | None = None
+    extras: dict[str, object] = {}  # noqa: RUF012
+    """Further definition fields (`marks`) merged into the definition."""
 
 
 _CAPACITY = {"metric": "installed_capacity", "groupby": ["carrier"]}
@@ -90,6 +92,26 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
             "filters": {"carrier": "wind"},
             "groupby_time": "none",
         },
+    ),
+    GalleryCase(
+        "statistics.duration_curve.marks",
+        "statistics",
+        "duration_curve",
+        "ac_dc_meshed",
+        {
+            "metric": "prices",
+            "groupby": ["bus_carrier"],
+            "filters": {"bus_carrier": "AC"},
+            "step": "snapshot",
+        },
+        extras={"marks": {"mean": True, "above": [100], "below": [10]}},
+    ),
+    GalleryCase(
+        "statistics.bar.emissions",
+        "statistics",
+        "bar",
+        "ac_dc_meshed",
+        {"metric": "emissions", "groupby": ["carrier"]},
     ),
     GalleryCase(
         "statistics.heatmap",

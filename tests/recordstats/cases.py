@@ -68,6 +68,8 @@ class Profile:
     """
 
     time: bool = False
+    # An app extension has no pypsa statistic: its cases only have to run.
+    extension: bool = False
     extras: dict[str, dict[str, Any]] = field(default_factory=dict)
     grid: dict[str, Callable[[Fixture], dict[str, Any]]] | None = None
     focused: dict[str, frozenset[str]] | None = None
@@ -103,6 +105,7 @@ PROFILES: dict[str, Profile] = {
         time=True,
         extras={f"direction-{d}": {"direction": d} for d in ("supply", "withdrawal")},
     ),
+    "emissions": Profile(time=True, extension=True),
     "supply": Profile(time=True),
     "withdrawal": Profile(time=True),
     "transmission": Profile(time=True),

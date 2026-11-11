@@ -346,6 +346,7 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
+- `catalogue.py`: Catalogue schemas: the record profile and the charts a network can draw.
 - `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
 - `common.py`: Common response schemas shared across routes
 - `directive.py`: The report directive grammar: attributes, leaf lines and inline refs.
@@ -434,12 +435,14 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
+- `catalogue.py`: The chart catalogue: which charts a record's profile can draw, and how.
 - `currency.py`: Lettering a chart's money unit with the records' currency.
 - `definition.py`: A chart definition: the one validation point for a `ChartDefinition`.
 - `display_names.py`: Carrier names as a chart letters them: the rules of `carrier_names.json`.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart, and the frame as the table payload.
 - `limits.py`: The most rows a chart's statistics result may have before it must be narrowed, and the most panels a facet may draw.
 - `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
+- `profile.py`: The record profile: what a record holds, composed from `recordstats` reads.
 - `quantity.py`: Chart quantities as text, the Python mirror of `compilers/format.ts`.
 - `registry.py`: The source registry: the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache, flattened into the response with its title, directive and lint.
@@ -766,7 +769,9 @@ Import from `recordstats`, not from its submodules. Names load on first use, so 
 - `buses.py`: The bus placement rule shared by the map and the capacity chart.
 - `cache.py`: The process-wide cache of opened records behind `open_record`.
 - `capacity.py`: Installed, optimal and expanded capacity.
+- `composition.py`: Typed facts about what a record is made of, for the chart catalogue.
 - `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
+- `emissions.py`: The `emissions` metric: tonnes of CO2 emitted (positive) or removed (negative).
 - `engine.py`: The statistics engine: one query in, one tidy frame out.
 - `errors.py`: The exceptions `recordstats` raises, plain exceptions with no HTTP status.
 - `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.

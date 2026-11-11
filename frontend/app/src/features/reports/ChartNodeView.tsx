@@ -39,6 +39,8 @@ export function ChartNodeView({
     networks,
     query,
     facet,
+    fold,
+    marks,
     title,
     subtitle,
     caption,
@@ -53,13 +55,15 @@ export function ChartNodeView({
         networks,
         query,
         facet,
+        fold,
+        marks,
         title,
         subtitle,
         caption,
         credit,
         width: rawWidth,
       }),
-    [source, form, networks, query, facet, title, subtitle, caption, credit, rawWidth],
+    [source, form, networks, query, facet, fold, marks, title, subtitle, caption, credit, rawWidth],
   )
   const [chart, setChart] = useState<ECharts | null>(null)
   const [payload, setPayload] = useState<ChartRenderResponse | null>(null)

@@ -50,7 +50,9 @@
  },
  "definition": {
   "facet": null,
+  "fold": null,
   "form": "stacked_bar",
+  "marks": null,
   "networks": [
    "network-a"
   ],

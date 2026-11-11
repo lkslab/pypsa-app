@@ -9,6 +9,7 @@ from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import ChartPayload, Encoding, StatisticsChart
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.encoding import (
+    OTHER,
     TIME_COLUMNS,
     VALUE,
     assign_encoding,
@@ -41,11 +42,13 @@ def compute_encoded(
     *,
     require_time: bool = False,
     facet: str | None = None,
+    fold: int | None = None,
 ) -> tuple[StatisticsFrame, pd.DataFrame, Encoding, list[str]]:
     """Run the statistics query `params` names and encode its frame.
 
     `require_time` refuses a frame with no time column before encoding; `facet`
-    names the column to split into panels. Float noise is snapped to 0 and,
+    names the column to split into panels; `fold` folds the smallest
+    series into `Other`. Float noise is snapped to 0 and,
     under `drop_zero`, dropped with the exact zeros.
     """
     query = StatisticsQuery(
@@ -59,7 +62,7 @@ def compute_encoded(
     require_within_row_limit(len(result.frame))
     if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
         raise UnprocessableError(NO_TIME_AXIS)
-    frame, enc, notes = assign_encoding(result, query, facet=facet)
+    frame, enc, notes = assign_encoding(result, query, facet=facet, fold=fold)
     return result, frame, enc, notes
 
 
@@ -91,6 +94,7 @@ class StatisticsSource:
     ) -> ChartPayload:
         """Compute the statistic, encode its frame and return it as the table."""
         params, form, facet = definition.query, definition.form, definition.facet
+        fold = definition.fold
         needs_time = StatisticsChart.FORMS[form].needs_time
         if needs_time and params.metric in STATIC_METRICS:
             msg = (
@@ -99,7 +103,12 @@ class StatisticsSource:
             )
             raise UnprocessableError(msg)
         result, frame, enc, notes = compute_encoded(
-            params, records, network_ids, require_time=needs_time, facet=facet
+            params,
+            records,
+            network_ids,
+            require_time=needs_time,
+            facet=facet,
+            fold=fold,
         )
         if form == "duration_curve":
             _require_sortable_series(frame, enc)
@@ -108,11 +117,12 @@ class StatisticsSource:
             for dim in (enc.x, enc.series, enc.facet)
             if dim == "carrier"
             for v in frame[dim].unique()
+            if fold is None or v != OTHER
         }
         return ChartPayload(
             data=table_data(frame, enc),
             unit=result.unit,
-            notes=notes,
+            notes=[*notes, *(n for n in result.notes if n not in notes)],
             carriers=carrier_styles(records, used),
         )
 

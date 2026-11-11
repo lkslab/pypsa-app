@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import Encoding, TableData
+from pypsa_app.backend.schemas.charts import MAX_SERIES, Encoding, TableData
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from recordstats import METRICS
 
@@ -20,14 +20,16 @@ if TYPE_CHECKING:
 
 __all__ = [
     "MAX_SERIES",
+    "OTHER",
     "TIME_COLUMNS",
     "VALUE",
     "assign_encoding",
+    "fold_series",
     "table_data",
     "zero_noise",
 ]
 
-MAX_SERIES = 24
+OTHER = "Other"
 
 TIME_COLUMNS = ("snapshot", "step")
 _STRUCTURAL = ("network", "period", "scenario")
@@ -36,7 +38,11 @@ _NOISE_RELATIVE = 1e-9
 
 
 def assign_encoding(
-    frame: StatisticsFrame, query: StatisticsQuery, *, facet: str | None = None
+    frame: StatisticsFrame,
+    query: StatisticsQuery,
+    *,
+    facet: str | None = None,
+    fold: int | None = None,
 ) -> tuple[pd.DataFrame, Encoding, list[str]]:
     """The frame to draw, its encoding and a `<column>: <value>` note per dropped
     column.
@@ -101,6 +107,8 @@ def assign_encoding(
             + ("" if facet else "; or facet by one of them")
         )
         raise UnprocessableError(msg)
+    if fold is not None:
+        data = _fold_chosen(data, query, fold, series or x, notes)
     if series is not None:
         count = len(data[series].unique())
         if count > MAX_SERIES:
@@ -111,6 +119,55 @@ def assign_encoding(
             raise UnprocessableError(msg)
     enc = Encoding(x=x, series=series, time=x in TIME_COLUMNS, facet=facet)
     return data, enc, notes
+
+
+def fold_series(
+    frame: pd.DataFrame, column: str, keep: int
+) -> tuple[pd.DataFrame, str | None]:
+    """`frame` with all but the top `keep` values of `column` summed into `Other`.
+
+    Values rank by absolute total over the whole frame, so every facet panel
+    keeps the same set. A no-op when `column` has `keep` values or fewer.
+    """
+    totals = frame.groupby(column, observed=True)[VALUE].sum().abs()
+    if len(totals) <= keep:
+        return frame, None
+    ranked = totals.sort_values(ascending=False, kind="stable")
+    kept = set(ranked.index[:keep])
+    is_kept = frame[column].isin(kept)
+    rest = frame[~is_kept].copy()
+    rest[column] = OTHER
+    keys = [c for c in frame.columns if c != VALUE]
+    other = rest.groupby(keys, sort=False, as_index=False, observed=True, dropna=False)[
+        VALUE
+    ].sum(min_count=1)
+    kept_rows = frame[is_kept]
+    if isinstance(kept_rows[column].dtype, pd.CategoricalDtype):
+        kept_rows = kept_rows.assign(**{column: kept_rows[column].astype(object)})
+    out = pd.concat([kept_rows, other], ignore_index=True)[list(frame.columns)]
+    return out, f"folded {len(totals) - keep} {column} values into Other"
+
+
+def _fold_chosen(
+    data: pd.DataFrame,
+    query: StatisticsQuery,
+    fold: int,
+    column: str | None,
+    notes: list[str],
+) -> pd.DataFrame:
+    """Fold `column` (the series, else a categorical x), noting how many."""
+    if not METRICS[query.metric].additive:
+        msg = (
+            f"{query.metric} cannot be folded: its values do not add up; "
+            "drop fold, or filter to fewer values"
+        )
+        raise UnprocessableError(msg)
+    if column is None or column in TIME_COLUMNS:
+        return data
+    data, note = fold_series(data, column, fold)
+    if note:
+        notes.append(note)
+    return data
 
 
 def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFrame:

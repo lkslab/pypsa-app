@@ -198,7 +198,14 @@ def test_a_regex_the_record_cannot_compile_is_refused(
 
 _NON_ADDITIVE = {"capacity_factor", "market_value", "prices"}
 _NO_RESULTS = {"installed_capacity", "installed_capex"}
-_SIGNED = {"energy_balance", "transmission", "revenue", "market_value", "prices"}
+_SIGNED = {
+    "energy_balance",
+    "emissions",
+    "transmission",
+    "revenue",
+    "market_value",
+    "prices",
+}
 
 
 @pytest.mark.parametrize("metric", sorted(METRICS))

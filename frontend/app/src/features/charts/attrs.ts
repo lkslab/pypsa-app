@@ -15,7 +15,16 @@ export interface ChartFrameAttrs {
 const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
 
 /** Every named directive attr, in the order the backend writes them: the definition's, then the frame's. */
-export const CHART_ATTRS = ["source", "form", "networks", "query", "facet", ...FRAME_KEYS] as const
+export const CHART_ATTRS = [
+  "source",
+  "form",
+  "networks",
+  "query",
+  "facet",
+  "fold",
+  "marks",
+  ...FRAME_KEYS,
+] as const
 
 /** The definition and frame a chart node's attrs carry; `problem` names what keeps them from making one. */
 export function definitionFromAttrs(attrs: Record<string, string | null | undefined>): {
@@ -48,12 +57,29 @@ export function definitionFromAttrs(attrs: Record<string, string | null | undefi
     if (!query || typeof query !== "object" || Array.isArray(query))
       return fail("query is not an object")
   }
+  let fold: number | undefined
+  if (attrs.fold) {
+    fold = Number(attrs.fold)
+    if (!Number.isInteger(fold)) return fail("fold is not a number")
+  }
+  let marks: unknown
+  if (attrs.marks) {
+    try {
+      marks = JSON.parse(attrs.marks)
+    } catch {
+      return fail("marks is not valid JSON")
+    }
+    if (!marks || typeof marks !== "object" || Array.isArray(marks))
+      return fail("marks is not an object")
+  }
   const definition = {
     source: attrs.source,
     form: attrs.form,
     query,
     networks,
     ...(attrs.facet ? { facet: attrs.facet } : {}),
+    ...(fold !== undefined ? { fold } : {}),
+    ...(marks ? { marks } : {}),
   } as ChartDefinition
   return { definition, problem: null, frame }
 }

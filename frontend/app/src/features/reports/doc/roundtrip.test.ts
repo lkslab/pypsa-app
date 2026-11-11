@@ -486,6 +486,15 @@ describe("fidelity regressions (review findings)", () => {
     editor.destroy()
   })
 
+  it("fold and marks attrs reach the node and round trip", () => {
+    const md = `::chart{source="statistics" form="duration_curve" networks='["a.record"]' fold="3" marks='{"mean":true}'}`
+    const editor = newReportEditor({ content: md, editable: true })
+    expect(editor.getJSON().content?.[0].attrs?.fold).toBe("3")
+    expect(editor.getJSON().content?.[0].attrs?.marks).toBe('{"mean":true}')
+    expect(editorMarkdown(editor)).toBe(md)
+    editor.destroy()
+  })
+
   it("attr values with quotes and backslashes round trip through the editor", () => {
     const md = `::chart{source="statistics" title='say "hi"' caption="a\\\\b"}`
     expect(roundtrip(md)).toBe(md)

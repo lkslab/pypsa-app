@@ -26,6 +26,12 @@ if TYPE_CHECKING:
         record_cache_misses,
         set_cache_capacity,
     )
+    from recordstats.composition import (
+        BusCarrierSummary,
+        SnapshotSummary,
+        atmosphere_carrier,
+        is_mass_unit,
+    )
     from recordstats.engine import METRICS, MetricSpec, compute_statistics
     from recordstats.errors import (
         AttributeNotFoundError,
@@ -65,6 +71,10 @@ if TYPE_CHECKING:
     )
 
 _EXPORTS: dict[str, str] = {
+    "is_mass_unit": "recordstats.composition",
+    "atmosphere_carrier": "recordstats.composition",
+    "SnapshotSummary": "recordstats.composition",
+    "BusCarrierSummary": "recordstats.composition",
     "AttributeNotFoundError": "recordstats.errors",
     "AttributeValues": "recordstats.attributes",
     "CAPACITY_METRICS": "recordstats.query",
@@ -114,6 +124,7 @@ __all__ = [
     "STATIC_METRICS",
     "AttributeNotFoundError",
     "AttributeValues",
+    "BusCarrierSummary",
     "ComponentNotFoundError",
     "CorruptRecordError",
     "CostType",
@@ -128,6 +139,7 @@ __all__ = [
     "RecordStatsError",
     "ResolvedAttribute",
     "ScenarioWeight",
+    "SnapshotSummary",
     "SnapshotWindow",
     "SourceSpec",
     "StaleRecordError",
@@ -139,8 +151,10 @@ __all__ = [
     "Step",
     "StepAxis",
     "Window",
+    "atmosphere_carrier",
     "clear_record_cache",
     "compute_statistics",
+    "is_mass_unit",
     "known_groupers",
     "load_network",
     "open_record",

@@ -23,6 +23,7 @@ from pypsa_app.backend.api.deps import (
 from pypsa_app.backend.api.ratelimit import rate_limit_expensive
 from pypsa_app.backend.api.streaming import iter_upload_file
 from pypsa_app.backend.models import Project
+from pypsa_app.backend.schemas.catalogue import NetworkCatalogue
 from pypsa_app.backend.schemas.common import MessageResponse, PaginationParams
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
@@ -36,6 +37,7 @@ from pypsa_app.backend.schemas.network import (
     ProjectNetworkListResponse,
     SourceValuesResponse,
 )
+from pypsa_app.backend.services.charts.profile import network_catalogue
 from pypsa_app.backend.services.map.catalog import network_map_sources
 from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.services.map.snapshots import network_map_snapshots
@@ -136,6 +138,12 @@ def get_network_map(
     No network is built for this either, and nothing here is cached server-side.
     """
     return network_map(record, carrier)
+
+
+@router.get("/{project_id}/networks/catalogue")  # noqa: FAST003
+def get_network_catalogue(record: RecordDir, path: NetworkPath) -> NetworkCatalogue:
+    """The record's profile and the charts it can draw, each a definition or a skip."""
+    return network_catalogue(record, path)
 
 
 @router.get("/{project_id}/networks/map/snapshots")  # noqa: FAST003
