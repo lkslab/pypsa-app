@@ -38,6 +38,7 @@ from recordstats.assets import (
     lit,
     names_of,
     same_key,
+    static_scenario,
     transmission_branches,
 )
 from recordstats.errors import StatisticsQueryError
@@ -48,7 +49,6 @@ if TYPE_CHECKING:
     from recordstats.aggregate import TimeMode, Weighting
     from recordstats.assets import Computation
     from recordstats.query import StatisticsQuery
-    from recordstats.reader import RecordReader
 
 __all__ = [
     "balance_pieces",
@@ -292,7 +292,7 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
             f'LEFT JOIN "{nominal}" nom ON nom.name = p.name '
             f"AND {in_scenario('nom.scenario', scenario, stochastic=stochastic)} "
             f'LEFT JOIN "{reader.static_view(c)}" s ON s.name = p.name'
-            f"{_static_scenario(reader, c)} "
+            f"{static_scenario(reader, reader.static_view(c), 's')} "
             f"WHERE p.component = {lit(c)}) b "
             f'CROSS JOIN "{reader.snapshot_weightings}" sw '
             f'LEFT JOIN (SELECT * FROM "{limit}" WHERE name IN {mine}) ts '
@@ -306,13 +306,6 @@ def curtailment(ctx: Computation) -> pd.DataFrame:
             f"AND {in_scenario('po.scenario', 'b.scenario', stochastic=stochastic)}"
         )
     return grouped(ctx, pieces, "sum")
-
-
-def _static_scenario(reader: RecordReader, c: str) -> str:
-    """Restrict the static join to the row's scenario when the type varies by it."""
-    if "scenario" in reader.view_columns(reader.static_view(c)):
-        return f" AND {in_scenario('s.scenario', 'p.scenario')}"
-    return ""
 
 
 def _p_unstored(ctx: Computation, c: str) -> bool:

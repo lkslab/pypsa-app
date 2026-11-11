@@ -42,7 +42,9 @@
  },
  "definition": {
   "facet": null,
+  "fold": null,
   "form": "line",
+  "marks": null,
   "networks": [
    "network-a"
   ],

@@ -118,7 +118,9 @@
  },
  "definition": {
   "facet": null,
+  "fold": null,
   "form": "duration_curve",
+  "marks": null,
   "networks": [
    "network-a",
    "network-b"

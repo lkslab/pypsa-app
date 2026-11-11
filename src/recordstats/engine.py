@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
-from recordstats import capacity, costs, market, operation
+from recordstats import capacity, costs, emissions, market, operation
 from recordstats.assets import Computation, _create_buses, prepare
 from recordstats.cache import open_record
 from recordstats.query import COMPONENTS, StatisticsFrame, StatisticsQuery
@@ -53,6 +53,8 @@ class MetricSpec:
     requires_results: bool = True
     # Values can be negative by meaning (flows, net revenue), not by error.
     signed: bool = False
+    # Notes naming how the metric read this record, for the result's reader.
+    notes: Callable[[Computation], tuple[str, ...]] = lambda _ctx: ()
 
 
 _CAPACITY = {
@@ -103,6 +105,14 @@ METRICS: dict[str, MetricSpec] = {
         unit=operation.energy_unit,
         at_port="all",
         signed=True,
+    ),
+    "emissions": MetricSpec(
+        default_groupby=("carrier",),
+        compute=emissions.emissions,
+        unit=emissions.emissions_unit,
+        at_port="all",
+        signed=True,
+        notes=emissions.emissions_notes,
     ),
     "supply": MetricSpec(
         default_groupby=("carrier",),
@@ -173,8 +183,8 @@ def _with_at_port(query: StatisticsQuery, spec: MetricSpec) -> StatisticsQuery:
 
 def _compute_record(
     query: StatisticsQuery, spec: MetricSpec, reader: RecordReader
-) -> tuple[pd.DataFrame, str | None]:
-    """`query` over one open record: the unfiltered frame and its unit."""
+) -> tuple[pd.DataFrame, str | None, tuple[str, ...]]:
+    """`query` over one open record: the unfiltered frame, its unit and notes."""
     ctx = prepare(
         reader,
         _with_at_port(query, spec),
@@ -182,7 +192,7 @@ def _compute_record(
         spec.default_groupby,
         check_groupby=not spec.defer_groupby_check,
     )
-    return spec.compute(ctx), spec.unit(ctx)
+    return spec.compute(ctx), spec.unit(ctx), spec.notes(ctx)
 
 
 def _spec_of(query: StatisticsQuery) -> MetricSpec:
@@ -194,7 +204,10 @@ def _spec_of(query: StatisticsQuery) -> MetricSpec:
 
 
 def _finish(
-    query: StatisticsQuery, frames: list[pd.DataFrame], units: set[str | None]
+    query: StatisticsQuery,
+    frames: list[pd.DataFrame],
+    units: set[str | None],
+    notes: Sequence[str] = (),
 ) -> StatisticsFrame:
     multi = len(query.networks) > 1
     frame = pd.concat(frames, ignore_index=True)
@@ -208,6 +221,7 @@ def _finish(
         frame=frame,
         unit=unit,
         dimensions=tuple(c for c in frame.columns if c != "value"),
+        notes=tuple(dict.fromkeys(notes)),
     )
 
 
@@ -237,8 +251,8 @@ def compute_on_reader(query: StatisticsQuery, reader: RecordReader) -> Statistic
     if len(query.networks) != 1:
         msg = "compute_on_reader takes a single-network query"
         raise ValueError(msg)
-    frame, unit = _compute_record(query, spec, reader)
-    return _finish(query, [frame.assign(network=query.networks[0])], {unit})
+    frame, unit, notes = _compute_record(query, spec, reader)
+    return _finish(query, [frame.assign(network=query.networks[0])], {unit}, notes)
 
 
 def compute_statistics(
@@ -252,9 +266,11 @@ def compute_statistics(
 
     frames: list[pd.DataFrame] = []
     units: set[str | None] = set()
+    notes: list[str] = []
     for network, path in zip(query.networks, records, strict=True):
         with open_record(path) as reader:
-            frame, unit = _compute_record(query, spec, reader)
+            frame, unit, record_notes = _compute_record(query, spec, reader)
         units.add(unit)
+        notes.extend(record_notes)
         frames.append(frame.assign(network=network))
-    return _finish(query, frames, units)
+    return _finish(query, frames, units, notes)

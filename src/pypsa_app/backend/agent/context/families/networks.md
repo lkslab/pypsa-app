@@ -1,7 +1,4 @@
-`list_networks` lists the project's networks. Open a network as `pypsa.Network("<path>")`, where `<path>` is the
-project-relative record path `list_networks` returns. The code runs in the
-project directory, so that path resolves as written, not as a filesystem
-path of your own.
+`list_networks` lists the project's networks; `describe_network` profiles one (solved, periods, horizon, step, bus carriers, storage, CO₂ bus and limit) and lists chart entries, each a definition or a skip reason: copy or edit a definition into `create_chart`. Open a network as `pypsa.Network("<path>")`, where `<path>` is the project-relative record path `list_networks` returns. The code runs in the project directory, so that path resolves as written, not as a filesystem path of your own.
 
 Network names follow one rule on conversion: when a name clashes across
 component types, the first type in the order Bus, Carrier, Line,

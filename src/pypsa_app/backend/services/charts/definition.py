@@ -49,7 +49,19 @@ def parse_definition(raw: Mapping[str, Any] | ChartDefinition) -> ChartDefinitio
         definition = raw
     if isinstance(definition, StatisticsChart) and definition.facet is not None:
         _check_facet(definition, definition.facet)
+    if isinstance(definition, StatisticsChart) and definition.marks is not None:
+        _check_marks(definition)
     return definition
+
+
+def _check_marks(definition: StatisticsChart) -> None:
+    if not definition.FORMS[definition.form].marks:
+        allowed = [name for name, rule in definition.FORMS.items() if rule.marks]
+        msg = (
+            f"form {definition.form!r} draws no marks; marks work on the "
+            f"forms {allowed}"
+        )
+        raise UnprocessableError(msg)
 
 
 def _check_facet(definition: StatisticsChart, facet: str) -> None:

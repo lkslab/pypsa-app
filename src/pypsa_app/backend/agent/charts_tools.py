@@ -66,7 +66,11 @@ def _variant_block(variant: ChartVariant) -> str:
     for form, rule in variant.FORMS.items():
         flags = [
             flag
-            for flag, on in (("needs time", rule.needs_time), ("facets", rule.facets))
+            for flag, on in (
+                ("needs time", rule.needs_time),
+                ("facets", rule.facets),
+                ("marks", rule.marks),
+            )
             if on
         ]
         flagged = f" [{', '.join(flags)}]" if flags else ""
@@ -96,10 +100,14 @@ async def create_chart(
     caption, credit, width) and a network path repair. `facet` splits a
     statistics chart into small multiples, one panel per value of `network` or
     a groupby column (the catalog states the panel cap), with x and series chosen
-    per panel as usual. The result also carries `title` and `lint`: the encoding
-    the chart resolved to (x, series, series_count, points, unit) plus notes
-    about anything collapsed. Read it to check the chart says what you intend before
-    you quote it.
+    per panel as usual. `fold` keeps the top n series by absolute total and sums
+    the rest into one `Other` (additive metrics only), for balances with more
+    series than the cap; the lint notes how many were folded. `marks` on a
+    duration_curve draws a mean line and threshold shares, e.g.
+    `{"mean": true, "above": [100]}`. The result also carries `title` and
+    `lint`: the encoding the chart resolved to (x, series, series_count,
+    points, unit) plus notes about anything collapsed. Read it to
+    check the chart says what you intend before you quote it.
     """
     try:
         rendered = await calls.call(

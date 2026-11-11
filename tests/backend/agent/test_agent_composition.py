@@ -79,6 +79,7 @@ STUDY_TOOLS = {
 # agent.
 ALWAYS_ON_TOOLS = {
     "list_networks",
+    "describe_network",
     "list_topics",
     "get_policy_coverage",
     "create_chart",
@@ -440,6 +441,7 @@ async def test_registered_tool_names_are_pinned(
         "create_chart",
         # networks
         "list_networks",
+        "describe_network",
         # knowledge
         "get_carrier",
         "get_data_quality",
@@ -770,6 +772,7 @@ EXEC_FREE_TOOLS = {
     "edit_report",
     "create_chart",
     "list_networks",
+    "describe_network",
     LOAD_TOOL_NAME,
 }
 KNOWLEDGE_TOOLS = {

@@ -28,6 +28,7 @@ Metric = Literal[
     "withdrawal",
     "transmission",
     "energy_balance",
+    "emissions",
     "curtailment",
     "capacity_factor",
     "revenue",

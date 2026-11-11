@@ -17,7 +17,7 @@ const BUILTIN_THEME = "dark"
 
 describe("compileChart over the gallery fixtures", () => {
   it("covers every committed fixture", () => {
-    expect(cases.length).toBe(17)
+    expect(cases.length).toBe(19)
   })
 
   it.each(cases)("compiles %s in light and dark", (name) => {

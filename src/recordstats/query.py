@@ -195,9 +195,11 @@ class StatisticsFrame:
     """A statistic as a tidy frame: one column per dimension, then `value`.
 
     Values are raw ids and unrounded. `unit` is `None` when it is not one
-    thing (energy over buses of several units).
+    thing (energy over buses of several units). `notes` are the distinct
+    sentences a metric adds about how it read the records.
     """
 
     frame: pd.DataFrame
     unit: str | None
     dimensions: tuple[str, ...]
+    notes: tuple[str, ...] = ()

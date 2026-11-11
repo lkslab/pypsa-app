@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from uuid import uuid4
 
 import pytest
@@ -75,6 +76,40 @@ def test_the_query_carries_only_what_was_set() -> None:
     [parsed] = parse_chart_directives(chart_directive(definition))
 
     assert parsed.attrs["query"] == '{"threshold":0.05}'
+
+
+def test_fold_and_marks_round_trip_after_facet() -> None:
+    definition = _definition(
+        form="duration_curve",
+        facet="network",
+        fold=3,
+        marks={"mean": True, "above": [100]},
+    )
+
+    [parsed] = parse_chart_directives(chart_directive(definition))
+
+    assert list(parsed.attrs)[3:] == ["query", "facet", "fold", "marks"]
+    assert parsed.attrs["fold"] == "3"
+    assert parsed.attrs["marks"] == '{"mean":true,"above":[100.0]}'
+    back = parse_definition(
+        {
+            "source": parsed.attrs["source"],
+            "form": parsed.attrs["form"],
+            "networks": json.loads(parsed.attrs["networks"]),
+            "query": json.loads(parsed.attrs["query"]),
+            "facet": parsed.attrs["facet"],
+            "fold": int(parsed.attrs["fold"]),
+            "marks": json.loads(parsed.attrs["marks"]),
+        }
+    )
+    assert back == definition
+
+
+def test_unset_fold_and_marks_are_left_off() -> None:
+    [parsed] = parse_chart_directives(chart_directive(_definition()))
+
+    assert "fold" not in parsed.attrs
+    assert "marks" not in parsed.attrs
 
 
 def test_frame_attrs_follow_in_order() -> None:

@@ -7,7 +7,6 @@ its own node.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -23,14 +22,12 @@ from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.display_names import display_name
 from pypsa_app.backend.services.charts.quantity import format_quantity
-from recordstats import COMPONENTS, open_record
+from recordstats import COMPONENTS, is_mass_unit, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-# A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
-_TONNE_UNIT = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
 _STORAGE = ("Store", "StorageUnit")
 _LINK = ("Link", "Process")
 _PASSIVE = ("Line", "Transformer")
@@ -172,7 +169,7 @@ def _mass_bus_carriers(record: Path) -> dict[str, str]:
     return {
         str(carrier): str(unit).strip()
         for carrier, unit in zip(rows["carrier"], rows["unit"], strict=True)
-        if isinstance(unit, str) and _TONNE_UNIT.match(unit.strip())
+        if isinstance(unit, str) and is_mass_unit(unit)
     }
 
 

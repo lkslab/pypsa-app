@@ -290,10 +290,6 @@ def test_energy_networks_have_no_mass_bus_carriers(
 ) -> None:
     f = stats_fixtures.get("model_energy")
     assert sankey_source._mass_bus_carriers(f.records[0]) == {}
-    assert sankey_source._TONNE_UNIT.match("t_co2")
-    assert sankey_source._TONNE_UNIT.match("Mt")
-    assert not sankey_source._TONNE_UNIT.match("MWh")
-    assert not sankey_source._TONNE_UNIT.match("MW")
 
 
 def test_empty_and_missing_names_are_one_label(

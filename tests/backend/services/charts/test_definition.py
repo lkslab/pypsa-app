@@ -428,3 +428,42 @@ def test_multi_network_data_carries_the_network_column(
     assert isinstance(payload.data, TableData)
     assert payload.data.columns == ["network", "carrier", "value"]
     assert payload.data.encoding.series == "network"
+
+
+_MARKS = {"mean": True, "above": [100], "below": [10]}
+
+
+def test_marks_are_refused_off_the_duration_curve() -> None:
+    raw = {
+        "source": "statistics",
+        "form": "bar",
+        "query": {"metric": "installed_capacity"},
+        "networks": ["a"],
+        "marks": _MARKS,
+    }
+    with pytest.raises(UnprocessableError, match="draws no marks"):
+        parse_definition(raw)
+
+
+def test_marks_are_accepted_on_the_duration_curve() -> None:
+    raw = {
+        "source": "statistics",
+        "form": "duration_curve",
+        "query": {"metric": "prices", "step": "snapshot"},
+        "networks": ["a"],
+        "marks": _MARKS,
+    }
+    definition = parse_definition(raw)
+    assert definition.marks.model_dump() == _MARKS  # type: ignore[union-attr]
+
+
+def test_more_than_four_thresholds_are_refused() -> None:
+    raw = {
+        "source": "statistics",
+        "form": "duration_curve",
+        "query": {"metric": "prices", "step": "snapshot"},
+        "networks": ["a"],
+        "marks": {"above": [1, 2, 3, 4, 5]},
+    }
+    with pytest.raises(UnprocessableError, match=r"marks\.above"):
+        parse_definition(raw)

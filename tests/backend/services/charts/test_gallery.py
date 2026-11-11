@@ -61,6 +61,7 @@ def gallery_response(case: GalleryCase, fixture: Fixture) -> ChartRenderResponse
         "query": case.query,
         "networks": ids,
         **({"facet": case.facet} if case.facet else {}),
+        **case.extras,
     }
     definition = parse_definition(raw)
     payload = render_definition(definition, fixture.records, ids)

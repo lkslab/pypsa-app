@@ -116,3 +116,80 @@ def test_networks_family_text_teaches_the_rename_convention() -> None:
     assert "`-<Type>` suffix" in networks
     assert "names never change" in networks
     assert 'pypsa.Network("' in networks
+
+
+async def test_describe_network_lists_drawable_slugs_and_skip_reasons(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.catalogue import NetworkCatalogue
+
+    definition = {
+        "source": "statistics",
+        "form": "bar",
+        "query": {"metric": "optimal_capacity"},
+        "networks": ["results/base.record"],
+    }
+    catalogue = NetworkCatalogue.model_validate(
+        {
+            "profile": _profile(),
+            "entries": [
+                {"slug": "a", "title": "A", "role": "r", "skipped": "UNSOLVED"},
+                {
+                    "slug": "b",
+                    "title": "B",
+                    "role": "r",
+                    "definition": definition,
+                },
+            ],
+        }
+    )
+    require = stub_service(
+        monkeypatch, networks_tools, "require_network", returns="rec"
+    )
+    stub_service(monkeypatch, networks_tools, "network_catalogue", returns=catalogue)
+
+    result = await networks_tools.describe_network(
+        run_context(deps), "results/base.record"
+    )
+
+    assert [(e["slug"], e["skipped"]) for e in result["entries"]] == [
+        ("a", "UNSOLVED"),
+        ("b", None),
+    ]
+    returned = result["entries"][1]["definition"]
+    assert returned["source"] == "statistics"
+    assert returned["query"]["metric"] == "optimal_capacity"
+    assert returned["networks"] == ["results/base.record"]
+    assert require.args[1] == "results/base.record"
+    assert result["profile"]["electricity"] is None
+
+
+def _profile() -> dict[str, object]:
+    return {
+        "solved": False,
+        "multi_period": False,
+        "periods": [],
+        "horizon": None,
+        "snapshot_count": 0,
+        "snapshot_start": None,
+        "snapshot_end": None,
+        "snapshot_step": None,
+        "weighted_hours": 0.0,
+        "bus_count": 0,
+        "countries": [],
+        "components": {},
+        "carriers": [],
+        "storage_carriers": [],
+        "generator_carriers": [],
+        "bus_carriers": [],
+        "atmosphere": None,
+        "emission_factors": {},
+        "co2_limit": None,
+    }
+
+
+def test_the_family_prose_names_describe_network_and_create_chart() -> None:
+    networks = TREE.family("networks")
+
+    assert "`describe_network`" in networks
+    assert "`create_chart`" in networks

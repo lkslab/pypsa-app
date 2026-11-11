@@ -1269,6 +1269,55 @@
     "title": "Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "type": "object"
    },
+   "BusCarrierProfile": {
+    "description": "One bus carrier: its unit, buses, the asset carriers on it and its load.",
+    "properties": {
+     "bus_count": {
+      "title": "Bus Count",
+      "type": "integer"
+     },
+     "carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Carriers",
+      "type": "array"
+     },
+     "load": {
+      "title": "Load",
+      "type": "number"
+     },
+     "mass": {
+      "title": "Mass",
+      "type": "boolean"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "name",
+     "unit",
+     "mass",
+     "bus_count",
+     "carriers",
+     "load"
+    ],
+    "title": "BusCarrierProfile",
+    "type": "object"
+   },
    "CapacityMapChart": {
     "additionalProperties": false,
     "description": "The capacity of one network as pies on a map.",
@@ -1379,6 +1428,63 @@
      }
     },
     "title": "CarrierStyle",
+    "type": "object"
+   },
+   "CatalogueEntry": {
+    "description": "One chart the catalogue offers: drawn from `definition`, or `skipped`.",
+    "properties": {
+     "definition": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartDefinition"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "role": {
+      "title": "Role",
+      "type": "string"
+     },
+     "skipped": {
+      "anyOf": [
+       {
+        "enum": [
+         "UNSOLVED",
+         "NO_ELECTRICITY",
+         "NO_LOAD",
+         "NO_WEEK",
+         "NO_EMISSIONS",
+         "NO_STORAGE",
+         "NO_GENERATOR",
+         "ONE_TOTAL",
+         "TOO_MANY_PERIODS",
+         "NO_TIME_AXIS"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skipped"
+     },
+     "slug": {
+      "title": "Slug",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "slug",
+     "title",
+     "role"
+    ],
+    "title": "CatalogueEntry",
     "type": "object"
    },
    "ChangeCardPart": {
@@ -2181,6 +2287,38 @@
      "entries"
     ],
     "title": "DirectoryListingResponse",
+    "type": "object"
+   },
+   "DurationMarks": {
+    "additionalProperties": false,
+    "description": "Reference marks on a duration curve; the frontend computes and draws them.",
+    "properties": {
+     "above": {
+      "description": "Thresholds; each draws a line and the share of snapshots above it.",
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 4,
+      "title": "Above",
+      "type": "array"
+     },
+     "below": {
+      "description": "Thresholds; each draws a line and the share of snapshots below it.",
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 4,
+      "title": "Below",
+      "type": "array"
+     },
+     "mean": {
+      "default": false,
+      "description": "A dashed line at each series' mean, with its value.",
+      "title": "Mean",
+      "type": "boolean"
+     }
+    },
+    "title": "DurationMarks",
     "type": "object"
    },
    "Encoding": {
@@ -3421,6 +3559,27 @@
     "title": "MonitorsFrame",
     "type": "object"
    },
+   "NetworkCatalogue": {
+    "description": "A network's profile and every catalogue entry over it.",
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/CatalogueEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "profile": {
+      "$ref": "#/components/schemas/RecordProfile"
+     }
+    },
+    "required": [
+     "profile",
+     "entries"
+    ],
+    "title": "NetworkCatalogue",
+    "type": "object"
+   },
    "NetworkDetail": {
     "description": "A ready network's listing entry plus what its record says about itself.",
     "properties": {
@@ -4353,6 +4512,194 @@
      "rating"
     ],
     "title": "RatingRequest",
+    "type": "object"
+   },
+   "RecordProfile": {
+    "description": "What a record holds, as far as choosing charts for it needs.",
+    "properties": {
+     "atmosphere": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Atmosphere"
+     },
+     "bus_carriers": {
+      "items": {
+       "$ref": "#/components/schemas/BusCarrierProfile"
+      },
+      "title": "Bus Carriers",
+      "type": "array"
+     },
+     "bus_count": {
+      "title": "Bus Count",
+      "type": "integer"
+     },
+     "carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Carriers",
+      "type": "array"
+     },
+     "co2_limit": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Co2 Limit"
+     },
+     "components": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Components",
+      "type": "object"
+     },
+     "countries": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Countries",
+      "type": "array"
+     },
+     "electricity": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "`AC` when present, else the non-mass bus carrier with the most buses.",
+      "readOnly": true,
+      "title": "Electricity"
+     },
+     "emission_factors": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "title": "Emission Factors",
+      "type": "object"
+     },
+     "generator_carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Generator Carriers",
+      "type": "array"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "format": "duration",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Horizon"
+     },
+     "multi_period": {
+      "title": "Multi Period",
+      "type": "boolean"
+     },
+     "periods": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Periods",
+      "type": "array"
+     },
+     "snapshot_count": {
+      "title": "Snapshot Count",
+      "type": "integer"
+     },
+     "snapshot_end": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot End"
+     },
+     "snapshot_start": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot Start"
+     },
+     "snapshot_step": {
+      "anyOf": [
+       {
+        "format": "duration",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot Step"
+     },
+     "solved": {
+      "title": "Solved",
+      "type": "boolean"
+     },
+     "storage_carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Storage Carriers",
+      "type": "array"
+     },
+     "weighted_hours": {
+      "title": "Weighted Hours",
+      "type": "number"
+     }
+    },
+    "required": [
+     "solved",
+     "multi_period",
+     "periods",
+     "horizon",
+     "snapshot_count",
+     "snapshot_start",
+     "snapshot_end",
+     "snapshot_step",
+     "weighted_hours",
+     "bus_count",
+     "countries",
+     "components",
+     "carriers",
+     "storage_carriers",
+     "generator_carriers",
+     "bus_carriers",
+     "atmosphere",
+     "emission_factors",
+     "co2_limit",
+     "electricity"
+    ],
+    "title": "RecordProfile",
     "type": "object"
    },
    "RedisStatsResponse": {
@@ -6522,6 +6869,20 @@
       "description": "Split into small multiples, one panel per value of `network` or a groupby column.",
       "title": "Facet"
      },
+     "fold": {
+      "anyOf": [
+       {
+        "maximum": 23.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep the top n series (or x values, without a series) by absolute total and sum the rest into one `Other`. For additive metrics only.",
+      "title": "Fold"
+     },
      "form": {
       "default": "bar",
       "enum": [
@@ -6534,6 +6895,17 @@
       ],
       "title": "Form",
       "type": "string"
+     },
+     "marks": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DurationMarks"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Mean line and threshold shares on a duration_curve; drawn by the frontend. Refused on other forms."
      },
      "networks": {
       "items": {
@@ -6748,6 +7120,7 @@
        "withdrawal",
        "transmission",
        "energy_balance",
+       "emissions",
        "curtailment",
        "capacity_factor",
        "revenue",
@@ -10637,6 +11010,63 @@
      }
     },
     "summary": "List Project Networks",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/catalogue": {
+   "get": {
+    "description": "The record's profile and the charts it can draw, each a definition or a skip.",
+    "operationId": "get_network_catalogue_api_v1_projects__project_id__networks_catalogue_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NetworkCatalogue"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Catalogue",
     "tags": [
      "projects"
     ]

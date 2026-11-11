@@ -425,3 +425,48 @@ def test_no_task_rows_remain() -> None:
     assert offenders == []
     assert "tasks" not in Base.metadata.tables
     assert not (BACKEND_ROOT / "services" / "tasks").exists()
+
+
+_CATALOGUE = SRC_ROOT / "pypsa_app/backend/services/charts/catalogue.py"
+_CATALOGUE_RECORDSTATS = {"StatisticsParams", "StatisticsFilters", "SnapshotWindow"}
+
+
+def _catalogue_offenders(path: Path) -> set[str]:
+    """Imports of `path` beyond recordstats' vocabulary and the backend schemas."""
+    offenders = set()
+    for node in ast.walk(parse(path)):
+        if not isinstance(node, ast.ImportFrom | ast.Import):
+            continue
+        if isinstance(node, ast.Import):
+            offenders.update(
+                a.name
+                for a in node.names
+                if a.name.startswith(("recordstats", "pypsa_app"))
+            )
+            continue
+        module = node.module or ""
+        names = {a.name for a in node.names}
+        if module.split(".")[0] == "recordstats" and not (
+            module == "recordstats" and names <= _CATALOGUE_RECORDSTATS
+        ):
+            offenders.add(module)
+        elif module.split(".")[0] == "pypsa_app" and not module.startswith(
+            "pypsa_app.backend.schemas"
+        ):
+            offenders.add(module)
+    return offenders
+
+
+def test_catalogue_is_pure_over_the_profile(tmp_path: Path) -> None:
+    """The catalogue reads no record: only the query vocabulary and schemas."""
+    assert not _catalogue_offenders(_CATALOGUE)
+
+    planted = tmp_path / "catalogue.py"
+    planted.write_text(
+        "from recordstats import open_record\n"
+        "from pypsa_app.backend.workdir.record import record_version\n"
+    )
+    assert _catalogue_offenders(planted) == {
+        "recordstats",
+        "pypsa_app.backend.workdir.record",
+    }

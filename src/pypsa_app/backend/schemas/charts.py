@@ -10,10 +10,12 @@ from pydantic import BaseModel, ConfigDict, Discriminator, Field
 from recordstats import SnapshotWindow, StatisticsParams
 
 MAX_NETWORKS = 8
+MAX_SERIES = 24
 
 __all__ = [
     "CHART_VARIANTS",
     "MAX_NETWORKS",
+    "MAX_SERIES",
     "AttributeChart",
     "AttributeQuery",
     "CapacityMapChart",
@@ -132,9 +134,32 @@ class FormRule(BaseModel, frozen=True):
     description: str
     needs_time: bool = False
     facets: bool = False
+    marks: bool = False
 
 
 _TIME_NEEDED = 'Needs a time-resolved metric with groupby_time="none" or a step.'
+
+
+class DurationMarks(BaseModel):
+    """Reference marks on a duration curve; the frontend computes and draws them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mean: bool = Field(
+        default=False, description="A dashed line at each series' mean, with its value."
+    )
+    above: list[float] = Field(
+        default_factory=list,
+        max_length=4,
+        description="Thresholds; each draws a line and the share of snapshots "
+        "above it.",
+    )
+    below: list[float] = Field(
+        default_factory=list,
+        max_length=4,
+        description="Thresholds; each draws a line and the share of snapshots "
+        "below it.",
+    )
 
 
 class StatisticsChart(BaseModel):
@@ -163,6 +188,7 @@ class StatisticsChart(BaseModel):
             f"(0-100 %). {_TIME_NEEDED}",
             needs_time=True,
             facets=True,
+            marks=True,
         ),
         "heatmap": FormRule(
             description="Time on x, one row per series value, colour by value. "
@@ -181,6 +207,19 @@ class StatisticsChart(BaseModel):
         default=None,
         description="Split into small multiples, one panel per value of `network` "
         "or a groupby column.",
+    )
+    fold: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_SERIES - 1,
+        description="Keep the top n series (or x values, without a series) by "
+        "absolute total and sum the rest into one `Other`. For additive "
+        "metrics only.",
+    )
+    marks: DurationMarks | None = Field(
+        default=None,
+        description="Mean line and threshold shares on a duration_curve; drawn "
+        "by the frontend. Refused on other forms.",
     )
 
 

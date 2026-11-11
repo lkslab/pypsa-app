@@ -147,6 +147,13 @@ def same_key(left: str, right: str, *, varies: bool) -> str:
     return f"{left} IS NOT DISTINCT FROM {right}" if varies else "TRUE"
 
 
+def static_scenario(reader: RecordReader, view: str, alias: str, row: str = "p") -> str:
+    """Restrict a static join on `view` to `row`'s scenario when the view has one."""
+    if "scenario" in reader.view_columns(view):
+        return f" AND {in_scenario(f'{alias}.scenario', f'{row}.scenario')}"
+    return ""
+
+
 @dataclass(frozen=True)
 class Computation:
     """One record's query, ready for a metric to compute over.
