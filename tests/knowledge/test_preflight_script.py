@@ -6,6 +6,7 @@ Nothing here boots an instance or reads a real data dir.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -25,14 +26,19 @@ preflight = load_script(REPO_ROOT / "scripts" / "preflight.py")
 BLOCK = preflight.BLOCK
 GITLINK_SOURCE = preflight.GITLINK_SOURCE
 OK = preflight.OK
+RUNNING_ROW = preflight.RUNNING_ROW
+RUNNING_SCOPE = preflight.RUNNING_SCOPE
 WARN = preflight.WARN
 Z3_SNAKEMAKE_FLAG = preflight.Z3_SNAKEMAKE_FLAG
 Check = preflight.Check
 Ctx = preflight.Ctx
+Instance = preflight.Instance
 backends_default_status = preflight.backends_default_status
 bundle_is_fresh = preflight.bundle_is_fresh
 check_backends = preflight.check_backends
 check_knowledge_anchor = preflight.check_knowledge_anchor
+check_locks = preflight.check_locks
+check_running = preflight.check_running
 compare_revision = preflight.compare_revision
 head_revision = preflight.head_revision
 knowledge_root = preflight.knowledge_root
@@ -55,6 +61,8 @@ FIXTURE_TREE = Path(__file__).resolve().parents[1] / "fixtures" / "knowledge"
 FIXTURE_REF = "308c7397"
 TOPIC = "topics/alpha"
 CARRIER = "carriers/generation_conversion/hydro"
+NOT_ANSWERING = "it is not answering /api/v1/version/: wait or restart"
+RESTART = "restart it to pick up the current code"
 
 
 def test_head_revision_is_the_newest_id(tmp_path: Path) -> None:
@@ -425,6 +433,9 @@ def test_parse_ps_reads_local_mode_instances() -> None:
         " pypsa-app --port 1\n"
         "  104 Wed Oct  8 09:05:01 2026 pypsa-app --port $PORT\n"
         "  105 Wed Oct  8 09:05:01 2026 uv run pypsa-app --data-dir /d --port=8020\n"
+        # No --port: dropped, since server-mode processes run without one too and
+        # argv cannot tell the modes apart (local-mode-only scope, #485, #603).
+        "  106 Wed Oct  8 09:05:01 2026 pypsa-app --data-dir /srv/server\n"
     )
 
     found = parse_ps(out)
@@ -481,4 +492,285 @@ def test_parse_ps_reads_equals_form_data_dir() -> None:
         (101, 8010, Path("/tmp/z3")),
         (102, 8020, Path("/a")),
         (103, 8030, None),
+    ]
+
+
+def _fake_fetch(
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, str] | None
+) -> list[str]:
+    urls: list[str] = []
+
+    def fake(url: str, timeout: float = 3.0) -> dict[str, str] | None:
+        urls.append(url)
+        return answer
+
+    monkeypatch.setattr(preflight, "fetch_json", fake)
+    return urls
+
+
+def _running_row(ctx: Ctx) -> Check:
+    (row,) = ctx.checks
+    assert (row.group, row.name) == ("instance", RUNNING_ROW)
+    assert row.expected.endswith(RUNNING_SCOPE)
+    return row
+
+
+@pytest.mark.parametrize("others", [[], [("other", 8020)]])
+def test_check_running_is_ok_when_nothing_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: list[tuple[str, int]]
+) -> None:
+    urls = _fake_fetch(monkeypatch, {"agent": "ready"})
+    instances = [Instance(7, port, tmp_path / d, time.time()) for d, port in others]
+    ctx = _ctx(tmp_path)
+
+    check_running(ctx, tmp_path / "mine", 8010, instances)
+
+    row = _running_row(ctx)
+    assert (row.status, row.actual, row.fix) == (OK, "none running", "")
+    assert urls == []
+
+
+def test_check_running_blocks_a_port_held_by_another_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    urls = _fake_fetch(monkeypatch, {"agent": "ready"})
+    other = tmp_path / "other"
+    ctx = _ctx(tmp_path)
+
+    check_running(ctx, tmp_path / "mine", 8010, [Instance(7, 8010, other, 0.0)])
+
+    row = _running_row(ctx)
+    assert (row.status, row.actual, row.fix) == (
+        BLOCK,
+        f"pid 7 serves {other} on :8010",
+        "stop it first (never put the port literal in one command with pkill -f)",
+    )
+    assert urls == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "agent", "fix"),
+    [
+        ({"agent": "ready"}, OK, "ready", ""),
+        (None, WARN, "no answer", NOT_ANSWERING),
+        (
+            {"agent": "starting"},
+            WARN,
+            "starting",
+            "the assistant is not ready: set the provider or wait for the subprocess",
+        ),
+    ],
+)
+def test_check_running_probes_this_data_dirs_instance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: dict[str, str] | None,
+    status: str,
+    agent: str,
+    fix: str,
+) -> None:
+    urls = _fake_fetch(monkeypatch, answer)
+    mine = tmp_path / "mine"
+    ctx = _ctx(tmp_path)
+
+    check_running(ctx, mine, 8010, [Instance(7, 8010, mine, time.time())])
+
+    row = _running_row(ctx)
+    assert (row.status, row.actual, row.fix) == (
+        status,
+        f"pid 7 on :8010, agent {agent}",
+        fix,
+    )
+    assert urls == ["http://127.0.0.1:8010/api/v1/version/"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "agent", "fix"),
+    [
+        ({"agent": "ready"}, "ready", RESTART),
+        (None, "no answer", f"{NOT_ANSWERING}; {RESTART}"),
+    ],
+)
+def test_check_running_warns_on_an_instance_older_than_the_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: dict[str, str] | None,
+    agent: str,
+    fix: str,
+) -> None:
+    _fake_fetch(monkeypatch, answer)
+    now = time.time()
+    source = tmp_path / "src" / "pkg" / "mod.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("")
+    os.utime(source, (now, now))
+    mine = tmp_path / "mine"
+    ctx = _ctx(tmp_path)
+
+    check_running(ctx, mine, 8010, [Instance(7, 8010, mine, now - 3600)])
+
+    row = _running_row(ctx)
+    assert (row.status, row.actual, row.fix) == (
+        WARN,
+        f"pid 7 on :8010, agent {agent}, started before the newest change under src/",
+        fix,
+    )
+
+
+def test_check_locks_is_ok_without_a_projects_dir(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+
+    check_locks(ctx, tmp_path)
+
+    assert [(c.group, c.name, c.status, c.actual, c.fix) for c in ctx.checks] == [
+        ("instance", "snakemake locks", OK, "none", "")
+    ]
+
+
+def test_check_locks_is_ok_on_projects_without_locks(tmp_path: Path) -> None:
+    (tmp_path / "projects" / "aaaaaaaa-1" / ".snakemake").mkdir(parents=True)
+    ctx = _ctx(tmp_path)
+
+    check_locks(ctx, tmp_path)
+
+    assert [(c.group, c.name, c.status, c.actual, c.fix) for c in ctx.checks] == [
+        ("instance", "snakemake locks", OK, "none", "")
+    ]
+
+
+def test_check_locks_names_each_locked_project_once(tmp_path: Path) -> None:
+    for project, lock in [
+        ("zzzzzzzz-2", "0.input.lock"),
+        ("aaaaaaaa-1", "0.output.lock"),
+        ("zzzzzzzz-2", "0.output.lock"),
+    ]:
+        locks = tmp_path / "projects" / project / ".snakemake" / "locks"
+        locks.mkdir(parents=True, exist_ok=True)
+        (locks / lock).write_text("")
+    ctx = _ctx(tmp_path)
+
+    check_locks(ctx, tmp_path)
+
+    assert [(c.group, c.name, c.status, c.actual, c.fix) for c in ctx.checks] == [
+        (
+            "instance",
+            "snakemake locks",
+            WARN,
+            "3 in aaaaaaaa, zzzzzzzz",
+            "a killed run left them; delete the lock files once nothing runs there",
+        )
+    ]
+
+
+REPO_STUBS = (
+    "check_fork",
+    "check_knowledge_tree",
+    "check_knowledge_anchor",
+    "check_dependencies",
+    "check_tree",
+    "check_dotenv",
+)
+INSTANCE_ROWS = [
+    "alembic revision",
+    "provider",
+    "backends.yaml",
+    "snakemake locks",
+    RUNNING_ROW,
+]
+
+
+def _stub_run_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instances: list[Instance]
+) -> None:
+    """Stub the context, ps and the tool-spawning repo checks; one row per check."""
+    monkeypatch.setattr(preflight, "build_ctx", lambda *, ssh: (_ctx(tmp_path), {}))
+    monkeypatch.setattr(preflight, "running_instances", lambda: instances)
+    for name in REPO_STUBS:
+
+        def stub(ctx: Ctx, *_: object, name: str = name) -> None:
+            ctx.add("repo", name, OK, "", "")
+
+        monkeypatch.setattr(preflight, name, stub)
+
+
+def _run_args(tmp_path: Path, **kw: str | None) -> argparse.Namespace:
+    return argparse.Namespace(
+        ssh=False,
+        data_dir=kw.get("data_dir"),
+        launch=kw.get("launch"),
+        from_data_dir=str(tmp_path / "from"),
+    )
+
+
+def test_run_has_no_instance_group_without_a_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_run_inputs(tmp_path, monkeypatch, [])
+
+    checks = preflight.run(_run_args(tmp_path))
+
+    assert [c.name for c in checks] == list(REPO_STUBS)
+    assert all(c.group != "instance" for c in checks)
+
+
+def test_run_adds_the_instance_group_after_the_repo_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    _stub_run_inputs(tmp_path, monkeypatch, [])
+
+    checks = preflight.run(_run_args(tmp_path, data_dir=str(data_dir)))
+
+    assert [c.name for c in checks] == [*REPO_STUBS, *INSTANCE_ROWS]
+    assert [c.group for c in checks[len(REPO_STUBS) :]] == ["instance"] * 5
+
+
+def test_run_hands_the_launch_port_to_the_running_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    launch = _launch(
+        tmp_path,
+        ["uv", "run", "pypsa-app", "--data-dir", str(data_dir), "--port", "8010"],
+    )
+    monkeypatch.setattr(preflight, "LAUNCH_JSON", launch)
+    other = Instance(7, 8010, tmp_path / "other", 0.0)
+    _stub_run_inputs(tmp_path, monkeypatch, [other])
+
+    checks = preflight.run(_run_args(tmp_path, launch="z3"))
+
+    assert [c.name for c in checks] == [*REPO_STUBS, *INSTANCE_ROWS]
+    assert checks[-1].status == BLOCK
+
+
+@pytest.mark.parametrize(
+    ("statuses", "code"),
+    [([OK, WARN], 0), ([OK, BLOCK, WARN], 1)],
+)
+def test_main_json_prints_the_harness_rows_and_exits_on_block(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    statuses: list[str],
+    code: int,
+) -> None:
+    checks = [
+        Check("repo", f"row {i}", status, f"e{i}", f"a{i}", f"f{i}")
+        for i, status in enumerate(statuses)
+    ]
+    monkeypatch.setattr(preflight, "run", lambda _args: checks)
+
+    assert main(["--json"]) == code
+
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "group": "repo",
+            "name": f"row {i}",
+            "status": status,
+            "expected": f"e{i}",
+            "actual": f"a{i}",
+            "fix": f"f{i}",
+        }
+        for i, status in enumerate(statuses)
     ]
