@@ -371,6 +371,19 @@ def bundle_is_fresh(index: Path, sources: list[Path]) -> tuple[bool, str]:
     return True, "built after the newest source"
 
 
+def flag_value(args: list[str], flag: str) -> str | None:
+    """First value of a long `flag` in `args`, as `--flag VALUE` or `--flag=VALUE`.
+
+    A trailing `--flag` with no value counts as absent.
+    """
+    for i, a in enumerate(args):
+        if a == flag and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(flag + "="):
+            return a.removeprefix(flag + "=")
+    return None
+
+
 def launch_entry(
     launch_json: Path, name: str
 ) -> tuple[Path | None, int | None, dict[str, str]]:
@@ -382,22 +395,18 @@ def launch_entry(
         args: list[str] = list(entry.get("runtimeArgs", []))
         env = {
             k: v
-            for k, _, v in (a.partition("=") for a in args if "=" in a and " " not in a)
+            for k, _, v in (
+                a.partition("=")
+                for a in args
+                if "=" in a and " " not in a and not a.startswith("-")
+            )
         }
-        data_dir = next(
-            (
-                Path(args[i + 1]).expanduser()
-                for i, a in enumerate(args[:-1])
-                if a == "--data-dir"
-            ),
-            None,
-        )
+        data_dir_s = flag_value(args, "--data-dir")
+        data_dir = Path(data_dir_s).expanduser() if data_dir_s is not None else None
         port = entry.get("port")
         if port is None:
-            port = next(
-                (int(args[i + 1]) for i, a in enumerate(args[:-1]) if a == "--port"),
-                None,
-            )
+            port_s = flag_value(args, "--port")
+            port = int(port_s) if port_s is not None else None
         return data_dir, port, env
     msg = f"no launch entry named {name!r} in {launch_json}"
     raise SystemExit(msg)
@@ -414,20 +423,11 @@ def parse_ps(out: str) -> list[Instance]:
         parts = args.split()
         if not any(Path(p).name == "pypsa-app" for p in parts) or "preflight" in args:
             continue
-        port_s = next(
-            (
-                a.removeprefix("--port=") if a != "--port" else parts[i + 1]
-                for i, a in enumerate(parts)
-                if (a == "--port" and i + 1 < len(parts)) or a.startswith("--port=")
-            ),
-            None,
-        )
+        port_s = flag_value(parts, "--port")
         if port_s is None:
             continue
-        data_dir = next(
-            (Path(parts[i + 1]) for i, a in enumerate(parts[:-1]) if a == "--data-dir"),
-            None,
-        )
+        data_dir_s = flag_value(parts, "--data-dir")
+        data_dir = Path(data_dir_s) if data_dir_s is not None else None
         # `ps lstart` rather than `/proc/<pid>`, which macOS lacks.
         try:
             started = time.mktime(time.strptime(lstart, "%a %b %d %H:%M:%S %Y"))
