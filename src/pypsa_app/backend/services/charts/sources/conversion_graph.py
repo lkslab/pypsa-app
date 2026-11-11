@@ -247,7 +247,7 @@ def _edges(topology: Topology) -> list[Edge]:
 def _names(keys: list[Key]) -> dict[Key, str]:
     """The carrier, qualified by kind where two kinds share it.
 
-    A pypsa-eur store often carries its bus's name; the bus keeps the plain
+    A workflow's store often carries its bus's name; the bus keeps the plain
     name and the others say what they are, so every node name is unique.
     """
     kinds_of: dict[str, set[str]] = {}

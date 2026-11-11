@@ -74,8 +74,8 @@ def snapshot_tree(project: Project) -> str:
     patches.
 
     The index starts from HEAD rather than empty: `add -A` into an empty index
-    skips every path an ignore rule matches, and pypsa-eur tracks dozens of
-    files under ignored directories (data/*.csv, benchmarks/.gitkeep), which
+    skips every path an ignore rule matches, and a workflow may track dozens
+    of files under ignored directories (data/*.csv, benchmarks/.gitkeep), which
     would then diff as deleted on every turn. Seeded from HEAD, the ignore
     rules apply only to untracked files, as they do in a real checkout.
     """

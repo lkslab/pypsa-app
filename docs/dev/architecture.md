@@ -171,6 +171,7 @@ Each line is the first paragraph of a `tests/structure` module's docstring.
 - `tests/structure/test_microvm_import_isolation.py`: The app and the worker never import the microVM stack.
 - `tests/structure/test_mode_reads.py`: Backend code reads the deployment mode in the assembly modules only.
 - `tests/structure/test_no_sleep.py`: No test sleeps to wait for something.
+- `tests/structure/test_no_workflow_names.py`: App code names no workflow; the end goal is that the app runs every supported upstream PyPSA workflow. Per-workflow knowledge has three homes: the app-side profile, the workflow's root `pypsa-app.yaml` and the knowledge tree per model, so adding a workflow is a profile, a layout file and a knowledge model, no Python.
 - `tests/structure/test_node_pin.py`: `.nvmrc` and the Dockerfile's node base image pin the same major.
 - `tests/structure/test_patch_allowlist.py`: The patch allowlist: which in-tree targets a test may monkeypatch.
 - `tests/structure/test_python_pin.py`: `.python-version` and the Dockerfile's python base images pin the same minor.

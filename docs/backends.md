@@ -264,6 +264,11 @@ mirror to protect and nothing to pull.
 A file the hub deletes under a `keep` tree stays on the mirror, since the push never prunes
 there.
 
+What the app shows about a run's inputs are files that run produced and this file lists under
+`pull`. The app holds no reader keyed to a dataset and fetches no input data of its own, so a
+workflow reaches the app through its own outputs and this file, with no workflow-specific code
+in the app.
+
 ## Remote host requirements
 
 The login node needs: a GNU userland (the status/tail probes use GNU-specific `stat -c`,
