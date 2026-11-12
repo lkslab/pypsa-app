@@ -1,10 +1,11 @@
 """Runtime Alembic operations: upgrade to head and guard the live schema.
 
 Lives outside the ruff-ignored alembic package so its logic is linted and
-covered. Both boot paths call it: the app lifespan (`_prepare_database`) and the
-CLI's pre-boot registration (`_register`). The guard has no off switch: a
-database that does not match this build refuses to boot, in line with the
-greenfield policy that keeps one squashed revision and no data migrations.
+covered. Every entry point prepares the database through `prepare_database`:
+the app lifespan, the CLI's pre-boot registration and the `manage` commands.
+The guard has no off switch: a database that does not match this build
+refuses to boot, in line with the greenfield policy that keeps one squashed
+revision and no data migrations.
 """
 
 import logging
@@ -147,3 +148,14 @@ def verify_schema(engine: Engine) -> None:
         f"The greenfield policy has no data migrations: {recreate}."
     )
     raise SchemaDriftError(msg)
+
+
+def prepare_database() -> None:
+    """Create the data directory, migrate to head, then verify the schema.
+
+    The server lifespan, `register` and every `manage` command call this.
+    """
+    # The default SQLite file lives here, so the directory must exist first.
+    settings.data_dir_path.mkdir(parents=True, exist_ok=True)
+    run_migrations()
+    verify_schema(get_engine())
