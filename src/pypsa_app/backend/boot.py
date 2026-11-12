@@ -18,7 +18,7 @@ from pypsa_app.backend.cache import CacheProbe, get_cache_service
 from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
 from pypsa_app.backend.infrastructure import check_server_infrastructure
 from pypsa_app.backend.jobs_nudge import build_job_nudge
-from pypsa_app.backend.migrations import run_migrations, verify_schema
+from pypsa_app.backend.migrations import prepare_database
 from pypsa_app.backend.observability.health import (
     Check,
     Probe,
@@ -46,11 +46,7 @@ logger = logging.getLogger(__name__)
 
 def _prepare_database() -> None:
     """Migrate, verify the connection, and seed the implicit user if there is one."""
-    # The default SQLite file lives here, so the directory must exist first.
-    settings.data_dir_path.mkdir(parents=True, exist_ok=True)
-    run_migrations()
-    # Refuse a schema this build does not describe, before anything else starts.
-    verify_schema(get_engine())
+    prepare_database()
 
     db = new_session()
     try:

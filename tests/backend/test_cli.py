@@ -25,6 +25,7 @@ from pypsa_app.backend.services.projects.local import (
 from pypsa_app.backend.settings import (
     SERVER_ONLY_FIELDS,
     Settings,
+    settings,
 )
 from pypsa_app.cli import _redact_url, main
 from tests.support.git import mark_checkout
@@ -55,7 +56,7 @@ def cli(tmp_path: Path):
         patch("pypsa_app.cli.uvicorn.run") as uvicorn_run,
         patch("pypsa_app.cli.threading.Thread") as thread,
         patch("pypsa_app.backend.migrations.run_migrations") as run_migrations,
-        patch("pypsa_app.backend.migrations.verify_schema"),
+        patch("pypsa_app.backend.migrations.verify_schema") as verify_schema,
         patch("pypsa_app.backend.database.new_session", MagicMock()),
         patch("pypsa_app.backend.auth.authenticate.ensure_system_user"),
         patch(
@@ -71,6 +72,7 @@ def cli(tmp_path: Path):
             uvicorn=uvicorn_run,
             thread=thread,
             migrations=run_migrations,
+            verify=verify_schema,
             project=register_dir,
             network=register_nc,
             result=None,
@@ -82,6 +84,7 @@ def cli(tmp_path: Path):
             calls.result = result
             return calls
 
+        invoke.calls = calls
         yield invoke
 
 
@@ -259,6 +262,29 @@ def test_directory_target_registers_a_project_then_serves(cli, tmp_path: Path):
     assert calls.uvicorn.called
 
 
+def _migrate_verify_order(calls) -> MagicMock:
+    """A parent mock recording the migrate and verify calls in one ordered list."""
+    parent = MagicMock()
+    parent.attach_mock(calls.migrations, "migrate")
+    parent.attach_mock(calls.verify, "verify")
+    return parent
+
+
+def test_register_creates_data_dir_then_migrates_then_verifies(cli, tmp_path: Path):
+    workdir = tmp_path / "study"
+    mark_checkout(workdir)
+    order = _migrate_verify_order(cli.calls)
+    dir_at_migrate: list[bool] = []
+    cli.calls.migrations.side_effect = lambda: dir_at_migrate.append(
+        settings.data_dir_path.is_dir()
+    )
+
+    cli(workdir, "--no-browser")
+
+    assert [name for name, *_ in order.mock_calls] == ["migrate", "verify"]
+    assert dir_at_migrate == [True]
+
+
 def test_relative_directory_target_is_registered_absolute(cli, tmp_path: Path):
     workdir = tmp_path / "study"
     mark_checkout(workdir)
@@ -387,6 +413,25 @@ def test_manage_without_subcommand_prints_group_help():
     result = CliRunner().invoke(main, ["manage"])
     assert "enable-password-login" in result.output
     assert "disable-password-login" in result.output
+
+
+def test_manage_migrates_then_verifies(cli):
+    order = _migrate_verify_order(cli.calls)
+
+    cli("manage", "enable-password-login")
+
+    assert [name for name, *_ in order.mock_calls] == ["migrate", "verify"]
+
+
+def test_manage_creates_a_missing_data_dir(tmp_path: Path) -> None:
+    data_dir = tmp_path / "missing" / "data"
+    settings_override(data_dir=str(data_dir))
+
+    result = CliRunner().invoke(main, ["manage", "enable-password-login"])
+
+    assert result.exit_code == 0, result.output or result.exception
+    assert data_dir.is_dir()
+    assert _override_row(str(data_dir)) == "true"
 
 
 def test_enable_sets_the_override_row(db_url: str) -> None:

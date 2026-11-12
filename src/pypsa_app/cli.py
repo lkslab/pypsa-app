@@ -188,16 +188,13 @@ def _register(target: Path) -> None:
     Imports are local so `--version` and `--info` never pay for them.
     """
     from pypsa_app.backend.auth.authenticate import ensure_system_user  # noqa: PLC0415
-    from pypsa_app.backend.database import get_engine, new_session  # noqa: PLC0415
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
     from pypsa_app.backend.errors import (  # noqa: PLC0415
         ForbiddenError,
         NotFoundError,
         UnprocessableError,
     )
-    from pypsa_app.backend.migrations import (  # noqa: PLC0415
-        run_migrations,
-        verify_schema,
-    )
+    from pypsa_app.backend.migrations import prepare_database  # noqa: PLC0415
     from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
     from pypsa_app.backend.services.projects import local  # noqa: PLC0415
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
@@ -213,11 +210,9 @@ def _register(target: Path) -> None:
         )
         raise click.UsageError(msg)
 
-    settings.data_dir_path.mkdir(parents=True, exist_ok=True)
-    run_migrations()
     # A drifted database is refused before the CLI writes a project or network
     # row into it.
-    verify_schema(get_engine())
+    prepare_database()
 
     with new_session() as db:
         user = ensure_system_user(db)
@@ -241,18 +236,13 @@ def manage() -> None:
 
 
 def _prepare_db() -> None:
-    """Upgrade to head and refuse to touch a schema this build does not describe."""
-    from pypsa_app.backend.database import get_engine  # noqa: PLC0415
-    from pypsa_app.backend.migrations import (  # noqa: PLC0415
-        run_migrations,
-        verify_schema,
-    )
+    """Create the data dir, upgrade to head, and refuse a drifted schema."""
+    from pypsa_app.backend.migrations import prepare_database  # noqa: PLC0415
     from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
 
     bootstrap(settings)
-    run_migrations()
-    verify_schema(get_engine())
+    prepare_database()
 
 
 def _set_password_login_override(*, enabled: bool) -> None:

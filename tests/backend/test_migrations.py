@@ -18,10 +18,11 @@ from pytest_alembic.tests import (  # noqa: F401
 )
 from sqlalchemy import Engine, inspect, select, text
 
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import (
     SchemaDriftError,
+    prepare_database,
     run_migrations,
     verify_schema,
 )
@@ -150,6 +151,19 @@ def test_run_migrations_resets_on_unknown_revision_when_enabled(
     verify_schema(db_engine)  # clean schema, stray column gone
 
 
+def test_prepare_database_creates_a_missing_dir_and_migrates_to_head(
+    tmp_path,
+) -> None:
+    data_dir = tmp_path / "x" / "data"
+    settings_override(mode="local", data_dir=str(data_dir))
+
+    prepare_database()
+
+    assert data_dir.is_dir()
+    assert "users" in inspect(get_engine()).get_table_names()
+    verify_schema(get_engine())
+
+
 def _point_settings_at(tmp_path) -> None:
     """Local mode on a fresh sqlite under tmp_path, as the lifespan tests do."""
     settings_override(mode="local", data_dir=str(tmp_path))
@@ -162,7 +176,6 @@ def test_startup_refuses_a_drifted_database(
     _point_settings_at(tmp_path)
 
     run_migrations()
-    from pypsa_app.backend.database import get_engine
 
     with get_engine().begin() as conn:
         conn.execute(text("ALTER TABLE users ADD COLUMN stray INTEGER"))
@@ -170,6 +183,17 @@ def test_startup_refuses_a_drifted_database(
     with pytest.raises(SchemaDriftError):
         with TestClient(create_app(worker_factory=IdleWorker)):
             pass
+
+
+def test_startup_creates_a_missing_data_dir(tmp_path) -> None:
+    data_dir = tmp_path / "missing" / "data"
+    _point_settings_at(data_dir)
+
+    with TestClient(create_app(worker_factory=IdleWorker)) as client:
+        body = client.get("/health").json()
+        assert body["checks"]["database"]["status"] == "healthy"
+
+    assert data_dir.is_dir()
 
 
 def test_startup_boots_over_a_clean_database(
