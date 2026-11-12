@@ -28,6 +28,7 @@ from pypsa_app.backend.workdir.paths import (
     has_workflow,
     project_dir,
     snakemake_cache_dir,
+    store_dir,
 )
 
 if TYPE_CHECKING:
@@ -94,6 +95,13 @@ def read_workflow_layout(project: Project) -> WorkflowLayout | None:
     return parse_layout(text)
 
 
+def _is_link_root(target: Path) -> bool:
+    """Whether `target` is under the snakemake cache or the content store."""
+    return target.is_relative_to(snakemake_cache_dir().resolve()) or (
+        target.is_relative_to(store_dir().resolve())
+    )
+
+
 def _resolve_guest_target(leaf: Path, raw_target: str) -> Path:
     """Resolve a pseudo-symlink's target text against its own dir. Pure path math."""
     target_path = Path(raw_target)
@@ -115,8 +123,7 @@ def _resolve_pseudo_symlink(
     """Resolve a guest-written pseudo-symlink at leaf to its target, under the same
     containments as a real link."""
     target = _resolve_guest_target(leaf, raw_target)
-    cache_root = snakemake_cache_dir().resolve()
-    if target.is_relative_to(cache_root):
+    if _is_link_root(target):
         if must_exist and not _is_pseudo_symlink_terminus(target):
             msg = f"File not found: {leaf.name}"
             raise NotFoundError(msg)
@@ -137,10 +144,9 @@ def _resolve_pseudo_symlink(
 def resolve_visible(project: Project, rel_path: str, *, must_exist: bool) -> Path:
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
-    The one sanctioned symlink, a leaf into `snakemake_cache_dir()`, returns its
-    resolved target
-    so a later symlink flip cannot retarget an open. Every other symlink is re-checked
-    for dot segments.
+    The sanctioned symlinks, a leaf into `snakemake_cache_dir()` or `store_dir()`,
+    return their resolved target so a later symlink flip cannot retarget an open.
+    Every other symlink is re-checked for dot segments.
     """
     root = project_dir(project)
     candidate = root / rel_path
@@ -159,7 +165,7 @@ def resolve_visible(project: Project, rel_path: str, *, must_exist: bool) -> Pat
     leaf = candidate.parent.resolve() / candidate.name
     if leaf.is_symlink():
         target = leaf.resolve()
-        if target.is_relative_to(snakemake_cache_dir().resolve()):
+        if _is_link_root(target):
             if must_exist and not target.exists():
                 msg = f"File not found: {leaf.name}"
                 raise NotFoundError(msg)

@@ -289,6 +289,10 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
         "OIDCError",
         "ProvisioningDisabledError",
         "EmailConflictError",
+        "RemoteFileError",
+        "LiveRunError",
+        "TooLargeFileError",
+        "MissingFileError",
     }
 
 

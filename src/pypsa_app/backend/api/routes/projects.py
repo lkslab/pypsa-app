@@ -197,25 +197,32 @@ async def get_project_workflow(
 @router.get("/{project_id}/workdir")
 def list_project_workdir(
     auth: Annotated[Authorized[Project], Depends(require_project)],
+    db: Annotated[Session, Depends(get_db)],
     path: Annotated[
         str, Query(description="Workdir-relative directory, default the root")
     ] = "",
 ) -> WorkdirListingResponse:
     """List the immediate children of one workdir directory."""
-    return workdir_listing(auth.model, path)
+    return workdir_listing(db, auth.model, path)
 
 
 @router.get("/{project_id}/workdir/{path:path}")
-def download_project_workdir_file(
+async def download_project_workdir_file(
     path: Annotated[str, PathParam(description="File path relative to the workdir")],
     auth: Annotated[Authorized[Project], Depends(require_project)],
+    db: Annotated[Session, Depends(get_db)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for inline plain text"),
     ] = None,
 ) -> StreamingResponse:
-    """Download a workdir file, or display inline with ?format=text."""
-    file_path = workdir_file(auth.model, path)
+    """Download a workdir file, or display inline with ?format=text.
+
+    A file that lives only on a compute backend is fetched first when small. Otherwise
+    the answer is an error body with `state`, `size` and `source`: 409 remote or live,
+    413 too_large, 404 missing.
+    """
+    file_path = await workdir_file(db, auth.model, path)
     return file_download_response(file_path, path, output_format)
 
 

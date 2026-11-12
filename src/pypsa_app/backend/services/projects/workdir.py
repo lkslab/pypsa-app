@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-import posixpath
+import asyncio
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.schemas.project import (
     WorkdirEntryResponse,
     WorkdirListingResponse,
 )
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.services.runs.live import require_workdir_writable
 from pypsa_app.backend.utils.uploads import max_upload_bytes
 from pypsa_app.backend.workdir import tree
 from pypsa_app.backend.workdir.tree import (
     FileChangedError,
-    list_workdir,
     open_workdir_file,
     resolve_workdir_file,
 )
@@ -39,18 +39,41 @@ def _entry_response(entry: WorkdirEntry) -> WorkdirEntryResponse:
     )
 
 
-def workdir_listing(project: Project, path: str) -> WorkdirListingResponse:
-    """The immediate children of the workdir directory at `path`."""
-    entries = [_entry_response(entry) for entry in list_workdir(project, path)]
-    normalized = posixpath.normpath(path)
+def workdir_listing(db: Session, project: Project, path: str) -> WorkdirListingResponse:
+    """The immediate children of the workdir directory at `path`, backend files too."""
+    listing = files.index(db, project, path)
     return WorkdirListingResponse(
-        path="" if normalized == "." else normalized, entries=entries
+        path=listing.path,
+        entries=[
+            WorkdirEntryResponse(
+                name=e.name,
+                path=e.path,
+                kind=e.kind,
+                size=e.size,
+                state=e.state,
+                source=e.source,
+            )
+            for e in listing.entries
+        ],
+        stale=listing.stale,
+        run_id=listing.run_id,
     )
 
 
-def workdir_file(project: Project, path: str) -> Path:
-    """The existing workdir file at `path`."""
-    return resolve_workdir_file(project, path)
+async def workdir_file(db: Session, project: Project, path: str) -> Path:
+    """The workdir file at `path`, fetched to the hub first when it lives on a backend.
+
+    A file already on the hub is served as is, also while a run is live. Raises a
+    `FileStateError` for a file the hub cannot serve.
+    """
+    try:
+        return await asyncio.to_thread(resolve_workdir_file, project, path)
+    except NotFoundError:
+        if not await asyncio.to_thread(files.is_manifest_file, project, path):
+            raise
+    state = await files.materialize_file(db, project, path)
+    files.raise_unless_servable(state)
+    return await asyncio.to_thread(resolve_workdir_file, project, path)
 
 
 def read_workdir_file(project: Project, path: str, limit: int) -> bytes:

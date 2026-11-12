@@ -56,6 +56,7 @@ from pypsa_app.backend.services.runs.status import (
     transition,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.manifest import index_source
 from pypsa_app.backend.workdir.paths import exclude_app_dir, is_checkout, project_dir
 from pypsa_app.worker.jobs.attempts import open_attempts
 from pypsa_app.worker.scope import job_scope
@@ -167,6 +168,7 @@ class RunSpec:
     run_id: uuid.UUID
     project_id: uuid.UUID
     backend_id: uuid.UUID
+    backend_name: str
     # The checkout the run executes in, and whether it is the user's own
     # (registered) directory rather than an app-provisioned clone.
     workdir: Path
@@ -195,7 +197,13 @@ def _convert_stop(exc: BaseException) -> BaseException:
 def _spec_from(run: Run) -> RunSpec:
     """Flatten a run and its project into the values the run works from."""
     project = run.project
-    if run.backend_id is None or run.project_id is None or project is None:
+    backend = run.backend
+    if (
+        run.backend_id is None
+        or run.project_id is None
+        or project is None
+        or backend is None
+    ):
         msg = f"run {run.id} has no backend or project to execute in"
         raise RunNotFoundError(msg)
     in_place = project.path is not None
@@ -203,6 +211,7 @@ def _spec_from(run: Run) -> RunSpec:
         run_id=run.id,
         project_id=project.id,
         backend_id=run.backend_id,
+        backend_name=backend.name,
         workdir=project_dir(project),
         in_place=in_place,
         workflow_url=run.workflow,
@@ -629,6 +638,23 @@ def _convert_outputs(spec: RunSpec) -> None:
         )
 
 
+async def _write_manifest(spec: RunSpec, backend: ComputeBackend) -> None:
+    """Index the backend's mirror and record it in the project's manifest.
+
+    Best effort: a failure is logged and the run settles the same.
+    """
+    try:
+        await index_source(
+            backend,
+            spec.workdir,
+            spec.backend_name,
+            str(spec.run_id),
+            settings.files_index_hash_budget,
+        )
+    except Exception:
+        logger.warning("Indexing run %s's files failed", spec.run_id, exc_info=True)
+
+
 async def finalize(
     spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
 ) -> RunStatus | None:
@@ -662,6 +688,9 @@ async def finalize(
                     else pull_failure
                 )
                 outcome = replace(outcome, reason=reason)
+
+    if outcome.pull and not backend.shares_storage:
+        await _write_manifest(spec, backend)
 
     if outcome.pull:
         await asyncio.to_thread(_convert_outputs, spec)

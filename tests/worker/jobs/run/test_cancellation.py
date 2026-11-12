@@ -530,6 +530,7 @@ async def test_launch_stamps_running_when_the_backend_creates_queued(
         run_id=run.id,
         project_id=project.id,
         backend_id=backend_row.id,
+        backend_name="b",
         workdir=Path("/tmp/does-not-matter"),
         in_place=False,
         workflow_url=WORKFLOW_URL,

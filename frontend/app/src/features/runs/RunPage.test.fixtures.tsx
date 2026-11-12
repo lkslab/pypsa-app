@@ -174,7 +174,7 @@ export const setup = ({
   for (const [id, text] of Object.entries(otherConfigs)) routeConfig(id, text)
   http.route("/api/v1/runs/", { data: runsList.map((r) => ({ ...RUN, ...r })), meta: LIST_META })
   // A literal path keeps the route schema-checked against RUN.project_id, a template string would widen it to `string`.
-  http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [] })
+  http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [], stale: false })
   // Overview's meta line names the project the role comes from.
   routeProject(http, PROJECT)
 

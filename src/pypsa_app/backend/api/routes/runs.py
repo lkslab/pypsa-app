@@ -169,17 +169,24 @@ async def stream_run_logs(
 
 
 @router.get("/{run_id}/outputs/{path:path}")
-def download_run_output(
+async def download_run_output(
     path: Annotated[str, PathParam(description="File path relative to work directory")],
     auth: Annotated[Authorized[Run], Depends(require_run)],
+    db: Annotated[Session, Depends(get_db)],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for inline plain text"),
     ] = None,
 ) -> StreamingResponse:
-    """Download an output file, or display inline with ?format=text."""
+    """Download an output file, or display inline with ?format=text.
+
+    Reads the project's current files, not a snapshot of this run. A file that lives
+    only on a compute backend is fetched first when small. Otherwise the answer is an
+    error body with `state`, `size` and `source`: 409 remote or live, 413 too_large,
+    404 missing.
+    """
     run = auth.model
-    file_path = workdir_file(run.project, path)
+    file_path = await workdir_file(db, run.project, path)
     return file_download_response(file_path, path, output_format)
 
 

@@ -28,6 +28,7 @@ from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.git import ls_files, origin_url
 from pypsa_app.backend.workdir.layout import escape_pattern
+from pypsa_app.backend.workdir.manifest import store_links
 from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from pypsa_app.backend.workflows.profile import profile_for_url
 from runner.control import contained_path
@@ -45,6 +46,8 @@ from runner.transports.ssh import SshSession, SshTarget, ssh_control_root
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
+    from runner.contentstore import Store
+    from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
 
 __all__ = [
     "BackendBusyError",
@@ -92,6 +95,25 @@ class Mirror(Protocol):
         `pull` is a list of rsync filter patterns, workdir-relative, or `None`
         to pull everything the backend allows.
         """
+        ...
+
+    @property
+    def shares_storage(self) -> bool:
+        """Whether the workdir is the hub's own filesystem, so nothing to index."""
+        ...
+
+    async def index(self, workdir: str, *, hash_budget: float) -> list[MirrorEntry]:
+        """List the files of the backend's mirror of `workdir`.
+
+        `hash_budget` caps the seconds spent hashing, so entries may come back
+        without a hash.
+        """
+        ...
+
+    async def fetch(
+        self, workdir: str, requests: list[FetchRequest], store: Store
+    ) -> list[FetchOutcome]:
+        """Bring the requested paths into `store`, one outcome per request."""
         ...
 
     async def workdir_relative(self, workdir: str, path: str) -> str | None:
@@ -190,6 +212,11 @@ def mirror_rules(workdir: str) -> MirrorRules:
     return MirrorRules(retrieved_roots=roots, ignored_paths=tuple(ignored))
 
 
+def store_link_patterns(workdir: str) -> list[str]:
+    """The workdir's store links as root-anchored rsync patterns."""
+    return [f"/{escape_pattern(path)}" for path in store_links(Path(workdir))]
+
+
 def slurm_transport(spec: SlurmSshBackendSpec) -> SlurmSshTransport:
     """A `SlurmSshTransport` over a fresh `SshSession` for `spec`.
 
@@ -214,6 +241,7 @@ def slurm_transport(spec: SlurmSshBackendSpec) -> SlurmSshTransport:
         pixi_cache_dir=spec.pixi_cache_dir,
         rules=mirror_rules,
         roots=retrieved_roots,
+        links=store_link_patterns,
         # Converted records are hub-side state at any depth, rebuilt on pull.
         sync_excludes=(f"*{RECORD_SUFFIX}/",),
     )

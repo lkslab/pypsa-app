@@ -17,6 +17,7 @@ from pypsa_app.backend.workdir.paths import (
     ensure_app_dir,
     project_dir,
     snakemake_cache_dir,
+    store_dir,
 )
 from pypsa_app.backend.workdir.tree import (
     WorkdirEntry,
@@ -610,3 +611,28 @@ def test_visible_key_resolution_allows_a_missing_key_only_when_not_required(
         resolve_visible(project, "new/file.txt", must_exist=True)
     with pytest.raises(NotFoundError):
         resolve_visible(project, ".git/config", must_exist=False)
+
+
+def test_resolve_follows_a_store_link_and_refuses_one_outside_both_roots(
+    store_env, tmp_path: Path
+) -> None:
+    """A link into the content store resolves like a cache link; any other target
+    outside the project is refused."""
+    _db, _user, project = store_env
+    stored = store_dir() / "ab" / ("ab" + "0" * 62)
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"stored bytes")
+    (project_dir(project) / "results").mkdir()
+    (project_dir(project) / "results" / "kept.nc").symlink_to(stored)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    (project_dir(project) / "results" / "bad.nc").symlink_to(outside)
+
+    resolved = resolve_workdir_file(project, "results/kept.nc")
+
+    assert resolved == stored.resolve()
+    assert resolved.read_bytes() == b"stored bytes"
+    with pytest.raises((ForbiddenError, NotFoundError)):
+        resolve_workdir_file(project, "results/bad.nc")
+    listed = {e.name: e.size for e in list_workdir(project, "results")}
+    assert listed["kept.nc"] == len(b"stored bytes")

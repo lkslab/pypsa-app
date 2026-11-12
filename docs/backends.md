@@ -232,6 +232,46 @@ it is newer than the mirror's, and every such path is left alone rather than ove
 Those hub-newer paths come back as `skipped_paths` on the run, so which files were kept in
 place is visible after the fact instead of silently discarded.
 
+### What reaches the hub
+
+A collect pulls the run's outputs into the hub workdir, but a cluster mirror can hold far
+more than that: cutouts, downloads and cached rule outputs the hub never pulled. After
+every collect on a backend without shared storage, failed and cancelled runs included,
+the worker writes a manifest of the mirror into the workdir's app directory. It lists each
+file with its size, modification time and, once known, its SHA-256, and names the backend
+and run it came from. The indexing runs one `find` over the mirror, leaving out the sync
+excludes and the engines' directories. Hashing runs on the cluster and is remembered by
+path, size and modification time. `FILES_INDEX_HASH_BUDGET` caps the seconds a collect
+spends hashing, so it never waits on a large mirror. A file left unhashed is hashed on its
+first fetch. Files behind cluster symlinks, such as the snakemake output cache, are listed
+and fetched through the link (`rsync --copy-links`).
+
+A manifest entry with no copy on the hub lists as `remote`, with its size and source
+backend. Downloading it through the project or run output download route fetches it on
+demand:
+
+- At or under `FILES_INLINE_FETCH_MIB`, the request fetches the file and serves its bytes.
+- Above that, the route answers 409 with state `remote`, as there is no background
+  fetch yet. A file another request has been fetching for over 30 seconds also answers
+  409 `remote`.
+- Above `FILES_FETCH_CAP_MIB`, the route answers 413 with state `too_large`. Both limits
+  apply to the summed size of the files one request brings over.
+- A file the cluster no longer has answers 404 `missing`. While a run of the project is
+  live, a file not on the hub answers 409 `live`.
+
+A fetched file lands in the hub's content-addressed store at
+`<STORE_DIR>/objects/<aa>/<sha256>`, which defaults to a directory inside the data
+directory. Objects are immutable, and nothing deletes a store object, a
+mirror file or a cluster file. The workdir path becomes a symlink to the object, so a
+second project holding the same bytes links to it without another transfer. If the
+bytes that arrive differ from the recorded hash, the store keeps them under their real
+hash and the fetch reports the mismatch.
+
+Store links are hub-side state, so the sync leaves them alone. The push and the collect
+both exclude every workdir path that is a store link. The push never sends the dangling
+link, and its `--delete` keeps the mirror's real file. The collect never overwrites the
+link with a plain copy.
+
 ## Workflow layout: `pypsa-app.yaml`
 
 A workflow repo can declare which of its trees matter to the app in a root `pypsa-app.yaml`,
@@ -273,8 +313,9 @@ in the app.
 
 The login node needs: a GNU userland (the status/tail probes use GNU-specific `stat -c`,
 `find -printf` and similar, not available on BSD/macOS), `setsid`, `rsync`, `curl`, `tar`,
-the Slurm client commands (`srun`, `squeue`, `scancel`, `sinfo`), a `remote_root` writable
-by `user`, and the Snakemake profile described above. No root access on the cluster is
+GNU `find`, `sha256sum`, `timeout`, the Slurm client commands (`srun`, `squeue`,
+`scancel`, `sinfo`), a `remote_root` writable by `user`, and the Snakemake profile
+described above. No root access on the cluster is
 needed, and pixi need not be installed: the app bootstraps it.
 
 Network: outbound https from the login node to `github.com` (the pixi release), and from

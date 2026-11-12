@@ -17,6 +17,7 @@ from pypsa_app.backend.workdir.record import (
     is_record_dir,
 )
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
+from runner.contentstore import DirectoryStore
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -51,6 +52,16 @@ def pixi_store_dir() -> Path:
     """The local-mode pixi directory (not created here), dot-prefixed like
     `snakemake_cache_dir`."""
     return settings.projects_path / ".pixi"
+
+
+def store_dir() -> Path:
+    """The content store root (not created here)."""
+    return settings.store_path
+
+
+def content_store() -> DirectoryStore:
+    """The hub's content-addressed store of fetched run files."""
+    return DirectoryStore(store_dir())
 
 
 def snakemake_cache_dir() -> Path:

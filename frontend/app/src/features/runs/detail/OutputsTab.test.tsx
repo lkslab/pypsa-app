@@ -38,7 +38,8 @@ describe("RunPage outputs tab", () => {
     // The workdir root is fetched when the outputs section mounts.
     http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, {
       path: "",
-      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
+      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048, state: "present" }],
+      stale: false,
     })
 
     await loaded()
@@ -66,7 +67,7 @@ describe("RunPage outputs tab", () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runOverrides: { status: "COMPLETED" } })
     http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
-    http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [] })
+    http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [], stale: false })
 
     await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
