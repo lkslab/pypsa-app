@@ -8,6 +8,7 @@ executes.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import uuid
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
@@ -29,6 +31,7 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
+from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.services.projects.workdir import (
     read_workdir_file,
     write_workdir_file,
@@ -397,6 +400,8 @@ def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
         "path": "inputs/data.txt",
         "kind": "file",
         "size": 7,
+        "state": "present",
+        "source": None,
     }
     on_disk = provisioned_dir(project_id) / "inputs" / "data.txt"
     assert on_disk.read_bytes() == b"payload"
@@ -419,6 +424,8 @@ def test_upload_to_networks_is_ordinary_repo_content(local_app: TestClient) -> N
         "path": "networks/x.nc",
         "kind": "file",
         "size": 4,
+        "state": "present",
+        "source": None,
     }
 
 
@@ -601,3 +608,71 @@ def test_write_workdir_file_is_refused_under_a_live_run(store_env) -> None:
 
     assert refused.value.run_id == run.id
     assert not (root / "a.txt").exists()
+
+
+def _index_remote(remote: dict[str, bytes]) -> None:
+    """Give the one project a cluster backend whose mirror holds `remote`."""
+    with new_session() as db:
+        project = db.scalars(select(Project)).one()
+        db.add(ComputeBackendRow(name="slurm", type=BackendType.SLURM_SSH))
+        db.commit()
+        install_fake_backend(
+            FakeComputeBackend(shares_storage=False, remote_files=remote)
+        )
+        asyncio.run(files.refresh(db, project, "slurm"))
+
+
+def test_listing_shows_a_remote_file_with_size_and_source(
+    local_app: TestClient,
+) -> None:
+    project_id = create_project_full(local_app)
+    _index_remote({"results/big.nc": b"x" * 7})
+
+    listing = local_app.get(
+        f"{API}/projects/{project_id}/workdir",
+        params={"path": "results"},
+        headers=JSON,
+    )
+
+    assert listing.status_code == 200, listing.text
+    assert listing.json()["entries"] == [
+        {
+            "name": "big.nc",
+            "path": "results/big.nc",
+            "kind": "file",
+            "size": 7,
+            "state": "remote",
+            "source": "slurm",
+        }
+    ]
+
+
+def test_download_fetches_a_small_remote_file_and_serves_its_bytes(
+    local_app: TestClient,
+) -> None:
+    project_id = create_project_full(local_app)
+    _index_remote({"results/small.csv": b"a,b\n1,2\n"})
+
+    dl = local_app.get(
+        f"{API}/projects/{project_id}/workdir/results/small.csv", headers=JSON
+    )
+
+    assert dl.status_code == 200, dl.text
+    assert dl.content == b"a,b\n1,2\n"
+
+
+def test_download_of_a_remote_only_directory_is_404_and_fetches_nothing(
+    local_app: TestClient,
+) -> None:
+    project_id = create_project_full(local_app)
+    _index_remote({"results/a.csv": b"a", "results/b.csv": b"b"})
+
+    dl = local_app.get(f"{API}/projects/{project_id}/workdir/results", headers=JSON)
+
+    assert dl.status_code == 404, dl.text
+    listing = local_app.get(
+        f"{API}/projects/{project_id}/workdir",
+        params={"path": "results"},
+        headers=JSON,
+    )
+    assert {e["state"] for e in listing.json()["entries"]} == {"remote"}

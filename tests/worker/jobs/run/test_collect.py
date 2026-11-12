@@ -22,6 +22,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PREPARATION_FAILED,
 )
+from pypsa_app.backend.workdir.manifest import read_manifest
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse, TailResponse
@@ -297,6 +298,7 @@ async def test_drain_measures_consumed_bytes_not_characters() -> None:
         run_id=uuid.uuid4(),
         project_id=uuid.uuid4(),
         backend_id=uuid.uuid4(),
+        backend_name="b",
         workdir=Path("/tmp/does-not-matter"),
         in_place=False,
         workflow_url="https://example.invalid/wf.git",
@@ -311,3 +313,86 @@ async def test_drain_measures_consumed_bytes_not_characters() -> None:
     assert text == first + second
     assert backend.calls == 2
     assert offset == len(first.encode("utf-8")) + len(second.encode("utf-8"))
+
+
+# --- the manifest at collect ---------------------------------------------
+
+
+async def _finalize_with(
+    db: Session, fake: FakeComputeBackend, outcome: run_job._Outcome
+) -> tuple[Run, Path]:
+    project = _project(db)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    spec = run_job._spec_from(run)
+    await run_job.finalize(spec, fake, outcome)
+    return run, project_dir(project)
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        run_job._Outcome(RunStatus.COMPLETED, exit_code=0),
+        run_job._Outcome(RunStatus.FAILED, exit_code=1),
+        run_job._Outcome(RunStatus.CANCELLED),
+    ],
+    ids=["completed", "failed", "cancelled"],
+)
+async def test_finalize_writes_the_manifest_on_a_non_sharing_backend(
+    db: Session, outcome: run_job._Outcome
+) -> None:
+    fake = FakeComputeBackend(shares_storage=False, remote_files={"out/a.nc": b"abc"})
+
+    run, workdir = await _finalize_with(db, fake, outcome)
+
+    manifest = read_manifest(workdir)
+    row_backend = db.get(Run, run.id).backend.name
+    assert list(manifest.sources) == [row_backend]
+    assert manifest.sources[row_backend].run_id == str(run.id)
+    assert {e.path: e.size for e in manifest.entries if e.kind == "file"} == {
+        "out/a.nc": 3
+    }
+
+
+async def test_finalize_writes_no_manifest_on_a_sharing_backend(db: Session) -> None:
+    fake = FakeComputeBackend(shares_storage=True, remote_files={"a": b"x"})
+
+    _, workdir = await _finalize_with(
+        db, fake, run_job._Outcome(RunStatus.COMPLETED, exit_code=0)
+    )
+
+    assert read_manifest(workdir).entries == []
+    assert not (workdir / ".pypsa-app" / "files.json").exists()
+
+
+async def test_finalize_writes_the_manifest_after_a_pull_failure(db: Session) -> None:
+    fake = FakeComputeBackend(
+        shares_storage=False,
+        remote_files={"a": b"x"},
+        collect_result=UnavailableError("down"),
+    )
+
+    run, workdir = await _finalize_with(
+        db, fake, run_job._Outcome(RunStatus.COMPLETED, exit_code=0)
+    )
+
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.FAILED
+    assert [e.path for e in read_manifest(workdir).entries] == ["a"]
+
+
+async def test_an_index_that_raises_still_settles_the_run(db: Session) -> None:
+    class _Broken(FakeComputeBackend):
+        async def index(self, workdir: str, *, hash_budget: float):  # type: ignore[override]
+            msg = "boom"
+            raise RuntimeError(msg)
+
+    fake = _Broken(shares_storage=False)
+
+    run, workdir = await _finalize_with(
+        db, fake, run_job._Outcome(RunStatus.COMPLETED, exit_code=0)
+    )
+
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.COMPLETED
+    assert read_manifest(workdir).entries == []

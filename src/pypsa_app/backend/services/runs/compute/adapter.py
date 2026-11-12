@@ -59,8 +59,10 @@ if TYPE_CHECKING:
         Mirror,
     )
     from pypsa_app.backend.settings import Settings
+    from runner.contentstore import Store
     from runner.control import Stream
     from runner.envstore import EnvRef
+    from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
     from runner.models import (
         JobCreate,
         JobStatusResponse,
@@ -269,6 +271,20 @@ class ComputeAdapter:
     ) -> CollectResult:
         with _map_errors():
             return await self._mirror.collect(job_id, workdir, pull)
+
+    @property
+    def shares_storage(self) -> bool:
+        return self._mirror.shares_storage
+
+    async def index(self, workdir: str, *, hash_budget: float) -> list[MirrorEntry]:
+        with _map_errors():
+            return await self._mirror.index(workdir, hash_budget=hash_budget)
+
+    async def fetch(
+        self, workdir: str, requests: list[FetchRequest], store: Store
+    ) -> list[FetchOutcome]:
+        with _map_errors():
+            return await self._mirror.fetch(workdir, requests, store)
 
     async def workdir_relative(self, workdir: str, path: str) -> str | None:
         with _map_errors():

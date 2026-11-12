@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.services.runs.compute.adapter import (
     ComputeAdapter,
     slurm_backend,
@@ -30,9 +35,11 @@ from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.calls.runtime import ProcessRuntime
 from runner.config import RunnerConfig
+from runner.contentstore import DirectoryStore
 from runner.envstore import EnvStore
 from runner.events import parse_events
 from runner.exechost.settings import VmSettings
+from runner.mirrorfiles import FetchRequest
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
 from runner.transports.process import ProcessTransport
@@ -498,3 +505,26 @@ async def test_workdir_relative_maps_in_root_paths_and_refuses_others(
     )
     assert await backend.workdir_relative(str(workdir), "../a.log") is None
     assert await backend.workdir_relative(str(workdir), "/elsewhere/a.log") is None
+
+
+async def test_mirror_verbs_answer_through_the_adapter(
+    kind: str,
+    make_backend: Callable[..., Awaitable[ComputeBackend]],
+    workdir: Path,
+    tmp_path: Path,
+) -> None:
+    """Local backends share storage with the hub, so `index` and `fetch` have
+    nothing to list or bring over. A mirrored backend has no staged mirror yet,
+    so indexing it raises `UnavailableError`."""
+    backend = await make_backend(sleep=0.1)
+
+    if kind == "slurm":
+        with pytest.raises(UnavailableError):
+            await backend.index(str(workdir), hash_budget=1.0)
+    else:
+        assert await backend.index(str(workdir), hash_budget=1.0) == []
+    assert backend.shares_storage is (kind != "slurm")
+    if kind != "slurm":
+        request = FetchRequest(path="a", hash=None, size=1)
+        store = DirectoryStore(tmp_path / "store")
+        assert await backend.fetch(str(workdir), [request], store) == []

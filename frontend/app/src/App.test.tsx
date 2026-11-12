@@ -525,7 +525,7 @@ describe("AppRoutes run page", () => {
         runs: [runRef({ status: "COMPLETED" })],
       })
       // The Outputs section's workdir tree fetches this on mount.
-      h.route("/api/v1/projects/p1/workdir", { path: "", entries: [] })
+      h.route("/api/v1/projects/p1/workdir", { path: "", entries: [], stale: false })
     })
     await screen.findByText(RUN.workflow, undefined, { timeout: 5000 })
 

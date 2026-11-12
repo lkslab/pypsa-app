@@ -285,3 +285,50 @@ async def test_workdir_relative_ignores_a_lookalike_directory_name(
         await transport.workdir_relative(str(workdir), f"/x/{lookalike}/logs/x.log")
         is None
     )
+
+
+# --- store links -------------------------------------------------------------
+
+
+def _link_patterns(_workdir: str) -> list[str]:
+    return ["/resources/x.nc"]
+
+
+async def test_push_keeps_the_mirrors_file_under_a_hub_store_link(
+    make_transport: Callable[..., SlurmSshTransport], workdir: Path
+) -> None:
+    transport = make_transport(links=_link_patterns)
+    mirror = Path(await transport.mirror(str(workdir)))
+    (mirror / "resources").mkdir(parents=True)
+    (mirror / "resources" / "x.nc").write_bytes(b"real bytes")
+    (workdir / "resources").mkdir()
+    (workdir / "resources" / "x.nc").symlink_to(workdir / "missing-store-object")
+
+    await transport.stage(JOB_ID, str(workdir), JobCreate(workdir_path=str(workdir)))
+
+    assert (mirror / "resources" / "x.nc").read_bytes() == b"real bytes"
+    assert not (mirror / "resources" / "x.nc").is_symlink()
+
+
+async def test_collect_leaves_a_hub_store_link_a_symlink(
+    make_transport: Callable[..., SlurmSshTransport], workdir: Path, tmp_path: Path
+) -> None:
+    transport = make_transport(links=_link_patterns)
+    await transport.stage(JOB_ID, str(workdir), JobCreate(workdir_path=str(workdir)))
+    mirror = Path(await transport.mirror(str(workdir)))
+    _rctl(str(mirror)).mkdir(parents=True, exist_ok=True)
+    (_rctl(str(mirror)) / control.RUN_SCRIPT).write_text("#!/bin/bash\n")
+    obj = tmp_path / "store-object"
+    obj.write_bytes(b"old")
+    (workdir / "resources").mkdir()
+    link = workdir / "resources" / "x.nc"
+    link.symlink_to(obj)
+    (mirror / "resources").mkdir(parents=True)
+    (mirror / "resources" / "x.nc").write_bytes(b"newer on the mirror")
+    future = time.time() + 1000
+    os.utime(mirror / "resources" / "x.nc", (future, future))
+
+    await transport.collect(JOB_ID, str(workdir), None)
+
+    assert link.is_symlink()
+    assert obj.read_bytes() == b"old"

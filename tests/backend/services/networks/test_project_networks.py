@@ -1015,11 +1015,11 @@ def test_export_response_leaves_no_temp_file_when_the_response_fails(
     assert not list(scratch.iterdir())
 
 
-def test_workdir_listing_of_the_root_reports_the_empty_path(env) -> None:
+def test_workdir_listing_of_the_root_reports_the_empty_path(env, db) -> None:
     _app, project, root = env
     (root / "results").mkdir()
 
-    listed = workdir_listing(project, "")
+    listed = workdir_listing(db, project, "")
 
     assert listed.path == ""
     assert [entry.path for entry in listed.entries] == ["results"]

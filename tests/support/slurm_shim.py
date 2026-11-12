@@ -106,11 +106,28 @@ find() {
                 printf "%s\\t%s\\n" "$rel" "$mtime"
             done
             ;;
+        "%y\\0%s\\0%T@\\0%p\\0")
+            command find "${args[@]}" -print0 | while IFS= read -r -d "" p; do
+                if [ ! -e "$p" ] && [ -L "$p" ]; then
+                    printf "l\\0%s\\0%s\\0%s\\0" 0 0 "$p"
+                    continue
+                fi
+                if [ -d "$p" ]; then t=d; else t=f; fi
+                printf "%s\\0%s\\0%s\\0%s\\0" "$t" "$(command stat -L -f %z "$p")" \\
+                    "$(command stat -L -f %m "$p")" "$p"
+            done
+            ;;
+        "%l\\0%p\\0")
+            command find "${args[@]}" -type l -print0 | while IFS= read -r -d "" p; do
+                printf "%s\\0%s\\0" "$(readlink "$p")" "$p"
+            done
+            ;;
         *)
             command find "${args[@]}"
             ;;
     esac
 }
+command -v sha256sum >/dev/null || sha256sum() { shasum -a 256 "$@"; }
 setsid() {
     if [ "$1" = "-f" ]; then
         shift

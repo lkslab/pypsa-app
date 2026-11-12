@@ -7,17 +7,22 @@ because one run body (`worker/jobs/run.py`) drives local and HPC runs alike.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import posixpath
+import tempfile
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs import compute
 from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
+from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from runner.contentstore import Store
     from runner.control import Stream
     from runner.models import JobCreate
 
@@ -72,7 +77,22 @@ class FakeComputeBackend:
         events: list[str | Exception] = (),  # type: ignore[assignment]
         health_response: HealthResponse | None = _DEFAULT_HEALTH,
         collect_result: CollectResult | Exception = CollectResult(),
+        *,
+        shares_storage: bool = True,
+        remote_files: dict[str, bytes] = {},
     ) -> None:
+        self._shares_storage = shares_storage
+        # Workdir-relative path -> bytes, what `index` lists and `fetch` serves.
+        self.remote_files: dict[str, bytes] = dict(remote_files)
+        # Paths `index` reports without a hash.
+        self.hashless: set[str] = set()
+        # Paths `index` reports as `find -L` does a file behind a link: kind "symlink"
+        # with the target's size and hash.
+        self.linked: set[str] = set()
+        # The paths of each `fetch` call, in order.
+        self.fetched: list[list[str]] = []
+        # When set, `fetch` parks until the event is set.
+        self.fetch_gate: asyncio.Event | None = None
         self._statuses = statuses
         self._console = list(console)
         self._events = list(events)
@@ -184,6 +204,64 @@ class FakeComputeBackend:
     async def health(self) -> HealthResponse:
         self.health_calls += 1
         return self.health_response
+
+    @property
+    def shares_storage(self) -> bool:
+        return self._shares_storage
+
+    async def index(self, workdir: str, *, hash_budget: float) -> list[MirrorEntry]:
+        entries: list[MirrorEntry] = []
+        dirs: set[str] = set()
+        for path, data in self.remote_files.items():
+            parent = posixpath.dirname(path)
+            while parent:
+                dirs.add(parent)
+                parent = posixpath.dirname(parent)
+            digest = None if path in self.hashless else hashlib.sha256(data).hexdigest()
+            entries.append(
+                MirrorEntry(
+                    path=path,
+                    kind="symlink" if path in self.linked else "file",
+                    size=len(data),
+                    mtime=0,
+                    hash=digest,
+                    link_target=None,
+                )
+            )
+        entries.extend(
+            MirrorEntry(
+                path=d, kind="dir", size=None, mtime=0, hash=None, link_target=None
+            )
+            for d in sorted(dirs)
+        )
+        return entries
+
+    async def fetch(
+        self,
+        workdir: str,
+        requests: list[FetchRequest],
+        store: Store,
+    ) -> list[FetchOutcome]:
+        self.fetched.append([r.path for r in requests])
+        if self.fetch_gate is not None:
+            await asyncio.wait_for(self.fetch_gate.wait(), timeout=30)
+        outcomes: list[FetchOutcome] = []
+        for request in requests:
+            data = self.remote_files.get(request.path)
+            if data is None:
+                outcomes.append(
+                    FetchOutcome(path=request.path, digest=None, expected=request.hash)
+                )
+                continue
+            scratch = store.tmp_dir()
+            scratch.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=scratch, delete=False) as handle:
+                handle.write(data)
+            digest = store.put(Path(handle.name), move=True)
+            outcomes.append(
+                FetchOutcome(path=request.path, digest=digest, expected=request.hash)
+            )
+        return outcomes
 
     async def collect(
         self, job_id: str, workdir: str, pull: list[str] | None

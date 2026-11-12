@@ -114,7 +114,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.calls`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.calls`, `runner.contentstore`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.mirrorfiles`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
   - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
@@ -506,6 +506,7 @@ Network import, loading, and promotion.
 Project lifecycle: listing, creation, deletion, membership, workflow and the local-mode doors.
 
 - `delete.py`: Project deletion: flag live work, release runs, one row delete, then files.
+- `files.py`: The door to a project's files that may live only on a compute backend.
 - `listing.py`: Project listing: the member page and the admin page.
 - `local.py`: The local-mode doors: adopt a directory or open one network file as a project.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
@@ -605,6 +606,7 @@ A git-excluded `.pypsa-app/` inside the workdir holds `.pypsa-app/project.json` 
 - `git.py`: Read-only git access to a project's workflow clone.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
+- `manifest.py`: The per-project manifest of backend-only files and the list of store links.
 - `networks.py`: Records and the sources they convert from, as the workdir holds them.
 - `paths.py`: The project root, the app-owned dir and the files the app keeps under it.
 - `record.py`: The app's write-side door to `datarecord`.
@@ -672,11 +674,13 @@ VM host checks, guest image resolution, the batch wrapper script, the logger plu
 - `backend.py`: `ShellBackend`, runner's whole orchestration, over a `Transport`.
 - `caching.py`: Snakemake's between-workflow cache layout, built into the wrapper script.
 - `config.py`: runner's one config model.
+- `contentstore.py`: Content-addressed file store: objects keyed by the SHA-256 of their bytes.
 - `control.py`: The control-directory path contract every run's files live under.
 - `envstore.py`: One shared pixi environment per lock hash, installed once under an `flock`.
 - `errors.py`: The errors runner raises to the app and over the exec-host wire.
 - `events.py`: Parse the JSONL event stream the logger plugin writes.
 - `git.py`: Git hardening for every git call that touches a workdir.
+- `mirrorfiles.py`: What the mirror's `index` lists and what `fetch` takes and answers.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.

@@ -12,6 +12,11 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | server |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
+| `STORE_DIR` | Directory of the content-addressed store for run files fetched from compute backends. Defaults to a directory inside data_dir. | - | server |
+| `FILES_INDEX_HASH_BUDGET` | Seconds a collect may spend hashing files on a compute backend while indexing its mirror. Files left unhashed are hashed on first fetch. | `30.0` | both |
+| `FILES_CLAIM_WAIT` | Seconds a request waits for another request's fetch of the same file before it answers that the file is remote. | `30.0` | both |
+| `FILES_INLINE_FETCH_MIB` | Largest total size in MiB of backend-only files a request fetches inline. A larger request answers that the files are remote. | `256` | both |
+| `FILES_FETCH_CAP_MIB` | Hard cap in MiB on the total size of backend-only files one request may bring to the hub. A larger request answers too large. | `20480` | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
 | `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a profiled model id or an http(s) git URL. | `pypsa-eur` | both |

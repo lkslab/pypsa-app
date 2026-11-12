@@ -11,12 +11,17 @@ import asyncio
 import os
 import posixpath
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     contained_path,
     require_valid_workdir,
 )
+
+if TYPE_CHECKING:
+    from runner.contentstore import Store
+    from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
 
 __all__ = ["HubMirror"]
 
@@ -43,6 +48,28 @@ class HubMirror:
     ) -> CollectResult:
         """A local run already executes at the hub, nothing to pull."""
         return CollectResult()
+
+    @property
+    def shares_storage(self) -> bool:
+        return True
+
+    async def index(
+        self,
+        workdir: str,  # noqa: ARG002 matches Mirror interface
+        *,
+        hash_budget: float,  # noqa: ARG002 matches Mirror interface
+    ) -> list[MirrorEntry]:
+        """The hub's tree is the workdir, there is no mirror to list."""
+        return []
+
+    async def fetch(
+        self,
+        workdir: str,  # noqa: ARG002 matches Mirror interface
+        requests: list[FetchRequest],  # noqa: ARG002 matches Mirror interface
+        store: Store,  # noqa: ARG002 matches Mirror interface
+    ) -> list[FetchOutcome]:
+        """Every file is already on the hub, nothing to fetch."""
+        return []
 
     async def workdir_relative(self, workdir: str, path: str) -> str | None:
         require_valid_workdir(workdir)

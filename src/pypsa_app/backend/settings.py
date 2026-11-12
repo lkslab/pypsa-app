@@ -94,6 +94,55 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Application"},
     )
 
+    store_dir: str | None = Field(
+        default=None,
+        description=(
+            "Directory of the content-addressed store for run files fetched from "
+            "compute backends. Defaults to a directory inside data_dir."
+        ),
+        json_schema_extra={"server_only": True, "category": "Application"},
+    )
+
+    files_index_hash_budget: float = Field(
+        default=30.0,
+        ge=0,
+        description=(
+            "Seconds a collect may spend hashing files on a compute backend while "
+            "indexing its mirror. Files left unhashed are hashed on first fetch."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
+    files_claim_wait: float = Field(
+        default=30.0,
+        ge=0,
+        description=(
+            "Seconds a request waits for another request's fetch of the same file "
+            "before it answers that the file is remote."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
+    files_inline_fetch_mib: int = Field(
+        default=256,
+        ge=0,
+        description=(
+            "Largest total size in MiB of backend-only files a request fetches "
+            "inline. A larger request answers that the files are remote."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
+    files_fetch_cap_mib: int = Field(
+        default=20480,
+        ge=0,
+        description=(
+            "Hard cap in MiB on the total size of backend-only files one request may "
+            "bring to the hub. A larger request answers too large."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/positron",
         description="MapLibre style URL used for the map in light mode",
@@ -148,6 +197,13 @@ class Settings(BaseSettings):
         if self.projects_root:
             return Path(self.projects_root)
         return self.data_dir_path / "projects"
+
+    @property
+    def store_path(self) -> Path:
+        """Content store root, explicit value or a directory under data_dir."""
+        if self.store_dir:
+            return Path(self.store_dir)
+        return self.data_dir_path / "store"
 
     @property
     def knowledge_path(self) -> Path:

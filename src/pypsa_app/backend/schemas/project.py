@@ -95,6 +95,8 @@ class WorkdirEntryResponse(BaseModel):
     path: str
     kind: Literal["dir", "file"]
     size: int | None = None
+    state: Literal["present", "remote"] = "present"
+    source: str | None = None
 
 
 class WorkdirListingResponse(BaseModel):
@@ -102,6 +104,8 @@ class WorkdirListingResponse(BaseModel):
 
     path: str
     entries: list[WorkdirEntryResponse]
+    stale: bool = False
+    run_id: str | None = None
 
 
 class WorkflowCloneRequest(BaseModel):

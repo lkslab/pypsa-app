@@ -7826,6 +7826,26 @@
        }
       ],
       "title": "Size"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "state": {
+      "default": "present",
+      "enum": [
+       "present",
+       "remote"
+      ],
+      "title": "State",
+      "type": "string"
      }
     },
     "required": [
@@ -7849,6 +7869,22 @@
      "path": {
       "title": "Path",
       "type": "string"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "stale": {
+      "default": false,
+      "title": "Stale",
+      "type": "boolean"
      }
     },
     "required": [
@@ -11912,7 +11948,7 @@
   },
   "/api/v1/projects/{project_id}/workdir/{path}": {
    "get": {
-    "description": "Download a workdir file, or display inline with ?format=text.",
+    "description": "Download a workdir file, or display inline with ?format=text.\n\nA file that lives only on a compute backend is fetched first when small. Otherwise\nthe answer is an error body with `state`, `size` and `source`: 409 remote or live,\n413 too_large, 404 missing.",
     "operationId": "download_project_workdir_file_api_v1_projects__project_id__workdir__path__get",
     "parameters": [
      {
@@ -13082,7 +13118,7 @@
   },
   "/api/v1/runs/{run_id}/outputs/{path}": {
    "get": {
-    "description": "Download an output file, or display inline with ?format=text.",
+    "description": "Download an output file, or display inline with ?format=text.\n\nReads the project's current files, not a snapshot of this run. A file that lives\nonly on a compute backend is fetched first when small. Otherwise the answer is an\nerror body with `state`, `size` and `source`: 409 remote or live, 413 too_large,\n404 missing.",
     "operationId": "download_run_output_api_v1_runs__run_id__outputs__path__get",
     "parameters": [
      {

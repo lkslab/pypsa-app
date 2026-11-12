@@ -24,11 +24,13 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
+from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.workdir.paths import project_dir
 from runner.models import JobStatusResponse
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.git import mark_checkout
 from tests.support.jobs import drain_jobs
+from tests.support.settings import settings_override
 from tests.support.users import add_project, add_user, admin_user, authenticate_as
 
 
@@ -244,3 +246,32 @@ def test_delete_other_users_run_is_404(app: FastAPI, db: Session) -> None:
     res = TestClient(app).delete(f"/runs/{run.id}")
 
     assert res.status_code == 404
+
+
+# --- output download ------------------------------------------------------
+
+
+async def test_output_download_of_a_file_over_the_cap_is_413_with_its_size(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    add_backend(db, "slurm")
+    install_fake_backend(
+        FakeComputeBackend(
+            shares_storage=False, remote_files={"results/big.nc": b"x" * 2 * 1024**2}
+        )
+    )
+    await files.refresh(db, project, "slurm")
+    settings_override(files_inline_fetch_mib=0, files_fetch_cap_mib=1)
+
+    res = TestClient(app).get(f"/runs/{run.id}/outputs/results/big.nc")
+
+    assert res.status_code == 413
+    body = res.json()
+    assert (body["state"], body["size"], body["source"]) == (
+        "too_large",
+        2 * 1024**2,
+        "slurm",
+    )
+    assert "detail" in body

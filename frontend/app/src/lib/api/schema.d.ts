@@ -1264,6 +1264,10 @@ export interface paths {
         /**
          * Download Project Workdir File
          * @description Download a workdir file, or display inline with ?format=text.
+         *
+         *     A file that lives only on a compute backend is fetched first when small. Otherwise
+         *     the answer is an error body with `state`, `size` and `source`: 409 remote or live,
+         *     413 too_large, 404 missing.
          */
         get: operations["download_project_workdir_file_api_v1_projects__project_id__workdir__path__get"];
         put?: never;
@@ -1614,6 +1618,11 @@ export interface paths {
         /**
          * Download Run Output
          * @description Download an output file, or display inline with ?format=text.
+         *
+         *     Reads the project's current files, not a snapshot of this run. A file that lives
+         *     only on a compute backend is fetched first when small. Otherwise the answer is an
+         *     error body with `state`, `size` and `source`: 409 remote or live, 413 too_large,
+         *     404 missing.
          */
         get: operations["download_run_output_api_v1_runs__run_id__outputs__path__get"];
         put?: never;
@@ -4782,6 +4791,14 @@ export interface components {
             path: string;
             /** Size */
             size?: number | null;
+            /** Source */
+            source?: string | null;
+            /**
+             * State
+             * @default present
+             * @enum {string}
+             */
+            state: "present" | "remote";
         };
         /**
          * WorkdirListingResponse
@@ -4792,6 +4809,13 @@ export interface components {
             entries: components["schemas"]["WorkdirEntryResponse"][];
             /** Path */
             path: string;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
         };
         /**
          * WorkflowCloneRequest

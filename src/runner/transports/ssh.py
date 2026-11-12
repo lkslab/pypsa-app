@@ -203,9 +203,11 @@ class SshSession:
         args: Sequence[str],
         *,
         timeout: float,  # noqa: ASYNC109 passed to asyncio.wait_for
+        check: bool = True,
     ) -> CommandResult:
         """Run `rsync` over this session's ssh transport. See `_invoke`."""
         return await self._invoke(
             ["rsync", "-e", shlex.join(["ssh", *self.ssh_options()]), *args],
             timeout=timeout,
+            check=check,
         )
