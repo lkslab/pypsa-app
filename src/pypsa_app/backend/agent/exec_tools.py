@@ -15,11 +15,9 @@ from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.services.agent import files as agent_files
 from pypsa_app.backend.services.agent import turn_actions
-from pypsa_app.backend.services.projects.workdir import (
-    read_workdir_file,
-    write_workdir_file,
-)
+from pypsa_app.backend.services.projects.workdir import write_workdir_file
 from pypsa_app.backend.utils.uploads import max_upload_bytes
 from runner.calls.call import Call, ExecResult, JobClass, collect
 from runner.errors import ExecutorError
@@ -191,9 +189,9 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
 async def _read(deps: TurnDeps, path: str, limit: int) -> bytes:
     """A visible project file's first `limit` bytes, a refusal as a `ModelRetry`."""
     try:
-        return await calls.call(
+        return await calls.acall(
             deps,
-            lambda _db, access: read_workdir_file(access.project, path, limit),
+            lambda db, access: agent_files.read_project_file(db, access, path, limit),
             action="read_file",
             write=False,
         )
@@ -304,7 +302,7 @@ async def dry_run(
     return await dry_run_impl(ctx.deps, targets, configfile, extra_args)
 
 
-@effects.tool(toolset, touches=frozenset())
+@effects.tool(toolset, touches=frozenset({"workdir"}))
 async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
     """Read a file from the project dir. The path is relative to its root."""
     return await read_file_impl(ctx.deps, path)
@@ -327,3 +325,46 @@ async def edit_file(
 ) -> dict[str, Any]:
     """Replace one exact, unique occurrence of old_string in a project-dir file."""
     return await edit_file_impl(ctx.deps, path, old_string, new_string)
+
+
+def _fetched_line(f: agent_files.FetchedPath) -> str:
+    line = f"{f.path}: {f.state}, {f.files} files"
+    if f.size is not None:
+        line += f", {f.size} bytes"
+    if f.bytes_total is not None:
+        line += f", {f.bytes_done}/{f.bytes_total} bytes fetched"
+    if f.detail:
+        line += f" ({f.detail})"
+    return line
+
+
+@effects.tool(toolset, touches=frozenset({"workdir"}))
+async def fetch_files(
+    ctx: RunContext[TurnDeps],
+    paths: list[str],
+    refresh: bool = False,  # noqa: FBT001, FBT002 a tool argument
+) -> str:
+    """Bring cluster-only files to the project dir, one line per path.
+
+    A path is a file or a directory. A directory reports its file count, the size
+    sum and its worst state: live, too_large, filling, remote, missing, fetched,
+    present. Large fetches run in the background and report filling with progress, so
+    call again to check. Set refresh to re-index the cluster listing first.
+    """
+    surface, _ = await _require_project_dir(ctx.deps)
+    try:
+        fetched = await calls.acall(
+            ctx.deps,
+            lambda db, access: agent_files.fetch_project_files(
+                db, access, paths, refresh
+            ),
+            action="fetch_files",
+        )
+    except CallRefusal as e:
+        raise ModelRetry(e.detail) from e
+    except CallError as e:
+        msg = f"Could not fetch {paths!r}: {e}"
+        raise ModelRetry(msg) from e
+    out = "\n".join(_fetched_line(f) for f in fetched)
+    cap = surface.config.output_cap
+    return out if len(out) <= cap else out[:cap] + "...[truncated]"

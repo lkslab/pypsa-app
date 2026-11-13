@@ -149,6 +149,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `VM_INSTALL_ROOTFS_MIB` | Root filesystem size in MiB for each environment install VM. | `2048` | vm |
 | `VM_INSTALL_TIMEOUT` | Seconds an environment install may take. Callers waiting on another install give up 60 seconds after this. | `1800` | vm |
 | `VM_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into every VM. | - | vm |
+| `VM_STORE_DIR` | Absolute path to the run-files store volume, the root the tool VM sees a per-project view of beside the Snakemake cache. Required under `EXEC_RUNTIME=microvm`, the exec host refuses to start without it. | - | vm |
 | `VM_CACHE_DIR` | Absolute path to Snakemake's shared between-workflow output cache and local storage prefix (runner.caching's layout). Unset resolves to the app's own default cache root. | - | vm |
 | `VM_CACHE_QUOTA_MIB` | Quota in MiB for a VM's shared cache bind mounts. | `512000` | vm |
 | `VM_WORKDIR_QUOTA_MIB` | Quota in MiB for a VM's workdir bind mount. | `204800` | vm |

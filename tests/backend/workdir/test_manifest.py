@@ -39,6 +39,22 @@ def test_replace_source_round_trips_with_header(tmp_path: Path) -> None:
     assert [(e.path, e.size, e.source) for e in got.entries] == [("a.nc", 5, "slurm")]
 
 
+def test_refresh_keeps_the_collect_header_and_a_collect_clears_refreshed_at(
+    tmp_path: Path,
+) -> None:
+    later = datetime(2026, 2, 1, tzinfo=UTC)
+    manifest.replace_source(tmp_path, "a", "r1", [_entry("x")], NOW)
+
+    manifest.replace_source(tmp_path, "a", None, [_entry("y")], later, refresh=True)
+
+    header = manifest.read_manifest(tmp_path).sources["a"]
+    assert (header.run_id, header.indexed_at, header.refreshed_at) == ("r1", NOW, later)
+    assert [e.path for e in manifest.read_manifest(tmp_path).entries] == ["y"]
+
+    manifest.replace_source(tmp_path, "a", "r2", [_entry("z")], later)
+    assert manifest.read_manifest(tmp_path).sources["a"].refreshed_at is None
+
+
 def test_reindexing_one_source_keeps_the_other(tmp_path: Path) -> None:
     manifest.replace_source(tmp_path, "a", "r1", [_entry("x"), _entry("y")], NOW)
     manifest.replace_source(tmp_path, "b", "r2", [_entry("z")], NOW)

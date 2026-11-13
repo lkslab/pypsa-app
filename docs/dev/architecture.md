@@ -405,6 +405,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `announce.py`: Session frames published from a fresh read, for writers outside the sink.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
+- `files.py`: The agent's file door: implicit small reads and explicit fetches.
 - `history.py`: Turn a session's message log into the model's history entries.
 - `monitors.py`: The monitor state machine (arm, evaluate, fire, expire, clear, early wake).
 - `outcomes.py`: Model-facing prose for a settled monitor, read from the database only.
@@ -506,7 +507,9 @@ Network import, loading, and promotion.
 Project lifecycle: listing, creation, deletion, membership, workflow and the local-mode doors.
 
 - `delete.py`: Project deletion: flag live work, release runs, one row delete, then files.
+- `file_state.py`: Where one path stands at the door.
 - `files.py`: The door to a project's files that may live only on a compute backend.
+- `fill.py`: The one fetch engine and its background driver, the fill.
 - `listing.py`: Project listing: the member page and the admin page.
 - `local.py`: The local-mode doors: adopt a directory or open one network file as a project.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
@@ -646,6 +649,7 @@ A job kind counts under the cap of its carrier, the capacity it rides on.
 - `cell_run.py`: The `cell_run` job: the in-loop runner of one report's cell run.
 - `clone.py`: The `clone` job entry: one project's workflow clone, settled on the project row.
 - `delivery.py`: The `delivery` job: the in-loop runner that wakes a session on its monitors.
+- `fill.py`: The `fill` job entry: one fills row run through the fetch engine.
 - `reconcile.py`: The `reconcile` job entry: one project's network lifecycle pass.
 - `run.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `settle.py`: The body of a claimed ``settle`` job, writing a study run's verdict.
@@ -755,6 +759,7 @@ Consumers drive `Vm` handles and never name `Sandbox`. One `VmHost` per exec hos
 - `spec.py`: The one sizing table, what each of the four job classes boots.
 - `stream.py`: The microVM exec event pump, draining a `VmExec`'s events into buffers or a line queue.
 - `transport.py`: Transport that runs each job's wrapper as a named, detached microVM.
+- `views.py`: Per-project view directories over the roots the workdir links into.
 
 ## src/recordstats
 

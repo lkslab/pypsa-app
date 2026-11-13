@@ -96,7 +96,13 @@ async def _backend(
     # A bind needs its host path to exist, `cache_dir` stays absent for the transport to create.
     pixi_dir = tmp_path / "pixi"
     pixi_dir.mkdir(exist_ok=True)
-    vm = VmSettings(image=guest_image, pixi_dir=str(pixi_dir), **vm_overrides)  # type: ignore[arg-type]
+    (tmp_path / "store").mkdir(exist_ok=True)
+    vm = VmSettings(
+        image=guest_image,
+        pixi_dir=str(pixi_dir),
+        store_dir=str(tmp_path / "store"),
+        **vm_overrides,  # type: ignore[arg-type]
+    )
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),

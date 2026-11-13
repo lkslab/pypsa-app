@@ -43,6 +43,7 @@ class ErrorCode(StrEnum):
     OIDC_FAILED = "oidc_failed"
     PROVISIONING_DISABLED = "provisioning_disabled"
     EMAIL_CONFLICT = "email_conflict"
+    FILE_FILLING = "file_filling"
 
 
 class DomainError(Exception):

@@ -73,8 +73,12 @@ class Store(Protocol):
 
     def has(self, digest: str) -> bool: ...
 
-    def put(self, src: Path, *, move: bool = False) -> str:
-        """Store `src` and return its digest. `move` drops the source."""
+    def put(self, src: Path, *, move: bool = False, expect: str | None = None) -> str:
+        """Store `src` and return its digest. `move` drops the source.
+
+        With `expect`, a file that hashes to another digest is not stored, and the
+        digest it did hash to is returned.
+        """
         ...
 
     def open(self, digest: str) -> BinaryIO: ...
@@ -122,7 +126,7 @@ class DirectoryStore:
     def open(self, digest: str) -> BinaryIO:
         return self.local_path(digest).open("rb")
 
-    def _put_move(self, src: Path) -> str | None:
+    def _put_move(self, src: Path, expect: str | None) -> str | None:
         """Rename `src` into place; None when it must be copied (EXDEV)."""
         h = hashlib.sha256()
         with src.open("rb") as f:
@@ -130,6 +134,8 @@ class DirectoryStore:
                 h.update(chunk)
             os.fsync(f.fileno())
         digest = h.hexdigest()
+        if expect is not None and digest != expect:
+            return digest
         final = self.local_path(digest)
         if final.is_file():
             src.unlink()
@@ -144,8 +150,8 @@ class DirectoryStore:
             return None
         return digest
 
-    def put(self, src: Path, *, move: bool = False) -> str:
-        if move and (digest := self._put_move(src)) is not None:
+    def put(self, src: Path, *, move: bool = False, expect: str | None = None) -> str:
+        if move and (digest := self._put_move(src, expect)) is not None:
             return digest
         objects = self.root / "objects"
         objects.mkdir(parents=True, exist_ok=True)
@@ -163,6 +169,9 @@ class DirectoryStore:
                 os.fsync(out.fileno())
             digest = h.hexdigest()
             final = self.local_path(digest)
+            if expect is not None and digest != expect:
+                tmp.unlink()
+                return digest
             if final.is_file():
                 tmp.unlink()
             else:

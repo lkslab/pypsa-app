@@ -85,11 +85,20 @@ class TailResponse(BaseModel):
     exited: bool
 
 
+class ViewRootStatus(BaseModel):
+    """One view root's startup check: `ok`, or `detail` naming what failed."""
+
+    name: Literal["store", "snakemake_cache"]
+    path: str
+    ok: bool
+    detail: str | None = None
+
+
 class HealthResponse(BaseModel):
     """Backend-level health: transport reachability plus the configured runtime.
 
-    `vm_cpus`, `vm_memory_mib`, `max_vms` and `host_memory_mib` are only
-    filled when `runtime` is `microvm`. Every other runtime leaves all four
+    `vm_cpus`, `vm_memory_mib`, `max_vms`, `host_memory_mib` and `view_roots` are
+    only filled when `runtime` is `microvm`. Every other runtime leaves all five
     (and `image_digest`/`kvm_available`) as `None`. `detail` carries the
     failing step's own message when `status` is `degraded`.
     """
@@ -104,3 +113,4 @@ class HealthResponse(BaseModel):
     vm_memory_mib: int | None = None
     max_vms: int | None = None
     host_memory_mib: int | None = None
+    view_roots: list[ViewRootStatus] | None = None

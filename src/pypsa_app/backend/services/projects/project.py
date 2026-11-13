@@ -246,6 +246,11 @@ def apply_generated_project_name(
     return new_name
 
 
+def detached_project(project: Project) -> Project:
+    """A session-less copy of the identity a worker thread needs to resolve paths."""
+    return Project(id=project.id, path=project.path)
+
+
 def project_response(project: Project, access: Access) -> ProjectResponse:
     """A project's response, stamped with the access it was resolved under."""
     role = resolved_role(access)

@@ -467,6 +467,7 @@ class ShellBackend:
             vm_memory_mib=report.vm_memory_mib if report else None,
             max_vms=report.max_vms if report else None,
             host_memory_mib=report.host_memory_mib if report else None,
+            view_roots=report.view_roots if report else None,
         )
 
 

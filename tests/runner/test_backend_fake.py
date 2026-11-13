@@ -933,6 +933,7 @@ class TestHealth:
             vm_memory_mib=8192,
             max_vms=2,
             host_memory_mib=65536,
+            view_roots=[],
         )
         backend = ShellBackend(transport, RunnerConfig(local_runtime="microvm"))
 

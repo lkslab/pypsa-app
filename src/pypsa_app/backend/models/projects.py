@@ -3,10 +3,12 @@
 import enum
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import (
+    JSON,
     TIMESTAMP,
+    BigInteger,
     Boolean,
     ForeignKey,
     String,
@@ -107,3 +109,39 @@ class ProjectMember(Base):
     )
 
     user: Mapped["User"] = relationship(foreign_keys=[user_id])
+
+
+FillStatus = Literal["queued", "running", "done", "failed", "cancelled"]
+OPEN_FILL_STATUSES = ("queued", "running")
+
+
+class FileFill(Base):
+    """One background fetch of backend-only files into a project, run by a `fill` job.
+
+    `paths` are the expanded file paths of one source. Bytes done count the finished
+    files plus the one in flight.
+    """
+
+    __tablename__ = "fills"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    source: Mapped[str] = mapped_column(String)
+    paths: Mapped[list[str]] = mapped_column(JSON)
+    status: Mapped[FillStatus] = mapped_column(String(16), default="queued")
+    bytes_done: Mapped[int] = mapped_column(BigInteger, default=0)
+    bytes_total: Mapped[int] = mapped_column(BigInteger)
+    error: Mapped[str | None] = mapped_column(Text)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )

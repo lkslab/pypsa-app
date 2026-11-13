@@ -32,10 +32,13 @@ def fake_image(fake_sdk: FakeSandboxSDK) -> FakeImage:
 def vm_settings(tmp_path: Path) -> Callable[..., VmSettings]:
     """A `VmSettings` factory with fixed sizing, since the host-resolved fallbacks read Linux-only `/proc`."""
 
+    (tmp_path / "store").mkdir(exist_ok=True)
+
     def _make(**overrides: object) -> VmSettings:
         fields: dict[str, object] = {
             "image": "ghcr.io/example/guest:latest",
             "pixi_dir": str(tmp_path / "pixi"),
+            "store_dir": str(tmp_path / "store"),
             "run_cpus": 2,
             "run_memory_mib": 2048,
             "dryrun_cpus": 1,

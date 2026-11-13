@@ -843,3 +843,50 @@ def test_guest_env_has_no_pixi_cache_dir() -> None:
         "LANG": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
     }
+
+
+def test_tool_volumes_mount_each_view_read_only_at_its_root_path(
+    tmp_path: Path, vm_settings: Callable[..., VmSettings]
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    store_view = tmp_path / "store" / ".views" / "k"
+    cache_view = tmp_path / "cache" / ".views" / "k"
+    store_view.mkdir(parents=True)
+    cache_view.mkdir(parents=True)
+    views = {tmp_path / "store": store_view, tmp_path / "cache": cache_view}
+
+    settings = vm_settings()
+    volumes = mounts.tool_volumes(
+        cwd, shadow_root, pixi=settings.pixi_layout, settings=settings, views=views
+    )
+
+    for root, view in views.items():
+        mount = volumes[str(root)]
+        assert mount.bind == os.path.realpath(view)
+        assert mount.readonly is True
+        assert mount.host_permissions == HostPermissions.MIRROR
+
+
+def test_dryrun_and_install_volumes_carry_no_views(
+    tmp_path: Path, vm_settings: Callable[..., VmSettings]
+) -> None:
+    cwd = tmp_path / "project"
+    mark_checkout(cwd)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    settings = vm_settings()
+
+    plain = mounts.tool_volumes(
+        cwd, shadow_root, pixi=settings.pixi_layout, settings=settings
+    )
+    dryrun = mounts.dryrun_volumes(
+        cwd, shadow_root, pixi=settings.pixi_layout, settings=settings
+    )
+
+    assert dryrun.keys() == plain.keys()
+    assert list(
+        mounts.install_volumes(pixi=settings.pixi_layout, settings=settings)
+    ) == [settings.pixi_layout.root]

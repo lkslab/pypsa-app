@@ -4,7 +4,7 @@ from pypsa_app.backend.errors import DomainError
 from recordstats import RecordStatsError
 
 
-def sanitize_error(exc: Exception) -> str:
+def sanitize_error(exc: BaseException) -> str:
     """The client-facing text of a job failure.
 
     Only a refusal carries text written for the client, so anything else,

@@ -37,6 +37,12 @@ container's own network position (it holds no database or Redis credentials), so
 dev/test/CI with trusted workflows only. `microvm` is the production runtime: the workflow
 runs in an ephemeral guest with no access to the exec host's environment or network.
 
+The run-files store is the named compose volume `store`, mounted at `/data/store` in the api, worker
+and exec host (`STORE_DIR` on the first two, `VM_STORE_DIR` on the exec host). Under `microvm` the
+exec host builds hardlink views from it, which needs the store and the Snakemake cache each on one
+filesystem the exec host can hardlink within, and it refuses to start when `VM_STORE_DIR` is unset
+or a root fails that check.
+
 ## The `slurm-ssh` entry
 
 A Slurm cluster reached over SSH by its login node, driven with the system `ssh`/`rsync`

@@ -219,7 +219,7 @@ def test_every_survivor_has_a_string_detail() -> None:
     }
 
 
-def test_the_error_code_has_exactly_the_eight_members() -> None:
+def test_the_error_code_has_exactly_the_nine_members() -> None:
     assert {c.name for c in ErrorCode} == {
         "ACCOUNT_PENDING",
         "ACCOUNT_DISABLED",
@@ -229,6 +229,7 @@ def test_the_error_code_has_exactly_the_eight_members() -> None:
         "OIDC_FAILED",
         "PROVISIONING_DISABLED",
         "EMAIL_CONFLICT",
+        "FILE_FILLING",
     }
 
 
@@ -291,6 +292,7 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
         "EmailConflictError",
         "RemoteFileError",
         "LiveRunError",
+        "FillingFileError",
         "TooLargeFileError",
         "MissingFileError",
     }

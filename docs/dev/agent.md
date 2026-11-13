@@ -19,6 +19,14 @@ is active; an exec host with `EXEC_RUNTIME=disabled` refuses every call. Runner 
 execution shapes: per-job transports and per-call `runner.calls`. The worker holds no VM and no KVM
 device.
 
+Under `microvm` a tool call sees only a per-project view of the run-files store and the Snakemake
+cache. Before each call the exec host builds `<root>/.views/<key>` under each root, holding hardlinks
+to every object the project's workdir links to under that root, and mounts it read-only at the root's
+own guest path, so the workdir's absolute symlinks resolve and nothing else from either root is
+visible. There is no bind fallback. At startup the exec host checks that it sees both roots and can
+hardlink into each (`check_view_roots`), lists the result in `/health` as `view_roots`, and refuses to
+boot when `VM_STORE_DIR` is unset or a root fails. The dry-run VM still mounts the whole cache.
+
 ## Models
 
 `services/llm` owns the instance's model connection: `connection` resolves the saved and env
@@ -82,7 +90,7 @@ stay typed. Each current family stands on at least one leg:
 
 | Family | Gate | Criterion leg |
 | --- | --- | --- |
-| `exec` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `dry_run` is the local validation; dispatch is `run_config` in `runs`. |
+| `exec` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `read_file` fetches a cluster-only file up to 1 MiB through the door, and `fetch_files` fetches larger files and directories (`touches` workdir), both via `calls.acall` in `services/agent/files.py`. `dry_run` is the local validation; dispatch is `run_config` in `runs`. |
 | `runs` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or the project's workflow clone the session did not start and ends the turn; the session resumes when it fires. |
 | `reports` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
 | `charts` | always | UI part: the result adds a chart part the UI renders. The prose lists the presets from `services/charts/presets.py`. |

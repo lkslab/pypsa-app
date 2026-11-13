@@ -34,10 +34,15 @@ class ManifestEntry(MirrorEntry):
 
 
 class SourceHeader(BaseModel):
-    """When a source was last indexed, and by which run."""
+    """When a source was last indexed, and by which run.
+
+    A refresh keeps `run_id` and `indexed_at` of the last collect and records its own
+    time in `refreshed_at`. A collect clears it.
+    """
 
     run_id: str | None
     indexed_at: datetime
+    refreshed_at: datetime | None = None
 
 
 class Manifest(BaseModel):
@@ -95,13 +100,25 @@ def replace_source(
     run_id: str | None,
     entries: list[MirrorEntry],
     now: datetime,
+    *,
+    refresh: bool = False,
 ) -> None:
-    """Swap one source's entries for a fresh index, new entries winning a clash."""
+    """Swap one source's entries for a fresh index, new entries winning a clash.
+
+    With `refresh` the header keeps its run id and index time and gets `refreshed_at`.
+    """
     current = _read_strict(workdir)
     new = [ManifestEntry(**e.model_dump(), source=source) for e in entries]
     taken = {e.path for e in new}
     kept = [e for e in current.entries if e.source != source and e.path not in taken]
-    current.sources[source] = SourceHeader(run_id=run_id, indexed_at=now)
+    old = current.sources.get(source)
+    if refresh and old is not None:
+        header = old.model_copy(update={"refreshed_at": now})
+    elif refresh:
+        header = SourceHeader(run_id=None, indexed_at=now, refreshed_at=now)
+    else:
+        header = SourceHeader(run_id=run_id, indexed_at=now)
+    current.sources[source] = header
     current.entries = [*kept, *new]
     _write_manifest(workdir, current)
 
@@ -116,11 +133,19 @@ async def index_source(
     source: str,
     run_id: str | None,
     hash_budget: float,
+    *,
+    refresh: bool = False,
 ) -> None:
     """Index the backend's mirror and replace `source`'s manifest entries."""
     entries = await backend.index(str(workdir), hash_budget=hash_budget)
     await asyncio.to_thread(
-        replace_source, workdir, source, run_id, entries, datetime.now(UTC)
+        replace_source,
+        workdir,
+        source,
+        run_id,
+        entries,
+        datetime.now(UTC),
+        refresh=refresh,
     )
 
 

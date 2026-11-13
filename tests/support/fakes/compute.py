@@ -241,6 +241,9 @@ class FakeComputeBackend:
         workdir: str,
         requests: list[FetchRequest],
         store: Store,
+        *,
+        on_progress: Callable[[int], None] | None = None,
+        discard_mismatch: bool = False,
     ) -> list[FetchOutcome]:
         self.fetched.append([r.path for r in requests])
         if self.fetch_gate is not None:
@@ -251,6 +254,23 @@ class FakeComputeBackend:
             if data is None:
                 outcomes.append(
                     FetchOutcome(path=request.path, digest=None, expected=request.hash)
+                )
+                continue
+            if on_progress is not None:
+                on_progress(len(data) // 2)
+                on_progress(len(data))
+            if (
+                discard_mismatch
+                and request.hash is not None
+                and hashlib.sha256(data).hexdigest() != request.hash
+            ):
+                outcomes.append(
+                    FetchOutcome(
+                        path=request.path,
+                        digest=hashlib.sha256(data).hexdigest(),
+                        expected=request.hash,
+                        stored=False,
+                    )
                 )
                 continue
             scratch = store.tmp_dir()

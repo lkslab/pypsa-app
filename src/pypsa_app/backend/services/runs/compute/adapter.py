@@ -50,7 +50,7 @@ from runner.models import HealthResponse
 from runner.pixi import PixiLayout
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
     from pypsa_app.backend.services.runs.compute import (
@@ -281,10 +281,22 @@ class ComputeAdapter:
             return await self._mirror.index(workdir, hash_budget=hash_budget)
 
     async def fetch(
-        self, workdir: str, requests: list[FetchRequest], store: Store
+        self,
+        workdir: str,
+        requests: list[FetchRequest],
+        store: Store,
+        *,
+        on_progress: Callable[[int], None] | None = None,
+        discard_mismatch: bool = False,
     ) -> list[FetchOutcome]:
         with _map_errors():
-            return await self._mirror.fetch(workdir, requests, store)
+            return await self._mirror.fetch(
+                workdir,
+                requests,
+                store,
+                on_progress=on_progress,
+                discard_mismatch=discard_mismatch,
+            )
 
     async def workdir_relative(self, workdir: str, path: str) -> str | None:
         with _map_errors():

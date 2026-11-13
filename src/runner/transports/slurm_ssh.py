@@ -100,6 +100,28 @@ _OUTPUT_CACHE = ".cache/output-cache"
 _CACHE_MEMO = ".cache/pypsa-app-hashes.tsv"
 _INDEX_TIMEOUT = 600.0
 _FETCH_TIMEOUT = 3600.0
+_PROGRESS_INTERVAL = 1.0
+
+
+def _tree_size(root: Path) -> int:
+    """Total bytes of the files under `root`, rsync temporaries included."""
+    total = 0
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            try:
+                total += (Path(dirpath) / name).stat().st_size
+            except OSError:
+                continue
+    return total
+
+
+async def _poll_size(root: Path, on_progress: Callable[[int], None]) -> None:
+    """Report the size under `root` every second until cancelled."""
+    while True:
+        await asyncio.sleep(_PROGRESS_INTERVAL)
+        on_progress(await asyncio.to_thread(_tree_size, root))
+
+
 _HASH_BATCH = 16
 _NO_MIRROR_EXIT = 3
 _RSYNC_PARTIAL_EXITS = (0, 23, 24)
@@ -809,9 +831,21 @@ class SlurmSshTransport(Transport):
         }
 
     async def fetch(
-        self, workdir: str, requests: list[FetchRequest], store: Store
+        self,
+        workdir: str,
+        requests: list[FetchRequest],
+        store: Store,
+        *,
+        on_progress: Callable[[int], None] | None = None,
+        discard_mismatch: bool = False,
     ) -> list[FetchOutcome]:
-        """Pull `requests` into `store`, a path gone from the mirror gets no digest."""
+        """Pull `requests` into `store`, a path gone from the mirror gets no digest.
+
+        `on_progress` gets the bytes under the scratch `data/` once a second
+        while rsync runs, and a last time with the final size. With
+        `discard_mismatch`, a file hashing differently from a known hash is
+        dropped unstored and its outcome has `stored=False`.
+        """
         if not requests:
             return []
         mirror = await self.mirror(workdir)
@@ -825,18 +859,30 @@ class SlurmSshTransport(Transport):
             if wanted:
                 listing = scratch / "files"
                 listing.write_text("".join(f"{p}\0" for p in wanted))
-                result = await self._session.rsync(
-                    [
-                        "-a",
-                        "--copy-links",
-                        "--from0",
-                        f"--files-from={listing}",
-                        f"{self._session.target.login}:{mirror}/",
-                        f"{data}/",
-                    ],
-                    timeout=_FETCH_TIMEOUT,
-                    check=False,
+                poller = (
+                    asyncio.create_task(_poll_size(data, on_progress))
+                    if on_progress is not None
+                    else None
                 )
+                try:
+                    result = await self._session.rsync(
+                        [
+                            "-a",
+                            "--copy-links",
+                            "--from0",
+                            f"--files-from={listing}",
+                            f"{self._session.target.login}:{mirror}/",
+                            f"{data}/",
+                        ],
+                        timeout=_FETCH_TIMEOUT,
+                        check=False,
+                    )
+                finally:
+                    if poller is not None:
+                        poller.cancel()
+                        await asyncio.gather(poller, return_exceptions=True)
+                if on_progress is not None:
+                    on_progress(await asyncio.to_thread(_tree_size, data))
                 if result.exit_status not in _RSYNC_PARTIAL_EXITS:
                     msg = (
                         result.stderr.strip() or f"rsync failed ({result.exit_status})"
@@ -846,10 +892,20 @@ class SlurmSshTransport(Transport):
             for req in requests:
                 arrived = data / req.path
                 digest = None
+                stored = True
                 if _safe_relative(req.path) and arrived.is_file():
-                    digest = await asyncio.to_thread(store.put, arrived, move=True)
+                    expect = req.hash if discard_mismatch else None
+                    digest = await asyncio.to_thread(
+                        store.put, arrived, move=True, expect=expect
+                    )
+                    stored = expect is None or digest == expect
                 outcomes.append(
-                    FetchOutcome(path=req.path, digest=digest, expected=req.hash)
+                    FetchOutcome(
+                        path=req.path,
+                        digest=digest,
+                        expected=req.hash,
+                        stored=stored,
+                    )
                 )
             return outcomes
         finally:

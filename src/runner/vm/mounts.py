@@ -203,6 +203,11 @@ def run_volumes(
     return volumes
 
 
+def view_mounts(views: dict[Path, Path]) -> dict[str, MountConfig]:
+    """Each view directory bound read-only at its root's own guest path."""
+    return {str(root): readonly_mount(str(view)) for root, view in views.items()}
+
+
 def tool_volumes(
     cwd: Path,
     shadow_root: Path,
@@ -210,6 +215,7 @@ def tool_volumes(
     pixi: PixiLayout,
     settings: VmSettings,
     policy: MountPolicy = MountPolicy(),
+    views: dict[Path, Path] | None = None,
 ) -> dict[str, MountConfig]:
     """The tool-call VM's mount table for one call, creating the scratch dirs it binds.
 
@@ -233,6 +239,8 @@ def tool_volumes(
         readonly=policy.workdir_readonly,
     )
     volumes.update(env_store_mounts(pixi.envs_dir, settings.cache_quota_mib))
+    if views:
+        volumes.update(view_mounts(views))
     if policy.workdir_readonly:
         for name in (APP_DIR, GIT_DIR):
             with contextlib.suppress(FileExistsError):
@@ -295,12 +303,15 @@ def call_volumes(
     pixi: PixiLayout,
     settings: VmSettings,
     policy: MountPolicy,
+    views: dict[Path, Path] | None = None,
 ) -> dict[str, MountConfig]:
-    """The mount table of the call seam's job class."""
+    """The mount table of the call seam's job class, `views` only for a tool call."""
     if job == "install":
         return install_volumes(pixi=pixi, settings=settings)
     if job == "dryrun":
         return dryrun_volumes(
             cwd, shadow_root, pixi=pixi, settings=settings, policy=policy
         )
-    return tool_volumes(cwd, shadow_root, pixi=pixi, settings=settings, policy=policy)
+    return tool_volumes(
+        cwd, shadow_root, pixi=pixi, settings=settings, policy=policy, views=views
+    )

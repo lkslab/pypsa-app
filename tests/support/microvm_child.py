@@ -50,9 +50,11 @@ async def _main() -> None:
         cache_dir=args.cache,
         pixi=PixiLayout.from_root(args.pixi_dir),
     )
+    os.makedirs(f"{args.pixi_dir}-store", exist_ok=True)  # noqa: PTH103
     vm = VmSettings(
         image=args.image,
         pixi_dir=args.pixi_dir,
+        store_dir=f"{args.pixi_dir}-store",
         run_cpus=1,
         run_memory_mib=1024,
     )

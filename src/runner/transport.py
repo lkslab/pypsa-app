@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from runner import control
 
 if TYPE_CHECKING:
-    from runner.models import JobCreate
+    from runner.models import JobCreate, ViewRootStatus
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,7 @@ class VmHealth:
     vm_memory_mib: int
     max_vms: int
     host_memory_mib: int
+    view_roots: list[ViewRootStatus]
 
 
 @dataclass(frozen=True)
