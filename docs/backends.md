@@ -252,6 +252,34 @@ spends hashing, so it never waits on a large mirror. A file left unhashed is has
 first fetch. Files behind cluster symlinks, such as the snakemake output cache, are listed
 and fetched through the link (`rsync --copy-links`).
 
+#### The output cache dedup pass
+
+Snakemake's output cache under `<remote_root>/.cache/output-cache` keeps a full copy per
+cache key, so two keys with the same bytes cost twice. Each index runs a dedup pass over
+it first, and the cache then holds one copy per distinct file. The engine's directory
+keeps only what Snakemake wrote. Two directories beside it hold the rest. This layout is
+the contract a storage plugin or bucket reads:
+
+- `.cache/objects/<aa>/<sha256>`: one blob per distinct content, `<aa>` the hash's first
+  two characters. Blobs are read-only (mode 0444) and nothing ever deletes one.
+- `.cache/index/<key><ext>`: the pointer of a file entry, one line `<sha256> <size>\n`
+  with the lowercase hex hash and the size in bytes. A directory entry gets a pointer tree
+  `.cache/index/<key>/`, one pointer per regular file inside it, at the file's path within
+  the entry. A pointer exists only once its blob does.
+
+Every cached file becomes a hardlink of its blob, so each cache path reads the same bytes
+as before and unpatched Snakemake keeps working. The pass walks only provenance keys
+(64 hex characters), never the `tmp*` directories Snakemake is still writing. Each step
+is atomic per file, so no lock is needed. A file that fails stays as it was, and the
+pass moves on to the next one. Hub-side hashing reads a file's pointer first, so the pass's
+hashes serve the mirror links into the cache too.
+
+Before touching anything, the pass hardlinks one cache file into a temporary name. If
+that fails, it skips the whole collect and logs why. The pass runs under the same
+`FILES_INDEX_HASH_BUDGET` as the mirror's hashing, which gets what the pass leaves. A
+pass cut by the budget resumes on the next collect, and a file it already linked is not
+hashed again.
+
 A manifest entry with no copy on the hub lists as `remote`, with its size and source
 backend. Downloading it through the project or run output download route fetches it on
 demand:
@@ -319,7 +347,8 @@ in the app.
 
 The login node needs: a GNU userland (the status/tail probes use GNU-specific `stat -c`,
 `find -printf` and similar, not available on BSD/macOS), `setsid`, `rsync`, `curl`, `tar`,
-GNU `find`, `sha256sum`, `timeout`, the Slurm client commands (`srun`, `squeue`,
+GNU `find`, `sha256sum`, `timeout`, hardlinks (`ln`) within `<remote_root>/.cache` for
+the output cache dedup pass, the Slurm client commands (`srun`, `squeue`,
 `scancel`, `sinfo`), a `remote_root` writable by `user`, and the Snakemake profile
 described above. No root access on the cluster is
 needed, and pixi need not be installed: the app bootstraps it.
