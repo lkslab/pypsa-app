@@ -22,7 +22,7 @@ _CATEGORY = "Exec host"
 _VM_CATEGORY = "VM host"
 
 # Cache-dir-shaped fields: each must be an absolute path when set.
-_CACHE_DIR_FIELDS = ("cache_dir", "pixi_dir", "download_cache_dir")
+_CACHE_DIR_FIELDS = ("cache_dir", "store_dir", "pixi_dir", "download_cache_dir")
 
 
 class VmSettings(BaseSettings):
@@ -90,6 +90,15 @@ class VmSettings(BaseSettings):
         default=None,
         description=(
             "Absolute path to Snakemake's shared download cache, mounted into every VM."
+        ),
+        json_schema_extra={"category": _VM_CATEGORY},
+    )
+    store_dir: str | None = Field(
+        default=None,
+        description=(
+            "Absolute path to the run-files store volume, the root the tool VM "
+            "sees a per-project view of beside the Snakemake cache. Required "
+            "under `EXEC_RUNTIME=microvm`, the exec host refuses to start without it."
         ),
         json_schema_extra={"category": _VM_CATEGORY},
     )

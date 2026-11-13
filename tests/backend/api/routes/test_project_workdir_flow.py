@@ -9,9 +9,11 @@ executes.
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import subprocess
 import uuid
+import zipfile
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,11 +23,12 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ErrorCode, ForbiddenError
+from pypsa_app.backend.errors import ErrorCode, ForbiddenError, UnprocessableError
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
+    FileFill,
     Project,
     ProjectRole,
     Run,
@@ -34,6 +37,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.services.projects.workdir import (
     read_workdir_file,
+    workdir_download,
     write_workdir_file,
 )
 from pypsa_app.backend.services.runs import control
@@ -402,6 +406,8 @@ def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
         "size": 7,
         "state": "present",
         "source": None,
+        "bytes_done": None,
+        "bytes_total": None,
     }
     on_disk = provisioned_dir(project_id) / "inputs" / "data.txt"
     assert on_disk.read_bytes() == b"payload"
@@ -426,6 +432,8 @@ def test_upload_to_networks_is_ordinary_repo_content(local_app: TestClient) -> N
         "size": 4,
         "state": "present",
         "source": None,
+        "bytes_done": None,
+        "bytes_total": None,
     }
 
 
@@ -610,16 +618,17 @@ def test_write_workdir_file_is_refused_under_a_live_run(store_env) -> None:
     assert not (root / "a.txt").exists()
 
 
-def _index_remote(remote: dict[str, bytes]) -> None:
+def _index_remote(remote: dict[str, bytes]) -> FakeComputeBackend:
     """Give the one project a cluster backend whose mirror holds `remote`."""
     with new_session() as db:
         project = db.scalars(select(Project)).one()
         db.add(ComputeBackendRow(name="slurm", type=BackendType.SLURM_SSH))
         db.commit()
-        install_fake_backend(
+        fake = install_fake_backend(
             FakeComputeBackend(shares_storage=False, remote_files=remote)
         )
         asyncio.run(files.refresh(db, project, "slurm"))
+    return fake
 
 
 def test_listing_shows_a_remote_file_with_size_and_source(
@@ -643,6 +652,8 @@ def test_listing_shows_a_remote_file_with_size_and_source(
             "size": 7,
             "state": "remote",
             "source": "slurm",
+            "bytes_done": None,
+            "bytes_total": None,
         }
     ]
 
@@ -661,7 +672,7 @@ def test_download_fetches_a_small_remote_file_and_serves_its_bytes(
     assert dl.content == b"a,b\n1,2\n"
 
 
-def test_download_of_a_remote_only_directory_is_404_and_fetches_nothing(
+def test_download_of_a_remote_only_directory_fetches_it_into_a_zip(
     local_app: TestClient,
 ) -> None:
     project_id = create_project_full(local_app)
@@ -669,10 +680,33 @@ def test_download_of_a_remote_only_directory_is_404_and_fetches_nothing(
 
     dl = local_app.get(f"{API}/projects/{project_id}/workdir/results", headers=JSON)
 
-    assert dl.status_code == 404, dl.text
-    listing = local_app.get(
-        f"{API}/projects/{project_id}/workdir",
-        params={"path": "results"},
-        headers=JSON,
-    )
-    assert {e["state"] for e in listing.json()["entries"]} == {"remote"}
+    assert dl.status_code == 200, dl.text
+    with zipfile.ZipFile(io.BytesIO(dl.content)) as zf:
+        assert {n: zf.read(n) for n in zf.namelist()} == {
+            "a.csv": b"a",
+            "b.csv": b"b",
+        }
+
+
+def test_run_output_route_on_a_remote_only_directory_is_404_and_fetches_nothing(
+    local_app: TestClient,
+) -> None:
+    project_id = create_project_full(local_app)
+    run_id = _submit(local_app, project_id)
+    poll_run_status(local_app, run_id, "COMPLETED")
+    fake = _index_remote({"results/a.csv": b"a", "results/b.csv": b"b"})
+
+    resp = local_app.get(f"{API}/runs/{run_id}/outputs/results", headers=JSON)
+
+    assert resp.status_code == 404, resp.text
+    assert fake.fetched == []
+    with new_session() as db:
+        assert db.scalars(select(FileFill)).all() == []
+
+
+@pytest.mark.parametrize("path", ["", "."])
+def test_download_of_the_workdir_root_is_refused(store_env, path: str) -> None:
+    db, _user, project = store_env
+
+    with pytest.raises(UnprocessableError):
+        asyncio.run(workdir_download(db, project, path))

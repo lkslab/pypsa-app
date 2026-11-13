@@ -10,9 +10,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
+import sqlalchemy as sa
 
-from pypsa_app.backend.models import Project, Run, RunStatus
-from pypsa_app.backend.services.projects import files
+from pypsa_app.backend.models import FileFill, Job, Project, Run, RunStatus
+from pypsa_app.backend.services.projects import files, fill
 from pypsa_app.backend.workdir.manifest import (
     read_manifest,
     store_links,
@@ -171,7 +172,7 @@ async def test_each_remaining_state(door) -> None:
     }
 
 
-async def test_a_live_run_blocks_every_path(door) -> None:
+async def test_a_live_run_blocks_every_path_not_on_the_hub(door) -> None:
     db, project, fake = door
     put_file(project, "here.csv")
     await index_remote(db, project, fake, {"far.nc": b"far"})
@@ -180,10 +181,99 @@ async def test_a_live_run_blocks_every_path(door) -> None:
     result = await files.materialize(db, project, ["here.csv", "far.nc"])
 
     assert result == [
-        files.FileState("here.csv", "live", run_id=str(run.id)),
+        files.FileState("here.csv", "present", size=1),
         files.FileState("far.nc", "live", run_id=str(run.id)),
     ]
     assert fake.fetched == []
+
+
+async def test_a_store_hit_during_a_live_run_is_live(door) -> None:
+    db, project, fake = door
+    content = b"same"
+    await index_remote(db, project, fake, {"b.nc": content})
+    src = project_dir(project) / "seed"
+    src.write_bytes(content)
+    content_store().put(src, move=True)
+    run = add_live_run(db, project)
+
+    result = await files.materialize(db, project, ["b.nc"])
+
+    assert result == [files.FileState("b.nc", "live", run_id=str(run.id))]
+    assert not (project_dir(project) / "b.nc").exists()
+
+
+async def test_a_per_call_cap_below_the_inline_threshold_is_remote(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"a.nc": b"x" * 100})
+
+    [small] = await files.materialize(db, project, ["a.nc"], cap_bytes=99)
+    assert (small.state, small.size) == ("remote", 100)
+    assert fake.fetched == []
+
+    [ok] = await files.materialize(db, project, ["a.nc"], cap_bytes=100)
+    assert ok.state == "fetched"
+
+    settings_override(files_fetch_cap_mib=0)
+    await index_remote(db, project, fake, {"b.nc": b"y" * 100})
+    [big] = await files.materialize(db, project, ["b.nc"], cap_bytes=1)
+    assert big.state == "too_large"
+
+
+async def test_the_per_call_cap_applies_to_a_directory_sum(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"d/a.nc": b"a" * 60, "d/b.nc": b"b" * 60})
+
+    result = await files.materialize(db, project, ["d"], cap_bytes=100)
+
+    assert states(result) == {"d/a.nc": "remote", "d/b.nc": "remote"}
+    assert fake.fetched == []
+
+
+async def test_refresh_keeps_the_run_id_and_sets_refreshed_at(door) -> None:
+    from pypsa_app.backend.errors import NotFoundError
+    from pypsa_app.backend.services.runs.live import RunInProgressError
+    from pypsa_app.backend.workdir.manifest import read_manifest, replace_source
+
+    db, project, fake = door
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    replace_source(project_dir(project), "slurm", "run-7", [], when)
+    fake.remote_files["a.nc"] = b"a"
+
+    header = await files.refresh(db, project, "slurm")
+
+    assert (header.run_id, header.indexed_at) == ("run-7", when)
+    assert header.refreshed_at is not None
+    assert read_manifest(project_dir(project)).sources["slurm"] == header
+    assert [e.name for e in files.index(db, project, "").entries] == ["a.nc"]
+    assert list(await files.refresh_sources(db, project, None)) == ["slurm"]
+    with pytest.raises(NotFoundError):
+        await files.refresh_sources(db, project, ["nope"])
+
+    add_live_run(db, project)
+    with pytest.raises(RunInProgressError):
+        await files.refresh(db, project, "slurm")
+
+
+async def test_refresh_sources_is_all_or_nothing_and_skips_stale_on_none(door) -> None:
+    from pypsa_app.backend.errors import NotFoundError
+    from pypsa_app.backend.models import ComputeBackendRow
+    from pypsa_app.backend.workdir.manifest import read_manifest, replace_source
+
+    db, project, fake = door
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    replace_source(project_dir(project), "gone", "run-1", [], when)
+    fake.remote_files["a.nc"] = b"a"
+
+    with pytest.raises(NotFoundError):
+        await files.refresh_sources(db, project, ["slurm", "nope"])
+    assert "slurm" not in read_manifest(project_dir(project)).sources
+
+    await files.refresh(db, project, "slurm")
+    assert list(await files.refresh_sources(db, project, None)) == ["slurm"]
+
+    db.query(ComputeBackendRow).update({"is_active": False})
+    db.commit()
+    assert await files.refresh_sources(db, project, None) == {}
 
 
 async def test_present_beats_a_store_link_which_beats_a_fetch(door) -> None:
@@ -305,13 +395,6 @@ async def test_threshold_and_cap_apply_to_the_summed_directory(door) -> None:
         db, project, fake, {"d/a.nc": half + b"1", "d/b.nc": half + b"2", "e.nc": b"e"}
     )
 
-    over_inline = await files.materialize(db, project, ["d"])
-    assert [(s.path, s.state, s.source) for s in over_inline] == [
-        ("d/a.nc", "remote", "slurm"),
-        ("d/b.nc", "remote", "slurm"),
-    ]
-    assert over_inline[0].size == len(half) + 1
-
     settings_override(files_inline_fetch_mib=1, files_fetch_cap_mib=1)
     over_cap = await files.materialize(db, project, ["d", "e.nc"])
     assert states(over_cap) == {
@@ -324,6 +407,15 @@ async def test_threshold_and_cap_apply_to_the_summed_directory(door) -> None:
     assert states(await files.materialize(db, project, ["e.nc"])) == {"e.nc": "fetched"}
     assert fake.fetched == [["e.nc"]]
 
+    over_inline = await files.materialize(db, project, ["d"])
+    assert [(s.path, s.state, s.source) for s in over_inline] == [
+        ("d/a.nc", "filling", "slurm"),
+        ("d/b.nc", "filling", "slurm"),
+    ]
+    assert over_inline[0].size == len(half) + 1
+    assert over_inline[0].bytes_total == 2 * (len(half) + 1)
+    assert count(db, FileFill) == 1
+
 
 async def test_a_directory_path_fetches_every_file_beneath_it(door) -> None:
     db, project, fake = door
@@ -335,13 +427,12 @@ async def test_a_directory_path_fetches_every_file_beneath_it(door) -> None:
 
     assert states(result) == {"d/a.nc": "fetched", "d/s/b.nc": "fetched"}
     assert not (project_dir(project) / "o.nc").exists()
-    assert len(fake.fetched) == 1
-    assert sorted(fake.fetched[0]) == ["d/a.nc", "d/s/b.nc"]
+    assert fake.fetched == [["d/a.nc"], ["d/s/b.nc"]]
 
 
 async def test_concurrent_requests_for_one_hash_fetch_once(door, caplog) -> None:
     db, project, fake = door
-    caplog.set_level(logging.DEBUG, logger=files.__name__)
+    caplog.set_level(logging.DEBUG, logger=fill.__name__)
     await index_remote(db, project, fake, {"a.nc": b"a"})
     fake.fetch_gate = asyncio.Event()
 
@@ -386,7 +477,7 @@ async def test_a_busy_claim_answers_remote_after_the_wait(door) -> None:
 
 async def test_a_cancelled_claim_wait_does_not_leak_the_lock(door, caplog) -> None:
     db, project, fake = door
-    caplog.set_level(logging.DEBUG, logger=files.__name__)
+    caplog.set_level(logging.DEBUG, logger=fill.__name__)
     await index_remote(db, project, fake, {"a.nc": b"a"})
     settings_override(files_claim_wait=30)
     store = content_store()
@@ -405,3 +496,99 @@ async def test_a_cancelled_claim_wait_does_not_leak_the_lock(door, caplog) -> No
     again = store.begin(other, wait=False)
     assert isinstance(again, Fill)
     again.close()
+
+
+def open_fill_row(db: Session, project: Project, paths: list[str]) -> FileFill:
+    """An open fill over `paths` of the `slurm` source, half done."""
+    entries = [
+        e for e in read_manifest(project_dir(project)).entries if e.path in paths
+    ]
+    row = fill.start_fill(db, project, "slurm", entries)
+    row.status = "running"
+    row.bytes_done = 1
+    db.commit()
+    return row
+
+
+def count(db: Session, model: type) -> int:
+    return db.scalar(sa.select(sa.func.count()).select_from(model)) or 0
+
+
+async def test_a_path_in_an_open_fill_is_filling_with_its_progress(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"a.nc": b"aaaa", "b.nc": b"bb"})
+    row = open_fill_row(db, project, ["a.nc", "b.nc"])
+
+    [state] = await files.materialize(db, project, ["a.nc"])
+
+    assert state == files.FileState(
+        "a.nc",
+        "filling",
+        size=4,
+        source="slurm",
+        bytes_done=1,
+        bytes_total=6,
+        fill_id=str(row.id),
+    )
+    assert fake.fetched == []
+    with pytest.raises(files.FillingFileError) as exc:
+        files.raise_unless_servable(state)
+    assert exc.value.extras()["fill_id"] == str(row.id)
+    assert exc.value.extras()["bytes_total"] == 6
+
+
+async def test_index_marks_a_file_inside_an_open_fill_as_filling(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"d/a.nc": b"aaaa", "o.nc": b"o"})
+    open_fill_row(db, project, ["d/a.nc"])
+
+    listing = files.index(db, project, "d")
+    [entry] = listing.entries
+    assert (entry.state, entry.bytes_done, entry.bytes_total) == ("filling", 1, 4)
+    top = {e.name: e.state for e in files.index(db, project, "").entries}
+    assert top == {"d": "remote", "o.nc": "remote"}
+
+
+async def test_a_second_request_joins_the_fill_without_a_new_row_or_job(door) -> None:
+    db, project, fake = door
+    settings_override(files_inline_fetch_mib=0)
+    await index_remote(db, project, fake, {"a.nc": b"aaaa", "b.nc": b"bb"})
+
+    [first] = await files.materialize(db, project, ["a.nc"])
+    [second] = await files.materialize(db, project, ["a.nc"])
+
+    assert first.state == second.state == "filling"
+    assert first.fill_id == second.fill_id
+    assert count(db, FileFill) == 1
+    assert count(db, Job) == 1
+    assert fake.fetched == []
+
+
+async def test_inline_and_background_both_go_through_fetch_entries(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"d/a.nc": b"a", "d/b.nc": b"b"})
+
+    inline = await files.materialize(db, project, ["d"])
+    assert states(inline) == {"d/a.nc": "fetched", "d/b.nc": "fetched"}
+    assert fake.fetched == [["d/a.nc"], ["d/b.nc"]]
+
+    settings_override(files_inline_fetch_mib=0)
+    await index_remote(db, project, fake, {"e/a.nc": b"1", "e/b.nc": b"2"})
+    [row_state] = (await files.materialize(db, project, ["e/a.nc"]))[:1]
+    assert row_state.state == "filling"
+    assert row_state.bytes_total == 1  # only the requested path is planned
+    await fill.run_fill(uuid.UUID(row_state.fill_id))
+    assert fake.fetched[2:] == [["e/a.nc"]]
+    assert (project_dir(project) / "e/a.nc").read_bytes() == b"1"
+
+
+async def test_too_large_still_wins_over_filling_for_the_rest(door) -> None:
+    db, project, fake = door
+    settings_override(files_inline_fetch_mib=0, files_fetch_cap_mib=1)
+    await index_remote(db, project, fake, {"a.nc": b"aaaa", "big.nc": b"x" * (MIB + 1)})
+    open_fill_row(db, project, ["a.nc"])
+
+    result = await files.materialize(db, project, ["a.nc", "big.nc"])
+
+    assert states(result) == {"a.nc": "filling", "big.nc": "too_large"}
+    assert count(db, FileFill) == 1

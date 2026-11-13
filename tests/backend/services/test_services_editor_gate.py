@@ -50,6 +50,7 @@ from pypsa_app.backend.schemas.project import ProjectUpdate
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.access.policy import Access, effective_role
+from pypsa_app.backend.services.agent import files as agent_files
 from pypsa_app.backend.services.agent import monitors, turn_actions, turn_open, versions
 from pypsa_app.backend.services.agent.backends import add_backend
 from pypsa_app.backend.services.agent.session import create_session
@@ -382,6 +383,14 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: turn_actions.arm_session_monitor(
             s.db, a, s.session, subject_id=_id(), timeout=None
         ),
+        EDITOR,
+    ),
+    "files.read_project_file": (
+        lambda s, a: agent_files.read_project_file(s.db, a, "a.txt", 10),
+        EDITOR,
+    ),
+    "files.fetch_project_files": (
+        lambda s, a: agent_files.fetch_project_files(s.db, a, ["a.txt"], refresh=False),
         EDITOR,
     ),
 }

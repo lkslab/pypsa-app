@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import os
 import shutil
 import uuid
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -65,7 +67,9 @@ def _rsync_calls(tmp_path: Path) -> int:
     return sum("rsync --server" in line for line in lines)
 
 
-def _collect(project_id: str, cluster: Path, spec: SlurmSshBackendSpec) -> None:
+def _collect(
+    project_id: str, cluster: Path, spec: SlurmSshBackendSpec, run_id: str | None = None
+) -> None:
     """Put `resources/x.nc` on the project's mirror and index it into the manifest."""
     transport = slurm_transport(spec)
     backend = slurm_backend(transport, spec)
@@ -77,7 +81,7 @@ def _collect(project_id: str, cluster: Path, spec: SlurmSshBackendSpec) -> None:
         (mirror / "resources" / "x.nc").write_bytes(CONTENT)
         asyncio.run(
             index_source(
-                backend, workdir, "slurm", None, settings.files_index_hash_budget
+                backend, workdir, "slurm", run_id, settings.files_index_hash_budget
             )
         )
 
@@ -129,3 +133,99 @@ def test_remote_file_is_listed_fetched_linked_and_shared_across_projects(
     assert link2.is_symlink()
     assert link2.resolve() == obj.resolve()
     assert _rsync_calls(tmp_path) == rsyncs
+
+
+def test_directory_download_zips_the_hub_and_the_fetched_files(
+    client: TestClient, cluster: Path
+) -> None:
+    spec = SlurmSshBackendSpec(
+        name="slurm", type="slurm-ssh", host="cluster", user="u",
+        remote_root=str(cluster),
+    )  # fmt: skip
+    with new_session() as db:
+        db.add(ComputeBackendRow(name="slurm", type=BackendType.SLURM_SSH))
+        db.commit()
+    compute.resolver.install(lambda _row: slurm_backend(slurm_transport(spec), spec))
+    project_id = create_project_full(client)
+    _collect(project_id, cluster, spec)
+    project = Project(id=uuid.UUID(project_id), name="p")
+    (project_dir(project) / "resources").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / "resources" / "hub.txt").write_bytes(b"on the hub")
+
+    dl = client.get(f"{API}/projects/{project_id}/workdir/resources", headers=JSON)
+
+    assert dl.status_code == 200, dl.text
+    assert dl.headers["content-type"] == "application/zip"
+    assert "resources.zip" in dl.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(dl.content)) as zf:
+        assert zf.testzip() is None
+        assert {n: zf.read(n) for n in zf.namelist()} == {
+            "hub.txt": b"on the hub",
+            "x.nc": CONTENT,
+        }
+
+
+def test_directory_with_only_missing_manifest_files_zips_the_hub_files(
+    client: TestClient, cluster: Path
+) -> None:
+    spec = SlurmSshBackendSpec(
+        name="slurm", type="slurm-ssh", host="cluster", user="u",
+        remote_root=str(cluster),
+    )  # fmt: skip
+    project_id = create_project_full(client)
+    _collect(project_id, cluster, spec)  # no backend row: the entry is `missing`
+    project = Project(id=uuid.UUID(project_id), name="p")
+    (project_dir(project) / "resources").mkdir(parents=True, exist_ok=True)
+    (project_dir(project) / "resources" / "hub.txt").write_bytes(b"on the hub")
+
+    dl = client.get(f"{API}/projects/{project_id}/workdir/resources", headers=JSON)
+
+    assert dl.status_code == 200, dl.text
+    with zipfile.ZipFile(io.BytesIO(dl.content)) as zf:
+        assert {n: zf.read(n) for n in zf.namelist()} == {"hub.txt": b"on the hub"}
+
+
+def test_empty_or_unknown_directory_download_is_404(
+    client: TestClient, cluster: Path
+) -> None:
+    project_id = create_project_full(client)
+    project = Project(id=uuid.UUID(project_id), name="p")
+    (project_dir(project) / "empty").mkdir(parents=True, exist_ok=True)
+
+    for path in ("empty", "nowhere"):
+        dl = client.get(f"{API}/projects/{project_id}/workdir/{path}", headers=JSON)
+        assert dl.status_code == 404, (path, dl.text)
+
+
+def test_refresh_keeps_the_run_id_and_records_its_time(
+    client: TestClient, cluster: Path
+) -> None:
+    spec = SlurmSshBackendSpec(
+        name="slurm", type="slurm-ssh", host="cluster", user="u",
+        remote_root=str(cluster),
+    )  # fmt: skip
+    with new_session() as db:
+        db.add(ComputeBackendRow(name="slurm", type=BackendType.SLURM_SSH))
+        db.commit()
+    compute.resolver.install(lambda _row: slurm_backend(slurm_transport(spec), spec))
+    project_id = create_project_full(client)
+    run_id = str(uuid.uuid4())
+    _collect(project_id, cluster, spec, run_id)
+
+    res = client.post(
+        f"{API}/projects/{project_id}/workdir/refresh", json={}, headers=JSON
+    )
+
+    assert res.status_code == 200, res.text
+    (source,) = res.json()["sources"]
+    assert source["name"] == "slurm"
+    assert source["run_id"] == run_id
+    assert source["indexed_at"]
+    assert source["refreshed_at"]
+
+    unknown = client.post(
+        f"{API}/projects/{project_id}/workdir/refresh",
+        json={"source": "nope"},
+        headers=JSON,
+    )
+    assert unknown.status_code == 404

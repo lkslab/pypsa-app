@@ -499,10 +499,14 @@ async def test_health_before_and_after_start(
     monkeypatch: pytest.MonkeyPatch,
     fake_sdk: FakeSandboxSDK,
     vm_settings: Callable[..., VmSettings],
+    tmp_path: Path,
 ) -> None:
     del fake_sdk
     monkeypatch.setattr(host, "host_memory_mib", lambda: 16384)
-    vm_host = _host(vm_settings, max_vms=3, run_cpus=2, run_memory_mib=2048)
+    vm_host = VmHost(
+        vm_settings(run_cpus=2, run_memory_mib=2048),
+        VmCap(3, 0.0),
+    )
 
     before = vm_host.health()
     await vm_host.start()
@@ -514,6 +518,13 @@ async def test_health_before_and_after_start(
     assert after.image_digest == "sha256:deadbeef"
     assert (after.vm_cpus, after.vm_memory_mib) == (2, 2048)
     assert (after.max_vms, after.host_memory_mib) == (3, 16384)
+    assert before.view_roots == []
+    [status] = after.view_roots
+    assert (status.name, status.path, status.ok) == (
+        "store",
+        str(tmp_path / "store"),
+        True,
+    )
 
 
 async def test_stop_is_a_no_op(
@@ -738,3 +749,24 @@ async def test_get_wraps_a_known_handle(
     assert vm.name == "run-a"
     assert vm.live is True
     assert vm.labels == {LABEL_KIND: KIND_RUN}
+
+
+async def test_start_refuses_when_the_store_dir_is_unset(
+    fake_sdk: FakeSandboxSDK,
+    vm_settings: Callable[..., VmSettings],
+) -> None:
+    with pytest.raises(VmHostError, match="VM_STORE_DIR"):
+        await _host(vm_settings, store_dir=None).start()
+
+
+async def test_start_refuses_a_failing_view_root_naming_it(
+    fake_sdk: FakeSandboxSDK, vm_settings: Callable[..., VmSettings], tmp_path: Path
+) -> None:
+    vm = VmHost(
+        vm_settings(store_dir=str(tmp_path / "gone-store")),
+        VmCap(2, 0.0),
+        str(tmp_path / "gone-cache"),
+    )
+
+    with pytest.raises(VmHostError, match=r"gone-store.*gone-cache"):
+        await vm.start()

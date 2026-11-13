@@ -423,6 +423,7 @@ async def test_registered_tool_names_are_pinned(
         # exec
         "dry_run",
         "edit_file",
+        "fetch_files",
         "read_file",
         "run_python",
         "run_shell",

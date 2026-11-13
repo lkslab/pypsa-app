@@ -39,6 +39,7 @@ from runner.vm.stream import (
     stream_events,
     stream_events_bounded,
 )
+from runner.vm.views import build_views
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,11 @@ class MicroVMExecutor:
     # The guest PATH carries the pixi env.
     pixi = "pixi"
 
-    def __init__(self, host: VmHost, locks: WorkdirLocks) -> None:
+    def __init__(
+        self,
+        host: VmHost,
+        locks: WorkdirLocks,
+    ) -> None:
         self._host = host
         self._locks = locks
 
@@ -138,6 +143,9 @@ class MicroVMExecutor:
         host = self._host
         shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
         try:
+            views = None
+            if job == "tool" and host.view_roots:
+                views = await asyncio.to_thread(build_views, cwd, host.view_roots)
             mounts = call_volumes(
                 job,
                 cwd,
@@ -145,6 +153,7 @@ class MicroVMExecutor:
                 pixi=host.pixi,
                 settings=host.settings,
                 policy=policy,
+                views=views,
             )
             if stdin is not None:
                 await asyncio.to_thread(_put_stdin, shadow_root, stdin)

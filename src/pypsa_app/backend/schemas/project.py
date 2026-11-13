@@ -95,8 +95,10 @@ class WorkdirEntryResponse(BaseModel):
     path: str
     kind: Literal["dir", "file"]
     size: int | None = None
-    state: Literal["present", "remote"] = "present"
+    state: Literal["present", "remote", "filling"] = "present"
     source: str | None = None
+    bytes_done: int | None = None
+    bytes_total: int | None = None
 
 
 class WorkdirListingResponse(BaseModel):
@@ -106,6 +108,27 @@ class WorkdirListingResponse(BaseModel):
     entries: list[WorkdirEntryResponse]
     stale: bool = False
     run_id: str | None = None
+
+
+class WorkdirRefreshRequest(BaseModel):
+    """Re-index one source's mirror, or every source when `source` is null."""
+
+    source: str | None = None
+
+
+class WorkdirSourceResponse(BaseModel):
+    """One source's manifest header: the last collect and the last refresh."""
+
+    name: str
+    run_id: str | None
+    indexed_at: datetime
+    refreshed_at: datetime | None = None
+
+
+class WorkdirRefreshResponse(BaseModel):
+    """The headers of the sources a refresh re-indexed."""
+
+    sources: list[WorkdirSourceResponse]
 
 
 class WorkflowCloneRequest(BaseModel):

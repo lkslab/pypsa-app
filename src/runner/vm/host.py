@@ -26,6 +26,7 @@ from runner.transport import VmHealth
 from runner.vm.handle import LIVE_STATUSES, Vm, remove_shadow_root
 from runner.vm.image import prepare_guest
 from runner.vm.spec import vm_spec
+from runner.vm.views import ViewRoot, check_view_roots
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 
     from runner.calls.call import JobClass
     from runner.exechost.settings import VmSettings
+    from runner.models import ViewRootStatus
     from runner.pixi import PixiLayout
     from runner.vm.image import PreparedImage
     from runner.vm.spec import VmSpec
@@ -213,9 +215,20 @@ class VmHost:
     `start()` is the boot refusal, `VmHostError`/`VmImageError` propagating raw.
     """
 
-    def __init__(self, settings: VmSettings, cap: VmCap) -> None:
+    def __init__(
+        self,
+        settings: VmSettings,
+        cap: VmCap,
+        cache_dir: str | None = None,
+    ) -> None:
         self.settings = settings
         self.cap = cap
+        self.view_roots: list[ViewRoot] = []
+        if settings.store_dir:
+            self.view_roots.append(ViewRoot("store", Path(settings.store_dir)))
+        if cache_dir:
+            self.view_roots.append(ViewRoot("snakemake_cache", Path(cache_dir)))
+        self._view_statuses: list[ViewRootStatus] = []
         self._image: PreparedImage | None = None
 
     @property
@@ -241,9 +254,10 @@ class VmHost:
         return self._image.digest if self._image is not None else None
 
     async def start(self) -> None:
-        """Check the host and pixi dir, then resolve and boot-probe the guest image."""
+        """Check the host, pixi dir and view roots, then boot-probe the guest image."""
         check_vm_host()
         _ = self.pixi
+        self._check_views()
         settings = self.settings
         if settings.image is None:
             msg = "VM_IMAGE is required when EXEC_RUNTIME=microvm"
@@ -259,6 +273,18 @@ class VmHost:
             ),
         )
 
+    def _check_views(self) -> None:
+        """Refuse to boot unless the store is configured and every view root works."""
+        if not self.settings.store_dir:
+            msg = "VM_STORE_DIR is required when EXEC_RUNTIME=microvm"
+            raise VmHostError(msg)
+        self._view_statuses = check_view_roots(self.view_roots)
+        failed = [s for s in self._view_statuses if not s.ok]
+        if failed:
+            lines = "; ".join(f"{s.name} {s.path}: {s.detail}" for s in failed)
+            msg = f"view roots unusable, no bind fallback: {lines}"
+            raise VmHostError(msg)
+
     async def stop(self) -> None:
         """A no-op, detached run VMs outlive the host, call VMs end with their call."""
 
@@ -271,6 +297,7 @@ class VmHost:
             vm_memory_mib=self.settings.resolved_run_memory_mib(self.cap.max_vms),
             max_vms=self.cap.max_vms,
             host_memory_mib=host_memory_mib(),
+            view_roots=self._view_statuses,
         )
 
     async def create(  # noqa: PLR0913 one call fanning out every knob its two job kinds vary

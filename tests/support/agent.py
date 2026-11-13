@@ -152,6 +152,7 @@ EXEC_TOOLS = {
     "run_python",
     "run_shell",
     "read_file",
+    "fetch_files",
     "write_file",
     "edit_file",
     "dry_run",

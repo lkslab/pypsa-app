@@ -111,9 +111,20 @@ class Mirror(Protocol):
         ...
 
     async def fetch(
-        self, workdir: str, requests: list[FetchRequest], store: Store
+        self,
+        workdir: str,
+        requests: list[FetchRequest],
+        store: Store,
+        *,
+        on_progress: Callable[[int], None] | None = None,
+        discard_mismatch: bool = False,
     ) -> list[FetchOutcome]:
-        """Bring the requested paths into `store`, one outcome per request."""
+        """Bring the requested paths into `store`, one outcome per request.
+
+        `on_progress` receives the byte size of the transfer in flight. With
+        `discard_mismatch`, a file whose hash differs from a known one is not
+        stored: its outcome carries the real digest and `stored=False`.
+        """
         ...
 
     async def workdir_relative(self, workdir: str, path: str) -> str | None:

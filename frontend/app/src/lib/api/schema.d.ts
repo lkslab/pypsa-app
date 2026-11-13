@@ -1254,6 +1254,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/workdir/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Project Workdir
+         * @description Re-index one source's files, or every source, keeping the last run's id.
+         *
+         *     Answers 409 while a run is live and 404 for an unknown or inactive source.
+         */
+        post: operations["refresh_project_workdir_api_v1_projects__project_id__workdir_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/workdir/{path}": {
         parameters: {
             query?: never;
@@ -1265,9 +1287,10 @@ export interface paths {
          * Download Project Workdir File
          * @description Download a workdir file, or display inline with ?format=text.
          *
-         *     A file that lives only on a compute backend is fetched first when small. Otherwise
-         *     the answer is an error body with `state`, `size` and `source`: 409 remote or live,
-         *     413 too_large, 404 missing.
+         *     A directory downloads as a zip once every file in it is on the hub. A file that
+         *     lives only on a compute backend is fetched first when small. Otherwise the answer
+         *     is an error body with `state`, `size` and `source`: 409 remote, live or filling,
+         *     413 too_large, 404 missing. For a directory `size` is the sum.
          */
         get: operations["download_project_workdir_file_api_v1_projects__project_id__workdir__path__get"];
         put?: never;
@@ -4780,6 +4803,10 @@ export interface components {
          * @description One child of a listed workdir directory, keyed by its relative path.
          */
         WorkdirEntryResponse: {
+            /** Bytes Done */
+            bytes_done?: number | null;
+            /** Bytes Total */
+            bytes_total?: number | null;
             /**
              * Kind
              * @enum {string}
@@ -4798,7 +4825,7 @@ export interface components {
              * @default present
              * @enum {string}
              */
-            state: "present" | "remote";
+            state: "present" | "remote" | "filling";
         };
         /**
          * WorkdirListingResponse
@@ -4816,6 +4843,39 @@ export interface components {
              * @default false
              */
             stale: boolean;
+        };
+        /**
+         * WorkdirRefreshRequest
+         * @description Re-index one source's mirror, or every source when `source` is null.
+         */
+        WorkdirRefreshRequest: {
+            /** Source */
+            source?: string | null;
+        };
+        /**
+         * WorkdirRefreshResponse
+         * @description The headers of the sources a refresh re-indexed.
+         */
+        WorkdirRefreshResponse: {
+            /** Sources */
+            sources: components["schemas"]["WorkdirSourceResponse"][];
+        };
+        /**
+         * WorkdirSourceResponse
+         * @description One source's manifest header: the last collect and the last refresh.
+         */
+        WorkdirSourceResponse: {
+            /**
+             * Indexed At
+             * Format: date-time
+             */
+            indexed_at: string;
+            /** Name */
+            name: string;
+            /** Refreshed At */
+            refreshed_at?: string | null;
+            /** Run Id */
+            run_id: string | null;
         };
         /**
          * WorkflowCloneRequest
@@ -7162,6 +7222,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkdirEntryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_project_workdir_api_v1_projects__project_id__workdir_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkdirRefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkdirRefreshResponse"];
                 };
             };
             /** @description Validation Error */

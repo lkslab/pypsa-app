@@ -7,14 +7,18 @@ defining its own copy.
 
 import re
 import urllib.parse
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import UploadFile
 from fastapi.responses import StreamingResponse
 
 from pypsa_app.backend.errors import NotFoundError
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.projects.workdir import WorkdirArchive
 
 
 def iter_file(path: Path, chunk_size: int = 65536) -> Iterator[bytes]:
@@ -28,6 +32,59 @@ def iter_upload_file(file: UploadFile, chunk_size: int = 8192) -> Iterator[bytes
     """Yield an incoming upload in chunks."""
     while chunk := file.file.read(chunk_size):
         yield chunk
+
+
+class _Sink:
+    """An unseekable write target that returns what was written since the last take."""
+
+    def __init__(self) -> None:
+        self._chunks: list[bytes] = []
+
+    def write(self, data: bytes) -> int:
+        self._chunks.append(bytes(data))
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def take(self) -> bytes:
+        data = b"".join(self._chunks)
+        self._chunks.clear()
+        return data
+
+
+def iter_zip(files: list[tuple[str, Path]], chunk_size: int = 65536) -> Iterator[bytes]:
+    """Yield an uncompressed zip of `files` as it is built, with no temp file."""
+    sink = _Sink()
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED) as archive:
+        for name, path in files:
+            with path.open("rb") as src:
+                info = zipfile.ZipInfo.from_file(path, name)
+                info.compress_type = zipfile.ZIP_STORED
+                with archive.open(info, "w", force_zip64=True) as dest:
+                    while chunk := src.read(chunk_size):
+                        dest.write(chunk)
+                        if data := sink.take():
+                            yield data
+            if data := sink.take():
+                yield data
+    if data := sink.take():
+        yield data
+
+
+def directory_download_response(archive: "WorkdirArchive") -> StreamingResponse:
+    """Stream a workdir directory as an uncompressed `<dir>.zip` attachment."""
+    filename = urllib.parse.quote(
+        re.sub(r'[\x00-\x1f\x7f"\\;]', "_", f"{archive.name}.zip")
+    )
+    return StreamingResponse(
+        iter_zip(archive.files),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
 
 
 def file_download_response(

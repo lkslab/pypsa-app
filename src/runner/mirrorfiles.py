@@ -38,3 +38,4 @@ class FetchOutcome(BaseModel):
     path: str
     digest: str | None
     expected: str | None
+    stored: bool = True

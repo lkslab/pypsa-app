@@ -7800,6 +7800,28 @@
    "WorkdirEntryResponse": {
     "description": "One child of a listed workdir directory, keyed by its relative path.",
     "properties": {
+     "bytes_done": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bytes Done"
+     },
+     "bytes_total": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bytes Total"
+     },
      "kind": {
       "enum": [
        "dir",
@@ -7842,7 +7864,8 @@
       "default": "present",
       "enum": [
        "present",
-       "remote"
+       "remote",
+       "filling"
       ],
       "title": "State",
       "type": "string"
@@ -7892,6 +7915,85 @@
      "entries"
     ],
     "title": "WorkdirListingResponse",
+    "type": "object"
+   },
+   "WorkdirRefreshRequest": {
+    "description": "Re-index one source's mirror, or every source when `source` is null.",
+    "properties": {
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     }
+    },
+    "title": "WorkdirRefreshRequest",
+    "type": "object"
+   },
+   "WorkdirRefreshResponse": {
+    "description": "The headers of the sources a refresh re-indexed.",
+    "properties": {
+     "sources": {
+      "items": {
+       "$ref": "#/components/schemas/WorkdirSourceResponse"
+      },
+      "title": "Sources",
+      "type": "array"
+     }
+    },
+    "required": [
+     "sources"
+    ],
+    "title": "WorkdirRefreshResponse",
+    "type": "object"
+   },
+   "WorkdirSourceResponse": {
+    "description": "One source's manifest header: the last collect and the last refresh.",
+    "properties": {
+     "indexed_at": {
+      "format": "date-time",
+      "title": "Indexed At",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "refreshed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refreshed At"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     }
+    },
+    "required": [
+     "name",
+     "run_id",
+     "indexed_at"
+    ],
+    "title": "WorkdirSourceResponse",
     "type": "object"
    },
    "WorkflowCloneRequest": {
@@ -11946,9 +12048,65 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/workdir/refresh": {
+   "post": {
+    "description": "Re-index one source's files, or every source, keeping the last run's id.\n\nAnswers 409 while a run is live and 404 for an unknown or inactive source.",
+    "operationId": "refresh_project_workdir_api_v1_projects__project_id__workdir_refresh_post",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkdirRefreshRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkdirRefreshResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Refresh Project Workdir",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/workdir/{path}": {
    "get": {
-    "description": "Download a workdir file, or display inline with ?format=text.\n\nA file that lives only on a compute backend is fetched first when small. Otherwise\nthe answer is an error body with `state`, `size` and `source`: 409 remote or live,\n413 too_large, 404 missing.",
+    "description": "Download a workdir file, or display inline with ?format=text.\n\nA directory downloads as a zip once every file in it is on the hub. A file that\nlives only on a compute backend is fetched first when small. Otherwise the answer\nis an error body with `state`, `size` and `source`: 409 remote, live or filling,\n413 too_large, 404 missing. For a directory `size` is the sum.",
     "operationId": "download_project_workdir_file_api_v1_projects__project_id__workdir__path__get",
     "parameters": [
      {

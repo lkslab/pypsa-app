@@ -20,6 +20,7 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.workdir import tree
 from runner.errors import EnvInstallError
 from tests.support.agent import (
@@ -35,10 +36,12 @@ from tests.support.agent_services import (
     stub_service,
     stub_workflow,
 )
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.fakes.envs import MANIFEST, FakeEnvs
 from tests.support.fakes.executor import BusyExecutor, RecordingExecutor
 from tests.support.pixi import write_fake_pixi
 from tests.support.settings import settings_override
+from tests.support.study import add_backend
 from tests.support.users import add_member, add_user
 from tests.support.workdir import add_live_run
 
@@ -793,3 +796,51 @@ def test_exec_off_text_says_analysis_needs_code_execution() -> None:
     off = TREE.family_off("exec")
     assert off is not None
     assert "analysis needs code execution" in off.lower()
+
+
+async def _cluster_only(
+    engine_db, project_row: Project, remote: dict[str, bytes]
+) -> FakeComputeBackend:
+    add_backend(engine_db, "slurm", local=False)
+    fake = install_fake_backend(
+        FakeComputeBackend(shares_storage=False, remote_files=remote)
+    )
+    await files.refresh(engine_db, project_row, "slurm")
+    return fake
+
+
+async def test_read_file_fetches_a_small_cluster_only_file(
+    deps: TurnDeps, engine_db, project_row: Project
+) -> None:
+    await _cluster_only(engine_db, project_row, {"out/small.txt": b"hello"})
+
+    assert await exec_tools.read_file(run_context(deps), "out/small.txt") == "hello"
+
+
+async def test_read_file_above_the_cap_refuses_and_names_fetch_files(
+    deps: TurnDeps, engine_db, project_row: Project
+) -> None:
+    fake = await _cluster_only(
+        engine_db, project_row, {"out/big.nc": b"x" * (1024 * 1024 + 1)}
+    )
+
+    with pytest.raises(
+        ModelRetry, match=r"fetch_files.*out/big\.nc|out/big\.nc.*fetch_files"
+    ) as e:
+        await exec_tools.read_file(run_context(deps), "out/big.nc")
+    assert "slurm" in str(e.value)
+    assert fake.fetched == []
+
+
+async def test_fetch_files_reports_filling_with_progress_above_the_threshold(
+    deps: TurnDeps, engine_db, project_row: Project
+) -> None:
+    await _cluster_only(
+        engine_db, project_row, {"out/a.nc": b"aaaa", "out/b.nc": b"bb"}
+    )
+    settings_override(files_inline_fetch_mib=0)
+
+    result = await exec_tools.fetch_files(run_context(deps), ["out"])
+
+    assert "out: filling, 2 files, 6 bytes" in result
+    assert "/6 bytes" in result

@@ -212,7 +212,47 @@ async def test_fetch_stores_bytes_under_their_true_hash_and_reports_a_mismatch(
     stale = by_path["stale.bin"]
     assert stale.digest == _sha(b"new bytes")
     assert stale.expected == stale_hash
+    assert stale.stored is True
     assert store.open(_sha(b"new bytes")).read() == b"new bytes"
+    assert list(store.tmp_dir().iterdir()) == []
+
+
+async def test_fetch_reports_progress_ending_at_the_file_size(
+    rig: tuple[SlurmSshTransport, Path], workdir: Path, tmp_path: Path
+) -> None:
+    transport, mirror = rig
+    (mirror / "big.bin").write_bytes(b"x" * 1234)
+    store = DirectoryStore(tmp_path / "store")
+    seen: list[int] = []
+
+    await transport.fetch(
+        str(workdir),
+        [FetchRequest(path="big.bin", hash=None, size=1234)],
+        store,
+        on_progress=seen.append,
+    )
+
+    assert seen
+    assert seen[-1] == 1234
+
+
+async def test_fetch_can_discard_a_mismatch_without_storing_it(
+    rig: tuple[SlurmSshTransport, Path], workdir: Path, tmp_path: Path
+) -> None:
+    transport, mirror = rig
+    (mirror / "stale.bin").write_bytes(b"new bytes")
+    store = DirectoryStore(tmp_path / "store")
+
+    outcomes = await transport.fetch(
+        str(workdir),
+        [FetchRequest(path="stale.bin", hash=_sha(b"old bytes"), size=9)],
+        store,
+        discard_mismatch=True,
+    )
+
+    assert outcomes[0].digest == _sha(b"new bytes")
+    assert outcomes[0].stored is False
+    assert store.size(_sha(b"new bytes")) is None
     assert list(store.tmp_dir().iterdir()) == []
 
 

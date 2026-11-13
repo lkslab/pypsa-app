@@ -25,7 +25,9 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal["run", "clone", "turn", "cell_run", "settle", "delivery", "reconcile"]
+JobKind = Literal[
+    "run", "clone", "turn", "cell_run", "settle", "delivery", "reconcile", "fill"
+]
 JOB_KINDS: tuple[JobKind, ...] = (
     "run",
     "clone",
@@ -34,6 +36,7 @@ JOB_KINDS: tuple[JobKind, ...] = (
     "settle",
     "delivery",
     "reconcile",
+    "fill",
 )
 # The lanes an operator names in WORKER_KINDS and caps, each job kind counts under one.
 Capacity = Literal["run", "task", "turn", "cell_run"]

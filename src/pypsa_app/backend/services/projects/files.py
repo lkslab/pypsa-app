@@ -8,73 +8,62 @@ one source.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import posixpath
-import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-import sqlalchemy as sa
-
 from pypsa_app.backend.errors import (
     ConflictError,
+    ErrorCode,
     ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
 )
-from pypsa_app.backend.models import ComputeBackendRow
-from pypsa_app.backend.services.runs.compute import resolve_backend
-from pypsa_app.backend.services.runs.live import live_run
+from pypsa_app.backend.services.projects.file_state import FileState
+from pypsa_app.backend.services.projects.fill import (
+    fetch_entries,
+    on_hub,
+    open_fills,
+    settle_one,
+    start_fill,
+    usable_backend,
+)
+from pypsa_app.backend.services.projects.project import detached_project
+from pypsa_app.backend.services.runs.live import RunInProgressError, live_run
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.manifest import (
     ManifestEntry,
-    apply_fetched,
     index_source,
     read_manifest,
-    record_store_links,
 )
 from pypsa_app.backend.workdir.paths import content_store, project_dir
-from pypsa_app.backend.workdir.tree import list_workdir, resolve_visible
-from runner.contentstore import BUSY, Fill
-from runner.mirrorfiles import FetchRequest
+from pypsa_app.backend.workdir.tree import list_workdir, walk_visible
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project
-    from pypsa_app.backend.services.runs.compute import ComputeBackend
-    from pypsa_app.backend.workdir.manifest import Manifest
-    from runner.contentstore import Busy, Store
+    from pypsa_app.backend.models import FileFill, Project
+    from pypsa_app.backend.workdir.manifest import Manifest, SourceHeader
+    from runner.contentstore import Store
 
 logger = logging.getLogger(__name__)
 
 _MIB = 1024 * 1024
-_CLAIM_POLL_S = 0.1
-
-
-@dataclass(frozen=True)
-class FileState:
-    """Where one path stands after `materialize`.
-
-    `present` and `fetched` are readable on the hub now. `remote` and `too_large` carry
-    the size left to transfer, `live` the run that blocks the door.
-    """
-
-    path: str
-    state: Literal["present", "fetched", "remote", "too_large", "missing", "live"]
-    size: int | None = None
-    source: str | None = None
-    run_id: str | None = None
-    mismatch: bool = False
 
 
 def _state_body(s: FileState) -> dict[str, Any]:
     out: dict[str, Any] = {"state": s.state, "size": s.size, "source": s.source}
     if s.run_id is not None:
         out["run_id"] = s.run_id
+    if s.bytes_done is not None:
+        out["bytes_done"] = s.bytes_done
+    if s.bytes_total is not None:
+        out["bytes_total"] = s.bytes_total
+    if s.fill_id is not None:
+        out["fill_id"] = s.fill_id
     return out
 
 
@@ -90,6 +79,16 @@ class RemoteFileError(ConflictError):
 class LiveRunError(ConflictError):
     """A run is live, so the files are not settled."""
 
+    file_state: FileState
+
+    def extras(self) -> dict[str, Any]:
+        return _state_body(self.file_state)
+
+
+class FillingFileError(ConflictError):
+    """A background fill is bringing the file to the hub."""
+
+    code = ErrorCode.FILE_FILLING
     file_state: FileState
 
     def extras(self) -> dict[str, Any]:
@@ -114,12 +113,19 @@ class MissingFileError(NotFoundError):
         return _state_body(self.file_state)
 
 
-FileStateError = RemoteFileError | LiveRunError | TooLargeFileError | MissingFileError
+FileStateError = (
+    RemoteFileError
+    | LiveRunError
+    | FillingFileError
+    | TooLargeFileError
+    | MissingFileError
+)
 
-_STATE_ERRORS: dict[str, tuple[type[FileStateError], str]] = {
+STATE_ERRORS: dict[str, tuple[type[FileStateError], str]] = {
     "remote": (RemoteFileError, "File is on the compute backend and not fetched"),
     "too_large": (TooLargeFileError, "File is too large to fetch to the hub"),
     "missing": (MissingFileError, "File not found"),
+    "filling": (FillingFileError, "A background fetch is bringing the file to the hub"),
     "live": (LiveRunError, "A run is live; its files are not settled"),
 }
 
@@ -128,7 +134,7 @@ def raise_unless_servable(state: FileState) -> None:
     """Raise the error for a state the hub cannot serve."""
     if state.state in ("present", "fetched"):
         return
-    cls, detail = _STATE_ERRORS[state.state]
+    cls, detail = STATE_ERRORS[state.state]
     err = cls(f"{detail}: {state.path}")
     err.file_state = state
     raise err
@@ -140,8 +146,10 @@ class DoorEntry:
     path: str
     kind: Literal["dir", "file"]
     size: int | None
-    state: Literal["present", "remote"]
+    state: Literal["present", "remote", "filling"]
     source: str | None
+    bytes_done: int | None = None
+    bytes_total: int | None = None
 
 
 @dataclass(frozen=True)
@@ -152,7 +160,7 @@ class DoorListing:
     run_id: str | None
 
 
-def _normalize(path: str) -> str:
+def normalize(path: str) -> str:
     normalized = posixpath.normpath(path)
     return "" if normalized == "." else normalized
 
@@ -171,16 +179,26 @@ def _manifest_files(manifest: Manifest) -> dict[str, ManifestEntry]:
     return {e.path: e for e in manifest.entries if _is_file(e) and _visible(e.path)}
 
 
-def _is_beneath(path: str, parent: str) -> bool:
+def is_beneath(path: str, parent: str) -> bool:
     return parent == "" or path.startswith(parent + "/")
+
+
+def _filling_by_path(fills: list[FileFill]) -> dict[str, FileFill]:
+    """Each path of an open fill to the oldest fill that holds it."""
+    out: dict[str, FileFill] = {}
+    for fill in fills:
+        for path in fill.paths:
+            out.setdefault(path, fill)
+    return out
 
 
 def index(db: Session, project: Project, dir: str) -> DoorListing:  # noqa: A002
     """The children of `dir`, the hub tree plus the manifest's files and dirs that are
     not on the hub, as `remote`. Touches no backend."""
-    here = _normalize(dir)
+    here = normalize(dir)
     manifest = read_manifest(project_dir(project))
     remote: dict[str, DoorEntry] = {}
+    filling = _filling_by_path(open_fills(db, project))
     known_dir = here == ""
     prefix = here + "/" if here else ""
     for entry in manifest.entries:
@@ -198,6 +216,17 @@ def index(db: Session, project: Project, dir: str) -> DoorListing:  # noqa: A002
         if rest or entry.kind == "dir":
             remote.setdefault(
                 head, DoorEntry(head, path, "dir", None, "remote", entry.source)
+            )
+        elif (fill := filling.get(path)) is not None:
+            remote[head] = DoorEntry(
+                head,
+                path,
+                "file",
+                entry.size,
+                "filling",
+                entry.source,
+                fill.bytes_done,
+                fill.bytes_total,
             )
         else:
             remote[head] = DoorEntry(
@@ -225,32 +254,6 @@ def index(db: Session, project: Project, dir: str) -> DoorListing:  # noqa: A002
     )
 
 
-def is_manifest_file(project: Project, path: str) -> bool:
-    """Whether the manifest lists `path` as a visible file, not a directory."""
-    return _normalize(path) in _manifest_files(read_manifest(project_dir(project)))
-
-
-def _on_hub(project: Project, path: str) -> Path | None:
-    try:
-        return resolve_visible(project, path, must_exist=True)
-    except NotFoundError:
-        return None
-
-
-def _link(project: Project, path: str, store: Store, digest: str) -> None:
-    """Point the workdir's `path` at the store object, replacing a stale link."""
-    resolve_visible(project, path, must_exist=False)
-    link = project_dir(project) / path
-    link.parent.mkdir(parents=True, exist_ok=True)
-    tmp = link.with_name(f".{link.name}.{uuid.uuid4().hex}.lnk")
-    tmp.symlink_to(store.local_path(digest).resolve())
-    try:
-        tmp.replace(link)
-    except OSError:
-        tmp.unlink(missing_ok=True)
-        raise
-
-
 @dataclass
 class _Pending:
     entry: ManifestEntry
@@ -264,27 +267,53 @@ class _Ready:
     digest: str
 
 
+def _hub_states(project: Project, path: str, hub: Path) -> list[FileState]:
+    """The `present` states of a hub path: the file, or each file under a directory."""
+    if not hub.is_dir():
+        return [FileState(path, "present", size=hub.stat().st_size)]
+    listed = walk_visible(project, path)
+    if not listed:
+        return [FileState(path, "present")]
+    return [
+        FileState(posixpath.join(path, rel), "present", size=target.stat().st_size)
+        for rel, target in listed
+    ]
+
+
 def _classify(
-    project: Project, path: str, manifest: Manifest, store: Store
+    project: Project,
+    path: str,
+    manifest: Manifest,
+    store: Store,
+    *,
+    file_only: bool = False,
 ) -> list[FileState | _Ready | _Pending]:
-    """One requested path as ready states, store hits and fetches still to do."""
+    """One requested path as ready states, store hits and fetches still to do.
+
+    With `file_only` a directory is `missing`: only the exact file is classified.
+    """
     files = _manifest_files(manifest)
-    hub = _on_hub(project, path)
-    beneath = [e for p, e in files.items() if _is_beneath(p, path)] if path else []
+    hub = on_hub(project, path)
+    if file_only:
+        if hub is not None:
+            if hub.is_file():
+                return [FileState(path, "present", size=hub.stat().st_size)]
+            return [FileState(path, "missing")]
+        if path not in files:
+            return [FileState(path, "missing")]
+    beneath = [e for p, e in files.items() if is_beneath(p, path)] if path else []
     if hub is not None and not (hub.is_dir() and beneath):
-        return [
-            FileState(
-                path, "present", size=None if hub.is_dir() else hub.stat().st_size
-            )
-        ]
+        return [*_hub_states(project, path, hub)]
     if hub is None and path in files:
         beneath = [files[path]]
     if not beneath:
         return [FileState(path, "missing")]
     out: list[FileState | _Ready | _Pending] = []
     for entry in sorted(beneath, key=lambda e: e.path):
-        if _on_hub(project, entry.path) is not None:
-            out.append(FileState(entry.path, "present"))
+        placed = on_hub(project, entry.path)
+        if placed is not None:
+            size = placed.stat().st_size if placed.is_file() else None
+            out.append(FileState(entry.path, "present", size=size))
         elif entry.hash and store.has(entry.hash):
             out.append(_Ready(entry, entry.hash))
         else:
@@ -293,209 +322,119 @@ def _classify(
 
 
 def _plan(
-    project: Project, wanted: list[str], store: Store
+    project: Project, wanted: list[str], store: Store, *, file_only: bool = False
 ) -> tuple[Manifest, list[FileState | _Ready | _Pending]]:
     manifest = read_manifest(project_dir(project))
     planned: list[FileState | _Ready | _Pending] = []
     for path in wanted:
         try:
-            planned.extend(_classify(project, path, manifest, store))
+            planned.extend(
+                _classify(project, path, manifest, store, file_only=file_only)
+            )
         except (NotFoundError, ForbiddenError):
             planned.append(FileState(path, "missing"))
     return manifest, planned
 
 
-def _settle(
-    project: Project,
-    store: Store,
-    manifest: Manifest,
-    ready: list[_Ready],
-    mismatches: set[str],
-    gone: list[str],
-) -> dict[str, FileState]:
-    """Link every ready file, then write the store-link list and the manifest once."""
-    workdir = project_dir(project)
-    for item in ready:
-        _link(project, item.entry.path, store, item.digest)
-    record_store_links(workdir, [item.entry.path for item in ready])
-    fetched = {
-        item.entry.path: item.digest for item in ready if item.entry.hash != item.digest
-    }
-    if fetched or gone:
-        apply_fetched(workdir, fetched, gone)
-    states: dict[str, FileState] = {}
-    for item in ready:
-        header = manifest.sources.get(item.entry.source)
-        states[item.entry.path] = FileState(
-            item.entry.path,
-            "fetched",
-            size=store.size(item.digest),
-            source=item.entry.source,
-            run_id=header.run_id if header else None,
-            mismatch=item.entry.path in mismatches,
-        )
-    return states
-
-
-def _backend_for(db: Session, source: str) -> ComputeBackendRow | None:
-    return db.scalars(
-        sa.select(ComputeBackendRow).where(ComputeBackendRow.name == source)
-    ).first()
-
-
-def _usable_backend(db: Session, source: str) -> ComputeBackend | None:
-    """The backend for `source`; None when it is unknown or inactive."""
-    row = _backend_for(db, source)
-    if row is None or not row.is_active:
-        return None
-    return resolve_backend(row)
-
-
-async def _try_begin(store: Store, digest: str) -> Fill | Busy | None:
-    """One non-waiting claim attempt; a claim won by a cancelled caller is closed."""
-    task = asyncio.ensure_future(asyncio.to_thread(store.begin, digest, wait=False))
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-
-        def _release(done: asyncio.Future[Fill | Busy | None]) -> None:
-            if not done.cancelled() and done.exception() is None:
-                got = done.result()
-                if isinstance(got, Fill):
-                    got.close()
-
-        task.add_done_callback(_release)
-        raise
-
-
-async def _claim(store: Store, digests: list[str]) -> tuple[dict[str, Fill], set[str]]:
-    """Claim each digest in order, polling a busy one without a thread parked on it.
-
-    Returns the fills held and the digests still busy after `files_claim_wait`
-    seconds. The fills are closed if the wait is cancelled or fails.
-    """
-    fills: dict[str, Fill] = {}
-    busy: set[str] = set()
-    deadline = asyncio.get_running_loop().time() + settings.files_claim_wait
-    try:
-        for digest in digests:
-            logged = False
-            while True:
-                got = await _try_begin(store, digest)
-                if got is not BUSY:
-                    break
-                if asyncio.get_running_loop().time() >= deadline:
-                    break
-                if not logged:
-                    logger.debug("Waiting on a busy fetch claim for %s", digest)
-                    logged = True
-                await asyncio.sleep(_CLAIM_POLL_S)
-            if isinstance(got, Fill):
-                fills[digest] = got
-            elif got is BUSY:
-                busy.add(digest)
-    except BaseException:
-        for fill in fills.values():
-            fill.close()
-        raise
-    return fills, busy
-
-
-async def _fetch_source(
-    project: Project,
-    entries: list[ManifestEntry],
-    backend: ComputeBackend,
-    store: Store,
-    manifest: Manifest,
-) -> dict[str, FileState]:
-    """Fetch one source's entries in a single call, claiming each known hash first."""
-    ready: list[_Ready] = []
-    mismatches: set[str] = set()
-    gone: list[str] = []
-    results: dict[str, FileState] = {}
-    outcomes = []
-    to_fetch: list[ManifestEntry] = []
-    with contextlib.ExitStack() as claims:
-        fills, busy = await _claim(store, sorted({e.hash for e in entries if e.hash}))
-        for fill in fills.values():
-            claims.enter_context(fill)
-        claimed = set(fills)
-        for entry in entries:
-            if entry.hash in busy:
-                # Another request is still fetching it; do not hold this one up.
-                results[entry.path] = FileState(
-                    entry.path, "remote", size=entry.size, source=entry.source
-                )
-            elif entry.hash and entry.hash not in claimed:
-                ready.append(_Ready(entry, entry.hash))
-            else:
-                to_fetch.append(entry)
-        if to_fetch:
-            requests = [
-                FetchRequest(path=e.path, hash=e.hash, size=e.size or 0)
-                for e in to_fetch
-            ]
-            outcomes = await backend.fetch(str(project_dir(project)), requests, store)
-    by_path = {o.path: o for o in outcomes}
-    for entry in to_fetch:
-        outcome = by_path.get(entry.path)
-        if outcome is None or outcome.digest is None:
-            gone.append(entry.path)
-            results[entry.path] = FileState(entry.path, "missing", source=entry.source)
-            continue
-        if outcome.expected is not None and outcome.expected != outcome.digest:
-            mismatches.add(entry.path)
-            logger.warning(
-                "Fetched %s from %s hashes to %s, not the indexed %s",
-                entry.path,
-                entry.source,
-                outcome.digest,
-                outcome.expected,
-            )
-        ready.append(_Ready(entry, outcome.digest))
-    results.update(
-        await asyncio.to_thread(
-            _settle, project, store, manifest, ready, mismatches, gone
-        )
-    )
-    return results
-
-
-def _blocked(total: int) -> Literal["too_large", "remote"] | None:
+def _blocked(
+    total: int, cap_bytes: int | None
+) -> Literal["too_large", "remote"] | None:
     if total > settings.files_fetch_cap_mib * _MIB:
         return "too_large"
-    if total > settings.files_inline_fetch_mib * _MIB:
+    if cap_bytes is not None and total > cap_bytes:
         return "remote"
     return None
 
 
-async def materialize(
-    db: Session, project: Project, paths: list[str]
+def _all_live(
+    planned: list[FileState | _Ready | _Pending], run_id: str
+) -> list[FileState]:
+    """The plan with every path not on the hub turned into `live`."""
+    out: list[FileState] = []
+    seen: set[str] = set()
+    for item in planned:
+        if isinstance(item, FileState) and item.state == "present":
+            out.append(item)
+            continue
+        path = item.path if isinstance(item, FileState) else item.entry.path
+        if path not in seen:
+            seen.add(path)
+            out.append(FileState(path, "live", run_id=run_id))
+    return out
+
+
+def _link_ready(
+    project: Project, store: Store, ready: list[_Ready]
+) -> dict[str, FileState]:
+    """Link each store hit and write the manifest, touching no session."""
+    return {
+        item.entry.path: settle_one(
+            project, store, item.entry, item.digest, mismatch=False
+        )
+        for item in ready
+    }
+
+
+def _joined(fill: FileFill, entry: ManifestEntry) -> FileState:
+    return FileState(
+        entry.path,
+        "filling",
+        size=entry.size,
+        source=entry.source,
+        bytes_done=fill.bytes_done,
+        bytes_total=fill.bytes_total,
+        fill_id=str(fill.id),
+    )
+
+
+async def materialize(  # noqa: PLR0912
+    db: Session,
+    project: Project,
+    paths: list[str],
+    *,
+    cap_bytes: int | None = None,
+    file_only: bool = False,
 ) -> list[FileState]:
     """A state per requested path, bringing backend-only files to the hub.
 
-    A directory path expands to a state per file beneath it. While a run is live every
-    path is `live`. The sum of the bytes left to transfer decides between an inline
-    fetch, `remote` (above `files_inline_fetch_mib`) and `too_large` (above
-    `files_fetch_cap_mib`).
+    A directory path expands to a state per file beneath it. Resolution order: a
+    hub-present path is `present`; while a run is live every other path is `live`; a
+    path inside an open fill is `filling` with its progress; a store hit is linked.
+    The sum of the bytes left to transfer then decides: above `files_fetch_cap_mib`
+    `too_large`, above `cap_bytes` `remote`, up to `files_inline_fetch_mib` an inline
+    fetch, above it one background fill per source, answered `filling`.
     """
-    wanted = [_normalize(p) for p in paths]
+    wanted = [normalize(p) for p in paths]
+    store = content_store()
+    # Detached: the settle threads read it, and a Session is not thread-safe.
+    detached = detached_project(project)
+    _, planned = await asyncio.to_thread(
+        _plan, project, wanted, store, file_only=file_only
+    )
+
     live = live_run(db, project)
     if live is not None:
-        return [FileState(p, "live", run_id=str(live.id)) for p in wanted]
-
-    store = content_store()
-    manifest, planned = await asyncio.to_thread(_plan, project, wanted, store)
-
-    pending = {p.entry.path: p.entry for p in planned if isinstance(p, _Pending)}
-    blocked = _blocked(sum(e.size or 0 for e in pending.values()))
+        return _all_live(planned, str(live.id))
 
     results: dict[str, FileState] = {}
-    ready = [p for p in planned if isinstance(p, _Ready)]
+    in_fill = _filling_by_path(open_fills(db, project))
+    ready: list[_Ready] = []
+    pending: dict[str, ManifestEntry] = {}
+    for item in planned:
+        if isinstance(item, FileState):
+            continue
+        fill = in_fill.get(item.entry.path)
+        if fill is not None:
+            results[item.entry.path] = _joined(fill, item.entry)
+        elif isinstance(item, _Ready):
+            ready.append(item)
+        else:
+            pending[item.entry.path] = item.entry
+
     if ready:
-        results.update(
-            await asyncio.to_thread(_settle, project, store, manifest, ready, set(), [])
-        )
+        results.update(await asyncio.to_thread(_link_ready, detached, store, ready))
+    total = sum(e.size or 0 for e in pending.values())
+    blocked = _blocked(total, cap_bytes)
     by_source: dict[str, list[ManifestEntry]] = {}
     for entry in pending.values():
         if blocked is not None:
@@ -504,15 +443,31 @@ async def materialize(
             )
         else:
             by_source.setdefault(entry.source, []).append(entry)
+
+    def live_id() -> str | None:
+        running = live_run(db, project)
+        return None if running is None else str(running.id)
+
+    background = total > settings.files_inline_fetch_mib * _MIB
     for source, entries in by_source.items():
-        backend = _usable_backend(db, source)
+        backend = usable_backend(db, source)
         if backend is None:
             results.update(
                 {e.path: FileState(e.path, "missing", source=source) for e in entries}
             )
+        elif background:
+            fill = start_fill(db, project, source, entries)
+            results.update({e.path: _joined(fill, e) for e in entries})
         else:
             results.update(
-                await _fetch_source(project, entries, backend, store, manifest)
+                await fetch_entries(
+                    detached,
+                    backend,
+                    entries,
+                    store,
+                    claim_wait=settings.files_claim_wait,
+                    running_id=live_id,
+                )
             )
 
     out: list[FileState] = []
@@ -528,23 +483,59 @@ async def materialize(
     return out
 
 
-async def materialize_file(db: Session, project: Project, path: str) -> FileState:
-    """The state of one file; `missing` when the path is not a file."""
-    wanted = _normalize(path)
-    states = await materialize(db, project, [wanted])
+async def materialize_file(
+    db: Session, project: Project, path: str, *, cap_bytes: int | None = None
+) -> FileState:
+    """The state of one file, `missing` for a directory or no file."""
+    wanted = normalize(path)
+    states = await materialize(
+        db, project, [wanted], cap_bytes=cap_bytes, file_only=True
+    )
     return next((s for s in states if s.path == wanted), FileState(wanted, "missing"))
 
 
-async def refresh(db: Session, project: Project, source: str) -> None:
-    """Re-index one source's mirror and replace its manifest entries."""
-    backend = _usable_backend(db, source)
+async def refresh(db: Session, project: Project, source: str) -> SourceHeader:
+    """Re-index one source's mirror and replace its manifest entries.
+
+    The header keeps the last collect's run id and gets `refreshed_at`. Raises
+    `RunInProgressError` while a run is live and `NotFoundError` for an unknown or
+    inactive source.
+    """
+    live = live_run(db, project)
+    if live is not None:
+        raise RunInProgressError(live)
+    backend = usable_backend(db, source)
     if backend is None:
         msg = f"Backend not found: {source}"
         raise NotFoundError(msg)
+    workdir = project_dir(project)
     await index_source(
         backend,
-        project_dir(project),
+        workdir,
         source,
         None,
         settings.files_index_hash_budget,
+        refresh=True,
     )
+    return read_manifest(workdir).sources[source]
+
+
+async def refresh_sources(
+    db: Session, project: Project, sources: list[str] | None
+) -> dict[str, SourceHeader]:
+    """Refresh each named source, or every usable manifest source for None.
+
+    Explicit names are all validated before any is indexed, so an unknown or
+    inactive one raises `NotFoundError` with nothing refreshed. With None, manifest
+    sources whose backend is deleted or inactive are skipped.
+    """
+    if sources is None:
+        listed = list(read_manifest(project_dir(project)).sources)
+        names = [n for n in listed if usable_backend(db, n) is not None]
+    else:
+        names = list(dict.fromkeys(sources))
+        for name in names:
+            if usable_backend(db, name) is None:
+                msg = f"Backend not found: {name}"
+                raise NotFoundError(msg)
+    return {name: await refresh(db, project, name) for name in names}

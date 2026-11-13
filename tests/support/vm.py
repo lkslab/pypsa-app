@@ -49,6 +49,7 @@ async def microvm_runtime(
         tool_memory_mib=1024,
         image=guest_image,
         pixi_dir=str(pixi_dir),
+        store_dir=str(tmp_path_factory.mktemp("store")),
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )

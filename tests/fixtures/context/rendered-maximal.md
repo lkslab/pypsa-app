@@ -21,6 +21,8 @@ never a script: dispatching runs (`run_config`), writing the
 report (`read_report`, `edit_report`, `save_report`), charts (`create_chart`)
 and refs.
 
+Files may live only on the cluster. `read_file` fetches one up to 1 MiB itself; for a larger file or a directory call `fetch_files`, which reports filling with progress for a background fetch, so call it again to check. Fetch before a script reads the path.
+
 Check `git status` and `git diff` first, the tree may carry edits from
 earlier turns. Validate a workflow with `dry_run`, then dispatch it with `run_config`, never the shell, where it is rejected and would time out anyway. While any run on the project is queued
 or running, edits and uploads are refused with

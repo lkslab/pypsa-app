@@ -32,6 +32,9 @@ from pypsa_app.backend.models.networks import (
     VerdictKind,
 )
 from pypsa_app.backend.models.projects import (
+    OPEN_FILL_STATUSES,
+    FileFill,
+    FillStatus,
     Project,
     ProjectMember,
     ProjectRole,
@@ -57,6 +60,7 @@ from pypsa_app.backend.models.study import Study, StudyRun
 
 __all__ = [
     "DEFAULT_SESSION_NAME",
+    "OPEN_FILL_STATUSES",
     "OPEN_STATUSES",
     "AgentMessage",
     "AgentModel",
@@ -68,6 +72,8 @@ __all__ = [
     "ComputeBackendRow",
     "FederatedIdentity",
     "Feedback",
+    "FileFill",
+    "FillStatus",
     "Instance",
     "Job",
     "MessageStatus",

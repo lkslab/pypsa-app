@@ -13,6 +13,7 @@ from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import JobKind
 from pypsa_app.worker.jobs.clone import entry as clone_entry
+from pypsa_app.worker.jobs.fill import entry as fill_entry
 from pypsa_app.worker.jobs.reconcile import entry as reconcile_entry
 from pypsa_app.worker.jobs.run import execute_run
 from pypsa_app.worker.jobs.settle import execute_settle
@@ -41,6 +42,7 @@ _EXECUTORS: dict[JobKind, Callable[[uuid.UUID], object]] = {
     "delivery": deliver,
     "reconcile": reconcile_entry,
     "clone": clone_entry,
+    "fill": fill_entry,
 }
 
 

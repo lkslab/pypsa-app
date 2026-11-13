@@ -20,6 +20,8 @@ from pypsa_app.backend.services.runs.compute import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from runner.contentstore import Store
     from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
 
@@ -67,6 +69,9 @@ class HubMirror:
         workdir: str,  # noqa: ARG002 matches Mirror interface
         requests: list[FetchRequest],  # noqa: ARG002 matches Mirror interface
         store: Store,  # noqa: ARG002 matches Mirror interface
+        *,
+        on_progress: Callable[[int], None] | None = None,  # noqa: ARG002 matches Mirror interface
+        discard_mismatch: bool = False,  # noqa: ARG002 matches Mirror interface
     ) -> list[FetchOutcome]:
         """Every file is already on the hub, nothing to fetch."""
         return []

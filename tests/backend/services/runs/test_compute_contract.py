@@ -114,6 +114,7 @@ async def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellB
     vm = VmSettings(
         image=guest_image,
         pixi_dir=str(pixi_dir),
+        store_dir=str(tmp_path / "store"),
         run_cpus=1,
         run_memory_mib=1024,
     )

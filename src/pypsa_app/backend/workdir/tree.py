@@ -240,6 +240,44 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     return entries
 
 
+def walk_visible(project: Project, rel_dir: str) -> list[tuple[str, Path]]:
+    """The visible files beneath a workdir directory, as (path relative to it, target).
+
+    Follows the sanctioned links into the cache and the store, skips dot segments and
+    anything containment refuses, and visits each real directory once.
+    """
+    out: list[tuple[str, Path]] = []
+    seen: set[Path] = set()
+
+    def walk(rel: str) -> None:
+        try:
+            real = resolve_visible(project, rel, must_exist=True)
+        except (NotFoundError, ForbiddenError, FileNotFoundError):
+            return
+        if real in seen:
+            return
+        seen.add(real)
+        try:
+            children = list_workdir(project, rel)
+        except (NotFoundError, ForbiddenError, FileNotFoundError):
+            return
+        for child in children:
+            if child.kind == "dir":
+                walk(child.path)
+                continue
+            try:
+                target = resolve_visible(project, child.path, must_exist=True)
+            except (NotFoundError, ForbiddenError, FileNotFoundError):
+                continue
+            if target.is_file():
+                out.append(
+                    (Path(child.path).relative_to(rel_dir or ".").as_posix(), target)
+                )
+
+    walk(rel_dir)
+    return out
+
+
 def resolve_workdir_file(project: Project, rel_path: str) -> Path:
     """Resolve a key to an existing file inside the workdir."""
     return resolve_visible(project, rel_path, must_exist=True)
