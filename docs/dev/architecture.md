@@ -740,6 +740,7 @@ Transport implementations, local files and process execution exposed eagerly.
 
 The microVM transport lives in `runner.vm`, outside this package, so importing this package never loads the microVM SDK.
 
+- `cache_dedup.py`: The cluster dedup pass over Snakemake's output cache, one shell run per collect.
 - `local_files.py`: Host-side files, commands and the launch window shared by local transports.
 - `process.py`: Transport that runs commands and touches files on the local machine.
 - `slurm_ssh.py`: `SlurmSshTransport`: a slurm-ssh login node as a runner `Transport`.

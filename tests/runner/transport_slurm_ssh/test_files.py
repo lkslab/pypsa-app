@@ -15,14 +15,13 @@ import pytest
 from runner.contentstore import DirectoryStore
 from runner.errors import TransportError
 from runner.mirrorfiles import FetchRequest
-from runner.transports.slurm_ssh import _SHA_LINE, _parse_memo
+from runner.transports.slurm_ssh import _SHA_LINE, SlurmSshTransport, _parse_memo
 from tests.runner.transport_slurm_ssh.helpers import needs_gnu_rsync
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from runner.mirrorfiles import MirrorEntry
-    from runner.transports.slurm_ssh import SlurmSshTransport
 
 pytestmark = pytest.mark.skipif(
     shutil.which("rsync") is None, reason="rsync is not installed"
@@ -37,6 +36,17 @@ def _sha(data: bytes) -> str:
 
 def _by_path(entries: list[MirrorEntry]) -> dict[str, MirrorEntry]:
     return {e.path: e for e in entries}
+
+
+@pytest.fixture(autouse=True)
+def no_dedup_pass(remote_root: Path) -> None:
+    """Keep the cache dedup pass, tested in `test_dedup`, off the hand-made cache.
+
+    A file where the pass wants its scratch directory makes it skip.
+    """
+    cache = remote_root / ".cache"
+    cache.mkdir(exist_ok=True)
+    (cache / ".dedup-tmp").write_text("")
 
 
 @pytest.fixture
@@ -160,6 +170,105 @@ async def test_two_links_to_one_output_cache_key_get_one_hash(
     entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
     assert entries["three.nc"].hash == digest
     assert len(hash_counter.read_text().split()) == 1
+
+
+KEY = "a" * 64
+KEY2 = "b" * 64
+KEY3 = "c" * 64
+
+
+def _pointer(
+    remote_root: Path, rel: str, data: bytes, *, size: int | None = None
+) -> str:
+    """Write the pointer for cache path `rel` by hand, return the digest it names."""
+    digest = _sha(data)
+    path = remote_root / ".cache" / "index" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{digest} {len(data) if size is None else size}\n")
+    return digest
+
+
+def _entry(remote_root: Path, rel: str, data: bytes) -> Path:
+    path = remote_root / ".cache" / "output-cache" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+async def test_a_pointer_serves_the_hash_of_a_file_and_a_directory_entry(
+    rig: tuple[SlurmSshTransport, Path],
+    workdir: Path,
+    remote_root: Path,
+    hash_counter: Path,
+) -> None:
+    transport, mirror = rig
+    (mirror / "one.nc").symlink_to(_entry(remote_root, f"{KEY}.nc", b"file entry"))
+    _entry(remote_root, f"{KEY2}/sub/b.nc", b"inside a dir")
+    (mirror / "results").mkdir()
+    (mirror / "results" / "d").symlink_to(
+        remote_root / ".cache" / "output-cache" / KEY2
+    )
+    file_digest = _pointer(remote_root, f"{KEY}.nc", b"file entry")
+    dir_digest = _pointer(remote_root, f"{KEY2}/sub/b.nc", b"inside a dir")
+
+    entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert entries["one.nc"].hash == file_digest
+    assert entries["results/d/sub/b.nc"].hash == dir_digest
+    assert not hash_counter.exists()
+
+
+async def test_a_pointer_of_another_size_falls_back_to_hashing(
+    rig: tuple[SlurmSshTransport, Path],
+    workdir: Path,
+    remote_root: Path,
+    hash_counter: Path,
+) -> None:
+    transport, mirror = rig
+    (mirror / "one.nc").symlink_to(_entry(remote_root, f"{KEY}.nc", b"file entry"))
+    _pointer(remote_root, f"{KEY}.nc", b"something else", size=99)
+
+    entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert entries["one.nc"].hash == _sha(b"file entry")
+    assert len(hash_counter.read_text().split()) == 1
+
+
+async def test_a_directory_entry_file_without_a_pointer_uses_the_cache_memo(
+    rig: tuple[SlurmSshTransport, Path],
+    workdir: Path,
+    remote_root: Path,
+    hash_counter: Path,
+) -> None:
+    transport, mirror = rig
+    _entry(remote_root, f"{KEY2}/a.nc", b"no pointer")
+    (mirror / "d").symlink_to(remote_root / ".cache" / "output-cache" / KEY2)
+
+    first = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+    (mirror / ".pypsa-app" / "index-memo.tsv").unlink(missing_ok=True)
+    second = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert first["d/a.nc"].hash == second["d/a.nc"].hash == _sha(b"no pointer")
+    assert len(hash_counter.read_text().split()) == 1
+    memo = (remote_root / ".cache" / "pypsa-app-hashes.tsv").read_text()
+    assert memo.startswith(f"{KEY2}/a.nc\t")
+
+
+async def test_two_directory_entries_holding_one_name_keep_their_own_hashes(
+    rig: tuple[SlurmSshTransport, Path], workdir: Path, remote_root: Path
+) -> None:
+    transport, mirror = rig
+    _entry(remote_root, f"{KEY2}/f.nc", b"first")
+    _entry(remote_root, f"{KEY3}/f.nc", b"second")
+    (mirror / "x").symlink_to(remote_root / ".cache" / "output-cache" / KEY2)
+    (mirror / "y").symlink_to(remote_root / ".cache" / "output-cache" / KEY3)
+
+    await transport.index(str(workdir), hash_budget=BUDGET)
+    (mirror / ".pypsa-app" / "index-memo.tsv").unlink(missing_ok=True)
+    entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert entries["x/f.nc"].hash == _sha(b"first")
+    assert entries["y/f.nc"].hash == _sha(b"second")
 
 
 async def test_a_zero_hash_budget_yields_hashless_entries(

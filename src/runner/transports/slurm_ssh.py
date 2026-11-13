@@ -44,6 +44,7 @@ from runner.pixi import (
     lock_hash,
 )
 from runner.transport import CommandResult, Transport
+from runner.transports.cache_dedup import dedup_command, parse_report
 from runner.transports.ssh import DEFAULT_RUN_TIMEOUT, PROBE_TIMEOUT
 
 if TYPE_CHECKING:
@@ -97,6 +98,8 @@ INDEX_EXCLUDES: tuple[str, ...] = (*PULL_EXCLUDES, "/.snakemake/", "/.pixi/")
 _MEMO_FILE = "index-memo.tsv"
 _TODO_FILE = "index-todo"
 _OUTPUT_CACHE = ".cache/output-cache"
+# The dedup pass's pointer tree, beside the engine's directory.
+_CACHE_INDEX = ".cache/index"
 _CACHE_MEMO = ".cache/pypsa-app-hashes.tsv"
 _INDEX_TIMEOUT = 600.0
 _FETCH_TIMEOUT = 3600.0
@@ -318,6 +321,42 @@ def _parse_listing(stdout: str) -> list[_Listed]:
         if rec.kind in {"f", "d"}:
             listed.append(rec)
     return listed
+
+
+def _cache_rel(
+    rec: _Listed, mirror: str, cache_root: str, dir_links: dict[str, str]
+) -> str | None:
+    """`rec`'s path inside the output cache, or None when it resolves elsewhere.
+
+    A link resolves by its own target, any other file by its nearest symlinked
+    ancestor directory in the listing.
+    """
+    if rec.link_target is not None:
+        base, target, rest = rec.path, rec.link_target, ""
+    else:
+        base = posixpath.dirname(rec.path)
+        while base and base not in dir_links:
+            base = posixpath.dirname(base)
+        if not base:
+            return None
+        target, rest = dir_links[base], rec.path[len(base) + 1 :]
+    resolved = posixpath.normpath(
+        posixpath.join(mirror, posixpath.dirname(base), target, rest)
+    )
+    return (
+        resolved.removeprefix(cache_root) if resolved.startswith(cache_root) else None
+    )
+
+
+def _parse_pointers(stdout: str) -> dict[str, tuple[str, int]]:
+    """Hash and size by cache path from `path\\0content\\0` pairs, bad ones dropped."""
+    fields = stdout.split("\0")
+    pointers: dict[str, tuple[str, int]] = {}
+    for path, content in zip(fields[0:-1:2], fields[1::2], strict=False):
+        digest, _, size = content.strip().partition(" ")
+        if is_digest(digest) and size.isdigit():
+            pointers[path.removeprefix("./")] = (digest, int(size))
+    return pointers
 
 
 def _safe_relative(path: str) -> bool:
@@ -708,7 +747,10 @@ class SlurmSshTransport(Transport):
             msg = f"the mirror {mirror} is missing on the cluster"
             raise TransportError(msg)
         listed = _parse_listing(found.stdout)
-        hashes = await self._hashes(workdir, mirror, listed, hash_budget)
+        started = time.monotonic()
+        await self._dedup_cache(hash_budget)
+        remaining = max(0.0, hash_budget - (time.monotonic() - started))
+        hashes = await self._hashes(workdir, mirror, listed, remaining)
         return [
             MirrorEntry(
                 path=rec.path,
@@ -727,6 +769,35 @@ class SlurmSshTransport(Transport):
             for rec in sorted(listed, key=lambda r: r.path)
         ]
 
+    async def _dedup_cache(self, budget: float) -> None:
+        """Run the output cache's dedup pass within `budget`, a failure only logged."""
+        if budget <= 0:
+            return
+        cache_root = posixpath.dirname(f"{await self.remote_root()}/{_OUTPUT_CACHE}")
+        try:
+            result = await self._session.run(
+                dedup_command(cache_root, budget),
+                check=False,
+                timeout=budget + _SSH_MARGIN,
+            )
+        except TransportError:
+            logger.warning("the output cache dedup pass failed", exc_info=True)
+            return
+        report = parse_report(result.stdout)
+        if result.exit_status not in {0, _TIMEOUT_EXIT}:
+            logger.warning(
+                "the output cache dedup pass exited %s: %s, after %s",
+                result.exit_status,
+                result.stderr.strip()[-_FAILURE_TAIL:],
+                report,
+            )
+        elif report.skip_reason is not None:
+            logger.warning(
+                "skipped the output cache dedup pass: %s", report.skip_reason
+            )
+        else:
+            logger.info("output cache dedup pass: %s", report)
+
     async def _hashes(
         self, workdir: str, mirror: str, listed: list[_Listed], hash_budget: float
     ) -> dict[str, str]:
@@ -737,15 +808,28 @@ class SlurmSshTransport(Transport):
         files = [rec for rec in listed if rec.kind == "f"]
         if not files:
             return {}
+        dir_links = {
+            rec.path: rec.link_target
+            for rec in listed
+            if rec.kind == "d" and rec.link_target is not None
+        }
         try:
-            return await self._hash_files(workdir, mirror, files, hash_budget)
+            return await self._hash_files(
+                workdir, mirror, files, dir_links, hash_budget
+            )
         except TransportError:
             logger.warning("hashing the mirror of %s failed", workdir, exc_info=True)
             return {}
 
     async def _hash_files(
-        self, workdir: str, mirror: str, files: list[_Listed], hash_budget: float
+        self,
+        workdir: str,
+        mirror: str,
+        files: list[_Listed],
+        dir_links: dict[str, str],
+        hash_budget: float,
     ) -> dict[str, str]:
+        """Hashes from the cache pointers first, then the memos, then `sha256sum`."""
         root = await self.remote_root()
         cache_root = f"{root}/{_OUTPUT_CACHE}/"
         memo_path = f"{workdir}/{control.APP_DIR}/{_MEMO_FILE}"
@@ -757,20 +841,26 @@ class SlurmSshTransport(Transport):
         )
         own_text, _, cache_text = read.stdout.partition("\0")
         own, cache = _parse_memo(own_text), _parse_memo(cache_text)
+        cache_rels: dict[str, str] = {}
+        for rec in files:
+            rel = _cache_rel(rec, mirror, cache_root, dir_links)
+            if rel is not None:
+                cache_rels[rec.path] = rel
+        pointers = await self._read_pointers(set(cache_rels.values()))
 
         def key_of(rec: _Listed) -> tuple[str, bool]:
             """The memo key of `rec`, and whether it is a cache-key one."""
-            if rec.link_target is not None:
-                resolved = posixpath.normpath(
-                    posixpath.join(mirror, posixpath.dirname(rec.path), rec.link_target)
-                )
-                if resolved.startswith(cache_root):
-                    return posixpath.basename(resolved), True
-            return rec.path, False
+            rel = cache_rels.get(rec.path)
+            return (rec.path, False) if rel is None else (rel, True)
 
         found: dict[str, str] = {}
-        todo: dict[tuple[str, bool], _Listed] = {}
         for rec in files:
+            pointer = pointers.get(cache_rels.get(rec.path, ""))
+            if pointer is not None and str(pointer[1]) == rec.size:
+                found[rec.path] = pointer[0]
+        rest = [rec for rec in files if rec.path not in found]
+        todo: dict[tuple[str, bool], _Listed] = {}
+        for rec in rest:
             key, cached = key_of(rec)
             hit = (cache if cached else own).get(key)
             if hit is not None and (hit.size, hit.mtime) == (rec.size, rec.mtime):
@@ -785,7 +875,7 @@ class SlurmSshTransport(Transport):
                 digest = done.get(rec.path)
                 if digest is not None:
                     (cache if cached else own)[key] = _Memo(rec.size, rec.mtime, digest)
-        for rec in files:
+        for rec in rest:
             key, cached = key_of(rec)
             memo = (cache if cached else own).get(key)
             if memo is not None and (memo.size, memo.mtime) == (rec.size, rec.mtime):
@@ -798,6 +888,23 @@ class SlurmSshTransport(Transport):
         )
         await self._write_memo(cache_memo_path, cache_text, _render_memo(cache))
         return found
+
+    async def _read_pointers(self, rels: set[str]) -> dict[str, tuple[str, int]]:
+        """The dedup pass's pointers for the cache paths `rels` that have one."""
+        if not rels:
+            return {}
+        index = f"{await self.remote_root()}/{_CACHE_INDEX}"
+        script = (
+            'for p; do [ -f "$p" ] && c=$(cat "$p") && '
+            'printf \'%s\\0%s\\0\' "$p" "$c"; done'
+        )
+        result = await self._session.run(
+            f"cd {shlex.quote(index)} 2>/dev/null || exit 0; "
+            f"xargs -0 sh -c {shlex.quote(script)} sh",
+            stdin="".join(f"./{rel}\0" for rel in sorted(rels)).encode(),
+            check=False,
+        )
+        return _parse_pointers(result.stdout)
 
     async def _write_memo(self, path: str, old: str, text: str) -> None:
         """Replace the memo at `path` with `text` atomically, when it changed."""
