@@ -47,7 +47,11 @@ export function OutputsTab({
           </div>
         )}
         <div>
-          <div className="mb-2 text-sm font-medium">Workdir files</div>
+          {/* The tree lists the project's files as they are now, not this run's. */}
+          <div className="mb-2 text-sm font-medium">
+            Project files{" "}
+            <span className="font-normal text-muted-foreground">current files of the project</span>
+          </div>
           <WorkdirTree projectId={projectId} live={live} />
         </div>
       </div>
