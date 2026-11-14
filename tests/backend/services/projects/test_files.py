@@ -592,3 +592,335 @@ async def test_too_large_still_wins_over_filling_for_the_rest(door) -> None:
 
     assert states(result) == {"a.nc": "filling", "big.nc": "too_large"}
     assert count(db, FileFill) == 1
+
+
+def add_source(project: Project, source: str, paths: dict[str, int]) -> None:
+    """Manifest entries of `source`, a backend the hub has no row for."""
+    from pypsa_app.backend.workdir.manifest import replace_source
+    from runner.mirrorfiles import MirrorEntry
+
+    entries = [
+        MirrorEntry(
+            path=p, kind="file", size=n, mtime=0, hash=sha(p.encode()), link_target=None
+        )
+        for p, n in paths.items()
+    ]
+    replace_source(project_dir(project), source, None, entries, NOW)
+
+
+def put_store(content: bytes) -> None:
+    src = content_store().tmp_dir() / uuid.uuid4().hex
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_bytes(content)
+    content_store().put(src, move=True)
+
+
+async def test_the_answer_keeps_request_order_and_collapses_duplicates(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"a.nc": b"a", "b.nc": b"b", "c.nc": b"cc"})
+    put_store(b"cc")
+
+    result = await files.materialize(
+        db, project, ["b.nc", "a.nc", "c.nc", "b.nc", "c.nc"]
+    )
+
+    assert [(s.path, s.state) for s in result] == [
+        ("b.nc", "fetched"),
+        ("a.nc", "fetched"),
+        ("c.nc", "fetched"),
+    ]
+    assert sorted(fake.fetched) == [["a.nc"], ["b.nc"]]
+
+
+async def test_a_directory_and_a_file_beneath_it_requested_together(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"d/x.nc": b"x", "d/y.nc": b"y"})
+
+    result = await files.materialize(db, project, ["d", "d/x.nc"])
+
+    assert [(s.path, s.state) for s in result] == [
+        ("d/x.nc", "fetched"),
+        ("d/y.nc", "fetched"),
+    ]
+
+
+async def test_a_hub_present_file_requested_twice_is_not_collapsed(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"d/a.nc": b"a", "d/b.nc": b"b"})
+    put_file(project, "d/a.nc", b"hub")
+
+    result = await files.materialize(db, project, ["d", "d/a.nc"])
+
+    assert [(s.path, s.state, s.size) for s in result] == [
+        ("d/a.nc", "present", 3),
+        ("d/b.nc", "fetched", 1),
+        ("d/a.nc", "present", 3),
+    ]
+
+
+async def test_file_only_answers_missing_for_a_directory_or_no_file(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"d/x.nc": b"x", "f.nc": b"f"})
+    put_file(project, "h/x.csv")
+
+    assert (await files.materialize_file(db, project, "d")).state == "missing"
+    assert (await files.materialize_file(db, project, "h")).state == "missing"
+    assert (await files.materialize_file(db, project, "nowhere.nc")).state == "missing"
+    assert (await files.materialize_file(db, project, "f.nc")).state == "fetched"
+    assert (await files.materialize_file(db, project, "h/x.csv")).state == "present"
+    assert fake.fetched == [["f.nc"]]
+
+
+async def test_a_source_without_a_backend_is_missing_beside_a_fetch(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"a.nc": b"a", "b.nc": b"b"})
+    add_source(project, "gone", {"z.nc": 1})
+
+    result = await files.materialize(db, project, ["a.nc", "z.nc", "b.nc"])
+
+    assert [(s.path, s.state, s.source) for s in result] == [
+        ("a.nc", "fetched", "slurm"),
+        ("z.nc", "missing", "gone"),
+        ("b.nc", "fetched", "slurm"),
+    ]
+    assert sorted(fake.fetched) == [["a.nc"], ["b.nc"]]
+
+
+async def test_a_path_that_fails_classification_is_one_missing(door, tmp_path) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"a.nc": b"a"})
+    outside = tmp_path / "outside.nc"
+    outside.write_bytes(b"secret")
+    (project_dir(project) / "escape.nc").symlink_to(outside)
+
+    result = await files.materialize(db, project, ["escape.nc", "../up.nc", "a.nc"])
+
+    assert [(s.path, s.state) for s in result] == [
+        ("escape.nc", "missing"),
+        ("../up.nc", "missing"),
+        ("a.nc", "fetched"),
+    ]
+
+
+async def test_a_live_run_turns_a_missing_path_into_live(door) -> None:
+    db, project, _fake = door
+    put_file(project, "here.csv")
+    run = add_live_run(db, project)
+
+    result = await files.materialize(db, project, ["nothing.nc", "here.csv"])
+
+    assert result == [
+        files.FileState("nothing.nc", "live", run_id=str(run.id)),
+        files.FileState("here.csv", "present", size=1),
+    ]
+
+
+async def test_listing_and_fetch_agree_on_hidden_files_and_dir_links(door) -> None:
+    from pypsa_app.backend.workdir.manifest import replace_source
+    from runner.mirrorfiles import MirrorEntry
+
+    db, project, fake = door
+    fake.remote_files.update({"d/a.nc": b"a", "d/.h.nc": b"h"})
+
+    def entry(path: str, kind: str, size: int | None) -> MirrorEntry:
+        digest = sha(fake.remote_files[path]) if path in fake.remote_files else None
+        return MirrorEntry(
+            path=path, kind=kind, size=size, mtime=0, hash=digest, link_target=None
+        )
+
+    replace_source(
+        project_dir(project),
+        "slurm",
+        None,
+        [
+            entry("d/a.nc", "file", 1),
+            entry("d/.h.nc", "file", 1),
+            entry("d/l", "symlink", None),
+        ],
+        NOW,
+    )
+
+    assert names(files.index(db, project, "d")) == [("a.nc", "file", "remote", 1)]
+    result = await files.materialize(db, project, ["d", "d/l", "d/.h.nc"])
+    assert [(s.path, s.state) for s in result] == [
+        ("d/a.nc", "fetched"),
+        ("d/l", "missing"),
+        ("d/.h.nc", "missing"),
+    ]
+    assert fake.fetched == [["d/a.nc"]]
+
+
+def m_entry(path: str, size: int | None = 10, source: str = "slurm"):
+    from pypsa_app.backend.workdir.manifest import ManifestEntry
+
+    return ManifestEntry(
+        path=path,
+        kind="file",
+        size=size,
+        mtime=0,
+        hash=sha(path.encode()),
+        link_target=None,
+        source=source,
+    )
+
+
+def pending(path: str, size: int | None = 10, source: str = "slurm") -> files._Pending:
+    return files._Pending(m_entry(path, size, source))
+
+
+def hit(path: str) -> files._Ready:
+    entry = m_entry(path)
+    return files._Ready(entry, entry.hash or "")
+
+
+PROGRESS = files.FillProgress("f1", 3, 30)
+CAPS = {"cap_bytes": None, "fetch_cap_bytes": 1000, "inline_bytes": 100}
+
+
+def summary(r: files.Resolution) -> tuple:
+    return (
+        None if r.answer is None else [(s.path, s.state) for s in r.answer],
+        {p: s.state for p, s in r.settled.items()},
+        [i.entry.path for i in r.ready],
+        {src: [e.path for e in es] for src, es in r.fetch.items()},
+        r.background,
+    )
+
+
+present = files.FileState("h.csv", "present", size=1)
+missing = files.FileState("x.nc", "missing")
+
+
+@pytest.mark.parametrize(
+    ("planned", "filling", "kwargs", "expected"),
+    [
+        pytest.param(
+            [present, pending("a")],
+            {},
+            {"live": "r"},
+            ([("h.csv", "present"), ("a", "live")], {}, [], {}, False),
+            id="present-plus-live",
+        ),
+        pytest.param(
+            [missing],
+            {},
+            {"live": "r"},
+            ([("x.nc", "live")], {}, [], {}, False),
+            id="missing-plus-live",
+        ),
+        pytest.param(
+            [hit("a"), hit("a")],
+            {},
+            {"live": "r"},
+            ([("a", "live")], {}, [], {}, False),
+            id="store-hit-plus-live-once",
+        ),
+        pytest.param(
+            [hit("a")],
+            {"a": PROGRESS},
+            {},
+            (None, {"a": "filling"}, [], {}, False),
+            id="filling-beats-store-hit",
+        ),
+        pytest.param(
+            [hit("a")], {}, {}, (None, {}, ["a"], {}, False), id="store-hit-is-ready"
+        ),
+        pytest.param(
+            [pending("a")],
+            {},
+            {},
+            (None, {}, [], {"slurm": ["a"]}, False),
+            id="under-every-cap-inline",
+        ),
+        pytest.param(
+            [pending("a", 101)],
+            {},
+            {},
+            (None, {}, [], {"slurm": ["a"]}, True),
+            id="above-inline-background",
+        ),
+        pytest.param(
+            [pending("a", 50)],
+            {},
+            {"cap_bytes": 49},
+            (None, {"a": "remote"}, [], {}, False),
+            id="above-cap-remote",
+        ),
+        pytest.param(
+            [pending("a", 1001)],
+            {},
+            {"cap_bytes": 10},
+            (None, {"a": "too_large"}, [], {}, False),
+            id="above-fetch-cap-too-large",
+        ),
+        pytest.param(
+            [pending("a", 900), pending("b", 900)],
+            {"a": PROGRESS},
+            {},
+            (None, {"a": "filling"}, [], {"slurm": ["b"]}, True),
+            id="filling-not-summed",
+        ),
+        pytest.param(
+            [pending("a", 600), pending("a", 600)],
+            {},
+            {},
+            (None, {}, [], {"slurm": ["a"]}, True),
+            id="duplicate-counted-once",
+        ),
+        pytest.param(
+            [pending("a", source="s2"), pending("b"), pending("c", source="s2")],
+            {},
+            {},
+            (None, {}, [], {"s2": ["a", "c"], "slurm": ["b"]}, False),
+            id="sources-first-seen",
+        ),
+        pytest.param(
+            [pending("a", None)],
+            {},
+            {"cap_bytes": 0},
+            (None, {}, [], {"slurm": ["a"]}, False),
+            id="unknown-size-counts-zero",
+        ),
+    ],
+)
+def test_resolve_rule_table(planned, filling, kwargs, expected) -> None:
+    args = {**CAPS, "live": None, **kwargs}
+
+    assert summary(files.resolve(planned, filling, **args)) == expected
+
+
+def test_resolve_carries_size_source_and_progress() -> None:
+    result = files.resolve(
+        [pending("a", 600, "s2"), pending("b", 600)],
+        {"a": PROGRESS},
+        **{**CAPS, "fetch_cap_bytes": 500},
+        live=None,
+    )
+
+    assert result.settled == {
+        "a": files.FileState(
+            "a",
+            "filling",
+            size=600,
+            source="s2",
+            bytes_done=3,
+            bytes_total=30,
+            fill_id="f1",
+        ),
+        "b": files.FileState("b", "too_large", size=600, source="slurm"),
+    }
+
+
+def test_in_request_order_collapses_all_but_planned_states() -> None:
+    planned = [pending("b"), present, hit("a"), pending("b"), present, hit("a")]
+    results = {
+        "a": files.FileState("a", "fetched"),
+        "b": files.FileState("b", "remote"),
+    }
+
+    assert [(s.path, s.state) for s in files._in_request_order(planned, results)] == [
+        ("b", "remote"),
+        ("h.csv", "present"),
+        ("a", "fetched"),
+        ("h.csv", "present"),
+    ]

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import posixpath
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from pypsa_app.backend.errors import (
@@ -41,6 +41,7 @@ from pypsa_app.backend.workdir.paths import content_store, project_dir
 from pypsa_app.backend.workdir.tree import list_workdir, walk_visible
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from sqlalchemy.orm import Session
@@ -175,20 +176,39 @@ def _is_file(entry: ManifestEntry) -> bool:
     return entry.kind == "file" or (entry.kind == "symlink" and entry.size is not None)
 
 
+def _listed(entry: ManifestEntry) -> bool:
+    """A visible entry that is not a link to a directory."""
+    return _visible(entry.path) and not (entry.kind == "symlink" and entry.size is None)
+
+
 def _manifest_files(manifest: Manifest) -> dict[str, ManifestEntry]:
-    return {e.path: e for e in manifest.entries if _is_file(e) and _visible(e.path)}
+    return {e.path: e for e in manifest.entries if _listed(e) and _is_file(e)}
 
 
 def is_beneath(path: str, parent: str) -> bool:
     return parent == "" or path.startswith(parent + "/")
 
 
-def _filling_by_path(fills: list[FileFill]) -> dict[str, FileFill]:
+@dataclass(frozen=True)
+class FillProgress:
+    """The progress of an open fill, detached from its row."""
+
+    fill_id: str
+    bytes_done: int
+    bytes_total: int
+
+    @classmethod
+    def of(cls, fill: FileFill) -> FillProgress:
+        return cls(str(fill.id), fill.bytes_done, fill.bytes_total)
+
+
+def _filling_by_path(fills: list[FileFill]) -> dict[str, FillProgress]:
     """Each path of an open fill to the oldest fill that holds it."""
-    out: dict[str, FileFill] = {}
+    out: dict[str, FillProgress] = {}
     for fill in fills:
+        progress = FillProgress.of(fill)
         for path in fill.paths:
-            out.setdefault(path, fill)
+            out.setdefault(path, progress)
     return out
 
 
@@ -202,9 +222,7 @@ def index(db: Session, project: Project, dir: str) -> DoorListing:  # noqa: A002
     known_dir = here == ""
     prefix = here + "/" if here else ""
     for entry in manifest.entries:
-        if not _visible(entry.path) or (
-            entry.kind == "symlink" and not _is_file(entry)
-        ):
+        if not _listed(entry):
             continue
         if entry.path == here and entry.kind == "dir":
             known_dir = True
@@ -283,16 +301,16 @@ def _hub_states(project: Project, path: str, hub: Path) -> list[FileState]:
 def _classify(
     project: Project,
     path: str,
-    manifest: Manifest,
+    files: dict[str, ManifestEntry],
     store: Store,
     *,
     file_only: bool = False,
 ) -> list[FileState | _Ready | _Pending]:
     """One requested path as ready states, store hits and fetches still to do.
 
-    With `file_only` a directory is `missing`: only the exact file is classified.
+    `files` is the manifest's listed files by path. With `file_only` a directory is
+    `missing`: only the exact file is classified.
     """
-    files = _manifest_files(manifest)
     hub = on_hub(project, path)
     if file_only:
         if hub is not None:
@@ -301,11 +319,13 @@ def _classify(
             return [FileState(path, "missing")]
         if path not in files:
             return [FileState(path, "missing")]
-    beneath = [e for p, e in files.items() if is_beneath(p, path)] if path else []
-    if hub is not None and not (hub.is_dir() and beneath):
-        return [*_hub_states(project, path, hub)]
-    if hub is None and path in files:
         beneath = [files[path]]
+    else:
+        beneath = [e for p, e in files.items() if is_beneath(p, path)] if path else []
+        if hub is not None and not (hub.is_dir() and beneath):
+            return [*_hub_states(project, path, hub)]
+        if hub is None and path in files:
+            beneath = [files[path]]
     if not beneath:
         return [FileState(path, "missing")]
     out: list[FileState | _Ready | _Pending] = []
@@ -323,23 +343,21 @@ def _classify(
 
 def _plan(
     project: Project, wanted: list[str], store: Store, *, file_only: bool = False
-) -> tuple[Manifest, list[FileState | _Ready | _Pending]]:
-    manifest = read_manifest(project_dir(project))
+) -> list[FileState | _Ready | _Pending]:
+    files = _manifest_files(read_manifest(project_dir(project)))
     planned: list[FileState | _Ready | _Pending] = []
     for path in wanted:
         try:
-            planned.extend(
-                _classify(project, path, manifest, store, file_only=file_only)
-            )
+            planned.extend(_classify(project, path, files, store, file_only=file_only))
         except (NotFoundError, ForbiddenError):
             planned.append(FileState(path, "missing"))
-    return manifest, planned
+    return planned
 
 
 def _blocked(
-    total: int, cap_bytes: int | None
+    total: int, cap_bytes: int | None, fetch_cap_bytes: int
 ) -> Literal["too_large", "remote"] | None:
-    if total > settings.files_fetch_cap_mib * _MIB:
+    if total > fetch_cap_bytes:
         return "too_large"
     if cap_bytes is not None and total > cap_bytes:
         return "remote"
@@ -363,6 +381,94 @@ def _all_live(
     return out
 
 
+def _joined(fill: FillProgress, entry: ManifestEntry) -> FileState:
+    return FileState(
+        entry.path,
+        "filling",
+        size=entry.size,
+        source=entry.source,
+        bytes_done=fill.bytes_done,
+        bytes_total=fill.bytes_total,
+        fill_id=fill.fill_id,
+    )
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """What a plan settles to, and the work left to bring the rest to the hub."""
+
+    # Set only under a live run, and then the whole reply.
+    answer: list[FileState] | None = None
+    # The filling, too_large and remote states, which need no work.
+    settled: dict[str, FileState] = field(default_factory=dict)
+    ready: list[_Ready] = field(default_factory=list)
+    # Entries to fetch, by source in first-seen order.
+    fetch: dict[str, list[ManifestEntry]] = field(default_factory=dict)
+    background: bool = False
+
+
+def resolve(
+    planned: list[FileState | _Ready | _Pending],
+    filling: Mapping[str, FillProgress],
+    *,
+    live: str | None,
+    cap_bytes: int | None,
+    fetch_cap_bytes: int,
+    inline_bytes: int,
+) -> Resolution:
+    """Settle a plan by precedence: present, live, filling, store hit, then fetch.
+
+    `live` is the id of a live run, if any. The bytes still to fetch decide the rest:
+    above `fetch_cap_bytes` `too_large`, above `cap_bytes` `remote`, else a fetch, in
+    the background above `inline_bytes`.
+    """
+    if live is not None:
+        return Resolution(answer=_all_live(planned, live))
+    settled: dict[str, FileState] = {}
+    ready: list[_Ready] = []
+    pending: dict[str, ManifestEntry] = {}
+    for item in planned:
+        if isinstance(item, FileState):
+            continue
+        progress = filling.get(item.entry.path)
+        if progress is not None:
+            settled[item.entry.path] = _joined(progress, item.entry)
+        elif isinstance(item, _Ready):
+            ready.append(item)
+        else:
+            pending[item.entry.path] = item.entry
+
+    total = sum(e.size or 0 for e in pending.values())
+    blocked = _blocked(total, cap_bytes, fetch_cap_bytes)
+    if blocked is not None:
+        for entry in pending.values():
+            settled[entry.path] = FileState(
+                entry.path, blocked, size=entry.size, source=entry.source
+            )
+        return Resolution(settled=settled, ready=ready)
+    fetch: dict[str, list[ManifestEntry]] = {}
+    for entry in pending.values():
+        fetch.setdefault(entry.source, []).append(entry)
+    return Resolution(
+        settled=settled, ready=ready, fetch=fetch, background=total > inline_bytes
+    )
+
+
+def _in_request_order(
+    planned: list[FileState | _Ready | _Pending], results: dict[str, FileState]
+) -> list[FileState]:
+    """The answer in plan order, a planned state kept in place, the rest once each."""
+    out: list[FileState] = []
+    seen: set[str] = set()
+    for item in planned:
+        if isinstance(item, FileState):
+            out.append(item)
+        elif item.entry.path not in seen:
+            seen.add(item.entry.path)
+            out.append(results[item.entry.path])
+    return out
+
+
 def _link_ready(
     project: Project, store: Store, ready: list[_Ready]
 ) -> dict[str, FileState]:
@@ -375,19 +481,44 @@ def _link_ready(
     }
 
 
-def _joined(fill: FileFill, entry: ManifestEntry) -> FileState:
-    return FileState(
-        entry.path,
-        "filling",
-        size=entry.size,
-        source=entry.source,
-        bytes_done=fill.bytes_done,
-        bytes_total=fill.bytes_total,
-        fill_id=str(fill.id),
+def _start_fill(
+    db: Session, project: Project, source: str, entries: list[ManifestEntry]
+) -> dict[str, FileState]:
+    """One background fill of `entries`, each answered `filling`."""
+    if usable_backend(db, source) is None:
+        return _missing(source, entries)
+    fill = FillProgress.of(start_fill(db, project, source, entries))
+    return {e.path: _joined(fill, e) for e in entries}
+
+
+async def _fetch(
+    db: Session,
+    detached: Project,
+    source: str,
+    entries: list[ManifestEntry],
+    store: Store,
+    running_id: Callable[[], str | None],
+) -> dict[str, FileState]:
+    """Fetch `entries` inline from their backend."""
+    backend = usable_backend(db, source)
+    if backend is None:
+        return _missing(source, entries)
+    return await fetch_entries(
+        detached,
+        backend,
+        entries,
+        store,
+        claim_wait=settings.files_claim_wait,
+        running_id=running_id,
     )
 
 
-async def materialize(  # noqa: PLR0912
+def _missing(source: str, entries: list[ManifestEntry]) -> dict[str, FileState]:
+    """`missing` for entries whose source has no usable backend."""
+    return {e.path: FileState(e.path, "missing", source=source) for e in entries}
+
+
+async def materialize(
     db: Session,
     project: Project,
     paths: list[str],
@@ -408,79 +539,38 @@ async def materialize(  # noqa: PLR0912
     store = content_store()
     # Detached: the settle threads read it, and a Session is not thread-safe.
     detached = detached_project(project)
-    _, planned = await asyncio.to_thread(
+    planned = await asyncio.to_thread(
         _plan, project, wanted, store, file_only=file_only
     )
-
-    live = live_run(db, project)
-    if live is not None:
-        return _all_live(planned, str(live.id))
-
-    results: dict[str, FileState] = {}
-    in_fill = _filling_by_path(open_fills(db, project))
-    ready: list[_Ready] = []
-    pending: dict[str, ManifestEntry] = {}
-    for item in planned:
-        if isinstance(item, FileState):
-            continue
-        fill = in_fill.get(item.entry.path)
-        if fill is not None:
-            results[item.entry.path] = _joined(fill, item.entry)
-        elif isinstance(item, _Ready):
-            ready.append(item)
-        else:
-            pending[item.entry.path] = item.entry
-
-    if ready:
-        results.update(await asyncio.to_thread(_link_ready, detached, store, ready))
-    total = sum(e.size or 0 for e in pending.values())
-    blocked = _blocked(total, cap_bytes)
-    by_source: dict[str, list[ManifestEntry]] = {}
-    for entry in pending.values():
-        if blocked is not None:
-            results[entry.path] = FileState(
-                entry.path, blocked, size=entry.size, source=entry.source
-            )
-        else:
-            by_source.setdefault(entry.source, []).append(entry)
 
     def live_id() -> str | None:
         running = live_run(db, project)
         return None if running is None else str(running.id)
 
-    background = total > settings.files_inline_fetch_mib * _MIB
-    for source, entries in by_source.items():
-        backend = usable_backend(db, source)
-        if backend is None:
-            results.update(
-                {e.path: FileState(e.path, "missing", source=source) for e in entries}
-            )
-        elif background:
-            fill = start_fill(db, project, source, entries)
-            results.update({e.path: _joined(fill, e) for e in entries})
-        else:
-            results.update(
-                await fetch_entries(
-                    detached,
-                    backend,
-                    entries,
-                    store,
-                    claim_wait=settings.files_claim_wait,
-                    running_id=live_id,
-                )
-            )
+    live = live_id()
+    filling = {} if live is not None else _filling_by_path(open_fills(db, project))
+    plan = resolve(
+        planned,
+        filling,
+        live=live,
+        cap_bytes=cap_bytes,
+        fetch_cap_bytes=settings.files_fetch_cap_mib * _MIB,
+        inline_bytes=settings.files_inline_fetch_mib * _MIB,
+    )
+    if plan.answer is not None:
+        return plan.answer
 
-    out: list[FileState] = []
-    seen: set[str] = set()
-    for item in planned:
-        if isinstance(item, FileState):
-            out.append(item)
-            continue
-        path = item.entry.path
-        if path not in seen:
-            seen.add(path)
-            out.append(results[path])
-    return out
+    results = dict(plan.settled)
+    if plan.ready:
+        results.update(
+            await asyncio.to_thread(_link_ready, detached, store, plan.ready)
+        )
+    for source, entries in plan.fetch.items():
+        if plan.background:
+            results.update(_start_fill(db, project, source, entries))
+        else:
+            results.update(await _fetch(db, detached, source, entries, store, live_id))
+    return _in_request_order(planned, results)
 
 
 async def materialize_file(
