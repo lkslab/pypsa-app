@@ -13,6 +13,7 @@ import contextlib
 import logging
 import time
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
@@ -28,7 +29,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.projects.file_state import FileState
 from pypsa_app.backend.services.runs.compute import resolve_backend
-from pypsa_app.backend.services.runs.live import live_run
+from pypsa_app.backend.services.runs.live import current_run_id
 from pypsa_app.backend.utils.errors import sanitize_error
 from pypsa_app.backend.workdir.manifest import (
     apply_fetched,
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.compute import ComputeBackend
     from pypsa_app.backend.workdir.manifest import ManifestEntry
     from runner.contentstore import Busy, Store
+    from runner.mirrorfiles import FetchOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +193,37 @@ def settle_one(
     )
 
 
+@dataclass(frozen=True)
+class Settle:
+    """Link a fetched or held digest and answer its state."""
+
+    digest: str
+    expected: str | None
+    mismatch: bool
+
+
+def decide_fetch(
+    entry: ManifestEntry,
+    outcome: FetchOutcome | None,
+    before: str | None,
+    running_id: Callable[[], str | None],
+) -> FileState | Settle:
+    """Decide what a fetch outcome means for `entry`, without side effects."""
+    if outcome is None or outcome.digest is None:
+        return FileState(entry.path, "missing", source=entry.source)
+    mismatch = outcome.expected is not None and outcome.expected != outcome.digest
+    live = running_id() or before
+    if not outcome.stored or (mismatch and live is not None):
+        return FileState(
+            entry.path,
+            "live" if live is not None else "remote",
+            size=entry.size,
+            source=entry.source,
+            run_id=live,
+        )
+    return Settle(outcome.digest, outcome.expected, mismatch)
+
+
 async def fetch_entries(  # noqa: PLR0913
     project: Project,
     backend: ComputeBackend,
@@ -207,8 +240,7 @@ async def fetch_entries(  # noqa: PLR0913
 
     A file is claimed by its hash first. One the store holds is only linked, one another
     request holds past `claim_wait` answers `remote`, and `should_stop` ends the engine
-    early. A mismatch while a run is live is not linked and answers `live`. A path gone
-    from the mirror answers `missing`.
+    early. `decide_fetch` holds the rules for what a fetched outcome answers.
     `on_progress` gets the bytes of finished files plus the one in flight.
     """
     results: dict[str, FileState] = {}
@@ -237,9 +269,11 @@ async def fetch_entries(  # noqa: PLR0913
                     continue
                 if isinstance(held, Fill):
                     claims.enter_context(held)
-            digest = entry.hash
-            mismatch = False
-            if held is not None or not entry.hash:
+            if held is None and entry.hash:
+                decision: FileState | Settle = Settle(
+                    entry.hash, entry.hash, mismatch=False
+                )
+            else:
                 request = FetchRequest(
                     path=entry.path, hash=entry.hash, size=entry.size or 0
                 )
@@ -254,37 +288,29 @@ async def fetch_entries(  # noqa: PLR0913
                 if reports:
                     await asyncio.gather(*reports)
                 outcome = next((o for o in outcomes if o.path == entry.path), None)
-                if outcome is None or outcome.digest is None:
+                decision = decide_fetch(entry, outcome, before, running_id)
+            if isinstance(decision, FileState):
+                if decision.state == "missing":
                     await asyncio.to_thread(
                         apply_fetched, project_dir(project), {}, [entry.path]
                     )
-                    results[entry.path] = FileState(
-                        entry.path, "missing", source=entry.source
-                    )
-                    continue
-                digest = outcome.digest
-                mismatch = outcome.expected is not None and outcome.expected != digest
-                live = running_id() or before
-                if not outcome.stored or (mismatch and live is not None):
-                    results[entry.path] = FileState(
-                        entry.path,
-                        "live" if live is not None else "remote",
-                        size=entry.size,
-                        source=entry.source,
-                        run_id=live,
-                    )
-                    continue
-                if mismatch:
-                    logger.warning(
-                        "Fetched %s from %s hashes to %s, not the indexed %s",
-                        entry.path,
-                        entry.source,
-                        digest,
-                        outcome.expected,
-                    )
-            assert digest is not None  # noqa: S101 a held or fetched file has one
+                results[entry.path] = decision
+                continue
+            if decision.mismatch:
+                logger.warning(
+                    "Fetched %s from %s hashes to %s, not the indexed %s",
+                    entry.path,
+                    entry.source,
+                    decision.digest,
+                    decision.expected,
+                )
             state = await asyncio.to_thread(
-                settle, project, store, entry, digest, mismatch=mismatch
+                settle,
+                project,
+                store,
+                entry,
+                decision.digest,
+                mismatch=decision.mismatch,
             )
         results[entry.path] = state
         done += state.size or 0
@@ -389,7 +415,7 @@ async def run_fill(
                 entries,
                 content_store(),
                 claim_wait=None,
-                running_id=lambda: _live_id(db, project),
+                running_id=lambda: current_run_id(db, project),
                 on_progress=progress,
                 should_stop=ticker.stopped,
                 settle=settle,
@@ -410,11 +436,6 @@ async def run_fill(
             _finish(db, fill, "failed", sanitize_error(exc))
         else:
             _finish(db, fill, "done", None)
-
-
-def _live_id(db: Session, project: Project) -> str | None:
-    run = live_run(db, project)
-    return None if run is None else str(run.id)
 
 
 def _finish(db: Session, fill: FileFill, status: FillStatus, error: str | None) -> None:

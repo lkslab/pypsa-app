@@ -230,6 +230,72 @@ async def test_a_mismatch_during_a_live_run_is_not_stored_or_linked(world) -> No
     assert store_links(project_dir(project)) == []
 
 
+async def test_a_path_the_backend_omits_answers_missing_and_leaves_the_mirror(
+    world,
+) -> None:
+    db, project, fake = world
+    await start(db, project, fake, {"a.nc": b"aaaa"})
+    fake.omitted.add("a.nc")
+    entries = read_manifest(project_dir(project)).entries
+
+    states = await fetch_entries(
+        project,
+        fake,
+        entries,
+        content_store(),
+        claim_wait=0,
+        running_id=lambda: None,
+    )
+
+    assert fake.fetched == [["a.nc"]]
+    assert states["a.nc"].state == "missing"
+    assert read_manifest(project_dir(project)).entries == []
+
+
+async def test_a_mismatch_with_a_run_starting_mid_fetch_answers_live(world) -> None:
+    db, project, fake = world
+    await start(db, project, fake, {"m.nc": b"old"})
+    fake.remote_files["m.nc"] = b"changed after indexing"
+    entries = read_manifest(project_dir(project)).entries
+    answers = iter([None, "run-1"])
+
+    states = await fetch_entries(
+        project,
+        fake,
+        entries,
+        content_store(),
+        claim_wait=0,
+        running_id=lambda: next(answers),
+    )
+
+    assert states["m.nc"].state == "live"
+    assert states["m.nc"].run_id == "run-1"
+    assert store_links(project_dir(project)) == []
+    assert not (project_dir(project) / "m.nc").exists()
+
+
+async def test_an_unstored_outcome_answers_remote_and_links_nothing(world) -> None:
+    db, project, fake = world
+    await start(db, project, fake, {"a.nc": b"aaaa"})
+    fake.unstored.add("a.nc")
+    [indexed] = read_manifest(project_dir(project)).entries
+
+    states = await fetch_entries(
+        project,
+        fake,
+        [indexed],
+        content_store(),
+        claim_wait=0,
+        running_id=lambda: None,
+    )
+
+    assert states["a.nc"].state == "remote"
+    assert states["a.nc"].size == indexed.size
+    assert states["a.nc"].source == indexed.source
+    assert store_links(project_dir(project)) == []
+    assert not (project_dir(project) / "a.nc").exists()
+
+
 def test_the_entry_runs_the_fill_and_closes_the_job(world) -> None:
     db, project, fake = world
     fill = asyncio.run(start(db, project, fake, {"a.nc": b"aaaa"}))

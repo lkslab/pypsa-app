@@ -89,6 +89,10 @@ class FakeComputeBackend:
         # Paths `index` reports as `find -L` does a file behind a link: kind "symlink"
         # with the target's size and hash.
         self.linked: set[str] = set()
+        # Paths `fetch` skips: no `FetchOutcome` at all, no progress.
+        self.omitted: set[str] = set()
+        # Paths `fetch` answers `stored=False` without writing to the store.
+        self.unstored: set[str] = set()
         # The paths of each `fetch` call, in order.
         self.fetched: list[list[str]] = []
         # When set, `fetch` parks until the event is set.
@@ -250,6 +254,8 @@ class FakeComputeBackend:
             await asyncio.wait_for(self.fetch_gate.wait(), timeout=30)
         outcomes: list[FetchOutcome] = []
         for request in requests:
+            if request.path in self.omitted:
+                continue
             data = self.remote_files.get(request.path)
             if data is None:
                 outcomes.append(
@@ -259,7 +265,7 @@ class FakeComputeBackend:
             if on_progress is not None:
                 on_progress(len(data) // 2)
                 on_progress(len(data))
-            if (
+            if request.path in self.unstored or (
                 discard_mismatch
                 and request.hash is not None
                 and hashlib.sha256(data).hexdigest() != request.hash

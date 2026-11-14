@@ -14,7 +14,9 @@ import sqlalchemy as sa
 
 from pypsa_app.backend.models import FileFill, Job, Project, Run, RunStatus
 from pypsa_app.backend.services.projects import files, fill
+from pypsa_app.backend.services.projects.file_state import FileState
 from pypsa_app.backend.workdir.manifest import (
+    ManifestEntry,
     read_manifest,
     store_links,
 )
@@ -592,3 +594,56 @@ async def test_too_large_still_wins_over_filling_for_the_rest(door) -> None:
 
     assert states(result) == {"a.nc": "filling", "big.nc": "too_large"}
     assert count(db, FileFill) == 1
+
+
+def _entry(path: str, size: int = 1) -> ManifestEntry:
+    return ManifestEntry(
+        path=path,
+        kind="file",
+        size=size,
+        mtime=0.0,
+        hash=None,
+        link_target=None,
+        source="slurm",
+    )
+
+
+def _open_fill(*paths: str) -> FileFill:
+    return FileFill(id=uuid.uuid4(), paths=list(paths), bytes_done=3, bytes_total=9)
+
+
+def test_triage_joins_a_path_in_a_fill_even_for_a_store_hit() -> None:
+    fill_ = _open_fill("a.nc")
+
+    t = files.triage([files.Ready(_entry("a.nc"), "d" * 64)], [fill_])
+
+    assert t.ready == []
+    assert t.pending == {}
+    joined = t.joined["a.nc"]
+    assert (joined.state, joined.fill_id) == ("filling", str(fill_.id))
+    assert (joined.bytes_done, joined.bytes_total) == (3, 9)
+
+
+def test_triage_gives_a_path_to_the_oldest_fill() -> None:
+    older, newer = _open_fill("a.nc"), _open_fill("a.nc")
+
+    t = files.triage([files.Pending(_entry("a.nc"))], [older, newer])
+
+    assert t.joined["a.nc"].fill_id == str(older.id)
+
+
+def test_triage_buckets_ready_and_pending_and_skips_planned_states() -> None:
+    hit = files.Ready(_entry("hit.nc"), "d" * 64)
+    planned = [
+        FileState("hub.nc", "present"),
+        hit,
+        files.Pending(_entry("new.nc", 1)),
+        files.Pending(_entry("new.nc", 2)),
+    ]
+
+    t = files.triage(planned, [])
+
+    assert t.joined == {}
+    assert t.ready == [hit]
+    assert list(t.pending) == ["new.nc"]
+    assert t.pending["new.nc"].size == 2
