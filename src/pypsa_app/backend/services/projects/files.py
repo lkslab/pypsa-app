@@ -30,7 +30,11 @@ from pypsa_app.backend.services.projects.fill import (
     usable_backend,
 )
 from pypsa_app.backend.services.projects.project import detached_project
-from pypsa_app.backend.services.runs.live import RunInProgressError, live_run
+from pypsa_app.backend.services.runs.live import (
+    RunInProgressError,
+    current_run_id,
+    live_run,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.manifest import (
     ManifestEntry,
@@ -255,12 +259,12 @@ def index(db: Session, project: Project, dir: str) -> DoorListing:  # noqa: A002
 
 
 @dataclass
-class _Pending:
+class Pending:
     entry: ManifestEntry
 
 
 @dataclass
-class _Ready:
+class Ready:
     """A file whose content is already in the store, still to be linked."""
 
     entry: ManifestEntry
@@ -287,7 +291,7 @@ def _classify(
     store: Store,
     *,
     file_only: bool = False,
-) -> list[FileState | _Ready | _Pending]:
+) -> list[FileState | Ready | Pending]:
     """One requested path as ready states, store hits and fetches still to do.
 
     With `file_only` a directory is `missing`: only the exact file is classified.
@@ -308,24 +312,24 @@ def _classify(
         beneath = [files[path]]
     if not beneath:
         return [FileState(path, "missing")]
-    out: list[FileState | _Ready | _Pending] = []
+    out: list[FileState | Ready | Pending] = []
     for entry in sorted(beneath, key=lambda e: e.path):
         placed = on_hub(project, entry.path)
         if placed is not None:
             size = placed.stat().st_size if placed.is_file() else None
             out.append(FileState(entry.path, "present", size=size))
         elif entry.hash and store.has(entry.hash):
-            out.append(_Ready(entry, entry.hash))
+            out.append(Ready(entry, entry.hash))
         else:
-            out.append(_Pending(entry))
+            out.append(Pending(entry))
     return out
 
 
 def _plan(
     project: Project, wanted: list[str], store: Store, *, file_only: bool = False
-) -> tuple[Manifest, list[FileState | _Ready | _Pending]]:
+) -> tuple[Manifest, list[FileState | Ready | Pending]]:
     manifest = read_manifest(project_dir(project))
-    planned: list[FileState | _Ready | _Pending] = []
+    planned: list[FileState | Ready | Pending] = []
     for path in wanted:
         try:
             planned.extend(
@@ -347,7 +351,7 @@ def _blocked(
 
 
 def _all_live(
-    planned: list[FileState | _Ready | _Pending], run_id: str
+    planned: list[FileState | Ready | Pending], run_id: str
 ) -> list[FileState]:
     """The plan with every path not on the hub turned into `live`."""
     out: list[FileState] = []
@@ -364,7 +368,7 @@ def _all_live(
 
 
 def _link_ready(
-    project: Project, store: Store, ready: list[_Ready]
+    project: Project, store: Store, ready: list[Ready]
 ) -> dict[str, FileState]:
     """Link each store hit and write the manifest, touching no session."""
     return {
@@ -387,7 +391,31 @@ def _joined(fill: FileFill, entry: ManifestEntry) -> FileState:
     )
 
 
-async def materialize(  # noqa: PLR0912
+@dataclass
+class Triage:
+    joined: dict[str, FileState]
+    ready: list[Ready]
+    pending: dict[str, ManifestEntry]
+
+
+def triage(planned: list[FileState | Ready | Pending], fills: list[FileFill]) -> Triage:
+    """Split a plan into paths joining an open fill, store hits and fetches to do."""
+    in_fill = _filling_by_path(fills)
+    t = Triage({}, [], {})
+    for item in planned:
+        if isinstance(item, FileState):
+            continue
+        fill = in_fill.get(item.entry.path)
+        if fill is not None:
+            t.joined[item.entry.path] = _joined(fill, item.entry)
+        elif isinstance(item, Ready):
+            t.ready.append(item)
+        else:
+            t.pending[item.entry.path] = item.entry
+    return t
+
+
+async def materialize(
     db: Session,
     project: Project,
     paths: list[str],
@@ -412,24 +440,14 @@ async def materialize(  # noqa: PLR0912
         _plan, project, wanted, store, file_only=file_only
     )
 
-    live = live_run(db, project)
+    live = current_run_id(db, project)
     if live is not None:
-        return _all_live(planned, str(live.id))
+        return _all_live(planned, live)
 
-    results: dict[str, FileState] = {}
-    in_fill = _filling_by_path(open_fills(db, project))
-    ready: list[_Ready] = []
-    pending: dict[str, ManifestEntry] = {}
-    for item in planned:
-        if isinstance(item, FileState):
-            continue
-        fill = in_fill.get(item.entry.path)
-        if fill is not None:
-            results[item.entry.path] = _joined(fill, item.entry)
-        elif isinstance(item, _Ready):
-            ready.append(item)
-        else:
-            pending[item.entry.path] = item.entry
+    fills = open_fills(db, project)
+    t = triage(planned, fills)
+    results = dict(t.joined)
+    ready, pending = t.ready, t.pending
 
     if ready:
         results.update(await asyncio.to_thread(_link_ready, detached, store, ready))
@@ -443,10 +461,6 @@ async def materialize(  # noqa: PLR0912
             )
         else:
             by_source.setdefault(entry.source, []).append(entry)
-
-    def live_id() -> str | None:
-        running = live_run(db, project)
-        return None if running is None else str(running.id)
 
     background = total > settings.files_inline_fetch_mib * _MIB
     for source, entries in by_source.items():
@@ -466,7 +480,7 @@ async def materialize(  # noqa: PLR0912
                     entries,
                     store,
                     claim_wait=settings.files_claim_wait,
-                    running_id=live_id,
+                    running_id=lambda: current_run_id(db, project),
                 )
             )
 

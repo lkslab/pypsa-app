@@ -57,6 +57,12 @@ def live_run(db: Session, project: Project) -> Run | None:
     ).first()
 
 
+def current_run_id(db: Session, project: Project) -> str | None:
+    """The id of the oldest live run on the project, as a string, if any."""
+    run = live_run(db, project)
+    return None if run is None else str(run.id)
+
+
 def require_workdir_writable(db: Session, project: Project) -> None:
     """Refuse a workdir write while a run is live on the project."""
     run = live_run(db, project)

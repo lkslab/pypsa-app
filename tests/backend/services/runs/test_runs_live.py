@@ -8,6 +8,7 @@ import pytest
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.services.runs.live import (
     RunInProgressError,
+    current_run_id,
     live_run,
     require_workdir_writable,
 )
@@ -33,6 +34,26 @@ def test_live_run_picks_the_oldest_live_run(store_env) -> None:
     db.commit()
 
     assert live_run(db, project).id == older.id
+
+
+def test_current_run_id_is_none_when_idle_or_terminal(store_env) -> None:
+    db, _user, project = store_env
+    assert current_run_id(db, project) is None
+
+    add_live_run(db, project, RunStatus.COMPLETED)
+
+    assert current_run_id(db, project) is None
+
+
+def test_current_run_id_is_the_string_id_of_the_oldest_live_run(store_env) -> None:
+    db, _user, project = store_env
+    older = add_live_run(db, project, RunStatus.RUNNING)
+    older.created_at = datetime(2020, 1, 1)  # noqa: DTZ001
+    newer = add_live_run(db, project, RunStatus.QUEUED)
+    newer.created_at = datetime(2021, 1, 1)  # noqa: DTZ001
+    db.commit()
+
+    assert current_run_id(db, project) == str(older.id)
 
 
 def test_require_workdir_writable_refuses_while_live_and_the_detail_names_no_path(
