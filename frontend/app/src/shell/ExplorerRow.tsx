@@ -1,5 +1,5 @@
 import type { ComponentProps, FocusEvent } from "react"
-import { MoreHorizontal, Pin } from "lucide-react"
+import { Pin } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
 import {
@@ -8,12 +8,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import type { RowMenuItem } from "@/workspace"
 
@@ -26,7 +21,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", () => (keyboardModality = true), true)
 }
 
-/** Row plus a hover trailing button and right-click context menu over the same items. */
+/** Row plus a hover-revealed row menu and right-click context menu over the same items. */
 export function ExplorerRow({
   menu,
   trailing,
@@ -36,7 +31,10 @@ export function ExplorerRow({
   onLinkFocus,
   onLinkBlur,
   ...row
-}: Omit<ComponentProps<typeof Row>, "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"> & {
+}: Omit<
+  ComponentProps<typeof Row>,
+  "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur" | "menu"
+> & {
   menu?: RowMenuItem[]
   /** A pin toggle, revealed on hover or focus and always visible while pinned. */
   pin?: { pinned: boolean; onToggle: () => void }
@@ -95,35 +93,21 @@ export function ExplorerRow({
           {...linkProps}
           {...row}
           className={rowClass}
-          trailing={
-            <>
-              {withPin}
-              {/* React events bubble out of the menu's portal and would open the row. */}
-              <span
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-                className="flex opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100"
+          trailing={withPin}
+          menu={{
+            label: "Row actions",
+            reveal: true,
+            content: menu.map((item) => (
+              <DropdownMenuItem
+                key={item.label}
+                variant={item.destructive ? "destructive" : "default"}
+                onClick={item.onSelect}
               >
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<IconButton label="Row actions" size="icon-xs" />}>
-                    <MoreHorizontal className="size-3.5" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {menu.map((item) => (
-                      <DropdownMenuItem
-                        key={item.label}
-                        variant={item.destructive ? "destructive" : "default"}
-                        onClick={item.onSelect}
-                      >
-                        <item.icon className="size-4" />
-                        {item.label}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </span>
-            </>
-          }
+                <item.icon className="size-4" />
+                {item.label}
+              </DropdownMenuItem>
+            )),
+          }}
         />
       </ContextMenuTrigger>
       <ContextMenuContent>

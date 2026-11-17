@@ -135,6 +135,9 @@ defines or exemplifies it.
   `px-4 py-3`. Primary column sticky left. Header labels short, abstract ones get a `Tooltip`.
 - Rows: click target via `role="button"`, `tabIndex`, Enter/Space handler (`list-controls.tsx`). Last
   column is one `size-7` ghost icon `DropdownMenu` with `aria-label`; never multiple inline action buttons.
+- Panel rows: 24px lists built on `Row` (`list-rows.tsx`) get their row menu from `Row`'s `menu` prop,
+  which renders the `icon-xs` trigger. `reveal` puts it on the row-owned hover wrapper. A list renders
+  no trigger of its own.
 - Toolbar right-aligned: `SearchInput w-56 h-8`, `FacetFilter`, ghost sm `Reset` when filtered,
   `ColumnsMenu`. Footer: `text-sm text-muted-foreground` count + `Pager` (`ProjectsListPage.tsx`).
 - States: `TableSkeleton` while loading, `empty` and `filteredEmpty` with a
@@ -216,7 +219,8 @@ defines or exemplifies it.
 - Cards inside cards, bordered section wrappers, more than one primary button per view.
 - Untouched shadcn defaults the app overrides: `Card` around a `Table` without `gap-0 py-0`; `Empty` in a
   table without `border-0 py-0`; section `TabsList` without `variant="line"`; `bg-transparent` on inputs
-  (`src/index.css` fills them); row icon buttons not `size-7`.
+  (`src/index.css` fills them); row menu triggers that are not `size-7` in a table, or not `Row`'s
+  `menu` in a panel list; raw `size-*` overrides on an icon button.
 - Hand-rolled tables, menus, dialogs, toasts, tooltips, empty states, spinners.
 - Multiple inline row actions, checkboxes without bulk actions, dropdowns for four or fewer options.
 - Centered multi-line text, toasts for in-place edits, raw exception text as an error headline, raw enums.

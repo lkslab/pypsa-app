@@ -8,15 +8,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
-import { ChevronRight, Download, FileText, Folder, MoreHorizontal } from "lucide-react"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { IconButton } from "@/components/icon-button"
+import { ChevronRight, Download, FileText, Folder } from "lucide-react"
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { EmptyList, Row } from "@/components/list-rows"
@@ -32,6 +26,9 @@ import {
   type DoorErrorBody,
 } from "@/lib/api/workdir-download"
 import { tabHref } from "@/workspace"
+
+/** The chevron's box, shared by a file row's spacer so file and folder names line up. */
+const CHEVRON_SLOT = "size-3 shrink-0"
 
 /** Bytes on the hub over the total with a bar, in place of a filling file's size. */
 function FillProgress({ done, total }: { done?: number | null; total?: number | null }) {
@@ -120,40 +117,32 @@ function FileRow({ file, projectId, tree }: { file: WorkdirEntry; projectId: str
         icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
         label={<span className="font-mono text-xs">{file.name}</span>}
         title={file.path}
+        leading={<span aria-hidden className={CHEVRON_SLOT} />}
         trailing={
-          <div className="flex items-center gap-1">
-            {file.state === "filling" ? (
-              <FillProgress done={file.bytes_done} total={file.bytes_total ?? file.size} />
-            ) : (
-              <span className="shrink-0 text-2xs text-muted-foreground">
-                {formatBytes(file.size ?? 0)}
-              </span>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <IconButton label={`Actions for ${file.name}`} size="icon" className="size-6" />
-                }
-              >
-                <MoreHorizontal className="size-3.5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {file.state === "present" ? (
-                  // Already on the hub, so nothing goes in front of the browser's download.
-                  <DropdownMenuItem render={<a href={href} download />} onClick={tree.dismiss}>
-                    <Download className="size-4" />
-                    Download
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem onClick={() => tree.download(file)}>
-                    <Download className="size-4" />
-                    Download
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          file.state === "filling" ? (
+            <FillProgress done={file.bytes_done} total={file.bytes_total ?? file.size} />
+          ) : (
+            <span className="shrink-0 text-2xs text-muted-foreground">
+              {formatBytes(file.size ?? 0)}
+            </span>
+          )
         }
+        menu={{
+          label: `Actions for ${file.name}`,
+          content:
+            file.state === "present" ? (
+              // Already on the hub, so nothing goes in front of the browser's download.
+              <DropdownMenuItem render={<a href={href} download />} onClick={tree.dismiss}>
+                <Download className="size-4" />
+                Download
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={() => tree.download(file)}>
+                <Download className="size-4" />
+                Download
+              </DropdownMenuItem>
+            ),
+        }}
       />
       {answer && <RowAnswer answer={answer} projectId={projectId} />}
     </>
@@ -194,33 +183,32 @@ function DirBranch({
   const answer = tree.answer?.path === dir.path ? tree.answer : null
   useForgetOnUnmount(tree, dir.path)
   return (
-    <Collapsible open={open} onOpenChange={() => tree.toggle(dir.path)}>
-      {/* The menu sits beside the trigger, not inside it, so opening it never toggles the folder. */}
-      <div className="flex h-6 items-center pr-5 hover:bg-list-item-hover" title={dir.path}>
-        <CollapsibleTrigger className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-5 text-panel">
+    <Collapsible open={open}>
+      <Row
+        leading={
           <ChevronRight
             className={cn(
-              "size-3 shrink-0 text-muted-foreground transition-transform",
+              CHEVRON_SLOT,
+              "text-muted-foreground transition-transform",
               open && "rotate-90",
             )}
           />
-          <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate font-mono text-xs">{dir.name}</span>
-        </CollapsibleTrigger>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<IconButton label={`Actions for ${dir.name}`} size="icon" className="size-6" />}
-          >
-            <MoreHorizontal className="size-3.5" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+        }
+        icon={<Folder className="size-3.5 shrink-0 text-muted-foreground" />}
+        label={<span className="font-mono text-xs">{dir.name}</span>}
+        title={dir.path}
+        onClick={() => tree.toggle(dir.path)}
+        expanded={open}
+        menu={{
+          label: `Actions for ${dir.name}`,
+          content: (
             <DropdownMenuItem onClick={() => tree.download(dir)}>
               <Download className="size-4" />
               Download folder
             </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+          ),
+        }}
+      />
       {answer && <RowAnswer answer={answer} projectId={projectId} />}
       <CollapsibleContent className="pl-3">
         {/* Mounted only while open, so a closed directory's query never polls. */}
