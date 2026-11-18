@@ -1,6 +1,12 @@
-import type { LucideIcon } from "lucide-react"
+import { MoreHorizontal, type LucideIcon } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Item, ItemActions, ItemContent, ItemMedia } from "@/components/ui/item"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
@@ -11,12 +17,15 @@ export function Row({
   active,
   onClick,
   onDoubleClick,
+  leading,
   icon,
   label,
   subtitle,
   trailing,
+  menu,
   title,
   role = "button",
+  expanded,
   ariaSelected,
   disabled,
   className,
@@ -32,15 +41,24 @@ export function Row({
   active?: boolean
   onClick?: () => void
   onDoubleClick?: () => void
+  /** Rendered before the icon, e.g. a folder's chevron or a spacer of its width. */
+  leading?: React.ReactNode
   icon?: React.ReactNode
   label: React.ReactNode
   /** Second, muted line. Without one the row keeps its single-line height. */
   subtitle?: React.ReactNode
   trailing?: React.ReactNode
+  /**
+   * The row's actions menu, behind an `icon-xs` trigger after `trailing`. With
+   * `reveal` the trigger shows only on hover or focus, and while its menu is open.
+   */
+  menu?: { label: string; content: React.ReactNode; reveal?: boolean }
   title?: string
   /** Overrides the default "button" role, e.g. "option" inside a listbox. */
   role?: string
   ariaSelected?: boolean
+  /** Sets `aria-expanded`, for a row that discloses content such as a folder. */
+  expanded?: boolean
   /** Greys the row out and drops its click handlers, e.g. an unpickable file. */
   disabled?: boolean
   className?: string
@@ -83,6 +101,7 @@ export function Row({
       // A colour change alone says nothing to a screen reader.
       aria-current={role === "button" && active ? "true" : undefined}
       aria-selected={ariaSelected}
+      aria-expanded={expanded}
       aria-disabled={disabled || undefined}
       className={cn(
         "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-panel",
@@ -92,16 +111,51 @@ export function Row({
         link === "fill" && !active && "bg-list-item-hover",
         link === "fade" && "opacity-45",
         disabled && "opacity-50",
+        menu?.reveal && "group/row",
         className,
       )}
     >
+      {leading && (
+        <span data-slot="row-leading" className="flex shrink-0">
+          {leading}
+        </span>
+      )}
       {icon && <ItemMedia className="shrink-0">{icon}</ItemMedia>}
       <ItemContent className="min-w-0 gap-0">
         <span className="truncate">{label}</span>
         {subtitle && <span className="truncate text-2xs text-muted-foreground">{subtitle}</span>}
       </ItemContent>
-      {trailing && <ItemActions className="shrink-0 pl-2">{trailing}</ItemActions>}
+      {(trailing || menu) && (
+        <ItemActions className="shrink-0 pl-2">
+          {trailing}
+          {menu && <RowMenu {...menu} />}
+        </ItemActions>
+      )}
     </Item>
+  )
+}
+
+function RowMenu({ label, content, reveal }: NonNullable<Parameters<typeof Row>[0]["menu"]>) {
+  return (
+    // React events bubble out of the menu's portal, and Enter or a click would activate the row.
+    <span
+      data-slot="row-menu"
+      data-reveal={reveal || undefined}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      className={cn(
+        "flex",
+        reveal &&
+          "opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100",
+      )}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<IconButton label={label} size="icon-xs" />}>
+          <MoreHorizontal className="size-3.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">{content}</DropdownMenuContent>
+      </DropdownMenu>
+    </span>
   )
 }
 

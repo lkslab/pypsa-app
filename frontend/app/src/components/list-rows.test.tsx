@@ -6,6 +6,7 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { EmptyList, ErrorState, InfoRow, Row } from "./list-rows"
 
 describe("Row", () => {
@@ -44,6 +45,56 @@ describe("Row", () => {
     const inactive = screen.getByRole("button").className
     rerender(<Row label="Bus" active />)
     expect(screen.getByRole("button").className).not.toBe(inactive)
+  })
+})
+
+describe("Row leading and menu", () => {
+  const menu = (reveal?: boolean) => ({
+    label: "Actions for Bus",
+    reveal,
+    content: <DropdownMenuItem>Rename</DropdownMenuItem>,
+  })
+
+  it("orders leading, icon and label", () => {
+    render(<Row label="Bus" leading={<span>lead</span>} icon={<span>ico</span>} />)
+    const lead = screen.getByText("lead")
+    const ico = screen.getByText("ico")
+    const label = screen.getByText("Bus")
+    expect(lead.compareDocumentPosition(ico) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(ico.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("opens the menu from a trigger named by its label", async () => {
+    render(<Row label="Bus" menu={menu()} />)
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Bus" }))
+    expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+  })
+
+  it("does not activate the row from the trigger", async () => {
+    const onClick = vi.fn()
+    render(<Row label="Bus" onClick={onClick} menu={menu()} />)
+    const trigger = screen.getByRole("button", { name: "Actions for Bus" })
+    await userEvent.click(trigger)
+    await userEvent.keyboard("{Escape}")
+    trigger.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it("puts the trigger on a reveal wrapper only when asked", () => {
+    const { rerender } = render(<Row label="Bus" menu={menu()} />)
+    const wrapper = () =>
+      screen.getByRole("button", { name: "Actions for Bus" }).closest("[data-slot=row-menu]")
+    expect(wrapper()).not.toHaveAttribute("data-reveal")
+    rerender(<Row label="Bus" menu={menu(true)} />)
+    expect(wrapper()).toHaveAttribute("data-reveal")
+  })
+
+  it("reflects expanded in aria-expanded", () => {
+    const { rerender } = render(<Row label="Dir" expanded={false} />)
+    expect(screen.getByRole("button", { name: "Dir" })).toHaveAttribute("aria-expanded", "false")
+    rerender(<Row label="Dir" expanded />)
+    expect(screen.getByRole("button", { name: "Dir" })).toHaveAttribute("aria-expanded", "true")
   })
 })
 

@@ -108,6 +108,19 @@ describe("WorkdirTree", () => {
     expect(dirRequests("results")).toHaveLength(0)
   })
 
+  it("lays out file and folder rows alike, so their names line up", async () => {
+    routeDirs({ "": [dir("results"), file("config.yaml", 100)] })
+    mount()
+    await screen.findByText("results")
+
+    const slots = (title: string) =>
+      Array.from(screen.getByTitle(title).children).map(
+        (el) => el.getAttribute("data-slot") ?? el.tagName,
+      )
+    expect(slots("results").slice(0, 3)).toEqual(["row-leading", "item-media", "item-content"])
+    expect(slots("config.yaml").slice(0, 3)).toEqual(slots("results").slice(0, 3))
+  })
+
   it("opening a directory fetches it once and renders its children", async () => {
     routeDirs({
       "": [dir("results")],
