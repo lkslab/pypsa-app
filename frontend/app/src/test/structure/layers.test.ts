@@ -148,6 +148,7 @@ const ALLOWED_THROW_OPT_OUT = [
   "shell/AppShell.tsx", // breadcrumb name of the current project
   "features/assistant/MonitorCard.tsx", // run status on a monitor card
   "components/references/cards.tsx", // source-run and network cards inside a reference
+  "features/networks/BoardWatch.tsx", // attention watcher, renders nothing
 ]
 
 const THROW_OPT_OUT = /\bthrowOnError:\s*false\b/

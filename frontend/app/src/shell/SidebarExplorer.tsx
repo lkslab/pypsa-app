@@ -11,10 +11,13 @@ import { canEdit } from "@/lib/roles"
 import {
   activeEntry,
   focusedGroup,
+  groupsOf,
   kindOf,
   openTab,
+  unseenLabels,
   useProjectId,
   useTabStore,
+  useUnseenMap,
   type LinkRef,
   type RowMenuItem,
   type TabKindId,
@@ -113,6 +116,17 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
   const togglePin = useShellStore((s) => s.togglePin)
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
+  const groups = useTabStore(groupsOf)
+  const unseenMap = useUnseenMap()
+  // Labels come from the kind's section declaration, which needs the open tab's descriptor.
+  const unseen = useMemo(() => {
+    const out: Record<string, readonly string[]> = {}
+    for (const entry of groups.flatMap((g) => g.entries)) {
+      const ids = unseenMap[entry.key]
+      if (ids) out[entry.key] = unseenLabels(entry.desc, ids)
+    }
+    return out
+  }, [groups, unseenMap])
   const [hovered, setHovered] = useState<LinkRef | null>(null)
   const [focused, setFocused] = useState<LinkRef | null>(null)
 
@@ -146,12 +160,13 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
             queryClient,
             activeKey,
             source,
+            unseen,
           })
         : [],
     // `lists` is rebuilt each render; its contents change only with the queries.
     // oxfmt-ignore
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectId, ...lists.flatMap((l) => [l.items, l.unavailable, l.groupSource]), pins, foldedKinds, foldedGroups, editable, queryClient, activeKey, live, activeDesc],
+    [projectId, ...lists.flatMap((l) => [l.items, l.unavailable, l.groupSource]), pins, foldedKinds, foldedGroups, editable, queryClient, activeKey, live, activeDesc, unseen],
   )
 
   if (!expanded || !projectId) return null
@@ -178,6 +193,7 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
         pin={{ pinned: row.pinned, onToggle: () => togglePin(projectId, row.ref.kind, row.ref.id) }}
         active={row.active}
         attention={row.attention}
+        unseen={row.unseen}
         onClick={() => openTab(row.desc)}
         menu={row.menu}
         icon={row.icon}

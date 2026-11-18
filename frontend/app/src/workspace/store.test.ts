@@ -562,3 +562,71 @@ describe("dirty keys", () => {
     expect(Object.keys(partialize(store()))).not.toContain("dirty")
   })
 })
+
+describe("openInBackground", () => {
+  const store = () => useTabStore.getState()
+  const net = (path: string, projectId = "p1"): TabDescriptor => ({
+    kind: "network",
+    path,
+    projectId,
+  })
+  const seed = (groups: { id: string; keys: string[]; active: string | null }[], focused = "g1") =>
+    useTabStore.setState({
+      projects: {
+        p1: {
+          groups: groups.map((g) => ({
+            id: g.id,
+            entries: g.keys.map((k) => entry(net(k))),
+            activeKey: g.active,
+          })),
+          focusedGroupId: focused,
+        },
+      },
+      activeProjectId: "p1",
+      redirect: null,
+    })
+
+  it("appends to the focused group without activating, with fields applied", () => {
+    seed([
+      { id: "g1", keys: ["n0"], active: "network:n0" },
+      { id: "g2", keys: [], active: null },
+    ])
+    store().openInBackground(net("n1"), { section: "map" })
+    const g = focusedGroup(store())
+    expect(g.entries.map((e) => e.key)).toEqual(["network:n0", "network:n1"])
+    expect(g.entries[1].state.fields.section).toBe("map")
+    expect(g.activeKey).toBe("network:n0")
+    expect(store().redirect).toBeNull()
+  })
+
+  it("leaves a key that is already open in any group as it was", () => {
+    seed([
+      { id: "g1", keys: ["n0"], active: "network:n0" },
+      { id: "g2", keys: ["n1"], active: "network:n1" },
+    ])
+    const before = store().projects
+    store().openInBackground(net("n1"), { section: "results" })
+    expect(store().projects).toBe(before)
+  })
+
+  it("does nothing for a foreign project", () => {
+    seed([{ id: "g1", keys: ["n0"], active: "network:n0" }])
+    const before = store().projects
+    store().openInBackground(net("n1", "other"), { section: "results" })
+    expect(store().projects).toBe(before)
+    expect(store().redirect).toBeNull()
+  })
+
+  it("activates the entry in a group with no active tab", () => {
+    seed([{ id: "g1", keys: [], active: null }])
+    store().openInBackground(net("n1"))
+    expect(focusedGroup(store()).activeKey).toBe("network:n1")
+  })
+
+  it("keeps the mobile view", () => {
+    seed([{ id: "g1", keys: ["n0"], active: "network:n0" }])
+    useTabStore.setState({ frame: { ...store().frame, mobileView: "chat" } })
+    store().openInBackground(net("n1"))
+    expect(store().frame.mobileView).toBe("chat")
+  })
+})

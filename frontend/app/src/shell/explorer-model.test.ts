@@ -35,6 +35,7 @@ const input = (over: Partial<ExplorerInput> = {}): ExplorerInput => ({
   queryClient: testQueryClient(),
   activeKey: undefined,
   source: null,
+  unseen: {},
   ...over,
 })
 
@@ -195,6 +196,17 @@ describe("buildExplorer", () => {
       const body = bodyOf(buildExplorer(input({ lists })), "network")
       expect(body.groups.map((g) => g.id)).toEqual(["x", "y"])
       expect(body.groups[0]).toMatchObject({ note: "n", attention: true, menu: [] })
+    })
+
+    it("flags a row and its group header from the unseen labels", () => {
+      withGroups([spec("x"), spec("y")], groupOf)
+      const unseen = { "network:x2": ["New results"] }
+      const body = bodyOf(buildExplorer(input({ lists, unseen })), "network")
+      expect(body.groups.map((g) => [g.id, g.attention])).toEqual([
+        ["x", true],
+        ["y", false],
+      ])
+      expect(body.groups[0]!.rows.map((r) => r.unseen)).toEqual([[], ["New results"], []])
     })
 
     it("is loading while groupsOf returns null", () => {

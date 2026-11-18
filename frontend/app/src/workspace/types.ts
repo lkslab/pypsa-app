@@ -25,6 +25,8 @@ export interface SectionDef<
 > {
   id: string
   label: string
+  /** Label of the dot flagging new off-screen content in this section, absent if it never flags. */
+  unseenLabel?: string
   fields: readonly FieldDef[]
   /** Absent for a section with no store-only state, which then gets no slot. */
   scratch?: ScratchDef<S>
@@ -141,6 +143,8 @@ export interface TabKind<
   /** The artifact's owning project. Unknown while loading. */
   useOwner(desc: D): Owner
   Glyph?: ComponentType<{ desc: D }>
+  /** Mounted once per open tab, even inactive, to feed the attention store. */
+  Watch?: ComponentType<{ desc: D }>
   explorer?: ExplorerKind<T, S>
   references: boolean
 }

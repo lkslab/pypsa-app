@@ -25,6 +25,7 @@ defines or exemplifies it.
 - Shadows: `--shadow-xs` to `--shadow-2xl` in `src/index.css`, no `2xs`. Only floating layers (popover,
   dropdown, dialog) cast shadows, all of them `--shadow-overlay` over `--scrim` (see §3 Overlays). Cards use
   `ring-1 ring-foreground/10` (`ui/card.tsx`).
+- Tab strip rules are inset, casting nothing: `shadow-tab-active` (primary top rule) and `shadow-tab-unseen` (warning top rule plus inset glow, outranks the active rule; the flagged tab keeps its normal text colour) in `src/index.css`.
 - Palette, semantic tokens only, no primitive layer (`src/index.css` `:root` and `.dark`):
   `background`, `canvas`, `surface-low`, `card`, `popover`, `muted`, `accent`, `secondary`, `border`,
   `input`, `ring`; `primary` (brand green, the one saturated UI color); status `success`, `info`, `warning`,

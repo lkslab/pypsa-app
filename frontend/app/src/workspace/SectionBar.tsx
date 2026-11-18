@@ -6,19 +6,25 @@
  * classes here.
  */
 import { useContext } from "react"
+import { UnseenDot } from "@/components/unseen-dot"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { InsideTabPage } from "./section-context"
+
+const NONE: readonly string[] = []
 
 export function SectionBar({
   sections,
   value,
   onChange,
   label,
+  unseen = NONE,
 }: {
-  sections: readonly { id: string; label: string }[]
+  sections: readonly { id: string; label: string; unseenLabel?: string }[]
   value: string
   onChange: (id: string) => void
   label: string
+  /** Section ids flagged as holding something new, none by default. */
+  unseen?: readonly string[]
 }) {
   if (useContext(InsideTabPage)) {
     throw new Error("SectionBar cannot nest inside a tab page section, make it a toolbar control")
@@ -35,6 +41,9 @@ export function SectionBar({
             {sections.map((section) => (
               <TabsTrigger key={section.id} value={section.id}>
                 {section.label}
+                {section.id !== value && section.unseenLabel && unseen.includes(section.id) && (
+                  <UnseenDot label={section.unseenLabel} />
+                )}
               </TabsTrigger>
             ))}
           </TabsList>

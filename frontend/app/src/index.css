@@ -278,6 +278,11 @@
 @utility shadow-tab-active {
   box-shadow: inset 0 1px 0 0 var(--primary);
 }
+@utility shadow-tab-unseen {
+  box-shadow:
+    inset 0 1px 0 0 var(--warning),
+    inset 0 0 12px 0 color-mix(in oklab, var(--warning) 30%, transparent);
+}
 
 /* Viewport- and percentage-based sizes with no home on the spacing scale, kept
    as registered utilities so Tailwind variants still apply, instead of

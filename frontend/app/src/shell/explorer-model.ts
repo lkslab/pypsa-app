@@ -38,6 +38,8 @@ export interface ExplorerInput {
   queryClient: QueryClient
   activeKey: string | undefined
   source: LinkSource | null
+  /** Attention labels of the flagged sections, by tab key. */
+  unseen: Readonly<Record<string, readonly string[]>>
 }
 
 export interface ExplorerRowModel {
@@ -51,6 +53,8 @@ export interface ExplorerRowModel {
   trailing?: ReactNode
   pinned: boolean
   attention: boolean
+  /** Attention labels of this row's tab, one per flagged section. */
+  unseen: readonly string[]
   active: boolean
   link: RowLink
   menu: RowMenuItem[]
@@ -96,13 +100,15 @@ export interface ExplorerSectionModel {
 interface RawRow {
   kind: TabKind
   status: "active" | "failed" | undefined
-  row: Omit<ExplorerRowModel, "pinned" | "attention" | "active" | "link" | "menu">
+  row: Omit<ExplorerRowModel, "pinned" | "attention" | "unseen" | "active" | "link" | "menu">
   links: readonly LinkRef[]
   group: string | undefined
   minor: boolean
   attention: boolean
   menu: RowMenuItem[]
 }
+
+const NO_LABELS: readonly string[] = []
 
 export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
   const ctx: ExplorerCtx = {
@@ -154,6 +160,7 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
         ...r.row,
         pinned,
         attention: r.attention,
+        unseen: input.unseen[r.row.key] ?? NO_LABELS,
         active: r.row.key === input.activeKey,
         link: rowLinkState(input.source, index, r.row.ref),
         // A row that cannot open offers its menu only once it has failed (to delete it).
@@ -185,6 +192,7 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
       const members = unpinned.filter((r) => r.group === g.id)
       if (members.length === 0) return []
       const key = `${id}:${g.id}`
+      const flagged = members.some((r) => (input.unseen[r.row.key]?.length ?? 0) > 0)
       const split = g.foldable && members.some((r) => !r.minor)
       return [
         {
@@ -198,7 +206,7 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
           title: g.title,
           icon: g.icon,
           menu: g.menu ?? [],
-          attention: !!g.attention,
+          attention: !!g.attention || flagged,
           rows: members.filter((r) => !split || !r.minor).map((r) => finish(r, false)),
           more: members.filter((r) => split && r.minor).map((r) => finish(r, false)),
         },

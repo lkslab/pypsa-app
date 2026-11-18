@@ -11,7 +11,8 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { QueryBoundary } from "@/components/QueryBoundary"
 import { AppDialogs } from "@/shell"
 import { useDialogStore } from "@/stores/dialogs"
-import { DEFAULT_FRAME, useTabStore } from "@/workspace"
+import { DEFAULT_FRAME, groupsOf, show, tabKey, useTabStore, useUnseen } from "@/workspace"
+import { resetAttention } from "@/workspace/attention"
 import { requestChatMessage, requestNewChat, useActiveSessions } from "./sessions"
 import {
   LIST_META,
@@ -24,6 +25,7 @@ import {
 } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
+import type { WireFrame } from "@/lib/api/types"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 import { holdBack } from "./chat-pane.test.fixtures"
 
@@ -82,6 +84,7 @@ beforeEach(() => {
   useActiveSessions.setState({ activeSessions: {}, pendingMessage: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME } })
   useDialogStore.setState({ open: null })
+  resetAttention()
   http = stubFetch()
   ScriptedEventSource.reset()
   vi.stubGlobal("EventSource", ScriptedEventSource)
@@ -613,6 +616,75 @@ describe("ProjectAssistantPanel", () => {
       ).toBe(true),
     )
     expect(useActiveSessions.getState().activeSessions[ALPHA]).toBe("s9")
+  })
+
+  describe("a chart-ref frame", () => {
+    const NET = { kind: "network", projectId: ALPHA, path: "n1" } as const
+    const REPORT = { kind: "report", projectId: ALPHA, reportId: "r1" } as const
+    const chartRef = (): WireFrame => ({
+      event: "part",
+      message_id: "m1",
+      index: 0,
+      part: {
+        type: "chart-ref",
+        entry_id: "e1",
+        project_id: ALPHA,
+        scope_id: "n1",
+        scope_kind: "network",
+        title: "Chart",
+      },
+    })
+    const Flags = () => <p data-testid="flags">{useUnseen(tabKey(NET)).join(",")}</p>
+
+    async function openWithActiveReport() {
+      routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+      const key = tabKey(REPORT)
+      useTabStore.setState({
+        activeProjectId: ALPHA,
+        projects: {
+          [ALPHA]: {
+            groups: [
+              {
+                id: "g1",
+                entries: [{ key, desc: REPORT, state: { fields: {}, scratch: {} } }],
+                activeKey: key,
+              },
+            ],
+            focusedGroupId: "g1",
+          },
+        },
+      })
+      renderUi(
+        <>
+          <ProjectAssistantPanel projectId={ALPHA} />
+          <Flags />
+        </>,
+      )
+      await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+      await waitFor(() => expect(ScriptedEventSource.instances.length).toBeGreaterThan(0))
+      await waitFor(() =>
+        expect(http.requests.filter((r) => r.path === viewPath("s1")).length).toBeGreaterThan(1),
+      )
+      return key
+    }
+    const group = () => groupsOf(useTabStore.getState())[0]!
+
+    it("opens the network behind the active tab and flags its Results section", async () => {
+      const key = await openWithActiveReport()
+      act(() => ScriptedEventSource.instances.at(-1)!.emit(chartRef(), "6-0"))
+      await waitFor(() => expect(screen.getByTestId("flags")).toHaveTextContent("results"))
+      expect(group().entries.map((e) => e.key)).toEqual([key, tabKey(NET)])
+      expect(group().activeKey).toBe(key)
+    })
+
+    it("does not flag a network already on screen on Results", async () => {
+      await openWithActiveReport()
+      const hide = show(tabKey(NET), "results")
+      act(() => ScriptedEventSource.instances.at(-1)!.emit(chartRef(), "6-0"))
+      await waitFor(() => expect(group().entries).toHaveLength(2))
+      expect(screen.getByTestId("flags")).toBeEmptyDOMElement()
+      hide()
+    })
   })
 
   it("shows a hidden chat when a message is requested", () => {

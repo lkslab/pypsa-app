@@ -29,6 +29,7 @@ import {
 import { QueryBoundary } from "@/components/QueryBoundary"
 import { IconButton } from "@/components/icon-button"
 import { RenameInput } from "@/components/rename-input"
+import { revealChartRef } from "@/features/boards"
 import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
@@ -104,7 +105,9 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
   const active = sessions?.find((s) => s.id === activeId)
   const renameSession = useUpdateAgentSession(active?.id ?? "")
   // The stream-patched view carries the title and monitors without a refetch, so the name falls back to the list item only until it loads.
-  const { data: view } = useSessionView(activeId ?? undefined, projectId)
+  const { data: view } = useSessionView(activeId ?? undefined, projectId, {
+    onChartRef: revealChartRef,
+  })
   const activeName = view?.name ?? active?.name
   const activeMonitors = view?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes, useLocation, useNavigate } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useDialogStore } from "@/stores/dialogs"
-import { groupsOf, useTabStore } from "@/workspace"
+import { groupsOf, markUnseen, retain, useTabStore } from "@/workspace"
 import { UrlSync } from "@/workspace"
 import { useShellStore } from "./store"
 import {
@@ -74,6 +74,7 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
   useShellStore.setState({ foldedKinds: [], foldedGroups: {}, pins: {} })
   useDialogStore.setState({ open: null })
+  retain([])
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
@@ -155,6 +156,38 @@ describe("SidebarExplorer", () => {
       "false",
     )
     expect(path()).toBe("/projects/A")
+  })
+
+  it("shows a New results dot on the row of a tab with an unseen section", async () => {
+    routeNetworks([network("n1", "Net one"), network("n2", "Net two")])
+    useTabStore.setState({
+      projects: {
+        A: {
+          groups: [
+            {
+              id: "g1",
+              entries: [
+                {
+                  key: "network:n1",
+                  desc: { kind: "network", path: "n1", projectId: "A" },
+                  state: { fields: {}, scratch: {} },
+                },
+              ],
+              activeKey: "network:n1",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
+    })
+    markUnseen("network:n1", "results")
+    renderExplorer()
+
+    await screen.findByText("Net one")
+    const row = screen.getByRole("button", { name: /net one/i })
+    expect(within(row).getByRole("status")).toHaveTextContent("New results")
+    const other = screen.getByRole("button", { name: /net two/i })
+    expect(within(other).queryByRole("status")).toBeNull()
   })
 
   it("opens a row as a tab, and only the focused group's row carries aria-current", async () => {

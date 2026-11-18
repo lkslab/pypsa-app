@@ -3,9 +3,10 @@
  * SectionBar is a bug (a nested bar, doubled "Sections" labels), so the
  * frame's context makes that throw instead of silently doubling up.
  */
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { render, screen, within } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ComponentType } from "react"
+import { markUnseen, resetAttention } from "./attention"
 import type { TabDescriptor } from "./kinds"
 import { SectionBar } from "./SectionBar"
 import { TabPage } from "./TabPage"
@@ -29,7 +30,7 @@ function fakeKind(
   return {
     sections: [
       { id: "one", label: "One", fields: [], component },
-      { id: "two", label: "Two", fields: [], component },
+      { id: "two", label: "Two", fields: [], component, unseenLabel: "New two" },
     ],
     defaultSection: () => defaultSection,
   } as unknown as TabKind<TabDescriptor, string>
@@ -37,6 +38,7 @@ function fakeKind(
 
 const NESTING_KIND = fakeKind(NestedSectionBar, "one")
 const MARKER_KIND = fakeKind(Marker, "two")
+const ONE_KIND = fakeKind(Marker, "one")
 
 const entry: TabEntry = {
   key: "network:e1",
@@ -45,6 +47,34 @@ const entry: TabEntry = {
 }
 
 describe("TabPage", () => {
+  afterEach(resetAttention)
+
+  it("puts the dot on an inactive flagged section only", async () => {
+    markUnseen(entry.key, "two")
+    const { unmount } = render(
+      <TabProvider groupId="g1" entry={entry} isFocused>
+        <TabPage kind={ONE_KIND} entity="e1" />
+      </TabProvider>,
+    )
+    // "one" is the default section, so "two" is the inactive flagged one.
+    const two = await screen.findByRole("tab", { name: /Two/ })
+    expect(within(two).getByRole("status")).toHaveTextContent("New two")
+    expect(within(screen.getByRole("tab", { name: "One" })).queryByRole("status")).toBeNull()
+    unmount()
+  })
+
+  it("shows no dot on a flagged section that is on screen", async () => {
+    markUnseen(entry.key, "one")
+    const { unmount } = render(
+      <TabProvider groupId="g1" entry={entry} isFocused>
+        <TabPage kind={ONE_KIND} entity="e1" />
+      </TabProvider>,
+    )
+    const one = await screen.findByRole("tab", { name: /One/ })
+    expect(within(one).queryByRole("status")).toBeNull()
+    unmount()
+  })
+
   it("throws when a section renders its own SectionBar", () => {
     // React logs the expected rendering throw.
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})

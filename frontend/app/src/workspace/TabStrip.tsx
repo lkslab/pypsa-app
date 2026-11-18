@@ -8,6 +8,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import { UnseenDot } from "@/components/unseen-dot"
 import { cn } from "@/lib/utils"
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine"
 import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter"
@@ -16,6 +17,7 @@ import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-dr
 import { useEdgeDraggable } from "./use-edge-drag"
 import { closeOthers, closeTab } from "./close"
 import { focusedGroupIdOf, groupsOf, useTabStore, type TabGroup } from "./store"
+import { unseenLabels, useUnseen } from "./attention"
 import { kindOf, type TabDescriptor } from "./kinds"
 import type { TabEntry } from "./types"
 
@@ -67,6 +69,9 @@ function Tab({
   })
 
   const close = () => closeTab(groupId, entry.key)
+  const unseen = useUnseen(entry.key)
+  const labels = unseenLabels(entry.desc, unseen)
+  const glow = unseen.length > 0
 
   return (
     <ContextMenu>
@@ -91,11 +96,13 @@ function Tab({
             }}
             className={cn(
               "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
+              active ? "bg-editor" : "bg-chrome",
               active
                 ? focused
-                  ? "bg-editor text-foreground shadow-tab-active"
-                  : "bg-editor text-muted-foreground"
-                : "bg-chrome text-muted-foreground hover:text-foreground",
+                  ? "text-foreground"
+                  : "text-muted-foreground"
+                : "text-muted-foreground hover:text-foreground",
+              glow ? "shadow-tab-unseen" : active && focused && "shadow-tab-active",
               dragging && "opacity-40",
             )}
           />
@@ -110,6 +117,9 @@ function Tab({
           />
         )}
         <TabLabel desc={entry.desc} />
+        {labels.map((label) => (
+          <UnseenDot key={label} label={label} />
+        ))}
         <span className={cn("ml-1 flex", !active && "opacity-0 group-hover:opacity-100")}>
           <IconButton
             label="Close tab"
