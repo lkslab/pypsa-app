@@ -53,6 +53,16 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 # Opens every section of a traceback built from rule log tails (`job_logs`).
 TAIL_HEADER = "== tail of "
 
+# A failed attempt writes these fields; a Snakemake retry clears them.
+_ATTEMPT_FIELDS = (
+    "error_message",
+    "traceback",
+    "cause",
+    "cause_class",
+    "finished_at",
+    "scheduler_job_id",
+)
+
 # Maps the plugin's lowercase wire values to the StrEnum members.
 _CACHE_OUTCOMES = {"hit": RunJobCache.HIT, "stored": RunJobCache.STORED}
 
@@ -166,11 +176,8 @@ class _EventProjector:
                 and ts > self._stored_failures.get(jobid, row.finished_at)
                 and ts > row.finished_at
             ):
-                row.error_message = None
-                row.traceback = None
-                row.cause = None
-                row.cause_class = None
-                row.finished_at = None
+                for field in _ATTEMPT_FIELDS:
+                    setattr(row, field, None)
                 self._failed.pop(jobid, None)
             row.status = RunJobStatus.RUNNING
             row.started_at = ts
