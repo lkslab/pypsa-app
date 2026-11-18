@@ -1,0 +1,110 @@
+"""The board routes: read a record's board, hide a figure, restore it."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pypsa_app.backend.api.routes.boards import router as boards_router
+from pypsa_app.backend.models import ProjectRole
+from tests.support.networks import add_project_record, example_network, solved
+from tests.support.users import add_member, add_user, admin_user, authenticate_as
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter, FastAPI
+    from sqlalchemy.orm import Session
+
+    from tests.support.networks import RecordedNetwork
+
+
+@pytest.fixture
+def routers() -> tuple[tuple[APIRouter, str], ...]:
+    return ((boards_router, "/projects"),)
+
+
+def board_url(record: RecordedNetwork, tail: str = "") -> str:
+    return f"/projects/{record.project_id}/boards/network{tail}"
+
+
+def solved_record(db: Session) -> RecordedNetwork:
+    return add_project_record(
+        db, admin_user(db), solved(example_network("ac_dc_meshed"))
+    )
+
+
+def test_get_returns_the_catalogue_figures_of_a_solved_record(
+    app: FastAPI, db: Session
+) -> None:
+    record = solved_record(db)
+
+    res = TestClient(app).get(board_url(record), params={"scope_id": record.path})
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["scope_id"] == record.path
+    assert body["figures"]
+    assert all(f["origin"] == "catalogue" for f in body["figures"])
+
+
+def test_an_unsolved_record_has_no_figures(app: FastAPI, db: Session) -> None:
+    record = add_project_record(db, admin_user(db), example_network("ac_dc_meshed"))
+
+    res = TestClient(app).get(board_url(record), params={"scope_id": record.path})
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["figures"] == []
+    assert body["skipped"][0]["skipped"] == "UNSOLVED"
+
+
+def test_an_unknown_network_is_a_404(app: FastAPI, db: Session) -> None:
+    record = solved_record(db)
+
+    res = TestClient(app).get(board_url(record), params={"scope_id": "nope.record"})
+
+    assert res.status_code == 404
+
+
+def test_a_viewer_cannot_delete_an_entry(app: FastAPI, db: Session) -> None:
+    record = solved_record(db)
+    client = TestClient(app)
+    first = client.get(board_url(record), params={"scope_id": record.path}).json()[
+        "figures"
+    ][0]
+    viewer = add_user(db)
+    assert record.project is not None
+    add_member(db, record.project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = client.delete(
+        board_url(record, f"/entries/{first['entry_id']}"),
+        params={"scope_id": record.path},
+    )
+
+    assert res.status_code == 403
+
+
+def test_delete_then_restore_round_trips_the_board(app: FastAPI, db: Session) -> None:
+    record = solved_record(db)
+    client = TestClient(app)
+    params = {"scope_id": record.path}
+    before = client.get(board_url(record), params=params).json()
+    slot = next(f for f in before["figures"] if f["slug"])
+
+    removed = client.delete(
+        board_url(record, f"/entries/{slot['entry_id']}"), params=params
+    )
+    assert removed.status_code == 200, removed.text
+    assert [h["slug"] for h in removed.json()["hidden"]] == [slot["slug"]]
+    assert slot["entry_id"] not in [f["entry_id"] for f in removed.json()["figures"]]
+
+    restored = client.post(
+        board_url(record, "/restore"), params={**params, "slug": slot["slug"]}
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["hidden"] == []
+    assert [f["entry_id"] for f in restored.json()["figures"]] == [
+        f["entry_id"] for f in before["figures"]
+    ]

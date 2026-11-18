@@ -12,7 +12,7 @@ import { QueryBoundary } from "@/components/QueryBoundary"
 import { AppDialogs } from "@/shell"
 import { useDialogStore } from "@/stores/dialogs"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
-import { requestNewChat, useActiveSessions } from "./sessions"
+import { requestChatMessage, requestNewChat, useActiveSessions } from "./sessions"
 import {
   LIST_META,
   RUN,
@@ -79,7 +79,7 @@ let http: FetchStub
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useActiveSessions.setState({ activeSessions: {} })
+  useActiveSessions.setState({ activeSessions: {}, pendingMessage: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null, frame: { ...DEFAULT_FRAME } })
   useDialogStore.setState({ open: null })
   http = stubFetch()
@@ -571,6 +571,55 @@ describe("ProjectAssistantPanel", () => {
       await screen.findByRole("heading", { name: "Where would you like to start?" }),
     ).toBeInTheDocument()
     expect(openSessionName()).toBe("New chat")
+  })
+
+  it("sends a requested chat message through the active session and clears it", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route("/api/v1/agent/sessions/s1/messages", { message_id: "m1" })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+
+    await waitFor(() =>
+      expect(
+        http.requests.filter(
+          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s1/messages",
+        ),
+      ).toHaveLength(1),
+    )
+    const sent = http.requests.find((r) => r.path === "/api/v1/agent/sessions/s1/messages")!
+    expect(sent.body).toMatchObject({ content: "Adjust this chart" })
+    expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBeUndefined()
+  })
+
+  it("creates a session, then sends, when the project has no chat", async () => {
+    routes({ sessions: [] })
+    http.route(
+      SESSIONS_PATH,
+      (r: { method: string }) => (r.method === "POST" ? session("s9", "New session") : []),
+      200,
+    )
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await screen.findByRole("heading", { name: "Where would you like to start?" })
+
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+
+    await waitFor(() =>
+      expect(
+        http.requests.some(
+          (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
+        ),
+      ).toBe(true),
+    )
+    expect(useActiveSessions.getState().activeSessions[ALPHA]).toBe("s9")
+  })
+
+  it("shows a hidden chat when a message is requested", () => {
+    useTabStore.setState({ frame: { ...DEFAULT_FRAME, chat: false } })
+    act(() => requestChatMessage(ALPHA, "hi"))
+    expect(useTabStore.getState().frame.chat).toBe(true)
+    expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBe("hi")
   })
 
   it("leaves this project alone when a new-chat request targets another", async () => {

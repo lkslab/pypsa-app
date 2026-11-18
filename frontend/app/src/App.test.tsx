@@ -74,6 +74,16 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
     total: 0,
   })
   http.route("/api/v1/projects/p1/networks/map", EMPTY_MAP_GEO)
+  // A network tab opens on Results: an empty board for it to read.
+  http.route("/api/v1/projects/p1/boards/network", {
+    scope_kind: "network",
+    scope_id: "networks/n1.record",
+    name: "n1",
+    version: "v1",
+    figures: [],
+    hidden: [],
+    skipped: [],
+  })
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1", { ...PROJECT, id: "p1" })
   http.route("/api/v1/projects/p2", { ...PROJECT, id: "p2" })

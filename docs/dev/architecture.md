@@ -262,6 +262,7 @@ Queries, commits and refusals belong to a service; a route returns what one serv
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
+- `boards.py`: A project's boards: read one, hide a figure, restore a hidden slot.
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency; the owner gate sits in each service.
@@ -319,6 +320,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `accounts.py`: Users, roles and federated identities.
 - `agent.py`: Agent sessions, messages, runs, monitors, feedback and the model catalogue.
 - `base.py`: The declarative base and the column helpers every table module shares.
+- `boards.py`: Board entries: the figures a user pinned or hid on a record's board.
 - `infra.py`: The job queue, worker instances and runtime settings.
 - `networks.py`: Conversion verdicts on a project's network source files.
 - `projects.py`: Projects and their members.
@@ -345,6 +347,7 @@ Pydantic schemas for API request/response models.
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
+- `boards.py`: Board wire types: the figures a record's board shows and how one is placed.
 - `cache.py`: Cache response schemas
 - `catalogue.py`: Catalogue schemas: the record profile and the charts a network can draw.
 - `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
@@ -426,6 +429,13 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_sink.py`: The in-process half of a turn, with its sink, signals and terminal writes.
 - `versions.py`: The active thread of a session and the versions of its last reply.
+
+### src/pypsa_app/backend/services/boards
+
+Boards: the figures shown for a record, from the catalogue and stored entries.
+
+- `merge.py`: The board merge: catalogue entries and stored rows to the figures shown.
+- `service.py`: The boards service: read a board, place charts on it, remove and restore entries.
 
 ### src/pypsa_app/backend/services/charts
 
@@ -799,6 +809,7 @@ Import from `recordstats`, not from its submodules. Names load on first use, so 
 - `admin`: The admin domain's public surface is the page and the assistant model panel (also mounted by the Settings dialog in local mode). The admin dialogs and confirm stay off this barrel, reached through shell/AppDialogs.tsx's dynamic import().
 - `assistant`: `NewChatComposer` is not re-exported: both its callers, `Landing` and the panel, live in this feature.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
+- `boards`: The boards feature: a scope's figures as a view, and the door that focuses one of them.
 - `charts`: The chart feature: `ChartView` posts a definition to the stateless render route and compiles the typed payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (shell/AppDialogs.tsx), so that lazy chunk keeps splitting.

@@ -81,6 +81,16 @@ beforeEach(() => {
     ...NETWORK_ENTRY,
     effective_role: "owner",
   })
+  // The network tab opens on Results: an empty board for it to read.
+  fetchStub.route("/api/v1/projects/A/boards/network", {
+    scope_kind: "network",
+    scope_id: "results/networks/base.record",
+    name: "base",
+    version: "v1",
+    figures: [],
+    hidden: [],
+    skipped: [],
+  })
   fetchStub.route("/api/v1/projects/A/networks/map", EMPTY_MAP_GEO)
   fetchStub.route("/api/v1/projects/A/networks/map/sources", EMPTY_MAP_SOURCES)
   fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
@@ -95,7 +105,7 @@ beforeEach(() => {
   })
   fetchStub.route("/api/v1/projects/", { data: [], meta: LIST_META })
   // Project Z does not exist: everything under it answers the way the server does.
-  for (const sub of ["", "/networks", "/contents"]) {
+  for (const sub of ["", "/networks", "/contents", "/boards/network"]) {
     fetchStub.route(`/api/v1/projects/Z${sub}`, { detail: "Project not found" }, 404)
   }
   useTabStore.setState({ projects: {}, activeProjectId: null })

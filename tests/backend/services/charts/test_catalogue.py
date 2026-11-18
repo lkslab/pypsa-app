@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.schemas.catalogue import BusCarrierProfile, RecordProfile
 from pypsa_app.backend.services.charts import catalogue as catalogue_module
 from pypsa_app.backend.services.charts import limits
 from pypsa_app.backend.services.charts.catalogue import ENTRIES, catalogue
@@ -15,46 +14,13 @@ from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.registry import render_definition
 from tests.recordstats.fixtures import group_of
+from tests.support.catalogue import MONDAY, bus, make
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.schemas.catalogue import CatalogueEntry
+    from pypsa_app.backend.schemas.catalogue import CatalogueEntry, RecordProfile
     from tests.recordstats.fixtures import FixtureStore
 
 pytestmark = group_of("ac_dc_meshed")
-
-# A Monday, so a hourly year from it holds full weeks at once.
-MONDAY = datetime(2013, 1, 7, tzinfo=UTC)
-
-
-def bus(name: str, *, count: int = 1, load: float = 1.0, unit: str = "MW", mass=False):
-    return BusCarrierProfile(
-        name=name, unit=unit, mass=mass, bus_count=count, carriers=[], load=load
-    )
-
-
-def make(**over: Any) -> RecordProfile:
-    base: dict[str, Any] = {
-        "solved": True,
-        "multi_period": False,
-        "periods": [],
-        "horizon": timedelta(days=365),
-        "snapshot_count": 8760,
-        "snapshot_start": MONDAY,
-        "snapshot_end": MONDAY + timedelta(days=364, hours=23),
-        "snapshot_step": timedelta(hours=1),
-        "weighted_hours": 8760.0,
-        "bus_count": 3,
-        "countries": [],
-        "components": {"Bus": 3},
-        "carriers": [],
-        "storage_carriers": [],
-        "generator_carriers": [],
-        "bus_carriers": [bus("AC", count=3)],
-        "atmosphere": None,
-        "emission_factors": {"gas": 0.2},
-        "co2_limit": None,
-    }
-    return RecordProfile(**{**base, **over})
 
 
 def by_slug(entries: list[CatalogueEntry]) -> dict[str, CatalogueEntry]:

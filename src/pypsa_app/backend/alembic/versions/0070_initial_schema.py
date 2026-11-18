@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0069
+Revision ID: 0070
 Revises:
-Create Date: 2026-11-12 17:50:12.264491
+Create Date: 2026-11-17 11:31:31.376214
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0069"
+revision: str = "0070"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -646,6 +646,65 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_agent_runs_session_id"), "agent_runs", ["session_id"], unique=False
+    )
+    op.create_table(
+        "board_entries",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("scope_kind", sa.String(length=16), nullable=False),
+        sa.Column("scope_id", sa.Text(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("slug", sa.String(), nullable=True),
+        sa.Column("definition", sa.JSON(), nullable=True),
+        sa.Column("fingerprint", sa.String(length=64), nullable=True),
+        sa.Column("caption", sa.Text(), nullable=True),
+        sa.Column(
+            "origin",
+            sa.Enum(
+                "asked", "adjusted", name="entryorigin", native_enum=False, length=32
+            ),
+            nullable=False,
+        ),
+        sa.Column("message_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["message_id"], ["agent_messages.id"], ondelete="SET NULL"
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_board_entries_project_id"),
+        "board_entries",
+        ["project_id"],
+        unique=False,
+    )
+    op.create_index(
+        "ix_board_entries_scope",
+        "board_entries",
+        ["project_id", "scope_kind", "scope_id"],
+        unique=False,
+    )
+    op.create_index(
+        "uq_board_entries_fingerprint",
+        "board_entries",
+        ["project_id", "scope_kind", "scope_id", "fingerprint"],
+        unique=True,
+        sqlite_where=sa.text("fingerprint IS NOT NULL"),
+        postgresql_where=sa.text("fingerprint IS NOT NULL"),
+    )
+    op.create_index(
+        "uq_board_entries_slug",
+        "board_entries",
+        ["project_id", "scope_kind", "scope_id", "slug"],
+        unique=True,
+        sqlite_where=sa.text("slug IS NOT NULL"),
+        postgresql_where=sa.text("slug IS NOT NULL"),
     )
     op.create_table(
         "feedback",

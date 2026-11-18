@@ -20,6 +20,7 @@ type Resource = Literal[
     "workdir",
     "networks",
     "reports",
+    "boards",
 ]
 
 

@@ -147,12 +147,13 @@ async def test_describe_network_lists_drawable_slugs_and_skip_reasons(
         monkeypatch, networks_tools, "require_network", returns="rec"
     )
     stub_service(monkeypatch, networks_tools, "network_catalogue", returns=catalogue)
+    stub_service(monkeypatch, networks_tools.boards, "board", returns=_board())
 
     result = await networks_tools.describe_network(
         run_context(deps), "results/base.record"
     )
 
-    assert [(e["slug"], e["skipped"]) for e in result["entries"]] == [
+    assert [(e["slug"], e.get("skipped")) for e in result["entries"]] == [
         ("a", "UNSOLVED"),
         ("b", None),
     ]
@@ -162,6 +163,50 @@ async def test_describe_network_lists_drawable_slugs_and_skip_reasons(
     assert returned["networks"] == ["results/base.record"]
     assert require.args[1] == "results/base.record"
     assert result["profile"]["electricity"] is None
+
+
+def _board(*, hidden: bool = False):
+    from pypsa_app.backend.schemas.boards import Board
+
+    definition = {
+        "source": "statistics",
+        "form": "bar",
+        "query": {"metric": "optimal_capacity"},
+        "networks": ["results/base.record"],
+    }
+    figures = [
+        {
+            "entry_id": "u-1",
+            "slug": None,
+            "definition": definition,
+            "title": "Asked",
+            "gist": None,
+            "origin": "asked",
+        }
+    ]
+    if not hidden:
+        figures.insert(
+            0,
+            {
+                "entry_id": "b",
+                "slug": "b",
+                "definition": definition,
+                "title": "B",
+                "gist": None,
+                "origin": "catalogue",
+            },
+        )
+    return Board.model_validate(
+        {
+            "scope_kind": "network",
+            "scope_id": "results/base.record",
+            "name": "base",
+            "version": "v",
+            "figures": figures,
+            "hidden": [] if not hidden else [{"slug": "b", "title": "B"}],
+            "skipped": [],
+        }
+    )
 
 
 def _profile() -> dict[str, object]:
@@ -193,3 +238,71 @@ def test_the_family_prose_names_describe_network_and_create_chart() -> None:
 
     assert "`describe_network`" in networks
     assert "`create_chart`" in networks
+
+
+async def _described(deps, monkeypatch, board):
+    from pypsa_app.backend.schemas.catalogue import NetworkCatalogue
+
+    definition = {
+        "source": "statistics",
+        "form": "bar",
+        "query": {"metric": "optimal_capacity"},
+        "networks": ["results/base.record"],
+    }
+    catalogue = NetworkCatalogue.model_validate(
+        {
+            "profile": _profile(),
+            "entries": [
+                {"slug": "a", "title": "A", "role": "r", "skipped": "UNSOLVED"},
+                {"slug": "b", "title": "B", "role": "r", "definition": definition},
+            ],
+        }
+    )
+    stub_service(monkeypatch, networks_tools, "require_network", returns="rec")
+    stub_service(monkeypatch, networks_tools, "network_catalogue", returns=catalogue)
+    stub_service(monkeypatch, networks_tools.boards, "board", returns=board)
+    return await networks_tools.describe_network(
+        run_context(deps), "results/base.record"
+    )
+
+
+async def test_describe_network_gives_entry_ids_and_appended_figures(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = await _described(deps, monkeypatch, _board())
+
+    by_slug = {e["slug"]: e for e in result["entries"]}
+    assert by_slug["b"]["entry_id"] == "b"
+    assert "entry_id" not in by_slug["a"]
+    assert result["board"] == [{"entry_id": "u-1", "title": "Asked", "origin": "asked"}]
+
+
+async def test_describe_network_shows_an_adjusted_slot_its_adjusted_definition(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    board = _board()
+    adjusted = board.figures[0].model_copy(
+        update={
+            "origin": "adjusted",
+            "definition": board.figures[0].definition.model_copy(
+                update={"query": {"metric": "energy_balance"}}
+            ),
+        }
+    )
+    board.figures[0] = adjusted
+
+    result = await _described(deps, monkeypatch, board)
+
+    by_slug = {e["slug"]: e for e in result["entries"]}
+    assert by_slug["b"]["definition"]["query"] == {"metric": "energy_balance"}
+    assert by_slug["b"]["entry_id"] == "b"
+
+
+async def test_describe_network_marks_hidden_entries(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = await _described(deps, monkeypatch, _board(hidden=True))
+
+    by_slug = {e["slug"]: e for e in result["entries"]}
+    assert by_slug["b"]["entry_id"] == "b"
+    assert by_slug["b"]["hidden"] is True

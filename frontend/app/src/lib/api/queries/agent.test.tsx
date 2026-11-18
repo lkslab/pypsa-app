@@ -30,6 +30,7 @@ import {
   type QueryKeys,
   type ToolEffectContext,
 } from "./agent"
+import { boardKeys } from "./boards"
 import { networkKeys } from "./networks"
 import { projectFilterQ, projectKeys } from "./projects"
 import { reportKeys } from "./reports"
@@ -247,13 +248,16 @@ describe("effectKeys", () => {
       workdir: [projectKeys.workdirRoot("p1")],
       networks: [networkKeys.list("p1")],
       reports: [reportKeys.detail("r1"), reportKeys.lists()],
+      boards: [boardKeys.all("p1")],
     } satisfies Record<Resource, QueryKeys>
     for (const [resource, want] of Object.entries(expected) as [Resource, QueryKeys][])
       expect(effectKeys([resource], full), resource).toEqual(want)
   })
 
   it("drops the project-scoped resources without a project and falls back to the report root", () => {
-    expect(effectKeys(["project-contents", "workflow", "workdir", "networks"], bare)).toEqual([])
+    expect(
+      effectKeys(["project-contents", "workflow", "workdir", "networks", "boards"], bare),
+    ).toEqual([])
     expect(effectKeys(["runs", "session"], bare)).toEqual([
       runKeys.lists(),
       adminKeys.runs(),

@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
+from pypsa_app.backend.schemas.boards import ScopeKind
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
 
@@ -107,6 +108,18 @@ class ReportRefPart(BaseModel):
     name: str
 
 
+class ChartRefPart(BaseModel):
+    """A figure the agent placed on a board, rendered as a card opening it."""
+
+    type: Literal["chart-ref"]
+    project_id: UUID
+    scope_kind: ScopeKind
+    scope_id: str
+    entry_id: str
+    title: str
+    gist: str | None = None
+
+
 class CompactionPart(BaseModel):
     """Marks the turn that compacted the history. The summary stays on the row."""
 
@@ -122,6 +135,7 @@ MessagePart = Annotated[
     | ChangeCardPart
     | ChartPart
     | ReportRefPart
+    | ChartRefPart
     | CompactionPart,
     Field(discriminator="type"),
 ]

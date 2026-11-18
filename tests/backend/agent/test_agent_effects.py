@@ -64,3 +64,9 @@ def test_every_registered_tool_declares_effects() -> None:
         assert toolset.id, "a FunctionToolset on an agent needs a non-empty id"
         for tool in toolset.tools.values():
             effects.of(tool.tool_def)
+
+
+def test_chart_ref_part_is_a_registered_part_kind() -> None:
+    from pypsa_app.backend.schemas.agent import ChartRefPart
+
+    assert effects._PARTS["chart-ref"] is ChartRefPart

@@ -28,6 +28,7 @@ import type { paths } from "../schema"
 import { apply, merge } from "../session-view"
 import { openStream } from "../stream"
 import { adminKeys } from "./admin"
+import { boardKeys } from "./boards"
 import { networkKeys } from "./networks"
 import { projectFilterQ, projectKeys } from "./projects"
 import { reportKeys } from "./reports"
@@ -62,6 +63,7 @@ const resourceKeys = {
     ctx.boundReportId ? reportKeys.detail(ctx.boundReportId) : reportKeys.root(),
     reportKeys.lists(),
   ],
+  boards: (ctx) => (ctx.projectId ? [boardKeys.all(ctx.projectId)] : []),
 } satisfies Record<Resource, (ctx: ToolEffectContext) => QueryKeys>
 
 /** The union of each touched resource's keys, deduplicated by key identity. */

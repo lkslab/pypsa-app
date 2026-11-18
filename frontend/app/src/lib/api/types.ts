@@ -87,3 +87,7 @@ export type MessagePart = NonNullable<Schemas["AgentMessageParts"]["parts"]>[num
 export type CloneRefPart = Extract<MessagePart, { type: "clone-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type ChartPart = Extract<MessagePart, { type: "chart" }>
+export type ChartRefPart = Extract<MessagePart, { type: "chart-ref" }>
+export type Board = Schemas["Board"]
+export type BoardFigure = Schemas["BoardFigure"]
+export type ScopeKind = Schemas["ScopeKind"]

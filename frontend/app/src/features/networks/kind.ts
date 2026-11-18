@@ -58,6 +58,12 @@ export const NETWORK_KIND = {
   fields: NETWORK_FIELDS,
   sections: [
     {
+      id: "results",
+      label: "Results",
+      fields: [],
+      component: lazy(() => import("./sections").then((m) => ({ default: m.ResultsSection }))),
+    },
+    {
       id: "map",
       label: "Map",
       fields: MAP_FIELDS,
@@ -72,7 +78,7 @@ export const NETWORK_KIND = {
       component: lazy(() => import("./sections").then((m) => ({ default: m.TablesSection }))),
     },
   ],
-  defaultSection: () => "map",
+  defaultSection: () => "results",
   content: lazy(() => import("./NetworkTab")),
   Icon: PypsaIcon,
   // The path names the tab until the listing says better, so a restored tab never flashes a placeholder.

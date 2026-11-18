@@ -8,7 +8,7 @@ import pytest
 
 from pypsa_app.backend.agent import charts_tools, effects
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.events import ref_part
+from pypsa_app.backend.agent.events import ref_parts
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.agent import ChartPart
@@ -195,8 +195,7 @@ async def test_create_chart_result_fires_a_chart_event(
     result = await charts_tools.create_chart(run_context(deps), _definition())
 
     chart = effects.of(charts_tools.toolset.tools["create_chart"].tool_def)
-    ref = ref_part(chart, result)
-    assert ref is not None
+    (ref,) = ref_parts(chart, result)
     assert isinstance(ref.part, ChartPart)
     assert ref.part.directive == result["directive"]
     assert ref.part.title == result["title"]
@@ -205,7 +204,7 @@ async def test_create_chart_result_fires_a_chart_event(
     assert ref.part.definition.source == "statistics"
     assert "lint" not in ref.part.model_dump()
     assert "lint" in result
-    assert ref_part(chart, {"error": "x"}) is None
+    assert ref_parts(chart, {"error": "x"}) == []
 
 
 def test_create_chart_takes_the_definition_union() -> None:
@@ -345,3 +344,68 @@ async def test_chart_guide_lists_every_preset_rendered(deps: TurnDeps) -> None:
         assert preset_id in instructions
     assert "$presets" not in CHART_GUIDE
     assert "$presets" not in instructions
+
+
+async def test_place_charts_touches_boards_and_declares_the_chart_ref_part() -> None:
+    from pypsa_app.backend.schemas.agent import ChartRefPart
+
+    tool = charts_tools.toolset.tools["place_charts"].tool_def
+    declared = effects.of(tool)
+
+    assert declared.touches == ("boards",)
+    assert declared.part is ChartRefPart
+
+
+async def test_place_charts_returns_the_placed_entries_and_one_part_each(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.agent import ChartRefPart
+    from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceItem
+    from pypsa_app.backend.services import boards
+
+    placed = [
+        PlacedEntry(
+            entry_id=f"e{i}", title=f"T{i}", gist=None, origin="asked", existing=i == 1
+        )
+        for i in range(2)
+    ]
+    stub = stub_service(monkeypatch, boards, "place_charts", returns=placed)
+    items = [PlaceItem(definition=_definition()), PlaceItem(definition=_definition())]
+
+    result = await charts_tools.place_charts(
+        run_context(deps), "results/base.record", items
+    )
+
+    assert stub.args[2:5] == ("network", "results/base.record", items)
+    assert stub.args[5] == deps.message_id
+    assert [p["entry_id"] for p in result["placed"]] == ["e0", "e1"]
+    assert result["placed"][1]["existing"] is True
+    assert result["placed"][0]["scope_kind"] == "network"
+    assert result["placed"][0]["scope_id"] == "results/base.record"
+    assert result["placed"][0]["project_id"] == deps.project.project_id
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    parts = ref_parts(declared, result)
+    assert [type(p.part) for p in parts] == [ChartRefPart, ChartRefPart]
+    assert [p.part.entry_id for p in parts] == ["e0", "e1"]  # type: ignore[union-attr]
+
+
+async def test_place_charts_refusal_is_an_error_with_no_part(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.boards import PlaceItem
+    from pypsa_app.backend.services import boards
+
+    stub_service(
+        monkeypatch,
+        boards,
+        "place_charts",
+        raises=UnprocessableError("bad item"),
+    )
+
+    result = await charts_tools.place_charts(
+        run_context(deps), "n", [PlaceItem(definition=_definition())]
+    )
+
+    assert "error" in result
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    assert ref_parts(declared, result) == []

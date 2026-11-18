@@ -93,7 +93,7 @@ stay typed. Each current family stands on at least one leg:
 | `exec` | exec active | Skill-plus-exec: the assistant composes analysis from the project's records. `read_file`, `write_file` and `edit_file` stay for the host-side verified read and the write refusals while a run is live. `read_file` fetches a cluster-only file up to 1 MiB through the door, and `fetch_files` fetches larger files and directories (`touches` workdir), both via `calls.acall` in `services/agent/files.py`. `dry_run` is the local validation; dispatch is `run_config` in `runs`. |
 | `runs` | always | Auth boundary and reliability: dispatch goes through the services, never a script. `monitor` arms a watch over a run or the project's workflow clone the session did not start and ends the turn; the session resumes when it fires. |
 | `reports` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
-| `charts` | always | UI part: the result adds a chart part the UI renders. The prose lists the presets from `services/charts/presets.py`. |
+| `charts` | always | UI parts: the result adds chart and chart-ref parts the UI renders (`create_chart` a chart, `place_charts` one chart-ref card per placed entry). The prose lists the presets from `services/charts/presets.py`. |
 | `networks` | always | Auth boundary and ref strings the UI renders. |
 | `knowledge` | the turn carries a knowledge handle (a profiled workflow with a model and the tree present) | Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. |
 | `policy` | the knowledge tree is present | Same as knowledge, over the country policy registry. |

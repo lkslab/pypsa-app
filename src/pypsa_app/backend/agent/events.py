@@ -99,11 +99,7 @@ def tool_result(
     )
 
 
-def ref_part(effects: Effects | None, content: object) -> NewPart | None:
-    """The chip part a tool result adds to the message, if any."""
-    if effects is None or effects.part is None or not isinstance(content, dict):
-        return None
-    model = effects.part
+def _build_part(model: effects.Part, content: dict[str, Any]) -> NewPart | None:
     fields = {}
     for key, info in model.model_fields.items():
         if key == "type":
@@ -114,6 +110,16 @@ def ref_part(effects: Effects | None, content: object) -> NewPart | None:
             return None
     (kind,) = get_args(model.model_fields["type"].annotation)
     return NewPart(model.model_validate({"type": kind, **fields}))
+
+
+def ref_parts(effects: Effects | None, content: object) -> list[NewPart]:
+    """The parts a tool result adds to the message: one per `placed` item, else one."""
+    if effects is None or effects.part is None or not isinstance(content, dict):
+        return []
+    placed = content.get("placed")
+    items = placed if isinstance(placed, list) else [content]
+    built = (_build_part(effects.part, item) for item in items)
+    return [p for p in built if p is not None]
 
 
 def usage_event(usage: RunUsage) -> Usage:
@@ -164,6 +170,5 @@ async def stream_nodes(
                         )
                         tool_effects = effects.of(tool_def) if tool_def else None
                         yield tool_result(result, tool_effects)
-                        ref = ref_part(tool_effects, result.content)
-                        if ref is not None:
+                        for ref in ref_parts(tool_effects, result.content):
                             yield ref

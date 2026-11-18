@@ -80,17 +80,14 @@ never a hand-typed id or a bare name. A network ref's id is its plain path;
 copy the ref string `list_networks` returns instead of building one.
 
 Charts. A chart is a definition, never a script or an option: a source, a
-form, a query and the networks it draws. Call `create_chart` with a
-definition: the source, the network paths from `list_networks` in drawing
-order, the query and, when the source draws several forms, the form; the
-tool's schema types each source's query. The app renders it live
-and themed, so you set content only, never colours, axes or layout. Nothing
-is stored: `create_chart` validates and renders, and a refusal names the
-field or rule to change.
+form, a query and the networks it draws. Call `create_chart` with the source,
+the network paths from `list_networks` in drawing order, the query and, when
+the source draws several forms, the form; the tool's schema types each query.
+The app renders it live and themed: set content only, never colours, axes or
+layout. It stores nothing; a refusal names the field or rule to change.
 
 Each source draws only some forms, with a network bound and a time need per
-form; this catalog is that compatibility table, one block per source with
-its forms, then the limits every chart keeps:
+form; this catalog is that table, then the limits every chart keeps:
 
 statistics: Any statistic. Dimensions map to axes by one rule: time (or the first groupby column) on x, the next dimension as series; more than two is refused. (draws up to 8 networks)
 - bar: Bars: time (or the first groupby column) on x, the next dimension as series. [facets]
@@ -182,6 +179,11 @@ the question needs it:
 - marginal_prices: the level: load-weighted mean price per bus carrier, one bar per network. source=statistics form=bar query={"metric":"prices","groupby":["bus_carrier"]}
 - price_duration: the statistics: each bus carrier's price sorted descending over the share of snapshots. source=statistics form=duration_curve query={"metric":"prices","groupby":["bus_carrier"],"step":"snapshot"}
 - price_heatmap: the temporal shape: daily price per bus carrier, time on x. source=statistics form=heatmap query={"metric":"prices","groupby":["bus_carrier"],"step":"D"}
+
+`place_charts` puts figures on a network's board; replace takes an entry id from
+`describe_network` (a catalogue slug or uuid); a duplicate is a no-op. Adjust
+the figure "<title>" on <network name> (board entry <id>): <text> means: look up
+the network's path in `list_networks`, then call `place_charts` with replace=<id>.
 
 `list_networks` lists the project's networks; `describe_network` profiles one (solved, periods, horizon, step, bus carriers, storage, CO₂ bus and limit) and lists chart entries, each a definition or a skip reason: copy or edit a definition into `create_chart`. Open a network as `pypsa.Network("<path>")`, where `<path>` is the project-relative record path `list_networks` returns. The code runs in the project directory, so that path resolves as written, not as a filesystem path of your own.
 

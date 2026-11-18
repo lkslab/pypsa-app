@@ -140,6 +140,7 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/networks/map/data/use-data.ts",
   "features/networks/map/time/use-time.ts",
   "features/charts/ChartView.tsx",
+  "features/boards/BoardView.tsx",
   "features/reports/at-items.ts",
   // The session bootstrap decides the app's mode, so it reads the error itself.
   "stores/auth-provider.tsx",

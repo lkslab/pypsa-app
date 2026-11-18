@@ -60,7 +60,7 @@ describe("useTabField", () => {
     const { result } = renderHook(() => [useTabField("section")[0], useTabField("pie")[0]], {
       wrapper: inTab(NET.key),
     })
-    expect(result.current).toEqual(["map", true])
+    expect(result.current).toEqual(["results", true])
   })
 
   it("writes the field and deletes the key again when set to the default", () => {
@@ -78,7 +78,7 @@ describe("useTabField", () => {
     act(() => result.current[1]("tables"))
     expect(result.current[0]).toBe("tables")
     expect(stored(NET.key).state.fields).toEqual({ section: "tables" })
-    act(() => result.current[1]("map"))
+    act(() => result.current[1]("results"))
     expect(stored(NET.key).state.fields).toEqual({})
   })
 
@@ -121,7 +121,7 @@ describe("useTabField", () => {
 
 describe("field urls", () => {
   it("omits defaults and drops a rejected value", () => {
-    expect(tabHref(NET.desc, { pie: "1", section: "map" })).toBe("/projects/p1/networks/n1")
+    expect(tabHref(NET.desc, { pie: "1", section: "results" })).toBe("/projects/p1/networks/n1")
     expect(tabHref(NET.desc, { pie: "0", section: "tables" })).toBe(
       "/projects/p1/networks/n1?section=tables&pie=0",
     )
@@ -240,7 +240,7 @@ describe("useSetFields", () => {
     const { result } = renderHook(() => useSetFields())
     act(() => result.current({ section: "tables" }))
     expect(stored(NET.key).state.fields).toEqual({ section: "tables" })
-    act(() => setFocusedFields({ section: "map" }))
+    act(() => setFocusedFields({ section: "results" }))
     expect(stored(NET.key).state.fields).toEqual({})
   })
 })

@@ -5,5 +5,10 @@ import type { FieldDef } from "@/workspace"
 export const NETWORK_FIELDS = [
   { name: "component", default: "", history: "replace", codec: text },
   { name: "row", default: "", history: "replace", codec: text },
-  { name: "section", default: "map", history: "replace", codec: oneOf(["map", "tables"]) },
+  {
+    name: "section",
+    default: "results",
+    history: "replace",
+    codec: oneOf(["results", "map", "tables"]),
+  },
 ] as const satisfies readonly FieldDef[]
