@@ -344,7 +344,7 @@ describe("the tab store", () => {
   it("stores no defaults: a default or empty write removes the key", () => {
     store().setFields("g1", "network:n0", { section: "tables", pie: "0" })
     expect(group().entries[0].state.fields).toEqual({ section: "tables", pie: "0" })
-    store().setFields("g1", "network:n0", { section: "map", pie: "" })
+    store().setFields("g1", "network:n0", { section: "results", pie: "" })
     expect(group().entries[0].state.fields).toEqual({})
   })
 
@@ -366,7 +366,7 @@ describe("the tab store", () => {
   it("treats a URL default as already in sync", () => {
     const desc: TabDescriptor = { kind: "network", path: "n0", projectId: "p1" }
     const before = store().projects
-    store().syncFromLocation({ desc, fields: { section: "map", pie: "1", carrier: "" } })
+    store().syncFromLocation({ desc, fields: { section: "results", pie: "1", carrier: "" } })
     expect(store().projects).toBe(before)
   })
 

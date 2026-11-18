@@ -1,15 +1,12 @@
 Charts. A chart is a definition, never a script or an option: a source, a
-form, a query and the networks it draws. Call `create_chart` with a
-definition: the source, the network paths from `list_networks` in drawing
-order, the query and, when the source draws several forms, the form; the
-tool's schema types each source's query. The app renders it live
-and themed, so you set content only, never colours, axes or layout. Nothing
-is stored: `create_chart` validates and renders, and a refusal names the
-field or rule to change.
+form, a query and the networks it draws. Call `create_chart` with the source,
+the network paths from `list_networks` in drawing order, the query and, when
+the source draws several forms, the form; the tool's schema types each query.
+The app renders it live and themed: set content only, never colours, axes or
+layout. It stores nothing; a refusal names the field or rule to change.
 
 Each source draws only some forms, with a network bound and a time need per
-form; this catalog is that compatibility table, one block per source with
-its forms, then the limits every chart keeps:
+form; this catalog is that table, then the limits every chart keeps:
 
 $catalog
 
@@ -71,3 +68,8 @@ a preset's source, form and query, add the networks, and change the query when
 the question needs it:
 
 $presets
+
+`place_charts` puts figures on a network's board; replace takes an entry id from
+`describe_network` (a catalogue slug or uuid); a duplicate is a no-op. Adjust
+the figure "<title>" on <network name> (board entry <id>): <text> means: look up
+the network's path in `list_networks`, then call `place_charts` with replace=<id>.

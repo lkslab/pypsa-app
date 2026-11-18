@@ -10,8 +10,11 @@ import { showChat } from "@/workspace/actions"
 export interface ActiveSessionsState {
   /** Per project id, the chosen session; null is the new-chat composer, absent the latest session. */
   activeSessions: Record<string, string | null>
+  /** Per project id, a message waiting for the assistant panel to send it; never persisted. */
+  pendingMessage: Record<string, string>
   setActiveSession: (projectId: string, sessionId: string) => void
   startNewChat: (projectId: string) => void
+  setPendingMessage: (projectId: string, text: string | null) => void
 }
 
 type SessionsData = Pick<ActiveSessionsState, "activeSessions">
@@ -33,6 +36,13 @@ export const useActiveSessions = create<ActiveSessionsState>()(
   persist(
     (set) => ({
       activeSessions: {},
+      pendingMessage: {},
+
+      setPendingMessage: (projectId, text) =>
+        set((s) => {
+          const { [projectId]: _drop, ...rest } = s.pendingMessage
+          return { pendingMessage: text === null ? rest : { ...rest, [projectId]: text } }
+        }),
 
       setActiveSession: (projectId, sessionId) =>
         set((s) => ({ activeSessions: { ...s.activeSessions, [projectId]: sessionId } })),
@@ -53,6 +63,12 @@ export const useActiveSessions = create<ActiveSessionsState>()(
 /** Ask the project's chat to show its empty composer, and show the chat. */
 export function requestNewChat(projectId: string): void {
   useActiveSessions.getState().startNewChat(projectId)
+  showChat()
+}
+
+/** Ask the project's chat to send `text` as a user turn, and show the chat. */
+export function requestChatMessage(projectId: string, text: string): void {
+  useActiveSessions.getState().setPendingMessage(projectId, text)
   showChat()
 }
 

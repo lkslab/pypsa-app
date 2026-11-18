@@ -885,6 +885,66 @@ export interface paths {
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/boards/{scope_kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Board
+         * @description The board of the scope: its figures, hidden slots and skipped entries.
+         */
+        get: operations["get_board_api_v1_projects__project_id__boards__scope_kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/boards/{scope_kind}/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Board Entry
+         * @description Hide a catalogue slot or delete an appended entry.
+         */
+        delete: operations["remove_board_entry_api_v1_projects__project_id__boards__scope_kind__entries__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/boards/{scope_kind}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Board Entry
+         * @description Bring a hidden catalogue slot back.
+         */
+        post: operations["restore_board_entry_api_v1_projects__project_id__boards__scope_kind__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/contents": {
         parameters: {
             query?: never;
@@ -1896,7 +1956,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"])[];
             /**
              * Version
              * @default 1
@@ -2241,6 +2301,41 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
         };
+        /**
+         * Board
+         * @description A record's board: its figures, the hidden slots and the skipped entries.
+         */
+        Board: {
+            /** Figures */
+            figures: components["schemas"]["BoardFigure"][];
+            /** Hidden */
+            hidden: components["schemas"]["HiddenFigure"][];
+            /** Name */
+            name: string;
+            /** Scope Id */
+            scope_id: string;
+            scope_kind: components["schemas"]["ScopeKind"];
+            /** Skipped */
+            skipped: components["schemas"]["CatalogueEntry"][];
+            /** Version */
+            version: string;
+        };
+        /**
+         * BoardFigure
+         * @description One figure on a board: `slug` is set for a catalogue slot.
+         */
+        BoardFigure: {
+            definition: components["schemas"]["ChartDefinition"];
+            /** Entry Id */
+            entry_id: string;
+            /** Gist */
+            gist: string | null;
+            origin: components["schemas"]["FigureOrigin"];
+            /** Slug */
+            slug: string | null;
+            /** Title */
+            title: string;
+        };
         /** Body_upload_network_api_v1_projects__project_id__networks_upload_post */
         Body_upload_network_api_v1_projects__project_id__networks_upload_post: {
             /** File */
@@ -2432,6 +2527,31 @@ export interface components {
              * @enum {string}
              */
             type: "chart";
+        };
+        /**
+         * ChartRefPart
+         * @description A figure the agent placed on a board, rendered as a card opening it.
+         */
+        ChartRefPart: {
+            /** Entry Id */
+            entry_id: string;
+            /** Gist */
+            gist?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Scope Id */
+            scope_id: string;
+            scope_kind: components["schemas"]["ScopeKind"];
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "chart-ref";
         };
         /**
          * ChartRenderBody
@@ -2832,6 +2952,8 @@ export interface components {
              */
             user_id: string;
         };
+        /** @enum {string} */
+        FigureOrigin: "catalogue" | "asked" | "adjusted";
         /**
          * GeoData
          * @description Pies on a map; `basemap` names the client-side outline to draw under them.
@@ -2917,6 +3039,16 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HiddenFigure
+         * @description A catalogue slot the user hid.
+         */
+        HiddenFigure: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
         };
         /**
          * ListMeta
@@ -3290,7 +3422,7 @@ export interface components {
              */
             message_id: string;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"];
         };
         /**
          * PasswordChangeRequest
@@ -3840,7 +3972,7 @@ export interface components {
             updated_at: string;
         };
         /** @enum {string} */
-        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports";
+        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports" | "boards";
         /**
          * RuleAggregate
          * @description Per-rule roll-up of a run's job rows.
@@ -4300,6 +4432,8 @@ export interface components {
             /** @description Restrict the balance to a snapshot range. */
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
+        /** @constant */
+        ScopeKind: "network";
         /**
          * SessionFrame
          * @description The session's own fields after a rename, model change or skill load.
@@ -6515,6 +6649,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_board_api_v1_projects__project_id__boards__scope_kind__get: {
+        parameters: {
+            query: {
+                scope_id: string;
+            };
+            header?: never;
+            path: {
+                scope_kind: "network";
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_board_entry_api_v1_projects__project_id__boards__scope_kind__entries__entry_id__delete: {
+        parameters: {
+            query: {
+                scope_id: string;
+            };
+            header?: never;
+            path: {
+                scope_kind: "network";
+                entry_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_board_entry_api_v1_projects__project_id__boards__scope_kind__restore_post: {
+        parameters: {
+            query: {
+                scope_id: string;
+                slug: string;
+            };
+            header?: never;
+            path: {
+                scope_kind: "network";
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
                 };
             };
             /** @description Validation Error */

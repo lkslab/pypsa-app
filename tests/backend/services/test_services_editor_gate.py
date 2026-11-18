@@ -46,6 +46,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import AgentSessionCreate
+from pypsa_app.backend.schemas.boards import PlaceItem
 from pypsa_app.backend.schemas.project import ProjectUpdate
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
@@ -59,6 +60,7 @@ from pypsa_app.backend.services.agent.session_report import (
     save_session_report,
 )
 from pypsa_app.backend.services.agent.skills import close_study_for_run
+from pypsa_app.backend.services.boards import service as boards_service
 from pypsa_app.backend.services.networks import ingest, records
 from pypsa_app.backend.services.projects import delete, members, workdir
 from pypsa_app.backend.services.projects import project as project_service
@@ -393,7 +395,38 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: agent_files.fetch_project_files(s.db, a, ["a.txt"], refresh=False),
         EDITOR,
     ),
+    "service.place_charts": (
+        lambda s, a: boards_service.place_charts(
+            s.db, a, "network", "n.record", [_place_item()], None
+        ),
+        EDITOR,
+    ),
+    "service.remove_entry": (
+        lambda s, a: boards_service.remove_entry(
+            s.db, a, "network", "n.record", "emissions"
+        ),
+        EDITOR,
+    ),
+    "service.restore_entry": (
+        lambda s, a: boards_service.restore_entry(
+            s.db, a, "network", "n.record", "emissions"
+        ),
+        EDITOR,
+    ),
 }
+
+
+def _place_item() -> PlaceItem:
+    return PlaceItem.model_validate(
+        {
+            "definition": {
+                "source": "capacity_map",
+                "networks": ["n.record"],
+                "query": {"metric": "optimal_capacity", "bus_carrier": "AC"},
+            }
+        }
+    )
+
 
 READS: dict[str, Call] = {
     "project.project_response": lambda s, a: project_service.project_response(
@@ -414,6 +447,7 @@ READS: dict[str, Call] = {
     "turn_actions.session_run_view": lambda s, a: turn_actions.session_run_view(
         s.db, a, s.session, _id(), log_lines=1
     ),
+    "service.board": lambda s, a: boards_service.board(s.db, a, "network", "n.record"),
 }
 
 # ``access.policy`` is the gate itself (``require``, ``satisfies``, ``resolved_role``),

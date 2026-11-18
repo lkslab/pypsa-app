@@ -334,6 +334,7 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
+         "chart-ref": "#/components/schemas/ChartRefPart",
          "clone-ref": "#/components/schemas/CloneRefPart",
          "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
@@ -368,6 +369,9 @@
         },
         {
          "$ref": "#/components/schemas/ReportRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/ChartRefPart"
         },
         {
          "$ref": "#/components/schemas/CompactionPart"
@@ -1235,6 +1239,109 @@
     "title": "BackendResponse",
     "type": "object"
    },
+   "Board": {
+    "description": "A record's board: its figures, the hidden slots and the skipped entries.",
+    "properties": {
+     "figures": {
+      "items": {
+       "$ref": "#/components/schemas/BoardFigure"
+      },
+      "title": "Figures",
+      "type": "array"
+     },
+     "hidden": {
+      "items": {
+       "$ref": "#/components/schemas/HiddenFigure"
+      },
+      "title": "Hidden",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "scope_id": {
+      "title": "Scope Id",
+      "type": "string"
+     },
+     "scope_kind": {
+      "$ref": "#/components/schemas/ScopeKind"
+     },
+     "skipped": {
+      "items": {
+       "$ref": "#/components/schemas/CatalogueEntry"
+      },
+      "title": "Skipped",
+      "type": "array"
+     },
+     "version": {
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "scope_kind",
+     "scope_id",
+     "name",
+     "version",
+     "figures",
+     "hidden",
+     "skipped"
+    ],
+    "title": "Board",
+    "type": "object"
+   },
+   "BoardFigure": {
+    "description": "One figure on a board: `slug` is set for a catalogue slot.",
+    "properties": {
+     "definition": {
+      "$ref": "#/components/schemas/ChartDefinition"
+     },
+     "entry_id": {
+      "title": "Entry Id",
+      "type": "string"
+     },
+     "gist": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gist"
+     },
+     "origin": {
+      "$ref": "#/components/schemas/FigureOrigin"
+     },
+     "slug": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slug"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "entry_id",
+     "slug",
+     "definition",
+     "title",
+     "gist",
+     "origin"
+    ],
+    "title": "BoardFigure",
+    "type": "object"
+   },
    "Body_upload_network_api_v1_projects__project_id__networks_upload_post": {
     "properties": {
      "file": {
@@ -1757,6 +1864,57 @@
      "directive"
     ],
     "title": "ChartPart",
+    "type": "object"
+   },
+   "ChartRefPart": {
+    "description": "A figure the agent placed on a board, rendered as a card opening it.",
+    "properties": {
+     "entry_id": {
+      "title": "Entry Id",
+      "type": "string"
+     },
+     "gist": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gist"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "scope_id": {
+      "title": "Scope Id",
+      "type": "string"
+     },
+     "scope_kind": {
+      "$ref": "#/components/schemas/ScopeKind"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "type": {
+      "const": "chart-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "project_id",
+     "scope_kind",
+     "scope_id",
+     "entry_id",
+     "title"
+    ],
+    "title": "ChartRefPart",
     "type": "object"
    },
    "ChartRenderBody": {
@@ -2671,6 +2829,14 @@
     "title": "FeedbackResponse",
     "type": "object"
    },
+   "FigureOrigin": {
+    "enum": [
+     "catalogue",
+     "asked",
+     "adjusted"
+    ],
+    "type": "string"
+   },
    "GeoData": {
     "description": "Pies on a map; `basemap` names the client-side outline to draw under them.",
     "properties": {
@@ -2846,6 +3012,25 @@
      }
     },
     "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "HiddenFigure": {
+    "description": "A catalogue slot the user hid.",
+    "properties": {
+     "slug": {
+      "title": "Slug",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "slug",
+     "title"
+    ],
+    "title": "HiddenFigure",
     "type": "object"
    },
    "ListMeta": {
@@ -3873,6 +4058,7 @@
        "mapping": {
         "change-card": "#/components/schemas/ChangeCardPart",
         "chart": "#/components/schemas/ChartPart",
+        "chart-ref": "#/components/schemas/ChartRefPart",
         "clone-ref": "#/components/schemas/CloneRefPart",
         "compaction": "#/components/schemas/CompactionPart",
         "report-ref": "#/components/schemas/ReportRefPart",
@@ -3907,6 +4093,9 @@
        },
        {
         "$ref": "#/components/schemas/ReportRefPart"
+       },
+       {
+        "$ref": "#/components/schemas/ChartRefPart"
        },
        {
         "$ref": "#/components/schemas/CompactionPart"
@@ -5122,7 +5311,8 @@
      "workflow",
      "workdir",
      "networks",
-     "reports"
+     "reports",
+     "boards"
     ],
     "type": "string"
    },
@@ -6489,6 +6679,10 @@
     },
     "title": "SankeyQuery",
     "type": "object"
+   },
+   "ScopeKind": {
+    "const": "network",
+    "type": "string"
    },
    "SessionFrame": {
     "description": "The session's own fields after a rename, model change or skill load.",
@@ -10734,6 +10928,219 @@
     "summary": "Update Project Endpoint",
     "tags": [
      "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/boards/{scope_kind}": {
+   "get": {
+    "description": "The board of the scope: its figures, hidden slots and skipped entries.",
+    "operationId": "get_board_api_v1_projects__project_id__boards__scope_kind__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "scope_kind",
+      "required": true,
+      "schema": {
+       "const": "network",
+       "title": "Scope Kind",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope_id",
+      "required": true,
+      "schema": {
+       "title": "Scope Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Board"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Board",
+    "tags": [
+     "boards"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/boards/{scope_kind}/entries/{entry_id}": {
+   "delete": {
+    "description": "Hide a catalogue slot or delete an appended entry.",
+    "operationId": "remove_board_entry_api_v1_projects__project_id__boards__scope_kind__entries__entry_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "scope_kind",
+      "required": true,
+      "schema": {
+       "const": "network",
+       "title": "Scope Kind",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "entry_id",
+      "required": true,
+      "schema": {
+       "title": "Entry Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope_id",
+      "required": true,
+      "schema": {
+       "title": "Scope Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Board"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remove Board Entry",
+    "tags": [
+     "boards"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/boards/{scope_kind}/restore": {
+   "post": {
+    "description": "Bring a hidden catalogue slot back.",
+    "operationId": "restore_board_entry_api_v1_projects__project_id__boards__scope_kind__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "scope_kind",
+      "required": true,
+      "schema": {
+       "const": "network",
+       "title": "Scope Kind",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope_id",
+      "required": true,
+      "schema": {
+       "title": "Scope Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "title": "Slug",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Board"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Restore Board Entry",
+    "tags": [
+     "boards"
     ]
    }
   },

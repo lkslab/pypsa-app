@@ -44,14 +44,22 @@ export function ChartView({
   definition,
   className,
   onChart,
+  version,
 }: {
   projectId: string | undefined
   definition: ChartDefinition | null
   className?: string
   /** The live instance and the payload it draws, as they change. */
   onChart?: (chart: ECharts | null, payload: ChartRenderResponse | null) => void
+  /** Keys the render on the record's version, so the figure redraws when the record is rewritten. */
+  version?: string
 }) {
-  const { data, error, isPending } = useChartRender(projectId, definition, { throwOnError: false })
+  const { data, error, isPending } = useChartRender(
+    projectId,
+    definition,
+    { throwOnError: false },
+    version,
+  )
   const isDark = useIsDark()
   const [ref, width] = useSlotWidth()
   const [chart, setChart] = useState<ECharts | null>(null)

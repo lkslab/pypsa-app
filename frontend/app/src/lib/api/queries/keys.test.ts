@@ -13,6 +13,7 @@ import type { ChartDefinition } from "@/lib/api/types"
 import { adminKeys } from "./admin"
 import { agentKeys } from "./agent"
 import { authKeys } from "./auth"
+import { boardKeys } from "./boards"
 import { chartKeys } from "./charts"
 import { feedbackKeys } from "./feedback"
 import { settingsKeys } from "./settings"
@@ -38,6 +39,11 @@ describe("keys", () => {
     expect(settingsKeys.agentLLM()).toEqual(["settings", "agent-llm"])
     expect(settingsKeys.agentModels()).toEqual(["settings", "agent-models"])
     expect(authKeys.version()).toEqual(["auth", "version"])
+  })
+
+  it("keys a board under its project, scope kind and scope id", () => {
+    expect(boardKeys.all("p1")).toEqual(["boards", "p1"])
+    expect(boardKeys.board("p1", "network", "n1")).toEqual(["boards", "p1", "network", "n1"])
   })
 
   it("keeps the session view off the session-list prefix", () => {
@@ -195,6 +201,7 @@ describe("keys", () => {
     }
     expect(chartKeys.render("p1", a)).toEqual(["chart-render", "p1", a])
     expect(chartKeys.render("p1", null)).toEqual(["chart-render", "p1", null])
+    expect(chartKeys.render("p1", a, "v2")).toEqual(["chart-render", "p1", a, "v2"])
     expect(hashKey(chartKeys.render("p1", a))).toBe(hashKey(chartKeys.render("p1", b)))
     expect(hashKey(chartKeys.render("p1", a))).not.toBe(
       hashKey(chartKeys.render("p1", { ...a, networks: ["b.record"] })),
@@ -376,6 +383,7 @@ describe("key structure over lib/api/queries sources", () => {
       "adminKeys",
       "agentKeys",
       "authKeys",
+      "boardKeys",
       "chartKeys",
       "feedbackKeys",
       "networkKeys",

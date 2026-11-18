@@ -1,10 +1,4 @@
-/**
- * NetworkTab wired to TabPage and NETWORK_KIND. What is pinned here is that
- * the section bar defaults to Map, a click or a seeded tab state lands on the
- * right section, an unknown value falls back to Map, there is no header bar
- * naming the network, and the palette commands that write "section" are gated
- * on a focused network tab.
- */
+/** NetworkTab wired to TabPage and NETWORK_KIND: section bar, fallback to Results, palette gating. */
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient } from "@tanstack/react-query"
@@ -18,6 +12,17 @@ import NetworkTab from "./NetworkTab"
 
 const NETWORK_ID = "n1"
 const KEY = `network:${NETWORK_ID}`
+
+vi.mock("@/features/boards", () => ({
+  BoardView: ({ scopeId }: { scopeId: string }) => (
+    <div data-testid="board-view">board:{scopeId}</div>
+  ),
+}))
+
+vi.mock("@/features/assistant", () => ({
+  AddToReportButton: () => null,
+  requestChatMessage: () => {},
+}))
 
 vi.mock("@/features/networks/tables/TablesView", () => ({
   default: ({ path }: { path: string }) => <div data-testid="tables-view">tables:{path}</div>,
@@ -77,12 +82,22 @@ beforeEach(() => {
 })
 
 describe("NetworkTab", () => {
-  it("lists Map and Tables in the section bar, Map selected by default", async () => {
+  it("lists Results, Map and Tables in the section bar, Results selected by default", async () => {
     setup()
-    expect(await screen.findByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByRole("tab", { name: "Results" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "false")
     expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "false")
+    expect(await screen.findByTestId("board-view")).toHaveTextContent(`board:${NETWORK_ID}`)
+    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument()
+  })
+
+  it("renders the map when the tab arrives with section map", async () => {
+    setup({ section: "map" })
     expect(await screen.findByTestId("map-view")).toHaveTextContent(`map:${NETWORK_ID}`)
-    expect(screen.queryByTestId("tables-view")).not.toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
   })
 
   it("writes section: tables into the tab state and renders TablesView on click", async () => {
@@ -100,17 +115,17 @@ describe("NetworkTab", () => {
     expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("resolves an unrecognized section value to the map", async () => {
+  it("resolves an unrecognized section value to the results", async () => {
     setup({ section: "bogus" })
-    expect(await screen.findByTestId("map-view")).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "Map" })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByTestId("board-view")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Results" })).toHaveAttribute("aria-selected", "true")
   })
 
   it("renders the boundary's error with the server's detail when the network read fails", async () => {
     http.route("/api/v1/projects/p1/networks/detail", { detail: "Store offline" }, 500)
     setup()
     expect(await screen.findByText(/store offline/i)).toBeInTheDocument()
-    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("board-view")).not.toBeInTheDocument()
   })
 
   it("does not render a header bar naming the network", async () => {
@@ -124,7 +139,7 @@ describe("NetworkTab", () => {
       data: [{ ...NETWORK_ENTRY, path: NETWORK_ID, name: "My Network" }],
     })
     setup()
-    await screen.findByTestId("map-view")
+    await screen.findByTestId("board-view")
     expect(screen.queryByText("My Network")).not.toBeInTheDocument()
   })
 })
@@ -169,7 +184,6 @@ describe("view.map and view.tables commands", () => {
     expect(entryOf()?.state.fields.section).toBe("tables")
 
     mapCmd.run({ networkPath: NETWORK_ID, navigate, toggleSidebar, selectSession, queryClient })
-    // "map" is the network default, so the field is cleared rather than stored.
-    expect(entryOf()?.state.fields.section).toBeUndefined()
+    expect(entryOf()?.state.fields.section).toBe("map")
   })
 })

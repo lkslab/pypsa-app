@@ -282,7 +282,7 @@ ENTRIES: tuple[Entry, ...] = (
     Entry(
         "emissions",
         "Emissions",
-        "Which carriers emit the CO2 of the system, and which remove it.",
+        "Which carriers emit the CO₂ of the system, and which remove it.",
         _emissions,
     ),
     Entry(

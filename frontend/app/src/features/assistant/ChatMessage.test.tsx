@@ -403,6 +403,25 @@ describe("inline reference chips in text", () => {
     expect(await screen.findByText("Overview")).toBeInTheDocument()
   })
 
+  it("renders a chart-ref part as a card linking to the figure", () => {
+    renderTurn(
+      assistantTurn([
+        {
+          type: "chart-ref",
+          project_id: "p1",
+          scope_kind: "network",
+          scope_id: "results/networks/base.record",
+          entry_id: "e1",
+          title: "Capacity",
+          gist: "What is built",
+        },
+      ]),
+    )
+    const link = screen.getByRole("link", { name: /Capacity/ })
+    expect(link).toHaveTextContent("What is built")
+    expect(link).toHaveTextContent("Open in Results")
+  })
+
   it("renders a report-ref part as a single report chip", async () => {
     const fetch = http
     fetch.route(`/api/v1/reports/${REPORT_ID}`, REPORT)

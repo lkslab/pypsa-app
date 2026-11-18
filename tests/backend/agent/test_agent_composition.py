@@ -83,6 +83,7 @@ ALWAYS_ON_TOOLS = {
     "list_topics",
     "get_policy_coverage",
     "create_chart",
+    "place_charts",
 }
 
 
@@ -440,6 +441,7 @@ async def test_registered_tool_names_are_pinned(
         "save_report",
         # charts
         "create_chart",
+        "place_charts",
         # networks
         "list_networks",
         "describe_network",
@@ -772,6 +774,7 @@ EXEC_FREE_TOOLS = {
     "save_report",
     "edit_report",
     "create_chart",
+    "place_charts",
     "list_networks",
     "describe_network",
     LOAD_TOOL_NAME,

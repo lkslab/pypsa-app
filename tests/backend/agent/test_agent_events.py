@@ -137,15 +137,15 @@ async def test_closing_the_event_stream_cancels_a_running_tool(
 def test_ref_part_for_reports_and_refusals() -> None:
     from uuid import uuid4
 
-    from pypsa_app.backend.agent.events import ref_part
+    from pypsa_app.backend.agent.events import ref_parts
     from pypsa_app.backend.schemas.agent import ReportRefPart
 
     report_id = uuid4()
     chip = Effects((), ReportRefPart)
-    ref = ref_part(chip, {"report_id": str(report_id), "name": "R", "x": 1})
-    assert ref == NewPart(
-        ReportRefPart(type="report-ref", report_id=report_id, name="R")
-    )
-    assert ref_part(chip, {"error": "conflict", "status": 409}) is None
-    assert ref_part(chip, {"error": "invalid", "status": 422}) is None
-    assert ref_part(None, {"report_id": str(report_id), "name": "R"}) is None
+    ref = ref_parts(chip, {"report_id": str(report_id), "name": "R", "x": 1})
+    assert ref == [
+        NewPart(ReportRefPart(type="report-ref", report_id=report_id, name="R"))
+    ]
+    assert ref_parts(chip, {"error": "conflict", "status": 409}) == []
+    assert ref_parts(chip, {"error": "invalid", "status": 422}) == []
+    assert ref_parts(None, {"report_id": str(report_id), "name": "R"}) == []

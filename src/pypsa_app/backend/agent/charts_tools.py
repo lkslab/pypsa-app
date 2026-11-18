@@ -13,13 +13,15 @@ from pydantic_ai.toolsets import FunctionToolset
 from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.schemas.agent import ChartPart
+from pypsa_app.backend.schemas.agent import ChartPart, ChartRefPart
+from pypsa_app.backend.schemas.boards import PlaceItem
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     MAX_NETWORKS,
     ChartDefinition,
     ChartVariant,
 )
+from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.charts.definition import source_of
 from pypsa_app.backend.services.charts.encoding import MAX_SERIES
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
@@ -122,3 +124,43 @@ async def create_chart(
         mode="json", include={"definition", "directive", "title", "lint"}
     )
     return {**shown, "project_id": ctx.deps.project.project_id}
+
+
+@effects.tool(toolset, touches=frozenset({"boards"}), part=ChartRefPart)
+async def place_charts(
+    ctx: RunContext[TurnDeps], network: str, items: list[PlaceItem]
+) -> dict[str, Any]:
+    """Put figures on a network's board, where the user finds them again.
+
+    `network` is the record path from list_networks. Each item is a
+    `definition` (as for create_chart, over that network), an optional
+    `caption`, and an optional `replace`: the entry id of a figure on the
+    board to swap this one in for (a catalogue slug or a uuid from
+    describe_network). Placing a definition already on the board is a no-op
+    that returns the existing entry with `existing` true. The batch is all or
+    none: a refusal names the item to fix and nothing is placed. Each placed
+    entry shows in chat as a card opening it on the board.
+    """
+    try:
+        placed = await calls.call(
+            ctx.deps,
+            lambda db, access: boards.place_charts(
+                db, access, "network", network, items, ctx.deps.message_id
+            ),
+            action="place_charts",
+            write=True,
+        )
+    except CallError as e:
+        return await calls.error_result(ctx.deps, e)
+    project_id = ctx.deps.project.project_id
+    return {
+        "placed": [
+            {
+                "project_id": project_id,
+                "scope_kind": "network",
+                "scope_id": network,
+                **p.model_dump(mode="json"),
+            }
+            for p in placed
+        ]
+    }

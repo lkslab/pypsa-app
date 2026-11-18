@@ -21,6 +21,7 @@ from pypsa_app.backend.models.agent import (
     TitleSource,
 )
 from pypsa_app.backend.models.base import Base, str_enum, utcnow
+from pypsa_app.backend.models.boards import BoardEntry, EntryOrigin
 from pypsa_app.backend.models.infra import (
     Instance,
     Job,
@@ -69,7 +70,9 @@ __all__ = [
     "AgentSession",
     "BackendType",
     "Base",
+    "BoardEntry",
     "ComputeBackendRow",
+    "EntryOrigin",
     "FederatedIdentity",
     "Feedback",
     "FileFill",

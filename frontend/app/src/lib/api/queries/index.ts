@@ -20,7 +20,7 @@
  * checks the key side structurally.
  *
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
- * feedback, settings, charts), and shared.ts for the filter AST and the error
+ * feedback, settings, charts, boards), and shared.ts for the filter AST and the error
  * toast. This barrel is the module's public surface: every caller imports
  * `@/lib/api/queries` rather than a file underneath it.
  */
@@ -35,3 +35,4 @@ export * from "./agent"
 export * from "./feedback"
 export * from "./settings"
 export * from "./charts"
+export * from "./boards"

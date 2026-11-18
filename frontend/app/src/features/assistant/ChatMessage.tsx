@@ -29,6 +29,7 @@ import { ChangeCard } from "./ChangeCard"
 import { TurnFeedback } from "@/features/feedback"
 import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
+import { ChartRefCard } from "./ChartRefCard"
 import { ChatChart } from "./ChatChart"
 import { CompactionMarker } from "./CompactionMarker"
 import { CloneChip } from "./CloneChip"
@@ -361,6 +362,8 @@ function PartView({
       )
     case "chart":
       return <ChatChart part={part} />
+    case "chart-ref":
+      return <ChartRefCard part={part} />
     case "compaction":
       // Rendered once after all other parts, see ChatMessage.
       return null
