@@ -12,7 +12,7 @@ import {
   routeProject,
   stubFetch,
 } from "@/test/query-harness"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { useTabStore } from "@/workspace/store"
 import { useShellStore } from "./store"
 import { AppShell, ShellBreadcrumbs } from "./AppShell"
@@ -128,9 +128,44 @@ describe("AppShell chat toggle", () => {
     )
   })
 
-  it("shows the chat toggle while a project workspace is active", () => {
+  it("renders the header row with breadcrumbs outside a workspace", () => {
+    const stub = stubFetch()
+    stub.route("/api/v1/projects/", {
+      data: [BASE_PROJECT],
+      meta: { ...LIST_META, count: 1, total: 1 },
+    })
+    renderApp(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="networks" element={null} />
+        </Route>
+      </Routes>,
+      { route: "/networks", stub },
+    )
+    expect(screen.getByRole("navigation", { name: "breadcrumb" })).toBeInTheDocument()
+  })
+
+  it("renders no header row on a desktop workspace", () => {
     useTabStore.setState({ activeProjectId: "p1" })
     renderShell()
-    expect(screen.getByRole("button", { name: /chat/i })).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "breadcrumb" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /chat/i })).not.toBeInTheDocument()
+  })
+
+  describe("on mobile", () => {
+    const width = window.innerWidth
+    beforeEach(() => {
+      window.innerWidth = 500
+    })
+    afterEach(() => {
+      window.innerWidth = width
+    })
+
+    it("keeps the header row with breadcrumbs and the chat toggle on a workspace", () => {
+      useTabStore.setState({ activeProjectId: "p1" })
+      renderShell()
+      expect(screen.getByRole("navigation", { name: "breadcrumb" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: /chat/i })).toBeInTheDocument()
+    })
   })
 })

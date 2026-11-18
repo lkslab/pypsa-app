@@ -41,8 +41,10 @@ defines or exemplifies it.
 
 ## 2. Layout and hierarchy
 
-- Shell: `DevBanner` > `SidebarProvider` > `Sidebar` + `SidebarInset bg-editor` with an `h-11 border-b
-  border-chrome-border` breadcrumb bar (`shell/AppShell.tsx`). Pages render in `Outlet` and own
+- Shell: `DevBanner` > `SidebarProvider` > `Sidebar` + `SidebarInset bg-editor`. On `md` and up a
+  project workspace has no header row: the tab strip is the top row and its trailing slot carries the
+  chat toggle (`workspace/TabStrip.tsx`). Outside workspaces and on mobile a header row (`h-11 border-b
+  border-chrome-border`) carries the breadcrumbs (`shell/AppShell.tsx`). Pages render in `Outlet` and own
   their scroll (`h-full overflow-y-auto`). `body` never scrolls.
 - List page: `div.h-full.overflow-y-auto` > `div.mx-auto.flex.max-w-5xl.flex-col.gap-8.px-6.py-10`.
   Header row `flex flex-wrap items-end gap-4`: `h1.text-2xl.font-semibold.tracking-tight` + one-line

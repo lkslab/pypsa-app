@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { NETWORK_ENTRY, RUN, testQueryClient } from "@/test/query-harness"
+import { KINDS, type ExplorerGroupSpec, type ExplorerKind } from "@/workspace"
+import type { NetworkEntry } from "@/lib/api/types"
 import { useShellStore } from "./store"
 import {
   buildExplorer,
@@ -27,6 +29,7 @@ const input = (over: Partial<ExplorerInput> = {}): ExplorerInput => ({
   lists: [],
   pins: {},
   foldedKinds: [],
+  foldedGroups: {},
   canEdit: true,
   open: () => {},
   queryClient: testQueryClient(),
@@ -40,8 +43,14 @@ const section = (model: ReturnType<typeof buildExplorer>, kind: string) =>
 const rowsOf = (model: ReturnType<typeof buildExplorer>, kind: string): ExplorerRowModel[] => {
   const body = section(model, kind).body
   if (body.state !== "rows") throw new Error(`body is ${body.state}`)
-  return [...body.pinned, ...body.rows]
+  return [...body.pinned, ...body.loose, ...body.groups.flatMap((g) => [...g.rows, ...g.more])]
 }
+const bodyOf = (model: ReturnType<typeof buildExplorer>, kind: string) => {
+  const body = section(model, kind).body
+  if (body.state !== "rows") throw new Error(`body is ${body.state}`)
+  return body
+}
+const ids = (rows: ExplorerRowModel[]) => rows.map((r) => r.ref.id)
 
 describe("buildExplorer", () => {
   it("orders sections Reports, Networks, Runs and omits an unavailable kind", () => {
@@ -68,11 +77,11 @@ describe("buildExplorer", () => {
     if (body.state !== "rows") throw new Error("rows expected")
     expect(body.pinned.map((r) => r.ref.id)).toEqual(["c", "a"])
     expect(body.pinned.every((r) => r.pinned)).toBe(true)
-    expect(body.rows.map((r) => r.ref.id)).toEqual(["b"])
+    expect(ids(body.loose)).toEqual(["b"])
     expect(useShellStore.getState().pins).toBe(before)
   })
 
-  it("puts a folder heading on the first unpinned row of each folder only", () => {
+  it("keeps folder headings in order of first appearance for a kind without groupsOf", () => {
     const model = buildExplorer(
       input({
         lists: [
@@ -82,28 +91,30 @@ describe("buildExplorer", () => {
               net("results/networks/a.nc"),
               net("results/networks/b.nc"),
               net("networks/c.nc"),
+              net("d.nc"),
             ],
           },
         ],
         pins: { network: ["results/networks/a.nc"] },
       }),
     )
-    const rows = rowsOf(model, "network")
-    expect(rows.map((r) => [r.ref.id, r.heading])).toEqual([
-      ["results/networks/a.nc", undefined],
-      ["results/networks/b.nc", "results/networks"],
-      ["networks/c.nc", "networks"],
+    const body = bodyOf(model, "network")
+    expect(ids(body.pinned)).toEqual(["results/networks/a.nc"])
+    expect(body.loose).toEqual([])
+    expect(body.groups.map((g) => [g.label, g.foldable, g.folded, ids(g.rows)])).toEqual([
+      ["results/networks", false, false, ["results/networks/b.nc"]],
+      ["networks", false, false, ["networks/c.nc"]],
+      ["", false, false, ["d.nc"]],
     ])
   })
 
-  it("keeps the root folder group empty, and offers the note-row menu only when failed", () => {
+  it("offers the note-row menu only when failed", () => {
     const model = buildExplorer(
       input({
         lists: [
           {
             kind: "network",
             items: [
-              net("a.nc"),
               net("networks/b.nc", { state: "converting" }),
               net("networks/c.nc", { state: "failed", error: "boom" }),
             ],
@@ -114,11 +125,93 @@ describe("buildExplorer", () => {
     )
     const rows = rowsOf(model, "network")
     const by = (id: string) => rows.find((r) => r.ref.id === id)!
-    expect(by("a.nc").heading).toBe("")
     expect(by("networks/b.nc").menu).toEqual([])
     expect(by("networks/b.nc").title).toBe("networks/b.nc")
     expect(by("networks/c.nc").menu.length).toBeGreaterThan(0)
     expect(by("networks/c.nc").title).toBe("boom")
+  })
+
+  describe("foldable groups", () => {
+    type Spec = ExplorerGroupSpec
+    const spec = (id: string, over: Partial<Spec> = {}): Spec => ({
+      id,
+      label: `Run ${id}`,
+      foldable: true,
+      defaultFolded: false,
+      ...over,
+    })
+    // Rows name their group through the network kind's `rowOf`, stubbed here.
+    const explorer = KINDS.network.explorer as unknown as ExplorerKind<NetworkEntry, unknown>
+    const rowOf = explorer.rowOf
+    const groupsOfReal = explorer.groupsOf
+    const withGroups = (
+      specs: Spec[] | null,
+      groupOf: (path: string) => { group?: string; minor?: boolean },
+    ) => {
+      explorer.groupsOf = () => specs
+      explorer.rowOf = (n, projectId) => ({ ...rowOf(n, projectId), ...groupOf(n.path) })
+    }
+    afterEach(() => {
+      explorer.rowOf = rowOf
+      explorer.groupsOf = groupsOfReal
+    })
+    const items = ["x1", "y1", "x2", "loose", "x3"].map((p) => net(p))
+    const lists = [{ kind: "network", items }] as const
+    const groupOf = (path: string) => (path === "loose" ? { group: undefined } : { group: path[0] })
+
+    it("renders pinned, loose, then groups in spec order keeping item order", () => {
+      withGroups([spec("y", { defaultFolded: true }), spec("x")], groupOf)
+      const body = bodyOf(buildExplorer(input({ lists, pins: { network: ["x2"] } })), "network")
+      expect(ids(body.pinned)).toEqual(["x2"])
+      expect(ids(body.loose)).toEqual(["loose"])
+      expect(body.groups.map((g) => [g.key, g.id, g.label, ids(g.rows)])).toEqual([
+        ["network:y", "y", "Run y", ["y1"]],
+        ["network:x", "x", "Run x", ["x1", "x3"]],
+      ])
+    })
+
+    it("takes the default fold unless foldedGroups overrides it", () => {
+      withGroups([spec("y", { defaultFolded: true }), spec("x")], groupOf)
+      const folds = (foldedGroups: Record<string, boolean>) =>
+        bodyOf(buildExplorer(input({ lists, foldedGroups })), "network").groups.map((g) => g.folded)
+      expect(folds({})).toEqual([true, false])
+      expect(folds({ "network:y": false, "network:x": true })).toEqual([false, true])
+    })
+
+    it("folds minor rows under more only when a non-minor row is visible", () => {
+      withGroups([spec("x"), spec("y")], (path) =>
+        path === "loose"
+          ? { group: undefined }
+          : { group: path[0], minor: path === "x2" || path === "x3" || path === "y1" },
+      )
+      const body = bodyOf(buildExplorer(input({ lists })), "network")
+      const [x, y] = body.groups
+      expect([ids(x!.rows), ids(x!.more)]).toEqual([["x1"], ["x2", "x3"]])
+      expect([ids(y!.rows), ids(y!.more)]).toEqual([["y1"], []])
+    })
+
+    it("drops groups without rows and carries the spec's header data", () => {
+      withGroups([spec("none"), spec("x", { note: "n", attention: true }), spec("y")], groupOf)
+      const body = bodyOf(buildExplorer(input({ lists })), "network")
+      expect(body.groups.map((g) => g.id)).toEqual(["x", "y"])
+      expect(body.groups[0]).toMatchObject({ note: "n", attention: true, menu: [] })
+    })
+
+    it("is loading while groupsOf returns null", () => {
+      withGroups(null, groupOf)
+      expect(section(buildExplorer(input({ lists })), "network").body).toEqual({
+        state: "loading",
+      })
+    })
+
+    it("puts a row of an unlisted group into a trailing non-foldable group", () => {
+      withGroups([spec("x")], groupOf)
+      const body = bodyOf(buildExplorer(input({ lists })), "network")
+      expect(body.groups.map((g) => [g.id, g.label, g.foldable, g.folded, ids(g.rows)])).toEqual([
+        ["x", "Run x", true, false, ["x1", "x2", "x3"]],
+        ["y", "y", false, false, ["y1"]],
+      ])
+    })
   })
 
   it("carries a converting note and badges it, and a failed newest row turns the badge failed", () => {
@@ -227,10 +320,74 @@ describe("buildExplorer", () => {
       }),
     )
     expect(section(model, "network").folded).toBe(true)
-    expect(section(model, "network").body).toEqual({ state: "rows", pinned: [], rows: [] })
+    expect(section(model, "network").body).toEqual({
+      state: "rows",
+      pinned: [],
+      loose: [],
+      groups: [],
+    })
     expect(section(model, "run").body).toEqual({
       state: "empty",
       message: "The assistant starts runs.",
+    })
+  })
+
+  describe("networks grouped by run", () => {
+    const runsSource = (...rs: ReturnType<typeof run>[]) => ({
+      enabled: true,
+      pending: false,
+      runs: rs,
+    })
+    const nets = [
+      net("results/networks/a.nc", { run_id: "old" }),
+      net("results/networks/b.nc", { run_id: "new" }),
+      net("resources/networks/m.nc", { run_id: "new" }),
+      net("results/networks/c.nc", { run_id: "gone-run-id-123" }),
+      net("networks/loose.nc", { run_id: null }),
+    ]
+    const build = (
+      over: Partial<ExplorerInput> = {},
+      source: unknown = runsSource(run("new", "COMPLETED"), run("old", "COMPLETED")),
+    ) =>
+      buildExplorer(
+        input({ lists: [{ kind: "network", items: nets, groupSource: source }], ...over }),
+      )
+    const view = (model: ReturnType<typeof buildExplorer>) =>
+      bodyOf(model, "network").groups.map((g) => [g.label, g.folded, ids(g.rows), ids(g.more)])
+
+    it("orders loose folders first, then runs newest first, unknown runs last, only the first open", () => {
+      expect(view(build())).toEqual([
+        ["networks", false, ["networks/loose.nc"], []],
+        ["new.yaml", false, ["results/networks/b.nc"], ["resources/networks/m.nc"]],
+        ["old.yaml", true, ["results/networks/a.nc"], []],
+        ["Run gone-run", true, ["results/networks/c.nc"], []],
+      ])
+    })
+
+    it("lists a pin first even when its run is folded", () => {
+      const body = bodyOf(build({ pins: { network: ["results/networks/a.nc"] } }), "network")
+      expect(ids(body.pinned)).toEqual(["results/networks/a.nc"])
+      expect(body.groups.map((g) => g.label)).not.toContain("old.yaml")
+    })
+
+    it("is loading until the runs list arrives, and forms Run groups without Open run when runs are off", () => {
+      expect(
+        section(build({}, { enabled: true, pending: true, runs: undefined }), "network").body,
+      ).toEqual({ state: "loading" })
+      const groups = bodyOf(
+        build({}, { enabled: false, pending: false, runs: undefined }),
+        "network",
+      ).groups
+      expect(groups.map((g) => g.label)).toEqual(["networks", "Run old", "Run new", "Run gone-run"])
+      expect(groups.flatMap((g) => g.menu)).toEqual([])
+    })
+
+    it("falls back to Run <id8> labels when the runs fetch failed instead of loading forever", () => {
+      const groups = bodyOf(
+        build({}, { enabled: true, pending: false, runs: undefined }),
+        "network",
+      ).groups
+      expect(groups.map((g) => g.label)).toEqual(["networks", "Run old", "Run new", "Run gone-run"])
     })
   })
 })

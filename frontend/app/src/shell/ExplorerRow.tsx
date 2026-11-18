@@ -2,15 +2,12 @@ import type { ComponentProps, FocusEvent } from "react"
 import { Pin } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu"
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import type { RowMenuItem } from "@/workspace"
+import { AttentionDot } from "./AttentionDot"
+import { RowMenuItems } from "./RowMenuItems"
 
 // The last input modality, tracked document-wide: a pointer or touch press focuses a row
 // without it being a keyboard focus, and a drag-out release leaves no row-local state behind.
@@ -26,6 +23,7 @@ export function ExplorerRow({
   menu,
   trailing,
   pin,
+  attention,
   onLinkEnter,
   onLinkLeave,
   onLinkFocus,
@@ -38,6 +36,7 @@ export function ExplorerRow({
   menu?: RowMenuItem[]
   /** A pin toggle, revealed on hover or focus and always visible while pinned. */
   pin?: { pinned: boolean; onToggle: () => void }
+  attention?: boolean
   onLinkEnter?: () => void
   onLinkLeave?: () => void
   onLinkFocus?: () => void
@@ -81,6 +80,7 @@ export function ExplorerRow({
   const withPin = (
     <>
       {trailing}
+      {attention && <AttentionDot />}
       {pinButton}
     </>
   )
@@ -111,16 +111,7 @@ export function ExplorerRow({
         />
       </ContextMenuTrigger>
       <ContextMenuContent>
-        {menu.map((item) => (
-          <ContextMenuItem
-            key={item.label}
-            variant={item.destructive ? "destructive" : "default"}
-            onClick={item.onSelect}
-          >
-            <item.icon className="size-4" />
-            {item.label}
-          </ContextMenuItem>
-        ))}
+        <RowMenuItems menu={menu} />
       </ContextMenuContent>
     </ContextMenu>
   )

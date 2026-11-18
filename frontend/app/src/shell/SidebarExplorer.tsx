@@ -20,6 +20,7 @@ import {
   type TabKindId,
 } from "@/workspace"
 import { useShellStore } from "./store"
+import { ExplorerGroupHeader } from "./ExplorerGroupHeader"
 import { ExplorerRow } from "./ExplorerRow"
 import type { LinkSource } from "./explorer-links"
 import {
@@ -106,6 +107,9 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
   const { data: project } = useProject(projectId)
   const pins = useShellStore((s) => (projectId ? s.pins[projectId] : undefined))
   const foldedKinds = useShellStore((s) => s.foldedKinds)
+  const foldedGroups = useShellStore((s) => s.foldedGroups)
+  const toggleGroupFold = useShellStore((s) => s.toggleGroupFold)
+  const [expandedMore, setExpandedMore] = useState<ReadonlySet<string>>(new Set())
   const togglePin = useShellStore((s) => s.togglePin)
   const activeKey = useTabStore((s) => activeEntry(focusedGroup(s))?.key)
   const activeDesc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
@@ -136,6 +140,7 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
             lists,
             pins: pins ?? {},
             foldedKinds,
+            foldedGroups,
             canEdit: editable,
             open: openTab,
             queryClient,
@@ -146,7 +151,7 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
     // `lists` is rebuilt each render; its contents change only with the queries.
     // oxfmt-ignore
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectId, ...lists.flatMap((l) => [l.items, l.unavailable]), pins, foldedKinds, editable, queryClient, activeKey, live, activeDesc],
+    [projectId, ...lists.flatMap((l) => [l.items, l.unavailable, l.groupSource]), pins, foldedKinds, foldedGroups, editable, queryClient, activeKey, live, activeDesc],
   )
 
   if (!expanded || !projectId) return null
@@ -172,6 +177,7 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
         onLinkBlur={() => setFocused((f) => (sameRef(f, row.ref) ? null : f))}
         pin={{ pinned: row.pinned, onToggle: () => togglePin(projectId, row.ref.kind, row.ref.id) }}
         active={row.active}
+        attention={row.attention}
         onClick={() => openTab(row.desc)}
         menu={row.menu}
         icon={row.icon}
@@ -180,19 +186,7 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
         trailing={row.trailing}
       />
     )
-    return (
-      <Fragment key={row.key}>
-        {row.heading !== undefined && (
-          <div
-            className="truncate px-3 pt-1 font-mono text-2xs text-muted-foreground"
-            title={row.heading || "project root"}
-          >
-            {row.heading || "/"}
-          </div>
-        )}
-        {content}
-      </Fragment>
-    )
+    return content
   }
 
   return (
@@ -211,14 +205,54 @@ function ExplorerBody({ expanded }: { expanded: boolean }) {
         >
           {section.body.state === "empty" ? (
             <EmptyList>{section.body.message}</EmptyList>
-          ) : (
+          ) : section.body.state === "loading" ? null : (
             // One keyed array, so a row moving between pinned and unpinned keeps its focus.
             [
               ...section.body.pinned.map(renderRow),
-              section.body.pinned.length > 0 && section.body.rows.length > 0 && (
-                <Separator key="pinned-separator" className="my-0.5" />
+              section.body.pinned.length > 0 &&
+                (section.body.loose.length > 0 || section.body.groups.length > 0) && (
+                  <Separator key="pinned-separator" className="my-0.5" />
+                ),
+              ...section.body.loose.map(renderRow),
+              ...section.body.groups.map((group) =>
+                group.foldable ? (
+                  <Fragment key={group.key}>
+                    <ExplorerGroupHeader
+                      label={group.label}
+                      icon={group.icon}
+                      title={group.title}
+                      folded={group.folded}
+                      attention={group.attention}
+                      menu={group.menu}
+                      onToggle={() => toggleGroupFold(group.key, group.defaultFolded)}
+                    />
+                    {!group.folded && group.rows.map(renderRow)}
+                    {!group.folded &&
+                      group.more.length > 0 &&
+                      (expandedMore.has(group.key) ? (
+                        group.more.map(renderRow)
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedMore((s) => new Set(s).add(group.key))}
+                          className="h-6 truncate pr-3 pl-8 text-left text-2xs text-muted-foreground hover:text-foreground"
+                        >
+                          {`${group.more.length} more`}
+                        </button>
+                      ))}
+                  </Fragment>
+                ) : (
+                  <Fragment key={group.key}>
+                    <div
+                      className="truncate px-3 pt-1 font-mono text-2xs text-muted-foreground"
+                      title={group.title ?? (group.label || "project root")}
+                    >
+                      {group.label || "/"}
+                    </div>
+                    {group.rows.map(renderRow)}
+                  </Fragment>
+                ),
               ),
-              ...section.body.rows.map(renderRow),
             ]
           )}
         </Category>

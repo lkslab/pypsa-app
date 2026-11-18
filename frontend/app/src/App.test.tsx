@@ -12,6 +12,7 @@ import {
   editorTabStrip,
   EMPTY_CONTENTS,
   EMPTY_MAP_GEO,
+  EMPTY_MAP_SOURCES,
   LIST_META,
   ME,
   PROJECT,
@@ -74,6 +75,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
     total: 0,
   })
   http.route("/api/v1/projects/p1/networks/map", EMPTY_MAP_GEO)
+  http.route("/api/v1/projects/p1/networks/map/sources", EMPTY_MAP_SOURCES)
   // A network tab opens on Results: an empty board for it to read.
   http.route("/api/v1/projects/p1/boards/network", {
     scope_kind: "network",
@@ -564,7 +566,7 @@ describe("AppRoutes run page", () => {
     ).toBeInTheDocument()
   })
 
-  it("holds only Projects and the project in the breadcrumb, like every other tab", async () => {
+  it("renders no breadcrumb on a desktop workspace, the tab strip is the header", async () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, RUN)
@@ -583,11 +585,26 @@ describe("AppRoutes run page", () => {
     })
 
     await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })
-    const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
-    await waitFor(() => expect(within(nav).getByText("Acme")).toBeInTheDocument())
-    expect(within(nav).getAllByRole("listitem")).toHaveLength(2)
-    expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
-    expect(within(nav).queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: /breadcrumb/i })).not.toBeInTheDocument()
+  })
+
+  it("keeps the run page breadcrumb on mobile: Projects and the project name, no Runs crumb", async () => {
+    const width = window.innerWidth
+    window.innerWidth = 500
+    try {
+      setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
+        h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+        h.route(`/api/v1/runs/${RUN_ID}`, RUN)
+        h.route("/api/v1/projects/p1", { ...PROJECT, id: "p1", name: "Acme" })
+        h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
+      })
+      const nav = await screen.findByRole("navigation", { name: /breadcrumb/i }, { timeout: 5000 })
+      expect(within(nav).getByText("Projects")).toBeInTheDocument()
+      expect(await within(nav).findByText("Acme")).toBeInTheDocument()
+      expect(within(nav).queryByText("Runs")).not.toBeInTheDocument()
+    } finally {
+      window.innerWidth = width
+    }
   })
 
   it("titles the tab from the run's config basename", async () => {

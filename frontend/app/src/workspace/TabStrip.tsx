@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import {
@@ -144,7 +144,7 @@ function Tab({
   )
 }
 
-export function TabStrip({ group }: { group: TabGroup }) {
+export function TabStrip({ group, trailing }: { group: TabGroup; trailing?: ReactNode }) {
   const focused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
   const soleGroup = useTabStore((s) => groupsOf(s).length === 1)
   const listRef = useRef<HTMLDivElement>(null)
@@ -189,6 +189,7 @@ export function TabStrip({ group }: { group: TabGroup }) {
           />
         ))}
       </div>
+      {trailing && <div className="ml-auto flex shrink-0 items-center px-1">{trailing}</div>}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { parseShellState, PINS_CAP, RECENTS_CAP, useShellStore } from "./store"
+import { FOLDED_GROUPS_CAP, parseShellState, PINS_CAP, RECENTS_CAP, useShellStore } from "./store"
 
 const store = () => useShellStore.getState()
 
@@ -50,6 +50,68 @@ describe("toggleFold", () => {
   })
 })
 
+describe("toggleGroupFold", () => {
+  it("flips the default both ways when there is no entry", () => {
+    store().toggleGroupFold("network:run:a", false)
+    store().toggleGroupFold("network:run:b", true)
+    expect(store().foldedGroups).toEqual({ "network:run:a": true, "network:run:b": false })
+  })
+
+  it("flips the stored value, ignoring the default", () => {
+    store().toggleGroupFold("k", false)
+    store().toggleGroupFold("k", false)
+    expect(store().foldedGroups).toEqual({ k: false })
+  })
+
+  it("drops the entry toggled least recently past the cap", () => {
+    expect(FOLDED_GROUPS_CAP).toBe(200)
+    for (let i = 0; i < FOLDED_GROUPS_CAP; i++) store().toggleGroupFold(`g${i}`, false)
+    store().toggleGroupFold("g0", false)
+    store().toggleGroupFold("extra", false)
+    const keys = Object.keys(store().foldedGroups)
+    expect(keys).toHaveLength(FOLDED_GROUPS_CAP)
+    expect(keys).not.toContain("g1")
+    expect(keys.at(-1)).toBe("extra")
+    expect(keys.at(-2)).toBe("g0")
+  })
+
+  it("persists across a rehydrate", async () => {
+    store().toggleGroupFold("network:run:a", false)
+    const saved = JSON.parse(localStorage.getItem("pypsa-sidebar")!).state
+    useShellStore.setState(useShellStore.getInitialState())
+    localStorage.setItem("pypsa-sidebar", JSON.stringify({ state: saved, version: 0 }))
+    await useShellStore.persist.rehydrate()
+    expect(store().foldedGroups).toEqual({ "network:run:a": true })
+  })
+})
+
+describe("parse foldedGroups", () => {
+  it("keeps boolean values only and drops a non-record", () => {
+    expect(
+      parseShellState({ foldedGroups: { a: true, b: "no", c: 1, d: null, e: false } }).foldedGroups,
+    ).toEqual({ a: true, e: false })
+    for (const bad of ["x", null, 7, ["a"]]) {
+      expect(parseShellState({ foldedGroups: bad }).foldedGroups).toEqual({})
+    }
+  })
+
+  it("keeps the last entries up to the cap", () => {
+    const many = Object.fromEntries(
+      Array.from({ length: FOLDED_GROUPS_CAP + 5 }, (_, i) => [`g${i}`, true]),
+    )
+    const keys = Object.keys(parseShellState({ foldedGroups: many }).foldedGroups)
+    expect(keys).toHaveLength(FOLDED_GROUPS_CAP)
+    expect(keys[0]).toBe("g5")
+  })
+
+  it("does not let a __proto__ key touch the prototype", () => {
+    const raw = JSON.parse('{"foldedGroups":{"__proto__":true,"a":true}}')
+    const groups = parseShellState(raw).foldedGroups
+    expect(Object.getPrototypeOf(groups)).toBe(Object.prototype)
+    expect(Object.keys(groups).sort()).toEqual(["__proto__", "a"])
+  })
+})
+
 describe("pins", () => {
   it("toggles per project and kind", () => {
     store().togglePin("A", "network", "n1")
@@ -97,6 +159,7 @@ describe("persistence", () => {
     expect(JSON.parse(localStorage.getItem("pypsa-sidebar")!).state).toEqual({
       desktopExpanded: false,
       foldedKinds: [],
+      foldedGroups: {},
       pins: {},
       recentProjects: [],
     })
@@ -145,6 +208,7 @@ describe("persistence", () => {
       expect(parseShellState(bad)).toEqual({
         desktopExpanded: true,
         foldedKinds: [],
+        foldedGroups: {},
         pins: {},
         recentProjects: [],
       })

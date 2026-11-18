@@ -497,17 +497,23 @@ describe("explorer contract", () => {
       expect(explorer.rowOf(net({ run_id: "r9" }), "p1")).toMatchObject({
         desc: { kind: "network", path: "results/networks/base.nc", projectId: "p1" },
         label: "base",
-        group: "results/networks",
+        group: "run:r9",
+        minor: false,
         status: undefined,
         note: undefined,
         links: [{ kind: "run", id: "r9" }],
       })
       expect(explorer.rowOf(net({ path: "x.nc", state: "converting" }), "p1")).toMatchObject({
-        group: "",
+        group: "folder:",
+        minor: false,
         title: "x.nc",
         status: "active",
         note: "Converting…",
         links: [],
+      })
+      expect(explorer.rowOf(net({ run_id: "r9", path: "other/base.nc" }), "p1")).toMatchObject({
+        group: "run:r9",
+        minor: true,
       })
       expect(explorer.rowOf(net({ state: "failed", error: "boom" }), "p1")).toMatchObject({
         status: "failed",

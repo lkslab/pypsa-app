@@ -59,9 +59,25 @@ export interface ExplorerCtx {
 }
 
 /** One kind's list for the active project. `unavailable` hides the category (runs off). */
-export interface ExplorerList<T> {
+export interface ExplorerList<T, S = undefined> {
   items?: readonly T[]
   unavailable?: boolean
+  /** Extra data `groupsOf` builds its groups from. */
+  groupSource?: S
+}
+
+/** One group of rows in a kind's explorer section. */
+export interface ExplorerGroupSpec {
+  id: string
+  label: string
+  /** A foldable group renders a header that folds its rows; others render a plain heading. */
+  foldable: boolean
+  defaultFolded: boolean
+  note?: string
+  title?: string
+  icon?: ReactNode
+  menu?: RowMenuItem[]
+  attention?: boolean
 }
 
 export interface ExplorerRowSpec {
@@ -74,24 +90,39 @@ export interface ExplorerRowSpec {
   note?: string
   /** Tooltip of the row; defaults to the label. */
   title?: string
+  /** A group id, see `ExplorerKind.groupsOf`. */
   group?: string
+  /** Folds under "N more" inside a foldable group. */
+  minor?: boolean
+  attention?: boolean
   links: readonly LinkRef[]
   trailing?: ReactNode
 }
 
 /** How a kind lists itself in the explorer and the palette. */
-export interface ExplorerKind<T> {
+export interface ExplorerKind<T, S = undefined> {
   label: string
   order: number
   empty?: string
-  useList(projectId: string | undefined): ExplorerList<T>
+  useList(projectId: string | undefined): ExplorerList<T, S>
+  /** Ordered group specs for the rows; null while they cannot be built yet. */
+  groupsOf?(
+    items: readonly T[],
+    source: S | undefined,
+    ctx: ExplorerCtx,
+  ): ExplorerGroupSpec[] | null
   rowOf(item: T, projectId: string): ExplorerRowSpec
   actions(item: T, ctx: ExplorerCtx): RowMenuItem[]
   categoryActions(ctx: ExplorerCtx): RowMenuItem[]
 }
 
 /** Everything the workspace engine needs to know about one kind of tab. */
-export interface TabKind<D extends { kind: string } = { kind: string }, E = unknown, T = unknown> {
+export interface TabKind<
+  D extends { kind: string } = { kind: string },
+  E = unknown,
+  T = unknown,
+  S = unknown,
+> {
   id: D["kind"]
   segment: string
   isDescriptor(v: unknown): v is D
@@ -110,7 +141,7 @@ export interface TabKind<D extends { kind: string } = { kind: string }, E = unkn
   /** The artifact's owning project. Unknown while loading. */
   useOwner(desc: D): Owner
   Glyph?: ComponentType<{ desc: D }>
-  explorer?: ExplorerKind<T>
+  explorer?: ExplorerKind<T, S>
   references: boolean
 }
 

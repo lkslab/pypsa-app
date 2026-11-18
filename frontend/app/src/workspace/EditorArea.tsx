@@ -1,7 +1,9 @@
 import { useLocation, useParams } from "react-router"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { resolveLocation } from "./codec"
 import { focusedGroupIdOf, groupsOf, useTabStore } from "./store"
+import { ChatToggle } from "./ChatToggle"
 import { EditorGroup, EmptyEditor } from "./EditorGroup"
 import { useTabDropMonitor } from "./use-tab-drop"
 
@@ -14,6 +16,7 @@ import { useTabDropMonitor } from "./use-tab-drop"
 export function EditorArea() {
   useTabDropMonitor()
   const groups = useTabStore(groupsOf)
+  const isMobile = useIsMobile()
   const focusedGroupId = useTabStore(focusedGroupIdOf)
   const { pathname, search } = useLocation()
   const { projectId } = useParams()
@@ -23,9 +26,11 @@ export function EditorArea() {
   // No groups at all means no project is active yet, so the column has nothing
   // to lay out and says what it would hold instead. An empty editor on a
   // project route is unreachable in practice, the chat fills the frame there.
+  // On desktop the rightmost strip is the header, so the chat toggle trails it.
+  const toggle = isMobile ? undefined : <ChatToggle />
   if (groups.length === 0) return <EmptyEditor />
   if (groups.length === 1) {
-    return <EditorGroup group={groups[0]} notFound={notFound} />
+    return <EditorGroup group={groups[0]} notFound={notFound} trailing={toggle} />
   }
 
   const [left, right] = groups
@@ -38,7 +43,11 @@ export function EditorArea() {
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id={right.id} minSize="20%">
-        <EditorGroup group={right} notFound={notFound && right.id === focusedGroupId} />
+        <EditorGroup
+          group={right}
+          notFound={notFound && right.id === focusedGroupId}
+          trailing={toggle}
+        />
       </ResizablePanel>
     </ResizablePanelGroup>
   )

@@ -27,6 +27,7 @@ export type { FieldCodec } from "./field-codecs"
 export type {
   ExplorerCtx,
   ExplorerKind,
+  ExplorerGroupSpec,
   ExplorerList,
   ExplorerRowSpec,
   FieldDef,
@@ -77,6 +78,7 @@ export { TabPage } from "./TabPage"
 export { InsideTabPage } from "./section-context"
 export { SectionBar } from "./SectionBar"
 export { Toolbar } from "./Toolbar"
-export { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
+export { WorkspaceFrame } from "./WorkspaceFrame"
+export { ChatToggle } from "./ChatToggle"
 export { WorkspaceTitle } from "./WorkspaceTitle"
 export { useChatFill } from "./use-chat-fill"

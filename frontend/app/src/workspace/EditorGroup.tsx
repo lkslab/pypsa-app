@@ -112,7 +112,15 @@ export function EmptyEditor() {
  * workbench; one that merely lacks an active tab is showing an unresolvable
  * URL, which is exactly the notFound case.
  */
-export function EditorGroup({ group, notFound = false }: { group: TabGroup; notFound?: boolean }) {
+export function EditorGroup({
+  group,
+  notFound = false,
+  trailing,
+}: {
+  group: TabGroup
+  notFound?: boolean
+  trailing?: ReactNode
+}) {
   const isFocused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
   const entry = activeEntry(group)
   const Content = entry && kindOf(entry.desc).content
@@ -123,7 +131,7 @@ export function EditorGroup({ group, notFound = false }: { group: TabGroup; notF
       className="flex h-full flex-col bg-editor"
       onPointerDownCapture={() => useTabStore.getState().focusGroup(group.id)}
     >
-      <TabStrip group={group} />
+      <TabStrip group={group} trailing={trailing} />
       {group.entries.length === 0 ? (
         <EmptyEditor />
       ) : notFound || !entry || !Content ? (
