@@ -2,16 +2,21 @@ import createClient, { type Middleware } from "openapi-fetch"
 import { ApiError } from "./errors"
 import type { paths } from "./schema"
 
+/** Send an expired session to the login page, back to where it was. */
+export function redirectOnUnauthorized(response: Response, url: string) {
+  if (
+    response.status === 401 &&
+    !url.includes("/auth/") &&
+    !window.location.pathname.startsWith("/login")
+  ) {
+    const next = encodeURIComponent(window.location.pathname + window.location.search)
+    window.location.assign(`/login?next=${next}`)
+  }
+}
+
 const authRedirect: Middleware = {
   async onResponse({ response, request }) {
-    if (
-      response.status === 401 &&
-      !request.url.includes("/auth/") &&
-      !window.location.pathname.startsWith("/login")
-    ) {
-      const next = encodeURIComponent(window.location.pathname + window.location.search)
-      window.location.assign(`/login?next=${next}`)
-    }
+    redirectOnUnauthorized(response, request.url)
     return response
   },
 }

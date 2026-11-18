@@ -72,7 +72,7 @@ describe("RunPage outputs tab", () => {
     await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
 
-    await screen.findByText("Workdir files")
+    await screen.findByText("Project files")
     expect(screen.queryByText("Networks from this run")).not.toBeInTheDocument()
   })
 
@@ -90,8 +90,8 @@ describe("RunPage outputs tab", () => {
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
 
     await waitFor(() => expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull())
-    expect(screen.queryByText("Workdir files")).not.toBeInTheDocument()
+    expect(screen.queryByText("Project files")).not.toBeInTheDocument()
     release()
-    expect(await screen.findByText("Workdir files")).toBeInTheDocument()
+    expect(await screen.findByText("Project files")).toBeInTheDocument()
   })
 })

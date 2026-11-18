@@ -9,6 +9,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query"
+import { useCallback } from "react"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { ROLE_LABEL } from "@/lib/roles"
@@ -137,7 +138,8 @@ export const workdirDirQuery = (projectId: string | undefined, path: string) =>
 /**
  * One directory of the project workdir, `""` for the root. The tree mounts one
  * query per expanded directory, so a run page mounting with `live` polls exactly
- * the directories on screen, at the same cadence the run itself polls.
+ * the directories on screen, at the same cadence the run itself polls. A listing
+ * holding a filling entry polls too, live or not, until the fill lands.
  */
 export function useWorkdirDir(
   projectId: string | undefined,
@@ -146,7 +148,21 @@ export function useWorkdirDir(
   opts?: ReadOptions,
 ) {
   const query = workdirDirQuery(projectId, path)
-  return useQuery({ ...query, refetchInterval: live ? 5000 : false, ...gated(query, opts) })
+  return useQuery({
+    ...query,
+    refetchInterval: (q) =>
+      live || q.state.data?.entries.some((e) => e.state === "filling") ? 5000 : false,
+    ...gated(query, opts),
+  })
+}
+
+/** Refetch one workdir directory's listing, after a download answer said it changed. */
+export function useRefetchWorkdirDir(projectId: string | undefined) {
+  const qc = useQueryClient()
+  return useCallback(
+    (path: string) => qc.invalidateQueries({ queryKey: projectKeys.workdir(projectId, path) }),
+    [qc, projectId],
+  )
 }
 
 export function useCreateProject() {
