@@ -103,9 +103,6 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`))
 
   // The outline sidebar names the project it is on and lists what it holds.
-  // Scoped to the rail, because the header crumb the page publishes for the same
-  // project (features/workspace/WorkspaceShell.tsx) renders as a second element
-  // with role=link and the same accessible name (components/ui/breadcrumb.tsx).
   // `sidebar-inner` is the desktop branch only. Below 768px the rail is a Sheet
   // that emits no such node, so a narrower viewport here would time out silently
   // instead of failing loudly.

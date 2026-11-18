@@ -19,6 +19,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/com
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { IconButton } from "@/components/icon-button"
 import { PageSkeleton } from "@/components/skeletons"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useBaselineTitle } from "@/lib/document-title"
 import { KEYS } from "@/lib/keys"
 import { GITHUB_ISSUES_URL } from "@/lib/links"
@@ -128,6 +129,29 @@ export function ShellBreadcrumbs() {
   )
 }
 
+/** The top row, absent on a desktop workspace where the tab strip is the header. */
+function ShellHeader({ inWorkspace }: { inWorkspace: boolean }) {
+  const isMobile = useIsMobile()
+  if (inWorkspace && !isMobile) return null
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
+      <Tooltip>
+        <TooltipTrigger render={<SidebarTrigger />} />
+        <TooltipContent side="bottom">
+          Toggle sidebar <Kbd>{KEYS.sidebar}</Kbd>
+        </TooltipContent>
+      </Tooltip>
+      <div className="h-4 w-px bg-border" />
+      <ShellBreadcrumbs />
+      {inWorkspace && (
+        <div className="ml-auto flex items-center">
+          <ChatToggle />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AppShell() {
   const { pathname } = useLocation()
   const { runsEnabled } = useAuth()
@@ -137,8 +161,6 @@ export function AppShell() {
   useRunCompletionNotices(runsEnabled)
   const desktopExpanded = useShellStore((s) => s.desktopExpanded)
   const setDesktopExpanded = useShellStore((s) => s.setDesktopExpanded)
-  // The chat toggle sits here, not in the panel, so it outlives the panel
-  // unmounting and can bring it back. Only a project workspace has a chat.
   // The project on screen is the freshest recent.
   const projectId = useProjectId()
   const inWorkspace = projectId !== undefined
@@ -160,21 +182,7 @@ export function AppShell() {
           <CloseMobileSidebarOnDialog />
           <CommandPalette />
           <SidebarInset className="min-w-0 bg-editor">
-            <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
-              <Tooltip>
-                <TooltipTrigger render={<SidebarTrigger />} />
-                <TooltipContent side="bottom">
-                  Toggle sidebar <Kbd>{KEYS.sidebar}</Kbd>
-                </TooltipContent>
-              </Tooltip>
-              <div className="h-4 w-px bg-border" />
-              <ShellBreadcrumbs />
-              {inWorkspace && (
-                <div className="ml-auto flex items-center">
-                  <ChatToggle />
-                </div>
-              )}
-            </div>
+            <ShellHeader inWorkspace={inWorkspace} />
             <main className="flex min-h-0 flex-1 flex-col">
               <Suspense fallback={<PageSkeleton />}>
                 <Outlet />

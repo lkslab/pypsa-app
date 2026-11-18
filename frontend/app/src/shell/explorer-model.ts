@@ -6,6 +6,7 @@ import {
   kindOf,
   tabKey,
   type ExplorerCtx,
+  type ExplorerGroupSpec,
   type LinkRef,
   type RowMenuItem,
   type TabDescriptor,
@@ -23,6 +24,7 @@ export interface KindList {
   kind: TabKindId
   items?: readonly unknown[]
   unavailable?: boolean
+  groupSource?: unknown
 }
 
 export interface ExplorerInput {
@@ -30,6 +32,7 @@ export interface ExplorerInput {
   lists: readonly KindList[]
   pins: Partial<Record<TabKindId, readonly string[]>>
   foldedKinds: readonly TabKindId[]
+  foldedGroups: Readonly<Record<string, boolean>>
   canEdit: boolean
   open(desc: TabDescriptor): void
   queryClient: QueryClient
@@ -47,11 +50,29 @@ export interface ExplorerRowModel {
   title?: string
   trailing?: ReactNode
   pinned: boolean
-  /** Group name above the first unpinned row of that group. */
-  heading?: string
+  attention: boolean
   active: boolean
   link: RowLink
   menu: RowMenuItem[]
+}
+
+export interface ExplorerGroupModel {
+  /** `kind:id`, the key in the fold map. */
+  key: string
+  id: string
+  label: string
+  foldable: boolean
+  folded: boolean
+  /** What `folded` is while the fold map has no entry, the base for a toggle. */
+  defaultFolded: boolean
+  note?: string
+  title?: string
+  icon?: ReactNode
+  menu: RowMenuItem[]
+  attention: boolean
+  rows: ExplorerRowModel[]
+  /** Minor rows that fold under "N more". */
+  more: ExplorerRowModel[]
 }
 
 export interface ExplorerSectionModel {
@@ -63,15 +84,23 @@ export interface ExplorerSectionModel {
   actions: RowMenuItem[]
   body:
     | { state: "empty"; message: string }
-    | { state: "rows"; pinned: ExplorerRowModel[]; rows: ExplorerRowModel[] }
+    | { state: "loading" }
+    | {
+        state: "rows"
+        pinned: ExplorerRowModel[]
+        loose: ExplorerRowModel[]
+        groups: ExplorerGroupModel[]
+      }
 }
 
 interface RawRow {
   kind: TabKind
   status: "active" | "failed" | undefined
-  row: Omit<ExplorerRowModel, "pinned" | "heading" | "active" | "link" | "menu">
+  row: Omit<ExplorerRowModel, "pinned" | "attention" | "active" | "link" | "menu">
   links: readonly LinkRef[]
   group: string | undefined
+  minor: boolean
+  attention: boolean
   menu: RowMenuItem[]
 }
 
@@ -93,6 +122,8 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
         kind,
         status: spec.status,
         group: spec.group,
+        minor: !!spec.minor,
+        attention: !!spec.attention,
         menu: explorer.actions(item, ctx),
         row: {
           key: tabKey(spec.desc),
@@ -118,11 +149,11 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
     const explorer = kind.explorer!
     const id = kind.id as TabKindId
     const pinIds = input.pins[id] ?? []
-    const finish = (r: RawRow, pinned: boolean, heading?: string): ExplorerRowModel => {
+    const finish = (r: RawRow, pinned: boolean): ExplorerRowModel => {
       return {
         ...r.row,
         pinned,
-        heading,
+        attention: r.attention,
         active: r.row.key === input.activeKey,
         link: rowLinkState(input.source, index, r.row.ref),
         // A row that cannot open offers its menu only once it has failed (to delete it).
@@ -133,18 +164,49 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
     const byId = new Map(raw.map((r) => [r.row.ref.id, r]))
     const pinnedRaw = [...new Set(pinIds)].flatMap((pid) => byId.get(pid) ?? [])
     const pinnedSet = new Set(pinnedRaw)
-    const seen = new Set<string>()
-    const rows = raw
-      .filter((r) => !pinnedSet.has(r))
-      .map((r) => {
-        const heading = r.group !== undefined && !seen.has(r.group) ? r.group : undefined
-        if (r.group !== undefined) seen.add(r.group)
-        return finish(r, false, heading)
-      })
+    const unpinned = raw.filter((r) => !pinnedSet.has(r))
+
+    const items = list?.items
+    // A kind without `groupsOf` lists no groups, so all its group ids fall to the orphan headings.
+    const specs: ExplorerGroupSpec[] | null = explorer.groupsOf
+      ? explorer.groupsOf(items ?? [], list?.groupSource, ctx)
+      : []
+    // A row naming a group no spec lists lands in a trailing plain group.
+    const listed = new Set(specs?.map((g) => g.id))
+    const orphans = [...new Set(unpinned.flatMap((r) => r.group ?? []))].filter(
+      (g) => !listed.has(g),
+    )
+    const allSpecs = (specs ?? []).concat(
+      orphans.map((g) => ({ id: g, label: g, foldable: false, defaultFolded: false })),
+    )
+
+    const loose = unpinned.filter((r) => r.group === undefined).map((r) => finish(r, false))
+    const groups: ExplorerGroupModel[] = allSpecs.flatMap((g) => {
+      const members = unpinned.filter((r) => r.group === g.id)
+      if (members.length === 0) return []
+      const key = `${id}:${g.id}`
+      const split = g.foldable && members.some((r) => !r.minor)
+      return [
+        {
+          key,
+          id: g.id,
+          label: g.label,
+          foldable: g.foldable,
+          folded: g.foldable ? (input.foldedGroups[key] ?? g.defaultFolded) : false,
+          defaultFolded: g.defaultFolded,
+          note: g.note,
+          title: g.title,
+          icon: g.icon,
+          menu: g.menu ?? [],
+          attention: !!g.attention,
+          rows: members.filter((r) => !split || !r.minor).map((r) => finish(r, false)),
+          more: members.filter((r) => split && r.minor).map((r) => finish(r, false)),
+        },
+      ]
+    })
 
     const active = raw.filter((r) => r.status === "active").length
     const failed = raw[0]?.status === "failed"
-    const items = list?.items
 
     return {
       kind: id,
@@ -156,7 +218,14 @@ export function buildExplorer(input: ExplorerInput): ExplorerSectionModel[] {
       body:
         items && items.length === 0 && explorer.empty
           ? { state: "empty" as const, message: explorer.empty }
-          : { state: "rows" as const, pinned: pinnedRaw.map((r) => finish(r, true)), rows },
+          : specs === null
+            ? { state: "loading" as const }
+            : {
+                state: "rows" as const,
+                pinned: pinnedRaw.map((r) => finish(r, true)),
+                loose,
+                groups,
+              },
     }
   })
 }

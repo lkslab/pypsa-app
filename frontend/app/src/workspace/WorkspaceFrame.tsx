@@ -6,13 +6,12 @@
  * to look at yet. Once a tab is open, or the project has any content, the frame
  * splits the editor and the chat side by side (draggable, remembered per
  * session), or shows the editor alone when the chat is closed. On mobile there
- * is never a split. The header toggle swaps the whole frame between the editor
+ * is never a split. The chat toggle swaps the whole frame between the editor
  * and the full-frame chat, driven by the non-persisted mobile view rather than
  * the desktop preference, and opening a tab brings the editor forward. The
  * project tree lives in the app sidebar, not here.
  */
 import { Activity, Suspense, useEffect, useState, type ReactNode } from "react"
-import { PanelRight } from "lucide-react"
 import {
   ResizableHandle,
   ResizablePanel,
@@ -20,61 +19,14 @@ import {
   type Layout,
 } from "@/components/ui/resizable"
 import { Spinner } from "@/components/ui/spinner"
-import { IconButton } from "@/components/icon-button"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { isMac, KEYS } from "@/lib/keys"
+import { isMac } from "@/lib/keys"
 import { toggleChat } from "./actions"
 import { useTabStore } from "./store"
 import { useChatFill } from "./use-chat-fill"
 
 /** The split's key in the frame's per-surface sizes. */
 const SURFACE = "workspace-split"
-
-/**
- * The one chat toggle, at home in the shell header. Disabled (but still
- * hoverable, for the tooltip) in the chat-fill state, since the chat already
- * fills the frame there and cannot be hidden. On desktop it toggles the
- * persisted chat preference. Below `md` it swaps the frame between the editor
- * and the full-frame chat via the non-persisted mobile view instead.
- */
-export function ChatToggle() {
-  const desktopOpen = useTabStore((s) => s.frame.chat)
-  const isMobile = useIsMobile()
-  const chatFill = useChatFill()
-  const mobileChat = useTabStore((s) => s.frame.mobileView === "chat")
-
-  if (chatFill) {
-    return (
-      <IconButton
-        label="Hide chat"
-        hint="The chat cannot be hidden while nothing else is open"
-        shortcut={KEYS.chat}
-        side="bottom"
-        aria-pressed={true}
-        aria-disabled={true}
-        onClick={() => {}}
-        className="self-center"
-      >
-        <PanelRight className="size-4" />
-      </IconButton>
-    )
-  }
-
-  const showing = isMobile ? mobileChat : desktopOpen
-  return (
-    <IconButton
-      label={showing ? "Hide chat" : "Show chat"}
-      shortcut={KEYS.chat}
-      side="bottom"
-      aria-pressed={showing}
-      onClick={toggleChat}
-      variant={showing ? "ghost" : "muted"}
-      className="self-center"
-    >
-      <PanelRight className="size-4" />
-    </IconButton>
-  )
-}
 
 export function WorkspaceFrame({
   chat,

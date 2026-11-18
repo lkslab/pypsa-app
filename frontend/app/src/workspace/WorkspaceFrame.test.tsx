@@ -31,7 +31,8 @@ import { useTabStore } from "./store"
 
 const setFrame = (patch: Partial<FrameState>) =>
   useTabStore.setState((s) => ({ frame: { ...s.frame, ...patch } }))
-import { WorkspaceFrame, ChatToggle } from "./WorkspaceFrame"
+import { ChatToggle } from "./ChatToggle"
+import { WorkspaceFrame } from "./WorkspaceFrame"
 
 // A store, so a test can flip the breakpoint and re-render the frame.
 const mobileFlag = vi.hoisted(() => {
@@ -179,7 +180,7 @@ const renderFrame = ({
     { route: path, stub: fetchStub, auth: { version: { agent } } },
   )
 
-/** The frame plus a standalone header toggle beside it, as the shell composes them. */
+/** The frame as the shell composes it. */
 const renderFrameWithToggle = ({
   chat = true,
   agent = "ready" as AgentState,
@@ -188,7 +189,7 @@ const renderFrameWithToggle = ({
   renderApp(
     <>
       <AgentProbe />
-      <ChatToggle />
+      {mobileFlag.get() && <ChatToggle />}
       <WorkspaceFrame chat={chat ? ({ fill }) => <ChatStub fill={fill} /> : undefined}>
         <EditorArea />
       </WorkspaceFrame>
@@ -478,8 +479,47 @@ describe("layout changes keep the chat mounted", () => {
   })
 })
 
+describe("trailing chat toggle", () => {
+  const strips = () => Array.from(document.querySelectorAll<HTMLElement>("[data-tabstrip]"))
+  const split = async () => {
+    act(() => openTab())
+    act(() => useTabStore.getState().splitRight("g1", "network:n1"))
+    await waitFor(() => expect(strips()).toHaveLength(2))
+  }
+
+  it("sits in the right strip only, outside the tablist and not a tab", async () => {
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+    await split()
+
+    const [left, right] = strips()
+    expect(within(left).queryByRole("button", { name: /(hide|show) chat/i })).toBeNull()
+    const toggle = within(right).getByRole("button", { name: /(hide|show) chat/i })
+    expect(screen.getAllByRole("button", { name: /(hide|show) chat/i })).toHaveLength(1)
+    expect(within(right).getByRole("tablist")).not.toContainElement(toggle)
+    expect(toggle.closest("[role=tab]")).toBeNull()
+    expect(toggle.parentElement).toHaveClass("ml-auto")
+  })
+
+  it("is absent from the strips on mobile", async () => {
+    mobileFlag.set(true)
+    renderFrame()
+    await screen.findByTestId("chat-pane")
+    act(() => openTab())
+    await waitFor(() => expect(strips()).toHaveLength(1))
+    expect(within(strips()[0]).queryByRole("button", { name: /(hide|show) chat/i })).toBeNull()
+  })
+})
+
 describe("ChatToggle", () => {
+  it("is absent on desktop while the chat fills the frame, there is no strip", async () => {
+    renderFrameWithToggle()
+    await screen.findByTestId("chat-pane")
+    expect(screen.queryByRole("button", { name: /(hide|show) chat/i })).not.toBeInTheDocument()
+  })
+
   it("renders even when the assistant is not configured yet", async () => {
+    mobileFlag.set(true)
     renderFrameWithToggle({ agent: "unconfigured" })
     await screen.findByTestId("chat-pane")
 
@@ -487,6 +527,7 @@ describe("ChatToggle", () => {
   })
 
   it("is pressed and disabled while the editor is empty, and a click leaves the chat in place", async () => {
+    mobileFlag.set(true)
     renderFrameWithToggle()
     await screen.findByTestId("chat-pane")
 
@@ -500,6 +541,7 @@ describe("ChatToggle", () => {
   })
 
   it("stays disabled for a project with content while no tab is open", async () => {
+    mobileFlag.set(true)
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
     })
@@ -523,6 +565,7 @@ describe("ChatToggle", () => {
   })
 
   it("shows the hint on hover while disabled", async () => {
+    mobileFlag.set(true)
     renderFrameWithToggle()
     await screen.findByTestId("chat-pane")
 

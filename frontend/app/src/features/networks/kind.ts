@@ -1,16 +1,33 @@
 import { createElement, lazy, useMemo } from "react"
-import { CircleAlert, Trash2, Upload } from "lucide-react"
+import { CircleAlert, Play, Trash2, Upload } from "lucide-react"
+import { RunStatusDot } from "@/components/run-status"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { Spinner } from "@/components/ui/spinner"
 import { MAP_FIELDS, MAP_SCRATCH } from "./map/fields"
 import { TABLES_SCRATCH } from "./tables/scratch"
 import { NETWORK_FIELDS } from "./fields"
-import type { NetworkEntry } from "@/lib/api/types"
-import { useNetworkDetail, useProjectNetwork, useProjectNetworks } from "@/lib/api/queries"
+import type { NetworkEntry, RunListResponse } from "@/lib/api/types"
+import {
+  useNetworkDetail,
+  useProjectNetwork,
+  useProjectNetworks,
+  useProjectRuns,
+} from "@/lib/api/queries"
+import { runLabel } from "@/lib/run-label"
 import { networkFileName, networkFolder } from "@/lib/network-path"
 import { encodeUrlPath } from "@/lib/url-path"
+import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import type { RowMenuItem, TabKind } from "@/workspace"
+import type { ExplorerCtx, ExplorerGroupSpec, RowMenuItem, TabKind } from "@/workspace"
+
+type RunListItem = RunListResponse["data"][number]
+
+/** The runs list the run groups are built from; `runs` stays undefined while `pending` or after a failed fetch. */
+export type NetworkGroupSource = {
+  enabled: boolean
+  pending: boolean
+  runs: readonly RunListItem[] | undefined
+}
 
 export type NetworkDescriptor = { kind: "network"; path: string; projectId: string }
 
@@ -38,6 +55,50 @@ function orderNetworks(entries: readonly NetworkEntry[]): NetworkEntry[] {
     const fb = networkFolder(b.path)
     return rank(fa) - rank(fb) || (fa < fb ? -1 : fa > fb ? 1 : 0)
   })
+}
+
+/** The folder groups of loose networks, then one foldable group per producing run, newest first. */
+function networkGroups(
+  items: readonly NetworkEntry[],
+  source: NetworkGroupSource | undefined,
+  ctx: ExplorerCtx,
+): ExplorerGroupSpec[] | null {
+  if (source?.enabled && source.pending) return null
+  const runs = source?.runs ?? []
+  const folders = [
+    ...new Set(items.filter((n) => !n.run_id).map((n) => networkFolder(n.path))),
+  ].map((folder): ExplorerGroupSpec => ({
+    id: `folder:${folder}`,
+    label: folder,
+    foldable: false,
+    defaultFolded: false,
+  }))
+  const known = new Map(runs.map((r, i) => [r.id, i]))
+  const runIds = [...new Set(items.flatMap((n) => n.run_id ?? []))]
+  const unknownRank = runs.length
+  runIds.sort((a, b) => (known.get(a) ?? unknownRank) - (known.get(b) ?? unknownRank))
+  const runGroups = runIds.map((runId, i): ExplorerGroupSpec => {
+    const run = runs[known.get(runId) ?? -1]
+    return {
+      id: `run:${runId}`,
+      label: run ? runLabel(run.configfile, run.workflow) : `Run ${runId.slice(0, 8)}`,
+      foldable: true,
+      defaultFolded: i > 0,
+      icon: run
+        ? createElement(RunStatusDot, { status: run.status, cancelling: run.cancelling })
+        : undefined,
+      menu: source?.enabled
+        ? [
+            {
+              label: "Open run",
+              icon: Play,
+              onSelect: () => ctx.open({ kind: "run", runId, projectId: ctx.projectId }),
+            },
+          ]
+        : undefined,
+    }
+  })
+  return [...folders, ...runGroups]
 }
 
 export const NETWORK_KIND = {
@@ -97,12 +158,22 @@ export const NETWORK_KIND = {
       const { data } = useProjectNetworks(projectId)
       const entries = data?.data
       const items = useMemo(() => entries && orderNetworks(entries), [entries])
-      return { items }
+      const { runsEnabled } = useAuth()
+      const { data: runs, isPending } = useProjectRuns(projectId, { enabled: runsEnabled })
+      const runList = runs?.data
+      const pending = runsEnabled && isPending
+      const groupSource = useMemo(
+        (): NetworkGroupSource => ({ enabled: runsEnabled, pending, runs: runList }),
+        [runsEnabled, pending, runList],
+      )
+      return { items, groupSource }
     },
+    groupsOf: networkGroups,
     rowOf: (n, projectId) => ({
       desc: { kind: "network", path: n.path, projectId },
       label: n.name,
-      group: networkFolder(n.path),
+      group: n.run_id ? `run:${n.run_id}` : `folder:${networkFolder(n.path)}`,
+      minor: !!n.run_id && networkFolder(n.path) !== "results/networks",
       icon:
         n.state === "converting"
           ? createElement(Spinner, { delay: 0, className: "size-3.5" })
@@ -148,4 +219,4 @@ export const NETWORK_KIND = {
           ]
         : [],
   },
-} as const satisfies TabKind<NetworkDescriptor, NetworkDescriptor, NetworkEntry>
+} as const satisfies TabKind<NetworkDescriptor, NetworkDescriptor, NetworkEntry, NetworkGroupSource>

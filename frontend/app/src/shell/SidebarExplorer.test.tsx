@@ -72,7 +72,7 @@ beforeEach(() => {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }))
   fetchStub = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
-  useShellStore.setState({ foldedKinds: [], pins: {} })
+  useShellStore.setState({ foldedKinds: [], foldedGroups: {}, pins: {} })
   useDialogStore.setState({ open: null })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha"))
@@ -349,5 +349,87 @@ describe("SidebarExplorer", () => {
     await userEvent.click(screen.getByRole("button", { name: "go" }))
 
     await waitFor(() => expect(screen.queryByText("a.yaml")).not.toBeInTheDocument())
+  })
+
+  describe("run groups", () => {
+    const RUN_NETWORKS = [
+      network("results/networks/a.nc", "Net a", { run_id: "r1" }),
+      network("results/networks/b.nc", "Net b", { run_id: "r2" }),
+    ]
+    /** The group header button of a run, not its row in the Runs category. */
+    const header = (label: RegExp) =>
+      screen.getAllByRole("button", { name: label }).find((b) => b.hasAttribute("aria-expanded"))!
+
+    /** Waits for the runs list: until it lands the groups are not built from it. */
+    const headerReady = (label: RegExp) => waitFor(() => expect(header(label)).toBeInTheDocument())
+
+    it("folds and unfolds a run group on a header click, and keeps it across a rehydrate", async () => {
+      routeNetworks(RUN_NETWORKS)
+      renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
+      await headerReady(/one.yaml/)
+      await screen.findByText("Net a")
+      // The newest run's group is open, the older one folded.
+      expect(screen.queryByText("Net b")).not.toBeInTheDocument()
+
+      await userEvent.click(header(/two.yaml/))
+      expect(screen.getByText("Net b")).toBeInTheDocument()
+      await userEvent.click(header(/one.yaml/))
+      expect(screen.queryByText("Net a")).not.toBeInTheDocument()
+      expect(header(/one.yaml/)).toHaveAttribute("aria-expanded", "false")
+
+      const persisted = localStorage.getItem("pypsa-sidebar")!
+      useShellStore.setState({ foldedGroups: {} })
+      localStorage.setItem("pypsa-sidebar", persisted)
+      await act(() => useShellStore.persist.rehydrate())
+      expect(screen.queryByText("Net a")).not.toBeInTheDocument()
+      expect(screen.getByText("Net b")).toBeInTheDocument()
+    })
+
+    it("expands the more row on click", async () => {
+      routeNetworks([
+        network("results/networks/a.nc", "Net a", { run_id: "r1" }),
+        network("resources/networks/m1.nc", "Mid one", { run_id: "r1" }),
+        network("resources/networks/m2.nc", "Mid two", { run_id: "r1" }),
+      ])
+      renderWithRuns([runRow("r1", "config/one.yaml")])
+      await headerReady(/one.yaml/)
+      await screen.findByText("Net a")
+      expect(screen.queryByText("Mid one")).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole("button", { name: "2 more" }))
+
+      expect(screen.getByText("Mid one")).toBeInTheDocument()
+      expect(screen.getByText("Mid two")).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "2 more" })).not.toBeInTheDocument()
+    })
+
+    it("opens the run tab from the header's context menu", async () => {
+      routeNetworks(RUN_NETWORKS)
+      renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
+      await headerReady(/one.yaml/)
+      await screen.findByText("Net a")
+
+      await userEvent.pointer({ keys: "[MouseRight]", target: header(/one.yaml/) })
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Open run" }))
+
+      await waitFor(() =>
+        expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["run:r1"]),
+      )
+    })
+
+    it("renders no network rows before the runs list resolves", async () => {
+      routeNetworks(RUN_NETWORKS)
+      const stubbed = globalThis.fetch
+      vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.url
+        return url.includes("/api/v1/runs/") ? new Promise(() => {}) : stubbed(input, init)
+      })
+      renderExplorer("/projects/A", true, true)
+      await screen.findByRole("button", { name: "Networks" })
+      // Let the networks listing land; only the runs list stays pending.
+      await act(() => new Promise((r) => setTimeout(r, 50)))
+
+      expect(screen.queryByText("Net a")).not.toBeInTheDocument()
+    })
   })
 })

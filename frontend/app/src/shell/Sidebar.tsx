@@ -257,7 +257,7 @@ export function Sidebar() {
           <AccountMenu />
         </SidebarMenu>
       </SidebarFooter>
-      {/* Edge rail, the only in-sidebar collapse affordance now the header holds the trigger. */}
+      {/* Edge rail, the only in-sidebar collapse affordance. */}
       <SidebarRail aria-label="Sidebar rail" title="Sidebar rail" />
     </SidebarRoot>
   )

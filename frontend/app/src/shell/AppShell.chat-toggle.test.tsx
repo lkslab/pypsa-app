@@ -1,13 +1,22 @@
 /**
- * The chat toggle lives in the shell header, so it survives the panel unmounting.
+ * The chat toggle trails the editor tab strip on a desktop workspace, so it survives the panel unmounting.
  */
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { ProjectAssistantPanel, useActiveSessions } from "@/features/assistant"
-import { DEFAULT_FRAME, UrlSync, WorkspaceFrame, useTabStore } from "@/workspace"
-import { LIST_META, VERSION, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import { DEFAULT_FRAME, EditorArea, UrlSync, WorkspaceFrame, useTabStore } from "@/workspace"
+import {
+  EMPTY_MAP_GEO,
+  EMPTY_MAP_SOURCES,
+  LIST_META,
+  NETWORK_ENTRY,
+  VERSION,
+  renderApp,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
 import { AppShell } from "./AppShell"
@@ -91,6 +100,31 @@ const routes = ({ agent = "ready", sessions = [] }: SetupOptions = {}) => {
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
   http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
   http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
+  // The network tab the tests open mounts the real network pane.
+  const nets = `/api/v1/projects/${ALPHA}/networks`
+  http.route(`${nets}/detail`, { ...NETWORK_ENTRY, effective_role: "owner" })
+  http.route(`${nets}/map`, EMPTY_MAP_GEO)
+  http.route(`${nets}/map/sources`, EMPTY_MAP_SOURCES)
+  // A network tab opens on Results: an empty board for it to read.
+  http.route(`/api/v1/projects/${ALPHA}/boards/network`, {
+    scope_kind: "network",
+    scope_id: NETWORK_ENTRY.path,
+    name: NETWORK_ENTRY.name,
+    version: "v1",
+    figures: [],
+    hidden: [],
+    skipped: [],
+  })
+  http.route(`${nets}/components/Carrier`, {
+    columns: [],
+    component: "Carrier",
+    data: [],
+    dtypes: {},
+    index: [],
+    limit: 50,
+    offset: 0,
+    total: 0,
+  })
   http.route(SESSIONS_PATH, sessions)
   // Every session the panel may open answers its view, since an unrouted view has no `seq`.
   for (const s of sessions) http.route(viewPath(s.id), view(s), 200)
@@ -106,7 +140,7 @@ const renderShell = (path: string) =>
             <>
               <UrlSync />
               <WorkspaceFrame chat={() => <ProjectAssistantPanel projectId={ALPHA} />}>
-                <div>editor area</div>
+                <EditorArea />
               </WorkspaceFrame>
             </>
           }
@@ -120,14 +154,14 @@ const renderShell = (path: string) =>
 /** Every chat toggle on screen, open or closed state. */
 const toggles = () => screen.queryAllByRole("button", { name: /(hide|show) chat/i })
 
-describe("shell header chat toggle", () => {
+describe("tab strip chat toggle", () => {
   beforeEach(() => {
     // A tab open so the toggle stays clickable rather than the chat filling the frame.
     useTabStore.getState().setActiveProject(ALPHA)
     useTabStore.getState().open({ kind: "network", path: "n1", projectId: ALPHA })
   })
 
-  it("shows one toggle on a workspace route and it closes the panel", async () => {
+  it("shows one toggle, inside the tab strip, and it closes the panel", async () => {
     routes({ sessions: [session("s1", "Grid capacity")] })
     renderShell(`/projects/${ALPHA}`)
 
@@ -136,6 +170,7 @@ describe("shell header chat toggle", () => {
     await within(main).findByRole("button", { name: "New chat" })
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggles()).toHaveLength(1)
+    expect(toggle.closest("[data-tabstrip]")).not.toBeNull()
     expect(toggle).toHaveAttribute("aria-pressed", "true")
 
     await userEvent.click(toggle)
@@ -147,7 +182,7 @@ describe("shell header chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity")] })
     renderShell(`/projects/${ALPHA}`)
 
-    await screen.findByText("editor area")
+    await screen.findAllByRole("tablist")
     const main = (await screen.findAllByRole("main"))[0]
     const toggle = await screen.findByRole("button", { name: /show chat/i })
     expect(toggle).toHaveAttribute("aria-pressed", "false")
@@ -208,16 +243,17 @@ describe("shell header chat toggle", () => {
     expect(toggles()).toHaveLength(0)
   })
 
-  it("keeps the toggle and fills the frame with the placeholder when unconfigured", async () => {
+  it("fills the frame with the placeholder and has no toggle when unconfigured", async () => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
     routes({ agent: "unconfigured" })
     renderShell(`/projects/${ALPHA}`)
 
     expect(await screen.findByText("Assistant not configured")).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: /hide chat/i })).toBeInTheDocument()
+    // The chat fills the frame, there is no strip and the chat cannot be hidden.
+    expect(toggles()).toHaveLength(0)
   })
 
-  it("disables the toggle once the preset tab closes, keeping the chat visible", async () => {
+  it("drops the toggle with the strip once the preset tab closes, keeping the chat visible", async () => {
     routes({ sessions: [session("s1", "Grid capacity")] })
     renderShell(`/projects/${ALPHA}`)
 
@@ -225,8 +261,7 @@ describe("shell header chat toggle", () => {
     await within(main).findByRole("button", { name: "New chat" })
     act(() => useTabStore.getState().close("g1", "network:n1"))
 
-    const toggle = await screen.findByRole("button", { name: /hide chat/i })
-    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    await waitFor(() => expect(toggles()).toHaveLength(0))
     expect(within(main).getByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 })
