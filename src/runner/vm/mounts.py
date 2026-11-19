@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from microsandbox import HostPermissions, MountConfig, MountKind
 
 from runner import control
-from runner.caching import output_cache_path
+from runner.caching import TIER_SUBDIRS, objects_path
 from runner.calls.policy import LIVE_WRITABLE_DIRS, MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
@@ -35,6 +35,9 @@ APP_DIR_SHADOW_QUOTA_MIB = 16
 
 # Host-side name of a workflow checkout's git directory.
 GIT_DIR = ".git"
+
+# The pre-store local cache layout, whose symlinks old workdirs still hold.
+LEGACY_OUTPUT_CACHE_SUBDIR = "output-cache"
 
 # How long stop, kill and destroy wait for a guest before the SDK forces it.
 STOP_TIMEOUT = 30.0
@@ -179,8 +182,13 @@ def run_volumes(
     settings: VmSettings,
     cache_dir: str | None,
     shadow_root: Path,
+    legacy_cache_dir: str | None = None,
 ) -> dict[str, MountConfig]:
-    """The run VM's mount table, guest path to host bind."""
+    """The run VM's mount table, guest path to host bind.
+
+    The legacy cache's `output-cache`, when it exists, is bound read-only so
+    links in workdirs cached before the store still resolve.
+    """
     ctl_dir = str(control.control_dir(workdir, job_id))
     volumes = isolated_workdir_mounts(
         workdir,
@@ -196,7 +204,15 @@ def run_volumes(
     )
     volumes.update(env_store_mounts(pixi.envs_dir, settings.cache_quota_mib))
     if cache_dir is not None:
-        volumes[cache_dir] = cache_mount(cache_dir, settings.cache_quota_mib)
+        for sub in TIER_SUBDIRS:
+            tier = str(Path(cache_dir) / sub)
+            volumes[tier] = cache_mount(tier, settings.cache_quota_mib)
+    if legacy_cache_dir is not None:
+        legacy_output = str(Path(legacy_cache_dir) / LEGACY_OUTPUT_CACHE_SUBDIR)
+        if Path(legacy_output).is_dir():
+            volumes[legacy_output] = cache_mount(
+                legacy_output, settings.cache_quota_mib, readonly=True
+            )
     volumes.update(
         download_cache_mounts(settings.download_cache_dir, settings.cache_quota_mib)
     )
@@ -267,12 +283,15 @@ def dryrun_volumes(
     pixi: PixiLayout,
     settings: VmSettings,
     policy: MountPolicy = MountPolicy(),
+    legacy_cache_dir: str | None = None,
 ) -> dict[str, MountConfig]:
-    """The dry-run VM's mount table, `tool_volumes` plus the download and output caches
-    when set.
+    """The dry-run VM's mount table, `tool_volumes` plus the download cache and the
+    store's objects when set.
 
-    The output cache is bound read-only, since a dry-run that could not see it
-    would dangle on the symlinks the run VM leaves in the workdir.
+    The objects are bound read-only, since a dry-run that could not see them
+    would dangle on the symlinks the run VM leaves in the workdir. The legacy
+    cache's `output-cache`, when it exists, is bound the same way for workdirs
+    cached before the store.
     """
     volumes = tool_volumes(
         cwd, shadow_root, pixi=pixi, settings=settings, policy=policy
@@ -280,11 +299,17 @@ def dryrun_volumes(
     volumes.update(
         download_cache_mounts(settings.download_cache_dir, settings.cache_quota_mib)
     )
-    if settings.cache_dir is not None:
-        output_cache_dir = output_cache_path(settings.cache_dir)
-        volumes[output_cache_dir] = cache_mount(
-            output_cache_dir, settings.cache_quota_mib, readonly=True
+    if settings.store_dir is not None:
+        objects_dir = objects_path(settings.store_dir)
+        volumes[objects_dir] = cache_mount(
+            objects_dir, settings.cache_quota_mib, readonly=True
         )
+    if legacy_cache_dir is not None:
+        legacy_output = str(Path(legacy_cache_dir) / LEGACY_OUTPUT_CACHE_SUBDIR)
+        if Path(legacy_output).is_dir():
+            volumes[legacy_output] = cache_mount(
+                legacy_output, settings.cache_quota_mib, readonly=True
+            )
     return volumes
 
 
@@ -295,7 +320,7 @@ def install_volumes(
     return {pixi.root: cache_mount(pixi.root, settings.cache_quota_mib)}
 
 
-def call_volumes(
+def call_volumes(  # noqa: PLR0913
     job: JobClass,
     cwd: Path,
     shadow_root: Path,
@@ -304,13 +329,20 @@ def call_volumes(
     settings: VmSettings,
     policy: MountPolicy,
     views: dict[Path, Path] | None = None,
+    legacy_cache_dir: str | None = None,
 ) -> dict[str, MountConfig]:
-    """The mount table of the call seam's job class, `views` only for a tool call."""
+    """The mount table of the call seam's job class, `views` only for a tool call and
+    `legacy_cache_dir` only for a dry-run."""
     if job == "install":
         return install_volumes(pixi=pixi, settings=settings)
     if job == "dryrun":
         return dryrun_volumes(
-            cwd, shadow_root, pixi=pixi, settings=settings, policy=policy
+            cwd,
+            shadow_root,
+            pixi=pixi,
+            settings=settings,
+            policy=policy,
+            legacy_cache_dir=legacy_cache_dir,
         )
     return tool_volumes(
         cwd, shadow_root, pixi=pixi, settings=settings, policy=policy, views=views

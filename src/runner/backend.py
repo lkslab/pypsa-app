@@ -27,7 +27,7 @@ from runner.errors import (
 )
 from runner.git import hardened_prefix
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
-from runner.plugin import plugin_files
+from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
 from runner.wrapper import build_wrapper_script
@@ -174,11 +174,15 @@ class ShellBackend:
             json.dumps({"sha": git_sha, "dirty": git_dirty}),
         )
 
-        for relpath, text in plugin_files().items():
-            plugin_path = str(
-                control.control_file(workdir, job_id, f"{control.PLUGIN_DIR}/{relpath}")
-            )
-            await self._transport.write_file(plugin_path, text)
+        for package, subdir in (
+            (LOGGER_PACKAGE, control.PLUGIN_DIR),
+            (STORAGE_PACKAGE, control.STORAGE_PLUGIN_DIR),
+        ):
+            for relpath, text in plugin_files(package).items():
+                plugin_path = str(
+                    control.control_file(workdir, job_id, f"{subdir}/{relpath}")
+                )
+                await self._transport.write_file(plugin_path, text)
 
         control_dir = str(control.control_dir(workdir, job_id))
         target = self._transport.target_path

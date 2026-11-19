@@ -26,7 +26,7 @@ from runner.events import (
     WorkflowStarted,
     parse_events,
 )
-from runner.plugin import DEPLOYED_PACKAGE, plugin_files
+from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
 from runner.plugin import snakemake_logger_plugin_pypsa_app as plugin
 from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     EVENT_NAMES,
@@ -150,7 +150,7 @@ class TestPluginRegistration:
         plain `ArgumentParser` reproduces the same crash Snakemake's own CLI
         construction hit without needing Snakemake installed.
         """
-        for relpath, text in plugin_files().items():
+        for relpath, text in plugin_files(LOGGER_PACKAGE).items():
             deployed = tmp_path / relpath
             deployed.parent.mkdir(parents=True, exist_ok=True)
             deployed.write_text(text)
@@ -184,12 +184,21 @@ class TestPluginRegistration:
 
 def test_plugin_files_are_the_package_sources() -> None:
     package = Path(plugin.__file__).parent
-    files = plugin_files()
+    files = plugin_files(LOGGER_PACKAGE)
     assert list(files) == [
-        f"{DEPLOYED_PACKAGE}/__init__.py",
-        f"{DEPLOYED_PACKAGE}/events.py",
+        f"{LOGGER_PACKAGE}/__init__.py",
+        f"{LOGGER_PACKAGE}/events.py",
     ]
     for relpath, text in files.items():
+        assert text == (package / Path(relpath).name).read_text(encoding="utf-8")
+
+
+def test_storage_plugin_files_are_the_package_sources() -> None:
+    package = Path(plugin.__file__).parent.parent / STORAGE_PACKAGE
+    files = plugin_files(STORAGE_PACKAGE)
+    assert files
+    for relpath, text in files.items():
+        assert relpath.startswith(f"{STORAGE_PACKAGE}/")
         assert text == (package / Path(relpath).name).read_text(encoding="utf-8")
 
 
@@ -521,6 +530,44 @@ class TestCacheOutcome:
         lines = _lines(path)
         finished = next(event for event in lines if isinstance(event, JobFinished))
         assert finished.cache == "hit"
+
+    def test_hit_on_a_blob_under_objects_by_ctime(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        objects = tmp_path / "tier" / "objects"
+        blob = objects / "ab" / ("ab" + "0" * 62)
+        blob.parent.mkdir(parents=True)
+        self._store(blob)
+        fs_clock_past(blob.stat().st_ctime_ns, tmp_path / "probe")
+
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path, objects)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        (tmp_path / "out.txt").symlink_to(blob)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache == "hit"
+
+    def test_stored_on_a_blob_under_objects_by_ctime(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        objects = tmp_path / "tier" / "objects"
+        blob = objects / "ab" / ("ab" + "0" * 62)
+        blob.parent.mkdir(parents=True)
+
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path, objects)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        fs_clock_past(path.stat().st_mtime_ns, tmp_path / "probe")
+        self._store(blob)
+        (tmp_path / "out.txt").symlink_to(blob)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache == "stored"
 
     def test_stored_when_cache_file_postdates_job_started(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)

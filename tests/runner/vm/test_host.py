@@ -506,7 +506,9 @@ async def test_health_before_and_after_start(
     vm_host = VmHost(
         vm_settings(run_cpus=2, run_memory_mib=2048),
         VmCap(3, 0.0),
+        str(tmp_path / "legacy"),
     )
+    (tmp_path / "legacy").mkdir()
 
     before = vm_host.health()
     await vm_host.start()
@@ -519,12 +521,10 @@ async def test_health_before_and_after_start(
     assert (after.vm_cpus, after.vm_memory_mib) == (2, 2048)
     assert (after.max_vms, after.host_memory_mib) == (3, 16384)
     assert before.view_roots == []
-    [status] = after.view_roots
-    assert (status.name, status.path, status.ok) == (
-        "store",
-        str(tmp_path / "store"),
-        True,
-    )
+    assert [(s.name, s.path, s.ok) for s in after.view_roots] == [
+        ("store", str(tmp_path / "store"), True),
+        ("snakemake_cache", str(tmp_path / "legacy"), True),
+    ]
 
 
 async def test_stop_is_a_no_op(

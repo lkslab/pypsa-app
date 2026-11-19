@@ -4,6 +4,9 @@ Imports stdlib, `httpx` and `pytest` only, so the suite stays black-box.
 """
 
 import json
+import os
+import shlex
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -125,6 +128,83 @@ def submit_run(
     )
     assert response.status_code == 201, response.text
     return dict(response.json())
+
+
+def cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
+    """The one `cache` outcome every job of `rule` in a run's jobs body shares."""
+    matching = [j for j in jobs_body["jobs"] if j["rule"] == rule]
+    assert matching, jobs_body
+    outcomes: set[str | None] = {job["cache"] for job in matching}
+    assert len(outcomes) == 1, jobs_body
+    return next(iter(outcomes))
+
+
+def rule_cached_count(jobs_body: dict[str, Any], rule: str) -> int:
+    """The `cached` count of `rule`'s row in a run's jobs body."""
+    matching = [r for r in jobs_body["rules"] if r["rule"] == rule]
+    assert matching, jobs_body
+    return int(matching[0]["cached"])
+
+
+# compose/compose.yaml's `name:` unless the environment overrides it, as compose does.
+COMPOSE_PROJECT = os.environ.get("COMPOSE_PROJECT_NAME") or "pypsa-app"
+
+# Fails naming the first output that is not a link to a blob of the tier at
+# $1 with a pointer naming it, or the old output-cache path ($2...) that exists.
+_TIER_CHECK = r"""
+root=$1; shift
+for old in "$@"; do
+    [ -e "$old" ] && { echo "old output cache written: $old"; exit 1; }
+done
+while read -r path; do
+    [ -L "$path" ] || { echo "not a link: $path"; exit 1; }
+    target=$(readlink "$path")
+    case "$target" in
+        "$root"/objects/??/*) ;;
+        *) echo "link outside $root/objects: $path -> $target"; exit 1 ;;
+    esac
+    hash=${target##*/}
+    grep -rqs "^$hash " "$root/index" || { echo "no pointer names $hash"; exit 1; }
+done
+"""
+
+
+def service_shell(service: str, script: str, *args: str, stdin: str = "") -> str:
+    """Run `script` under `sh` in the stack's `service` container, return stdout.
+
+    The only way the suite sees inside the stack: the API lists workdirs but
+    not where their symlinks point.
+    """
+    containers = subprocess.run(
+        [
+            "docker", "ps", "-q",
+            "--filter", f"label=com.docker.compose.project={COMPOSE_PROJECT}",
+            "--filter", f"label=com.docker.compose.service={service}",
+        ],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    assert len(containers) == 1, f"{service}: {containers}"
+    done = subprocess.run(
+        ["docker", "exec", "-i", containers[0], "sh", "-c", script, "sh", *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, (
+        f"{service} sh -c {shlex.quote(script)}: {done.stdout}{done.stderr}"
+    )
+    return done.stdout
+
+
+def assert_stored_in_tier(
+    service: str, root: str, outputs: list[str], old_caches: list[str]
+) -> None:
+    """Each output is a link to a blob under `root/objects` with a pointer in
+    `root/index`, and no old output-cache directory exists."""
+    service_shell(
+        service, _TIER_CHECK, root, *old_caches, stdin="\n".join(outputs) + "\n"
+    )
 
 
 # How long a single `run_shell`/`run_python` tool call may take to finish a turn.

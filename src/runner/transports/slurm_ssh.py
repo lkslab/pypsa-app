@@ -100,6 +100,7 @@ _TODO_FILE = "index-todo"
 _OUTPUT_CACHE = ".cache/output-cache"
 # The dedup pass's pointer tree, beside the engine's directory.
 _CACHE_INDEX = ".cache/index"
+_CACHE_OBJECTS = ".cache/objects"
 _CACHE_MEMO = ".cache/pypsa-app-hashes.tsv"
 _INDEX_TIMEOUT = 600.0
 _FETCH_TIMEOUT = 3600.0
@@ -346,6 +347,23 @@ def _cache_rel(
     return (
         resolved.removeprefix(cache_root) if resolved.startswith(cache_root) else None
     )
+
+
+def _blob_digest(rec: _Listed, mirror: str, objects_root: str) -> str | None:
+    """The hash `rec` links to as `<objects_root>/<aa>/<hash>`, else None.
+
+    The listed size is the blob's own, so the link's name is its content hash.
+    """
+    if rec.link_target is None or not rec.size.isdigit():
+        return None
+    resolved = posixpath.normpath(
+        posixpath.join(mirror, posixpath.dirname(rec.path), rec.link_target)
+    )
+    shard_dir, digest = posixpath.split(resolved)
+    parent, shard = posixpath.split(shard_dir)
+    if parent != objects_root or not is_digest(digest) or shard != digest[:2]:
+        return None
+    return digest
 
 
 def _parse_pointers(stdout: str) -> dict[str, tuple[str, int]]:
@@ -829,7 +847,7 @@ class SlurmSshTransport(Transport):
         dir_links: dict[str, str],
         hash_budget: float,
     ) -> dict[str, str]:
-        """Hashes from the cache pointers first, then the memos, then `sha256sum`."""
+        """Hashes from blob links, then pointers, then the memos, then `sha256sum`."""
         root = await self.remote_root()
         cache_root = f"{root}/{_OUTPUT_CACHE}/"
         memo_path = f"{workdir}/{control.APP_DIR}/{_MEMO_FILE}"
@@ -841,6 +859,13 @@ class SlurmSshTransport(Transport):
         )
         own_text, _, cache_text = read.stdout.partition("\0")
         own, cache = _parse_memo(own_text), _parse_memo(cache_text)
+        objects_root = f"{root}/{_CACHE_OBJECTS}"
+        found = {
+            rec.path: digest
+            for rec in files
+            if (digest := _blob_digest(rec, mirror, objects_root)) is not None
+        }
+        files = [rec for rec in files if rec.path not in found]
         cache_rels: dict[str, str] = {}
         for rec in files:
             rel = _cache_rel(rec, mirror, cache_root, dir_links)
@@ -853,7 +878,6 @@ class SlurmSshTransport(Transport):
             rel = cache_rels.get(rec.path)
             return (rec.path, False) if rel is None else (rel, True)
 
-        found: dict[str, str] = {}
         for rec in files:
             pointer = pointers.get(cache_rels.get(rec.path, ""))
             if pointer is not None and str(pointer[1]) == rec.size:

@@ -56,9 +56,10 @@ class RunnerConfig(BaseModel):
     cache_dir: str | None = Field(
         default=None,
         description=(
-            "Absolute path to Snakemake's shared output cache and local storage "
-            "prefix, `~`-rooted only when `local_runtime` is `slurm`. Unset "
-            "disables the shared cache."
+            "Absolute path to the shared output cache's tier root and local "
+            "storage prefix (the content store under the hub and exec host), "
+            "`~`-rooted only when `local_runtime` is `slurm`. Unset disables "
+            "the shared cache."
         ),
     )
     install_timeout: int = Field(

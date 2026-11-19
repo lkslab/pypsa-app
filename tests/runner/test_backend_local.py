@@ -25,7 +25,7 @@ from runner.errors import LaunchError, WorkdirBusyError
 from runner.events import JobStarted, WorkflowStarted, parse_events
 from runner.models import JobCreate, JobStatusResponse
 from runner.pixi import PixiLayout
-from runner.plugin import plugin_files
+from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
 from runner.transports.process import ProcessTransport
 from runner.wrapper import REASON_LOGGER_UNAVAILABLE
 from tests.support.events import job_started, workflow_started
@@ -86,8 +86,12 @@ class TestCreate:
         cdir = _control_dir(workdir)
         assert (cdir / control.RUN_SCRIPT).exists()
         assert os.access(cdir / control.RUN_SCRIPT, os.X_OK)
-        for relpath, text in plugin_files().items():
-            assert (cdir / control.PLUGIN_DIR / relpath).read_text() == text
+        for package, subdir in (
+            (LOGGER_PACKAGE, control.PLUGIN_DIR),
+            (STORAGE_PACKAGE, control.STORAGE_PLUGIN_DIR),
+        ):
+            for relpath, text in plugin_files(package).items():
+                assert (cdir / subdir / relpath).read_text() == text
 
         expected_sha = git("rev-parse", "HEAD", cwd=workdir)
         git_data = json.loads((cdir / control.GIT_FILE).read_text())
@@ -544,8 +548,12 @@ class TestCreateWithCache:
         assert "--cache" in lines
         assert "--local-storage-prefix" in lines
         assert str(cache_dir / "storage" / JOB_ID) in lines
-        assert lines[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_dir / 'output-cache'}"
-        assert (cache_dir / "output-cache").is_dir()
+        assert lines[-1] == "SNAKEMAKE_OUTPUT_CACHE=pypsa-app://"
+        assert "--storage-pypsa-app-root" in lines
+        assert str(cache_dir) in lines
+        assert (cache_dir / "objects").is_dir()
+        assert (cache_dir / "index").is_dir()
+        assert not (cache_dir / "output-cache").exists()
         # The wrapper removes its own per-job storage subdirectory once
         # snakemake exits, so the shared parent survives empty rather than
         # leaking a cancelled run's leftovers into the next one.

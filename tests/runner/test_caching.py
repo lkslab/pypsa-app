@@ -1,19 +1,17 @@
 from __future__ import annotations
 
 from runner.caching import (
-    OUTPUT_CACHE_ENV,
-    OUTPUT_CACHE_SUBDIR,
+    CACHE_QUERY,
     STORAGE_SUBDIR,
-    cache_args,
-    cache_env,
-    output_cache_path,
+    objects_path,
     storage_prefix_path,
+    tier_args,
 )
 
 
 class TestPaths:
-    def test_output_cache_path_appends_the_subdir(self):
-        assert output_cache_path("/data/cache") == f"/data/cache/{OUTPUT_CACHE_SUBDIR}"
+    def test_objects_path_appends_the_subdir(self):
+        assert objects_path("/data/cache") == "/data/cache/objects"
 
     def test_storage_prefix_path_appends_the_subdir_and_job_id(self):
         assert (
@@ -27,27 +25,19 @@ class TestPaths:
         )
 
 
-class TestCacheEnv:
-    def test_renders_the_output_cache_env_var(self):
-        assert cache_env("/data/cache") == {
-            OUTPUT_CACHE_ENV: "/data/cache/output-cache"
-        }
+def test_cache_query_is_the_plugin_scheme() -> None:
+    assert CACHE_QUERY == "pypsa-app://"
 
 
-class TestCacheArgs:
+class TestTierArgs:
     def test_renders_the_documented_flags(self):
-        assert cache_args("/data/cache", "j1") == [
+        assert tier_args("/data/cache", "j1") == [
             "--cache",
             "--local-storage-prefix",
             "/data/cache/storage/j1",
+            "--storage-pypsa-app-root",
+            "/data/cache",
         ]
 
-    def test_cache_flag_is_immediately_followed_by_local_storage_prefix(self):
-        args = cache_args("/data/cache", "j1")
-        assert args[0] == "--cache"
-        assert args[1] == "--local-storage-prefix"
-
     def test_two_job_ids_give_two_prefixes(self):
-        args_1 = cache_args("/data/cache", "j1")
-        args_2 = cache_args("/data/cache", "j2")
-        assert args_1[2] != args_2[2]
+        assert tier_args("/data/cache", "j1")[2] != tier_args("/data/cache", "j2")[2]

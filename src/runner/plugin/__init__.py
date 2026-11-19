@@ -10,14 +10,15 @@ from __future__ import annotations
 
 from importlib import resources
 
-DEPLOYED_PACKAGE = "snakemake_logger_plugin_pypsa_app"
+LOGGER_PACKAGE = "snakemake_logger_plugin_pypsa_app"
+STORAGE_PACKAGE = "snakemake_storage_plugin_pypsa_app"
 
 
-def plugin_files() -> dict[str, str]:
-    """The package's `*.py` files, deployed relative path to text, sorted by name."""
-    package = resources.files(__name__).joinpath(DEPLOYED_PACKAGE)
+def plugin_files(package: str) -> dict[str, str]:
+    """The `package`'s `*.py` files, deployed relative path to text, sorted by name."""
+    root = resources.files(__name__).joinpath(package)
     return {
-        f"{DEPLOYED_PACKAGE}/{entry.name}": entry.read_text(encoding="utf-8")
-        for entry in sorted(package.iterdir(), key=lambda e: e.name)
+        f"{package}/{entry.name}": entry.read_text(encoding="utf-8")
+        for entry in sorted(root.iterdir(), key=lambda e: e.name)
         if entry.name.endswith(".py")
     }

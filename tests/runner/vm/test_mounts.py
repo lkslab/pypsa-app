@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from microsandbox import HostPermissions, MountKind
 
 from runner import control
-from runner.caching import output_cache_path
+from runner.caching import objects_path
 from runner.calls.policy import MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
@@ -19,6 +18,7 @@ from tests.support.git import mark_checkout
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from runner.exechost.settings import VmSettings
 
@@ -220,7 +220,12 @@ class TestRunVolumes:
             cache_dir=str(tmp_path / "shared"),
             shadow_root=tmp_path / "shadow",
         )
-        assert len(volumes) == 7
+        assert len(volumes) == 10
+        shared = tmp_path / "shared"
+        for sub in ("objects", "index", "tmp", "storage"):
+            assert volumes[str(shared / sub)].bind == os.path.realpath(shared / sub)
+            assert volumes[str(shared / sub)].readonly is False
+        assert str(shared) not in volumes
 
     def test_five_paths_without_optional_caches(
         self, tmp_path: Path, vm_settings: Callable[..., VmSettings]
@@ -233,6 +238,38 @@ class TestRunVolumes:
             settings=settings,
             cache_dir=None,
             shadow_root=tmp_path / "shadow",
+        )
+        assert len(volumes) == 5
+
+    def test_an_existing_legacy_output_cache_is_bound_read_only(
+        self, tmp_path: Path, vm_settings: Callable[..., VmSettings]
+    ) -> None:
+        settings = vm_settings()
+        legacy = tmp_path / "legacy"
+        (legacy / "output-cache").mkdir(parents=True)
+        volumes = mounts.run_volumes(
+            WORKDIR,
+            JOB_ID,
+            pixi=settings.pixi_layout,
+            settings=settings,
+            cache_dir=None,
+            shadow_root=tmp_path / "shadow",
+            legacy_cache_dir=str(legacy),
+        )
+        assert volumes[str(legacy / "output-cache")].readonly is True
+
+    def test_a_missing_legacy_output_cache_is_not_bound(
+        self, tmp_path: Path, vm_settings: Callable[..., VmSettings]
+    ) -> None:
+        settings = vm_settings()
+        volumes = mounts.run_volumes(
+            WORKDIR,
+            JOB_ID,
+            pixi=settings.pixi_layout,
+            settings=settings,
+            cache_dir=None,
+            shadow_root=tmp_path / "shadow",
+            legacy_cache_dir=str(tmp_path / "legacy"),
         )
         assert len(volumes) == 5
 
@@ -664,7 +701,7 @@ def test_dryrun_volumes_bind_the_env_store_read_only_with_exec(
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    vm = vm_settings(pixi_dir=str(tmp_path / "pixi"))
+    vm = vm_settings(pixi_dir=str(tmp_path / "pixi"), store_dir=None)
 
     volumes = mounts.dryrun_volumes(cwd, shadow_root, pixi=vm.pixi_layout, settings=vm)
 
@@ -779,6 +816,7 @@ def test_dryrun_volumes_adds_the_download_cache_bind_when_set(
     vm = vm_settings(
         pixi_dir=str(tmp_path / "pixi"),
         download_cache_dir=str(tmp_path / "downloads"),
+        store_dir=None,
     )
 
     volumes = mounts.dryrun_volumes(cwd, shadow_root, pixi=vm.pixi_layout, settings=vm)
@@ -790,19 +828,20 @@ def test_dryrun_volumes_adds_the_download_cache_bind_when_set(
     assert len(volumes) == 5
 
 
-def test_dryrun_volumes_adds_the_output_cache_bind_read_only_when_set(
+def test_dryrun_volumes_bind_the_store_objects_read_only(
     tmp_path: Path, vm_settings: Callable[..., VmSettings]
 ) -> None:
     cwd = tmp_path / "project"
     cwd.mkdir()
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    cache_dir = tmp_path / "cache"
-    vm = vm_settings(pixi_dir=str(tmp_path / "pixi"), cache_dir=str(cache_dir))
+    store_dir = tmp_path / "store"
+    vm = vm_settings(pixi_dir=str(tmp_path / "pixi"), store_dir=str(store_dir))
 
     volumes = mounts.dryrun_volumes(cwd, shadow_root, pixi=vm.pixi_layout, settings=vm)
 
-    output_cache = Path(output_cache_path(str(cache_dir)))
+    output_cache = store_dir / "objects"
+    assert str(output_cache) == objects_path(str(store_dir))
     output_mount = volumes[str(output_cache)]
     assert output_mount.bind == str(output_cache)
     assert output_mount.readonly is True
@@ -877,7 +916,7 @@ def test_dryrun_and_install_volumes_carry_no_views(
     mark_checkout(cwd)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
-    settings = vm_settings()
+    settings = vm_settings(store_dir=None)
 
     plain = mounts.tool_volumes(
         cwd, shadow_root, pixi=settings.pixi_layout, settings=settings
@@ -890,3 +929,48 @@ def test_dryrun_and_install_volumes_carry_no_views(
     assert list(
         mounts.install_volumes(pixi=settings.pixi_layout, settings=settings)
     ) == [settings.pixi_layout.root]
+
+
+def test_dryrun_volumes_bind_an_existing_legacy_output_cache_read_only(
+    tmp_path: Path, vm_settings: Callable[..., VmSettings]
+) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    legacy = tmp_path / "legacy"
+    (legacy / "output-cache").mkdir(parents=True)
+    vm = vm_settings(pixi_dir=str(tmp_path / "pixi"))
+
+    volumes = mounts.dryrun_volumes(
+        cwd,
+        shadow_root,
+        pixi=vm.pixi_layout,
+        settings=vm,
+        legacy_cache_dir=str(legacy),
+    )
+
+    mount = volumes[str(legacy / "output-cache")]
+    assert mount.readonly is True
+    assert mount.host_permissions == HostPermissions.MIRROR
+
+
+def test_dryrun_volumes_skip_a_missing_legacy_output_cache(
+    tmp_path: Path, vm_settings: Callable[..., VmSettings]
+) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    vm = vm_settings(pixi_dir=str(tmp_path / "pixi"))
+
+    volumes = mounts.dryrun_volumes(
+        cwd,
+        shadow_root,
+        pixi=vm.pixi_layout,
+        settings=vm,
+        legacy_cache_dir=str(tmp_path / "legacy"),
+    )
+
+    assert str(tmp_path / "legacy" / "output-cache") not in volumes
+    assert not (tmp_path / "legacy").exists()

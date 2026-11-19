@@ -130,6 +130,19 @@ dry runs use the store manifest with `--no-install`, slurm-ssh resolves it in th
 and every `pixi run` in the wrapper is `--no-install`, so nothing after the install step mutates the
 environment.
 
+The wrapper ships two plugins into the control dir: the logger plugin in `plugin/` and the
+storage plugin `snakemake_storage_plugin_pypsa_app` in `storage-plugin/`
+(stdlib plus the Snakemake interface packages). When the
+workflow environment already imports a plugin, the wrapper removes its shipped dir and leaves
+it off `PYTHONPATH`. It then probes `StorageRegistry.cache_storage_provider`. A Snakemake without
+it runs with no output cache, writes no `output-cache/` entry and prints one console line. With
+it, the wrapper exports `SNAKEMAKE_OUTPUT_CACHE=pypsa-app://` and passes `--cache`,
+`--local-storage-prefix` (a per-job dir under the tier root's `storage/`) and
+`--storage-pypsa-app-root`. The tier root is the hub's content store (`VM_STORE_DIR` under
+microvm), or `<remote_root>/.cache` on a slurm-ssh cluster. The old `.snakemake-cache` root
+stays mounted read-only for links older runs left. See [backends.md](../backends.md) for the
+layout.
+
 The logger plugin attaches failure evidence and the scheduler job id to `job_error`, and the hub
 classifies it into the cause taxonomy and stores the class on the job row. A `job_error` without
 evidence falls back to hub-side tail scraping.

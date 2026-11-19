@@ -47,7 +47,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/connection_pool-0.0.3-pyhd3deb0d_0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026c-h151e31d_0.conda
-      - pypi: git+https://github.com/lkstrp/snakemake.git?rev=3230abfdb2ffe14d7a0880254f7b29c233286d2f#3230abfdb2ffe14d7a0880254f7b29c233286d2f
+      - pypi: git+https://github.com/lkstrp/snakemake.git?rev=8c34c0a8b983f7ee9c9131604073d4a46504d5fc#8c34c0a8b983f7ee9c9131604073d4a46504d5fc
       - pypi: https://files.pythonhosted.org/packages/02/10/5da547df7a391dcde17f59520a231527b8571e6f46fc8efb02ccb370ab12/docutils-0.22.4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/05/d1/8952806fbf9583004ab479d8f58a9496c3d35f6b6009ddd458bdd9978eaf/dpath-2.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0b/a7/71ac2cff56fec219ed242bb11b8efb69fcc4bec75db06fb7bfe35de520e6/certifi-2026.7.22-py3-none-any.whl
@@ -133,7 +133,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/connection_pool-0.0.3-pyhd3deb0d_0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/noarch/python_abi-3.14-9_cp314.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026c-h151e31d_0.conda
-      - pypi: git+https://github.com/lkstrp/snakemake.git?rev=3230abfdb2ffe14d7a0880254f7b29c233286d2f#3230abfdb2ffe14d7a0880254f7b29c233286d2f
+      - pypi: git+https://github.com/lkstrp/snakemake.git?rev=8c34c0a8b983f7ee9c9131604073d4a46504d5fc#8c34c0a8b983f7ee9c9131604073d4a46504d5fc
       - pypi: https://files.pythonhosted.org/packages/02/10/5da547df7a391dcde17f59520a231527b8571e6f46fc8efb02ccb370ab12/docutils-0.22.4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/05/d1/8952806fbf9583004ab479d8f58a9496c3d35f6b6009ddd458bdd9978eaf/dpath-2.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0b/a7/71ac2cff56fec219ed242bb11b8efb69fcc4bec75db06fb7bfe35de520e6/certifi-2026.7.22-py3-none-any.whl
@@ -885,7 +885,7 @@ packages:
   run_exports: {}
   size: 118849
   timestamp: 1784250406640
-- pypi: git+https://github.com/lkstrp/snakemake.git?rev=3230abfdb2ffe14d7a0880254f7b29c233286d2f#3230abfdb2ffe14d7a0880254f7b29c233286d2f
+- pypi: git+https://github.com/lkstrp/snakemake.git?rev=8c34c0a8b983f7ee9c9131604073d4a46504d5fc#8c34c0a8b983f7ee9c9131604073d4a46504d5fc
   name: snakemake
   version: 9.27.0
   requires_dist:

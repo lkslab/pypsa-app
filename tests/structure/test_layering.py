@@ -323,11 +323,14 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
 
 
 _PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app"
+_STORAGE_PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_storage_plugin_pypsa_app"
 
 
 def _non_standalone_imports(package_dir: Path) -> dict[str, set[str]]:
     allowed_top_level = set(sys.stdlib_module_names) | {
-        "snakemake_interface_logger_plugins"
+        "snakemake_interface_logger_plugins",
+        "snakemake_interface_storage_plugins",
+        "snakemake_interface_common",
     }
     return {
         path.name: offenders
@@ -344,9 +347,10 @@ def _non_standalone_imports(package_dir: Path) -> dict[str, set[str]]:
 
 
 def test_plugin_package_is_standalone(tmp_path: Path) -> None:
-    """Plugin files import only the stdlib, the logger interface and each other."""
-    assert list(_PLUGIN_DIR.glob("*.py"))
-    assert not _non_standalone_imports(_PLUGIN_DIR)
+    """Plugin files import only the stdlib, the Snakemake interfaces and each other."""
+    for package_dir in (_PLUGIN_DIR, _STORAGE_PLUGIN_DIR):
+        assert list(package_dir.glob("*.py"))
+        assert not _non_standalone_imports(package_dir)
 
     planted = tmp_path / "plugin"
     shutil.copytree(_PLUGIN_DIR, planted)

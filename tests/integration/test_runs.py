@@ -16,8 +16,11 @@ from tests.integration.helpers import (
     POLL_INTERVAL,
     RUN_TIMEOUT,
     TERMINAL,
+    assert_stored_in_tier,
+    cache_outcome,
     ensure_workflow,
     poll_run,
+    rule_cached_count,
     submit_run,
 )
 from tests.support.waiting import wait_for
@@ -231,18 +234,15 @@ def test_second_workflow_clone_is_a_conflict(
     assert conflicting.json()["code"] == "workflow_ready"
 
 
-def _cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
-    matching = [j for j in jobs_body["jobs"] if j["rule"] == rule]
-    assert matching, jobs_body
-    outcomes = {job["cache"] for job in matching}
-    assert len(outcomes) == 1, jobs_body
-    return next(iter(outcomes))
-
-
-def _rule_cached_count(jobs_body: dict[str, Any], rule: str) -> int:
-    matching = [r for r in jobs_body["rules"] if r["rule"] == rule]
-    assert matching, jobs_body
-    return matching[0]["cached"]
+# The test stack's exec host paths (compose/compose.yaml): the store is the hub's
+# local cache tier, the projects root holds the old output-cache root.
+_STORE_DIR = "/data/store"
+_PROJECTS_ROOT = "/data/projects"
+_OLD_OUTPUT_CACHES = [
+    f"{_STORE_DIR}/output-cache",
+    f"{_PROJECTS_ROOT}/.snakemake-cache/output-cache",
+]
+_CACHED_OUTPUTS = ["results/shared.txt", "results/shared-run/nested/shared.txt"]
 
 
 def test_second_project_run_obtains_the_shared_step_from_the_cache(
@@ -267,6 +267,10 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     directory nothing else makes in the fresh workdir. `per_sample` is not a
     cached rule, so its rows carry `cache is None` in both runs, and every job
     row carries the logger plugin's own `reason` text.
+
+    Both runs go through the `pypsa-app` storage plugin with the store as the
+    local tier: each cached output is a link to a blob in `objects/` with a
+    pointer in `index/`, and nothing lands in an old `output-cache/`.
     """
     ensure_workflow(api, project)
     first_run = submit_run(api, project, local_backend_id, "config/config.yaml")
@@ -276,7 +280,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     first_jobs = api.get(f"/api/v1/runs/{first_run['id']}/jobs")
     assert first_jobs.status_code == 200, first_jobs.text
     first_jobs_body = first_jobs.json()
-    first_outcome = _cache_outcome(first_jobs_body, "build_shared")
+    first_outcome = cache_outcome(first_jobs_body, "build_shared")
     assert first_outcome in {"STORED", "HIT"}, first_jobs_body
     for job in first_jobs_body["jobs"]:
         assert job["reason"], job
@@ -284,7 +288,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
             assert job["cache"] is None, job
     expected_first_cached = 1 if first_outcome == "HIT" else 0
     assert (
-        _rule_cached_count(first_jobs_body, "build_shared") == expected_first_cached
+        rule_cached_count(first_jobs_body, "build_shared") == expected_first_cached
     ), first_jobs_body
 
     response = api.post("/api/v1/projects/", json={"name": f"it-{uuid4().hex[:8]}"})
@@ -302,13 +306,23 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         assert second_jobs.status_code == 200, second_jobs.text
         second_jobs_body = second_jobs.json()
         for rule in ("build_shared", "build_shared_run"):
-            assert _cache_outcome(second_jobs_body, rule) == "HIT", second_jobs_body
+            assert cache_outcome(second_jobs_body, rule) == "HIT", second_jobs_body
         for job in second_jobs_body["jobs"]:
             assert job["reason"], job
             if job["rule"] == "per_sample":
                 assert job["cache"] is None, job
-        assert _rule_cached_count(second_jobs_body, "build_shared") == 1, (
+        assert rule_cached_count(second_jobs_body, "build_shared") == 1, (
             second_jobs_body
+        )
+        assert_stored_in_tier(
+            "exec-host",
+            _STORE_DIR,
+            [
+                f"{_PROJECTS_ROOT}/{p['id']}/{output}"
+                for p in (project, second_project)
+                for output in _CACHED_OUTPUTS
+            ],
+            _OLD_OUTPUT_CACHES,
         )
 
         listing = api.get(

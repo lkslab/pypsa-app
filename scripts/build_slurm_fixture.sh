@@ -18,10 +18,11 @@ mkdir -p "$out_dir" "$out_dir/pixi-cache"
 
 # The client keypair: what the slurm-ssh backend (and a human running the
 # documented smoke) authenticates to the container with.
+# CI hands the key to the image's appuser afterwards, so a rerun leaves its mode be.
 if [[ ! -f "$out_dir/id_ed25519" ]]; then
   ssh-keygen -q -t ed25519 -N "" -C "slurm-fixture-client" -f "$out_dir/id_ed25519"
+  chmod 600 "$out_dir/id_ed25519"
 fi
-chmod 600 "$out_dir/id_ed25519"
 
 # The host keypair: baked into /etc/ssh inside the container by entrypoint.sh,
 # so the container's identity stays fixed instead of a fresh one generated

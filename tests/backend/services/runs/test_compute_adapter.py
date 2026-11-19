@@ -30,6 +30,7 @@ from pypsa_app.backend.services.runs.compute.adapter import (
     runner_config_from_settings,
 )
 from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.workdir.paths import store_dir
 from runner.backend import ShellBackend
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.errors import (
@@ -224,7 +225,7 @@ def test_runner_config_from_settings_maps_the_local_fields() -> None:
     assert config.local_runtime == "unsafe-process"
     assert config.pixi_path == "/usr/bin/pixi"
     assert not hasattr(config, "vm")
-    assert config.cache_dir is not None
+    assert config.cache_dir == str(store_dir())
     assert config.default_snakemake_args == DEFAULT_SNAKEMAKE_ARGS
 
 

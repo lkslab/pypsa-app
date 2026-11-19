@@ -22,14 +22,14 @@ _CATEGORY = "Exec host"
 _VM_CATEGORY = "VM host"
 
 # Cache-dir-shaped fields: each must be an absolute path when set.
-_CACHE_DIR_FIELDS = ("cache_dir", "store_dir", "pixi_dir", "download_cache_dir")
+_CACHE_DIR_FIELDS = ("store_dir", "pixi_dir", "download_cache_dir")
 
 
 class VmSettings(BaseSettings):
     """The exec host's `VM_*` surface: image, sizing per job class, shared caches.
 
-    `cache_dir` here is the raw `VM_CACHE_DIR` override, `RunnerConfig.cache_dir` is
-    the resolved value every caller uses.
+    `store_dir` is also the tier root of the output cache, see
+    `ExecHostSettings.runner_config`.
     """
 
     model_config = SettingsConfigDict(
@@ -96,18 +96,10 @@ class VmSettings(BaseSettings):
     store_dir: str | None = Field(
         default=None,
         description=(
-            "Absolute path to the run-files store volume, the root the tool VM "
-            "sees a per-project view of beside the Snakemake cache. Required "
+            "Absolute path to the run-files store volume: the content store and the "
+            "shared output cache's tier root, the root the tool VM sees a "
+            "per-project view of beside the legacy Snakemake cache. Required "
             "under `EXEC_RUNTIME=microvm`, the exec host refuses to start without it."
-        ),
-        json_schema_extra={"category": _VM_CATEGORY},
-    )
-    cache_dir: str | None = Field(
-        default=None,
-        description=(
-            "Absolute path to Snakemake's shared between-workflow output "
-            "cache and local storage prefix (runner.caching's layout). "
-            "Unset resolves to the app's own default cache root."
         ),
         json_schema_extra={"category": _VM_CATEGORY},
     )
@@ -297,6 +289,11 @@ class ExecHostSettings(BaseSettings):
             raise ValueError(msg)
         return value
 
+    @property
+    def legacy_cache_dir(self) -> str:
+        """The pre-store Snakemake cache root, whose old links must still resolve."""
+        return f"{self.projects_root}/{SNAKEMAKE_CACHE_DIRNAME}"
+
     def runner_config(self, vm: VmSettings) -> RunnerConfig:
         """The `RunnerConfig` for this host."""
         return RunnerConfig(
@@ -304,7 +301,7 @@ class ExecHostSettings(BaseSettings):
             default_snakemake_args=list(DEFAULT_SNAKEMAKE_ARGS),
             pixi_path=self.pixi_path,
             launch_timeout=self.launch_timeout,
-            cache_dir=vm.cache_dir or f"{self.projects_root}/{SNAKEMAKE_CACHE_DIRNAME}",
+            cache_dir=vm.store_dir or self.legacy_cache_dir,
             pixi=vm.pixi_layout or PixiLayout.from_root(f"{self.projects_root}/.pixi"),
             install_timeout=vm.install_timeout,
         )

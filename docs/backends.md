@@ -249,30 +249,45 @@ and run it came from. The indexing runs one `find` over the mirror, leaving out 
 excludes and the engines' directories. Hashing runs on the cluster and is remembered by
 path, size and modification time. `FILES_INDEX_HASH_BUDGET` caps the seconds a collect
 spends hashing, so it never waits on a large mirror. A file left unhashed is hashed on its
-first fetch. Files behind cluster symlinks, such as the snakemake output cache, are listed
+first fetch. Files behind cluster symlinks, such as the shared output cache, are listed
 and fetched through the link (`rsync --copy-links`).
+
+#### The shared output cache
+
+Snakemake's output cache goes through the `pypsa-app` storage plugin, which the run wrapper
+binds to a tier root: `<remote_root>/.cache` on a cluster, the content store on the hub.
+The plugin claims `pypsa-app://` and, in this phase, takes only an empty host. Entries
+are stored by content, so two keys with the same bytes cost one copy. The layout under the
+tier root is the contract a storage plugin or bucket reads:
+
+- `objects/<aa>/<sha256>`: one blob per distinct content, `<aa>` the hash's first
+  two characters. Blobs are read-only (mode 0444) and nothing ever deletes one.
+- `index/<key><ext>`: the pointer of a file entry, one line `<sha256> <size>\n`
+  with the lowercase hex hash and the size in bytes. A directory entry gets a pointer tree
+  `index/<key>/`, one pointer per regular file inside it, at the file's path within
+  the entry. A pointer exists only once its blob does.
+
+A cached output is an absolute symlink to its blob. Storing links the file into the store
+as a hardlink and falls back to a copy when the filesystem refuses. Runs write no new
+entries under `output-cache/`. A workflow whose Snakemake lacks the cache hook runs
+without a cache and says so on the console. On a cluster only rules that run in the main
+Snakemake process store, such as local rules: a job submitted to Slurm gets no bare
+`--cache`. Any cached rule still hits, since the main process looks up the cache before
+it submits a job.
+
+Hub-side hashing reads a file's pointer first, and a link into `<remote_root>/.cache/objects` names its
+own hash, so both serve the mirror links into the cache.
 
 #### The output cache dedup pass
 
-Snakemake's output cache under `<remote_root>/.cache/output-cache` keeps a full copy per
-cache key, so two keys with the same bytes cost twice. Each index runs a dedup pass over
-it first, and the cache then holds one copy per distinct file. The engine's directory
-keeps only what Snakemake wrote. Two directories beside it hold the rest. This layout is
-the contract a storage plugin or bucket reads:
-
-- `.cache/objects/<aa>/<sha256>`: one blob per distinct content, `<aa>` the hash's first
-  two characters. Blobs are read-only (mode 0444) and nothing ever deletes one.
-- `.cache/index/<key><ext>`: the pointer of a file entry, one line `<sha256> <size>\n`
-  with the lowercase hex hash and the size in bytes. A directory entry gets a pointer tree
-  `.cache/index/<key>/`, one pointer per regular file inside it, at the file's path within
-  the entry. A pointer exists only once its blob does.
-
-Every cached file becomes a hardlink of its blob, so each cache path reads the same bytes
-as before and unpatched Snakemake keeps working. The pass walks only provenance keys
+Entries that older runs left under `<remote_root>/.cache/output-cache` keep a full copy per
+cache key. The dedup pass stays on as a migration over them: each index runs it first, and
+it moves those entries into the layout above. The engine's directory keeps only what
+Snakemake wrote. Every old file becomes a hardlink of its blob, so each cache path reads the
+same bytes as before and unpatched Snakemake keeps working. The pass walks only provenance keys
 (64 hex characters), never the `tmp*` directories Snakemake is still writing. Each step
 is atomic per file, so no lock is needed. A file that fails stays as it was, and the
-pass moves on to the next one. Hub-side hashing reads a file's pointer first, so the pass's
-hashes serve the mirror links into the cache too.
+pass moves on to the next one.
 
 Before touching anything, the pass hardlinks one cache file into a temporary name. If
 that fails, it skips the whole collect and logs why. The pass runs under the same

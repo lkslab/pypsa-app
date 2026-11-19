@@ -30,7 +30,7 @@ from runner.errors import (
 )
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
-from runner.plugin import plugin_files
+from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
 from runner.transport import CommandResult, VmHealth
 from tests.support.fakes.transport import FakeTransport
 
@@ -172,7 +172,14 @@ class TestCreate:
         cdir = str(control.control_dir(WORKDIR, JOB_ID))
         expected = {
             f"{cdir}/{control.GIT_FILE}",
-            *(f"{cdir}/{control.PLUGIN_DIR}/{relpath}" for relpath in plugin_files()),
+            *(
+                f"{cdir}/{subdir}/{relpath}"
+                for package, subdir in (
+                    (LOGGER_PACKAGE, control.PLUGIN_DIR),
+                    (STORAGE_PACKAGE, control.STORAGE_PLUGIN_DIR),
+                )
+                for relpath in plugin_files(package)
+            ),
             f"{cdir}/{control.RUN_SCRIPT}",
         }
         # `live_on_spawn` also drops a pid file and a heartbeat, `create` writes only the files above.

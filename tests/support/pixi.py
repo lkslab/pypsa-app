@@ -26,9 +26,12 @@ def write_fake_pixi(
     install_exit_code: int = 0,
     python_stderr: str | None = None,
     ready_after: int = 0,
+    cache_capable: bool = True,
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
+    `cache_capable=False` makes the wrapper's capability probe (a `python -c` naming
+    `cache_storage_provider`) exit 1.
     `--no-install` and `--manifest-path <path>` right after `run`, in either
     order, are accepted and discarded. With a manifest, every `run python` and
     `run snakemake` call logs `MANIFEST=<path>` then `PWD=<cwd>` to `argv_log`
@@ -129,6 +132,9 @@ if [ "$cmd" = "python" ]; then
     shift 2
     {log_argv}
     if [ "$no_install" = 1 ]; then
+        case "$*" in
+            *cache_storage_provider*) exit {0 if cache_capable else 1} ;;
+        esac
         {echo_python_stderr}
         exit {0 if has_plugin else 1}
     fi

@@ -31,12 +31,15 @@ from __future__ import annotations
 import posixpath
 import shlex
 import textwrap
+from pathlib import PurePosixPath
 
 from runner.caching import (
+    CACHE_QUERY,
+    INDEX_SUBDIR,
     OUTPUT_CACHE_ENV,
-    cache_args,
-    output_cache_path,
+    objects_path,
     storage_prefix_path,
+    tier_args,
 )
 from runner.control import (
     CONSOLE_LOG,
@@ -46,11 +49,22 @@ from runner.control import (
     PID_FILE,
     PLUGIN_DIR,
     REASON_FILE,
+    STORAGE_PLUGIN_DIR,
 )
 
 ENV_LINE = "[pypsa-app] environment {manifest_dir}"
 PLUGIN_NAME = "pypsa-app"
 PLUGIN_MODULE = "snakemake_logger_plugin_pypsa_app"
+STORAGE_MODULE = "snakemake_storage_plugin_pypsa_app"
+# snakemake.storage imported first is a circular import, snakemake.api loads it cleanly.
+CAPABILITY_PROBE = (
+    "import snakemake.api; from snakemake.storage import StorageRegistry; "
+    f"StorageRegistry.cache_storage_provider; import {STORAGE_MODULE}"
+)
+CACHE_OFF_LINE = (
+    "[pypsa-app] output cache off: the workflow's Snakemake cannot bind the cache "
+    "to a storage plugin"
+)
 
 REASON_LOGGER_UNAVAILABLE = (
     "the pypsa-app Snakemake logger plugin could not be loaded in the workflow "
@@ -79,11 +93,15 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     `control_dir` and `pixi_path` are expected absolute; every interpolated
     value is `shlex.quote`d, including each `snakemake_args` entry.
     `--rerun-incomplete` is always appended after them. With `cache_dir` set,
-    the script creates the shared output-cache subdir and this run's own
-    `storage/<job_id>` subdir, exports `SNAKEMAKE_OUTPUT_CACHE` (an env export
-    so it also reaches a remote SSH shell, which runner's own environment never
-    does), inserts the cache flags after the logger args and before
-    `--configfile`, puts `--rerun-incomplete` ahead of the caller's args so a
+    the script first resolves the storage plugin (an importable copy removes the
+    shipped one, else the shipped dir joins `PYTHONPATH`), then probes whether
+    the workflow's Snakemake can bind the output cache to it. On success it
+    creates the tier's `objects` and `index` subdirs and this run's own
+    `storage/<job_id>` subdir, exports `SNAKEMAKE_OUTPUT_CACHE` as the plugin
+    query (an env export so it also reaches a remote SSH shell, which runner's
+    own environment never does), inserts the `tier_args` after the logger args and
+    before `--configfile`; otherwise it logs one console line and runs with no
+    cache flags. It also puts `--rerun-incomplete` ahead of the caller's args so a
     trailing `-- <targets>` stays last, and removes the per-job storage subdir
     after snakemake exits. Right after the pid line a backgrounded subshell
     loops `touch`ing a heartbeat file every `heartbeat_interval` seconds for as
@@ -139,12 +157,6 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             "fi\n"
         )
 
-    cache_root_arg = (
-        f"    --logger-{PLUGIN_NAME}-cache-root "
-        f"{shlex.quote(output_cache_path(cache_dir))}\n"
-        if cache_dir is not None
-        else ""
-    )
     probe_block = (
         f'if ! {pixi_run} python -c "import {PLUGIN_MODULE}" '
         f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
@@ -152,25 +164,40 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         f'> "$CTL/{REASON_FILE}"\n'
         f"{fail_and_exit('1')}"
         "fi\n"
+        "CACHE_ARGS=()\n"
         "LOGGER_ARGS=(\n"
         f"    --logger {PLUGIN_NAME} "
         f'--logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"\n'
-        f"{cache_root_arg}"
         ")\n"
     )
 
     cache_setup = ""
-    cache_flags_part = ""
+    cache_args_part = ""
     storage_prefix = None
     if cache_dir is not None:
-        output_cache = shlex.quote(output_cache_path(cache_dir))
         storage_prefix = shlex.quote(storage_prefix_path(cache_dir, job_id))
+        objects = shlex.quote(objects_path(cache_dir))
+        index = shlex.quote(str(PurePosixPath(cache_dir) / INDEX_SUBDIR))
+        tier_flags = " ".join(shlex.quote(arg) for arg in tier_args(cache_dir, job_id))
+        cache_args_part = ' "${CACHE_ARGS[@]}"'
         cache_setup = (
-            f"mkdir -p {output_cache} {storage_prefix}\n"
-            f"export {OUTPUT_CACHE_ENV}={output_cache}\n"
-        )
-        cache_flags_part = "".join(
-            f" {shlex.quote(arg)}" for arg in cache_args(cache_dir, job_id)
+            f'if PYTHONPATH="$ORIG_PYTHONPATH" {pixi_run} python -c '
+            f'"import {STORAGE_MODULE}" >/dev/null 2>&1; then\n'
+            f'    rm -rf "$CTL/{STORAGE_PLUGIN_DIR}"\n'
+            "else\n"
+            f'    export PYTHONPATH="$CTL/{STORAGE_PLUGIN_DIR}'
+            '${PYTHONPATH:+:$PYTHONPATH}"\n'
+            "fi\n"
+            f"if {pixi_run} python -c {shlex.quote(CAPABILITY_PROBE)} "
+            f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
+            f"    mkdir -p {objects} {index} {storage_prefix}\n"
+            f"    export {OUTPUT_CACHE_ENV}={shlex.quote(CACHE_QUERY)}\n"
+            f"    CACHE_ARGS=({tier_flags})\n"
+            f"    LOGGER_ARGS+=(--logger-{PLUGIN_NAME}-cache-root {objects})\n"
+            "else\n"
+            f"    echo {shlex.quote(CACHE_OFF_LINE)} "
+            f'>> "$CTL/{CONSOLE_LOG}"\n'
+            "fi\n"
         )
 
     cleanup_lines = "SNAKEMAKE_EXIT=$?\n"
@@ -184,14 +211,15 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         f' >> "$CTL/{CONSOLE_LOG}" 2>&1 || true'
     )
     snakemake_line = (
-        f'{pixi_run} snakemake "${{LOGGER_ARGS[@]}}"'
-        f"{cache_flags_part}{configfile_arg} --rerun-incomplete{args_part}"
+        f'{pixi_run} snakemake "${{LOGGER_ARGS[@]}}"{cache_args_part}'
+        f"{configfile_arg} --rerun-incomplete{args_part}"
     )
     return f"""\
 #!/bin/bash
 CTL={ctl}
 echo $$ > "$CTL/{PID_FILE}"
-{heartbeat_setup}export PYTHONPATH="$CTL/{PLUGIN_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"
+{heartbeat_setup}ORIG_PYTHONPATH="${{PYTHONPATH:-}}"
+export PYTHONPATH="$CTL/{PLUGIN_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"
 {setup_block}{probe_block}{cache_setup}{unlock_line}
 {snakemake_line} \\
     >> "$CTL/{CONSOLE_LOG}" 2>&1

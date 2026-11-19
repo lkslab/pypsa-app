@@ -744,6 +744,16 @@ Snakemake derives the plugin name from the module name (the `snakemake_logger_pl
 
 - `events.py`: The run telemetry's wire schema: one frozen dataclass per event kind.
 
+### src/runner/plugin/snakemake_storage_plugin_pypsa_app
+
+Standalone Snakemake storage plugin serving the output cache from a shared store.
+
+This module is copied into a run's control directory and imported by Snakemake itself, running under the workflow's pixi environment, so it must stay importable on Python >= 3.12 with nothing beyond the standard library and the Snakemake interface packages. Do not import `pypsa_app` or `runner` here.
+
+Snakemake derives the plugin name from the module name, so this registers as `pypsa-app` and claims `pypsa-app://`. Its flags are `--storage-pypsa-app-root` and `--storage-pypsa-app-token`.
+
+This phase has the local tier only. Under `root` the layout matches the cluster dedup pass: blobs at `objects/<aa>/<sha256>` (0444), a pointer per key at `index/<key><ext>` holding `<sha256> <size>\n`, a pointer tree `index/<key><ext>/<relpath>` for a directory output, scratch in `tmp/`. An output is a symlink straight to the blob.
+
 ### src/runner/transports
 
 Transport implementations, local files and process execution exposed eagerly.

@@ -55,28 +55,29 @@ def test_runtime_refuses_unknown_values() -> None:
         )
 
 
-def test_runner_config_derives_cache_dir_from_projects_root() -> None:
+def test_runner_config_falls_back_to_the_legacy_cache_without_a_store() -> None:
     settings = ExecHostSettings(
         secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
     )
 
-    config = settings.runner_config(VmSettings(cache_dir=None))
+    config = settings.runner_config(VmSettings(store_dir=None))
 
     assert config.cache_dir == "/work/.snakemake-cache"
+    assert settings.legacy_cache_dir == "/work/.snakemake-cache"
     assert config.local_runtime == "unsafe-process"
     assert not hasattr(config, "vm")
     assert not hasattr(config, "max_vms")
     assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
 
 
-def test_runner_config_prefers_the_vm_cache_dir() -> None:
+def test_runner_config_cache_dir_is_the_vm_store_dir() -> None:
     settings = ExecHostSettings(
         secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
     )
 
-    config = settings.runner_config(VmSettings(cache_dir="/cache"))
+    config = settings.runner_config(VmSettings(store_dir="/store"))
 
-    assert config.cache_dir == "/cache"
+    assert config.cache_dir == "/store"
 
 
 def test_runner_config_carries_the_vm_install_timeout() -> None:
