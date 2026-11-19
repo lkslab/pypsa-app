@@ -34,6 +34,11 @@ class PendingCallback(NamedTuple):
     payload: dict[str, Any]
 
 
+def is_allowed_callback_host(host: str, allowed: list[str]) -> bool:
+    """Whether ``host`` is one of ``allowed`` or a subdomain of one."""
+    return any(host == d or host.endswith(f".{d}") for d in allowed)
+
+
 def check_callback_domain(url: str | None) -> None:
     """Raise ``UnprocessableError`` unless ``url`` is absent or on an allowed host."""
     if url is None:
@@ -43,7 +48,7 @@ def check_callback_domain(url: str | None) -> None:
         msg = "Callbacks are not enabled on this server"
         raise UnprocessableError(msg)
     host = urlparse(url).hostname or ""
-    if not any(host == d or host.endswith(f".{d}") for d in allowed):
+    if not is_allowed_callback_host(host, allowed):
         msg = f"callback_url host '{host}' is not in the allowed domains"
         raise UnprocessableError(msg)
 
