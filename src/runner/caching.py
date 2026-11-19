@@ -18,10 +18,16 @@ TMP_SUBDIR = "tmp"
 # The tier subdirectories a run VM binds; the store root also holds the views.
 TIER_SUBDIRS = (OBJECTS_SUBDIR, INDEX_SUBDIR, TMP_SUBDIR, STORAGE_SUBDIR)
 OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
-# The `pypsa-app` storage plugin's query prefix; the plugin appends `/<key><ext>`.
-CACHE_QUERY = "pypsa-app://"
 # Dot-prefixed so it cannot collide with a UUID-named project dir.
 SNAKEMAKE_CACHE_DIRNAME = ".snakemake-cache"
+
+
+def cache_query(host: str) -> str:
+    """The `pypsa-app` storage plugin's query prefix for the store at `host`.
+
+    The plugin appends `/<key><ext>`. An empty `host` keeps the bare scheme.
+    """
+    return f"pypsa-app://{host}"
 
 
 def objects_path(root: str) -> str:

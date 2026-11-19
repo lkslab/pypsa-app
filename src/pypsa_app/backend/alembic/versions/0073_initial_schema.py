@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0070
+Revision ID: 0073
 Revises:
-Create Date: 2026-11-17 11:31:31.376214
+Create Date: 2026-11-19 17:21:27.906938
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0070"
+revision: str = "0073"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -166,6 +166,18 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("key"),
+    )
+    op.create_table(
+        "store_names",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "tier",
+            sa.Enum("public", name="storetier", native_enum=False, length=32),
+            nullable=False,
+        ),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("tier", "name", name="uq_store_names_tier_name"),
     )
     op.create_table(
         "users",
@@ -757,6 +769,7 @@ def upgrade() -> None:
         sa.Column("keep", sa.JSON(), nullable=True),
         sa.Column("config_snapshot", sa.Text(), nullable=True),
         sa.Column("callback_url", sa.String(length=512), nullable=True),
+        sa.Column("store_token_hash", sa.String(length=64), nullable=True),
         sa.Column("git_sha", sa.String(length=40), nullable=True),
         sa.Column("git_dirty", sa.Boolean(), nullable=True),
         sa.Column(
@@ -793,6 +806,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["study_id"], ["studies.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("store_token_hash"),
     )
     op.create_index(
         op.f("ix_runs_agent_session_id"), "runs", ["agent_session_id"], unique=False
@@ -866,6 +880,29 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_run_jobs_rule"), "run_jobs", ["rule"], unique=False)
     op.create_index(op.f("ix_run_jobs_run_id"), "run_jobs", ["run_id"], unique=False)
+    op.create_table(
+        "store_pointers",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "tier",
+            sa.Enum("public", name="storetier", native_enum=False, length=32),
+            nullable=False,
+        ),
+        sa.Column("key", sa.String(length=512), nullable=False),
+        sa.Column("hash", sa.String(length=64), nullable=False),
+        sa.Column("size", sa.BigInteger(), nullable=False),
+        sa.Column("producer_run_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["producer_run_id"], ["runs.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("tier", "key", name="uq_store_pointers_tier_key"),
+    )
+    op.create_index("ix_store_pointers_hash", "store_pointers", ["hash"], unique=False)
     op.create_table(
         "study_runs",
         sa.Column("run_id", sa.Uuid(), nullable=False),

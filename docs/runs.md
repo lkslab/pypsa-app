@@ -56,6 +56,14 @@ dev `watchfiles` reload, reattaches run VMs); restarting
 `worker` ends none. A run VM the exec host cannot reattach is noticed by the
 run job's monitor, which fails that run.
 
+## Shared content store
+
+Each run's output cache talks to the shared content store at `pypsa-app://<host>`. A hosted app with a
+bucket mints a bearer token per run and passes it through a private (mode 0600) control file, so it
+stays out of argv. A local install sets `STORE_UPSTREAM` to the URL of a hosted app: its host goes
+into the run, reads need no credential and the run has no token, so it never writes pointers or
+uploads. With neither, the cache is local only.
+
 ## Capacity
 
 `EXEC_HOST_MAX_VMS` (default 4) caps run and call VMs together on the exec host. When the cap is

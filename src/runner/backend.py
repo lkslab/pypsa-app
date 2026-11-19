@@ -184,6 +184,13 @@ class ShellBackend:
                 )
                 await self._transport.write_file(plugin_path, text)
 
+        if spec.cache_token is not None:
+            await self._transport.write_file(
+                str(control.control_file(workdir, job_id, control.STORE_TOKEN_FILE)),
+                spec.cache_token,
+                private=True,
+            )
+
         control_dir = str(control.control_dir(workdir, job_id))
         target = self._transport.target_path
         script = build_wrapper_script(
@@ -199,6 +206,7 @@ class ShellBackend:
                 else None
             ),
             env_manifest=env.manifest_path if env is not None else None,
+            cache_host=spec.cache_host,
         )
         await self._transport.write_file(marker, script, executable=True)
 

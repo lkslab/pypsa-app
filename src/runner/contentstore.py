@@ -73,6 +73,15 @@ class Store(Protocol):
 
     def has(self, digest: str) -> bool: ...
 
+    @property
+    def shared(self) -> bool:
+        """Whether a shared tier sits behind the local one, so a claim can pull."""
+        ...
+
+    def holds(self, digest: str) -> bool:
+        """Whether the local tier holds the object, so a link to it can be made now."""
+        ...
+
     def put(self, src: Path, *, move: bool = False, expect: str | None = None) -> str:
         """Store `src` and return its digest. `move` drops the source.
 
@@ -116,6 +125,13 @@ class DirectoryStore:
 
     def has(self, digest: str) -> bool:
         return self.local_path(digest).is_file()
+
+    @property
+    def shared(self) -> bool:
+        return False
+
+    def holds(self, digest: str) -> bool:
+        return self.has(digest)
 
     def size(self, digest: str) -> int | None:
         try:

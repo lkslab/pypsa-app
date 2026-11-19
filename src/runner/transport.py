@@ -82,9 +82,17 @@ class Transport(ABC):
 
     @abstractmethod
     async def write_file(
-        self, path: str, content: str, *, executable: bool = False
+        self,
+        path: str,
+        content: str,
+        *,
+        executable: bool = False,
+        private: bool = False,
     ) -> None:
-        """Write `content` to `path`, creating parent directories as needed."""
+        """Write `content` to `path`, creating parent directories as needed.
+
+        `private` makes the file mode 0600, readable by its owner only.
+        """
         ...
 
     @abstractmethod

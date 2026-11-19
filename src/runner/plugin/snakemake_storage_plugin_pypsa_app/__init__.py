@@ -9,7 +9,9 @@ Snakemake derives the plugin name from the module name, so this registers as
 `pypsa-app` and claims `pypsa-app://`. Its flags are `--storage-pypsa-app-root`
 and `--storage-pypsa-app-token`.
 
-This phase has the local tier only. Under `root` the layout matches the
+With a host in the query (`pypsa-app://<host>/<key><ext>`) a local miss falls
+back to the shared store over HTTP (see `remote.py`) and a store publishes to
+it when a run token is set. Under `root` the layout matches the
 cluster dedup pass: blobs at `objects/<aa>/<sha256>` (0444), a pointer per key
 at `index/<key><ext>` holding `<sha256> <size>\\n`, a pointer tree
 `index/<key><ext>/<relpath>` for a directory output, scratch in `tmp/`. An
@@ -42,6 +44,8 @@ from snakemake_interface_storage_plugins.storage_provider import (
     StorageQueryValidationResult,
 )
 
+from .remote import BlobMissing, Entry, Refused, StoreClient, Unreachable
+
 if TYPE_CHECKING:
     from snakemake_interface_storage_plugins.io import IOCacheStorageInterface
 
@@ -69,7 +73,11 @@ class StorageProviderSettings(StorageProviderSettingsBase):
     token: str | None = field(
         default=None,
         metadata={
-            "help": "Access token for the shared tier, not used yet.",
+            "help": (
+                "Run bearer token for pointer writes and uploads to the shared "
+                "store, read from SNAKEMAKE_STORAGE_PYPSA_APP_TOKEN."
+            ),
+            "env_var": True,
             "type": str,
         },
     )
@@ -129,6 +137,26 @@ class StorageProvider(StorageProviderBase):
         self.root = Path(self.settings.root)
         # The first link attempt is the per-run probe, a failure ends link mode.
         self.copy_mode = False
+        self.client: StoreClient | None = None
+        # Set by the first Unreachable, after which no remote call is made.
+        self.offline = False
+
+    def online_client(self, host: str) -> StoreClient | None:
+        """The store client for `host`, None for no host or once offline."""
+        if not host or self.offline:
+            return None
+        if self.client is None or self.client.host != host:
+            token = self.settings.token if self.settings else None
+            self.client = StoreClient(host, token)
+        return self.client
+
+    def go_offline(self, error: Exception) -> None:
+        if not self.offline:
+            self.offline = True
+            self.logger.warning(
+                "the shared store is unreachable, using the local tier only: %s",
+                error,
+            )
 
     @classmethod
     def example_queries(cls) -> list[ExampleQuery]:
@@ -156,12 +184,17 @@ class StorageProvider(StorageProviderBase):
             return StorageQueryValidationResult(
                 query=query, valid=False, reason=f"the scheme must be {SCHEME}://"
             )
-        if parsed.netloc:
+        if "@" in parsed.netloc:
             return StorageQueryValidationResult(
                 query=query,
                 valid=False,
-                reason=f"{SCHEME}:// with a host needs the shared tier, "
-                "not available yet",
+                reason="the host must not carry userinfo",
+            )
+        try:
+            parsed.port  # noqa: B018 - raises ValueError on a malformed port
+        except ValueError:
+            return StorageQueryValidationResult(
+                query=query, valid=False, reason="the port is not a number"
             )
         name = parsed.path.removeprefix("/")
         # Snakemake infers the provider from the bare cache location, no key yet.
@@ -275,11 +308,114 @@ class StorageObject(StorageObjectRead, StorageObjectWrite):
         return None
 
     def exists(self) -> bool:
+        return self._local_exists() or self._pull()
+
+    def _host(self) -> str:
+        return urlparse(self.query).netloc
+
+    def _local_exists(self) -> bool:
         pointer = self._pointer()
         if pointer.is_dir():
             return self._tree_exists(pointer)
         parsed = _read_pointer(pointer)
         return parsed is not None and self._blob_present(parsed[0])
+
+    def _pull(self) -> bool:  # noqa: PLR0911
+        """Fetch the pointer's blobs from the shared store into the local tier."""
+        client = self.provider.online_client(self._host())
+        if client is None:
+            return False
+        provider = self.provider
+        scratch = provider.root / "tmp"
+        temps: list[Path] = []
+        try:
+            entries = client.lookup(self._name())
+            if not entries or not self._entries_valid(entries):
+                return False
+            scratch.mkdir(parents=True, exist_ok=True)
+            for entry in entries:
+                if self._blob_present(entry.hash):
+                    continue
+                temp = scratch / f"{uuid.uuid4().hex}.part"
+                temps.append(temp)
+                client.fetch(entry.hash, temp)
+                if _digest_of(temp) != (entry.hash, entry.size):
+                    return False
+                temp.chmod(0o444)
+                blob = provider.blob_path(entry.hash)
+                blob.parent.mkdir(parents=True, exist_ok=True)
+                temp.replace(blob)
+            self._write_local_pointer(entries)
+        except (BlobMissing, Refused):
+            return False
+        except Unreachable as e:
+            provider.go_offline(e)
+            return False
+        except OSError:
+            return False
+        finally:
+            for temp in temps:
+                with contextlib.suppress(OSError):
+                    temp.unlink()
+        return True
+
+    @staticmethod
+    def _entries_valid(entries: list[Entry]) -> bool:
+        if len(entries) == 1 and entries[0].path == "":
+            return True
+        return all(
+            e.path and not e.path.startswith("/") and ".." not in e.path.split("/")
+            for e in entries
+        )
+
+    def _write_local_pointer(self, entries: list[Entry]) -> None:
+        provider = self.provider
+        pointer = self._pointer()
+        if len(entries) == 1 and entries[0].path == "":
+            _remove_path(pointer)
+            provider.write_pointer(pointer, entries[0].hash, entries[0].size)
+            return
+        scratch = provider.root / "tmp"
+        tree = scratch / f"{uuid.uuid4().hex}.tree"
+        try:
+            for entry in entries:
+                provider.write_pointer(tree / entry.path, entry.hash, entry.size)
+            pointer.parent.mkdir(parents=True, exist_ok=True)
+            _remove_path(pointer)
+            tree.replace(pointer)
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+
+    def _publish(self) -> None:
+        """Upload the blobs of the stored entry and write its remote pointer."""
+        provider = self.provider
+        token = provider.settings.token if provider.settings else None
+        client = provider.online_client(self._host())
+        if client is None or not token:
+            return
+        pointer = self._pointer()
+        if pointer.is_dir():
+            pointers = self._tree_pointers()
+            if any(p is None for p in pointers.values()):
+                provider.logger.warning(
+                    "not publishing %s: unreadable tree pointer", self._name()
+                )
+                return
+            parsed = {rel: p for rel, p in pointers.items() if p is not None}
+        else:
+            single = _read_pointer(pointer)
+            parsed = {"": single} if single else {}
+        try:
+            entries = [Entry(rel, d, size) for rel, (d, size) in parsed.items()]
+            for entry in entries:
+                client.upload(entry.hash, entry.size, provider.blob_path(entry.hash))
+            client.write_pointer(self._name(), entries)
+        except Refused as e:
+            provider.logger.warning("the shared store refused %s: %s", self._name(), e)
+        except OSError as e:
+            provider.logger.warning("not publishing %s: %s", self._name(), e)
+        except Unreachable as e:
+            provider.go_offline(e)
 
     def _tree_exists(self, tree: Path) -> bool:
         pointers = self._tree_pointers()
@@ -341,6 +477,7 @@ class StorageObject(StorageObjectRead, StorageObjectWrite):
         if pointer.is_dir():
             shutil.rmtree(pointer)
         self.provider.store_file(local, pointer)
+        self._publish()
 
     def _store_directory(self, local: Path) -> None:
         provider = self.provider
@@ -362,6 +499,7 @@ class StorageObject(StorageObjectRead, StorageObjectWrite):
         except BaseException:
             shutil.rmtree(tree, ignore_errors=True)
             raise
+        self._publish()
 
     def remove(self) -> None:
         _remove_path(self._pointer())

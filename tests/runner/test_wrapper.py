@@ -348,6 +348,18 @@ class TestBuildWrapperScriptWithCache:
         assert "export SNAKEMAKE_OUTPUT_CACHE=pypsa-app://" in script
         assert "output-cache" not in script
 
+    def test_exports_the_host_in_the_cache_query(self):
+        script = self._build(cache_host="app.example:8080")
+        assert "export SNAKEMAKE_OUTPUT_CACHE=pypsa-app://app.example:8080\n" in script
+
+    def test_exports_the_token_from_the_control_file_not_argv(self):
+        script = self._build()
+        assert (
+            'export SNAKEMAKE_STORAGE_PYPSA_APP_TOKEN="$(cat "$CTL/store-token")"'
+            in script
+        )
+        assert "--storage-pypsa-app-token" not in script
+
     def test_storage_prefix_is_scoped_to_the_job_id(self):
         script = self._build(job_id="job-2")
         assert "/data/cache/storage/job-2" in script

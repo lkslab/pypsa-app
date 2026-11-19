@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.cookies import request_session_id
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ForbiddenError, NotFoundError
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnauthenticatedError
 from pypsa_app.backend.models import (
     AgentSession,
     ComputeBackendRow,
@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
+from pypsa_app.backend.models.base import utcnow
 from pypsa_app.backend.services.access.policy import Access, is_admin
 from pypsa_app.backend.services.access.resolve import (
     load_project_for_access,
@@ -32,6 +33,7 @@ from pypsa_app.backend.services.agent.session_log import SessionLog
 from pypsa_app.backend.services.networks.records import require_network
 from pypsa_app.backend.services.reports.document import load_report
 from pypsa_app.backend.services.runs.queries import load_run
+from pypsa_app.backend.services.runs.tokens import RunGrant, resolve_run_token
 from pypsa_app.backend.settings import settings
 
 
@@ -235,6 +237,24 @@ def admin_user(
     return user
 
 
+def require_run_token(
+    request: Request, db: Annotated[Session, Depends(get_db)]
+) -> RunGrant:
+    """The grant of the run whose bearer token the request carries.
+
+    Raises 401 on a missing, unknown or expired token.
+    """
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        msg = "missing run token"
+        raise UnauthenticatedError(msg)
+    grant = resolve_run_token(db, token, now=utcnow())
+    if grant is None:
+        msg = "unknown or expired run token"
+        raise UnauthenticatedError(msg)
+    return grant
+
+
 __all__ = [
     "Authorized",
     "NetworkPath",
@@ -250,5 +270,6 @@ __all__ = [
     "require_record",
     "require_report",
     "require_run",
+    "require_run_token",
     "resolve_body_project",
 ]

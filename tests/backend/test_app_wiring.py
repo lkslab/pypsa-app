@@ -122,6 +122,23 @@ def test_runs_are_absent_without_a_configured_backend() -> None:
     )
 
 
+def test_store_routes_are_absent_without_bucket_settings() -> None:
+    assert not any(
+        p.startswith(f"{API_V1_PREFIX}/store") for p in paths(build_authenticated())
+    )
+
+
+def test_store_routes_appear_with_bucket_settings() -> None:
+    app = build_authenticated(
+        store_bucket_endpoint="http://garage:3900",
+        store_bucket_name="store",
+        store_bucket_access_key_id="k",
+        store_bucket_secret_access_key="s",
+    )
+
+    assert f"{API_V1_PREFIX}/store/pointers/{{name}}" in paths(app)
+
+
 def test_runs_appear_once_a_backend_is_configured(tmp_path: Path) -> None:
     # Configured backends are a server-mode concept.
     backends_path = tmp_path / "backends.yaml"

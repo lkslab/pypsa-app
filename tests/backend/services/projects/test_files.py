@@ -9,10 +9,20 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+import boto3
 import pytest
 import sqlalchemy as sa
+from moto import mock_aws
 
-from pypsa_app.backend.models import FileFill, Job, Project, Run, RunStatus
+from pypsa_app.backend.bucket import bucket as shared_bucket
+from pypsa_app.backend.models import (
+    ComputeBackendRow,
+    FileFill,
+    Job,
+    Project,
+    Run,
+    RunStatus,
+)
 from pypsa_app.backend.services.projects import files, fill
 from pypsa_app.backend.services.projects.file_state import FileState
 from pypsa_app.backend.workdir.manifest import (
@@ -647,3 +657,148 @@ def test_triage_buckets_ready_and_pending_and_skips_planned_states() -> None:
     assert t.ready == [hit]
     assert list(t.pending) == ["new.nc"]
     assert t.pending["new.nc"].size == 2
+
+
+@pytest.fixture
+def shared(door):
+    """The door with a moto bucket configured through settings."""
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="store")
+        settings_override(
+            mode="server",
+            database_url="postgresql://u:p@db/app",
+            redis_url="redis://cache:6379/0",
+            store_bucket_endpoint="https://s3.us-east-1.amazonaws.com",
+            store_bucket_name="store",
+            store_bucket_access_key_id="k",
+            store_bucket_secret_access_key="s",
+        )
+        shared_bucket.cache_clear()
+        client = shared_bucket()
+        yield (*door, client)
+        shared_bucket.cache_clear()
+
+
+def publish(client, data: bytes) -> str:
+    client._client.put_object(Bucket="store", Key=f"objects/{sha(data)}", Body=data)
+    return sha(data)
+
+
+async def test_a_bucket_hash_is_linked_with_no_fetch(shared) -> None:
+    db, project, fake, client = shared
+    data = b"in the bucket"
+    await index_remote(db, project, fake, {"a.nc": data})
+    publish(client, data)
+
+    [state] = await files.materialize(db, project, ["a.nc"])
+
+    assert state.state == "fetched"
+    assert fake.fetched == []
+    assert (project_dir(project) / "a.nc").read_bytes() == data
+    assert content_store().holds(sha(data))
+
+
+async def test_a_bucket_hash_is_linked_when_the_source_has_no_backend(shared) -> None:
+    db, project, fake, client = shared
+    data = b"in the bucket"
+    await index_remote(db, project, fake, {"a.nc": data, "b.nc": b"not there"})
+    publish(client, data)
+    db.query(ComputeBackendRow).update({"is_active": False})
+    db.commit()
+
+    result = await files.materialize(db, project, ["a.nc", "b.nc"])
+
+    assert states(result) == {"a.nc": "fetched", "b.nc": "missing"}
+    assert fake.fetched == []
+    assert (project_dir(project) / "a.nc").read_bytes() == data
+
+
+async def test_a_big_bucket_pull_with_no_backend_fills_in_the_background(
+    shared,
+) -> None:
+    db, project, fake, client = shared
+    data = b"in the bucket"
+    await index_remote(db, project, fake, {"a.nc": data, "b.nc": b"not there"})
+    publish(client, data)
+    db.query(ComputeBackendRow).update({"is_active": False})
+    db.commit()
+    settings_override(files_inline_fetch_mib=0)
+
+    result = await files.materialize(db, project, ["a.nc", "b.nc"])
+
+    assert states(result) == {"a.nc": "filling", "b.nc": "filling"}
+    assert not content_store().holds(sha(data))
+    await fill.run_fill(uuid.UUID(result[0].fill_id))
+    assert (project_dir(project) / "a.nc").read_bytes() == data
+    assert not (project_dir(project) / "b.nc").exists()
+    assert fake.fetched == []
+    row = db.query(FileFill).one()
+    db.refresh(row)
+    assert row.status == "failed"
+    assert "b.nc" in (row.error or "")
+
+
+async def test_no_bucket_and_no_backend_answers_missing_at_any_size(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"a.nc": b"only on the cluster"})
+    db.query(ComputeBackendRow).update({"is_active": False})
+    db.commit()
+    settings_override(files_inline_fetch_mib=0)
+
+    result = await files.materialize(db, project, ["a.nc"])
+
+    assert states(result) == {"a.nc": "missing"}
+    assert db.query(FileFill).count() == 0
+    assert fake.fetched == []
+
+
+async def test_order_is_present_then_local_then_bucket_then_mirror(shared) -> None:
+    db, project, fake, client = shared
+    await index_remote(
+        db,
+        project,
+        fake,
+        {"p.nc": b"p", "l.nc": b"l", "b.nc": b"b", "m.nc": b"m"},
+    )
+    put_file(project, "p.nc", b"hub version")
+    src = project_dir(project) / "seed"
+    src.write_bytes(b"l")
+    content_store().put(src, move=True)
+    publish(client, b"b")
+    assert client.head(sha(b"l")) is None
+
+    result = await files.materialize(db, project, ["p.nc", "l.nc", "b.nc", "m.nc"])
+
+    assert states(result) == {
+        "p.nc": "present",
+        "l.nc": "fetched",
+        "b.nc": "fetched",
+        "m.nc": "fetched",
+    }
+    assert fake.fetched == [["m.nc"]]
+
+
+async def test_a_bucket_miss_still_fetches_from_the_mirror_and_uploads_nothing(
+    shared,
+) -> None:
+    db, project, fake, client = shared
+    data = b"only on the mirror"
+    await index_remote(db, project, fake, {"a.nc": data})
+
+    [state] = await files.materialize(db, project, ["a.nc"])
+
+    assert state.state == "fetched"
+    assert fake.fetched == [["a.nc"]]
+    assert client.head(sha(data)) is None
+
+
+async def test_a_bucket_hash_obeys_the_size_caps(shared) -> None:
+    db, project, fake, client = shared
+    data = b"x" * (2 * MIB)
+    await index_remote(db, project, fake, {"a.nc": data})
+    publish(client, data)
+
+    [state] = await files.materialize(db, project, ["a.nc"], cap_bytes=MIB)
+
+    assert state.state == "remote"
+    assert not content_store().holds(sha(data))

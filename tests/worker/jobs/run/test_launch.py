@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -45,6 +46,7 @@ from tests.support.fakes.compute import (
     FakeComputeBackend,
     install_fake_backend,
 )
+from tests.support.settings import settings_override
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -128,6 +130,77 @@ async def test_walks_queued_running_completed_with_console_and_job_rows(
         offset for stream, offset in fake.tail_calls if stream == "console"
     ]
     assert console_offsets == [0, len("line one\n")]
+
+
+def _one_shot_fake() -> FakeComputeBackend:
+    return FakeComputeBackend(
+        statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+    )
+
+
+def _enable_tokens(host: str) -> None:
+    settings_override(
+        mode="server",
+        database_url="postgresql://u:p@db/app",
+        redis_url="redis://cache:6379/0",
+        base_url=f"https://{host}",
+        store_bucket_endpoint="http://garage:3900",
+        store_bucket_name="pypsa",
+        store_bucket_access_key_id="key",
+        store_bucket_secret_access_key="secret",
+    )
+
+
+async def test_mints_one_token_and_stores_only_its_hash(db: Session) -> None:
+    _enable_tokens("app.example")
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db))
+    fake = _one_shot_fake()
+    install_fake_backend(fake)
+
+    await _execute(run)
+
+    spec = fake.created[0][1]
+    assert spec.cache_host == "app.example"
+    assert spec.cache_token
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.store_token_hash == hashlib.sha256(spec.cache_token.encode()).hexdigest()
+
+
+async def test_a_row_that_already_has_a_hash_is_not_re_minted(db: Session) -> None:
+    _enable_tokens("app.example")
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db), store_token_hash="a" * 64)
+    fake = _one_shot_fake()
+    install_fake_backend(fake)
+
+    await _execute(run)
+
+    assert fake.created[0][1].cache_token is None
+    db.expire_all()
+    assert db.get(Run, run.id).store_token_hash == "a" * 64
+
+
+async def test_no_token_when_tokens_are_disabled_but_the_upstream_host_is_passed(
+    db: Session,
+) -> None:
+    settings_override(store_upstream="https://hosted.example")
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db))
+    fake = _one_shot_fake()
+    install_fake_backend(fake)
+
+    await _execute(run)
+
+    spec = fake.created[0][1]
+    assert spec.cache_host == "hosted.example"
+    assert spec.cache_token is None
+    db.expire_all()
+    assert db.get(Run, run.id).store_token_hash is None
 
 
 # --- terminal outcomes --------------------------------------------------------

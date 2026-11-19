@@ -224,9 +224,9 @@ def decide_fetch(
     return Settle(outcome.digest, outcome.expected, mismatch)
 
 
-async def fetch_entries(  # noqa: PLR0913
+async def fetch_entries(  # noqa: PLR0912, PLR0913
     project: Project,
-    backend: ComputeBackend,
+    backend: ComputeBackend | None,
     entries: list[ManifestEntry],
     store: Store,
     *,
@@ -240,7 +240,8 @@ async def fetch_entries(  # noqa: PLR0913
 
     A file is claimed by its hash first. One the store holds is only linked, one another
     request holds past `claim_wait` answers `remote`, and `should_stop` ends the engine
-    early. `decide_fetch` holds the rules for what a fetched outcome answers.
+    early. `decide_fetch` holds the rules for what a fetched outcome answers. Without a
+    `backend` only the claim can bring a file in, from the bucket.
     `on_progress` gets the bytes of finished files plus the one in flight.
     """
     results: dict[str, FileState] = {}
@@ -273,14 +274,18 @@ async def fetch_entries(  # noqa: PLR0913
                 decision: FileState | Settle = Settle(
                     entry.hash, entry.hash, mismatch=False
                 )
+            elif backend is None:
+                # The claim found the bucket without the file.
+                decision = FileState(entry.path, "missing", source=entry.source)
             else:
-                request = FetchRequest(
-                    path=entry.path, hash=entry.hash, size=entry.size or 0
-                )
                 before = running_id()
                 outcomes = await backend.fetch(
                     workdir,
-                    [request],
+                    [
+                        FetchRequest(
+                            path=entry.path, hash=entry.hash, size=entry.size or 0
+                        )
+                    ],
                     store,
                     on_progress=note,
                     discard_mismatch=before is not None,
@@ -290,7 +295,7 @@ async def fetch_entries(  # noqa: PLR0913
                 outcome = next((o for o in outcomes if o.path == entry.path), None)
                 decision = decide_fetch(entry, outcome, before, running_id)
             if isinstance(decision, FileState):
-                if decision.state == "missing":
+                if decision.state == "missing" and backend is not None:
                     await asyncio.to_thread(
                         apply_fetched, project_dir(project), {}, [entry.path]
                     )
@@ -400,7 +405,8 @@ async def run_fill(
         ticker = _Ticker(db, fill, tick_s)
         ticker.latest = max(0, fill.bytes_total - remaining)
         backend = usable_backend(db, fill.source)
-        if backend is None:
+        if backend is None and not all(e.hash for e in entries):
+            # Without a backend only the bucket delivers, and only by hash.
             _finish(db, fill, "failed", f"Backend not found: {fill.source}")
             return
         base = ticker.latest
@@ -434,8 +440,14 @@ async def run_fill(
         elif (exc := engine.exception()) is not None:
             logger.warning("Fill failed", extra={"fill_id": str(fill_id)}, exc_info=exc)
             _finish(db, fill, "failed", sanitize_error(exc))
+        elif backend is None and (lost := _missing_paths(engine.result())):
+            _finish(db, fill, "failed", f"Not in the shared store: {', '.join(lost)}")
         else:
             _finish(db, fill, "done", None)
+
+
+def _missing_paths(results: dict[str, FileState]) -> list[str]:
+    return sorted(p for p, s in results.items() if s.state == "missing")
 
 
 def _finish(db: Session, fill: FileFill, status: FillStatus, error: str | None) -> None:

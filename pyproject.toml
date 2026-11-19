@@ -86,6 +86,8 @@ server = [
     # extra) over httpx, which respx (pinned to httpx) cannot intercept.
     "authlib>=1.6,<1.8",
     "sentry-sdk[fastapi]>=2.30,<3",
+    # The shared content store's S3 client, confined to pypsa_app.backend.bucket.
+    "boto3>=1.35,<2",
 ]
 
 dev = [
@@ -94,6 +96,7 @@ dev = [
     "ruff==0.16.7",
     "mypy>=1.19,<3",
     "types-PyYAML>=6",
+    "moto[s3]>=5,<6",
     "pytest>=9.1.1,<10",
     "pytest-asyncio>=1.4.0,<2",
     "pytest-alembic>=0.12,<0.13",
@@ -246,7 +249,7 @@ layers = [
     "pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows : pypsa_app.backend.listing",
     "pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop",
     "pypsa_app.backend.database | pypsa_app.backend.models",
-    "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge",
+    "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge : pypsa_app.backend.bucket",
     "pypsa_app.backend.errors : pypsa_app.backend.process_state",
 ]
 # `settings` imports the profile model, so without this every lower layer reaches `workflows` through it.
@@ -381,6 +384,15 @@ containers = ["pypsa_app.backend.services.reports"]
 layers = ["runs", "cells", "document"]
 
 [[tool.importlinter.contracts]]
+name = "only-bucket-imports-boto3"
+type = "forbidden"
+source_modules = ["pypsa_app", "runner", "recordstats"]
+forbidden_modules = ["boto3", "botocore"]
+# Direct imports only: the bucket package reaches boto3, consumers reach the bucket.
+allow_indirect_imports = true
+ignore_imports = ["pypsa_app.backend.bucket.** -> boto3", "pypsa_app.backend.bucket.** -> botocore"]
+
+[[tool.importlinter.contracts]]
 name = "only-runner-vm-imports-microsandbox"
 type = "forbidden"
 source_modules = ["pypsa_app", "runner", "recordstats"]
@@ -457,7 +469,7 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["agent", "study", "projects", "reports", "charts | execution", "map | networks", "runs", "monitor_subjects | llm"]
+layers = ["agent", "study", "projects", "reports", "charts | execution", "map | networks", "runs", "monitor_subjects | llm", "store"]
 
 [tool.ruff]
 # submodules: the fork and the knowledge base lint themselves

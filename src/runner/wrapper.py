@@ -34,9 +34,9 @@ import textwrap
 from pathlib import PurePosixPath
 
 from runner.caching import (
-    CACHE_QUERY,
     INDEX_SUBDIR,
     OUTPUT_CACHE_ENV,
+    cache_query,
     objects_path,
     storage_prefix_path,
     tier_args,
@@ -50,10 +50,13 @@ from runner.control import (
     PLUGIN_DIR,
     REASON_FILE,
     STORAGE_PLUGIN_DIR,
+    STORE_TOKEN_FILE,
 )
 
 ENV_LINE = "[pypsa-app] environment {manifest_dir}"
 PLUGIN_NAME = "pypsa-app"
+# The storage plugin's `token` setting reads this variable.
+TOKEN_ENV = "SNAKEMAKE_STORAGE_PYPSA_APP_TOKEN"  # noqa: S105 a variable name
 PLUGIN_MODULE = "snakemake_logger_plugin_pypsa_app"
 STORAGE_MODULE = "snakemake_storage_plugin_pypsa_app"
 # snakemake.storage imported first is a circular import, snakemake.api loads it cleanly.
@@ -87,6 +90,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     heartbeat_interval: int,
     cache_dir: str | None = None,
     env_manifest: str | None = None,
+    cache_host: str = "",
 ) -> str:
     """Build the run's `run.sh` wrapper script.
 
@@ -191,7 +195,10 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             f"if {pixi_run} python -c {shlex.quote(CAPABILITY_PROBE)} "
             f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
             f"    mkdir -p {objects} {index} {storage_prefix}\n"
-            f"    export {OUTPUT_CACHE_ENV}={shlex.quote(CACHE_QUERY)}\n"
+            f"    export {OUTPUT_CACHE_ENV}={shlex.quote(cache_query(cache_host))}\n"
+            f'    if [ -f "$CTL/{STORE_TOKEN_FILE}" ]; then\n'
+            f'        export {TOKEN_ENV}="$(cat "$CTL/{STORE_TOKEN_FILE}")"\n'
+            "    fi\n"
             f"    CACHE_ARGS=({tier_flags})\n"
             f"    LOGGER_ARGS+=(--logger-{PLUGIN_NAME}-cache-root {objects})\n"
             "else\n"

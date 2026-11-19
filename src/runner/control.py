@@ -30,6 +30,7 @@ STORAGE_PLUGIN_DIR = "storage-plugin"
 HEARTBEAT_FILE = "heartbeat"
 CANCELLED_FILE = "cancelled"
 CONFIG_FILE = "config.yaml"
+STORE_TOKEN_FILE = "store-token"  # noqa: S105 a file name
 
 Stream = Literal["console", "events"]
 

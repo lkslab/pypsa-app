@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import signal
 import uuid  # noqa: TC003 RunSpec is a dataclass, its hints resolve at runtime
@@ -55,6 +56,7 @@ from pypsa_app.backend.services.runs.status import (
     apply_backend_status,
     transition,
 )
+from pypsa_app.backend.services.runs.tokens import mint_run_token
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.manifest import index_source
 from pypsa_app.backend.workdir.paths import exclude_app_dir, is_checkout, project_dir
@@ -181,6 +183,8 @@ class RunSpec:
     pull: list[str] | None
     # Workflow-declared cache patterns the backend's push must not delete.
     keep: list[str]
+    # The run's plaintext bearer token, None for a run without store writes.
+    store_token: str | None = None
 
 
 def _convert_stop(exc: BaseException) -> BaseException:
@@ -251,7 +255,22 @@ def _job_create(spec: RunSpec) -> JobCreate:
         snakemake_args=spec.snakemake_args,
         max_duration_seconds=settings.run_max_duration,
         keep=spec.keep,
+        cache_host=settings.store_host,
+        cache_token=spec.store_token,
     )
+
+
+def _mint_store_token(spec: RunSpec) -> str | None:
+    """Mint and commit the run's store token before its first launch."""
+    if not settings.run_tokens_enabled:
+        return None
+    with new_session() as db:
+        run = db.get_one(Run, spec.run_id)
+        if run.store_token_hash is not None:
+            return None
+        token = mint_run_token(db, spec.run_id)
+        db.commit()
+    return token
 
 
 def prepare(spec: RunSpec) -> None:
@@ -770,6 +789,7 @@ async def _supervise(
             if (stop := _stop_requested(spec.run_id)) is not None:
                 raise stop  # noqa: TRY301 caught just below, mapped by `_outcome_for`
             phase = _Phase.LAUNCH
+            spec = dataclasses.replace(spec, store_token=_mint_store_token(spec))
             await launch(spec, backend, timing)
             phase = _Phase.MONITOR
             result = await monitor(spec, backend, timing=timing)

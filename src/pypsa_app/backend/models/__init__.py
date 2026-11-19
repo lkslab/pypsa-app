@@ -57,6 +57,7 @@ from pypsa_app.backend.models.runs import (
     RunStatus,
     backend_allowlist,
 )
+from pypsa_app.backend.models.store import StoreName, StorePointer, StoreTier
 from pypsa_app.backend.models.study import Study, StudyRun
 
 __all__ = [
@@ -98,6 +99,9 @@ __all__ = [
     "RunStatus",
     "RuntimeSetting",
     "SourceOrigin",
+    "StoreName",
+    "StorePointer",
+    "StoreTier",
     "Study",
     "StudyRun",
     "TitleSource",
