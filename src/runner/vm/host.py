@@ -9,6 +9,7 @@ in the unit suite.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -279,6 +280,11 @@ class VmHost:
         if not self.settings.store_dir:
             msg = "VM_STORE_DIR is required when EXEC_RUNTIME=microvm"
             raise VmHostError(msg)
+        if self.legacy_cache_dir:
+            # A fresh projects volume starts empty. Without parents a missing
+            # volume still refuses to boot.
+            with contextlib.suppress(OSError):
+                Path(self.legacy_cache_dir).mkdir(exist_ok=True)
         self._view_statuses = check_view_roots(self.view_roots)
         failed = [s for s in self._view_statuses if not s.ok]
         if failed:

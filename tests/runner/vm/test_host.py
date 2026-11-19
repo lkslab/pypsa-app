@@ -765,8 +765,23 @@ async def test_start_refuses_a_failing_view_root_naming_it(
     vm = VmHost(
         vm_settings(store_dir=str(tmp_path / "gone-store")),
         VmCap(2, 0.0),
-        str(tmp_path / "gone-cache"),
+        str(tmp_path / "gone-projects" / ".snakemake-cache"),
     )
 
-    with pytest.raises(VmHostError, match=r"gone-store.*gone-cache"):
+    with pytest.raises(VmHostError, match=r"gone-store.*gone-projects"):
         await vm.start()
+
+
+async def test_start_creates_a_missing_legacy_cache_root(
+    fake_sdk: FakeSandboxSDK,
+    vm_settings: Callable[..., VmSettings],
+    tmp_path: Path,
+) -> None:
+    del fake_sdk
+    (tmp_path / "projects").mkdir()
+    legacy = tmp_path / "projects" / ".snakemake-cache"
+    vm_host = VmHost(vm_settings(), VmCap(2, 0.0), str(legacy))
+
+    await vm_host.start()
+
+    assert legacy.is_dir()
