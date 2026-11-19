@@ -588,6 +588,7 @@ class TestApplyEventsRetry:
         assert job.traceback is None
         assert job.cause is None
         assert job.cause_class is None
+        assert job.scheduler_job_id is None
         assert job.started_at == T5.replace(tzinfo=None)
         assert job.finished_at == T6.replace(tzinfo=None)
         assert job.wall_seconds == 60
@@ -625,6 +626,27 @@ class TestApplyEventsRetry:
         self._assert_clean_success(job)
         assert second.failures == []
 
+    def test_successful_retry_clears_the_failed_attempts_scheduler_id(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        apply_events(
+            db,
+            run,
+            [
+                job_info(1),
+                job_started(1, ts=TS),
+                _job_error(1, exception="ValueError: boom", external_jobid="42", ts=T1),
+                job_started(1, ts=T5),
+                job_finished(1, ts=T6),
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.COMPLETED
+        assert job.scheduler_job_id is None
+
     def test_failed_retry_keeps_only_the_last_attempt(self, db: Session) -> None:
         run = _run(db)
         applied = apply_events(
@@ -633,9 +655,21 @@ class TestApplyEventsRetry:
             [
                 job_info(1),
                 job_started(1, ts=TS),
-                _job_error(1, exception="ValueError: boom", log=["a.log"], ts=T1),
+                _job_error(
+                    1,
+                    exception="ValueError: boom",
+                    log=["a.log"],
+                    external_jobid="41",
+                    ts=T1,
+                ),
                 job_started(1, ts=T5),
-                _job_error(1, "Error in rule solve: second", log=["b.log"], ts=T6),
+                _job_error(
+                    1,
+                    "Error in rule solve: second",
+                    log=["b.log"],
+                    external_jobid="42",
+                    ts=T6,
+                ),
             ],
         )
         db.commit()
@@ -646,9 +680,31 @@ class TestApplyEventsRetry:
         assert job.finished_at == T6.replace(tzinfo=None)
         assert job.cause is None
         assert job.cause_class is None
+        assert job.scheduler_job_id == "42"
         assert [(f.job.snakemake_job_id, f.log_paths) for f in applied.failures] == [
             (1, ["b.log"])
         ]
+
+    def test_failed_retry_on_a_local_backend_has_no_scheduler_id(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        apply_events(
+            db,
+            run,
+            [
+                job_info(1),
+                job_started(1, ts=TS),
+                _job_error(1, exception="ValueError: boom", external_jobid="41", ts=T1),
+                job_started(1, ts=T5),
+                _job_error(1, "Error in rule solve: second", ts=T6),
+            ],
+        )
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.status == RunJobStatus.FAILED
+        assert job.scheduler_job_id is None
 
     def test_failed_retry_with_evidence_keeps_only_its_evidence(
         self, db: Session
