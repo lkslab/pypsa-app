@@ -379,9 +379,16 @@ jobs:
     # hosted runner is uid 1001, so hand the bind sources the containers write
     # (the restored pixi cache included) to uid 1000 once, the job the old
     # entrypoint's chown did at every boot. data-exec/guest-image is a
-    # read-only bind and stays as is.
+    # read-only bind and stays as is. The slurm leg's client key is bound into
+    # api and worker read-only, so it needs the same owner.
     - name: Own the bind sources as the image's appuser
-      run: mkdir -p data/projects data-exec/runner && sudo chown -R 1000:1000 data/projects data-exec/runner
+      run: |
+        mkdir -p data/projects data-exec/runner
+        sudo chown -R 1000:1000 data/projects data-exec/runner
+        if [ "$STACK" = slurm ]; then
+          make slurm-fixture
+          sudo chown 1000:1000 data/slurm-fixture/id_ed25519
+        fi
 
     - name: Start the test stack
       id: stack

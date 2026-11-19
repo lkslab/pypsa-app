@@ -474,7 +474,7 @@ class LogHandlerSettings(LogHandlerSettingsBase):
     cache_root: str | None = field(
         default=None,
         metadata={
-            "help": "Output-cache directory a cache hit or store must land under.",
+            "help": "Local tier objects directory a cache hit or store links into",
             "type": str,
         },
     )
@@ -494,7 +494,7 @@ class LogHandler(LogHandlerBase):
     # Snakemake job id -> the events-file mtime at `job_started`, the
     # reference `_classify` compares a cache file's ctime against.
     _started: dict[int, float]
-    # The output-cache directory a hit or store must land under, or None
+    # The local tier's objects directory a hit or store links into, or None
     # when the run has no cache configured.
     _cache_root: Path | None
     # Originating thread id -> its last `error` event's (message, exception line),

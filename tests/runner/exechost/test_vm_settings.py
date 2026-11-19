@@ -27,7 +27,6 @@ class TestEnvPrefix:
         assert vm.install_rootfs_mib == 2048
         assert vm.install_timeout == 1800
         assert vm.download_cache_dir is None
-        assert vm.cache_dir is None
         assert vm.cache_quota_mib == 512000
         assert vm.workdir_quota_mib == 204800
         assert vm.tool_cpus == 2
@@ -69,13 +68,20 @@ class TestNoEnvFile:
         assert VmSettings().image is None
 
 
+def test_vm_cache_dir_is_gone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VM_CACHE_DIR", "/cache")
+
+    assert "cache_dir" not in VmSettings.model_fields
+    assert not hasattr(VmSettings(), "cache_dir")
+
+
 class TestAbsolutePathValidation:
-    @pytest.mark.parametrize("field", ["cache_dir", "pixi_dir", "download_cache_dir"])
+    @pytest.mark.parametrize("field", ["store_dir", "pixi_dir", "download_cache_dir"])
     def test_relative_value_fails_naming_the_env_var(self, field: str) -> None:
         with pytest.raises(ValidationError, match=f"VM_{field.upper()} must be"):
             VmSettings(**{field: "relative/path"})
 
-    @pytest.mark.parametrize("field", ["cache_dir", "pixi_dir", "download_cache_dir"])
+    @pytest.mark.parametrize("field", ["store_dir", "pixi_dir", "download_cache_dir"])
     def test_absolute_value_is_accepted(self, field: str) -> None:
         vm = VmSettings(**{field: f"/data/{field}"})
 

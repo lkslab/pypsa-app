@@ -219,15 +219,16 @@ class VmHost:
         self,
         settings: VmSettings,
         cap: VmCap,
-        cache_dir: str | None = None,
+        legacy_cache_dir: str | None = None,
     ) -> None:
         self.settings = settings
         self.cap = cap
+        self.legacy_cache_dir = legacy_cache_dir
         self.view_roots: list[ViewRoot] = []
         if settings.store_dir:
             self.view_roots.append(ViewRoot("store", Path(settings.store_dir)))
-        if cache_dir:
-            self.view_roots.append(ViewRoot("snakemake_cache", Path(cache_dir)))
+        if legacy_cache_dir:
+            self.view_roots.append(ViewRoot("snakemake_cache", Path(legacy_cache_dir)))
         self._view_statuses: list[ViewRootStatus] = []
         self._image: PreparedImage | None = None
 

@@ -2,26 +2,31 @@
 
 The app imports only `SNAKEMAKE_CACHE_DIRNAME`.
 
-`cache_args` pairs `--cache` with `--local-storage-prefix <dir>`, which callers insert
-as a unit.
-`output-cache` is shared across runs and `storage` is scoped per `job_id`, so a
-cancelled run cannot leak.
+`tier_args` binds `--cache` to the `pypsa-app` storage plugin rooted at the tier root.
+`objects` is shared across runs and `storage` is scoped per `job_id`, so a cancelled
+run cannot leak.
 """
 
 from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-OUTPUT_CACHE_SUBDIR = "output-cache"
 STORAGE_SUBDIR = "storage"
+OBJECTS_SUBDIR = "objects"
+INDEX_SUBDIR = "index"
+TMP_SUBDIR = "tmp"
+# The tier subdirectories a run VM binds; the store root also holds the views.
+TIER_SUBDIRS = (OBJECTS_SUBDIR, INDEX_SUBDIR, TMP_SUBDIR, STORAGE_SUBDIR)
 OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
+# The `pypsa-app` storage plugin's query prefix; the plugin appends `/<key><ext>`.
+CACHE_QUERY = "pypsa-app://"
 # Dot-prefixed so it cannot collide with a UUID-named project dir.
 SNAKEMAKE_CACHE_DIRNAME = ".snakemake-cache"
 
 
-def output_cache_path(cache_dir: str) -> str:
-    """The output-cache directory under `cache_dir`, shared by every run."""
-    return str(PurePosixPath(cache_dir) / OUTPUT_CACHE_SUBDIR)
+def objects_path(root: str) -> str:
+    """The local tier's blob directory under `root`, shared by every run."""
+    return str(PurePosixPath(root) / OBJECTS_SUBDIR)
 
 
 def storage_prefix_path(cache_dir: str, job_id: str) -> str:
@@ -29,15 +34,12 @@ def storage_prefix_path(cache_dir: str, job_id: str) -> str:
     return str(PurePosixPath(cache_dir) / STORAGE_SUBDIR / job_id)
 
 
-def cache_env(cache_dir: str) -> dict[str, str]:
-    """The environment variable that points Snakemake at the output cache."""
-    return {OUTPUT_CACHE_ENV: output_cache_path(cache_dir)}
-
-
-def cache_args(cache_dir: str, job_id: str) -> list[str]:
-    """The snakemake CLI flags that turn on both caches, always paired."""
+def tier_args(root: str, job_id: str) -> list[str]:
+    """The snakemake CLI flags that bind the output cache to the tier at `root`."""
     return [
         "--cache",
         "--local-storage-prefix",
-        storage_prefix_path(cache_dir, job_id),
+        storage_prefix_path(root, job_id),
+        "--storage-pypsa-app-root",
+        root,
     ]

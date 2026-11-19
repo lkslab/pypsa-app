@@ -154,6 +154,7 @@ class MicroVMExecutor:
                 settings=host.settings,
                 policy=policy,
                 views=views,
+                legacy_cache_dir=host.legacy_cache_dir,
             )
             if stdin is not None:
                 await asyncio.to_thread(_put_stdin, shadow_root, stdin)

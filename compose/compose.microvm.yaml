@@ -8,7 +8,6 @@ x-vm-env: &vm-env
   VM_IMAGE: ghcr.io/lkslab/pypsa-app-vm:${PYPSA_APP_TAG:-latest}
   VM_PIXI_DIR: /data/runner/pixi
   VM_DOWNLOAD_CACHE_DIR: /data/runner/download-cache
-  VM_CACHE_DIR: /data/projects/.snakemake-cache
 
 services:
   exec-host:

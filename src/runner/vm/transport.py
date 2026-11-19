@@ -146,6 +146,7 @@ class MicroVMTransport(LocalFiles):
                 settings=host.settings,
                 cache_dir=self._config.cache_dir,
                 shadow_root=shadow_root,
+                legacy_cache_dir=host.legacy_cache_dir,
             ),
             ephemeral=False,
             detached=True,

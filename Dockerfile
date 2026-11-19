@@ -77,7 +77,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # So every named-volume target of compose/compose.yaml exists here.
 RUN groupadd -r appuser -g 1000 && \
     useradd -r -u 1000 -g appuser -m -s /bin/bash appuser && \
-    mkdir -p /data/projects /data/runner && \
+    mkdir -p /data/projects /data/runner /data/store && \
     chown -R appuser:appuser /data
 
 # Copy from builder stage with correct ownership

@@ -247,7 +247,7 @@ class TestBuildWrapperScript:
             "--rerun-incomplete"
         )
         assert argv[argv.index("--logger-pypsa-app-cache-root") + 1] == str(
-            tmp_path / "cache" / "output-cache"
+            tmp_path / "cache" / "objects"
         )
 
     def test_probe_failure_at_runtime_fails_fast_with_the_reason(
@@ -336,54 +336,94 @@ class TestBuildWrapperScriptWithCache:
         kwargs.update(overrides)
         return build_wrapper_script(**kwargs)
 
-    def test_mkdir_creates_the_shared_output_cache_and_the_per_job_storage_dir(self):
+    def test_mkdir_creates_objects_index_and_the_per_job_storage_dir(self):
         script = self._build()
-        assert "mkdir -p /data/cache/output-cache /data/cache/storage/job-1" in script
+        assert (
+            "mkdir -p /data/cache/objects /data/cache/index /data/cache/storage/job-1"
+            in script
+        )
 
-    def test_exports_the_output_cache_env_var(self):
+    def test_exports_the_cache_query(self):
         script = self._build()
-        assert "export SNAKEMAKE_OUTPUT_CACHE=/data/cache/output-cache" in script
+        assert "export SNAKEMAKE_OUTPUT_CACHE=pypsa-app://" in script
+        assert "output-cache" not in script
 
     def test_storage_prefix_is_scoped_to_the_job_id(self):
         script = self._build(job_id="job-2")
         assert "/data/cache/storage/job-2" in script
         assert "/data/cache/storage/job-1" not in script
 
-    def test_cache_flags_sit_directly_after_logger_args_and_before_configfile(self):
+    def test_tier_flags_are_set_and_placed_before_configfile(self):
         script = self._build(configfile="config/test/config.yaml")
         assert (
-            '"${LOGGER_ARGS[@]}" --cache --local-storage-prefix '
-            "/data/cache/storage/job-1 --configfile config/test/config.yaml" in script
+            "CACHE_ARGS=(--cache --local-storage-prefix /data/cache/storage/job-1 "
+            "--storage-pypsa-app-root /data/cache)" in script
+        )
+        assert (
+            '"${LOGGER_ARGS[@]}" "${CACHE_ARGS[@]}" --configfile config/test/config.yaml'
+            in script
         )
 
-    def test_rerun_incomplete_precedes_the_caller_args_with_cache(self):
-        script = self._build(snakemake_args=["--cores", "4"])
-        assert "--rerun-incomplete --cores 4" in script
-        assert script.count("--rerun-incomplete") == 1
+    def test_probes_the_capability_and_the_installed_plugin(self):
+        script = self._build()
+        assert (
+            "import snakemake.api; from snakemake.storage import StorageRegistry; "
+            "StorageRegistry.cache_storage_provider; "
+            "import snakemake_storage_plugin_pypsa_app" in script
+        )
+        assert (
+            'PYTHONPATH="$ORIG_PYTHONPATH" "${PIXI_RUN[@]}"' in script
+            or 'PYTHONPATH="$ORIG_PYTHONPATH" /opt/pixi run --no-install python -c '
+            '"import snakemake_storage_plugin_pypsa_app"'
+            in script
+        )
+
+    def test_capability_probe_output_goes_to_the_console_log(self):
+        script = self._build()
+        probe = next(line for line in script.splitlines() if "StorageRegistry" in line)
+        assert probe.endswith('>> "$CTL/stdout.log" 2>&1; then')
+
+    def test_installed_plugin_removes_the_shipped_dir_else_prepends_it(self):
+        script = self._build()
+        assert 'rm -rf "$CTL/storage-plugin"' in script
+        assert (
+            'export PYTHONPATH="$CTL/storage-plugin${PYTHONPATH:+:$PYTHONPATH}"'
+            in script
+        )
+        assert script.index('rm -rf "$CTL/storage-plugin"') < script.index(
+            'export PYTHONPATH="$CTL/storage-plugin'
+        )
+
+    def test_without_cache_dir_there_is_no_storage_plugin_handling(self):
+        script = self._build(cache_dir=None)
+        assert "storage-plugin" not in script
+        assert "CACHE_ARGS" not in script.replace("CACHE_ARGS=()", "")
 
     def test_cache_dir_with_a_space_is_quoted_everywhere_it_appears(self):
         script = self._build(cache_dir="/data/with space/cache")
         assert (
-            "mkdir -p '/data/with space/cache/output-cache' "
+            "mkdir -p '/data/with space/cache/objects' "
+            "'/data/with space/cache/index' "
             "'/data/with space/cache/storage/job-1'" in script
         )
-        assert (
-            "export SNAKEMAKE_OUTPUT_CACHE="
-            "'/data/with space/cache/output-cache'" in script
-        )
         assert "--local-storage-prefix '/data/with space/cache/storage/job-1'" in script
+        assert "--storage-pypsa-app-root '/data/with space/cache'" in script
 
-    def test_cache_root_flag_carries_the_quoted_output_cache_path(self):
+    def test_cache_root_flag_carries_the_quoted_objects_path(self):
         script = self._build(cache_dir="/data/with space/cache")
-        logger_args = script[script.index("LOGGER_ARGS=(") : script.index(")\n")]
         assert (
-            "    --logger-pypsa-app-cache-root '/data/with space/cache/output-cache'\n"
-            in logger_args
+            "LOGGER_ARGS+=(--logger-pypsa-app-cache-root "
+            "'/data/with space/cache/objects')" in script
         )
 
     def test_removes_the_storage_prefix_after_snakemake_exits(self):
         script = self._build()
         assert "rm -rf /data/cache/storage/job-1" in script
+
+    def test_rerun_incomplete_precedes_the_caller_args_with_cache(self):
+        script = self._build(snakemake_args=["--cores", "4"])
+        assert "--rerun-incomplete --cores 4" in script
+        assert script.count("--rerun-incomplete") == 1
 
     def test_storage_prefix_removed_before_the_exit_file_is_written(self):
         script = self._build()
@@ -406,6 +446,65 @@ class TestBuildWrapperScriptWithCache:
         capture_index = script.index("SNAKEMAKE_EXIT=$?")
         rm_index = script.index("rm -rf /data/cache/storage/job-1")
         assert capture_index < rm_index
+
+
+class TestCacheCapabilityRunsThroughBash:
+    def _run(self, tmp_path: Path, *, cache_capable: bool) -> tuple[Path, list[str]]:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        (control_dir / "storage-plugin").mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(
+            pixi_home, argv_log=argv_log, cache_capable=cache_capable
+        )
+        cache_dir = tmp_path / "cache"
+        script_path = control_dir / "run.sh"
+        script_path.write_text(
+            build_wrapper_script(
+                pixi_path=str(pixi),
+                control_dir=str(control_dir),
+                configfile=None,
+                snakemake_args=[],
+                job_id="job-1",
+                heartbeat_interval=1,
+                cache_dir=str(cache_dir),
+            )
+        )
+        script_path.chmod(0o755)
+        subprocess.run([str(script_path)], cwd=tmp_path, check=True, timeout=30)
+        return control_dir, argv_log.read_text().splitlines()
+
+    def test_capable_snakemake_gets_the_tier_flags(self, tmp_path: Path) -> None:
+        control_dir, argv = self._run(tmp_path, cache_capable=True)
+        assert "--storage-pypsa-app-root" in argv
+        assert "--logger-pypsa-app-cache-root" in argv
+        assert argv[-1] == "SNAKEMAKE_OUTPUT_CACHE=pypsa-app://"
+        assert (tmp_path / "cache" / "objects").is_dir()
+        assert (tmp_path / "cache" / "index").is_dir()
+        assert "output cache off" not in (control_dir / "stdout.log").read_text()
+
+    def test_incapable_snakemake_runs_without_cache_flags_and_logs_one_line(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir, argv = self._run(tmp_path, cache_capable=False)
+        main = argv[argv.index("--logger") :]
+        for flag in ("--cache", "--local-storage-prefix", "--storage-pypsa-app-root"):
+            assert flag not in main
+        assert "--logger-pypsa-app-cache-root" not in main
+        assert argv[-1] == "SNAKEMAKE_OUTPUT_CACHE="
+        assert not (tmp_path / "cache" / "output-cache").exists()
+        console = (control_dir / "stdout.log").read_text()
+        assert console.count("[pypsa-app] output cache off") == 1
+        assert (
+            "[pypsa-app] output cache off: the workflow's Snakemake cannot bind "
+            "the cache to a storage plugin" in console
+        )
+
+    def test_installed_plugin_removes_the_shipped_dir(self, tmp_path: Path) -> None:
+        control_dir, _ = self._run(tmp_path, cache_capable=True)
+        assert not (control_dir / "storage-plugin").exists()
 
 
 class TestBuildWrapperScriptWithHeartbeat:

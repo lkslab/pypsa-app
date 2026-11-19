@@ -450,3 +450,57 @@ def test_partial_memo_and_hash_lines_are_ignored() -> None:
     assert set(_parse_memo(f"a\t1\t2\t{digest}\n")) == {"a"}
     text = f"{digest}  ./ok\n{digest}  ./cut"
     assert [m["path"] for m in _SHA_LINE.finditer(text)] == ["./ok"]
+
+
+def _blob(remote_root: Path, data: bytes, *, shard: str | None = None) -> Path:
+    digest = _sha(data)
+    path = remote_root / ".cache" / "objects" / (shard or digest[:2]) / digest
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+async def test_a_link_into_the_objects_tier_is_hashed_by_its_name(
+    rig: tuple[SlurmSshTransport, Path],
+    workdir: Path,
+    remote_root: Path,
+    hash_counter: Path,
+) -> None:
+    transport, mirror = rig
+    (mirror / "one.nc").symlink_to(_blob(remote_root, b"blob bytes"))
+
+    entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert entries["one.nc"].hash == _sha(b"blob bytes")
+    assert not hash_counter.exists()
+
+
+async def test_a_link_into_output_cache_still_goes_through_the_pointer(
+    rig: tuple[SlurmSshTransport, Path],
+    workdir: Path,
+    remote_root: Path,
+    hash_counter: Path,
+) -> None:
+    transport, mirror = rig
+    (mirror / "one.nc").symlink_to(_entry(remote_root, f"{KEY}.nc", b"file entry"))
+    digest = _pointer(remote_root, f"{KEY}.nc", b"file entry")
+
+    entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert entries["one.nc"].hash == digest
+    assert not hash_counter.exists()
+
+
+async def test_a_malformed_objects_path_falls_through_to_hashing(
+    rig: tuple[SlurmSshTransport, Path],
+    workdir: Path,
+    remote_root: Path,
+    hash_counter: Path,
+) -> None:
+    transport, mirror = rig
+    (mirror / "one.nc").symlink_to(_blob(remote_root, b"wrong shard", shard="zz"))
+
+    entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert entries["one.nc"].hash == _sha(b"wrong shard")
+    assert len(hash_counter.read_text().split()) == 1

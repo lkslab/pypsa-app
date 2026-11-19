@@ -75,8 +75,11 @@ rule make_network:
 # is identical across every project that clones this workflow. The first
 # project to run it writes the shared cache entry. Every project after that
 # (see test_second_project_run_obtains_the_shared_step_from_the_cache) gets it
-# symlinked back from runner's cache_dir instead of rerunning the shell.
+# symlinked back from runner's cache_dir instead of rerunning the shell. Both
+# cached rules are local rules: a slurm-submitted job's Snakemake gets no bare
+# --cache, so only the main process stores, as for pypsa-eur's retrieve rules.
 rule build_shared:
+    localrule: True
     cache: True
     output:
         "results/shared.txt",
@@ -90,6 +93,7 @@ rule build_shared:
 # creates. Snakemake prepares run: jobs only after a cache miss, so a hit in a
 # fresh workdir needs the fetch itself to create results/shared-run/nested/.
 rule build_shared_run:
+    localrule: True
     cache: True
     output:
         "results/shared-run/nested/shared.txt",

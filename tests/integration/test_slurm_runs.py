@@ -19,10 +19,13 @@ from tests.integration.helpers import (
     RUN_TIMEOUT,
     TERMINAL,
     TOOL_TIMEOUT,
+    assert_stored_in_tier,
+    cache_outcome,
     create_session,
     ensure_workflow,
     poll_run,
     run_turn,
+    service_shell,
     submit_run,
     tool_result,
 )
@@ -38,6 +41,21 @@ pytestmark = pytest.mark.slurm
 _ENV_LINE_RE = re.compile(
     r"^\[pypsa-app\] environment (/scratch/pypsa-app/envs/[0-9a-f]+)$", re.MULTILINE
 )
+
+
+# The cluster's cache tier root under remote_root (compose/backends.slurm.yaml).
+_REMOTE_ROOT = "/scratch/pypsa-app"
+_TIER_ROOT = f"{_REMOTE_ROOT}/.cache"
+_CACHED_OUTPUTS = ["results/shared.txt", "results/shared-run/nested/shared.txt"]
+
+
+def _mirror(project: dict[str, Any]) -> str:
+    """The project's workdir mirror on the cluster, `<remote_root>/<id>-<digest>`."""
+    found = service_shell(
+        "slurm", 'ls -d "$1"/"$2"-*', _REMOTE_ROOT, str(project["id"])
+    ).split()
+    assert len(found) == 1, found
+    return found[0]
 
 
 def _environment_line(log: str) -> str:
@@ -313,3 +331,49 @@ def test_a_chat_dispatched_run_naming_slurm_completes_on_it(
     run = api.get(f"/api/v1/runs/{result['run_id']}")
     assert run.status_code == 200, run.text
     assert run.json()["backend"]["id"] == slurm_backend_id, run.json()
+
+
+def test_a_second_project_hits_the_shared_step_in_the_cluster_tier(
+    api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
+) -> None:
+    """The cached rules store and hit through the storage plugin on the cluster.
+
+    The first project's run stores or hits, the second's always hits. Either
+    way each project's mirror holds its cached outputs as links to blobs under
+    `<remote_root>/.cache/objects` with pointers in `index/`, and no
+    `output-cache/` entry is written.
+    """
+    ensure_workflow(api, project)
+    first = submit_run(api, project, slurm_backend_id, "config/config.yaml")
+    assert poll_run(api, first["id"], until=TERMINAL, timeout=RUN_TIMEOUT) == (
+        "COMPLETED"
+    )
+    first_jobs = api.get(f"/api/v1/runs/{first['id']}/jobs")
+    assert first_jobs.status_code == 200, first_jobs.text
+    assert cache_outcome(first_jobs.json(), "build_shared") in {"STORED", "HIT"}
+
+    created = api.post("/api/v1/projects/", json={"name": f"{project['name']}-second"})
+    assert created.status_code == 201, created.text
+    second_project = created.json()
+    try:
+        ensure_workflow(api, second_project)
+        second = submit_run(api, second_project, slurm_backend_id, "config/config.yaml")
+        status = poll_run(api, second["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
+        assert status == "COMPLETED", status
+        second_jobs = api.get(f"/api/v1/runs/{second['id']}/jobs")
+        assert second_jobs.status_code == 200, second_jobs.text
+        for rule in ("build_shared", "build_shared_run"):
+            assert cache_outcome(second_jobs.json(), rule) == "HIT", second_jobs.text
+
+        assert_stored_in_tier(
+            "slurm",
+            _TIER_ROOT,
+            [
+                f"{_mirror(p)}/{output}"
+                for p in (project, second_project)
+                for output in _CACHED_OUTPUTS
+            ],
+            [f"{_TIER_ROOT}/output-cache"],
+        )
+    finally:
+        api.delete(f"/api/v1/projects/{second_project['id']}")

@@ -183,6 +183,23 @@ def test_list_of_a_cache_directory_symlink_lists_its_children(store_env) -> None
     assert entries == [WorkdirEntry("part1.csv", "results/bundle/part1.csv", "file", 2)]
 
 
+def test_resolve_follows_a_legacy_cache_link_beside_a_store_objects_link(
+    store_env,
+) -> None:
+    """Workdirs cached before the store hold links into the legacy cache, new ones
+    into `store_dir()/objects`; both resolve."""
+    _db, _user, project = store_env
+    legacy = put_cache_file("output-cache/abc123", b"old")
+    blob = store_dir() / "objects" / "ab" / "abc123"
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"new")
+    link_cached_output(project, "results/old.txt", legacy)
+    link_cached_output(project, "results/new.txt", blob)
+
+    assert resolve_workdir_file(project, "results/old.txt") == legacy.resolve()
+    assert resolve_workdir_file(project, "results/new.txt") == blob.resolve()
+
+
 def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> None:
     """TOCTOU guard: the returned path is the cache target, not the live symlink, so a
     flip cannot retarget it."""

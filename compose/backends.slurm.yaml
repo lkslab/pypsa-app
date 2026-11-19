@@ -1,9 +1,8 @@
 backends:
 # The Slurm fixture cluster (tests/integration/fixtures/slurm/), reached over
 # ssh with the client keypair scripts/build_slurm_fixture.sh generates into
-# data/slurm-fixture/. The key and known_hosts arrive through the api/worker
-# containers' existing ../data:/data mount; the entrypoint's /data chown makes
-# the 600 key readable by appuser.
+# data/slurm-fixture/. The key and known_hosts arrive through compose.slurm.yaml's
+# read-only bind into api and worker, so the 600 key must belong to uid 1000.
 - name: slurm
   type: slurm-ssh
   host: slurm

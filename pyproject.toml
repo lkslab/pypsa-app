@@ -89,6 +89,7 @@ server = [
 ]
 
 dev = [
+    "snakemake-interface-storage-plugins>=4.4,<5",
     # The one ruff pin, shared by `make check` and the pre-commit hooks.
     "ruff==0.16.7",
     "mypy>=1.19,<3",
@@ -189,6 +190,12 @@ exclude = ["src/pypsa_app/knowledge/"]
 strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
+
+# snakemake-interface-storage-plugins ships no py.typed, so its base classes
+# resolve to Any and strict mode rejects subclassing them.
+[[tool.mypy.overrides]]
+module = "runner.plugin.snakemake_storage_plugin_pypsa_app"
+disallow_subclassing_any = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -459,6 +466,7 @@ extend-exclude = ["workflows", "src/pypsa_app/knowledge"]
 [tool.ruff.per-file-target-version]
 # The plugin deploys into the workflow's own environment (pypsa-eur: Python >= 3.12).
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = "py312"
+"src/runner/plugin/snakemake_storage_plugin_pypsa_app/*.py" = "py312"
 
 [tool.ruff.lint]
 select = [
@@ -538,6 +546,7 @@ ignore = [
 "src/pypsa_app/backend/api/error_handlers.py" = ['TID251'] # lifts the HTTPException ban, the API layer speaks HTTP
 # Relative imports are the only form that resolves both in-repo and deployed.
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
+"src/runner/plugin/snakemake_storage_plugin_pypsa_app/*.py" = ['TID252']
 "src/recordstats/**" = ['TID251'] # lifts the datarecord ban
 "src/pypsa_app/backend/workdir/record.py" = ['TID251'] # lifts the datarecord ban
 "src/pypsa_app/backend/workdir/git.py" = ['TID251'] # lifts the run_git ban

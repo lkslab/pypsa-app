@@ -36,8 +36,8 @@ from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
-from pypsa_app.backend.workdir.paths import project_dir, snakemake_cache_dir
-from runner.caching import output_cache_path, storage_prefix_path
+from pypsa_app.backend.workdir.paths import project_dir, store_dir
+from runner.caching import CACHE_QUERY, objects_path, storage_prefix_path
 from tests.support.events import TS, job_finished, job_info, job_started
 from tests.support.git import git
 from tests.support.jobs import drain_jobs
@@ -216,7 +216,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     assert row.status is RunStatus.COMPLETED
 
     argv = argv_log.read_text().splitlines()
-    cache_dir = str(snakemake_cache_dir())
+    cache_dir = str(store_dir())
     job_id = res.json()["id"]
     # The wrapper's own `--unlock` invocation runs first and logs its own
     # argv (just `--unlock --configfile ...`, no cache flags), so the main
@@ -228,8 +228,8 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
         storage_prefix_path(cache_dir, job_id),
     ]
     assert cache_index < argv.index("--configfile", cache_index)
-    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
-    assert Path(output_cache_path(cache_dir)).is_dir()
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={CACHE_QUERY}"
+    assert Path(objects_path(cache_dir)).is_dir()
     # The wrapper removes its own per-job storage subdirectory once the run
     # exits, so only the shared parent survives.
     assert not Path(storage_prefix_path(cache_dir, job_id)).exists()
@@ -259,8 +259,7 @@ def test_registered_project_run_shares_the_app_wide_cache(
 
     argv = argv_log.read_text().splitlines()
     assert "--cache" in argv
-    cache_dir = str(snakemake_cache_dir())
-    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={CACHE_QUERY}"
 
 
 def test_cancel_kills_the_process_group_and_settles_the_run(

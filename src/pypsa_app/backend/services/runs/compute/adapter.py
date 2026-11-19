@@ -27,7 +27,7 @@ from pypsa_app.backend.services.runs.compute import (
 )
 from pypsa_app.backend.services.runs.compute.mirror import HubMirror
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.paths import pixi_store_dir, snakemake_cache_dir
+from pypsa_app.backend.workdir.paths import pixi_store_dir, store_dir
 from runner.backend import ShellBackend, build_backend
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.errors import (
@@ -88,7 +88,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
         pixi_path=settings.pixi_path,
         # Client args come after these, so an explicit --cores wins.
         default_snakemake_args=DEFAULT_SNAKEMAKE_ARGS,
-        cache_dir=str(snakemake_cache_dir()),
+        cache_dir=str(store_dir()),
         pixi=PixiLayout.from_root(str(pixi_store_dir())),
     )
 

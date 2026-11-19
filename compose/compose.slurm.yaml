@@ -32,10 +32,12 @@ services:
 
   # Points the app at the slurm-ssh backend instead of the base file's empty
   # list (compose merges volumes by container target, so this replaces the
-  # base mount).
+  # base mount), and hands it the client key and known_hosts the backends file
+  # names, which the named /data volume does not carry.
   api:
     volumes:
     - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro
+    - ../data/slurm-fixture:/data/slurm-fixture:ro
     environment:
       # Exercises the backends file's ${VAR} expansion in a real boot.
       SLURM_FIXTURE_USER: hpc
@@ -46,5 +48,6 @@ services:
   worker:
     volumes:
     - ./backends.slurm.yaml:/etc/pypsa-app/backends.yaml:ro
+    - ../data/slurm-fixture:/data/slurm-fixture:ro
     environment:
       SLURM_FIXTURE_USER: hpc
