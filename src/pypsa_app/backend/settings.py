@@ -528,11 +528,17 @@ class Settings(BaseSettings):
 
     @property
     def resolved_callback_domains(self) -> list[str]:
-        """Parse CALLBACK_URL_ALLOWED_DOMAINS into a list of domain strings."""
+        """CALLBACK_URL_ALLOWED_DOMAINS as a list, entries stripped and lowercased.
+
+        Hostnames are case-insensitive and the URL parser lowercases the
+        request host, so a capitalised entry must still match.
+        """
         if not self.callback_url_allowed_domains:
             return []
         return [
-            d.strip() for d in self.callback_url_allowed_domains.split(",") if d.strip()
+            d.strip().lower()
+            for d in self.callback_url_allowed_domains.split(",")
+            if d.strip()
         ]
 
     backends_file: str | None = Field(
