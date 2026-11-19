@@ -55,6 +55,16 @@ export {
   isEditorEmpty,
   useTabStore,
 } from "./store"
+export {
+  clearUnseen,
+  markUnseen,
+  observe,
+  retain,
+  show,
+  unseenLabels,
+  useUnseen,
+  useUnseenMap,
+} from "./attention"
 export { openTab, showChat, toggleChat } from "./actions"
 export { DEFAULT_FRAME, type FrameState } from "./frame"
 export type { ScratchPatch, TabEntry, TabState } from "./types"
@@ -75,6 +85,7 @@ export { UrlSync } from "./UrlSync"
 export { EditorArea } from "./EditorArea"
 export { OwnerGuard } from "./OwnerGuard"
 export { TabPage } from "./TabPage"
+export { TabWatchers } from "./TabWatchers"
 export { InsideTabPage } from "./section-context"
 export { SectionBar } from "./SectionBar"
 export { Toolbar } from "./Toolbar"

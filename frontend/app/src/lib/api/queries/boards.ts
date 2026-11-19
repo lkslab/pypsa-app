@@ -1,22 +1,41 @@
 /** A scope's board: the figures placed on it, read, and entries removed or restored. */
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { api, unwrap } from "../client"
 import type { Board, ScopeKind } from "../types"
+import { useRecordVersion } from "./networks"
 import { gated, showApiError, type ReadOptions } from "./shared"
 
 export const boardKeys = {
   all: (projectId: string) => ["boards", projectId],
-  board: (projectId: string, kind: ScopeKind, scopeId: string) => [
+  /** Prefix covering every version of one scope's board, for mutations to write through. */
+  scope: (projectId: string, kind: ScopeKind, scopeId: string) => [
     "boards",
     projectId,
     kind,
     scopeId,
   ],
+  board: (projectId: string, kind: ScopeKind, scopeId: string, version: string | null) => [
+    ...boardKeys.scope(projectId, kind, scopeId),
+    version,
+  ],
 }
 
-export const boardQuery = (projectId: string, kind: ScopeKind, scopeId: string) =>
+export const boardQuery = (
+  projectId: string,
+  kind: ScopeKind,
+  scopeId: string,
+  version: string | null,
+) =>
   queryOptions({
-    queryKey: boardKeys.board(projectId, kind, scopeId),
+    queryKey: boardKeys.board(projectId, kind, scopeId, version),
+    // The client turns focus refetching off, but a board is where new figures show up.
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/projects/{project_id}/boards/{scope_kind}", {
@@ -30,8 +49,13 @@ export const boardQuery = (projectId: string, kind: ScopeKind, scopeId: string) 
   })
 
 export function useBoard(projectId: string, kind: ScopeKind, scopeId: string, opts?: ReadOptions) {
-  const query = boardQuery(projectId, kind, scopeId)
-  return useQuery({ ...query, ...gated(query, opts) })
+  const { ready, version } = useRecordVersion(projectId, scopeId, opts)
+  const query = boardQuery(projectId, kind, scopeId, version)
+  return useQuery({
+    ...query,
+    placeholderData: keepPreviousData,
+    ...gated(query, opts, ready),
+  })
 }
 
 /** Remove one entry; the returned board replaces the cached one. */
@@ -47,7 +71,8 @@ export function useRemoveBoardEntry(projectId: string, kind: ScopeKind, scopeId:
           },
         }),
       ),
-    onSuccess: (board: Board) => qc.setQueryData(boardKeys.board(projectId, kind, scopeId), board),
+    onSuccess: (board: Board) =>
+      qc.setQueriesData({ queryKey: boardKeys.scope(projectId, kind, scopeId) }, board),
     onError: showApiError,
   })
 }
@@ -65,7 +90,8 @@ export function useRestoreBoardEntry(projectId: string, kind: ScopeKind, scopeId
           },
         }),
       ),
-    onSuccess: (board: Board) => qc.setQueryData(boardKeys.board(projectId, kind, scopeId), board),
+    onSuccess: (board: Board) =>
+      qc.setQueriesData({ queryKey: boardKeys.scope(projectId, kind, scopeId) }, board),
     onError: showApiError,
   })
 }

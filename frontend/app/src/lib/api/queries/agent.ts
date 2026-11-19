@@ -18,6 +18,7 @@ import type {
   AgentSessionCreate,
   AgentSessionSummary,
   AgentSessionView,
+  ChartRefPart,
   SkillName,
   ProjectListResponse,
   ProjectResponse,
@@ -144,8 +145,12 @@ function sessionViewQuery(sessionId: string | undefined) {
 export function useSessionView(
   sessionId: string | undefined,
   projectId?: string,
+  opts?: { onChartRef?(part: ChartRefPart): void },
 ): UseQueryResult<AgentSessionView> {
   const qc = useQueryClient()
+  // Held in a ref like the project, so a new callback never reopens the stream.
+  const onChartRefRef = useRef(opts?.onChartRef)
+  onChartRefRef.current = opts?.onChartRef
   // Read inside the stream effect without reopening the stream when the caller's project changes.
   const projectIdRef = useRef(projectId)
   projectIdRef.current = projectId
@@ -166,6 +171,7 @@ export function useSessionView(
     let synced = 0
     // Not cleared on reopen: a reconnect may redeliver a tool result this client already handled.
     const firedToolIds = new Set<string>()
+    const firedChartRefs = new Set<string>()
 
     const deliver = (frames: StampedFrame[]) => {
       if (frames.length === 0) return
@@ -185,6 +191,15 @@ export function useSessionView(
             }))
               void qc.invalidateQueries({ queryKey: key })
             break
+          case "part": {
+            const { part } = frame
+            if (part.type !== "chart-ref" || part.project_id !== projectIdRef.current) break
+            const key = `${frame.message_id}:${frame.index}`
+            if (firedChartRefs.has(key)) break
+            firedChartRefs.add(key)
+            onChartRefRef.current?.(part)
+            break
+          }
           case "session":
             applySessionTitle(qc, sessionId, frame.name)
             break

@@ -4,6 +4,7 @@ import { IconButton } from "@/components/icon-button"
 import { Row } from "@/components/list-rows"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { UnseenDot } from "@/components/unseen-dot"
 import { cn } from "@/lib/utils"
 import type { RowMenuItem } from "@/workspace"
 import { AttentionDot } from "./AttentionDot"
@@ -24,6 +25,7 @@ export function ExplorerRow({
   trailing,
   pin,
   attention,
+  unseen,
   onLinkEnter,
   onLinkLeave,
   onLinkFocus,
@@ -37,6 +39,8 @@ export function ExplorerRow({
   /** A pin toggle, revealed on hover or focus and always visible while pinned. */
   pin?: { pinned: boolean; onToggle: () => void }
   attention?: boolean
+  /** Attention labels, one dot each. */
+  unseen?: readonly string[]
   onLinkEnter?: () => void
   onLinkLeave?: () => void
   onLinkFocus?: () => void
@@ -81,6 +85,9 @@ export function ExplorerRow({
     <>
       {trailing}
       {attention && <AttentionDot />}
+      {unseen?.map((label) => (
+        <UnseenDot key={label} label={label} />
+      ))}
       {pinButton}
     </>
   )

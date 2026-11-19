@@ -2,11 +2,12 @@
  * The group's own wiring: the tab context menu reaches the store (Close through
  * the close guard) and a pointer press anywhere inside focuses the group.
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EMPTY_CONTENTS, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
 import { EditorGroup } from "./EditorGroup"
+import { markUnseen, resetAttention } from "./attention"
 import { markDirty } from "./close"
 import { groupsOf, useTabStore } from "./store"
 import type { TabEntry } from "./types"
@@ -69,6 +70,7 @@ beforeEach(() => {
   useTabStore.setState(useTabStore.getInitialState())
   useDialogStore.setState({ open: null })
   pane.reads = false
+  resetAttention()
 })
 
 describe("EditorGroup", () => {
@@ -76,6 +78,44 @@ describe("EditorGroup", () => {
     seed([{ id: "g1", entries: [R1], activeKey: R1.key }])
     renderGroup()
     expect(await screen.findByText("report pane")).toBeTruthy()
+  })
+
+  it("glows a tab with an unseen section and shows one named dot per section", async () => {
+    const net: TabEntry = {
+      key: "network:n1",
+      desc: { kind: "network", path: "n1", projectId: "A" },
+      state: { fields: {}, scratch: {} },
+    }
+    seed([{ id: "g1", entries: [R1, net], activeKey: R1.key }])
+    http.route("/api/v1/projects/A/networks", { data: [] })
+    markUnseen(net.key, "results")
+    renderGroup()
+    const [plain, flagged] = screen.getAllByRole("tab")
+    expect(flagged).toHaveClass("shadow-tab-unseen")
+    expect(flagged).not.toHaveClass("text-warning")
+    expect(flagged).not.toHaveClass("shadow-tab-active")
+    expect(
+      within(flagged!)
+        .getAllByRole("status")
+        .map((n) => n.textContent),
+    ).toEqual(["New results"])
+    expect(plain).not.toHaveClass("shadow-tab-unseen")
+    expect(within(plain!).queryByRole("status")).toBeNull()
+  })
+
+  it("glows a flagged tab even when it is the active focused one", async () => {
+    const net: TabEntry = {
+      key: "network:n1",
+      desc: { kind: "network", path: "n1", projectId: "A" },
+      state: { fields: {}, scratch: {} },
+    }
+    seed([{ id: "g1", entries: [R1, net], activeKey: net.key }])
+    http.route("/api/v1/projects/A/networks", { data: [] })
+    markUnseen(net.key, "results")
+    renderGroup()
+    const flagged = screen.getAllByRole("tab")[1]
+    expect(flagged).toHaveClass("shadow-tab-unseen")
+    expect(flagged).not.toHaveClass("shadow-tab-active")
   })
 
   it("Close closes a clean tab", async () => {

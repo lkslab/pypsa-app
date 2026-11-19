@@ -121,6 +121,7 @@ export const NETWORK_KIND = {
     {
       id: "results",
       label: "Results",
+      unseenLabel: "New results",
       fields: [],
       component: lazy(() => import("./sections").then((m) => ({ default: m.ResultsSection }))),
     },
@@ -141,6 +142,8 @@ export const NETWORK_KIND = {
   ],
   defaultSection: () => "results",
   content: lazy(() => import("./NetworkTab")),
+  // Lazy: the kind imports @/workspace as types only.
+  Watch: lazy(() => import("./BoardWatch")),
   Icon: PypsaIcon,
   // The path names the tab until the listing says better, so a restored tab never flashes a placeholder.
   useName: (desc) =>

@@ -112,7 +112,7 @@ export function useProjectNetwork(
  * own component (or not, with `throwOnError: false`), since the gated read would
  * otherwise sit idle with no error.
  */
-function useRecordVersion(
+export function useRecordVersion(
   projectId: string | undefined,
   path: string | undefined,
   opts?: ReadOptions,

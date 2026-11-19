@@ -4,8 +4,9 @@
  * removed, and (via `InsideTabPage`) refuses to render `SectionBar` nested
  * inside a section body.
  */
-import { Suspense, useState, type ReactElement } from "react"
+import { Suspense, useEffect, useState, type ReactElement } from "react"
 import { Spinner } from "@/components/ui/spinner"
+import { show, useUnseen } from "./attention"
 import { useTabEntry } from "./hooks"
 import { SectionBar } from "./SectionBar"
 import { InsideTabPage } from "./section-context"
@@ -33,6 +34,12 @@ export function TabPage<D extends { kind: string }, E>({
   const active = kind.sections.find((s) => s.id === section)!
   const Section = active.component
 
+  // A section that flags new content counts as on screen while it is the active one here.
+  const flagging = !!active.unseenLabel
+  const entryKey = entry.key
+  const unseen = useUnseen(entryKey)
+  useEffect(() => (flagging ? show(entryKey, section) : undefined), [flagging, entryKey, section])
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {kind.sections.length > 1 && (
@@ -41,6 +48,7 @@ export function TabPage<D extends { kind: string }, E>({
           value={section}
           onChange={setSection}
           label="Sections"
+          unseen={unseen}
         />
       )}
       <div className="min-h-0 flex-1">

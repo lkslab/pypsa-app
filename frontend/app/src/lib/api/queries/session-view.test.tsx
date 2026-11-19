@@ -113,8 +113,12 @@ const source = () => ScriptedEventSource.instances.at(-1)!
 const viewGets = () =>
   http.requests.filter((r) => r.method === "GET" && r.path === VIEW_PATH).length
 
-function mount(sessionId: string | undefined, projectId?: string) {
-  return renderAppHook(({ id }) => useSessionView(id, projectId), {
+function mount(
+  sessionId: string | undefined,
+  projectId?: string,
+  opts?: Parameters<typeof useSessionView>[2],
+) {
+  return renderAppHook(({ id }) => useSessionView(id, projectId, opts), {
     client,
     stub: http,
     initialProps: { id: sessionId },
@@ -122,8 +126,12 @@ function mount(sessionId: string | undefined, projectId?: string) {
 }
 
 /** Mounted with the open's fetch landed, so later frames take the flush path rather than the buffer. */
-async function mounted(sessionId: string | undefined = SESSION, projectId?: string) {
-  const hook = mount(sessionId, projectId)
+async function mounted(
+  sessionId: string | undefined = SESSION,
+  projectId?: string,
+  opts?: Parameters<typeof useSessionView>[2],
+) {
+  const hook = mount(sessionId, projectId, opts)
   await waitFor(() => {
     expect(viewGets()).toBe(2)
     expect(hook.result.current.isFetching).toBe(false)
@@ -440,6 +448,65 @@ describe("useSessionView", () => {
     act(() => source().emit(toolResult("t2", ["runs"]), "8-0"))
     await waitFor(() => expect(seen).toHaveLength(5))
     expect(seen.slice(3)).toEqual([runKeys.lists(), adminKeys.runs()])
+  })
+
+  describe("onChartRef", () => {
+    const chartRef = (message_id: string, index: number, project_id = PROJECT): WireFrame => ({
+      event: "part",
+      message_id,
+      index,
+      part: {
+        type: "chart-ref",
+        entry_id: "e1",
+        project_id,
+        scope_id: "n1",
+        scope_kind: "network",
+        title: "Chart",
+      },
+    })
+
+    it("fires once per part of the active project, skipping other projects and redelivery", async () => {
+      const onChartRef = vi.fn()
+      const { result } = await mounted(SESSION, PROJECT, { onChartRef })
+
+      act(() => source().emit(chartRef("m1", 0), "6-0"))
+      await waitFor(() => expect(onChartRef).toHaveBeenCalledTimes(1))
+      expect(onChartRef.mock.calls[0][0]).toMatchObject({ type: "chart-ref", scope_id: "n1" })
+
+      act(() => source().emit(chartRef("m1", 0), "7-0"))
+      act(() => source().emit(chartRef("m1", 1, "other"), "8-0"))
+      act(() => source().emit(chartRef("m1", 2), "9-0"))
+      await waitFor(() => expect(result.current.data?.seq).toBe("9-0"))
+      expect(onChartRef).toHaveBeenCalledTimes(2)
+    })
+
+    it("stays quiet for parts already in the snapshot", async () => {
+      const onChartRef = vi.fn()
+      http.route(
+        VIEW_PATH,
+        view({
+          messages: [
+            row("m1", {
+              parts: {
+                version: 1,
+                parts: [
+                  {
+                    type: "chart-ref",
+                    entry_id: "e1",
+                    project_id: PROJECT,
+                    scope_id: "n1",
+                    scope_kind: "network",
+                    title: "Chart",
+                  },
+                ],
+              },
+            }),
+          ],
+        }),
+      )
+      await mounted(SESSION, PROJECT, { onChartRef })
+      expect(onChartRef).not.toHaveBeenCalled()
+    })
   })
 
   it("renames the view and the session list on a session frame", async () => {

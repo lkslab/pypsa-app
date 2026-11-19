@@ -23,6 +23,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { isMac } from "@/lib/keys"
 import { toggleChat } from "./actions"
 import { useTabStore } from "./store"
+import { TabWatchers } from "./TabWatchers"
 import { useChatFill } from "./use-chat-fill"
 
 /** The split's key in the frame's per-surface sizes. */
@@ -65,28 +66,31 @@ export function WorkspaceFrame({
   const editorVisible = !chat || (!chatFill && !(isMobile && mobileChat))
 
   return (
-    <ResizablePanelGroup
-      orientation="horizontal"
-      className="min-h-0 flex-1"
-      defaultLayout={layout}
-      onLayoutChanged={(l) => {
-        // A lone panel's 100% layout must not overwrite the saved split.
-        if ("editor-area" in l && "chat" in l) useTabStore.getState().setSizes(SURFACE, l)
-      }}
-    >
-      <Activity key="editor" mode={editorVisible ? "visible" : "hidden"}>
-        <ResizablePanel id="editor-area" minSize="30%">
-          {children}
-        </ResizablePanel>
-      </Activity>
-      {split && <ResizableHandle key="handle" />}
-      {chat && (
-        <Activity key="chat" mode={chatVisible ? "visible" : "hidden"}>
-          <ResizablePanel id="chat" defaultSize="50%" minSize="220px" collapsible>
-            <Suspense fallback={<Spinner />}>{chat({ fill: !split })}</Suspense>
+    <>
+      <TabWatchers />
+      <ResizablePanelGroup
+        orientation="horizontal"
+        className="min-h-0 flex-1"
+        defaultLayout={layout}
+        onLayoutChanged={(l) => {
+          // A lone panel's 100% layout must not overwrite the saved split.
+          if ("editor-area" in l && "chat" in l) useTabStore.getState().setSizes(SURFACE, l)
+        }}
+      >
+        <Activity key="editor" mode={editorVisible ? "visible" : "hidden"}>
+          <ResizablePanel id="editor-area" minSize="30%">
+            {children}
           </ResizablePanel>
         </Activity>
-      )}
-    </ResizablePanelGroup>
+        {split && <ResizableHandle key="handle" />}
+        {chat && (
+          <Activity key="chat" mode={chatVisible ? "visible" : "hidden"}>
+            <ResizablePanel id="chat" defaultSize="50%" minSize="220px" collapsible>
+              <Suspense fallback={<Spinner />}>{chat({ fill: !split })}</Suspense>
+            </ResizablePanel>
+          </Activity>
+        )}
+      </ResizablePanelGroup>
+    </>
   )
 }

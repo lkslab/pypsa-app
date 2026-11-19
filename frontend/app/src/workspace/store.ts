@@ -90,6 +90,11 @@ interface TabStore {
    */
   open: (desc: TabDescriptor, opts?: { groupId?: string }) => void
   /**
+   * Append a tab to the focused group without taking focus, activating it only if the group has
+   * no active tab.
+   */
+  openInBackground: (desc: TabDescriptor, fields?: FieldPatch) => void
+  /**
    * Close a tab. The neighbor becomes active, an emptied non-sole group is
    * removed, and an emptied sole group stays as the empty workspace.
    */
@@ -456,6 +461,28 @@ export const useTabStore = create<TabStore>()(
           }),
         )
       },
+
+      openInBackground: (desc, fields = {}) =>
+        set(
+          onActive((s) => {
+            if (desc.projectId !== useTabStore.getState().activeProjectId) return s
+            const key = tabKey(desc)
+            if (s.groups.some((g) => g.entries.some((e) => e.key === key))) return s
+            const group = focusedIn(s)
+            const entry: TabEntry = {
+              key,
+              desc,
+              state: { fields: applyFields(desc, {}, fields), scratch: {} },
+            }
+            return {
+              ...s,
+              groups: withGroup(s.groups, group.id, {
+                entries: [...group.entries, entry],
+                ...(group.activeKey === null ? { activeKey: key } : {}),
+              }),
+            }
+          }),
+        ),
 
       close: (groupId, key) =>
         set((root) =>
