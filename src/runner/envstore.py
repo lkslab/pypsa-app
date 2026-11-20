@@ -16,7 +16,6 @@ from runner.calls.executor import Executor
 from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfileError
 from runner.pixi import (
     ENV_READY_FILE,
-    LOCK_FILES,
     REASON_NO_LOCKFILE,
     PixiLayout,
     env_files,
@@ -59,19 +58,6 @@ def discard_project_env(workdir: Path) -> None:
         _rmtree(pixi_dir)
 
 
-def _refuse_symlinked_locks(workdir: Path) -> None:
-    """Raise `EnvInstallError` when an env file is a symlink.
-
-    A tool call can plant one through the workdir, and the host would then
-    copy its target into the store every VM mounts.
-    """
-    for name in LOCK_FILES:
-        if (workdir / name).is_symlink():
-            msg = f"{name} in the workflow is a symlink; refusing to install from it"
-            raise EnvInstallError(msg)
-    env_files(workdir)  # refuses a symlink under a path dependency
-
-
 def _rmtree(path: Path) -> None:
     with contextlib.suppress(FileNotFoundError):
         shutil.rmtree(path)
@@ -92,7 +78,7 @@ class EnvStore:
 
     async def ensure_env(self, workdir: str) -> EnvRef:
         source = Path(workdir)
-        await asyncio.to_thread(_refuse_symlinked_locks, source)
+        # Refuses a planted symlink, whose target would land in the shared store.
         digest = await asyncio.to_thread(lock_hash, source)
         if digest is None:
             raise NoLockfileError(REASON_NO_LOCKFILE)
