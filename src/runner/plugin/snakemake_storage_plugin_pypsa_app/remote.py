@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
 TIMEOUT = 30
 _CHUNK = 1 << 20
+# Cloudflare refuses the default Python-urllib agent (error 1010).
+USER_AGENT = "snakemake-storage-plugin-pypsa-app"
 
 
 class Unreachable(Exception):  # noqa: N818
@@ -82,7 +84,7 @@ class StoreClient:
         auth: bool = False,
         expected: tuple[int, ...] = (200,),
     ) -> _Response:
-        headers = {}
+        headers = {"User-Agent": USER_AGENT}
         data = None
         if body is not None:
             if isinstance(body, bytes):
@@ -136,7 +138,9 @@ class StoreClient:
                 out.write(chunk)
 
     def _blob_chunks(self, digest: str) -> Iterator[bytes]:
-        request = urllib.request.Request(f"{self.base}/objects/{digest}")  # noqa: S310
+        request = urllib.request.Request(  # noqa: S310
+            f"{self.base}/objects/{digest}", headers={"User-Agent": USER_AGENT}
+        )
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as resp:  # noqa: S310
                 while chunk := resp.read(_CHUNK):

@@ -153,10 +153,9 @@ class StorageProvider(StorageProviderBase):
     def go_offline(self, error: Exception) -> None:
         if not self.offline:
             self.offline = True
-            self.logger.warning(
-                "the shared store is unreachable, using the local tier only: %s",
-                error,
-            )
+            # Snakemake's logger prints the message without applying %-args.
+            msg = f"the shared store is unreachable, using the local tier only: {error}"
+            self.logger.warning(msg)
 
     @classmethod
     def example_queries(cls) -> list[ExampleQuery]:
