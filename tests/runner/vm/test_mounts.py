@@ -9,7 +9,7 @@ import pytest
 from microsandbox import HostPermissions, MountKind
 
 from runner import control
-from runner.caching import objects_path
+from runner.caching import objects_path, tier_root
 from runner.calls.policy import MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
@@ -220,12 +220,13 @@ class TestRunVolumes:
             cache_dir=str(tmp_path / "shared"),
             shadow_root=tmp_path / "shadow",
         )
-        assert len(volumes) == 10
+        assert len(volumes) == 7
         shared = tmp_path / "shared"
+        # The tier is one bind, so renames from `tmp` into `objects` never cross devices.
+        assert volumes[str(shared)].bind == os.path.realpath(shared)
+        assert volumes[str(shared)].readonly is False
         for sub in ("objects", "index", "tmp", "storage"):
-            assert volumes[str(shared / sub)].bind == os.path.realpath(shared / sub)
-            assert volumes[str(shared / sub)].readonly is False
-        assert str(shared) not in volumes
+            assert str(shared / sub) not in volumes
 
     def test_five_paths_without_optional_caches(
         self, tmp_path: Path, vm_settings: Callable[..., VmSettings]
@@ -840,8 +841,8 @@ def test_dryrun_volumes_bind_the_store_objects_read_only(
 
     volumes = mounts.dryrun_volumes(cwd, shadow_root, pixi=vm.pixi_layout, settings=vm)
 
-    output_cache = store_dir / "objects"
-    assert str(output_cache) == objects_path(str(store_dir))
+    output_cache = store_dir / "tier" / "objects"
+    assert str(output_cache) == objects_path(tier_root(str(store_dir)))
     output_mount = volumes[str(output_cache)]
     assert output_mount.bind == str(output_cache)
     assert output_mount.readonly is True

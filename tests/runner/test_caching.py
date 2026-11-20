@@ -6,12 +6,16 @@ from runner.caching import (
     objects_path,
     storage_prefix_path,
     tier_args,
+    tier_root,
 )
 
 
 class TestPaths:
     def test_objects_path_appends_the_subdir(self):
         assert objects_path("/data/cache") == "/data/cache/objects"
+
+    def test_tier_root_is_one_directory_inside_the_store(self):
+        assert tier_root("/data/store") == "/data/store/tier"
 
     def test_storage_prefix_path_appends_the_subdir_and_job_id(self):
         assert (

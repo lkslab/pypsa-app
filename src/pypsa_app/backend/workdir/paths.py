@@ -18,7 +18,7 @@ from pypsa_app.backend.workdir.record import (
     SUPPORTED_SOURCE_SUFFIXES,
     is_record_dir,
 )
-from runner.caching import SNAKEMAKE_CACHE_DIRNAME
+from runner.caching import SNAKEMAKE_CACHE_DIRNAME, tier_root
 from runner.contentstore import DirectoryStore, Store
 from runner.control import APP_DIR
 
@@ -63,7 +63,7 @@ def store_dir() -> Path:
 
 def content_store() -> Store:
     """The hub's content-addressed store, tiered over the bucket when one is set."""
-    local = DirectoryStore(store_dir())
+    local = DirectoryStore(Path(tier_root(str(store_dir()))))
     shared = bucket()
     return local if shared is None else TieredStore(local, shared)
 

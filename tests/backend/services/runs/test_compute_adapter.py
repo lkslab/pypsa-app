@@ -225,7 +225,7 @@ def test_runner_config_from_settings_maps_the_local_fields() -> None:
     assert config.local_runtime == "unsafe-process"
     assert config.pixi_path == "/usr/bin/pixi"
     assert not hasattr(config, "vm")
-    assert config.cache_dir == str(store_dir())
+    assert config.cache_dir == str(store_dir() / "tier")
     assert config.default_snakemake_args == DEFAULT_SNAKEMAKE_ARGS
 
 

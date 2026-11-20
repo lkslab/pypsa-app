@@ -38,7 +38,7 @@ from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import install_overrides
 from pypsa_app.backend.workdir.paths import project_dir, store_dir
-from runner.caching import cache_query, objects_path, storage_prefix_path
+from runner.caching import cache_query, objects_path, storage_prefix_path, tier_root
 from tests.support.events import TS, job_finished, job_info, job_started
 from tests.support.git import git
 from tests.support.jobs import drain_jobs
@@ -217,7 +217,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     assert row.status is RunStatus.COMPLETED
 
     argv = argv_log.read_text().splitlines()
-    cache_dir = str(store_dir())
+    cache_dir = tier_root(str(store_dir()))
     job_id = res.json()["id"]
     # The wrapper's own `--unlock` invocation runs first and logs its own
     # argv (just `--unlock --configfile ...`, no cache flags), so the main
