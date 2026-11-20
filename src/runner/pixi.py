@@ -13,128 +13,148 @@ import hashlib
 import os
 import tomllib
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from runner.errors import EnvInstallError
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
 PIXI_VERSION = "0.81.0"
 PIXI_RELEASE_BASE = "https://github.com/prefix-dev/pixi/releases/download"
 
-# The lock and manifest files, hashed in this order before any path dependency.
+# The lock and manifest files, hashed first and in this order.
 LOCK_FILES: tuple[str, ...] = ("pixi.lock", "pixi.toml", "pyproject.toml")
 ENV_READY_FILE = "ready"
 REASON_NO_LOCKFILE = (
     "the workflow has no pixi.lock; environments are installed from the lockfile only"
 )
+
+
 _DEP_TABLES = ("dependencies", "pypi-dependencies")
+_SKIPPED_DIRS = frozenset({"__pycache__"})
 
 
-def _manifest(workdir: Path) -> dict[str, Any]:
-    """The pixi manifest, `pixi.toml` or `[tool.pixi]` of `pyproject.toml`."""
-    for name in ("pixi.toml", "pyproject.toml"):
-        path = workdir / name
-        if not path.is_file():
-            continue
-        try:
-            data: Any = tomllib.loads(path.read_text())
-        except (tomllib.TOMLDecodeError, UnicodeDecodeError):
-            # pixi refuses the manifest itself, with a better message.
-            return {}
-        if name == "pyproject.toml":
-            data = data.get("tool", {}).get("pixi", {})
-        return data if isinstance(data, dict) else {}
-    return {}
+def lock_hash(workdir: Path) -> str | None:
+    """Return the environment's lock hash, `None` without a `pixi.lock`.
 
-
-def _dep_tables(table: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """The table and its `feature.*` and `target.*` tables, recursively."""
-    yield table
-    for key in ("feature", "target"):
-        subs = table.get(key)
-        if isinstance(subs, dict):
-            for sub in subs.values():
-                if isinstance(sub, dict):
-                    yield from _dep_tables(sub)
-
-
-def _path_deps(workdir: Path) -> list[Path]:
-    """The workdir-relative paths of the manifest's `{path = ...}` dependencies.
-
-    Raises `EnvInstallError` for an absolute path, one outside the workdir or
-    one through a symlink, since the workflow is untrusted input.
+    Raises `EnvInstallError` as `env_files` does.
     """
+    lock = workdir / "pixi.lock"
+    if not (lock.is_file() or lock.is_symlink()):
+        return None
+    files = env_files(workdir)
+    listing = "".join(
+        f"{hashlib.sha256((workdir / name).read_bytes()).hexdigest()}  {name}\n"
+        for name in files
+    )
+    return hashlib.sha256(listing.encode()).hexdigest()
+
+
+def env_files(workdir: Path) -> list[str]:
+    """The workdir-relative files that define the environment, lock files first.
+
+    Raises `EnvInstallError` on a symlink or a path dependency outside the
+    workdir, since these files land in a store other runs share.
+    """
+    files: list[str] = []
+    for name in LOCK_FILES:
+        if (workdir / name).is_symlink():
+            msg = f"{name} in the workflow is a symlink; refusing to install from it"
+            raise EnvInstallError(msg)
+        if (workdir / name).is_file():
+            files.append(name)
     root = workdir.resolve()
-    found: set[Path] = set()
-    for table in _dep_tables(_manifest(workdir)):
+    extra: set[str] = set()
+    for dep in _path_deps(workdir):
+        extra.update(_dep_files(workdir, root, dep))
+    return files + sorted(extra - set(files))
+
+
+def _path_deps(workdir: Path) -> list[str]:
+    """The `path` of every local dependency the pixi manifest declares."""
+    manifest = _pixi_manifest(workdir)
+    tables = [manifest]
+    features = manifest.get("feature")
+    if isinstance(features, dict):
+        tables.extend(f for f in features.values() if isinstance(f, dict))
+    for table in list(tables):
+        targets = table.get("target")
+        if isinstance(targets, dict):
+            tables.extend(t for t in targets.values() if isinstance(t, dict))
+    paths: list[str] = []
+    for table in tables:
         for key in _DEP_TABLES:
             deps = table.get(key)
             if not isinstance(deps, dict):
                 continue
-            for name, spec in deps.items():
-                if not isinstance(spec, dict) or not isinstance(spec.get("path"), str):
-                    continue
-                raw = PurePosixPath(spec["path"])
-                resolved = (root / raw).resolve()
-                if raw.is_absolute() or not resolved.is_relative_to(root):
-                    msg = (
-                        f"the pixi path dependency {name} points outside the "
-                        "workflow, so it is not installed"
-                    )
-                    raise EnvInstallError(msg)
-                if resolved != Path(os.path.normpath(root / raw)):
-                    msg = (
-                        f"the pixi path dependency {name} goes through a symlink, "
-                        "so it is not installed"
-                    )
-                    raise EnvInstallError(msg)
-                # The workdir itself is the manifest, which ships anyway.
-                if resolved != root:
-                    found.add(resolved.relative_to(root))
-    return sorted(found)
+            paths.extend(
+                spec["path"]
+                for spec in deps.values()
+                if isinstance(spec, dict) and isinstance(spec.get("path"), str)
+            )
+    return paths
 
 
-def env_files(workdir: Path) -> list[str]:
-    """The workdir-relative files that define an environment.
+def _pixi_manifest(workdir: Path) -> dict[str, Any]:
+    """`pixi.toml`, else `[tool.pixi]` of `pyproject.toml`, `{}` without either."""
+    name = "pixi.toml" if (workdir / "pixi.toml").is_file() else "pyproject.toml"
+    if not (workdir / name).is_file():
+        return {}
+    try:
+        data = tomllib.loads((workdir / name).read_text())
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        msg = f"{name} in the workflow is not valid TOML: {exc}"
+        raise EnvInstallError(msg) from exc
+    if name == "pixi.toml":
+        return data
+    tool = data.get("tool")
+    pixi = tool.get("pixi") if isinstance(tool, dict) else None
+    return pixi if isinstance(pixi, dict) else {}
 
-    The present `LOCK_FILES`, then every file under each path dependency,
-    sorted and without `__pycache__`. Raises `EnvInstallError` for a symlink
-    under a path dependency.
+
+def _dep_files(workdir: Path, root: Path, dep: str) -> list[str]:
+    """The files under path dependency `dep`, relative to `workdir`.
+
+    A dependency on the workdir itself adds nothing: its manifest already ships.
     """
-    files = [name for name in LOCK_FILES if (workdir / name).is_file()]
-    deps: set[str] = set()
-    for dep in _path_deps(workdir):
-        top = workdir / dep
-        if top.is_file():
-            deps.add(dep.as_posix())
-            continue
-        for dirpath, dirnames, filenames in os.walk(top):
-            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
-            here = Path(dirpath)
-            for entry in (*dirnames, *filenames):
-                if (here / entry).is_symlink():
-                    msg = (
-                        f"a file under the pixi path dependency {dep.as_posix()} "
-                        "is a symlink, so it is not installed"
-                    )
-                    raise EnvInstallError(msg)
-            deps.update((here / f).relative_to(workdir).as_posix() for f in filenames)
-    return files + sorted(deps)
+    if PurePosixPath(dep).is_absolute() or Path(dep).is_absolute():
+        msg = f"path dependency {dep!r} is absolute; refusing to install from it"
+        raise EnvInstallError(msg)
+    norm = os.path.normpath(dep)
+    if norm == os.pardir or norm.startswith(os.pardir + os.sep):
+        msg = f"path dependency {dep!r} leaves the workflow; refusing to install"
+        raise EnvInstallError(msg)
+    if norm == os.curdir:
+        return []
+    base = root / norm
+    if (workdir / dep).resolve() != base:
+        msg = f"path dependency {dep!r} passes a symlink; refusing to install from it"
+        raise EnvInstallError(msg)
+    if not base.exists():
+        return []
+    if not base.is_dir():
+        return [_regular(base, root)]
+    found: list[str] = []
+    for current, dirs, names in os.walk(base):
+        here = Path(current)
+        for name in dirs:
+            if (here / name).is_symlink():
+                _regular(here / name, root)
+        dirs[:] = [d for d in dirs if d not in _SKIPPED_DIRS and not d.startswith(".")]
+        found.extend(_regular(here / n, root) for n in names)
+    return found
 
 
-def lock_hash(workdir: Path) -> str | None:
-    """Return the environment's lock hash, `None` without a `pixi.lock`."""
-    if not (workdir / "pixi.lock").is_file():
-        return None
-    listing = "".join(
-        f"{hashlib.sha256((workdir / name).read_bytes()).hexdigest()}  {name}\n"
-        for name in env_files(workdir)
-    )
-    return hashlib.sha256(listing.encode()).hexdigest()
+def _regular(path: Path, root: Path) -> str:
+    """`path` relative to `root`, refused unless it is a regular file."""
+    rel = path.relative_to(root).as_posix()
+    if path.is_symlink():
+        msg = f"{rel} in the workflow is a symlink; refusing to install from it"
+        raise EnvInstallError(msg)
+    if not path.is_file():
+        msg = f"{rel} in the workflow is not a regular file; refusing to install"
+        raise EnvInstallError(msg)
+    return rel
 
 
 class PixiLayout(BaseModel):

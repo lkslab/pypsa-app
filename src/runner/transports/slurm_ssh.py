@@ -39,7 +39,6 @@ from runner.errors import EnvBusyError, EnvInstallError, NoLockfileError, Transp
 from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
 from runner.pixi import (
     ENV_READY_FILE,
-    LOCK_FILES,
     PIXI_RELEASE_BASE,
     PIXI_VERSION,
     REASON_NO_LOCKFILE,
@@ -407,22 +406,13 @@ def install_srun_args(resources: ProfileResources) -> list[str]:
     return args
 
 
-def _refuse_symlinked_locks(workdir: Path) -> None:
-    """Raise `EnvInstallError` when a hub env file is a symlink."""
-    for name in LOCK_FILES:
-        if (workdir / name).is_symlink():
-            msg = f"{name} in the workflow is a symlink; refusing to install from it"
-            raise EnvInstallError(msg)
-    env_files(workdir)  # refuses a symlink under a path dependency
-
-
-def _env_tar(workdir: Path) -> bytes:
-    """An uncompressed tar of the workdir's env files."""
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w") as tar:
-        for name in env_files(workdir):
-            tar.add(workdir / name, arcname=name, recursive=False)
-    return buf.getvalue()
+def _env_tar(source: Path) -> bytes:
+    """The workflow's env files as one uncompressed tar, paths workdir-relative."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as tar:
+        for name in env_files(source):
+            tar.add(source / name, arcname=name, recursive=False)
+    return buffer.getvalue()
 
 
 def _bootstrap_script(pixi: str, version: str, release_base: str) -> str:
@@ -1172,7 +1162,6 @@ class SlurmSshTransport(Transport):
     async def ensure_env(self, workdir: str) -> EnvRef:
         """The environment for `workdir`'s lock files, installed once per hash."""
         source = Path(workdir)
-        await asyncio.to_thread(_refuse_symlinked_locks, source)
         digest = await asyncio.to_thread(lock_hash, source)
         if digest is None:
             raise NoLockfileError(REASON_NO_LOCKFILE)
@@ -1275,10 +1264,11 @@ class SlurmSshTransport(Transport):
         else:
             cache = self._pixi_cache_dir
         q_env = shlex.quote(env_dir)
+        archive = await asyncio.to_thread(_env_tar, source)
         await self._session.run(
-            f"rm -rf {q_env} && mkdir -p {q_env} {shlex.quote(cache)} "
-            f"&& tar -xf - -C {q_env}",
-            stdin=await asyncio.to_thread(_env_tar, source),
+            f"rm -rf {q_env} && mkdir -p {q_env} {shlex.quote(cache)}"
+            f" && tar -xf - -C {q_env}",
+            stdin=archive,
         )
         srun = " ".join(shlex.quote(a) for a in install_srun_args(resources))
         pixi = shlex.quote(await self.pixi_path())

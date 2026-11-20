@@ -84,6 +84,22 @@ async def test_same_lock_in_two_projects_installs_once(
     assert ex.calls[0].job == "install"
 
 
+async def test_path_dependency_lands_in_the_env_dir(
+    tmp_path: Path, layout: PixiLayout
+) -> None:
+    d = _project(tmp_path, "a")
+    (d / "pixi.toml").write_text(
+        "[workspace]\nname = 'x'\n[pypi-dependencies]\nx = { path = 'vendor/x' }\n"
+    )
+    (d / "vendor" / "x" / "src").mkdir(parents=True)
+    (d / "vendor" / "x" / "src" / "m.py").write_text("x = 1\n")
+
+    ref = await EnvStore(layout, RecordingExecutor()).ensure_env(str(d))
+
+    env_dir = tmp_path / "pixi" / "envs" / ref.hash
+    assert (env_dir / "vendor" / "x" / "src" / "m.py").read_text() == "x = 1\n"
+
+
 async def test_concurrent_calls_install_once(
     tmp_path: Path, layout: PixiLayout
 ) -> None:

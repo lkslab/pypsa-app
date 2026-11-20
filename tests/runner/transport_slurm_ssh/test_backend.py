@@ -132,6 +132,25 @@ async def test_ensure_env_names_pixi_toml_when_the_workdir_has_one(
     assert ref.manifest_path == f"{rig.remote_root}/envs/{rig.hash}/pixi.toml"
 
 
+async def test_ensure_env_ships_a_path_dependency_tree(
+    make_transport: Callable[..., SlurmSshTransport], rig: EnvRig
+) -> None:
+    rig.place_pixi()
+    (rig.workdir / "pixi.toml").write_text(
+        "[workspace]\nname = 'w'\n[pypi-dependencies]\nx = { path = 'vendor/x' }\n"
+    )
+    plugin = rig.workdir / "vendor" / "x" / "src"
+    plugin.mkdir(parents=True)
+    (plugin / "m.py").write_text("x = 1\n")
+    rig.hash = lock_hash(rig.workdir)
+
+    ref = await make_transport().ensure_env(str(rig.workdir))
+
+    env_dir = rig.remote_root / "envs" / ref.hash
+    assert (env_dir / "vendor" / "x" / "src" / "m.py").read_text() == "x = 1\n"
+    assert (env_dir / "pixi.lock").read_text() == "version: 6\n"
+
+
 async def test_ensure_env_second_call_makes_no_srun(
     make_transport: Callable[..., SlurmSshTransport], rig: EnvRig
 ) -> None:
