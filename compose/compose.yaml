@@ -60,6 +60,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /data
+      # The api's, a run's store host derives from it.
+      BASE_URL: http://localhost:${APP_PORT:-8000}
       PROJECTS_ROOT: /data/projects
       STORE_DIR: /data/store
       # Workflow runs this worker executes at once, an HPC run only submits and polls.

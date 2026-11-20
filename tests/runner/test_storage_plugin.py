@@ -34,6 +34,7 @@ from runner.plugin.snakemake_storage_plugin_pypsa_app import (
     StorageProviderSettings,
 )
 from runner.plugin.snakemake_storage_plugin_pypsa_app.remote import (
+    USER_AGENT,
     Entry,
     Refused,
     StoreClient,
@@ -444,6 +445,18 @@ def test_store_uploads_single_then_writes_pointer(remote, api, tmp_path, run) ->
 
 def _store_remote(provider, api, name, local, run):
     run(_object(provider, name, local, api.host).managed_store())
+
+
+def test_every_request_names_the_plugin(remote, api, tmp_path, run) -> None:
+    # Cloudflare answers the default Python-urllib agent with error 1010.
+    out = tmp_path / "out.nc"
+    out.write_bytes(b"payload")
+    _store_remote(remote, api, f"{KEY}.nc", out, run)
+    api.add_file(f"{KEY}.csv", b"remote payload")
+    assert _retrieve(remote, f"{KEY}.csv", tmp_path / "wd" / "in.csv", run, api.host)
+
+    assert {m for m, _p, _a in api.requests} >= {"GET", "POST", "PUT"}
+    assert set(api.agents) == {USER_AGENT}
 
 
 def test_store_uploads_multipart(remote, api, tmp_path, run) -> None:

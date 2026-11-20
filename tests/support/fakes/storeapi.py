@@ -38,6 +38,8 @@ class FakeStoreApi(urllib.request.BaseHandler):
         self.parts: dict[str, dict[int, bytes]] = {}
         # (method, path, Authorization header or None)
         self.requests: list[tuple[str, str, str | None]] = []
+        # The User-Agent of each request, urllib's default when the client sets none.
+        self.agents: list[str | None] = []
         self.tamper: dict[str, bytes] = {}
         # Answer every request with this status, to simulate a failing server.
         self.fail: int | None = None
@@ -67,6 +69,7 @@ class FakeStoreApi(urllib.request.BaseHandler):
         method = req.get_method()
         auth = req.get_header("Authorization")
         self.requests.append((method, url.path, auth))
+        self.agents.append(req.get_header("User-agent"))
         body = req.data if isinstance(req.data, bytes) else b""
         if self.fail is not None:
             return self._reply(req, self.fail)
