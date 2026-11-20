@@ -260,6 +260,7 @@ The worker is trusted like the api, and the agent's own Python tools are trusted
 - `cookies.py`: The session and OIDC state cookies, the HTTP face of identity.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The exception handlers every deployment answers errors through.
+- `no_store.py`: API responses are never stored by a shared cache unless a route says otherwise.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `sse.py`: Response class for server-sent event streams.
 - `streaming.py`: Shared HTTP streaming helpers.

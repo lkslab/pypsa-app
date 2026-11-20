@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot, jobs_nudge, liveness
 from pypsa_app.backend import cache as cache_module
+from pypsa_app.backend.api.no_store import NO_STORE
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.main import create_app
@@ -96,6 +97,18 @@ def test_oauth_login_route_is_gone() -> None:
     response = TestClient(app).get(f"{API_V1_PREFIX}/auth/login/github")
 
     assert response.status_code == 404
+
+
+def test_api_responses_are_not_cacheable() -> None:
+    # Cloudflare caches a .csv URL by extension and would replay it to anyone.
+    client = TestClient(build())
+
+    api = client.get(f"{API_V1_PREFIX}/nope/data.csv")
+    spa = client.get("/assets/missing.csv")
+
+    assert api.status_code == 404
+    assert api.headers["cache-control"] == NO_STORE
+    assert "no-store" not in spa.headers.get("cache-control", "")
 
 
 def test_oidc_router_is_absent_when_oidc_unconfigured() -> None:

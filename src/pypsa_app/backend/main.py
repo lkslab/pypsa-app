@@ -13,6 +13,7 @@ from starlette.responses import Response
 from pypsa_app.backend import boot, spa
 from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
+from pypsa_app.backend.api.no_store import NoStoreMiddleware
 from pypsa_app.backend.api.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.api.routes import (
     admin,
@@ -47,6 +48,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(NoStoreMiddleware)
     # Outermost, so every response carries a request id, even one CORS refuses.
     app.add_middleware(RequestIdMiddleware)
 
