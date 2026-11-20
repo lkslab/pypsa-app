@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
 import math
 import os
@@ -15,6 +16,7 @@ import posixpath
 import re
 import shlex
 import shutil
+import tarfile
 import tempfile
 import time
 import uuid
@@ -41,6 +43,7 @@ from runner.pixi import (
     PIXI_RELEASE_BASE,
     PIXI_VERSION,
     REASON_NO_LOCKFILE,
+    env_files,
     lock_hash,
 )
 from runner.transport import CommandResult, Transport
@@ -405,11 +408,21 @@ def install_srun_args(resources: ProfileResources) -> list[str]:
 
 
 def _refuse_symlinked_locks(workdir: Path) -> None:
-    """Raise `EnvInstallError` when a hub lock file is a symlink."""
+    """Raise `EnvInstallError` when a hub env file is a symlink."""
     for name in LOCK_FILES:
         if (workdir / name).is_symlink():
             msg = f"{name} in the workflow is a symlink; refusing to install from it"
             raise EnvInstallError(msg)
+    env_files(workdir)  # refuses a symlink under a path dependency
+
+
+def _env_tar(workdir: Path) -> bytes:
+    """An uncompressed tar of the workdir's env files."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name in env_files(workdir):
+            tar.add(workdir / name, arcname=name, recursive=False)
+    return buf.getvalue()
 
 
 def _bootstrap_script(pixi: str, version: str, release_base: str) -> str:
@@ -1263,14 +1276,10 @@ class SlurmSshTransport(Transport):
             cache = self._pixi_cache_dir
         q_env = shlex.quote(env_dir)
         await self._session.run(
-            f"rm -rf {q_env} && mkdir -p {q_env} {shlex.quote(cache)}"
+            f"rm -rf {q_env} && mkdir -p {q_env} {shlex.quote(cache)} "
+            f"&& tar -xf - -C {q_env}",
+            stdin=await asyncio.to_thread(_env_tar, source),
         )
-        for name in LOCK_FILES:
-            if (source / name).is_file():
-                content = await asyncio.to_thread((source / name).read_bytes)
-                await self._session.run(
-                    f"cat > {shlex.quote(f'{env_dir}/{name}')}", stdin=content
-                )
         srun = " ".join(shlex.quote(a) for a in install_srun_args(resources))
         pixi = shlex.quote(await self.pixi_path())
         seconds = math.ceil(self._install_timeout)

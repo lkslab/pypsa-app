@@ -319,6 +319,20 @@ async def test_real_executor_runs_install_in_env_dir(
     assert (env_dir / ENV_READY_FILE).read_text() == ref.hash
 
 
+async def test_path_dependency_tree_lands_in_the_env_dir(
+    tmp_path: Path, layout: PixiLayout
+) -> None:
+    a = _project(tmp_path, "a")
+    (a / "pixi.toml").write_text(
+        '[project]\nname="x"\n[pypi-dependencies]\nx = { path = "vendor/x" }\n'
+    )
+    (a / "vendor" / "x" / "src").mkdir(parents=True)
+    (a / "vendor" / "x" / "src" / "x.py").write_text("a = 1\n")
+    ref = await EnvStore(layout, RecordingExecutor()).ensure_env(str(a))
+    env_dir = tmp_path / "pixi" / "envs" / ref.hash
+    assert (env_dir / "vendor" / "x" / "src" / "x.py").read_text() == "a = 1\n"
+
+
 async def test_disabled_envs_raises() -> None:
     with pytest.raises(ExecutorError, match="disabled"):
         await DisabledEnvs().ensure_env("/x")
