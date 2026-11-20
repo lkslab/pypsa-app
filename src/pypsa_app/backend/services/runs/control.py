@@ -112,8 +112,15 @@ def schedule_cancel_followup(
     if not outcome.settled:
         return
     add_task(stop_job, run_id)
-    if outcome.callback is not None:
-        add_task(send_pending, outcome.callback)
+    schedule_callback(add_task, outcome.callback)
+
+
+def schedule_callback(
+    add_task: Callable[..., object], pending: PendingCallback | None
+) -> None:
+    """Queue a settled run's completion callback, the one seam routes queue it by."""
+    if pending is not None:
+        add_task(send_pending, pending)
 
 
 def cancel_and_follow_up(
@@ -143,16 +150,25 @@ def cancel_session_run(
     return cancel_run(db, access, run)
 
 
-def _settle_for_delete(db: Session, run: Run) -> _Target | None:
+class _Settled(NamedTuple):
+    target: _Target | None
+    # None without a callback_url, for a terminal run, or when another writer won.
+    callback: PendingCallback | None
+
+
+def _settle_for_delete(db: Session, run: Run) -> _Settled:
     """The DB half before the backend call: settle an active run CANCELLED and load
-    the backend and workdir, None when the run has neither.
+    the backend and workdir.
     """
+    callback = None
     if run.status not in TERMINAL_STATUSES:
-        transition(db, run.id, RunStatus.CANCELLED)
+        won = transition(db, run.id, RunStatus.CANCELLED)
         db.commit()
+        if won is not None:
+            callback = won.callback
     if run.project is None or run.backend is None:
-        return None
-    return _Target(run.backend, str(project_dir(run.project)))
+        return _Settled(None, callback)
+    return _Settled(_Target(run.backend, str(project_dir(run.project))), callback)
 
 
 def _remove_row(db: Session, run: Run) -> None:
@@ -160,32 +176,41 @@ def _remove_row(db: Session, run: Run) -> None:
     db.commit()
 
 
-async def release_run(db: Session, run: Run) -> None:
-    """Settle a run CANCELLED if active, then remove its backend job and logs."""
-    target = await run_in_threadpool(_settle_for_delete, db, run)
+async def release_run(
+    db: Session, run: Run, *, add_task: Callable[..., object]
+) -> None:
+    """Settle an active run CANCELLED, queue its callback, remove its job and logs."""
+    settled = await run_in_threadpool(_settle_for_delete, db, run)
+    schedule_callback(add_task, settled.callback)
     run_id = run.id
 
-    await _best_effort_backend_delete(run_id, target)
+    await _best_effort_backend_delete(run_id, settled.target)
     await run_in_threadpool(delete_run_storage, run_id)
 
 
-async def _delete_run(db: Session, run: Run) -> MessageResponse:
+async def _delete_run(
+    db: Session, run: Run, *, add_task: Callable[..., object]
+) -> MessageResponse:
     """`release_run`, then remove the row."""
-    await release_run(db, run)
+    await release_run(db, run, add_task=add_task)
     await run_in_threadpool(_remove_row, db, run)
     return MessageResponse(message="Run removed")
 
 
-async def delete_run(db: Session, access: Access, run: Run) -> MessageResponse:
+async def delete_run(
+    db: Session, access: Access, run: Run, *, add_task: Callable[..., object]
+) -> MessageResponse:
     """`_delete_run` for an editor of the run's project."""
     require(access, ProjectRole.EDITOR)
-    return await _delete_run(db, run)
+    return await _delete_run(db, run, add_task=add_task)
 
 
-async def admin_delete_run(db: Session, admin: User, run: Run) -> MessageResponse:
+async def admin_delete_run(
+    db: Session, admin: User, run: Run, *, add_task: Callable[..., object]
+) -> MessageResponse:
     """Delete any run on an admin's behalf; the route's access ladder audited it."""
     run_id = run.id
-    response = await _delete_run(db, run)
+    response = await _delete_run(db, run, add_task=add_task)
     logger.info("Run deleted by admin: %s by %s", run_id, admin.username)
     return response
 
@@ -198,5 +223,6 @@ __all__ = [
     "cancel_session_run",
     "delete_run",
     "release_run",
+    "schedule_callback",
     "stop_job",
 ]

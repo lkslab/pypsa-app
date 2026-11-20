@@ -31,6 +31,7 @@ from pypsa_app.backend.models import (
     Run,
     RunJob,
     RunJobStatus,
+    RunStatus,
     SourceOrigin,
     Study,
     StudyRun,
@@ -40,6 +41,7 @@ from pypsa_app.backend.models.base import utcnow
 from pypsa_app.backend.services.projects import delete
 from pypsa_app.backend.services.projects.project import create_project
 from pypsa_app.backend.workdir.paths import project_dir
+from tests.support.callbacks import TaskQueue, record_callbacks
 from tests.support.settings import settings_override
 from tests.support.users import add_user, editor_access
 
@@ -145,7 +147,9 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     session_ids = [session.id, second_session.id]
 
     result = await delete.delete_project(
-        db, editor_access(project, owner, ProjectRole.OWNER)
+        db,
+        editor_access(project, owner, ProjectRole.OWNER),
+        add_task=lambda *_a, **_k: None,
     )
     db.expire_all()
 
@@ -183,3 +187,38 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
         assert job is not None
         assert job.done_at is not None
     assert not root.exists()
+
+
+async def test_delete_queues_one_callback_per_active_run(
+    db: Session, tmp_path: Path
+) -> None:
+    settings_override(mode="server", projects_root=str(tmp_path / "p"))
+    recorder = record_callbacks()
+    owner = add_user(db)
+    project = create_project(db, owner, "doomed")
+    runs = {
+        status: Run(
+            id=uuid.uuid4(),
+            project_id=project.id,
+            workflow="wf",
+            status=status,
+            callback_url=f"https://example.invalid/{status.value}",
+        )
+        for status in (RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.COMPLETED)
+    }
+    db.add_all(runs.values())
+    db.commit()
+    active_ids = {str(runs[RunStatus.QUEUED].id), str(runs[RunStatus.RUNNING].id)}
+    queue = TaskQueue()
+
+    await delete.delete_project(
+        db,
+        editor_access(project, owner, ProjectRole.OWNER),
+        add_task=queue.add_task,
+    )
+    await queue.run()
+
+    assert sorted(pending.payload["run_id"] for pending in recorder.sent) == sorted(
+        active_ids
+    )
+    assert {pending.payload["status"] for pending in recorder.sent} == {"CANCELLED"}

@@ -23,6 +23,7 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.runs import compute, control
+from tests.support.callbacks import TaskQueue, record_callbacks
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.settings import settings_override
 from tests.support.users import editor_access
@@ -199,7 +200,9 @@ async def test_delete_run_in_local_mode_fires_the_backend_delete(
     run = _local_run(db)
     run_id = run.id
 
-    await control.delete_run(db, editor_access(run.project), run)
+    await control.delete_run(
+        db, editor_access(run.project), run, add_task=lambda *_a, **_k: None
+    )
 
     assert fake.deleted == [str(run_id)]
 
@@ -211,7 +214,9 @@ async def test_delete_run_settles_an_active_run_cancelled_and_closes_its_job(
     run = _local_run(db)
     run_id = run.id
 
-    await control.delete_run(db, editor_access(run.project), run)
+    await control.delete_run(
+        db, editor_access(run.project), run, add_task=lambda *_a, **_k: None
+    )
 
     assert db.get(Run, run_id) is None
     assert jobs.open_job(db, "run", run_id) is None
@@ -224,12 +229,110 @@ async def test_release_run_settles_an_active_run_and_leaves_the_row(
     run = _local_run(db)
     run_id = run.id
 
-    await control.release_run(db, run)
+    await control.release_run(db, run, add_task=lambda *_a, **_k: None)
 
     assert fake.deleted == [str(run_id)]
     row = db.get(Run, run_id)
     assert row is not None
     assert row.status == RunStatus.CANCELLED
+
+
+async def test_delete_run_sends_the_cancelled_callback_of_an_active_run(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(FakeComputeBackend())
+    recorder = record_callbacks()
+    run = _local_run(db)
+    run.callback_url = "https://example.invalid/hook"
+    db.commit()
+    run_id = run.id
+    queue = TaskQueue()
+
+    await control.delete_run(
+        db, editor_access(run.project), run, add_task=queue.add_task
+    )
+    await queue.run()
+
+    assert [pending.payload for pending in recorder.sent] == [
+        {"run_id": str(run_id), "status": "CANCELLED"}
+    ]
+
+
+async def test_release_run_leaves_a_terminal_run_as_it_was(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(FakeComputeBackend())
+    run = _local_run(db, RunStatus.FAILED)
+    run.status_reason = "boom"
+    assert jobs.mark_done(db, "run", run.id)
+    db.commit()
+
+    await control.release_run(db, run, add_task=lambda *_a, **_k: None)
+
+    row = _load(run.id)
+    assert row.status == RunStatus.FAILED
+    assert row.status_reason == "boom"
+
+
+async def test_release_run_loses_to_a_terminal_write_from_another_session(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(FakeComputeBackend())
+    run = _local_run(db)
+    with new_session() as other:
+        row = other.get(Run, run.id)
+        assert row is not None
+        row.status = RunStatus.FAILED
+        row.status_reason = "boom"
+        other.commit()
+
+    await control.release_run(db, run, add_task=lambda *_a, **_k: None)
+
+    row = _load(run.id)
+    assert row.status == RunStatus.FAILED
+    assert row.status_reason == "boom"
+
+
+async def test_delete_of_a_terminal_run_sends_no_callback(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(FakeComputeBackend())
+    recorder = record_callbacks()
+    run = _local_run(db, RunStatus.COMPLETED)
+    run.callback_url = "https://example.invalid/hook"
+    assert jobs.mark_done(db, "run", run.id)
+    db.commit()
+    queue = TaskQueue()
+
+    await control.delete_run(
+        db, editor_access(run.project), run, add_task=queue.add_task
+    )
+    await queue.run()
+
+    assert recorder.sent == []
+
+
+async def test_delete_that_loses_the_settle_race_sends_no_callback(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(FakeComputeBackend())
+    recorder = record_callbacks()
+    run = _local_run(db)
+    run.callback_url = "https://example.invalid/hook"
+    db.commit()
+    with new_session() as other:
+        row = other.get(Run, run.id)
+        assert row is not None
+        row.status = RunStatus.FAILED
+        other.commit()
+    queue = TaskQueue()
+
+    await control.delete_run(
+        db, editor_access(run.project), run, add_task=queue.add_task
+    )
+    await queue.run()
+
+    assert recorder.sent == []
 
 
 async def test_stop_job_asks_the_backend_in_server_mode(

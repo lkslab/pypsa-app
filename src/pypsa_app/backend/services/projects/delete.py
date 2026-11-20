@@ -26,7 +26,7 @@ from pypsa_app.backend.workdir.paths import delete_project_files, project_dir
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -76,15 +76,17 @@ def drop_project(db: Session, project: Project) -> None:
     delete_project_files(root, registered=registered)
 
 
-async def delete_project(db: Session, access: Access) -> MessageResponse:
-    """Delete a project and everything attached to it."""
+async def delete_project(
+    db: Session, access: Access, *, add_task: Callable[..., object]
+) -> MessageResponse:
+    """Delete a project and everything attached to it, queueing each run's callback."""
     require(access, ProjectRole.OWNER)
     project = access.project
     registered = project.path is not None
     await run_in_threadpool(_flag_live_jobs, db, project)
     runs = db.scalars(select(Run).where(Run.project_id == project.id)).all()
     for run in runs:
-        await control.release_run(db, run)
+        await control.release_run(db, run, add_task=add_task)
     await run_in_threadpool(drop_project, db, project)
     return MessageResponse(
         message="Project unregistered" if registered else "Project deleted"

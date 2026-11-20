@@ -1,8 +1,8 @@
 """HTTP-seam tests for the admin run endpoints, listing everything and deleting past
 project membership.
 
-Runs are seeded terminal throughout, so ``delete_run``'s settle-CANCELLED branch
-(covered in test_runs_control.py) never fires here.
+Runs are seeded terminal except in the callback test, the one that reaches
+``delete_run``'s settle-CANCELLED branch (covered in depth in test_runs_control.py).
 """
 
 import logging
@@ -150,6 +150,32 @@ def test_admin_delete_removes_the_row_even_when_delete_job_raises(
     assert res.status_code == 200
     with new_session() as fresh:
         assert fresh.get(Run, run_id) is None
+
+
+def test_admin_delete_of_an_active_run_fires_the_owners_callback_once(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.runs import callback as callback_module
+
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        callback_module, "_post", lambda url, payload: calls.append((url, payload))
+    )
+    install_fake_backend(FakeComputeBackend())
+    run = add_run(db, add_project(db, add_user(db)), RunStatus.RUNNING)
+    run.callback_url = "https://example.invalid/hook"
+    db.commit()
+    run_id = run.id
+
+    res = TestClient(app).delete(f"/admin/runs/{run_id}")
+
+    assert res.status_code == 200
+    assert calls == [
+        (
+            "https://example.invalid/hook",
+            {"run_id": str(run_id), "status": "CANCELLED"},
+        )
+    ]
 
 
 def test_admin_delete_unknown_run_is_404(app: FastAPI) -> None:

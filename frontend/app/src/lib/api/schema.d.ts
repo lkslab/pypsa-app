@@ -194,7 +194,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Run Admin
-         * @description Delete any run (admin only)
+         * @description Delete any run (admin only), sending an active run's completion callback.
          */
         delete: operations["delete_run_admin_api_v1_admin_runs__run_id__delete"];
         options?: never;
@@ -1572,6 +1572,9 @@ export interface paths {
         /**
          * Delete Run
          * @description Delete a run: settle it CANCELLED if still active, then remove the row.
+         *
+         *     A run settled here sends its completion callback (status ``CANCELLED``) after the
+         *     response, so the row may already be gone when the listener receives it.
          */
         delete: operations["delete_run_api_v1_runs__run_id__delete"];
         options?: never;
