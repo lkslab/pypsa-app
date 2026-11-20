@@ -1,8 +1,8 @@
 {
   "provenance": {
     "source": "pypsa-eur config/plotting.default.yaml (tech_colors, nice_names) at the workflows/pypsa-eur pointer",
-    "commit": "0abdceb5798c641a859fa0dbc8ba61db13f9cc06",
-    "date": "2026-11-04"
+    "commit": "429cfff32c2b438c676a92afcc7ebcb69ab75d6e",
+    "date": "2026-11-18"
   },
   "carriers": {
     "AC": {
