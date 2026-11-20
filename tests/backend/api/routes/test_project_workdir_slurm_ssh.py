@@ -116,7 +116,7 @@ def test_remote_file_is_listed_fetched_linked_and_shared_across_projects(
     dl = client.get(f"{API}/projects/{first}/workdir/resources/x.nc", headers=JSON)
     assert dl.status_code == 200, dl.text
     assert dl.content == CONTENT
-    obj = store_dir() / "objects" / DIGEST[:2] / DIGEST
+    obj = store_dir() / "tier" / "objects" / DIGEST[:2] / DIGEST
     assert obj.read_bytes() == CONTENT
     link = project_dir(Project(id=uuid.UUID(first), name="p")) / "resources/x.nc"
     assert link.is_symlink()

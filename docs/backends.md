@@ -255,7 +255,9 @@ and fetched through the link (`rsync --copy-links`).
 #### The shared output cache
 
 Snakemake's output cache goes through the `pypsa-app` storage plugin, which the run wrapper
-binds to a tier root: `<remote_root>/.cache` on a cluster, the content store on the hub.
+binds to a tier root: `<remote_root>/.cache` on a cluster, `<STORE_DIR>/tier` on the hub.
+The hub tier is one directory beside the store's `.views/`, so a run VM binds it as one
+mount and its renames out of `tmp/` stay on one filesystem.
 The plugin claims `pypsa-app://` and, in this phase, takes only an empty host. Entries
 are stored by content, so two keys with the same bytes cost one copy. The layout under the
 tier root is the contract a storage plugin or bucket reads:
@@ -346,7 +348,7 @@ demand:
   live, a file not on the hub answers 409 `live`.
 
 A fetched file lands in the hub's content-addressed store at
-`<STORE_DIR>/objects/<aa>/<sha256>`, which defaults to a directory inside the data
+`<STORE_DIR>/tier/objects/<aa>/<sha256>`, which defaults to a directory inside the data
 directory. Objects are immutable, and nothing deletes a store object, a
 mirror file or a cluster file. The workdir path becomes a symlink to the object, so a
 second project holding the same bytes links to it without another transfer. If the

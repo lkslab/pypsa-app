@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from microsandbox import HostPermissions, MountConfig, MountKind
 
 from runner import control
-from runner.caching import TIER_SUBDIRS, objects_path
+from runner.caching import objects_path, tier_root
 from runner.calls.policy import LIVE_WRITABLE_DIRS, MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
@@ -204,9 +204,8 @@ def run_volumes(
     )
     volumes.update(env_store_mounts(pixi.envs_dir, settings.cache_quota_mib))
     if cache_dir is not None:
-        for sub in TIER_SUBDIRS:
-            tier = str(Path(cache_dir) / sub)
-            volumes[tier] = cache_mount(tier, settings.cache_quota_mib)
+        # One bind, so the plugin's renames out of `tmp` stay on one filesystem.
+        volumes[cache_dir] = cache_mount(cache_dir, settings.cache_quota_mib)
     if legacy_cache_dir is not None:
         legacy_output = str(Path(legacy_cache_dir) / LEGACY_OUTPUT_CACHE_SUBDIR)
         if Path(legacy_output).is_dir():
@@ -300,7 +299,7 @@ def dryrun_volumes(
         download_cache_mounts(settings.download_cache_dir, settings.cache_quota_mib)
     )
     if settings.store_dir is not None:
-        objects_dir = objects_path(settings.store_dir)
+        objects_dir = objects_path(tier_root(settings.store_dir))
         volumes[objects_dir] = cache_mount(
             objects_dir, settings.cache_quota_mib, readonly=True
         )

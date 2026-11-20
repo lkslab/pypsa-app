@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from runner.caching import SNAKEMAKE_CACHE_DIRNAME
+from runner.caching import SNAKEMAKE_CACHE_DIRNAME, tier_root
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.models import vm_headroom_mib
 from runner.pixi import PixiLayout
@@ -28,7 +28,7 @@ _CACHE_DIR_FIELDS = ("store_dir", "pixi_dir", "download_cache_dir")
 class VmSettings(BaseSettings):
     """The exec host's `VM_*` surface: image, sizing per job class, shared caches.
 
-    `store_dir` is also the tier root of the output cache, see
+    `store_dir` also holds the output cache's tier root, see
     `ExecHostSettings.runner_config`.
     """
 
@@ -97,8 +97,8 @@ class VmSettings(BaseSettings):
         default=None,
         description=(
             "Absolute path to the run-files store volume: the content store and the "
-            "shared output cache's tier root, the root the tool VM sees a "
-            "per-project view of beside the legacy Snakemake cache. Required "
+            "shared output cache's tier root under `tier/`, the root the tool VM "
+            "sees a per-project view of beside the legacy Snakemake cache. Required "
             "under `EXEC_RUNTIME=microvm`, the exec host refuses to start without it."
         ),
         json_schema_extra={"category": _VM_CATEGORY},
@@ -301,7 +301,9 @@ class ExecHostSettings(BaseSettings):
             default_snakemake_args=list(DEFAULT_SNAKEMAKE_ARGS),
             pixi_path=self.pixi_path,
             launch_timeout=self.launch_timeout,
-            cache_dir=vm.store_dir or self.legacy_cache_dir,
+            cache_dir=tier_root(vm.store_dir)
+            if vm.store_dir
+            else self.legacy_cache_dir,
             pixi=vm.pixi_layout or PixiLayout.from_root(f"{self.projects_root}/.pixi"),
             install_timeout=vm.install_timeout,
         )
