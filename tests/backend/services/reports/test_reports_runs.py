@@ -540,7 +540,11 @@ async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdi
     await _running_cell(report_id)
     (run,) = _rows(report_id)
 
-    await delete_project(db, editor_access(project, role=ProjectRole.OWNER))
+    await delete_project(
+        db,
+        editor_access(project, role=ProjectRole.OWNER),
+        add_task=lambda *_a, **_k: None,
+    )
 
     await _until(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert not workdir.exists()

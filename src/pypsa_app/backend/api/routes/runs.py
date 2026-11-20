@@ -219,13 +219,20 @@ def cancel_run(
 
 @router.delete("/{run_id}")
 async def delete_run(
+    background_tasks: BackgroundTasks,
     auth: Annotated[Authorized[Run], Depends(require_run)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Delete a run: settle it CANCELLED if still active, then remove the row."""
+    """Delete a run: settle it CANCELLED if still active, then remove the row.
+
+    A run settled here sends its completion callback (status ``CANCELLED``) after the
+    response, so the row may already be gone when the listener receives it.
+    """
     run = auth.model
     run_id = str(run.id)
-    response = await control.delete_run(db, auth.access, run)
+    response = await control.delete_run(
+        db, auth.access, run, add_task=background_tasks.add_task
+    )
 
     logger.info(
         "Run removed",

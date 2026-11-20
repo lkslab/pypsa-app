@@ -299,6 +299,41 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
     assert calls[0][1]["status"] == "CANCELLED"
 
 
+def test_delete_of_an_active_run_fires_the_callback_once(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.runs import callback as callback_module
+
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        callback_module, "_post", lambda url, payload: calls.append((url, payload))
+    )
+    project = add_project(db, admin_user(db))
+    b = _add_hpc_backend(db)
+    install_fake_backend(FakeComputeBackend())
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=b.id,
+        project_id=project.id,
+        workflow="pypsa-eur",
+        status=RunStatus.RUNNING,
+        callback_url="https://example.invalid/hook",
+    )
+    db.add(run)
+    db.commit()
+    run_id = run.id
+
+    res = TestClient(app).delete(f"/runs/{run_id}")
+
+    assert res.status_code == 200
+    assert calls == [
+        (
+            "https://example.invalid/hook",
+            {"run_id": str(run_id), "status": "CANCELLED"},
+        )
+    ]
+
+
 def test_delete_calls_the_backend_removes_job_rows_and_storage(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

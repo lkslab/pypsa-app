@@ -1,4 +1,7 @@
-"""A recording callback sender for tests."""
+"""A recording callback sender and background-task queue for tests."""
+
+import inspect
+from collections.abc import Callable
 
 from pypsa_app.backend.services.runs import callback
 from pypsa_app.backend.services.runs.callback import PendingCallback
@@ -24,3 +27,19 @@ def record_callbacks() -> RecordingSender:
     recorder = RecordingSender()
     callback.sender.install(recorder)
     return recorder
+
+
+class TaskQueue:
+    """A recording ``add_task`` whose queued calls run on demand."""
+
+    def __init__(self) -> None:
+        self.tasks: list[tuple[Callable[..., object], tuple[object, ...]]] = []
+
+    def add_task(self, func: Callable[..., object], *args: object) -> None:
+        self.tasks.append((func, args))
+
+    async def run(self) -> None:
+        for func, args in self.tasks:
+            result = func(*args)
+            if inspect.isawaitable(result):
+                await result

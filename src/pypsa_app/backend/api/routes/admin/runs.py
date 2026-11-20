@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -32,9 +32,12 @@ def list_all_runs(
 
 @router.delete("/runs/{run_id}")
 async def delete_run_admin(
+    background_tasks: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_admin)],
     auth: Annotated[Authorized[Run], Depends(require_run)],
 ) -> MessageResponse:
-    """Delete any run (admin only)"""
-    return await control.admin_delete_run(db, admin, auth.model)
+    """Delete any run (admin only), sending an active run's completion callback."""
+    return await control.admin_delete_run(
+        db, admin, auth.model, add_task=background_tasks.add_task
+    )

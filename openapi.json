@@ -9052,7 +9052,7 @@
   },
   "/api/v1/admin/runs/{run_id}": {
    "delete": {
-    "description": "Delete any run (admin only)",
+    "description": "Delete any run (admin only), sending an active run's completion callback.",
     "operationId": "delete_run_admin_api_v1_admin_runs__run_id__delete",
     "parameters": [
      {
@@ -13567,7 +13567,7 @@
   },
   "/api/v1/runs/{run_id}": {
    "delete": {
-    "description": "Delete a run: settle it CANCELLED if still active, then remove the row.",
+    "description": "Delete a run: settle it CANCELLED if still active, then remove the row.\n\nA run settled here sends its completion callback (status ``CANCELLED``) after the\nresponse, so the row may already be gone when the listener receives it.",
     "operationId": "delete_run_api_v1_runs__run_id__delete",
     "parameters": [
      {

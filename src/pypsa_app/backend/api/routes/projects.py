@@ -7,7 +7,7 @@ one. Server mode never mounts it.
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Form, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
     StreamingResponse,
@@ -130,6 +130,7 @@ def update_project_endpoint(
 
 @router.delete("/{project_id}")
 async def delete_project(
+    background_tasks: BackgroundTasks,
     auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
@@ -138,7 +139,9 @@ async def delete_project(
     A registered project's directory is the user's, so deleting one removes
     the rows and the app-owned `.pypsa-app/` inside it, nothing else.
     """
-    return await delete.delete_project(db, auth.access)
+    return await delete.delete_project(
+        db, auth.access, add_task=background_tasks.add_task
+    )
 
 
 @local_router.post("/register", status_code=201)
