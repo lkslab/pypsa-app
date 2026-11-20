@@ -519,6 +519,24 @@ async def test_ensure_env_sends_lock_files_byte_for_byte(
     assert (rig.env_dir / "pixi.lock").read_bytes() == data
 
 
+async def test_ensure_env_extracts_the_path_dependency_tree(
+    make_transport: Callable[..., SlurmSshTransport], rig: EnvRig
+) -> None:
+    rig.place_pixi()
+    (rig.workdir / "pixi.toml").write_text(
+        '[pypi-dependencies]\nx = { path = "vendor/x" }\n'
+    )
+    (rig.workdir / "vendor" / "x" / "src").mkdir(parents=True)
+    (rig.workdir / "vendor" / "x" / "src" / "x.py").write_text("a = 1\n")
+    rig.hash = lock_hash(rig.workdir)
+    rig.env_dir = rig.remote_root / "envs" / str(rig.hash)
+
+    await make_transport().ensure_env(str(rig.workdir))
+
+    assert (rig.env_dir / "vendor" / "x" / "src" / "x.py").read_text() == "a = 1\n"
+    assert (rig.env_dir / "pixi.toml").is_file()
+
+
 async def test_ensure_env_an_unmakeable_envs_dir_fails_fast(
     make_transport: Callable[..., SlurmSshTransport], rig: EnvRig
 ) -> None:

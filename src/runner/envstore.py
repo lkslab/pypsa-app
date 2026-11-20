@@ -19,6 +19,7 @@ from runner.pixi import (
     LOCK_FILES,
     REASON_NO_LOCKFILE,
     PixiLayout,
+    env_files,
     lock_hash,
 )
 
@@ -59,7 +60,7 @@ def discard_project_env(workdir: Path) -> None:
 
 
 def _refuse_symlinked_locks(workdir: Path) -> None:
-    """Raise `EnvInstallError` when a lock file is a symlink.
+    """Raise `EnvInstallError` when an env file is a symlink.
 
     A tool call can plant one through the workdir, and the host would then
     copy its target into the store every VM mounts.
@@ -68,6 +69,7 @@ def _refuse_symlinked_locks(workdir: Path) -> None:
         if (workdir / name).is_symlink():
             msg = f"{name} in the workflow is a symlink; refusing to install from it"
             raise EnvInstallError(msg)
+    env_files(workdir)  # refuses a symlink under a path dependency
 
 
 def _rmtree(path: Path) -> None:
@@ -197,6 +199,6 @@ class EnvStore:
     def _prepare(source: Path, env_dir: Path) -> None:
         _rmtree(env_dir)
         env_dir.mkdir(parents=True)
-        for name in LOCK_FILES:
-            if (source / name).is_file():
-                shutil.copy2(source / name, env_dir / name)
+        for name in env_files(source):
+            (env_dir / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / name, env_dir / name)
