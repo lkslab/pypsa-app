@@ -251,6 +251,8 @@ class Run(Base):
     )
 
     callback_url: Mapped[str | None] = mapped_column(String(512))
+    # sha256 hex of the run's store bearer token, never the token itself.
+    store_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
 
     # Job metadata (synced from the backend)
     git_sha: Mapped[str | None] = mapped_column(String(40))

@@ -4170,6 +4170,58 @@
     "title": "PieSlice",
     "type": "object"
    },
+   "PointerResponse": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/StoreFile"
+      },
+      "title": "Files",
+      "type": "array"
+     }
+    },
+    "required": [
+     "files",
+     "created_at"
+    ],
+    "title": "PointerResponse",
+    "type": "object"
+   },
+   "PointerWrite": {
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/StoreFile"
+      },
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "title": "PointerWrite",
+    "type": "object"
+   },
+   "PointerWritten": {
+    "properties": {
+     "written": {
+      "title": "Written",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "written"
+    ],
+    "title": "PointerWritten",
+    "type": "object"
+   },
    "ProjectContentsResponse": {
     "description": "Everything a project holds, the blast radius a delete would take.",
     "properties": {
@@ -7386,6 +7438,33 @@
     ],
     "type": "string"
    },
+   "StoreFile": {
+    "description": "One blob of a pointer; ``path`` is empty for a single-file pointer.",
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "path": {
+      "maxLength": 512,
+      "title": "Path",
+      "type": "string"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "path",
+     "hash",
+     "size"
+    ],
+    "title": "StoreFile",
+    "type": "object"
+   },
    "TableData": {
     "description": "A tidy table in frame order: columns, row-major cells and the encoding.\n\nTimestamps are ISO strings, missing and non-finite numbers `null`. Nothing\nis sorted or pivoted: the duration curve sorts and the heatmap pivots on\nthe client.",
     "properties": {
@@ -7640,6 +7719,148 @@
      "message_id"
     ],
     "title": "TurnStartedResponse",
+    "type": "object"
+   },
+   "UploadComplete": {
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/components/schemas/UploadPart"
+      },
+      "maxItems": 10000,
+      "title": "Parts",
+      "type": "array"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     },
+     "upload_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Upload Id"
+     }
+    },
+    "required": [
+     "hash",
+     "size"
+    ],
+    "title": "UploadComplete",
+    "type": "object"
+   },
+   "UploadMultipart": {
+    "properties": {
+     "part_size": {
+      "title": "Part Size",
+      "type": "integer"
+     },
+     "state": {
+      "const": "multipart",
+      "default": "multipart",
+      "title": "State",
+      "type": "string"
+     },
+     "upload_id": {
+      "title": "Upload Id",
+      "type": "string"
+     },
+     "urls": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Urls",
+      "type": "array"
+     }
+    },
+    "required": [
+     "upload_id",
+     "part_size",
+     "urls"
+    ],
+    "title": "UploadMultipart",
+    "type": "object"
+   },
+   "UploadPart": {
+    "properties": {
+     "etag": {
+      "title": "Etag",
+      "type": "string"
+     },
+     "number": {
+      "maximum": 10000.0,
+      "minimum": 1.0,
+      "title": "Number",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "number",
+     "etag"
+    ],
+    "title": "UploadPart",
+    "type": "object"
+   },
+   "UploadPresent": {
+    "properties": {
+     "state": {
+      "const": "present",
+      "default": "present",
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "title": "UploadPresent",
+    "type": "object"
+   },
+   "UploadRequest": {
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "hash",
+     "size"
+    ],
+    "title": "UploadRequest",
+    "type": "object"
+   },
+   "UploadSingle": {
+    "properties": {
+     "state": {
+      "const": "single",
+      "default": "single",
+      "title": "State",
+      "type": "string"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "title": "UploadSingle",
     "type": "object"
    },
    "UserCreate": {
@@ -13940,6 +14161,234 @@
     "summary": "Patch Agent Model",
     "tags": [
      "settings"
+    ]
+   }
+  },
+  "/api/v1/store/objects/{digest}": {
+   "get": {
+    "description": "Redirect to a presigned GET of a published blob.",
+    "operationId": "get_object_api_v1_store_objects__digest__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "digest",
+      "required": true,
+      "schema": {
+       "pattern": "^[0-9a-f]{64}$",
+       "title": "Digest",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "307": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Object",
+    "tags": [
+     "store"
+    ]
+   }
+  },
+  "/api/v1/store/pointers/{name}": {
+   "get": {
+    "description": "The files a store name points at.",
+    "operationId": "get_pointer_api_v1_store_pointers__name__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "maxLength": 255,
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PointerResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Pointer",
+    "tags": [
+     "store"
+    ]
+   },
+   "put": {
+    "description": "Record a pointer for a run, first writer wins.",
+    "operationId": "put_pointer_api_v1_store_pointers__name__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "maxLength": 255,
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PointerWrite"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PointerWritten"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Pointer",
+    "tags": [
+     "store"
+    ]
+   }
+  },
+  "/api/v1/store/uploads": {
+   "post": {
+    "description": "Negotiate how to upload a blob.",
+    "operationId": "post_upload_api_v1_store_uploads_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UploadRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/UploadPresent"
+          },
+          {
+           "$ref": "#/components/schemas/UploadSingle"
+          },
+          {
+           "$ref": "#/components/schemas/UploadMultipart"
+          }
+         ],
+         "title": "Response Post Upload Api V1 Store Uploads Post"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Upload",
+    "tags": [
+     "store"
+    ]
+   }
+  },
+  "/api/v1/store/uploads/complete": {
+   "post": {
+    "description": "Finish an upload and verify the stored size.",
+    "operationId": "post_upload_complete_api_v1_store_uploads_complete_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UploadComplete"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UploadPresent"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Upload Complete",
+    "tags": [
+     "store"
     ]
    }
   },

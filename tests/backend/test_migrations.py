@@ -98,6 +98,33 @@ def test_the_revision_reproduces_the_study_tables_and_the_dropped_columns(
     assert run_fks["studies"] == "SET NULL"
 
 
+def test_the_revision_reproduces_the_store_pointer_table_and_token_column(
+    db_engine: Engine,
+) -> None:
+    run_migrations()
+    inspector = inspect(db_engine)
+
+    assert {c["name"] for c in inspector.get_columns("store_pointers")} == {
+        "id",
+        "tier",
+        "key",
+        "hash",
+        "size",
+        "producer_run_id",
+        "created_at",
+    }
+    assert "store_token_hash" in {c["name"] for c in inspector.get_columns("runs")}
+    unique = {
+        tuple(u["column_names"])
+        for u in inspector.get_unique_constraints("store_pointers")
+    }
+    assert ("tier", "key") in unique
+    assert {
+        fk["referred_table"]: fk["options"].get("ondelete")
+        for fk in inspector.get_foreign_keys("store_pointers")
+    } == {"runs": "SET NULL"}
+
+
 def test_verify_schema_flags_a_stray_column(db_engine: Engine) -> None:
     run_migrations()
     with db_engine.begin() as conn:

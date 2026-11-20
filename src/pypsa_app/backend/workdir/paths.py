@@ -9,6 +9,8 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.bucket import bucket
+from pypsa_app.backend.bucket.tiered import TieredStore
 from pypsa_app.backend.errors import ConflictError, ErrorCode
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.record import (
@@ -17,7 +19,7 @@ from pypsa_app.backend.workdir.record import (
     is_record_dir,
 )
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
-from runner.contentstore import DirectoryStore
+from runner.contentstore import DirectoryStore, Store
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -59,9 +61,11 @@ def store_dir() -> Path:
     return settings.store_path
 
 
-def content_store() -> DirectoryStore:
-    """The hub's content-addressed store of fetched run files."""
-    return DirectoryStore(store_dir())
+def content_store() -> Store:
+    """The hub's content-addressed store, tiered over the bucket when one is set."""
+    local = DirectoryStore(store_dir())
+    shared = bucket()
+    return local if shared is None else TieredStore(local, shared)
 
 
 def snakemake_cache_dir() -> Path:

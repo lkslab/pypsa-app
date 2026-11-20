@@ -27,6 +27,7 @@ from pypsa_app.backend.api.routes import (
     projects,
     reports,
     runs,
+    store,
     version,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
@@ -109,6 +110,10 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     )
     if settings.runs_enabled:
         api.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
+    if settings.store_bucket_enabled:
+        api.include_router(
+            store.router, prefix=f"{API_V1_PREFIX}/store", tags=["store"]
+        )
     # Each turn gates on the per-request capability.
     api.include_router(agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"])
     app.include_router(api)

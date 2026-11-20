@@ -1788,6 +1788,90 @@ export interface paths {
         patch: operations["patch_agent_model_api_v1_settings_agent_models_patch"];
         trace?: never;
     };
+    "/api/v1/store/objects/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Object
+         * @description Redirect to a presigned GET of a published blob.
+         */
+        get: operations["get_object_api_v1_store_objects__digest__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/pointers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pointer
+         * @description The files a store name points at.
+         */
+        get: operations["get_pointer_api_v1_store_pointers__name__get"];
+        /**
+         * Put Pointer
+         * @description Record a pointer for a run, first writer wins.
+         */
+        put: operations["put_pointer_api_v1_store_pointers__name__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Upload
+         * @description Negotiate how to upload a blob.
+         */
+        post: operations["post_upload_api_v1_store_uploads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/uploads/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Upload Complete
+         * @description Finish an upload and verify the stored size.
+         */
+        post: operations["post_upload_complete_api_v1_store_uploads_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/version/": {
         parameters: {
             query?: never;
@@ -3452,6 +3536,26 @@ export interface components {
             /** Value */
             value: number;
         };
+        /** PointerResponse */
+        PointerResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Files */
+            files: components["schemas"]["StoreFile"][];
+        };
+        /** PointerWrite */
+        PointerWrite: {
+            /** Files */
+            files: components["schemas"]["StoreFile"][];
+        };
+        /** PointerWritten */
+        PointerWritten: {
+            /** Written */
+            written: boolean;
+        };
         /**
          * ProjectContentsResponse
          * @description Everything a project holds, the blast radius a delete would take.
@@ -4679,6 +4783,18 @@ export interface components {
         /** @enum {string} */
         Step: "all" | "M" | "W" | "D" | "snapshot";
         /**
+         * StoreFile
+         * @description One blob of a pointer; ``path`` is empty for a single-file pointer.
+         */
+        StoreFile: {
+            /** Hash */
+            hash: string;
+            /** Path */
+            path: string;
+            /** Size */
+            size: number;
+        };
+        /**
          * TableData
          * @description A tidy table in frame order: columns, row-major cells and the encoding.
          *
@@ -4803,6 +4919,66 @@ export interface components {
              * Format: uuid
              */
             message_id: string;
+        };
+        /** UploadComplete */
+        UploadComplete: {
+            /** Hash */
+            hash: string;
+            /** Parts */
+            parts?: components["schemas"]["UploadPart"][];
+            /** Size */
+            size: number;
+            /** Upload Id */
+            upload_id?: string | null;
+        };
+        /** UploadMultipart */
+        UploadMultipart: {
+            /** Part Size */
+            part_size: number;
+            /**
+             * State
+             * @default multipart
+             * @constant
+             */
+            state: "multipart";
+            /** Upload Id */
+            upload_id: string;
+            /** Urls */
+            urls: string[];
+        };
+        /** UploadPart */
+        UploadPart: {
+            /** Etag */
+            etag: string;
+            /** Number */
+            number: number;
+        };
+        /** UploadPresent */
+        UploadPresent: {
+            /**
+             * State
+             * @default present
+             * @constant
+             */
+            state: "present";
+        };
+        /** UploadRequest */
+        UploadRequest: {
+            /** Hash */
+            hash: string;
+            /** Size */
+            size: number;
+        };
+        /** UploadSingle */
+        UploadSingle: {
+            /**
+             * State
+             * @default single
+             * @constant
+             */
+            state: "single";
+            /** Url */
+            url: string;
         };
         /**
          * UserCreate
@@ -8440,6 +8616,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentModelsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_object_api_v1_store_objects__digest__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_pointer_api_v1_store_pointers__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_pointer_api_v1_store_pointers__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PointerWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointerWritten"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_upload_api_v1_store_uploads_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadPresent"] | components["schemas"]["UploadSingle"] | components["schemas"]["UploadMultipart"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_upload_complete_api_v1_store_uploads_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadComplete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadPresent"];
                 };
             };
             /** @description Validation Error */

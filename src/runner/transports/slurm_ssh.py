@@ -561,12 +561,22 @@ class SlurmSshTransport(Transport):
         )
 
     async def write_file(
-        self, path: str, content: str, *, executable: bool = False
+        self,
+        path: str,
+        content: str,
+        *,
+        executable: bool = False,
+        private: bool = False,
     ) -> None:
         target = await self._remote(path)
         remote = shlex.quote(target)
         parent = shlex.quote(posixpath.dirname(target))
-        command = f"mkdir -p {parent} && cat > {remote}"
+        if private:
+            command = (
+                f"mkdir -p {parent} && rm -f {remote} && (umask 077; cat > {remote})"
+            )
+        else:
+            command = f"mkdir -p {parent} && cat > {remote}"
         if executable:
             command += f" && chmod 755 {remote}"
         await self._session.run(command, stdin=content.encode())

@@ -260,6 +260,8 @@ def index(db: Session, project: Project, dir: str) -> DoorListing:  # noqa: A002
 
 @dataclass
 class Pending:
+    """A file still to arrive."""
+
     entry: ManifestEntry
 
 
@@ -318,7 +320,7 @@ def _classify(
         if placed is not None:
             size = placed.stat().st_size if placed.is_file() else None
             out.append(FileState(entry.path, "present", size=size))
-        elif entry.hash and store.has(entry.hash):
+        elif entry.hash and store.holds(entry.hash):
             out.append(Ready(entry, entry.hash))
         else:
             out.append(Pending(entry))
@@ -415,6 +417,42 @@ def triage(planned: list[FileState | Ready | Pending], fills: list[FileFill]) ->
     return t
 
 
+async def _pull_without_backend(
+    db: Session,
+    detached: Project,
+    project: Project,
+    store: Store,
+    source: str,
+    entries: list[ManifestEntry],
+    *,
+    background: bool,
+) -> dict[str, FileState]:
+    """States for a source with no usable backend, where only the bucket delivers.
+
+    Every hashed entry goes to the claim, which finds the bucket holding it or not.
+    Without a shared tier nothing can deliver, so every entry answers `missing`.
+    """
+    out = {e.path: FileState(e.path, "missing", source=e.source) for e in entries}
+    hashed = [e for e in entries if e.hash]
+    if not hashed or not store.shared:
+        return out
+    if background:
+        fill = start_fill(db, project, source, hashed)
+        out.update({e.path: _joined(fill, e) for e in hashed})
+    else:
+        out.update(
+            await fetch_entries(
+                detached,
+                None,
+                hashed,
+                store,
+                claim_wait=settings.files_claim_wait,
+                running_id=lambda: current_run_id(db, project),
+            )
+        )
+    return out
+
+
 async def materialize(
     db: Session,
     project: Project,
@@ -467,7 +505,15 @@ async def materialize(
         backend = usable_backend(db, source)
         if backend is None:
             results.update(
-                {e.path: FileState(e.path, "missing", source=source) for e in entries}
+                await _pull_without_backend(
+                    db,
+                    detached,
+                    project,
+                    store,
+                    source,
+                    entries,
+                    background=background,
+                )
             )
         elif background:
             fill = start_fill(db, project, source, entries)

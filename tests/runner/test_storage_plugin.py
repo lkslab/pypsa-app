@@ -12,6 +12,7 @@ import stat
 import sys
 import time
 import types
+import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -32,6 +33,14 @@ from runner.plugin.snakemake_storage_plugin_pypsa_app import (
     StorageProvider,
     StorageProviderSettings,
 )
+from runner.plugin.snakemake_storage_plugin_pypsa_app.remote import (
+    Entry,
+    Refused,
+    StoreClient,
+    Unreachable,
+    base_url,
+)
+from tests.support.fakes.storeapi import FakeStoreApi
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,16 +58,16 @@ def _blob(root: Path, data: bytes) -> Path:
     return root / "objects" / digest[:2] / digest
 
 
-def _provider(root: Path, prefix: Path) -> StorageProvider:
+def _provider(root: Path, prefix: Path, token: str | None = None) -> StorageProvider:
     return StorageProvider(
         local_prefix=prefix,
         logger=logging.getLogger("test"),
-        settings=StorageProviderSettings(root=str(root)),
+        settings=StorageProviderSettings(root=str(root), token=token),
     )
 
 
-def _object(provider: StorageProvider, name: str, local: Path):
-    obj = provider.object(f"pypsa-app:///{name}")
+def _object(provider: StorageProvider, name: str, local: Path, host: str = ""):
+    obj = provider.object(f"pypsa-app://{host}/{name}")
     obj.set_local_path(local)
     return obj
 
@@ -263,10 +272,16 @@ def test_query_validation() -> None:
     # The cache location Snakemake infers the provider from.
     assert StorageProvider.is_valid_query("pypsa-app://")
     assert not StorageProvider.is_valid_query(f"pypsa-app:///a/{KEY}.nc")
-    host = StorageProvider.is_valid_query(f"pypsa-app://hub/{KEY}.nc")
-    assert not host
-    assert "needs the shared tier" in (host.reason or "")
+    assert StorageProvider.is_valid_query(f"pypsa-app://hub/{KEY}.nc")
+    assert StorageProvider.is_valid_query("pypsa-app://hub")
+    assert StorageProvider.is_valid_query(f"pypsa-app://127.0.0.1:8000/{KEY}.nc")
+    userinfo = StorageProvider.is_valid_query(f"pypsa-app://user:pw@hub/{KEY}.nc")
+    assert not userinfo
+    assert "userinfo" in (userinfo.reason or "")
     assert not StorageProvider.is_valid_query(f"s3:///{KEY}.nc")
+    bad_port = StorageProvider.is_valid_query(f"pypsa-app://hub:abc/{KEY}.nc")
+    assert not bad_port
+    assert "port" in (bad_port.reason or "")
 
 
 def test_multi_output_keys_are_independent(provider, root, tmp_path, run) -> None:
@@ -300,3 +315,315 @@ def test_undecodable_pointer_propagates(provider, root, tmp_path, run) -> None:
     pointer.write_bytes(b"\xff\xfe")
     with pytest.raises(WorkflowError):
         run(_object(provider, f"{KEY}.nc", tmp_path / "o").managed_exists())
+
+
+TOKEN = "run-token"
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """The fake store installed as the process-wide urllib opener, restored after."""
+    fake = FakeStoreApi(token=TOKEN)
+    monkeypatch.setattr(urllib.request, "_opener", None)  # restored by monkeypatch
+    urllib.request.install_opener(urllib.request.build_opener(fake))
+    return fake
+
+
+@pytest.fixture
+def remote(api, root, tmp_path) -> StorageProvider:
+    return _provider(root, tmp_path / "prefix", token=TOKEN)
+
+
+def _retrieve(provider, name, dest, run, host):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    obj = _object(provider, name, dest, host)
+    if not run(obj.managed_exists()):
+        return False
+    run(obj.managed_retrieve())
+    return True
+
+
+def test_remote_file_hit_lands_in_local_tier(remote, api, root, tmp_path, run) -> None:
+    api.add_file(f"{KEY}.nc", b"remote payload")
+    dest = tmp_path / "wd" / "out.nc"
+
+    assert _retrieve(remote, f"{KEY}.nc", dest, run, api.host)
+
+    blob = _blob(root, b"remote payload")
+    assert stat.S_IMODE(blob.stat().st_mode) == 0o444
+    assert dest.is_symlink()
+    assert dest.readlink() == blob
+    assert dest.read_bytes() == b"remote payload"
+    assert (root / "index" / f"{KEY}.nc").read_text() == (
+        f"{_digest(b'remote payload')} 14\n"
+    )
+    assert not list((root / "tmp").iterdir())
+    assert all(auth is None for _m, _p, auth in api.calls("GET", "/api/v1/store/obj"))
+    assert all(auth is None for _m, _p, auth in api.calls("GET", "/s3/"))
+
+
+def test_remote_tree_hit(remote, api, root, tmp_path, run) -> None:
+    api.add_file(f"{KEY}", b"one", "a.txt")
+    api.add_file(f"{KEY}", b"two", "sub/b.txt")
+    dest = tmp_path / "wd" / "tree"
+
+    assert _retrieve(remote, KEY, dest, run, api.host)
+
+    assert (dest / "a.txt").read_bytes() == b"one"
+    assert (dest / "sub" / "b.txt").read_bytes() == b"two"
+    assert (dest / "sub" / "b.txt").is_symlink()
+    assert (root / "index" / KEY / "sub" / "b.txt").is_file()
+
+
+def test_remote_hash_mismatch_is_a_miss(remote, api, root, tmp_path, run) -> None:
+    digest = api.add_file(f"{KEY}.nc", b"good")
+    api.tamper[digest] = b"evil"
+    dest = tmp_path / "wd" / "out.nc"
+
+    assert not _retrieve(remote, f"{KEY}.nc", dest, run, api.host)
+
+    assert not (root / "objects").exists() or not list((root / "objects").rglob("*.*"))
+    assert not _blob(root, b"good").exists()
+    assert not (root / "index" / f"{KEY}.nc").exists()
+    assert not list((root / "tmp").iterdir())
+
+
+def test_partial_remote_tree_is_a_miss(remote, api, root, tmp_path, run) -> None:
+    api.add_file(KEY, b"one", "a.txt")
+    digest = api.add_file(KEY, b"two", "b.txt")
+    del api.blobs[digest]
+
+    assert not _retrieve(remote, KEY, tmp_path / "wd" / "t", run, api.host)
+
+    assert not (root / "index" / KEY).exists()
+    assert not list((root / "tmp").iterdir())
+
+
+def test_a_refused_lookup_is_a_miss(remote, api, tmp_path, run) -> None:
+    api.fail = 422
+
+    assert not _retrieve(remote, KEY, tmp_path / "wd" / "t", run, api.host)
+
+    assert not remote.offline
+
+
+def test_a_tree_with_an_unreadable_pointer_is_not_published(
+    remote, api, root, tmp_path
+) -> None:
+    out = tmp_path / "tree"
+    out.mkdir()
+    (out / "a.txt").write_bytes(b"one")
+    (out / "b.txt").write_bytes(b"two")
+    obj = _object(remote, KEY, out, api.host)
+    (root / "index" / KEY).mkdir(parents=True)
+    (root / "index" / KEY / "a.txt").write_text(f"{_digest(b'one')} 3\n")
+    (root / "index" / KEY / "b.txt").write_text("garbage\n")
+
+    obj._publish()
+
+    assert KEY not in api.pointers
+    assert not api.calls("PUT", "/api/v1/store/pointers/")
+
+
+def test_store_uploads_single_then_writes_pointer(remote, api, tmp_path, run) -> None:
+    out = tmp_path / "out.nc"
+    out.write_bytes(b"payload")
+
+    _store_remote(remote, api, f"{KEY}.nc", out, run)
+
+    assert api.blobs[_digest(b"payload")] == b"payload"
+    assert api.pointers[f"{KEY}.nc"] == [
+        {"path": "", "hash": _digest(b"payload"), "size": 7}
+    ]
+    assert out.is_symlink()
+    order = [(m, p) for m, p, _a in api.requests]
+    assert order.index(("PUT", f"/s3/{_digest(b'payload')}")) < order.index(
+        ("PUT", f"/api/v1/store/pointers/{KEY}.nc")
+    )
+
+
+def _store_remote(provider, api, name, local, run):
+    run(_object(provider, name, local, api.host).managed_store())
+
+
+def test_store_uploads_multipart(remote, api, tmp_path, run) -> None:
+    api.part_size = 4
+    out = tmp_path / "out.nc"
+    out.write_bytes(b"0123456789")
+
+    _store_remote(remote, api, f"{KEY}.nc", out, run)
+
+    assert api.blobs[_digest(b"0123456789")] == b"0123456789"
+    assert len(api.calls("PUT", "/s3/")) == 3
+    assert f"{KEY}.nc" in api.pointers
+
+
+def test_store_of_present_blob_skips_the_put(remote, api, tmp_path, run) -> None:
+    api.add_file("other.nc", b"payload")
+    out = tmp_path / "out.nc"
+    out.write_bytes(b"payload")
+
+    _store_remote(remote, api, f"{KEY}.nc", out, run)
+
+    assert not api.calls("PUT", "/s3/")
+    assert f"{KEY}.nc" in api.pointers
+
+
+def test_store_without_token_makes_no_remote_call(api, root, tmp_path, run) -> None:
+    provider = _provider(root, tmp_path / "prefix")
+    out = tmp_path / "out.nc"
+    out.write_bytes(b"payload")
+
+    _store_remote(provider, api, f"{KEY}.nc", out, run)
+
+    assert not api.requests
+    assert _blob(root, b"payload").exists()
+
+
+def test_store_tree_writes_one_pointer(remote, api, tmp_path, run) -> None:
+    out = tmp_path / "tree"
+    (out / "sub").mkdir(parents=True)
+    (out / "a.txt").write_bytes(b"one")
+    (out / "sub" / "b.txt").write_bytes(b"two")
+
+    _store_remote(remote, api, KEY, out, run)
+
+    assert {f["path"] for f in api.pointers[KEY]} == {"a.txt", "sub/b.txt"}
+
+
+def test_unreachable_host_warns_once(api, root, tmp_path, run, caplog) -> None:
+    host = "127.0.0.1:1"  # not the fake's host, so the handler refuses the connection
+    provider = _provider(root, tmp_path / "prefix", token=TOKEN)
+    caplog.set_level(logging.WARNING, logger="test")
+
+    assert not _retrieve(provider, f"{KEY}.nc", tmp_path / "wd" / "a.nc", run, host)
+    assert not _retrieve(
+        provider, f"{OTHER_KEY}.nc", tmp_path / "wd" / "b.nc", run, host
+    )
+    out = tmp_path / "out.nc"
+    out.write_bytes(b"payload")
+    run(_object(provider, f"{KEY}.nc", out, host).managed_store())
+    run(_object(provider, f"{OTHER_KEY}.nc", out, host).managed_store())
+
+    assert _blob(root, b"payload").exists()
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+
+
+def test_server_error_is_unreachable(api, tmp_path) -> None:
+    api.fail = 503
+    client = StoreClient(api.host, TOKEN)
+    with pytest.raises(Unreachable):
+        client.lookup(KEY)
+    with pytest.raises(Unreachable):
+        client.fetch(_digest(b"x"), tmp_path / "x")
+
+
+def test_missing_blob_is_a_miss_not_offline(remote, api, root, tmp_path, run) -> None:
+    digest = api.add_file(f"{KEY}.nc", b"gone")
+    del api.blobs[digest]
+
+    assert not _retrieve(remote, f"{KEY}.nc", tmp_path / "wd" / "a.nc", run, api.host)
+
+    assert not remote.offline
+    api.add_file(f"{OTHER_KEY}.nc", b"here")
+    assert _retrieve(remote, f"{OTHER_KEY}.nc", tmp_path / "wd" / "b.nc", run, api.host)
+
+
+def test_fetch_follows_the_redirect_without_credentials(api, tmp_path) -> None:
+    digest = api.add_file("n", b"data")
+    StoreClient(api.host, TOKEN).fetch(digest, tmp_path / "x")
+
+    assert (tmp_path / "x").read_bytes() == b"data"
+    assert [m for m, _p, _a in api.requests] == ["GET", "GET"]
+    assert all(auth is None for _m, _p, auth in api.requests)
+
+
+def test_pointer_conflict_returns_false(api) -> None:
+    api.add_file("n", b"one")
+    client = StoreClient(api.host, TOKEN)
+    other = Entry("", _digest(b"two"), 3)
+    api.blobs[other.hash] = b"two"
+    assert client.write_pointer("n", [other]) is False
+
+
+def test_base_url_is_http_for_loopback_only() -> None:
+    assert base_url("localhost:8000") == "http://localhost:8000/api/v1/store"
+    assert base_url("[::1]:8000").startswith("http://")
+    assert base_url("hub.example.org") == "https://hub.example.org/api/v1/store"
+
+
+def test_empty_host_makes_no_remote_call(remote, api, root, tmp_path, run) -> None:
+    dest = tmp_path / "wd" / "out.nc"
+    assert not _retrieve(remote, f"{KEY}.nc", dest, run, "")
+    assert not api.requests
+
+
+def test_remote_multi_output_keys_are_independent(remote, api, tmp_path, run) -> None:
+    api.add_file(f"{KEY}_a.ext", b"A")
+    api.add_file(f"{KEY}_b.ext", b"B")
+    for suffix, data in (("_a.ext", b"A"), ("_b.ext", b"B")):
+        dest = tmp_path / "wd" / f"out{suffix}"
+        assert _retrieve(remote, f"{KEY}{suffix}", dest, run, api.host)
+        assert dest.read_bytes() == data
+
+
+def test_refused_output_is_skipped_and_the_store_stays_online(
+    remote, api, tmp_path, run
+) -> None:
+    # A published blob at another size, so the server answers 422 to the upload.
+    digest = _digest(b"payload")
+    api.add_file("named.nc", b"wrong size")
+    api.blobs[digest] = b"x"
+    api.pointers["named.nc"] = [{"path": "", "hash": digest, "size": 1}]
+    first = tmp_path / "first.nc"
+    first.write_bytes(b"payload")
+    second = tmp_path / "second.nc"
+    second.write_bytes(b"other")
+
+    _store_remote(remote, api, f"{KEY}.nc", first, run)
+    _store_remote(remote, api, f"{OTHER_KEY}.nc", second, run)
+
+    assert not remote.offline
+    assert f"{KEY}.nc" not in api.pointers
+    assert f"{OTHER_KEY}.nc" in api.pointers
+
+
+def test_refusals_are_raised_by_upload_and_write_pointer(api, tmp_path) -> None:
+    client = StoreClient(api.host, TOKEN)
+    digest = _digest(b"payload")
+    api.blobs[digest] = b"x"
+    api.pointers["named"] = [{"path": "", "hash": digest, "size": 1}]
+    source = tmp_path / "s"
+    source.write_bytes(b"payload")
+    with pytest.raises(Refused):
+        client.upload(digest, 7, source)
+    with pytest.raises(Refused):
+        client.write_pointer("new", [Entry("", _digest(b"absent"), 3)])
+
+
+def test_complete_size_mismatch_is_a_refusal(api, tmp_path) -> None:
+    api.part_size = 4
+    source = tmp_path / "s"
+    source.write_bytes(b"0123456789")
+    client = StoreClient(api.host, TOKEN)
+    with pytest.raises(Refused):
+        client.upload(_digest(b"0123456789"), 11, source)
+
+
+def test_local_disk_errors_are_not_outages(api, tmp_path) -> None:
+    digest = api.add_file("n", b"data")
+    client = StoreClient(api.host, TOKEN)
+    with pytest.raises(OSError):  # noqa: PT011
+        client.fetch(digest, tmp_path / "missing-dir" / "x")
+    api.upload_body = None
+    with pytest.raises(OSError):  # noqa: PT011
+        client._put(f"http://{api.host}/s3/x", tmp_path / "absent", 0, 1)
+
+
+@pytest.mark.parametrize("body", [{"state": "single"}, {"state": "multipart"}])
+def test_malformed_upload_response_is_unreachable(api, tmp_path, body) -> None:
+    api.upload_body = body
+    source = tmp_path / "s"
+    source.write_bytes(b"data")
+    with pytest.raises(Unreachable):
+        StoreClient(api.host, TOKEN).upload(_digest(b"data"), 4, source)

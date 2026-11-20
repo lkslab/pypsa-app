@@ -13,7 +13,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   3. `pypsa_app.backend.workdir : pypsa_app.backend.schemas : pypsa_app.backend.auth : pypsa_app.backend.workflows : pypsa_app.backend.listing`
   4. `pypsa_app.backend.jobs : pypsa_app.backend.liveness : pypsa_app.backend.inloop`
   5. `pypsa_app.backend.database | pypsa_app.backend.models`
-  6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge`
+  6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge : pypsa_app.backend.bucket`
   7. `pypsa_app.backend.errors : pypsa_app.backend.process_state`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
@@ -95,6 +95,15 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   2. `cells`
   3. `document`
 
+### only-bucket-imports-boto3
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `runner`, `recordstats`
+- Forbidden: `boto3`, `botocore`
+- Ignored imports:
+  - `pypsa_app.backend.bucket.** -> boto3`
+  - `pypsa_app.backend.bucket.** -> botocore`
+
 ### only-runner-vm-imports-microsandbox
 
 - Type: `forbidden`
@@ -127,7 +136,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.agent`
 - Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.workdir`, `pypsa_app.backend.process`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.infrastructure`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.process_state`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.boot`, `pypsa_app.backend.bucket`, `pypsa_app.backend.cache`, `pypsa_app.backend.errors`, `pypsa_app.backend.infrastructure`, `pypsa_app.backend.inloop`, `pypsa_app.backend.jobs`, `pypsa_app.backend.jobs_nudge`, `pypsa_app.backend.listing`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.process_state`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
 
@@ -157,6 +166,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   6. `map | networks`
   7. `runs`
   8. `monitor_subjects | llm`
+  9. `store`
 
 ## Rules
 
@@ -271,6 +281,7 @@ Queries, commits and refusals belong to a service; a route returns what one serv
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
 - `settings.py`: The instance-wide assistant connection and its curated model catalogue.
+- `store.py`: The shared content store API: pointers, object redirects and uploads.
 - `version.py`: Version information endpoints
 
 ### src/pypsa_app/backend/api/routes/admin
@@ -305,6 +316,13 @@ Authentication module
 - `password.py`: Argon2id password hashing for internal accounts.
 - `session.py`: Redis-based session management
 
+### src/pypsa_app/backend/bucket
+
+The shared content store bucket, one client per process.
+
+- `client.py`: S3 client for the shared content store bucket.
+- `tiered.py`: The content store over a local directory with the shared bucket behind it.
+
 ### src/pypsa_app/backend/listing
 
 Filtering, sorting and pagination for list endpoints, free of FastAPI imports.
@@ -326,6 +344,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `projects.py`: Projects and their members.
 - `reports.py`: Reports and their cell runs.
 - `runs.py`: Runs, their snakemake jobs and the compute backends they target.
+- `store.py`: The shared content store's pointer table.
 - `study.py`: Agent studies and the runs that settle them.
 
 ### src/pypsa_app/backend/observability
@@ -361,6 +380,7 @@ Pydantic schemas for API request/response models.
 - `run.py`: Run response schemas
 - `session_events.py`: The session stream's wire vocabulary, one frame per SSE event keyed by ``event``.
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
+- `store.py`: Request and response bodies of the shared store API.
 - `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
 - `turn.py`: Turn shapes the turn input carries in process, not a wire request.
 - `version.py`: Version response schemas
@@ -565,6 +585,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `status.py`: Run status writes: the guarded ``transition`` and backend status application.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
+- `tokens.py`: Per-run bearer tokens for the store plugin, minted at submit.
 
 ### src/pypsa_app/backend/services/runs/compute
 
@@ -574,6 +595,14 @@ The protocol's vocabulary is runner's own pydantic models (`JobCreate`, `JobStat
 
 - `adapter.py`: `ComputeBackend` over any `JobSurface` plus a `Mirror`.
 - `mirror.py`: `Mirror` is how a backend's workdir reaches the hub after a run.
+
+### src/pypsa_app/backend/services/store
+
+The shared content store: pointers into the bucket and upload negotiation.
+
+- `access.py`: The bucket as the store services see it.
+- `pointers.py`: Store pointers: the name to blob mapping behind the plugin's lookups.
+- `uploads.py`: Upload negotiation: presigned single and multipart PUTs into the bucket.
 
 ### src/pypsa_app/backend/services/study
 
@@ -752,7 +781,9 @@ This module is copied into a run's control directory and imported by Snakemake i
 
 Snakemake derives the plugin name from the module name, so this registers as `pypsa-app` and claims `pypsa-app://`. Its flags are `--storage-pypsa-app-root` and `--storage-pypsa-app-token`.
 
-This phase has the local tier only. Under `root` the layout matches the cluster dedup pass: blobs at `objects/<aa>/<sha256>` (0444), a pointer per key at `index/<key><ext>` holding `<sha256> <size>\n`, a pointer tree `index/<key><ext>/<relpath>` for a directory output, scratch in `tmp/`. An output is a symlink straight to the blob.
+With a host in the query (`pypsa-app://<host>/<key><ext>`) a local miss falls back to the shared store over HTTP (see `remote.py`) and a store publishes to it when a run token is set. Under `root` the layout matches the cluster dedup pass: blobs at `objects/<aa>/<sha256>` (0444), a pointer per key at `index/<key><ext>` holding `<sha256> <size>\n`, a pointer tree `index/<key><ext>/<relpath>` for a directory output, scratch in `tmp/`. An output is a symlink straight to the blob.
+
+- `remote.py`: Client for the app's shared store API, standard library only.
 
 ### src/runner/transports
 

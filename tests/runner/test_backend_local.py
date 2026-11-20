@@ -532,6 +532,36 @@ class TestCancelAndDelete:
         assert (workdir / "Snakefile").exists()
 
 
+class TestStoreToken:
+    async def test_token_file_is_private_and_only_written_when_given(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=0.2)
+        backend = _backend(pixi, cache_dir=str(workdir.parent / "cache"))
+
+        await backend.create(
+            JOB_ID,
+            JobCreate(workdir_path=str(workdir), cache_token="s3cret", cache_host="h"),
+        )
+
+        token_file = _control_dir(workdir) / control.STORE_TOKEN_FILE
+        assert token_file.read_text() == "s3cret"
+        assert token_file.stat().st_mode & 0o777 == 0o600
+        run_sh = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
+        assert "pypsa-app://h" in run_sh
+        assert "s3cret" not in run_sh
+
+    async def test_no_token_file_without_a_token(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=0.2)
+        backend = _backend(pixi)
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+        assert not (_control_dir(workdir) / control.STORE_TOKEN_FILE).exists()
+
+
 class TestCreateWithCache:
     async def test_cache_flags_and_env_reach_the_fake_pixi(
         self, workdir: Path, pixi_dir: Path, tmp_path: Path

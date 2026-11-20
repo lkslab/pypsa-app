@@ -83,7 +83,12 @@ class FakeTransport(Transport):
             self.alive_jobs.add(job_id)
 
     async def write_file(
-        self, path: str, content: str, *, executable: bool = False
+        self,
+        path: str,
+        content: str,
+        *,
+        executable: bool = False,
+        private: bool = False,
     ) -> None:
         self.files[path] = content.encode()
         self.mtimes[path] = self.now

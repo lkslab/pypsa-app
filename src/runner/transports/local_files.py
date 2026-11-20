@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import shutil
 import time
 from pathlib import Path
@@ -56,11 +57,23 @@ class LocalFiles(Transport):
         )
 
     async def write_file(
-        self, path: str, content: str, *, executable: bool = False
+        self,
+        path: str,
+        content: str,
+        *,
+        executable: bool = False,
+        private: bool = False,
     ) -> None:
         def _write() -> None:
             p = Path(path)
             p.parent.mkdir(parents=True, exist_ok=True)
+            if private:
+                # Created 0600, so the content is never readable at a wider mode.
+                p.unlink(missing_ok=True)
+                fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    f.write(content)
+                return
             p.write_text(content)
             if executable:
                 p.chmod(0o755)

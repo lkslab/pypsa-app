@@ -48,6 +48,12 @@ def test_size_local_path_and_open_round_trip(store, tmp_path):
     assert store.size(HELLO) is None
 
 
+def test_holds_is_has_for_the_directory_store(store, tmp_path):
+    assert not store.holds(HELLO)
+    store.put(_src(tmp_path))
+    assert store.holds(HELLO)
+
+
 def test_crashed_put_does_not_make_has_true(store, tmp_path):
     objects = store.root / "objects"
     objects.mkdir(parents=True)

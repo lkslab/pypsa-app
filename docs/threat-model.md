@@ -21,3 +21,17 @@ with no boundary. It is for single-user local mode and trusted deployments, and 
 is never a defense against model-generated code. The exec host still enforces
 the mount policy there by path: while a run is live in a workdir, every call is refused
 (`workdir_readonly`).
+
+## Run token
+
+When a bucket is configured, each run gets a bearer token minted at submit. It
+authorises only store pointer writes and uploads on behalf of that run. The app
+keeps the sha256 of the token, never the token, so a database read does not leak
+usable credentials. The token stays valid while the run is live and for
+`RUN_TOKEN_GRACE` seconds after it finishes, then resolves to nothing. A run's
+code can read its own token, so the scope is the limit: it cannot read private
+data or act as a user, and the store reads need no credential. The shared cache
+is not isolated between users: any run can write the first-writer-wins public
+pointer for a cache key, and other users' runs then reuse it. Blob hashes are
+verified on read, but the name-to-blob mapping is trusted, so a poisoned key
+serves its blob to every later run that asks for that name.

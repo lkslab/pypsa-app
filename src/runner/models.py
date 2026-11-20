@@ -8,6 +8,7 @@ directory itself holds.
 
 from __future__ import annotations
 
+import re
 from pathlib import PurePath, PurePosixPath
 from typing import Literal
 
@@ -30,6 +31,9 @@ def vm_headroom_mib(slots: int) -> int:
     return RUN_VM_HEADROOM_BASE_MIB + RUN_VM_HEADROOM_PER_SLOT_MIB * slots
 
 
+_HOST_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?")
+
+
 class JobCreate(BaseModel):
     """One run's launch parameters, handed to `ShellBackend.create`."""
 
@@ -41,6 +45,18 @@ class JobCreate(BaseModel):
     max_duration_seconds: int | None = Field(default=None, ge=1)
     # Workflow-declared cache patterns a mirroring transport's push must protect.
     keep: list[str] = []
+    # host[:port] of the shared store the run's plugin talks to, empty for none.
+    cache_host: str = ""
+    # The run's bearer token for pointer writes, written to a private control file.
+    cache_token: str | None = None
+
+    @field_validator("cache_host")
+    @classmethod
+    def _validate_cache_host(cls, v: str) -> str:
+        if v and not _HOST_RE.fullmatch(v):
+            msg = f"cache_host must be host[:port]: {v!r}"
+            raise ValueError(msg)
+        return v
 
     @field_validator("workdir_path")
     @classmethod

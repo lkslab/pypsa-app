@@ -36,6 +36,14 @@ EXPECTED_SERVER_ONLY = {
     "exec_host_url",
     "exec_host_secret",
     "callback_url_allowed_domains",
+    "store_bucket_endpoint",
+    "store_bucket_name",
+    "store_bucket_access_key_id",
+    "store_bucket_secret_access_key",
+    "store_bucket_region",
+    "store_presign_seconds",
+    "store_part_size",
+    "run_token_grace",
     "agent_llm_api_key",
     "agent_llm_base_url",
     "agent_turn_timeout",
@@ -348,3 +356,79 @@ def test_worker_settings_are_both_modes() -> None:
     assert s.mode == "local"
     assert s.worker_kind_set == {"task"}
     assert s.worker_caps == {"run": 0, "task": 3, "turn": 4, "cell_run": 2}
+
+
+BUCKET = {
+    "store_bucket_endpoint": "http://garage:3900",
+    "store_bucket_name": "pypsa",
+    "store_bucket_access_key_id": "key",
+    "store_bucket_secret_access_key": "secret",
+}
+
+
+def test_partial_bucket_settings_name_the_missing_ones() -> None:
+    with pytest.raises(ValueError, match="STORE_BUCKET_NAME") as e:
+        Settings(**server_kwargs(store_bucket_endpoint="http://garage:3900"))
+    assert "STORE_BUCKET_SECRET_ACCESS_KEY" in str(e.value)
+    assert "STORE_BUCKET_ENDPOINT" not in str(e.value).split("missing")[-1]
+
+
+@pytest.mark.parametrize("field", sorted(BUCKET))
+def test_bucket_settings_are_rejected_in_local_mode(field: str) -> None:
+    with pytest.raises(ValueError, match="server-mode setting"):
+        Settings(mode="local", **{field: BUCKET[field]})
+
+
+def test_store_upstream_is_rejected_in_server_mode() -> None:
+    with pytest.raises(ValueError, match="STORE_UPSTREAM` is a local-mode setting"):
+        Settings(**server_kwargs(store_upstream="https://app.example.org"))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://hosted.example.org",
+        "https://hosted.example.org:8443/x",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://[::1]:8000",
+    ],
+)
+def test_store_upstream_accepts_https_or_loopback_http(url: str) -> None:
+    assert Settings(mode="local", store_upstream=url).store_upstream == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["hosted.example", "http://hosted.lan:8000", "https://", "ftp://hosted.example"],
+)
+def test_store_upstream_rejects_a_url_the_plugin_would_misuse(url: str) -> None:
+    with pytest.raises(ValueError, match="STORE_UPSTREAM"):
+        Settings(mode="local", store_upstream=url)
+
+
+def test_store_bucket_enabled_and_run_tokens_follow_the_full_set() -> None:
+    off = Settings(**server_kwargs())
+    on = Settings(**server_kwargs(**BUCKET))
+    assert (off.store_bucket_enabled, off.run_tokens_enabled) == (False, False)
+    assert (on.store_bucket_enabled, on.run_tokens_enabled) == (True, True)
+
+
+def test_store_host_per_mode() -> None:
+    on = Settings(
+        **server_kwargs(base_url="https://app.example.org:8443/sub", **BUCKET)
+    )
+    assert on.store_host == "app.example.org:8443"
+    assert Settings(**server_kwargs()).store_host == ""
+    local = Settings(mode="local", store_upstream="https://hosted.example.org/x")
+    assert local.store_host == "hosted.example.org"
+    assert Settings(mode="local").store_host == ""
+
+
+def test_store_numeric_floors() -> None:
+    with pytest.raises(ValueError, match="store_presign_seconds"):
+        Settings(**server_kwargs(store_presign_seconds=59))
+    with pytest.raises(ValueError, match="store_part_size"):
+        Settings(**server_kwargs(store_part_size=1024))
+    with pytest.raises(ValueError, match="run_token_grace"):
+        Settings(**server_kwargs(run_token_grace=-1))

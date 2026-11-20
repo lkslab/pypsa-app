@@ -36,8 +36,9 @@ from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.compute.adapter import ComputeAdapter
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
+from pypsa_app.backend.settings import install_overrides
 from pypsa_app.backend.workdir.paths import project_dir, store_dir
-from runner.caching import CACHE_QUERY, objects_path, storage_prefix_path
+from runner.caching import cache_query, objects_path, storage_prefix_path
 from tests.support.events import TS, job_finished, job_info, job_started
 from tests.support.git import git
 from tests.support.jobs import drain_jobs
@@ -228,7 +229,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
         storage_prefix_path(cache_dir, job_id),
     ]
     assert cache_index < argv.index("--configfile", cache_index)
-    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={CACHE_QUERY}"
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_query('')}"
     assert Path(objects_path(cache_dir)).is_dir()
     # The wrapper removes its own per-job storage subdirectory once the run
     # exits, so only the shared parent survives.
@@ -259,7 +260,33 @@ def test_registered_project_run_shares_the_app_wide_cache(
 
     argv = argv_log.read_text().splitlines()
     assert "--cache" in argv
-    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={CACHE_QUERY}"
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_query('')}"
+
+
+def test_local_run_with_an_upstream_gets_its_host_and_no_token(
+    app: FastAPI,
+    db: Session,
+    origin_repo: Path,
+    pixi_bin: Path,
+    tmp_path: Path,
+) -> None:
+    install_overrides(store_upstream="https://hosted.example:8443/x")
+    argv_log = tmp_path / "argv.log"
+    write_fake_pixi(pixi_bin, argv_log=argv_log)
+    project = _project(db, path=str(origin_repo))
+    add_local_backend(app, db)
+    client = TestClient(app)
+
+    res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
+    assert res.status_code == 201, res.text
+
+    row = _settled_row(uuid.UUID(res.json()["id"]))
+    assert row.status is RunStatus.COMPLETED
+    assert row.store_token_hash is None
+    argv = argv_log.read_text().splitlines()
+    assert argv[-1] == "SNAKEMAKE_OUTPUT_CACHE=pypsa-app://hosted.example:8443"
+    token_file = Path(origin_repo) / ".pypsa-app" / "runs" / res.json()["id"]
+    assert not (token_file / "store-token").exists()
 
 
 def test_cancel_kills_the_process_group_and_settles_the_run(

@@ -278,6 +278,43 @@ it submits a job.
 Hub-side hashing reads a file's pointer first, and a link into `<remote_root>/.cache/objects` names its
 own hash, so both serve the mirror links into the cache.
 
+#### The shared tier
+
+When a bucket is configured (`STORE_BUCKET_*`), the app serves a second tier over HTTP under
+`/api/v1/store`, and the storage plugin reads and writes it. Blobs sit flat at `objects/<hash>`
+in the bucket, and a pointer maps a name to blobs. Reads need no credential. Pointer writes and
+uploads need the run's bearer token (`Authorization: Bearer <token>`), which is valid while the
+run is live and for `RUN_TOKEN_GRACE` seconds after. Without a bucket the routes do not exist.
+
+`{name}` is `<key><ext>`: no `/`, not `.` or `..`, at most 255 characters. Tree paths are
+relative POSIX paths without `..`. Hashes are lowercase hex sha256.
+
+| Route | Answer |
+| --- | --- |
+| `GET /store/pointers/{name}` | `200 {"files": [{"path", "hash", "size"}], "created_at"}`, or `404`. A file is one entry with path `""`, a tree one entry per file. |
+| `PUT /store/pointers/{name}` | Bearer. Body `{"files": [...]}`. `200 {"written": bool}`; `401` on a missing, unknown or expired token; `422` when a hash is absent from the bucket or its size differs; `409` when the name exists with other files (first writer wins, an identical rewrite gives `written=false`). |
+| `GET /store/objects/{hash}` | `307` with `Location` a presigned GET when a public pointer names the hash and the bucket holds it, else `404`. |
+| `POST /store/uploads` | Bearer. Body `{"hash", "size"}`. `{"state": "present"}`, or `{"state": "single", "url"}` when the size is below the part size, or `{"state": "multipart", "upload_id", "part_size", "urls": [...]}`. |
+| `POST /store/uploads/complete` | Bearer. Body `{"hash", "size", "upload_id": str or null, "parts": [{"number", "etag"}]}`. `200 {"state": "present"}`; `422`, with the object deleted, when the bucket's size differs. |
+
+The bucket needs a lifecycle rule that aborts incomplete multipart uploads (for example after
+one day): a failed part upload leaves its open upload and stored parts behind, and nothing in the
+app aborts them.
+
+The multipart part size is `max(STORE_PART_SIZE, ceil(size / 10000))`. Pointer writes record
+the writing run and the tier `public`.
+
+The storage plugin (standard library only) talks to these routes when the query
+carries a host, `pypsa-app://<host>/<key><ext>`. The base URL is `https://<host>/api/v1/store`,
+or `http://` for `localhost`, `127.0.0.1` and `::1`. On a local miss, `exists()` looks up the
+pointer, fetches each missing blob without a credential into `tmp/<uuid>.part`, checks its hash
+and size against the pointer, then moves it to `objects/<aa>/<hash>` and writes the local
+pointer. Any failure there is a miss and the job rebuilds. `store_object()` stores locally, and
+with a token (`SNAKEMAKE_STORAGE_PYPSA_APP_TOKEN`) uploads each blob and writes the pointer. The
+first unreachable answer (a connection error, a timeout, a 5xx or any unexpected status) logs one
+warning and the plugin stays local-only for the rest of the run. It uploads nothing it fetched
+from a mirror.
+
 #### The output cache dedup pass
 
 Entries that older runs left under `<remote_root>/.cache/output-cache` keep a full copy per

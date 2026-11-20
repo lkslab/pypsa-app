@@ -541,6 +541,96 @@ class Settings(BaseSettings):
             if d.strip()
         ]
 
+    store_bucket_endpoint: str | None = Field(
+        default=None,
+        description="S3 endpoint URL of the shared content store bucket.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    store_bucket_name: str | None = Field(
+        default=None,
+        description="Name of the shared content store bucket.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    store_bucket_access_key_id: str | None = Field(
+        default=None,
+        description="Access key id for the shared content store bucket.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    store_bucket_secret_access_key: str | None = Field(
+        default=None,
+        description="Secret access key for the shared content store bucket.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    store_bucket_region: str = Field(
+        default="garage",
+        description="Signing region of the shared content store bucket.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    store_presign_seconds: int = Field(
+        default=3600,
+        ge=60,
+        description="Lifetime in seconds of presigned bucket URLs.",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    store_part_size: int = Field(
+        default=67108864,
+        ge=5 * 1024 * 1024,
+        description="Multipart upload part size in bytes (at least 5 MiB).",
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_token_grace: int = Field(
+        default=3600,
+        ge=0,
+        description=("Seconds a run bearer token stays valid after its run finishes."),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    store_upstream: str = Field(
+        default="",
+        description=(
+            "URL of a hosted app whose shared content store this local "
+            "install reads from. Local mode only."
+        ),
+        json_schema_extra={"category": "Runs"},
+    )
+
+    @property
+    def store_bucket_enabled(self) -> bool:
+        """All four bucket coordinates are set."""
+        return not self._missing_bucket_settings()
+
+    @property
+    def run_tokens_enabled(self) -> bool:
+        """Run bearer tokens exist exactly when the bucket does."""
+        return self.store_bucket_enabled
+
+    @property
+    def store_host(self) -> str:
+        """host[:port] the store plugin talks to, empty when there is no store."""
+        if self.store_bucket_enabled:
+            return urllib.parse.urlparse(self.base_url).netloc
+        if self.is_local:
+            return urllib.parse.urlparse(self.store_upstream).netloc
+        return ""
+
+    def _missing_bucket_settings(self) -> list[str]:
+        parts = {
+            "STORE_BUCKET_ENDPOINT": self.store_bucket_endpoint,
+            "STORE_BUCKET_NAME": self.store_bucket_name,
+            "STORE_BUCKET_ACCESS_KEY_ID": self.store_bucket_access_key_id,
+            "STORE_BUCKET_SECRET_ACCESS_KEY": self.store_bucket_secret_access_key,
+        }
+        return [k for k, v in parts.items() if not v]
+
+    @model_validator(mode="after")
+    def validate_bucket_set(self) -> Self:
+        if self.is_local:  # validate_mode_matrix rejects them with a clearer error
+            return self
+        missing = self._missing_bucket_settings()
+        if missing and len(missing) < 4:  # noqa: PLR2004
+            msg = f"Partial bucket settings, missing: {', '.join(missing)}"
+            raise ValueError(msg)
+        return self
+
     backends_file: str | None = Field(
         default=None,
         description=(
@@ -819,6 +909,22 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return self
 
+    def _check_store_upstream(self) -> None:
+        """Accept an https URL, or http for a loopback host, as the plugin does."""
+        if not self.store_upstream:
+            return
+        parsed = urllib.parse.urlparse(self.store_upstream)
+        host = parsed.hostname
+        loopback = host in {"localhost", "127.0.0.1", "::1"}
+        if not host or not (
+            parsed.scheme == "https" or (parsed.scheme == "http" and loopback)
+        ):
+            msg = (
+                f"STORE_UPSTREAM {self.store_upstream!r} must be an https:// URL "
+                "with a host, or http:// for a loopback host"
+            )
+            raise ValueError(msg)
+
     @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
         # Must run before resolve_database_url, whose assignment would mark
@@ -828,6 +934,10 @@ class Settings(BaseSettings):
                 if field in self.model_fields_set:
                     msg = f"{field.upper()} is a server-mode setting and MODE=local"
                     raise ValueError(msg)
+            self._check_store_upstream()
+        elif self.store_upstream:
+            msg = "`STORE_UPSTREAM` is a local-mode setting"
+            raise ValueError(msg)
         return self
 
     @model_validator(mode="after")

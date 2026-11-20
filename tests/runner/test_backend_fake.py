@@ -391,10 +391,17 @@ class TestCreateQueued:
                 await super().stage(job_id, workdir, spec)
 
             async def write_file(
-                self, path: str, content: str, *, executable: bool = False
+                self,
+                path: str,
+                content: str,
+                *,
+                executable: bool = False,
+                private: bool = False,
             ) -> None:
                 events.append("write_file")
-                await super().write_file(path, content, executable=executable)
+                await super().write_file(
+                    path, content, executable=executable, private=private
+                )
 
         transport = _Order()
         backend = ShellBackend(transport, _config())

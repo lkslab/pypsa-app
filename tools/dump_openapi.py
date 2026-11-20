@@ -40,6 +40,10 @@ _SERVER = Settings(
     oidc_issuer_url="https://idp.example.invalid",
     oidc_client_id="dummy-spec-dump",
     oidc_client_secret="dummy-spec-dump",  # noqa: S106
+    store_bucket_endpoint="http://bucket.invalid:3900",
+    store_bucket_name="dummy",
+    store_bucket_access_key_id="dummy",
+    store_bucket_secret_access_key="dummy-spec-dump",  # noqa: S106
 )
 _LOCAL = Settings(mode="local")
 
