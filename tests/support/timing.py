@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import fields
+from typing import TYPE_CHECKING
 
 from pypsa_app.worker.timing import Timing
+
+if TYPE_CHECKING:
+    import pytest
+
+# Held before any test patches `asyncio.sleep`, so `FakeClock.sleep` can still yield.
+_real_sleep = asyncio.sleep
 
 
 class FakeClock:
@@ -20,10 +27,16 @@ class FakeClock:
     async def sleep(self, seconds: float) -> None:
         """Move the clock forward by ``seconds`` and yield to the loop once."""
         self.now += seconds
-        await asyncio.sleep(0)
+        await _real_sleep(0)
 
     def advance(self, seconds: float) -> None:
         self.now += seconds
+
+    def install(self, monkeypatch: pytest.MonkeyPatch, module: str) -> None:
+        """Run ``module``'s `time` on this clock, and `asyncio.sleep` too,
+        process-wide for the test."""
+        monkeypatch.setattr(f"{module}.asyncio.sleep", self.sleep)
+        monkeypatch.setattr(f"{module}.time", self)
 
 
 def fast_timing(clock: FakeClock | None = None, **overrides: object) -> Timing:

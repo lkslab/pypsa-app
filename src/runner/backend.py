@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -41,8 +42,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Cancel escalates SIGTERM -> SIGKILL after this long without the process
-# group going quiet.
+# Cancel escalates SIGTERM -> SIGKILL after this many wall-clock seconds
+# without the process group going quiet, overshooting by at most one poll
+# interval and one liveness probe.
 _CANCEL_TIMEOUT = 5.0
 _POLL_INTERVAL = 0.5
 # A heartbeat older than this means the wrapper is gone.
@@ -403,17 +405,19 @@ class ShellBackend:
         """Terminate the run, escalating to a forced kill if needed.
 
         A no-op, returning the current status, when the job already exited.
+        Wall-clock time, not a poll count, bounds the soft phase, so a slow
+        transport reaches the forced kill within `_CANCEL_TIMEOUT` plus at
+        most one poll interval and one liveness probe.
         """
         current = await self.status(job_id, workdir)
         if current.state == "exited":
             return current
 
+        deadline = time.monotonic() + _CANCEL_TIMEOUT
         signalled = await self._transport.terminate(job_id, workdir)
-        elapsed = 0.0
         alive = True
-        while elapsed < _CANCEL_TIMEOUT:
+        while time.monotonic() < deadline:
             await asyncio.sleep(_POLL_INTERVAL)
-            elapsed += _POLL_INTERVAL
             if not signalled:
                 # A wrapper spawned just before the cancel writes its pid late.
                 signalled = await self._transport.terminate(job_id, workdir)
