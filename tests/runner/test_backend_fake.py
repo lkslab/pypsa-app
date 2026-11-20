@@ -33,6 +33,7 @@ from runner.pixi import PixiLayout
 from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
 from runner.transport import CommandResult, VmHealth
 from tests.support.fakes.transport import FakeTransport
+from tests.support.timing import FakeClock
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
@@ -120,6 +121,36 @@ class _SlowToDieTransport(FakeTransport):
         if force:
             self._dead = True
         return True
+
+
+class _CountingSlowToDieTransport(_SlowToDieTransport):
+    """Counts liveness probes made after the first soft `terminate`, and
+    advances `clock` by `probe_cost` on each of them."""
+
+    def __init__(self, clock: FakeClock, probe_cost: float = 0.0) -> None:
+        super().__init__()
+        self.clock = clock
+        self.probe_cost = probe_cost
+        self.probes = 0
+        self.soft_at: float | None = None
+        self.forced_at: float | None = None
+        self.probes_before_force: int | None = None
+
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
+        if self.soft_at is not None:
+            self.probes += 1
+            self.clock.now += self.probe_cost
+        return await super().is_alive(job_id, workdir)
+
+    async def terminate(
+        self, job_id: str, workdir: str, *, force: bool = False
+    ) -> bool:
+        if force:
+            self.forced_at = self.clock.now
+            self.probes_before_force = self.probes
+        elif self.soft_at is None:
+            self.soft_at = self.clock.now
+        return await super().terminate(job_id, workdir, force=force)
 
 
 class _FixedEnvs:
@@ -736,8 +767,9 @@ class TestTail:
 
 class TestCancel:
     async def test_sends_soft_then_forced_terminate_after_the_liveness_poll(
-        self,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        FakeClock().install(monkeypatch, "runner.backend")
         transport = _SlowToDieTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"999"
@@ -748,6 +780,42 @@ class TestCancel:
         assert (JOB_ID, False) in transport.terminated
         assert (JOB_ID, True) in transport.terminated
         assert result.state == "exited"
+
+    async def test_instant_transport_gets_ten_polls_before_the_forced_kill(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        clock = FakeClock()
+        clock.install(monkeypatch, "runner.backend")
+        transport = _CountingSlowToDieTransport(clock)
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"999"
+        backend = ShellBackend(transport, _config())
+
+        result = await backend.cancel(JOB_ID, WORKDIR)
+
+        assert transport.probes_before_force == 10
+        assert (JOB_ID, True) in transport.terminated
+        assert result.state == "exited"
+
+    async def test_slow_probe_reaches_the_forced_kill_within_the_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each probe costs an SSH round trip on slurm-ssh, so the budget is
+        wall-clock time, not a count of polls."""
+        clock = FakeClock()
+        clock.install(monkeypatch, "runner.backend")
+        transport = _CountingSlowToDieTransport(clock, probe_cost=2.0)
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"999"
+        backend = ShellBackend(transport, _config())
+
+        await backend.cancel(JOB_ID, WORKDIR)
+
+        assert (JOB_ID, True) in transport.terminated
+        assert transport.probes_before_force == 2
+        assert transport.soft_at is not None
+        assert transport.forced_at is not None
+        assert transport.forced_at - transport.soft_at <= 5.0 + 0.5
 
     async def test_writes_the_cancelled_marker_and_reads_exited(self) -> None:
         transport = FakeTransport()
@@ -809,7 +877,10 @@ class TestCancel:
         assert result.state == "exited"
         assert transport.terminated == []
 
-    async def test_removes_the_storage_prefix_after_a_forced_kill(self) -> None:
+    async def test_removes_the_storage_prefix_after_a_forced_kill(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        FakeClock().install(monkeypatch, "runner.backend")
         transport = _SlowToDieTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"999"
@@ -822,7 +893,10 @@ class TestCancel:
 
         assert not any(key.startswith(prefix) for key in transport.files)
 
-    async def test_no_storage_prefix_removal_without_cache_dir(self) -> None:
+    async def test_no_storage_prefix_removal_without_cache_dir(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        FakeClock().install(monkeypatch, "runner.backend")
         transport = _SlowToDieTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"999"
