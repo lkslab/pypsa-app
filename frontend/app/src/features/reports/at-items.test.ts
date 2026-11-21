@@ -40,6 +40,7 @@ const REPORT: ReportListItem = {
   project_id: "p1",
   effective_role: "editor",
   name: "CO2 targets",
+  slug: "overview",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 }

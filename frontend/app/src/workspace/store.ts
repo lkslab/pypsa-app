@@ -163,8 +163,8 @@ export const isEditorEmpty = (s: TabsRoot): boolean =>
 export const focusedGroupIdOf = (s: TabsRoot): string =>
   activeSlice(s)?.focusedGroupId ?? NO_GROUP.id
 
-/** The focused group within a slice. Internal, for the reducers below. */
-const focusedIn = (slice: ProjectTabs): TabGroup =>
+/** The focused group within a slice. */
+export const focusedIn = (slice: ProjectTabs): TabGroup =>
   slice.groups.find((g) => g.id === slice.focusedGroupId) ?? slice.groups[0]
 
 export const focusedGroup = (s: TabsRoot): TabGroup => {

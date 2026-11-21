@@ -7,7 +7,7 @@
 import { waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import type { components } from "@/lib/api/schema"
-import type { Resource } from "@/lib/api/types"
+import type { MessageContext, Resource } from "@/lib/api/types"
 import {
   apiRequests,
   recordInvalidations,
@@ -129,12 +129,14 @@ describe("useAgentSessions", () => {
   })
 })
 
+const NO_CONTEXT: MessageContext = { focused: null, open: [] }
+
 describe("useSendAgentMessage", () => {
   it("posts the content and invalidates nothing, the stream announces the new rows", async () => {
     http.route("/api/v1/agent/sessions/s1/messages", { turn_id: "t1" }, 200)
     const { result, client } = renderAppHook(() => useSendAgentMessage("s1"), { stub: http })
     const invalidated = recordInvalidations(client)
-    result.current.mutate({ content: "Hello there", skill: "study" })
+    result.current.mutate({ content: "Hello there", skill: "study", context: NO_CONTEXT })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(apiRequests(http).at(-1)).toMatchObject({
@@ -221,25 +223,28 @@ describe("useDeleteAgentSession", () => {
 describe("sendAgentMessage", () => {
   it("posts content and skill to the session's messages path", async () => {
     http.route("/api/v1/agent/sessions/s1/messages", { turn_id: "t1" }, 200)
-    await sendAgentMessage("s1", { content: "hi", skill: null })
+    const context: MessageContext = { focused: { kind: "report", id: "r1" }, open: [] }
+    await sendAgentMessage("s1", { content: "hi", skill: null, context })
     expect(http.requests.at(-1)).toMatchObject({
       method: "POST",
       path: "/api/v1/agent/sessions/s1/messages",
-      body: { content: "hi", skill: null },
+      body: { content: "hi", skill: null, context },
     })
   })
 
   it("rejects on a refused post", async () => {
     http.route("/api/v1/agent/sessions/s1/messages", { detail: "nope" }, 403)
-    await expect(sendAgentMessage("s1", { content: "hi", skill: null })).rejects.toThrow()
+    await expect(
+      sendAgentMessage("s1", { content: "hi", skill: null, context: NO_CONTEXT }),
+    ).rejects.toThrow()
   })
 })
 
-const full: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
+const full: ToolEffectContext = { sessionId: "s1", projectId: "p1" }
 const bare: ToolEffectContext = { sessionId: "s1" }
 
 describe("effectKeys", () => {
-  it("maps each resource to its keys with a project and a bound report", () => {
+  it("maps each resource to its keys with a project", () => {
     const expected = {
       runs: [runKeys.lists(), adminKeys.runs()],
       session: [agentKeys.session("s1")],
@@ -247,7 +252,7 @@ describe("effectKeys", () => {
       workflow: [projectKeys.detail("p1")],
       workdir: [projectKeys.workdirRoot("p1")],
       networks: [networkKeys.list("p1")],
-      reports: [reportKeys.detail("r1"), reportKeys.lists()],
+      reports: [reportKeys.lists()],
       boards: [boardKeys.all("p1")],
     } satisfies Record<Resource, QueryKeys>
     for (const [resource, want] of Object.entries(expected) as [Resource, QueryKeys][])
@@ -263,10 +268,6 @@ describe("effectKeys", () => {
       adminKeys.runs(),
       agentKeys.session("s1"),
     ])
-    expect(effectKeys(["reports"], { ...full, boundReportId: null })).toEqual([
-      reportKeys.root(),
-      reportKeys.lists(),
-    ])
   })
 
   it("invalidates nothing for an empty touched list", () => {
@@ -279,7 +280,6 @@ describe("effectKeys", () => {
       runKeys.lists(),
       adminKeys.runs(),
       agentKeys.session("s1"),
-      reportKeys.detail("r1"),
       reportKeys.lists(),
     ])
   })

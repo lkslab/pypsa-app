@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api, unwrap } from "../client"
-import type { ReportResponse, ReportUpdate } from "../types"
+import type { ReportAppendResponse, ReportResponse, ReportUpdate } from "../types"
 import { projectKeys } from "./projects"
 import { buildFilterQ, gated, showApiError, type ReadOptions } from "./shared"
 
@@ -28,9 +28,6 @@ export class ReportConflictError extends Error {
 export const reportKeys = {
   lists: () => ["reports"] as const,
   list: (projectId: string | undefined) => ["reports", projectId] as const,
-  /** Every open report's own query, across every id: a session not yet bound
-   * to a report cannot say which one its save_report or edit_report wrote. */
-  root: () => ["report"] as const,
   detail: (reportId: string | undefined) => ["report", reportId] as const,
   outputs: (reportId: string | undefined) => ["report", reportId, "outputs"] as const,
 }
@@ -247,14 +244,14 @@ export function useAppendReport() {
     }: {
       reportId: string
       markdown: string
-    }): Promise<ReportResponse> =>
+    }): Promise<ReportAppendResponse> =>
       unwrap(
         await api.POST("/api/v1/reports/{report_id}/append", {
           params: { path: { report_id: reportId } },
           body: { markdown },
         }),
       ),
-    onSuccess: (report) => {
+    onSuccess: ({ report }) => {
       qc.setQueryData(reportKeys.detail(report.id), report)
       qc.invalidateQueries({ queryKey: reportKeys.lists() })
     },

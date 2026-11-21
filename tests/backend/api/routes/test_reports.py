@@ -26,6 +26,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.report import REPORT_TEXT_MAX
+from pypsa_app.backend.services.projects.project import project_contents_response
 from tests.support.users import (
     add_member,
     add_project,
@@ -513,8 +514,9 @@ def test_append_to_an_empty_report_stores_the_text_as_is(
     res = client.post(f"/reports/{report['id']}/append", json={"markdown": "hello"})
 
     assert res.status_code == 200
-    assert res.json()["markdown"] == "hello"
-    assert res.json()["updated_at"] != report["updated_at"]
+    assert res.json()["appended"] is True
+    assert res.json()["report"]["markdown"] == "hello"
+    assert res.json()["report"]["updated_at"] != report["updated_at"]
 
 
 def test_append_to_prose_separates_with_one_blank_line(
@@ -524,7 +526,24 @@ def test_append_to_prose_separates_with_one_blank_line(
 
     res = client.post(f"/reports/{report['id']}/append", json={"markdown": "more"})
 
-    assert res.json()["markdown"] == "intro\n\nmore"
+    assert res.json()["report"]["markdown"] == "intro\n\nmore"
+
+
+def test_a_repeated_block_is_not_appended_again(
+    client: TestClient, project: Project
+) -> None:
+    report = create(client, project)
+    first = client.post(f"/reports/{report['id']}/append", json={"markdown": "::chart"})
+    assert first.json()["appended"] is True
+
+    second = client.post(
+        f"/reports/{report['id']}/append", json={"markdown": "\n::chart  \n"}
+    )
+
+    assert second.status_code == 200
+    assert second.json()["appended"] is False
+    assert second.json()["report"]["markdown"] == "::chart"
+    assert second.json()["report"]["updated_at"] == first.json()["report"]["updated_at"]
 
 
 def test_a_viewer_cannot_append(app: FastAPI, client: TestClient, db: Session) -> None:
@@ -573,3 +592,92 @@ def test_a_save_with_the_pre_append_token_conflicts(
 
     assert res.status_code == 409
     assert res.json()["report"]["markdown"] == "v0\n\nv1"
+
+
+# ---------------------------------------------------------------------------
+# Slug
+# ---------------------------------------------------------------------------
+
+
+def test_same_name_in_one_project_gets_a_numbered_slug(
+    client: TestClient, project: Project
+) -> None:
+    first = create(client, project, name="Scenario notes")
+    second = create(client, project, name="Scenario notes")
+
+    assert first["slug"] == "scenario-notes"
+    assert second["slug"] == "scenario-notes-2"
+
+
+def test_same_name_in_another_project_keeps_the_plain_slug(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    create(client, project, name="Scenario notes")
+    other = add_project(db, caller(db))
+
+    assert create(client, other, name="Scenario notes")["slug"] == "scenario-notes"
+
+
+def test_a_rename_keeps_the_slug(client: TestClient, project: Project) -> None:
+    report = create(client, project, name="Scenario notes")
+
+    res = client.put(
+        f"/reports/{report['id']}",
+        json={"updated_at": report["updated_at"], "name": "Something else"},
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["name"] == "Something else"
+    assert res.json()["slug"] == "scenario-notes"
+
+
+def test_the_list_and_project_contents_carry_the_slug(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    create(client, project, name="Scenario notes")
+
+    listed = client.get("/reports/").json()
+    contents = project_contents_response(db, project)
+
+    assert [r["slug"] for r in listed] == ["scenario-notes"]
+    assert [r.slug for r in contents.reports] == ["scenario-notes"]
+
+
+def test_a_punctuation_only_name_slugs_to_report(
+    client: TestClient, project: Project
+) -> None:
+    assert create(client, project, name="!!! ???")["slug"] == "report"
+
+
+def test_resolve_report_finds_by_slug_and_lists_candidates_when_missing(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    created = create(client, project, name="Scenario notes")
+    create(client, project, name="Other")
+    access = editor_access(project)
+
+    found = report_service.resolve_report(db, access, "scenario-notes")
+    assert str(found.id) == created["id"]
+
+    with pytest.raises(report_service.ReportNotFoundError) as exc:
+        report_service.resolve_report(db, access, "nope")
+    assert [c["slug"] for c in exc.value.extras()["candidates"]] == [
+        "other",
+        "scenario-notes",
+    ]
+    assert "scenario-notes" in str(exc.value)
+    assert [r.slug for r in report_service.project_reports(db, access)] == [
+        "other",
+        "scenario-notes",
+    ]
+
+
+@pytest.mark.parametrize("markdown", ["", "  \n "])
+def test_a_blank_append_is_rejected(
+    client: TestClient, project: Project, markdown: str
+) -> None:
+    report = create(client, project, markdown="text")
+
+    res = client.post(f"/reports/{report['id']}/append", json={"markdown": markdown})
+
+    assert res.status_code == 422

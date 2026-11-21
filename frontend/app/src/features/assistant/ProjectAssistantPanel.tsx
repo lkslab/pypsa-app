@@ -43,6 +43,7 @@ import {
   useUpdateAgentSession,
 } from "@/lib/api/queries"
 import { useQueryClient } from "@tanstack/react-query"
+import { viewContext } from "@/workspace"
 import { modelsTarget } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { openSettings, showDialog } from "@/stores/dialogs"
@@ -124,10 +125,18 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
     void (async () => {
       try {
         if (activeId)
-          return void (await sendAgentMessage(activeId, { content: pending, skill: null }))
+          return void (await sendAgentMessage(activeId, {
+            content: pending,
+            skill: null,
+            context: viewContext(projectId),
+          }))
         const created = await createAgentSession(qc, projectId)
         try {
-          await sendAgentMessage(created.id, { content: pending, skill: null })
+          await sendAgentMessage(created.id, {
+            content: pending,
+            skill: null,
+            context: viewContext(projectId),
+          })
         } finally {
           setActiveSession(projectId, created.id)
         }
@@ -256,7 +265,13 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
             <Skeleton className="h-3 w-56 opacity-40" />
           </div>
         ) : activeId ? (
-          <ChatPane key={activeId} sessionId={activeId} view={view} fill={fill} />
+          <ChatPane
+            key={activeId}
+            sessionId={activeId}
+            projectId={projectId}
+            view={view}
+            fill={fill}
+          />
         ) : (
           <NewChatComposer
             // The shell survives a project switch; keying remounts the composer so it reseeds from the new project's draft.

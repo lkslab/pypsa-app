@@ -55,10 +55,6 @@ from pypsa_app.backend.services.agent import files as agent_files
 from pypsa_app.backend.services.agent import monitors, turn_actions, turn_open, versions
 from pypsa_app.backend.services.agent.backends import add_backend
 from pypsa_app.backend.services.agent.session import create_session
-from pypsa_app.backend.services.agent.session_report import (
-    edit_session_report,
-    save_session_report,
-)
 from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.boards import service as boards_service
 from pypsa_app.backend.services.networks import ingest, records
@@ -217,6 +213,10 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: report_service.create_report(s.db, a, "R2", ""),
         EDITOR,
     ),
+    "turn_actions.create_report_action": (
+        lambda s, a: turn_actions.create_report_action(s.db, a, "R4"),
+        EDITOR,
+    ),
     "document.add_report": (
         lambda s, a: report_service.add_report(s.db, a, "R3", ""),
         EDITOR,
@@ -286,7 +286,7 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: create_session(
             s.db,
             a,
-            AgentSessionCreate(project_id=s.project.id, report_id=_id()),
+            AgentSessionCreate(project_id=s.project.id),
         ),
         EDITOR,
     ),
@@ -306,16 +306,6 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
     ),
     "skills.close_study_for_run": (
         lambda s, a: close_study_for_run(s.db, a, s.session, _id()),
-        EDITOR,
-    ),
-    "session_report.save_session_report": (
-        lambda s, a: save_session_report(
-            s.db, a, s.session, expected=None, markdown="x"
-        ),
-        EDITOR,
-    ),
-    "session_report.edit_session_report": (
-        lambda s, a: edit_session_report(s.db, a, s.session, "", "x"),
         EDITOR,
     ),
     "edit.settle_spec": (
@@ -346,12 +336,14 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
     ),
     "turn_actions.save_report_action": (
         lambda s, a: turn_actions.save_report_action(
-            s.db, a, s.session, expected=None, markdown="x"
+            s.db, a, s.report.slug, None, expected=None, markdown="x"
         ),
         EDITOR,
     ),
     "turn_actions.edit_report_action": (
-        lambda s, a: turn_actions.edit_report_action(s.db, a, s.session, "", "x"),
+        lambda s, a: turn_actions.edit_report_action(
+            s.db, a, s.report.slug, None, "", "x"
+        ),
         EDITOR,
     ),
     "turn_actions.start_session_run": (
@@ -443,8 +435,21 @@ READS: dict[str, Call] = {
     "queries.run_response": lambda s, a: run_response(s.stored_run(), a),
     "queries.run_summary": lambda s, a: run_summary(s.stored_run(), a),
     "records.network_detail": lambda s, a: records.network_detail(s.db, a, "n.record"),
+    "document.project_reports": lambda s, a: report_service.project_reports(s.db, a),
+    "document.report_candidates": lambda s, a: report_service.report_candidates(
+        s.db, a
+    ),
+    "turn_actions.list_reports_action": lambda s, a: turn_actions.list_reports_action(
+        s.db, a
+    ),
+    "document.resolve_report": lambda s, a: report_service.resolve_report(
+        s.db, a, s.report.slug
+    ),
     "turn_actions.read_report_action": lambda s, a: turn_actions.read_report_action(
-        s.db, a, s.session
+        s.db, a, s.report.slug, None
+    ),
+    "turn_actions.target_report": lambda s, a: turn_actions.target_report(
+        s.db, a, s.report.slug, None
     ),
     "turn_actions.session_run_view": lambda s, a: turn_actions.session_run_view(
         s.db, a, s.session, _id(), log_lines=1

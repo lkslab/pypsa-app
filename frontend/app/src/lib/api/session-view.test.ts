@@ -230,7 +230,6 @@ describe("apply", () => {
         model: "opus",
         skills: ["study"],
         invoked_skills: ["study"],
-        report_id: "r1",
       },
       "2-0",
     )
@@ -241,7 +240,6 @@ describe("apply", () => {
       model: "opus",
       skills: ["study"],
       invoked_skills: ["study"],
-      report_id: "r1",
     })
     expect(next.messages).toBe(old.messages)
   })
@@ -337,7 +335,6 @@ describe("merge", () => {
         model: null,
         skills: ["study"],
         invoked_skills: [],
-        report_id: null,
       },
     ],
     ["project", { event: "project", project_id: "p1", name: "P" }],

@@ -117,7 +117,7 @@ class _Rows:
         db.add(self.message)
         db.flush()
         _open_job(db, "turn", self.message.id, f"session:{session.id}", turn_lease)
-        self.report = Report(project_id=project.id, name="R")
+        self.report = Report(project_id=project.id, name="R", slug="r")
         db.add(self.report)
         db.flush()
         self.run = ReportCellRun(

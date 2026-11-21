@@ -18,3 +18,11 @@ export function formatLeafLine(name: string, attrs: Record<string, string>): str
   const formatted = formatAttrs(attrs)
   return formatted ? `::${name}{${formatted}}` : `::${name}`
 }
+
+/** The directive with its `caption` attr set to `caption`, unchanged for null; throws when it is not a leaf directive. `title` is never written. */
+export function withCaption(directive: string, caption: string | null): string {
+  if (caption === null) return directive
+  const leaf = parseLeafLine(directive)
+  if (!leaf) throw new Error(`withCaption: not a leaf directive: ${directive}`)
+  return formatLeafLine(leaf.name, { ...leaf.attrs, caption })
+}

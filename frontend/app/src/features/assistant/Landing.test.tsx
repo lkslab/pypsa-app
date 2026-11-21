@@ -250,6 +250,7 @@ describe("Landing", () => {
     expect(http.requests.find(messagesPost)?.body).toEqual({
       content: "Let's get started",
       skill: null,
+      context: { focused: null, open: [] },
     })
     expect(useActiveSessions.getState().activeSessions[NEW_ID]).toBe(SESSION_ID)
     expect(

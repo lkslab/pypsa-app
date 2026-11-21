@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from pypsa_app.backend.models import ProjectRole
 
@@ -17,6 +17,7 @@ REPORT_TEXT_MAX = 200_000
 class ReportListItem(BaseModel):
     id: UUID
     name: str
+    slug: str
     project_id: UUID
     # The caller's role on the report's project, stamped by the route that
     # resolved it.
@@ -51,7 +52,22 @@ class ReportUpdate(BaseModel):
 class ReportAppend(BaseModel):
     """Text to append to the end of the report body."""
 
-    markdown: str = Field(max_length=REPORT_TEXT_MAX)
+    markdown: str = Field(min_length=1, max_length=REPORT_TEXT_MAX)
+
+    @field_validator("markdown")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            msg = "markdown must not be blank"
+            raise ValueError(msg)
+        return value
+
+
+class ReportAppendResponse(BaseModel):
+    """The report after an append, and whether the block was written."""
+
+    report: ReportResponse
+    appended: bool
 
 
 class ReportRun(BaseModel):

@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { X } from "lucide-react"
 import { PromptInput } from "./PromptInput"
-import { Badge } from "@/components/ui/badge"
 import {
   createAgentSession,
   sendAgentMessage,
   showApiError,
   useCreateProject,
-  useReport,
   type OutgoingMessage,
 } from "@/lib/api/queries"
 import type { SkillName } from "@/lib/api/types"
@@ -21,7 +18,7 @@ import {
   sessionDraftKey,
   stashChatDraft,
 } from "./drafts"
-import { useFocusedDescriptor } from "@/workspace"
+import { viewContext } from "@/workspace"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { useActiveSessions } from "./sessions"
@@ -73,21 +70,10 @@ export function NewChatComposer({
   // reused rather than asking createProject again.
   const createdProjectId = useRef<string | null>(null)
 
-  // The id most recently dismissed by this composer instance. Comparing it
-  // against the currently focused report (rather than clearing it on an
-  // effect) re-arms the chip for free the moment a different report tab is
-  // focused, since a fresh id can never equal a stale dismissal.
-  const focused = useFocusedDescriptor()
-  const focusedReportId = focused?.kind === "report" ? focused.reportId : undefined
-  const [dismissedReportId, setDismissedReportId] = useState<string | undefined>(undefined)
-  const boundReportId =
-    focusedReportId && focusedReportId !== dismissedReportId ? focusedReportId : undefined
-  const { data: boundReport } = useReport(boundReportId)
-
   const qc = useQueryClient()
   const setActiveSession = useActiveSessions((s) => s.setActiveSession)
 
-  const submit = async (message: OutgoingMessage) => {
+  const submit = async (message: Omit<OutgoingMessage, "context">) => {
     setSending(true)
     let resolvedProjectId = projectId ?? createdProjectId.current ?? undefined
     try {
@@ -96,11 +82,12 @@ export function NewChatComposer({
         createdProjectId.current = resolvedProjectId
       }
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
-      const session = boundReportId
-        ? await createAgentSession(qc, resolvedProjectId, model, boundReportId)
-        : await createAgentSession(qc, resolvedProjectId, model)
+      const session = await createAgentSession(qc, resolvedProjectId, model)
       try {
-        await sendAgentMessage(session.id, message)
+        await sendAgentMessage(session.id, {
+          ...message,
+          context: viewContext(resolvedProjectId),
+        })
       } catch (error) {
         showApiError(error)
         stashChatDraft(sessionDraftKey(session.id), message.content)
@@ -124,21 +111,6 @@ export function NewChatComposer({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6">
         <h2 className="text-center text-2xl font-semibold">Where would you like to start?</h2>
-        {boundReportId && (
-          <div className="flex justify-center">
-            <Badge variant="secondary" size="lg">
-              {boundReport?.name ?? "Report"}
-              <button
-                type="button"
-                aria-label="Unbind report"
-                onClick={() => setDismissedReportId(boundReportId)}
-                className="rounded-full p-0.5 hover:bg-foreground/10"
-              >
-                <X className="size-3" />
-              </button>
-            </Badge>
-          </div>
-        )}
         <PromptInput
           className="mx-auto w-full max-w-3xl"
           value={input}

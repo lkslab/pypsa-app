@@ -101,3 +101,10 @@ def halt_instructions(ctx: RunContext[TurnDeps]) -> str | None:
     if ctx.deps.halt is None:
         return None
     return TREE.render("halt", reason=ctx.deps.halt)
+
+
+def view_instructions(ctx: RunContext[TurnDeps]) -> str | None:
+    """What the user has on screen, when the message carried any."""
+    if ctx.deps.view_line is None:
+        return None
+    return TREE.render("view", line=ctx.deps.view_line)

@@ -38,7 +38,11 @@ describe("ChatPane skills", () => {
     expect(screen.queryByRole("listbox")).toBeNull()
     http.reply({ message_id: "m9" })
     await userEvent.keyboard("{Enter}")
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "/foo", skill: null }]))
+    await waitFor(() =>
+      expect(sendBodies()).toEqual([
+        { content: "/foo", skill: null, context: { focused: null, open: [] } },
+      ]),
+    )
   })
 
   it("sends the armed skill with the text", async () => {
@@ -50,7 +54,9 @@ describe("ChatPane skills", () => {
     http.reply({ message_id: "m9" })
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
     await waitFor(() =>
-      expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]),
+      expect(sendBodies()).toEqual([
+        { content: "Model Germany", skill: "study", context: { focused: null, open: [] } },
+      ]),
     )
   })
 
@@ -62,7 +68,9 @@ describe("ChatPane skills", () => {
     http.reply({ message_id: "m9" })
     await userEvent.keyboard("{Enter}")
     await waitFor(() =>
-      expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]),
+      expect(sendBodies()).toEqual([
+        { content: "Model Germany", skill: "study", context: { focused: null, open: [] } },
+      ]),
     )
   })
 
@@ -75,7 +83,11 @@ describe("ChatPane skills", () => {
     expect(sendButton).toBeEnabled()
     http.reply({ message_id: "m9" })
     await userEvent.click(sendButton)
-    await waitFor(() => expect(sendBodies()).toEqual([{ content: "", skill: "study" }]))
+    await waitFor(() =>
+      expect(sendBodies()).toEqual([
+        { content: "", skill: "study", context: { focused: null, open: [] } },
+      ]),
+    )
   })
 
   it("keeps the skill armed when the send fails", async () => {

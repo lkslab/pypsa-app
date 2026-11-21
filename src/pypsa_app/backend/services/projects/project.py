@@ -72,6 +72,7 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
             ProjectReportRef(
                 id=r.id,
                 name=r.name,
+                slug=r.slug,
                 created_at=r.created_at,
                 updated_at=r.updated_at,
                 network_paths=linked[r.id],

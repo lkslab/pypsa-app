@@ -572,10 +572,14 @@ class Settings(BaseSettings):
         description="Lifetime in seconds of presigned bucket URLs.",
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
-    store_part_size: int = Field(
-        default=67108864,
-        ge=5 * 1024 * 1024,
-        description="Multipart upload part size in bytes (at least 5 MiB).",
+    store_max_blob_size: int = Field(
+        default=5 * 1024**3,
+        ge=1,
+        description=(
+            "Largest blob in bytes the shared content store accepts; larger "
+            "outputs stay local. The default is the AWS single-PUT limit, "
+            "Garage accepts larger values."
+        ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
     run_token_grace: int = Field(

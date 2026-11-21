@@ -7,16 +7,25 @@ other than `fake.host` fails like a refused connection.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
-import math
 import urllib.error
 import urllib.request
 from email.message import Message
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 from urllib.response import addinfourl
+
+
+def _read_body(data: object) -> bytes:
+    """A request body as bytes, reading it when the client streams a file."""
+    if isinstance(data, bytes):
+        return data
+    if isinstance(data, io.BufferedIOBase):
+        return data.read()
+    return b""
 
 
 def _as_set(files: list[dict[str, Any]]) -> set[tuple[str, str, int]]:
@@ -29,13 +38,12 @@ class FakeStoreApi(urllib.request.BaseHandler):
     # Ahead of the stock HTTPHandler, which would open a real connection.
     handler_order = 100
 
-    def __init__(self, token: str = "run-token", part_size: int = 1 << 20) -> None:
+    def __init__(self, token: str = "run-token", max_blob_size: int = 1 << 30) -> None:
         self.host = "127.0.0.1:8000"
         self.token = token
-        self.part_size = part_size
+        self.max_blob_size = max_blob_size
         self.blobs: dict[str, bytes] = {}
         self.pointers: dict[str, list[dict[str, Any]]] = {}
-        self.parts: dict[str, dict[int, bytes]] = {}
         # (method, path, Authorization header or None)
         self.requests: list[tuple[str, str, str | None]] = []
         # The User-Agent of each request, urllib's default when the client sets none.
@@ -43,6 +51,10 @@ class FakeStoreApi(urllib.request.BaseHandler):
         self.tamper: dict[str, bytes] = {}
         # Answer every request with this status, to simulate a failing server.
         self.fail: int | None = None
+        # Answer every presigned PUT with this status, as a refusing bucket would.
+        self.put_status: int | None = None
+        # The x-amz-checksum-sha256 header of each presigned PUT.
+        self.checksums: list[str | None] = []
         # Replaces the body of a non-"present" POST /uploads answer.
         self.upload_body: dict[str, Any] | None = None
 
@@ -70,11 +82,11 @@ class FakeStoreApi(urllib.request.BaseHandler):
         auth = req.get_header("Authorization")
         self.requests.append((method, url.path, auth))
         self.agents.append(req.get_header("User-agent"))
-        body = req.data if isinstance(req.data, bytes) else b""
+        body = _read_body(req.data)
         if self.fail is not None:
             return self._reply(req, self.fail)
         if url.path.startswith("/s3/"):
-            return self._s3(req, method, url.path.removeprefix("/s3/"), url.query, body)
+            return self._s3(req, method, url.path.removeprefix("/s3/"), body)
         store = "/api/v1/store/"
         if not url.path.startswith(store):
             return self._reply(req, 404)
@@ -102,20 +114,16 @@ class FakeStoreApi(urllib.request.BaseHandler):
         return resp
 
     def _s3(
-        self,
-        req: urllib.request.Request,
-        method: str,
-        digest: str,
-        query: str,
-        body: bytes,
+        self, req: urllib.request.Request, method: str, digest: str, body: bytes
     ) -> addinfourl:
-        params = parse_qs(query)
         if method == "PUT":
-            if "part" in params:
-                number = int(params["part"][0])
-                self.parts.setdefault(params["upload"][0], {})[number] = body
-                etag = hashlib.md5(body).hexdigest()
-                return self._reply(req, 200, headers={"ETag": f'"{etag}"'})
+            checksum = req.get_header("X-amz-checksum-sha256")
+            self.checksums.append(checksum)
+            if self.put_status is not None:
+                return self._reply(req, self.put_status)
+            expected = base64.b64encode(hashlib.sha256(body).digest()).decode()
+            if checksum != expected:
+                return self._reply(req, 400, raw=b"<Code>BadDigest</Code>")
             self.blobs[digest] = body
             return self._reply(req, 200)
         if digest in self.blobs:
@@ -177,33 +185,12 @@ class FakeStoreApi(urllib.request.BaseHandler):
             return self._reply(req, 422, {"detail": "published at another size"})
         if self.upload_body is not None:
             return self._reply(req, 200, self.upload_body)
-        if size < self.part_size:
-            url = f"http://{self.host}/s3/{digest}"
-            return self._reply(req, 200, {"state": "single", "url": url})
-        upload_id = f"up-{digest[:8]}"
-        urls = [
-            f"http://{self.host}/s3/{digest}?upload={upload_id}&part={n}"
-            for n in range(1, math.ceil(size / self.part_size) + 1)
-        ]
-        return self._reply(
-            req,
-            200,
-            {
-                "state": "multipart",
-                "upload_id": upload_id,
-                "part_size": self.part_size,
-                "urls": urls,
-            },
-        )
+        if size > self.max_blob_size:
+            return self._reply(req, 422, {"detail": "larger than the store accepts"})
+        url = f"http://{self.host}/s3/{digest}"
+        return self._reply(req, 200, {"state": "single", "url": url})
 
     def _complete(self, req: urllib.request.Request, body: dict) -> addinfourl:
-        if body["upload_id"] is not None and self.published(body["hash"]):
-            self.parts.pop(body["upload_id"], None)
-        elif body["upload_id"] is not None:
-            parts = self.parts.get(body["upload_id"], {})
-            self.blobs[body["hash"]] = b"".join(
-                parts[p["number"]] for p in body["parts"]
-            )
         if len(self.blobs.get(body["hash"], b"")) != body["size"]:
             if not self.published(body["hash"]):
                 self.blobs.pop(body["hash"], None)

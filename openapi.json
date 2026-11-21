@@ -306,6 +306,16 @@
       "title": "Content",
       "type": "string"
      },
+     "context": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MessageContext"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "skill": {
       "anyOf": [
        {
@@ -766,7 +776,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A session always names its project explicitly.\n\nA set ``report_id`` must name a report already in that project. It binds\nthe new session to it so the assistant's saves land there.",
+    "description": "A session always names its project explicitly.",
     "properties": {
      "model": {
       "anyOf": [
@@ -791,18 +801,6 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
-     },
-     "report_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Report Id"
      }
     },
     "required": [
@@ -960,18 +958,6 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
-     },
-     "report_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Report Id"
      },
      "seq": {
       "title": "Seq",
@@ -3573,6 +3559,31 @@
     "title": "MemberLookupResponse",
     "type": "object"
    },
+   "MessageContext": {
+    "description": "What the user had on screen when sending a message.",
+    "properties": {
+     "focused": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TabRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "open": {
+      "items": {
+       "$ref": "#/components/schemas/TabRef"
+      },
+      "maxItems": 50,
+      "title": "Open",
+      "type": "array"
+     }
+    },
+    "title": "MessageContext",
+    "type": "object"
+   },
    "MessageFailure": {
     "description": "Why a reply settled in error, as the row's ``failure`` column stores it.",
     "properties": {
@@ -4501,6 +4512,10 @@
       "title": "Network Paths",
       "type": "array"
      },
+     "slug": {
+      "title": "Slug",
+      "type": "string"
+     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
@@ -4510,6 +4525,7 @@
     "required": [
      "id",
      "name",
+     "slug",
      "created_at",
      "updated_at",
      "network_paths"
@@ -5014,6 +5030,7 @@
     "properties": {
      "markdown": {
       "maxLength": 200000,
+      "minLength": 1,
       "title": "Markdown",
       "type": "string"
      }
@@ -5022,6 +5039,24 @@
      "markdown"
     ],
     "title": "ReportAppend",
+    "type": "object"
+   },
+   "ReportAppendResponse": {
+    "description": "The report after an append, and whether the block was written.",
+    "properties": {
+     "appended": {
+      "title": "Appended",
+      "type": "boolean"
+     },
+     "report": {
+      "$ref": "#/components/schemas/ReportResponse"
+     }
+    },
+    "required": [
+     "report",
+     "appended"
+    ],
+    "title": "ReportAppendResponse",
     "type": "object"
    },
    "ReportCellEntry": {
@@ -5103,6 +5138,10 @@
       "title": "Project Id",
       "type": "string"
      },
+     "slug": {
+      "title": "Slug",
+      "type": "string"
+     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
@@ -5112,6 +5151,7 @@
     "required": [
      "id",
      "name",
+     "slug",
      "project_id",
      "effective_role",
      "created_at",
@@ -5149,7 +5189,7 @@
     "type": "object"
    },
    "ReportRefPart": {
-    "description": "A write to the session's report, rendered as a chip linking it.",
+    "description": "A write to a report, rendered as a chip linking it.",
     "properties": {
      "name": {
       "title": "Name",
@@ -5202,6 +5242,10 @@
       "title": "Project Id",
       "type": "string"
      },
+     "slug": {
+      "title": "Slug",
+      "type": "string"
+     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
@@ -5211,6 +5255,7 @@
     "required": [
      "id",
      "name",
+     "slug",
      "project_id",
      "effective_role",
      "created_at",
@@ -6768,18 +6813,6 @@
       "title": "Name",
       "type": "string"
      },
-     "report_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Report Id"
-     },
      "skills": {
       "items": {
        "const": "study",
@@ -7465,6 +7498,30 @@
     "title": "StoreFile",
     "type": "object"
    },
+   "TabRef": {
+    "properties": {
+     "id": {
+      "maxLength": 1024,
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "network",
+       "report",
+       "run"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "id"
+    ],
+    "title": "TabRef",
+    "type": "object"
+   },
    "TableData": {
     "description": "A tidy table in frame order: columns, row-major cells and the encoding.\n\nTimestamps are ISO strings, missing and non-finite numbers `null`. Nothing\nis sorted or pivoted: the duration curve sorts and the heatmap pivots on\nthe client.",
     "properties": {
@@ -7728,29 +7785,10 @@
       "title": "Hash",
       "type": "string"
      },
-     "parts": {
-      "items": {
-       "$ref": "#/components/schemas/UploadPart"
-      },
-      "maxItems": 10000,
-      "title": "Parts",
-      "type": "array"
-     },
      "size": {
       "minimum": 0.0,
       "title": "Size",
       "type": "integer"
-     },
-     "upload_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Upload Id"
      }
     },
     "required": [
@@ -7758,58 +7796,6 @@
      "size"
     ],
     "title": "UploadComplete",
-    "type": "object"
-   },
-   "UploadMultipart": {
-    "properties": {
-     "part_size": {
-      "title": "Part Size",
-      "type": "integer"
-     },
-     "state": {
-      "const": "multipart",
-      "default": "multipart",
-      "title": "State",
-      "type": "string"
-     },
-     "upload_id": {
-      "title": "Upload Id",
-      "type": "string"
-     },
-     "urls": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Urls",
-      "type": "array"
-     }
-    },
-    "required": [
-     "upload_id",
-     "part_size",
-     "urls"
-    ],
-    "title": "UploadMultipart",
-    "type": "object"
-   },
-   "UploadPart": {
-    "properties": {
-     "etag": {
-      "title": "Etag",
-      "type": "string"
-     },
-     "number": {
-      "maximum": 10000.0,
-      "minimum": 1.0,
-      "title": "Number",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "number",
-     "etag"
-    ],
-    "title": "UploadPart",
     "type": "object"
    },
    "UploadPresent": {
@@ -9783,7 +9769,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, which requires EDITOR there.\n\nA viewer of it gets 403, a stranger's project id gets 404, both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session. A report from another project or an unknown id both\nget the same 404.",
+    "description": "Create a session in ``body.project_id``, which requires EDITOR there.\n\nA viewer of it gets 403, a stranger's project id gets 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {
@@ -13146,7 +13132,7 @@
   },
   "/api/v1/reports/{report_id}/append": {
    "post": {
-    "description": "Append text to the end of the body, composing with any earlier save.",
+    "description": "Append text to the end of the body, composing with any earlier save.\n\nA block already in the body is not written again (``appended`` is false).",
     "operationId": "append_to_report_api_v1_reports__report_id__append_post",
     "parameters": [
      {
@@ -13177,7 +13163,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ReportResponse"
+         "$ref": "#/components/schemas/ReportAppendResponse"
         }
        }
       },
@@ -14322,9 +14308,6 @@
           },
           {
            "$ref": "#/components/schemas/UploadSingle"
-          },
-          {
-           "$ref": "#/components/schemas/UploadMultipart"
           }
          ],
          "title": "Response Post Upload Api V1 Store Uploads Post"

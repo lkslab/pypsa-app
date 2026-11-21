@@ -34,6 +34,7 @@ const setup = (kind: "run" | "network" | "report", id: string) =>
 const REPORT: ReportResponse = {
   id: "rep1",
   name: "Overview",
+  slug: "overview",
   project_id: "p1",
   effective_role: "editor",
   created_at: "2026-01-01T00:00:00Z",

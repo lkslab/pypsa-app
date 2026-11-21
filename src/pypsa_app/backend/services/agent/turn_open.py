@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
-    from pypsa_app.backend.schemas.agent import SkillName
+    from pypsa_app.backend.schemas.agent import MessageContext, SkillName
     from pypsa_app.backend.services.access.policy import Access
 
 
@@ -115,6 +115,7 @@ def open_interactive_turn(
     content: str,
     message_id: uuid.UUID,
     skill: str | None = None,
+    context: MessageContext | None = None,
 ) -> bool:
     """Validate and persist a chat message, ``start_turn``'s open step, always opening.
 
@@ -134,6 +135,7 @@ def open_interactive_turn(
         session_id=session.id,
         role="user",
         parts={"version": 1, "parts": parts},
+        context=context.model_dump() if context is not None else None,
     )
     open_spec(db, session, prompt_row, message_id=message_id, skill=skill)
     db.commit()
@@ -186,11 +188,14 @@ def start_interactive_turn(
     content: str,
     *,
     skill: SkillName | None,
+    context: MessageContext | None = None,
 ) -> TurnStartedResponse:
     """Post a chat message and queue its turn."""
     require(access, ProjectRole.EDITOR)
     message_id = start_turn(
-        partial(open_interactive_turn, db, session, content, skill=skill)
+        partial(
+            open_interactive_turn, db, session, content, skill=skill, context=context
+        )
     )
     assert message_id is not None  # noqa: S101 - an interactive turn always opens
     return TurnStartedResponse(message_id=message_id)

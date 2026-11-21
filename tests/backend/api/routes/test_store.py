@@ -1,10 +1,12 @@
 """The store API over moto: pointers, the object redirect, uploads."""
 
+import base64
 import hashlib
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import boto3
 import pytest
@@ -24,7 +26,6 @@ from pypsa_app.backend.services.store import access
 from tests.support.settings import settings_override
 
 NAME = "store"
-MIB = 1024 * 1024
 
 
 @pytest.fixture
@@ -295,52 +296,47 @@ def test_upload_single(client: TestClient, auth: dict[str, str]) -> None:
     assert "objects/" + "b" * 64 in body["url"]
 
 
-def test_upload_multipart_caps_the_part_count(
+def test_upload_single_signs_the_checksum(
     client: TestClient, auth: dict[str, str]
 ) -> None:
-    size = 1024 * 1024 * MIB  # 1 TiB, over 10000 default parts
-    r = client.post(
-        "/store/uploads", json={"hash": "c" * 64, "size": size}, headers=auth
-    )
-    body = r.json()
-    assert body["state"] == "multipart"
-    assert body["upload_id"]
-    assert len(body["urls"]) == 10000
-    assert body["part_size"] * 10000 >= size
+    r = client.post("/store/uploads", json={"hash": "b" * 64, "size": 10}, headers=auth)
+    query = parse_qs(urlsplit(r.json()["url"]).query)
+    assert "x-amz-checksum-sha256" in query["X-Amz-SignedHeaders"][0].split(";")
 
 
-def test_multipart_completion_assembles_the_object(
-    client: TestClient, bkt: Bucket, auth: dict[str, str]
-) -> None:
+def test_upload_over_the_cap_is_422(client: TestClient, auth: dict[str, str]) -> None:
     settings_override(
         mode="server",
         database_url="postgresql://x/y",
         redis_url="redis://localhost:6379/0",
-        store_part_size=5 * MIB,
+        store_max_blob_size=10,
     )
-    data = b"x" * (5 * MIB) + b"y" * 1024
+    r = client.post("/store/uploads", json={"hash": "c" * 64, "size": 11}, headers=auth)
+    assert r.status_code == 422
+    assert "larger than the shared store accepts" in r.text
+
+
+def test_single_put_with_the_checksum_lands_and_completes(
+    client: TestClient, bkt: Bucket, auth: dict[str, str]
+) -> None:
+    data = b"x" * 1024
     digest = hashlib.sha256(data).hexdigest()
     start = client.post(
         "/store/uploads", json={"hash": digest, "size": len(data)}, headers=auth
     ).json()
-    assert start["state"] == "multipart"
-    assert start["part_size"] == 5 * MIB
-    assert len(start["urls"]) == 2
-    parts = []
-    for n, (url, chunk) in enumerate(
-        zip(start["urls"], [data[: 5 * MIB], data[5 * MIB :]], strict=True), 1
-    ):
-        resp = requests.put(url, data=chunk, timeout=30)
-        parts.append({"number": n, "etag": resp.headers["etag"]})
+    assert start["state"] == "single"
+    checksum = base64.b64encode(bytes.fromhex(digest)).decode()
+    resp = requests.put(
+        start["url"],
+        data=data,
+        headers={"x-amz-checksum-sha256": checksum},
+        timeout=30,
+    )
+    assert resp.status_code == 200
 
     r = client.post(
         "/store/uploads/complete",
-        json={
-            "hash": digest,
-            "size": len(data),
-            "upload_id": start["upload_id"],
-            "parts": parts,
-        },
+        json={"hash": digest, "size": len(data)},
         headers=auth,
     )
 
@@ -356,7 +352,7 @@ def test_size_mismatched_completion_is_422_and_deletes(
 
     r = client.post(
         "/store/uploads/complete",
-        json={"hash": digest, "size": size + 5, "upload_id": None, "parts": []},
+        json={"hash": digest, "size": size + 5},
         headers=auth,
     )
 
@@ -370,7 +366,7 @@ def test_single_completion_succeeds_on_matching_size(
     digest, size = _put_blob(bkt, b"ok")
     r = client.post(
         "/store/uploads/complete",
-        json={"hash": digest, "size": size, "upload_id": None, "parts": []},
+        json={"hash": digest, "size": size},
         headers=auth,
     )
     assert r.status_code == 200
@@ -409,7 +405,7 @@ def test_completion_never_deletes_a_published_object(
 
     r = client.post(
         "/store/uploads/complete",
-        json={"hash": digest, "size": size + 5, "upload_id": None, "parts": []},
+        json={"hash": digest, "size": size + 5},
         headers=auth,
     )
 
@@ -424,23 +420,6 @@ def test_tree_path_dot_is_refused(
     r = client.put(
         "/store/pointers/t",
         json={"files": [_file(digest, size, "."), _file(digest, size, "a")]},
-        headers=auth,
-    )
-    assert r.status_code == 422
-
-
-def test_wrong_part_etag_is_422(
-    client: TestClient, bkt: Bucket, auth: dict[str, str]
-) -> None:
-    upload_id = bkt.start_multipart("d" * 64)
-    r = client.post(
-        "/store/uploads/complete",
-        json={
-            "hash": "d" * 64,
-            "size": 10,
-            "upload_id": upload_id,
-            "parts": [{"number": 1, "etag": "x"}],
-        },
         headers=auth,
     )
     assert r.status_code == 422
@@ -502,25 +481,3 @@ def test_racing_identical_rewrite_is_not_written(
 
     assert r.status_code == 200
     assert r.json() == {"written": False}
-
-
-def test_multipart_completion_of_a_published_hash_assembles_nothing(
-    client: TestClient, bkt: Bucket, auth: dict[str, str]
-) -> None:
-    digest, size = _put_blob(bkt, b"published")
-    upload_id = bkt.start_multipart(digest)
-    _publish(client, auth, digest, size)
-
-    r = client.post(
-        "/store/uploads/complete",
-        json={
-            "hash": digest,
-            "size": size,
-            "upload_id": upload_id,
-            "parts": [{"number": 1, "etag": "x"}],
-        },
-        headers=auth,
-    )
-
-    assert r.status_code == 200
-    assert bkt.head(digest) == size

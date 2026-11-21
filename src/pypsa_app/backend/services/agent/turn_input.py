@@ -5,15 +5,22 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
+from sqlalchemy import select
 
 from knowledge import Knowledge, Policy
 from pypsa_app.backend.errors import NotFoundError, UnavailableError
-from pypsa_app.backend.models import AgentMessage, AgentSession, Project
-from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
+from pypsa_app.backend.models import AgentMessage, AgentSession, Project, Report
+from pypsa_app.backend.schemas.agent import (
+    AgentMessageParts,
+    MessageContext,
+    MessagePart,
+    TabRef,
+)
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
@@ -44,9 +51,15 @@ from pypsa_app.backend.workflows.profile import resolve_workflow
 from pypsa_app.backend.workflows.selection import default_workflow_url
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
+
+
+@dataclass(frozen=True)
+class TurnView:
+    """What the user had on screen when sending the prompt."""
+
+    focused_report_id: uuid.UUID | None = None
+    line: str | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +90,7 @@ class TurnInput:
     title: TitlePlan | None
     # The parts already on the row (resume and skill chips), seeding the sink.
     parts: tuple[MessagePart, ...]
+    view: TurnView
 
 
 def _model_config(model: str | None, db: Session) -> ModelConfig:
@@ -91,6 +105,70 @@ def _model_config(model: str | None, db: Session) -> ModelConfig:
         model=model if model in allowed else allowed[0],
         api_key=connection.api_key,
         base_url=connection.base_url,
+    )
+
+
+def _report_id(ref: TabRef) -> uuid.UUID | None:
+    if ref.kind != "report":
+        return None
+    return uuid.UUID(ref.id)
+
+
+def _view(
+    db: Session, project_id: uuid.UUID, prompt_row: AgentMessage | None
+) -> TurnView:
+    """The prompt's stored context as the focused report and the line for the model.
+
+    Report ids resolve against ``project_id`` in one query; an id that is not a
+    report of the project is dropped.
+    """
+    if prompt_row is None or not prompt_row.context:
+        return TurnView()
+    context = MessageContext.model_validate(prompt_row.context)
+    wanted = {
+        rid
+        for ref in [context.focused, *context.open]
+        if ref and (rid := _report_id(ref))
+    }
+    reports = (
+        {
+            r.id: r
+            for r in db.scalars(
+                select(Report).where(
+                    Report.project_id == project_id, Report.id.in_(wanted)
+                )
+            )
+        }
+        if wanted
+        else {}
+    )
+
+    def describe(ref: TabRef) -> str | None:
+        rid = _report_id(ref)
+        if rid is None:
+            return f"{ref.kind} {ref.id}"
+        report = reports.get(rid)
+        return f"report {report.name} ({report.slug})" if report is not None else None
+
+    focused = describe(context.focused) if context.focused is not None else None
+    focused_report = (
+        _report_id(context.focused) if focused and context.focused is not None else None
+    )
+    also: list[str] = []
+    for ref in context.open:
+        text = describe(ref)
+        if text is not None and text != focused and text not in also:
+            also.append(text)
+    if focused is None and not also:
+        return TurnView()
+    parts = []
+    if focused is not None:
+        parts.append(f"focused {focused}")
+    if also:
+        parts.append(f"also open: {', '.join(also)}")
+    return TurnView(
+        focused_report_id=focused_report,
+        line=f"On screen: {'; '.join(parts)}.",
     )
 
 
@@ -159,7 +237,8 @@ def build_turn_input(
         timeout=float(settings.agent_turn_timeout),
         title=title_plan(db, session),
         parts=tuple(AgentMessageParts.model_validate(message.parts or {}).parts),
+        view=_view(db, session.project_id, prompt_row),
     )
 
 
-__all__ = ["TurnInput", "build_turn_input"]
+__all__ = ["TurnInput", "TurnView", "build_turn_input"]

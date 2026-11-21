@@ -436,7 +436,9 @@ async def test_registered_tool_names_are_pinned(
         "monitor",
         "run_config",
         # reports
+        "create_report",
         "edit_report",
+        "list_reports",
         "read_report",
         "save_report",
         # charts
@@ -771,6 +773,8 @@ EXEC_FREE_TOOLS = {
     "monitor",
     "clone_workflow",
     "read_report",
+    "list_reports",
+    "create_report",
     "save_report",
     "edit_report",
     "create_chart",

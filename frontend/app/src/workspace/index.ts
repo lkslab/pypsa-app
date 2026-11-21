@@ -65,6 +65,7 @@ export {
   useUnseen,
   useUnseenMap,
 } from "./attention"
+export { viewContext } from "./view-context"
 export { openTab, showChat, toggleChat } from "./actions"
 export { DEFAULT_FRAME, type FrameState } from "./frame"
 export type { ScratchPatch, TabEntry, TabState } from "./types"

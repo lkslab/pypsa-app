@@ -36,6 +36,7 @@ from pypsa_app.backend.agent.instructions import (
     project_instructions,
     skill_instructions,
     study_instructions,
+    view_instructions,
 )
 from pypsa_app.backend.agent.subagents import (
     DELEGATING_TOOL_NAMES,
@@ -101,6 +102,7 @@ INSTRUCTIONS: list[Callable[[RunContext[TurnDeps]], str | None]] = [
     study_instructions,
     backends_instructions,
     monitor_instructions,
+    view_instructions,
     halt_instructions,
 ]
 

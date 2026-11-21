@@ -59,14 +59,14 @@ Policy. Hold a dedicated policy conversation before the bundle, even when
 a fact landed earlier: bring the relevant rows to the user and agree which
 matter, then keep the policy key to the one-line policy in the
 user's words and write the policy read, with its sourced facts and links,
-into Findings as prose. Techno-economic assumptions the study hinges on
+into the study's report as prose. Techno-economic assumptions the study hinges on
 (CAPEX, efficiency, lifetime) are signed off the same way: state the
 model's default and its source, ask the user to confirm or change it, then
 record the agreed value under the assumptions key.
 
 ## Pre-bundle
 
-Validation stage. Put the validation figures into Findings, each as a
+Validation stage. Put the validation figures into the study's report, each as a
 finding: `create_chart`'s own `::chart{...}` line, its caption in the
 directive's own caption="..." attribute rather than a separate line. Ask
 once whether the
@@ -83,11 +83,11 @@ On pass, find the run's solved output network by run_id in `list_networks`;
 while it shows converting, list again (listing queues the conversion). Once
 that entry is ready, call `close_study` with the run id; it takes the run's
 solved verify network as the study's result. Then put a finding into
-Findings for each figure worth keeping, together covering the study's
+the report for each figure worth keeping, together covering the study's
 extraction numbers, drawn from that network; `create_chart`'s own
 networks=[...] argument is what records a chart's source network. Lead the
 results findings with one whose gist carries the headline numbers, and move
-or revise the existing policy prose to close Findings, outside any finding.
+or revise the existing policy prose to close the report, outside any finding.
 Then tell the user the headline numbers plainly. On fail, read the
 fail lines the verdict returned and fix what a cited carrier actually
 supports, rewriting the bundle with `write_bundle` and a trigger naming the
@@ -95,7 +95,7 @@ failed run (kind refinement, prior_run_id the failed run) before each
 resubmission (the gate requires it from the second
 submission on); at most two
 `submit_bundle` attempts per study leg, otherwise write why the study was
-not achieved as plain prose in Findings, outside any finding. On
+not achieved as plain prose in the report, outside any finding. On
 infra-error, stop and tell the user; never retry an infrastructure failure
 yourself. On transient, the run died on an external outage named on the
 Cause line: tell the user so in one sentence, and that resubmitting the same

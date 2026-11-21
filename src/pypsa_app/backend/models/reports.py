@@ -35,6 +35,9 @@ class Report(Base):
     """
 
     __tablename__ = "reports"
+    __table_args__ = (
+        Index("uq_reports_project_slug", "project_id", "slug", unique=True),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
 
@@ -46,6 +49,8 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
+    # The agent-facing handle: unique per project, fixed at creation.
+    slug: Mapped[str] = mapped_column(String(255), nullable=False)
     markdown: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(

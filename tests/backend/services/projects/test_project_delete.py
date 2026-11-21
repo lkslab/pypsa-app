@@ -74,7 +74,7 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     db.add(
         RunJob(run_id=run.id, snakemake_job_id=1, rule="r", status=RunJobStatus.QUEUED)
     )
-    report = Report(project_id=pid, name="rep")
+    report = Report(project_id=pid, name="rep", slug="rep")
     db.add(report)
     db.flush()
     cell_run = ReportCellRun(

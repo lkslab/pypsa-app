@@ -1,4 +1,4 @@
-"""The reports family: reading, saving and editing the session's bound report."""
+"""The reports family: reading, saving and editing a project's reports by slug."""
 
 from datetime import datetime
 from http import HTTPStatus
@@ -39,29 +39,81 @@ def _parse_timestamp(value: str | None) -> datetime | None:
         ) from e
 
 
+async def _refusal_result(deps: TurnDeps, e: CallRefusal) -> dict[str, Any]:
+    """The error result of a refusal, listing the reports a missing target had."""
+    candidates = e.body.get("candidates")
+    if candidates is not None:
+        return {"error": e.detail, "reports": candidates}
+    return await calls.error_result(deps, e)
+
+
 @effects.tool(toolset, touches=frozenset())
-async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
-    """Read the session's bound report, its markdown and the `updated_at`
-    token save_report needs to save over it, or {"error": "No report yet"}
-    before the session's first save.
+async def list_reports(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """List the project's reports, newest first, as slug, name, updated_at and
+    heading (the text of the report's first markdown heading, or null).
+
+    A slug from this list is what the other report tools take as `report`.
     """
     deps = ctx.deps
     try:
-        report = await calls.call(
+        listed = await calls.call(
+            deps,
+            turn_actions.list_reports_action,
+            action="list_reports",
+            write=False,
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    return listed.model_dump(mode="json")
+
+
+@effects.tool(
+    toolset,
+    touches=frozenset({"reports", "project-contents"}),
+    part=ReportRefPart,
+)
+async def create_report(ctx: RunContext[TurnDeps], name: str) -> dict[str, Any]:
+    """Create an empty report named `name`, when the user asks for a new report
+    or agrees to one. Returns its slug, ref and `updated_at`; fill it with
+    `edit_report` using that slug as `report`.
+    """
+    deps = ctx.deps
+    try:
+        created = await calls.call(
+            deps,
+            lambda db, access: turn_actions.create_report_action(db, access, name),
+            action="create_report",
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    return created.model_dump(mode="json")
+
+
+@effects.tool(toolset, touches=frozenset())
+async def read_report(
+    ctx: RunContext[TurnDeps], report: str | None = None
+) -> dict[str, Any]:
+    """Read a report, its markdown and the `updated_at` token save_report needs
+    to save over it.
+
+    `report` is a slug from the on-screen line or `list_reports`; leave it out
+    only for the focused report. With none focused and none named, ask the user.
+    """
+    deps = ctx.deps
+    try:
+        read = await calls.call(
             deps,
             lambda db, access: turn_actions.read_report_action(
-                db, access, calls.session_of(db, deps)
+                db, access, report, deps.focused_report_id
             ),
             action="read_report",
             write=False,
         )
     except CallRefusal as e:
-        if e.status == HTTPStatus.NOT_FOUND:
-            return {"error": "No report yet"}
-        return await calls.error_result(deps, e)
+        return await _refusal_result(deps, e)
     except CallError as e:
         return await calls.error_result(deps, e)
-    return report.model_dump(mode="json")
+    return read.model_dump(mode="json")
 
 
 @effects.tool(
@@ -73,13 +125,22 @@ async def save_report(
     ctx: RunContext[TurnDeps],
     markdown: str,
     updated_at: str | None = None,
+    report: str | None = None,
 ) -> dict[str, Any]:
-    """Save the session's whole report, replacing its markdown.
+    """Save a report's whole markdown, replacing it.
+
+    `report` is a slug from the on-screen line or `list_reports`; leave it out
+    only for the focused report. With none focused and none named, ask the user.
+    The report is the user's: leave their prose alone and change only what was
+    asked. To change a finding a run changed, offer a revision and edit only
+    after a yes. A finding is a `###` headline, a gist of at most two
+    sentences and one chart directive; never inline chart data, a table posed
+    as a chart, or an image.
 
     Pass the `updated_at` token `read_report` or the previous save returned.
-    A stale or missing token, once the report already exists, returns
-    {"error": ..., "current": {...}} instead of overwriting it. Merge your
-    change into `current["markdown"]` and retry with `current["updated_at"]`.
+    A stale or missing token returns {"error": ..., "current": {...}} instead
+    of overwriting the report. Merge your change into `current["markdown"]`
+    and retry with `current["updated_at"]`.
 
     Code the reader should be able to rerun goes in a ```{python} cell, since
     a plain ```python fence only displays code. A cell's output comes from the
@@ -97,7 +158,8 @@ async def save_report(
             lambda db, access: turn_actions.save_report_action(
                 db,
                 access,
-                calls.session_of(db, deps),
+                report,
+                deps.focused_report_id,
                 expected=expected,
                 markdown=markdown,
             ),
@@ -106,7 +168,7 @@ async def save_report(
     except CallRefusal as e:
         if e.code == ErrorCode.REPORT_CONFLICT:
             return {"error": e.detail, "current": e.body["report"]}
-        return await calls.error_result(deps, e)
+        return await _refusal_result(deps, e)
     except CallError as e:
         return await calls.error_result(deps, e)
     return saved.model_dump(mode="json")
@@ -118,28 +180,42 @@ async def save_report(
     part=ReportRefPart,
 )
 async def edit_report(
-    ctx: RunContext[TurnDeps], old_string: str, new_string: str
+    ctx: RunContext[TurnDeps],
+    old_string: str,
+    new_string: str,
+    report: str | None = None,
 ) -> dict[str, Any]:
-    """Replace one snippet of the session's report with another.
+    """Replace one snippet of a report with another.
+
+    `report` is a slug from the on-screen line or `list_reports`; leave it out
+    only for the focused report. With none focused and none named, ask the user.
+    The report is the user's: leave their prose alone and change only what was
+    asked. To change a finding a run changed, offer a revision and edit only
+    after a yes. A finding is a `###` headline, a gist of at most two
+    sentences and one chart directive; never inline chart data, a table posed
+    as a chart, or an image.
 
     Quote `old_string` exactly from `read_report`'s markdown. It needs no
     `updated_at` token and applies to the report as it is now, so the user's
     saved edits survive. The snippet must be unique: a missing or repeated one
     returns {"error": ...}, so add surrounding context and retry. An empty
-    `old_string` starts an empty report (or a session's first one) with
-    `new_string`. In a ```{python} cell, open a network as
-    `pypsa.Network("<path>")`, where `<path>` is the project-relative record
-    path `list_networks` returns. The code runs in the project directory, so
-    that path resolves as written, not as a filesystem path of your own.
+    `old_string` fills an empty report with `new_string`. In a ```{python}
+    cell, open a network as `pypsa.Network("<path>")`, where `<path>` is the
+    project-relative record path `list_networks` returns. The code runs in the
+    project directory, so that path resolves as written, not as a filesystem
+    path of your own.
     """
     deps = ctx.deps
-    return await calls.result(
-        deps,
-        calls.call(
+    try:
+        edited = await calls.call(
             deps,
             lambda db, access: turn_actions.edit_report_action(
-                db, access, calls.session_of(db, deps), old_string, new_string
+                db, access, report, deps.focused_report_id, old_string, new_string
             ),
             action="edit_report",
-        ),
-    )
+        )
+    except CallRefusal as e:
+        return await _refusal_result(deps, e)
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    return edited.model_dump(mode="json")

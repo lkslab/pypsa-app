@@ -1,4 +1,5 @@
 /** NetworkTab wired to TabPage and NETWORK_KIND: section bar, fallback to Results, palette gating. */
+import type { ReactNode } from "react"
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient } from "@tanstack/react-query"
@@ -14,13 +15,26 @@ const NETWORK_ID = "n1"
 const KEY = `network:${NETWORK_ID}`
 
 vi.mock("@/features/boards", () => ({
-  BoardView: ({ scopeId }: { scopeId: string }) => (
-    <div data-testid="board-view">board:{scopeId}</div>
+  BoardView: ({
+    scopeId,
+    renderExtra,
+  }: {
+    scopeId: string
+    renderExtra: (figure: { gist: string | null }, payload: { directive: string }) => ReactNode
+  }) => (
+    <div data-testid="board-view">
+      board:{scopeId}
+      {renderExtra({ gist: "What is built" }, { directive: '::chart{source="statistics"}' })}
+    </div>
   ),
 }))
 
 vi.mock("@/features/assistant", () => ({
-  AddToReportButton: () => null,
+  AddToReportMenu: ({ projectId, block }: { projectId: string; block: string }) => (
+    <div data-testid="add-to-report" data-project={projectId}>
+      {block}
+    </div>
+  ),
   requestChatMessage: () => {},
 }))
 
@@ -92,6 +106,13 @@ describe("NetworkTab", () => {
     expect(screen.getByRole("tab", { name: "Tables" })).toHaveAttribute("aria-selected", "false")
     expect(await screen.findByTestId("board-view")).toHaveTextContent(`board:${NETWORK_ID}`)
     expect(screen.queryByTestId("map-view")).not.toBeInTheDocument()
+  })
+
+  it("hands the Results menu the project and the directive with the gist as caption", async () => {
+    setup()
+    const menu = await screen.findByTestId("add-to-report")
+    expect(menu).toHaveAttribute("data-project", "p1")
+    expect(menu).toHaveTextContent('::chart{source="statistics" caption="What is built"}')
   })
 
   it("renders the map when the tab arrives with section map", async () => {

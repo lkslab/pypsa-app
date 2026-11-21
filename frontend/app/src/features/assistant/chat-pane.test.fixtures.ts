@@ -126,7 +126,7 @@ export const session = (over: Partial<AgentSession> = {}): AgentSession => ({
 /** The pane under the view query, the seam the panel mounts it through. */
 export function Host({ sessionId = "s1", fill }: { sessionId?: string; fill?: boolean }) {
   const { data } = useSessionView(sessionId, "p1")
-  return createElement(ChatPane, { sessionId, view: data, fill })
+  return createElement(ChatPane, { sessionId, projectId: "p1", view: data, fill })
 }
 
 /** Flips `fill` on the mounted pane in place, as the panel does when it grows. */

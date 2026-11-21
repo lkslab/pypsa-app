@@ -216,7 +216,14 @@ const setupScoped = () => {
   http.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
     reports: [
-      { id: "ra", name: "Alpha summary", network_paths: [], updated_at: REF.created_at, ...REF },
+      {
+        id: "ra",
+        name: "Alpha summary",
+        slug: "alpha-summary",
+        network_paths: [],
+        updated_at: REF.created_at,
+        ...REF,
+      },
     ],
     sessions: [
       {

@@ -2,7 +2,7 @@
 
 Revision ID: 0073
 Revises:
-Create Date: 2026-11-19 17:21:27.906938
+Create Date: 2026-11-20 19:27:10.973464
 
 """
 
@@ -339,6 +339,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("slug", sa.String(length=255), nullable=False),
         sa.Column("markdown", sa.Text(), nullable=False),
         sa.Column(
             "created_at",
@@ -357,6 +358,9 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_reports_project_id"), "reports", ["project_id"], unique=False
+    )
+    op.create_index(
+        "uq_reports_project_slug", "reports", ["project_id", "slug"], unique=True
     )
     op.create_table(
         "agent_sessions",
@@ -381,7 +385,6 @@ def upgrade() -> None:
         sa.Column("model", sa.String(length=255), nullable=True),
         sa.Column("skills", sa.JSON(), nullable=False),
         sa.Column("invoked_skills", sa.JSON(), nullable=False),
-        sa.Column("report_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -395,7 +398,6 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -403,12 +405,6 @@ def upgrade() -> None:
         op.f("ix_agent_sessions_project_id"),
         "agent_sessions",
         ["project_id"],
-        unique=False,
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_report_id"),
-        "agent_sessions",
-        ["report_id"],
         unique=False,
     )
     op.create_index(
@@ -477,6 +473,7 @@ def upgrade() -> None:
         sa.Column("prompt_id", sa.Uuid(), nullable=True),
         sa.Column("active", sa.Boolean(), server_default=sa.true(), nullable=False),
         sa.Column("parts", sa.JSON(), nullable=False),
+        sa.Column("context", sa.JSON(), nullable=True),
         sa.Column(
             "status",
             sa.Enum(

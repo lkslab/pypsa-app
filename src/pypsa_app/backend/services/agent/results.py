@@ -13,9 +13,10 @@ from pypsa_app.backend.schemas.run import RunJobFailure
 
 
 class AgentReportResponse(BaseModel):
-    """The session's bound report, ``updated_at`` being the ``save_report`` token."""
+    """A report as the agent reads it, `updated_at` being the save token."""
 
     report_id: UUID
+    slug: str
     name: str
     markdown: str
     updated_at: datetime
@@ -24,6 +25,7 @@ class AgentReportResponse(BaseModel):
     def from_report(cls, report: ReportResponse) -> Self:
         return cls(
             report_id=report.id,
+            slug=report.slug,
             name=report.name,
             markdown=report.markdown,
             updated_at=report.updated_at,
@@ -35,16 +37,33 @@ class AgentReportResponse(BaseModel):
         return report_ref(self.report_id)
 
 
+class AgentReportListItem(BaseModel):
+    slug: str
+    name: str
+    updated_at: datetime
+    heading: str | None
+
+
+class AgentReportList(BaseModel):
+    reports: list[AgentReportListItem]
+
+
 class AgentReportSaved(BaseModel):
     """A save's receipt, holding the report and the token for the next save."""
 
     report_id: UUID
+    slug: str
     name: str
     updated_at: datetime
 
     @classmethod
     def from_report(cls, report: ReportResponse) -> Self:
-        return cls(report_id=report.id, name=report.name, updated_at=report.updated_at)
+        return cls(
+            report_id=report.id,
+            slug=report.slug,
+            name=report.name,
+            updated_at=report.updated_at,
+        )
 
     @computed_field  # type: ignore[prop-decorator]
     @property

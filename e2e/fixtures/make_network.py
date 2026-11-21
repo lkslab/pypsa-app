@@ -1,4 +1,4 @@
-"""Regenerate `network.nc` beside this file, the network the e2e journeys upload."""
+"""Regenerate `network.nc` and `network-solved.nc`, the networks e2e journeys upload."""
 
 import logging
 from pathlib import Path
@@ -10,6 +10,8 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 OUTPUT = Path(__file__).parent / "network.nc"
+# The same network after a solve, for journeys whose Results board needs figures.
+SOLVED_OUTPUT = Path(__file__).parent / "network-solved.nc"
 
 # Kept minimal so the committed file stays a few kilobytes and the import finishes fast.
 SNAPSHOTS = pd.date_range("2030-01-01", periods=3, freq="h")
@@ -54,13 +56,20 @@ def build() -> pypsa.Network:
     return n
 
 
+def write(n: pypsa.Network, output: Path) -> None:
+    """Write `n` to `output`, replacing any earlier copy."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.unlink(missing_ok=True)
+    n.export_to_netcdf(output)
+    logger.info("wrote %s (%d bytes)", output, output.stat().st_size)
+
+
 def main() -> None:
-    """Write the fixture, replacing any earlier copy."""
+    """Write the unsolved and the solved fixture."""
     n = build()
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.unlink(missing_ok=True)
-    n.export_to_netcdf(OUTPUT)
-    logger.info("wrote %s (%d bytes)", OUTPUT, OUTPUT.stat().st_size)
+    write(n, OUTPUT)
+    n.optimize(solver_name="highs")
+    write(n, SOLVED_OUTPUT)
 
 
 if __name__ == "__main__":

@@ -267,7 +267,7 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find(
           (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
         )?.body,
-      ).toEqual({ content: "Into the new one", skill: null }),
+      ).toEqual({ content: "Into the new one", skill: null, context: { focused: null, open: [] } }),
     )
     expect(
       http.requests.some(

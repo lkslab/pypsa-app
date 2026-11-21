@@ -16,7 +16,8 @@ import {
   type OutgoingMessage,
 } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { SessionReportContext } from "./session-report"
+import { viewContext } from "@/workspace"
+import { ChatProjectContext } from "./chat-project"
 import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "./drafts"
 
 /**
@@ -24,10 +25,12 @@ import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "
  */
 export function ChatPane({
   sessionId,
+  projectId,
   view,
   fill,
 }: {
   sessionId: string
+  projectId: string
   view: AgentSessionView | undefined
   fill?: boolean
 }) {
@@ -68,10 +71,10 @@ export function ChatPane({
   // none behind; only a rejected send puts it back, and the input is cleared only
   // when one lands.
   // The armed skill likewise stays armed until a send lands.
-  const submit = (message: OutgoingMessage) => {
+  const submit = (message: Omit<OutgoingMessage, "context">) => {
     clearChatDraft(draftKey)
     startTurn(
-      message,
+      { ...message, context: viewContext(projectId) },
       () => {
         setInput("")
         setSkill(null)
@@ -154,7 +157,7 @@ export function ChatPane({
   )
 
   return (
-    <SessionReportContext.Provider value={view?.report_id ?? null}>
+    <ChatProjectContext.Provider value={projectId}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Conversation>
           <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
@@ -180,6 +183,6 @@ export function ChatPane({
           )}
         </div>
       </div>
-    </SessionReportContext.Provider>
+    </ChatProjectContext.Provider>
   )
 }

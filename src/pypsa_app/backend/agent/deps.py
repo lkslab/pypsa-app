@@ -53,6 +53,10 @@ class TurnDeps:
     backends: list[BackendInfo] = field(default_factory=list)
     local_mode: bool = False
     halt: str | None = None
+    # The report open in the focused tab of the current message, if any.
+    focused_report_id: uuid.UUID | None = None
+    # The one-line "on screen" context, rendered per turn.
+    view_line: str | None = None
     run_reads: set[str] = field(default_factory=set)
     events: asyncio.Queue[TurnSignal | StreamEnd] = field(default_factory=asyncio.Queue)
     budget: TreeBudget = field(default_factory=lambda: TreeBudget(TREE_REQUEST_BUDGET))

@@ -6,10 +6,12 @@ Imports nothing from the run side.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import (
@@ -28,6 +30,7 @@ from pypsa_app.backend.schemas.directive import (
 )
 from pypsa_app.backend.schemas.report import (
     REPORT_TEXT_MAX,
+    ReportAppendResponse,
     ReportListItem,
     ReportResponse,
 )
@@ -66,6 +69,30 @@ class ReportConflictError(ConflictError):
         return {"report": self.current.model_dump(mode="json")}
 
 
+class ReportCandidate(TypedDict):
+    slug: str
+    name: str
+
+
+def candidate_listing(candidates: list[ReportCandidate]) -> str:
+    """The candidates as ``slug (name), ...``, ``none`` when empty."""
+    return ", ".join(f"{c['slug']} ({c['name']})" for c in candidates) or "none"
+
+
+class ReportNotFoundError(NotFoundError):
+    """No report of the project has the slug, carrying the project's reports."""
+
+    def __init__(self, slug: str, candidates: list[ReportCandidate]) -> None:
+        super().__init__(
+            f"No report '{slug}' in this project. "
+            f"Reports: {candidate_listing(candidates)}."
+        )
+        self.candidates = candidates
+
+    def extras(self) -> dict[str, Any]:
+        return {"candidates": self.candidates}
+
+
 def list_visible_reports(
     db: Session, user: User, filter_q: str | None
 ) -> list[ReportListItem]:
@@ -97,6 +124,7 @@ def report_list_item(report: Report, access: Access) -> ReportListItem:
     return ReportListItem(
         id=report.id,
         name=report.name,
+        slug=report.slug,
         project_id=report.project_id,
         effective_role=resolved_role(access),
         created_at=report.created_at,
@@ -109,6 +137,7 @@ def report_response(report: Report, access: Access) -> ReportResponse:
     return ReportResponse(
         id=report.id,
         name=report.name,
+        slug=report.slug,
         project_id=report.project_id,
         markdown=report.markdown,
         effective_role=resolved_role(access),
@@ -169,16 +198,87 @@ def load_report(db: Session, report_id: uuid.UUID) -> Report | None:
     )
 
 
+_SLUG_MAX = 240
+_SLUG_ATTEMPTS = 3
+
+
+def _slug_base(name: str) -> str:
+    """The kebab-case slug of a name, ``report`` when nothing is left."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:_SLUG_MAX].strip("-")
+    return slug or "report"
+
+
+def _free_slug(db: Session, project_id: uuid.UUID, base: str) -> str:
+    """``base``, or its lowest free ``-2``, ``-3``, ... suffix in the project."""
+    taken = set(
+        db.scalars(
+            select(Report.slug).where(
+                Report.project_id == project_id,
+                Report.slug.startswith(base),
+            )
+        )
+    )
+    if base not in taken:
+        return base
+    n = 2
+    while f"{base}-{n}" in taken:
+        n += 1
+    return f"{base}-{n}"
+
+
 def add_report(db: Session, access: Access, name: str, markdown: str) -> Report:
     """Add a report row holding its markdown, without committing.
 
-    The flush assigns the id, so the caller's commit lands the row and a
-    rollback drops it.
+    The slug derives from the name, suffixed on a collision in the project. The
+    flush assigns the id, so the caller's commit lands the row and a rollback
+    drops it.
     """
     require(access, ProjectRole.EDITOR)
-    report = Report(project_id=access.project.id, name=name, markdown=markdown)
-    db.add(report)
-    db.flush()
+    base = _slug_base(name)
+    for attempt in range(_SLUG_ATTEMPTS):
+        report = Report(
+            project_id=access.project.id,
+            name=name,
+            slug=_free_slug(db, access.project.id, base),
+            markdown=markdown,
+        )
+        try:
+            with db.begin_nested():
+                db.add(report)
+                db.flush()
+        except IntegrityError:
+            if attempt == _SLUG_ATTEMPTS - 1:
+                raise
+        else:
+            return report
+    raise AssertionError  # pragma: no cover
+
+
+def project_reports(db: Session, access: Access) -> list[Report]:
+    """The project's reports, newest first."""
+    return list(
+        db.scalars(
+            select(Report)
+            .where(Report.project_id == access.project.id)
+            .order_by(Report.created_at.desc(), Report.id)
+        )
+    )
+
+
+def report_candidates(db: Session, access: Access) -> list[ReportCandidate]:
+    """The project's reports as slug and name, newest first."""
+    return [{"slug": r.slug, "name": r.name} for r in project_reports(db, access)]
+
+
+def resolve_report(db: Session, access: Access, slug: str) -> Report:
+    """The project's report with ``slug``, else ``ReportNotFoundError``."""
+    report = db.scalars(
+        select(Report).where(
+            Report.project_id == access.project.id, Report.slug == slug
+        )
+    ).first()
+    if report is None:
+        raise ReportNotFoundError(slug, report_candidates(db, access))
     return report
 
 
@@ -306,15 +406,21 @@ def edit_report(
 
 def append_report(
     db: Session, access: Access, report: Report, markdown: str
-) -> ReportResponse:
+) -> ReportAppendResponse:
     """Append ``markdown`` to the body as a new block, under the row lock.
 
     The body is re-read after the lock, so an append composes with earlier saves.
+    A block whose trimmed text already occurs in the body is a no-op.
     """
     require(access, ProjectRole.EDITOR)
     check_length("markdown", markdown)
     locked = lock_and_refresh(db, report)
     stored = locked.markdown
+    if markdown.strip() in stored:
+        db.rollback()
+        return ReportAppendResponse(
+            report=report_response(locked, access), appended=False
+        )
     body = f"{stored.rstrip('\n')}\n\n{markdown}" if stored else markdown
     try:
         check_length("markdown", body)
@@ -322,7 +428,7 @@ def append_report(
         db.rollback()
         raise
     _write_locked(db, locked, name=None, markdown=body)
-    return report_response(locked, access)
+    return ReportAppendResponse(report=report_response(locked, access), appended=True)
 
 
 def delete_report(db: Session, access: Access, report: Report) -> MessageResponse:

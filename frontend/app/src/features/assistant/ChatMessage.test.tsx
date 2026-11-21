@@ -360,6 +360,7 @@ describe("inline reference chips in text", () => {
   const REPORT: ReportResponse = {
     id: REPORT_ID,
     name: "Overview",
+    slug: "overview",
     project_id: "p1",
     effective_role: "editor",
     created_at: "2026-01-01T00:00:00Z",

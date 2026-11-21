@@ -108,7 +108,10 @@ async def test_save_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
         turn_actions,
         "save_report_action",
         returns=AgentReportSaved(
-            report_id=RID, name="Findings", updated_at=datetime(2024, 1, 1, tzinfo=UTC)
+            report_id=RID,
+            slug="findings",
+            name="Findings",
+            updated_at=datetime(2024, 1, 1, tzinfo=UTC),
         ),
     )
     events = await _report_turn(monkeypatch, [("save_report", {"markdown": "## A\nx"})])
@@ -126,6 +129,7 @@ async def test_edit_report_emits_report_ref(monkeypatch: pytest.MonkeyPatch) -> 
         "edit_report_action",
         returns=AgentReportResponse(
             report_id=RID,
+            slug="findings",
             name="Findings",
             markdown="y",
             updated_at=datetime(2024, 1, 1, tzinfo=UTC),
@@ -166,6 +170,7 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
         raises=ReportConflictError(
             ReportResponse(
                 id=RID,
+                slug="r",
                 name="R",
                 project_id=RID,
                 markdown="server copy",

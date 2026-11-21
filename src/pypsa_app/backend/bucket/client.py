@@ -5,20 +5,18 @@ Blobs sit flat at ``objects/<digest>``. SigV4, path-style addressing.
 
 from __future__ import annotations
 
+import base64
 from typing import TYPE_CHECKING
 
 import boto3
 from botocore.client import Config
 from botocore.exceptions import ClientError
 
-from pypsa_app.backend.errors import UnprocessableError
-
 if TYPE_CHECKING:
     from pathlib import Path
 
     from pypsa_app.backend.settings import Settings
 
-_BAD_UPLOAD = {"NoSuchUpload", "InvalidPart", "InvalidPartOrder", "EntityTooSmall"}
 _NOT_FOUND = {"404", "NoSuchKey", "NotFound"}
 
 
@@ -90,45 +88,12 @@ class Bucket:
         return self._presign("get_object", digest)
 
     def presign_put(self, digest: str) -> str:
-        return self._presign("put_object", digest)
+        """A PUT URL that signs ``x-amz-checksum-sha256`` over ``digest``.
 
-    def start_multipart(self, digest: str) -> str:
-        resp = self._client.create_multipart_upload(Bucket=self.name, Key=_key(digest))
-        return str(resp["UploadId"])
-
-    def presign_part(self, digest: str, upload_id: str, number: int) -> str:
-        return self._presign(
-            "upload_part", digest, UploadId=upload_id, PartNumber=number
-        )
-
-    def complete_multipart(
-        self, digest: str, upload_id: str, parts: list[tuple[int, str]]
-    ) -> None:
-        try:
-            self._client.complete_multipart_upload(
-                Bucket=self.name,
-                Key=_key(digest),
-                UploadId=upload_id,
-                MultipartUpload={
-                    "Parts": [{"PartNumber": n, "ETag": etag} for n, etag in parts]
-                },
-            )
-        except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") not in _BAD_UPLOAD:
-                raise
-            msg = "the multipart upload is unknown or its parts do not match"
-            raise UnprocessableError(msg) from exc
-
-    def abort_multipart(self, digest: str, upload_id: str) -> None:
-        try:
-            self._client.abort_multipart_upload(
-                Bucket=self.name, Key=_key(digest), UploadId=upload_id
-            )
-        except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") not in _BAD_UPLOAD:
-                raise
-            msg = "the multipart upload is unknown"
-            raise UnprocessableError(msg) from exc
+        The bucket refuses a body whose sha256 is not ``digest``.
+        """
+        checksum = base64.b64encode(bytes.fromhex(digest)).decode()
+        return self._presign("put_object", digest, ChecksumSHA256=checksum)
 
     def delete(self, digest: str) -> None:
         self._client.delete_object(Bucket=self.name, Key=_key(digest))

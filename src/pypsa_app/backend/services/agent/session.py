@@ -26,7 +26,6 @@ from pypsa_app.backend.models import (
     MessageStatus,
     Project,
     ProjectRole,
-    Report,
     TitleSource,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -182,32 +181,12 @@ def list_own_sessions(
     return list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
 
 
-def bound_report_id(db: Session, project: Project, report_id: uuid.UUID) -> uuid.UUID:
-    """Validate a session-creation ``report_id`` belongs to ``project``.
-
-    Raises ``NotFoundError`` for an unknown id and for another project's.
-    """
-    report = db.get(Report, report_id)
-    if report is None or report.project_id != project.id:
-        msg = "Report not found"
-        raise NotFoundError(msg)
-    return report.id
-
-
 def create_session(
     db: Session, access: Access, body: AgentSessionCreate
 ) -> AgentSession:
-    """Persist a new session in the access's project and create its session dir.
-
-    The EDITOR gate runs first, so a viewer never learns whether a report id is valid.
-    """
+    """Persist a new session in the access's project and create its session dir."""
     require(access, ProjectRole.EDITOR)
     user, project = access.user, access.project
-    report_id = (
-        bound_report_id(db, project, body.report_id)
-        if body.report_id is not None
-        else None
-    )
     session = AgentSession(
         user_id=user.id,
         name=body.name,
@@ -218,7 +197,6 @@ def create_session(
         ),
         model=validated_model(db, body.model),
         project_id=project.id,
-        report_id=report_id,
     )
     db.add(session)
     db.commit()

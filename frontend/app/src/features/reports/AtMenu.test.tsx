@@ -112,6 +112,7 @@ const REPORT: ReportListItem = {
   project_id: PROJECT_ID,
   effective_role: "editor",
   name: "Weekly summary",
+  slug: "overview",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 }

@@ -42,7 +42,7 @@ EXPECTED_SERVER_ONLY = {
     "store_bucket_secret_access_key",
     "store_bucket_region",
     "store_presign_seconds",
-    "store_part_size",
+    "store_max_blob_size",
     "run_token_grace",
     "agent_llm_api_key",
     "agent_llm_base_url",
@@ -428,7 +428,7 @@ def test_store_host_per_mode() -> None:
 def test_store_numeric_floors() -> None:
     with pytest.raises(ValueError, match="store_presign_seconds"):
         Settings(**server_kwargs(store_presign_seconds=59))
-    with pytest.raises(ValueError, match="store_part_size"):
-        Settings(**server_kwargs(store_part_size=1024))
+    with pytest.raises(ValueError, match="store_max_blob_size"):
+        Settings(**server_kwargs(store_max_blob_size=0))
     with pytest.raises(ValueError, match="run_token_grace"):
         Settings(**server_kwargs(run_token_grace=-1))

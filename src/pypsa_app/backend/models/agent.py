@@ -28,7 +28,6 @@ from pypsa_app.backend.models.base import Base, str_enum, utcnow
 if TYPE_CHECKING:
     from pypsa_app.backend.models.accounts import User
     from pypsa_app.backend.models.projects import Project
-    from pypsa_app.backend.models.reports import Report
 
 
 DEFAULT_SESSION_NAME = "New session"
@@ -84,13 +83,6 @@ class AgentSession(Base):
     invoked_skills: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
     )
-    # The report outlives its session. SET NULL clears this if the report goes.
-    report_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("reports.id", ondelete="SET NULL"),
-        index=True,
-        default=None,
-    )
-    report: Mapped["Report | None"] = relationship(foreign_keys=[report_id])
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -182,6 +174,8 @@ class AgentMessage(Base):
     )
     # Validated as AgentMessageParts at the API boundary, stored opaque.
     parts: Mapped[Any] = mapped_column(JSON, default=dict)
+    # On a user row, the `MessageContext` it was sent with, as dumped JSON.
+    context: Mapped[Any | None] = mapped_column(JSON, default=None)
     status: Mapped[MessageStatus] = mapped_column(
         str_enum(MessageStatus), default=MessageStatus.COMPLETE
     )

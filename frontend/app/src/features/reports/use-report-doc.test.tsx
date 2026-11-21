@@ -29,6 +29,7 @@ let http: FetchStub
 const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   id: "r1",
   name: "Overview",
+  slug: "overview",
   markdown: "Body.",
   created_at: "2026-08-04T10:00:00",
   updated_at: "2026-08-04T10:00:00",
