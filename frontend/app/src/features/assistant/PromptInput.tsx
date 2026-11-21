@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 import { parseSkillCommand, SKILL_NAMES, SKILLS } from "./skills"
 
 interface PromptInputProps {
-  onSubmit: (message: OutgoingMessage) => void
+  onSubmit: (message: Omit<OutgoingMessage, "context">) => void
   /** The pending skill for the next send, kept by the parent so a failed send stays armed. */
   skill: SkillName | null
   onSkillChange: (skill: SkillName | null) => void

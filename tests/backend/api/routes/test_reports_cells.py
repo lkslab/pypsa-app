@@ -172,7 +172,7 @@ def test_read_cells_is_empty_for_a_report_without_rows(db: Session) -> None:
 
 
 def _report(db: Session) -> Report:
-    report = Report(project_id=add_project(db, admin_user(db)).id, name="r")
+    report = Report(project_id=add_project(db, admin_user(db)).id, name="r", slug="r")
     db.add(report)
     db.commit()
     return report

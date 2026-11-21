@@ -75,6 +75,7 @@ class ProjectRunRef(BaseModel):
 class ProjectReportRef(BaseModel):
     id: UUID
     name: str
+    slug: str
     created_at: datetime
     updated_at: datetime
     network_paths: list[str]

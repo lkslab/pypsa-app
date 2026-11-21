@@ -101,7 +101,7 @@ class ChartPart(BaseModel):
 
 
 class ReportRefPart(BaseModel):
-    """A write to the session's report, rendered as a chip linking it."""
+    """A write to a report, rendered as a chip linking it."""
 
     type: Literal["report-ref"]
     report_id: UUID
@@ -189,9 +189,6 @@ class SessionFields(BaseModel):
     model: str | None
     skills: list[SkillName] = Field(default_factory=list)
     invoked_skills: list[SkillName] = Field(default_factory=list)
-    # The report this session's saves land in: bound at creation, or set
-    # lazily on the session's first write. Null until either happens.
-    report_id: UUID | None = None
 
     @field_validator("skills", "invoked_skills", mode="before")
     @classmethod
@@ -215,16 +212,11 @@ class AgentSessionSummary(BaseModel):
 
 
 class AgentSessionCreate(BaseModel):
-    """A session always names its project explicitly.
-
-    A set ``report_id`` must name a report already in that project. It binds
-    the new session to it so the assistant's saves land there.
-    """
+    """A session always names its project explicitly."""
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID
-    report_id: UUID | None = None
 
 
 class AgentSessionUpdate(BaseModel):
@@ -301,10 +293,33 @@ class AgentSessionView(SessionFields):
     model_config = ConfigDict(from_attributes=True)
 
 
+TabKind = Literal["network", "report", "run"]
+
+
+class TabRef(BaseModel):
+    kind: TabKind
+    # The tab's own id, a report uuid, a network record path or a run uuid.
+    id: str = Field(max_length=1024)
+
+    @model_validator(mode="after")
+    def _report_id_is_uuid(self) -> Self:
+        if self.kind == "report":
+            UUID(self.id)
+        return self
+
+
+class MessageContext(BaseModel):
+    """What the user had on screen when sending a message."""
+
+    focused: TabRef | None = None
+    open: list[TabRef] = Field(default_factory=list, max_length=50)
+
+
 class AgentMessageCreate(BaseModel):
     content: str = Field(max_length=32_000)
     # A skill to load with this message, which lets content be blank.
     skill: SkillName | None = None
+    context: MessageContext | None = None
 
     @model_validator(mode="after")
     def _content_unless_skill(self) -> Self:

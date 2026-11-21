@@ -20,6 +20,7 @@ from pypsa_app.backend.models import Report, User
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
     ReportAppend,
+    ReportAppendResponse,
     ReportCreate,
     ReportListItem,
     ReportOutputs,
@@ -91,8 +92,10 @@ def append_to_report(
     body: ReportAppend,
     auth: Annotated[Authorized[Report], Depends(require_report)],
     db: Annotated[Session, Depends(get_db)],
-) -> ReportResponse:
-    """Append text to the end of the body, composing with any earlier save."""
+) -> ReportAppendResponse:
+    """Append text to the end of the body, composing with any earlier save.
+
+    A block already in the body is not written again (``appended`` is false)."""
     return document.append_report(db, auth.access, auth.model, body.markdown)
 
 

@@ -28,6 +28,7 @@ def add_report(db: Session, project: Project, name: str = "rep") -> Report:
     report = Report(
         project_id=project.id,
         name=name,
+        slug=str(uuid.uuid4()),
     )
     db.add(report)
     db.commit()

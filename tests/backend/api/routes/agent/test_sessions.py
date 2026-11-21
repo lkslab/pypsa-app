@@ -6,9 +6,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.agent.loop import turn_deps
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -25,10 +25,9 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.session_report import save_session_report
-from pypsa_app.backend.services.reports.document import create_report
+from pypsa_app.backend.services.agent.turn_input import build_turn_input
+from pypsa_app.backend.services.reports.document import create_report, edit_report
 from pypsa_app.backend.workdir.paths import (
-    create_session_dir,
     session_dir,
 )
 from tests.backend.api.routes.agent.helpers import (
@@ -39,6 +38,7 @@ from tests.backend.api.routes.agent.helpers import (
     _session_row,
     add_user,
 )
+from tests.support.agent import instructions_text, networks_payload
 from tests.support.agent_llm import seed_agent_models
 from tests.support.users import add_member, authenticate_as, editor_access
 
@@ -74,32 +74,22 @@ def test_concurrent_edits_on_different_snippets_both_persist(
         pytest.skip("row lock only exercised on Postgres")
     from concurrent.futures import ThreadPoolExecutor
 
-    from pypsa_app.backend.services.agent.session_report import edit_session_report
-
     user = add_user(engine_db)
     project = _add_project(engine_db, user)
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    engine_db.add(session)
-    engine_db.flush()
-    create_session_dir(project, session.id)
-    engine_db.commit()
-    edit_session_report(engine_db, editor_access(project, user), session, "", "one two")
+    report = create_report(engine_db, editor_access(project, user), "R", "one two")
 
     def work(old: str, new: str) -> None:
         with new_session() as db2:
-            s2 = db2.get(AgentSession, session.id)
-            edit_session_report(db2, editor_access(s2.project, user), s2, old, new)
+            row = db2.get(Report, report.id)
+            edit_report(db2, editor_access(row.project, user), row, old, new)
 
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(work, "one", "1"), pool.submit(work, "two", "2")]
         for f in futures:
             f.result()
 
-    engine_db.refresh(session)
     engine_db.expire_all()
-    report = engine_db.get(Report, session.report_id)
-    assert report is not None
-    assert report.markdown == "1 2"
+    assert engine_db.get(Report, report.id).markdown == "1 2"
 
 
 def test_session_create_rejects_a_model_outside_the_allowed_list(
@@ -253,35 +243,6 @@ def test_session_crud(agent_client, db: Session) -> None:
         agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}").status_code == 204
     )
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
-
-
-def test_deleting_a_session_keeps_its_report(
-    agent_client: TestClient, db: Session
-) -> None:
-    """A report is a project deliverable, not scratch space that dies with
-    its chat: the FK is SET NULL, so the row survives its session's delete."""
-    admin = db.scalars(select(User).where(User.username == "system")).one()
-    project = _add_project(db, admin)
-    session = AgentSession(user_id=admin.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-    report = save_session_report(
-        db, editor_access(project, admin), session, expected=None, markdown="x"
-    )
-    report_id = report.id
-    session_id = session.id
-
-    r = agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
-    assert r.status_code == 204
-
-    db.expire_all()
-    remaining = db.scalars(
-        select(AgentSession).where(AgentSession.id == session_id)
-    ).first()
-    assert remaining is None
-    report = db.get(Report, report_id)
-    assert report is not None
-    assert report.project_id == project.id
 
 
 def test_get_session_returns_own_session(agent_client, db: Session) -> None:
@@ -692,96 +653,19 @@ def test_editor_creating_a_session_succeeds(
     assert res.json()["project_id"] == str(project.id)
 
 
-def test_creating_a_session_with_a_report_binds_it(
-    app: FastAPI, agent_client, db: Session
-) -> None:
+def test_a_created_session_has_no_report_binding(agent_client, db: Session) -> None:
     project = _add_project(db, _caller(db))
-    report = create_report(db, editor_access(project), "Overview", "")
 
     res = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(report.id),
-        },
+        json={"name": "c", "project_id": str(project.id)},
     )
 
     assert res.status_code == 201, res.text
-    assert res.json()["report_id"] == str(report.id)
-    session = db.get(AgentSession, uuid.UUID(res.json()["id"]))
-    assert session is not None
-    assert session.report_id == report.id
-
-
-def test_creating_a_session_with_a_report_in_another_project_is_404(
-    app: FastAPI, agent_client, db: Session
-) -> None:
-    """A report id never leaks across projects: a report the caller can edit
-    in a different project is refused the same as an unknown one."""
-    project = _add_project(db, _caller(db))
-    other_project = _add_project(db, _caller(db))
-    report = create_report(db, editor_access(other_project), "Elsewhere", "")
-
-    res = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(report.id),
-        },
-    )
-
-    assert res.status_code == 404
-
-
-def test_creating_a_session_with_an_unknown_report_id_is_404(
-    app: FastAPI, agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-
-    res = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(uuid.uuid4()),
-        },
-    )
-
-    assert res.status_code == 404
-
-
-def test_viewer_with_a_report_id_is_403_before_the_report_is_looked_at(
-    app: FastAPI, agent_client, db: Session
-) -> None:
-    project = _add_project(db, add_user(db))
-    report = create_report(db, editor_access(project), "Overview", "")
-    viewer = add_user(db)
-    add_member(db, project, viewer, ProjectRole.VIEWER)
-    authenticate_as(app, viewer)
-
-    res = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={
-            "name": "c",
-            "project_id": str(project.id),
-            "report_id": str(report.id),
-        },
-    )
-
-    assert res.status_code == 403
-
-
-def test_creating_a_session_without_a_report_id_leaves_it_null(
-    agent_client, db: Session
-) -> None:
-    project = _add_project(db, _caller(db))
-    session_id = _create_session(agent_client, str(project.id))
-
-    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
-
-    assert r.json()["report_id"] is None
+    assert "report_id" not in res.json()
+    got = agent_client.get(f"{AGENT_PREFIX}/sessions/{res.json()['id']}")
+    assert "report_id" not in got.json()
+    assert db.query(Report).count() == 0
 
 
 def test_session_list_filters_by_project(agent_client, db: Session) -> None:
@@ -800,3 +684,123 @@ def test_session_list_filters_by_project(agent_client, db: Session) -> None:
     )
 
     assert [s["id"] for s in in_project.json()] == [inside]
+
+
+def _post_with_context(
+    agent_client: TestClient, session_id: str, context: dict | None
+) -> uuid.UUID:
+    body: dict = {"content": "hello"}
+    if context is not None:
+        body["context"] = context
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/{session_id}/messages", json=body)
+    assert r.status_code == 200
+    return uuid.UUID(r.json()["message_id"])
+
+
+def _turn_for(db: Session, message_id: uuid.UUID):
+    message = db.get(AgentMessage, message_id)
+    assert message is not None
+    return build_turn_input(db, message, networks_payload(db, message.session.project))
+
+
+def _add_report(db: Session, project: Project, name: str, slug: str) -> Report:
+    report = Report(project_id=project.id, name=name, slug=slug, markdown="")
+    db.add(report)
+    db.commit()
+    return report
+
+
+def test_a_message_posted_with_context_stores_it_on_the_prompt_row(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    context = {
+        "focused": {"kind": "report", "id": str(uuid.uuid4())},
+        "open": [{"kind": "network", "id": "results/base.nc"}],
+    }
+    message_id = _post_with_context(agent_client, session_id, context)
+
+    db.expire_all()
+    reply = db.get(AgentMessage, message_id)
+    prompt = db.get(AgentMessage, reply.prompt_id)
+    assert prompt.context == context
+
+
+async def test_the_turn_names_the_focused_report_and_lists_open_tabs(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    focused = _add_report(db, project, "Scenario notes", "scenario-notes")
+    other = _add_report(db, project, "Costs", "costs")
+    session_id = _create_session(agent_client, str(project.id))
+    message_id = _post_with_context(
+        agent_client,
+        session_id,
+        {
+            "focused": {"kind": "report", "id": str(focused.id)},
+            "open": [
+                {"kind": "report", "id": str(focused.id)},
+                {"kind": "report", "id": str(other.id)},
+                {"kind": "network", "id": "results/base.nc"},
+                {"kind": "network", "id": "results/base.nc"},
+            ],
+        },
+    )
+
+    turn = _turn_for(db, message_id)
+    assert turn.view.focused_report_id == focused.id
+    assert turn.view.line == (
+        "On screen: focused report Scenario notes (scenario-notes); "
+        "also open: report Costs (costs), network results/base.nc."
+    )
+    text = await instructions_text(turn_deps(turn, None))
+    assert turn.view.line in text
+
+
+async def test_a_focused_report_of_another_project_is_dropped(
+    agent_client, db: Session
+) -> None:
+    caller = _caller(db)
+    project = _add_project(db, caller)
+    foreign = _add_report(db, _add_project(db, caller), "Elsewhere", "elsewhere")
+    session_id = _create_session(agent_client, str(project.id))
+    message_id = _post_with_context(
+        agent_client,
+        session_id,
+        {"focused": {"kind": "report", "id": str(foreign.id)}, "open": []},
+    )
+
+    turn = _turn_for(db, message_id)
+    assert turn.view.focused_report_id is None
+    assert turn.view.line is None
+    assert "Elsewhere" not in await instructions_text(turn_deps(turn, None))
+
+
+async def test_a_message_without_context_renders_no_line(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    message_id = _post_with_context(agent_client, session_id, None)
+
+    turn = _turn_for(db, message_id)
+    assert turn.view.line is None
+    assert "On screen" not in await instructions_text(turn_deps(turn, None))
+
+
+def test_a_report_tab_with_a_malformed_id_is_rejected(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={
+            "content": "hello",
+            "context": {"focused": {"kind": "report", "id": "not-a-uuid"}},
+        },
+    )
+
+    assert r.status_code == 422

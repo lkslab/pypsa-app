@@ -27,7 +27,7 @@ provisioned project the `.pypsa-app/` container is created eagerly at project
 creation, and the session dir at session creation. The workflow checkout is cloned
 lazily (`clone_workflow`, an init+fetch into the pre-existing container), and only
 runs and config writes gate on it via `has_workflow`, never study ops. The study
-lives in rows (`Study`, `StudyRun`), as does the session's Findings report, so the
+lives in rows (`Study`, `StudyRun`), as do reports, so the
 study tools work before any workflow clone. Listings and file resolution hide every
 dot-prefixed segment.
 """

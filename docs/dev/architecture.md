@@ -245,7 +245,7 @@ The worker is trusted like the api, and the agent's own Python tools are trusted
 - `networks_tools.py`: The networks family: listing the project's networks and their conversion state.
 - `policy_tools.py`: Policy registry tools, one table per call.
 - `primary.py`: The assistant agent: the tool families, each behind its own `available` gate.
-- `reports_tools.py`: The reports family: reading, saving and editing the session's bound report.
+- `reports_tools.py`: The reports family: reading, saving and editing a project's reports by slug.
 - `runs_tools.py`: The runs family: dispatching, watching, cancelling and cloning, no exec needed.
 - `skills_tools.py`: The skills family: `load_skill`, which adds a skill to the turn's loaded set.
 - `study_tools.py`: The study family: thin wrappers over `services/study`, refusals as errors.
@@ -438,7 +438,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_log.py`: Session-keyed frame log with memory and Redis stream implementations.
-- `session_report.py`: A session's own report: a link to one document, created lazily on first write.
 - `session_stream.py`: The viewer's SSE stream, read from the session log.
 - `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
@@ -644,7 +643,7 @@ The app hands the runner and the agent the resolved absolute path (`workdir_path
 
 Model-authored file writes take `services/projects/workdir.write_workdir_file` under the editor gate, `resolve_visible` and the refusal while a run is live in the workdir. A command's inputs travel as the call's `stdin` and do not touch the checkout. Calls never write through a separate funnel. Under `microvm` the VM mount table is the write policy, so a path it refuses is a path the VM cannot write. Under `unsafe-process` a live run in the workdir makes every call refuse. The app-side writers (reports, the study row, study closing) are services the agent calls with the turn's `Access`, and each opens with a role check.
 
-A git-excluded `.pypsa-app/` inside the workdir holds `.pypsa-app/project.json` and `sessions/<sid>/runs/<run_id>/config.yaml`, the one session file snakemake reads. Only this package names its layout. The database holds every fact the app coordinates on, and the workdir holds only what another party reads as a file. For a provisioned project the `.pypsa-app/` container is created eagerly at project creation, and the session dir at session creation. The workflow checkout is cloned lazily (`clone_workflow`, an init+fetch into the pre-existing container), and only runs and config writes gate on it via `has_workflow`, never study ops. The study lives in rows (`Study`, `StudyRun`), as does the session's Findings report, so the study tools work before any workflow clone. Listings and file resolution hide every dot-prefixed segment.
+A git-excluded `.pypsa-app/` inside the workdir holds `.pypsa-app/project.json` and `sessions/<sid>/runs/<run_id>/config.yaml`, the one session file snakemake reads. Only this package names its layout. The database holds every fact the app coordinates on, and the workdir holds only what another party reads as a file. For a provisioned project the `.pypsa-app/` container is created eagerly at project creation, and the session dir at session creation. The workflow checkout is cloned lazily (`clone_workflow`, an init+fetch into the pre-existing container), and only runs and config writes gate on it via `has_workflow`, never study ops. The study lives in rows (`Study`, `StudyRun`), as do reports, so the study tools work before any workflow clone. Listings and file resolution hide every dot-prefixed segment.
 
 - `git.py`: Read-only git access to a project's workflow clone.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.

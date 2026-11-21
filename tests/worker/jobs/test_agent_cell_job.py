@@ -55,7 +55,7 @@ class _Run:
         user = add_user(db)
         self.project: Project = add_project(db, user)
         project_dir(self.project).mkdir(parents=True, exist_ok=True)
-        report = Report(project_id=self.project.id, name="r")
+        report = Report(project_id=self.project.id, name="r", slug="r")
         db.add(report)
         db.commit()
         self.report_id = report.id

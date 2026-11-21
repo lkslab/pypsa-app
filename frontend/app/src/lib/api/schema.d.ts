@@ -406,13 +406,7 @@ export interface paths {
          * Create Session
          * @description Create a session in ``body.project_id``, which requires EDITOR there.
          *
-         *     A viewer of it gets 403, a stranger's project id gets 404, both before
-         *     ``body.report_id`` is looked at, so a viewer never learns whether a
-         *     report id is valid.
-         *
-         *     A set ``report_id`` is validated against the resolved project and bound
-         *     to the new session. A report from another project or an unknown id both
-         *     get the same 404.
+         *     A viewer of it gets 403, a stranger's project id gets 404.
          */
         post: operations["create_session_api_v1_agent_sessions__post"];
         delete?: never;
@@ -1449,6 +1443,8 @@ export interface paths {
         /**
          * Append To Report
          * @description Append text to the end of the body, composing with any earlier save.
+         *
+         *     A block already in the body is not written again (``appended`` is false).
          */
         post: operations["append_to_report_api_v1_reports__report_id__append_post"];
         delete?: never;
@@ -2034,6 +2030,7 @@ export interface components {
         AgentMessageCreate: {
             /** Content */
             content: string;
+            context?: components["schemas"]["MessageContext"] | null;
             /** Skill */
             skill?: "study" | null;
         };
@@ -2168,9 +2165,6 @@ export interface components {
         /**
          * AgentSessionCreate
          * @description A session always names its project explicitly.
-         *
-         *     A set ``report_id`` must name a report already in that project. It binds
-         *     the new session to it so the assistant's saves land there.
          */
         AgentSessionCreate: {
             /** Model */
@@ -2185,8 +2179,6 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Report Id */
-            report_id?: string | null;
         };
         /** AgentSessionListResponse */
         AgentSessionListResponse: {
@@ -2262,8 +2254,6 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Report Id */
-            report_id?: string | null;
             /** Seq */
             seq: string;
             /** Skills */
@@ -3307,6 +3297,15 @@ export interface components {
             data: components["schemas"]["UserPublicResponse"][];
         };
         /**
+         * MessageContext
+         * @description What the user had on screen when sending a message.
+         */
+        MessageContext: {
+            focused?: components["schemas"]["TabRef"] | null;
+            /** Open */
+            open?: components["schemas"]["TabRef"][];
+        };
+        /**
          * MessageFailure
          * @description Why a reply settled in error, as the row's ``failure`` column stores it.
          */
@@ -3696,6 +3695,8 @@ export interface components {
             name: string;
             /** Network Paths */
             network_paths: string[];
+            /** Slug */
+            slug: string;
             /**
              * Updated At
              * Format: date-time
@@ -3909,6 +3910,15 @@ export interface components {
             markdown: string;
         };
         /**
+         * ReportAppendResponse
+         * @description The report after an append, and whether the block was written.
+         */
+        ReportAppendResponse: {
+            /** Appended */
+            appended: boolean;
+            report: components["schemas"]["ReportResponse"];
+        };
+        /**
          * ReportCellEntry
          * @description One cell's last-known outputs, keyed by its code hash so a client can
          *     tell a fresh output from a stale one carried over from an earlier run.
@@ -3961,6 +3971,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Slug */
+            slug: string;
             /**
              * Updated At
              * Format: date-time
@@ -3979,7 +3991,7 @@ export interface components {
         };
         /**
          * ReportRefPart
-         * @description A write to the session's report, rendered as a chip linking it.
+         * @description A write to a report, rendered as a chip linking it.
          */
         ReportRefPart: {
             /** Name */
@@ -4017,6 +4029,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Slug */
+            slug: string;
             /**
              * Updated At
              * Format: date-time
@@ -4557,8 +4571,6 @@ export interface components {
             model: string | null;
             /** Name */
             name: string;
-            /** Report Id */
-            report_id?: string | null;
             /** Skills */
             skills?: "study"[];
         };
@@ -4796,6 +4808,16 @@ export interface components {
             path: string;
             /** Size */
             size: number;
+        };
+        /** TabRef */
+        TabRef: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "network" | "report" | "run";
         };
         /**
          * TableData
@@ -7957,7 +7979,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportResponse"];
+                    "application/json": components["schemas"]["ReportAppendResponse"];
                 };
             };
             /** @description Validation Error */

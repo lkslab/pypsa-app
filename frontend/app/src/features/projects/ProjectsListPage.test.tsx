@@ -50,6 +50,7 @@ const contents = {
     {
       id: "p1",
       name: "Summary",
+      slug: "report",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
       network_paths: [],

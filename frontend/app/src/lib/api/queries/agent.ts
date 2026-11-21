@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { api, unwrap, unwrapVoid } from "../client"
 import type {
   AgentSessionCreate,
+  MessageContext,
   AgentSessionSummary,
   AgentSessionView,
   ChartRefPart,
@@ -47,12 +48,11 @@ export const agentKeys = {
 export interface ToolEffectContext {
   sessionId: string
   projectId?: string
-  boundReportId?: string | null
 }
 
 export type QueryKeys = readonly (readonly unknown[])[]
 
-/** The query keys each touched resource stales, given the turn's session, project and bound report. */
+/** The query keys each touched resource stales, given the turn's session and project. */
 const resourceKeys = {
   runs: () => [runKeys.lists(), adminKeys.runs()],
   session: (ctx) => [agentKeys.session(ctx.sessionId)],
@@ -60,10 +60,7 @@ const resourceKeys = {
   workflow: (ctx) => (ctx.projectId ? [projectKeys.detail(ctx.projectId)] : []),
   workdir: (ctx) => (ctx.projectId ? [projectKeys.workdirRoot(ctx.projectId)] : []),
   networks: (ctx) => (ctx.projectId ? [networkKeys.list(ctx.projectId)] : []),
-  reports: (ctx) => [
-    ctx.boundReportId ? reportKeys.detail(ctx.boundReportId) : reportKeys.root(),
-    reportKeys.lists(),
-  ],
+  reports: () => [reportKeys.lists()],
   boards: (ctx) => (ctx.projectId ? [boardKeys.all(ctx.projectId)] : []),
 } satisfies Record<Resource, (ctx: ToolEffectContext) => QueryKeys>
 
@@ -172,6 +169,7 @@ export function useSessionView(
     // Not cleared on reopen: a reconnect may redeliver a tool result this client already handled.
     const firedToolIds = new Set<string>()
     const firedChartRefs = new Set<string>()
+    const firedReportRefs = new Set<string>()
 
     const deliver = (frames: StampedFrame[]) => {
       if (frames.length === 0) return
@@ -187,14 +185,19 @@ export function useSessionView(
             for (const key of effectKeys(frame.touched, {
               sessionId,
               projectId: projectIdRef.current,
-              boundReportId: qc.getQueryData<AgentSessionView>(queryKey)?.report_id,
             }))
               void qc.invalidateQueries({ queryKey: key })
             break
           case "part": {
             const { part } = frame
-            if (part.type !== "chart-ref" || part.project_id !== projectIdRef.current) break
             const key = `${frame.message_id}:${frame.index}`
+            if (part.type === "report-ref") {
+              if (firedReportRefs.has(key)) break
+              firedReportRefs.add(key)
+              void qc.invalidateQueries({ queryKey: reportKeys.detail(part.report_id) })
+              break
+            }
+            if (part.type !== "chart-ref" || part.project_id !== projectIdRef.current) break
             if (firedChartRefs.has(key)) break
             firedChartRefs.add(key)
             onChartRefRef.current?.(part)
@@ -293,24 +296,20 @@ export function useSessionView(
  * id once the project exists, so it cannot hand one to the hook above. A model
  * chosen before the first message is passed at create time. A null (the default)
  * is left off, so the session follows a later change of the instance default.
- * A report id, when the composer was started with a report tab focused, binds
- * the session so the assistant's saves land in that document; left off the same
- * way when unset. Errors reach the caller, which decides what to do with a
+ * Errors reach the caller, which decides what to do with a
  * project it cannot fill.
  */
 export async function createAgentSession(
   qc: QueryClient,
   projectId: string,
   model?: string | null,
-  reportId?: string | null,
 ): Promise<AgentSessionView> {
   const session = unwrap(
     await api.POST("/api/v1/agent/sessions/", {
       body: {
         project_id: projectId,
         ...(model ? { model } : {}),
-        ...(reportId ? { report_id: reportId } : {}),
-      } as AgentSessionCreate,
+      } as AgentSessionCreate, // `name` is required only by the generator; the server defaults it
     }),
   )
   const summary: AgentSessionSummary = {
@@ -375,16 +374,20 @@ export function useDeleteAgentSession() {
 export interface OutgoingMessage {
   content: string
   skill: SkillName | null
+  context: MessageContext
 }
 
 // The turn mutations below invalidate nothing, since the session stream announces each change.
 
 /** Post one user message to a session; the reply arrives on the session stream. */
-export async function sendAgentMessage(sessionId: string, { content, skill }: OutgoingMessage) {
+export async function sendAgentMessage(
+  sessionId: string,
+  { content, skill, context }: OutgoingMessage,
+) {
   return unwrap(
     await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
       params: { path: { session_id: sessionId } },
-      body: { content, skill },
+      body: { content, skill, context },
     }),
   )
 }

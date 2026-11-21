@@ -96,13 +96,7 @@ async def create_session(
 ) -> AgentSessionView:
     """Create a session in ``body.project_id``, which requires EDITOR there.
 
-    A viewer of it gets 403, a stranger's project id gets 404, both before
-    ``body.report_id`` is looked at, so a viewer never learns whether a
-    report id is valid.
-
-    A set ``report_id`` is validated against the resolved project and bound
-    to the new session. A report from another project or an unknown id both
-    get the same 404.
+    A viewer of it gets 403, a stranger's project id gets 404.
     """
     access = await run_in_threadpool(
         resolve_body_project, db, user, body.project_id, request=request
@@ -151,6 +145,7 @@ async def post_message(
         auth.model,
         body.content,
         skill=body.skill,
+        context=body.context,
     )
     await announce_turn_opened(
         log, started.message_id, skill_loaded=body.skill is not None

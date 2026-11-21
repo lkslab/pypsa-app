@@ -44,6 +44,7 @@ from pypsa_app.backend.services.agent.session_log import (
 )
 from pypsa_app.backend.services.agent.turn_input import (
     TurnInput,
+    TurnView,
     build_turn_input,
 )
 from pypsa_app.backend.services.agent.turn_open import (
@@ -98,6 +99,7 @@ def make_turn(**fields: Any) -> TurnInput:
         "timeout": 300.0,
         "title": None,
         "parts": (),
+        "view": TurnView(),
     }
     merged = defaults | fields
     merged["skills"] = tuple(merged["skills"])

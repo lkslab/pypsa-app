@@ -372,7 +372,7 @@ def test_the_reaper_interrupts_a_stale_turn_job_with_parts_kept_and_closes_it(
 def test_the_reaper_errors_a_stale_cell_run_job_and_closes_it(engine_db) -> None:
     user = add_user(engine_db)
     project = add_project(engine_db, user)
-    report = Report(project_id=project.id, name="r")
+    report = Report(project_id=project.id, name="r", slug="r")
     engine_db.add(report)
     engine_db.flush()
     run = ReportCellRun(report_id=report.id, status=ReportRunStatus.RUNNING, total=1)

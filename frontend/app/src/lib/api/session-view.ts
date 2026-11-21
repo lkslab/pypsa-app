@@ -66,7 +66,6 @@ function reduce(view: AgentSessionView, frame: WireFrame, id: string): AgentSess
         model: frame.model,
         skills: frame.skills,
         invoked_skills: frame.invoked_skills,
-        report_id: frame.report_id,
       }
     case "project":
       return view

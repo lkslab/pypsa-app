@@ -195,6 +195,7 @@ def test_every_survivor_has_a_string_detail() -> None:
     current = ReportResponse(
         id=uuid.uuid4(),
         name="R",
+        slug="r",
         project_id=uuid.uuid4(),
         markdown="body",
         effective_role=ProjectRole.EDITOR,
@@ -295,6 +296,8 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
         "FillingFileError",
         "TooLargeFileError",
         "MissingFileError",
+        "NoReportTargetError",
+        "ReportNotFoundError",
     }
 
 

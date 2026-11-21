@@ -6,19 +6,21 @@
  * with Copy directive and Add to report as trailing actions. The part's `title` frames
  * the canvas.
  */
-import { useEffect, useRef, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import type { ECharts } from "@/components/chart"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, ChartView } from "@/features/charts"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
-import { AddToReportButton } from "./AddToReportButton"
+import { AddToReportMenu } from "./AddToReportMenu"
+import { ChatProjectContext } from "./chat-project"
 
 export function ChatChart({ part }: { part: ChartPart }) {
   const [chart, setChart] = useState<ECharts | null>(null)
   const [payload, setPayload] = useState<ChartRenderResponse | null>(null)
   const [copied, setCopied] = useState(false)
+  const projectId = useContext(ChatProjectContext)
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(resetTimer.current), [])
 
@@ -49,7 +51,7 @@ export function ChatChart({ part }: { part: ChartPart }) {
               >
                 {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
               </IconButton>
-              <AddToReportButton directive={part.directive} />
+              {projectId && <AddToReportMenu projectId={projectId} block={part.directive} />}
             </>
           ),
         }}

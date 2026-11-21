@@ -57,7 +57,6 @@ const view = (extra: Partial<AgentSessionView> = {}): AgentSessionView => ({
   invoked_skills: [],
   monitors: [],
   messages: [row("m1")],
-  report_id: "r1",
   ...extra,
 })
 
@@ -427,27 +426,39 @@ describe("useSessionView", () => {
     await waitFor(() => expect(result.current.data?.monitors?.map((m) => m.id)).toEqual(["b", "c"]))
   })
 
-  it("invalidates a tool-result's effect keys once per tool id, with the view's bound report", async () => {
+  it("invalidates a tool-result's effect keys once per tool id", async () => {
     const seen = recordInvalidations(client)
     const { result } = await mounted(SESSION, PROJECT)
 
     act(() => source().emit(toolResult("t1", ["reports", "workflow"]), "6-0"))
-    await waitFor(() =>
-      expect(seen).toEqual([
-        reportKeys.detail("r1"),
-        reportKeys.lists(),
-        projectKeys.detail(PROJECT),
-      ]),
-    )
+    await waitFor(() => expect(seen).toEqual([reportKeys.lists(), projectKeys.detail(PROJECT)]))
 
     // A reconnect may redeliver the same tool result; the effects fired already.
     act(() => source().emit(toolResult("t1", ["reports", "runs"]), "7-0"))
     await waitFor(() => expect(result.current.data?.seq).toBe("7-0"))
-    expect(seen).toHaveLength(3)
+    expect(seen).toHaveLength(2)
 
     act(() => source().emit(toolResult("t2", ["runs"]), "8-0"))
-    await waitFor(() => expect(seen).toHaveLength(5))
-    expect(seen.slice(3)).toEqual([runKeys.lists(), adminKeys.runs()])
+    await waitFor(() => expect(seen).toHaveLength(4))
+    expect(seen.slice(2)).toEqual([runKeys.lists(), adminKeys.runs()])
+  })
+
+  it("invalidates the named report's detail once per report-ref part", async () => {
+    const seen = recordInvalidations(client)
+    const { result } = await mounted(SESSION, PROJECT)
+    const reportRef = (index: number): WireFrame => ({
+      event: "part",
+      message_id: "m1",
+      index,
+      part: { type: "report-ref", report_id: "r7", name: "Overview" },
+    })
+
+    act(() => source().emit(reportRef(0), "6-0"))
+    await waitFor(() => expect(seen).toEqual([reportKeys.detail("r7")]))
+
+    act(() => source().emit(reportRef(0), "7-0"))
+    await waitFor(() => expect(result.current.data?.seq).toBe("7-0"))
+    expect(seen).toHaveLength(1)
   })
 
   describe("onChartRef", () => {
@@ -527,11 +538,9 @@ describe("useSessionView", () => {
         model: "sonnet",
         skills: ["study"],
         invoked_skills: [],
-        report_id: "r2",
       }),
     )
     await waitFor(() => expect(result.current.data?.name).toBe("Renamed"))
-    expect(result.current.data?.report_id).toBe("r2")
     expect(result.current.data?.skills).toEqual(["study"])
     expect(
       client.getQueryData<AgentSessionSummary[]>(agentKeys.sessionList(undefined))?.[0].name,

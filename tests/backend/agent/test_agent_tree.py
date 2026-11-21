@@ -173,11 +173,13 @@ def test_packaged_tree_study_is_a_skill() -> None:
     study = TREE.skill("study")
     assert ".pypsa-app/ inside the project directory is app state" in study.body
     assert "report.md" not in study.body
-    assert "Findings" in study.body
+    assert "Findings" not in study.body
     assert "due figure" not in study.body
     reports = TREE.family("reports")
     assert "edit_report" in reports
+    assert "Findings" not in reports
     assert "### <headline>" in reports
+    assert "create_report" in reports
     assert "::chart{...}" in reports
     assert "::chart" in study.body
 

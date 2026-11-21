@@ -40,6 +40,7 @@ const STOP_ROUTE = `/api/v1/reports/${REPORT_ID}/run/stop`
 const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   id: REPORT_ID,
   name: "Overview",
+  slug: "overview",
   markdown: "## Section\n\nSome text.",
   project_id: PROJECT_ID,
   effective_role: "owner",

@@ -75,7 +75,7 @@ def test_admin_page_counts_members_runs_reports_and_sessions(
         [
             Run(id=uuid.uuid4(), project_id=project.id, workflow="wf"),
             Run(id=uuid.uuid4(), project_id=project.id, workflow="wf"),
-            Report(project_id=project.id, name="r"),
+            Report(project_id=project.id, name="r", slug="r"),
             AgentSession(project_id=project.id, user_id=owner.id),
         ]
     )

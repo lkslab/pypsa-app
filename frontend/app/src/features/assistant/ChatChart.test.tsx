@@ -8,8 +8,16 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
-import { useTabStore } from "@/workspace"
-import { renderApp, stubClipboard, stubFetch, toasts } from "@/test/query-harness"
+import {
+  EMPTY_CONTENTS,
+  PROJECT,
+  renderApp,
+  routeProject,
+  stubClipboard,
+  stubFetch,
+  toasts,
+} from "@/test/query-harness"
+import { ChatProjectContext } from "./chat-project"
 import { ChatChart } from "./ChatChart"
 
 const setOption = vi.fn()
@@ -29,10 +37,10 @@ afterEach(() => {
   vi.clearAllMocks()
   restoreClipboard?.()
   restoreClipboard = undefined
-  useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
 const PROJECT_ID = "44444444-4444-4444-8444-444444444444"
+const PROJECT_RECORD = { ...PROJECT, id: PROJECT_ID }
 const NET = "results/networks/base.record"
 const DEFINITION: ChartPart["definition"] = {
   ...fixture("statistics.bar").definition,
@@ -59,7 +67,13 @@ const RENDERED: ChartRenderResponse = {
 function mount() {
   const http = stubFetch()
   http.route("/api/v1/charts/render", RENDERED)
-  const view = renderApp(<ChatChart part={PART} />, { stub: http })
+  routeProject(http, PROJECT_RECORD)
+  const view = renderApp(
+    <ChatProjectContext.Provider value={PROJECT_ID}>
+      <ChatChart part={PART} />
+    </ChatProjectContext.Provider>,
+    { stub: http },
+  )
   return { ...view, http }
 }
 
@@ -91,7 +105,7 @@ describe("ChatChart", () => {
     expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy directive" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Add to report" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Add to report" })).toBeInTheDocument()
   })
 
   it("copies the part's directive and flips the label to Copied", async () => {
@@ -106,39 +120,45 @@ describe("ChatChart", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument()
   })
 
-  it("appends the directive to the focused report tab's report", async () => {
+  it("posts the bare directive to the chosen report", async () => {
     const user = userEvent.setup()
-    const entry = {
-      key: "report:r1",
-      desc: { kind: "report" as const, reportId: "r1", projectId: "p1" },
-      state: { fields: {}, scratch: {} },
-    }
-    useTabStore.setState({
-      activeProjectId: "p1",
-      projects: {
-        p1: {
-          groups: [{ id: "g1", entries: [entry], activeKey: entry.key }],
-          focusedGroupId: "g1",
-        },
+    const REPORT_ID = "55555555-5555-4555-8555-555555555555"
+    const { http } = mount()
+    routeProject(http, PROJECT_RECORD, {
+      contents: {
+        ...EMPTY_CONTENTS,
+        reports: [
+          {
+            id: REPORT_ID,
+            name: "Overview",
+            slug: "overview",
+            network_paths: [],
+            created_at: "2026-08-04T10:00:00Z",
+            updated_at: "2026-08-04T10:00:00Z",
+          },
+        ],
       },
     })
-
-    const { http } = mount()
-    http.route("/api/v1/reports/r1/append", {
-      id: "r1",
-      name: "Overview",
-      markdown: DIRECTIVE,
-      created_at: "2026-08-04T10:00:00",
-      updated_at: "2026-08-04T10:00:00",
-      project_id: "p1",
-      effective_role: "owner",
+    http.route(`/api/v1/reports/${REPORT_ID}/append`, {
+      appended: true,
+      report: {
+        id: REPORT_ID,
+        name: "Overview",
+        slug: "overview",
+        markdown: DIRECTIVE,
+        created_at: "2026-08-04T10:00:00",
+        updated_at: "2026-08-04T10:00:00",
+        project_id: PROJECT_ID,
+        effective_role: "owner",
+      },
     })
     await user.click(await screen.findByRole("button", { name: "Add to report" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Overview" }))
 
     await waitFor(() =>
-      expect(toasts()).toEqual([{ kind: "success", message: "Added to report", action: "Open" }]),
+      expect(toasts()).toEqual([{ kind: "success", message: "Added to Overview", action: "Open" }]),
     )
-    expect(http.requests.find((r) => r.path === "/api/v1/reports/r1/append")?.body).toEqual({
+    expect(http.requests.find((r) => r.path.endsWith("/append"))?.body).toEqual({
       markdown: DIRECTIVE,
     })
   })

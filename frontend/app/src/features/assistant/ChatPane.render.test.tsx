@@ -95,7 +95,7 @@ const view = (): AgentSession => ({
 
 function Host() {
   const { data } = useSessionView("s1", "p1")
-  return <ChatPane sessionId="s1" view={data} />
+  return <ChatPane sessionId="s1" projectId="p1" view={data} />
 }
 
 const setup = () => {

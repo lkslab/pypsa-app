@@ -485,35 +485,71 @@ async def test_submit_bundle_refuses_a_viewer(engine_db: Session, turn: _Turn) -
 # report read, save and edit
 
 
-def test_report_actions_save_read_and_edit_the_sessions_report(
+def _report(db: Session, turn: _Turn, markdown: str = "") -> Report:
+    created = document.create_report(db, turn.access, "Doc", markdown)
+    return db.get(Report, created.id)
+
+
+def test_report_actions_read_save_and_edit_the_addressed_report(
     engine_db: Session, turn: _Turn, data_dir: None
 ) -> None:
-    with pytest.raises(NotFoundError):
-        turn_actions.read_report_action(engine_db, turn.access, turn.session)
+    report = _report(engine_db, turn, "# A\nbody")
+
+    read = turn_actions.read_report_action(engine_db, turn.access, "doc", None)
+    assert (read.report_id, read.slug, read.markdown) == (
+        report.id,
+        "doc",
+        "# A\nbody",
+    )
 
     saved = turn_actions.save_report_action(
-        engine_db, turn.access, turn.session, expected=None, markdown="# A\nbody"
+        engine_db, turn.access, None, report.id, expected=read.updated_at, markdown="x"
     )
-    read = turn_actions.read_report_action(engine_db, turn.access, turn.session)
-    assert (read.report_id, read.markdown) == (saved.report_id, "# A\nbody")
-    assert read.updated_at == saved.updated_at
+    assert saved.report_id == report.id
 
     edited = turn_actions.edit_report_action(
-        engine_db, turn.access, turn.session, "body", "changed"
+        engine_db, turn.access, "doc", None, "x", "changed"
     )
-    assert edited.markdown == "# A\nchanged"
+    assert edited.markdown == "changed"
+
+
+def test_target_report_prefers_the_slug_over_the_focused_report(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    focused = _report(engine_db, turn)
+    other = document.create_report(engine_db, turn.access, "Other", "")
+
+    assert (
+        turn_actions.target_report(engine_db, turn.access, "other", focused.id).id
+        == other.id
+    )
+    assert (
+        turn_actions.target_report(engine_db, turn.access, None, focused.id).id
+        == focused.id
+    )
+
+
+def test_target_report_with_none_focused_lists_the_candidates(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    _report(engine_db, turn)
+
+    for focused in (None, uuid.uuid4()):
+        with pytest.raises(turn_actions.NoReportTargetError) as error:
+            turn_actions.target_report(engine_db, turn.access, None, focused)
+        assert "doc (Doc)" in error.value.detail
+        assert "name one with the report argument" in error.value.detail
+        assert error.value.body()["candidates"] == [{"slug": "doc", "name": "Doc"}]
 
 
 def test_a_stale_report_save_conflicts_with_the_current_report(
     engine_db: Session, turn: _Turn, data_dir: None
 ) -> None:
-    turn_actions.save_report_action(
-        engine_db, turn.access, turn.session, expected=None, markdown="one"
-    )
+    _report(engine_db, turn, "one")
 
     with pytest.raises(document.ReportConflictError) as conflict:
         turn_actions.save_report_action(
-            engine_db, turn.access, turn.session, expected=None, markdown="two"
+            engine_db, turn.access, "doc", None, expected=None, markdown="two"
         )
 
     body = conflict.value.body()
@@ -521,47 +557,47 @@ def test_a_stale_report_save_conflicts_with_the_current_report(
     assert body["report"]["markdown"] == "one"
 
 
-def _assert_no_report(db: Session, tmp_path: Path) -> None:
-    assert db.query(Report).count() == 0
-    assert list(tmp_path.rglob("*.md")) == []
-
-
-def test_an_over_limit_first_save_leaves_no_row_and_no_file(
-    engine_db: Session, turn: _Turn, tmp_path: Path, data_dir: None
+def test_an_over_limit_edit_leaves_the_report_unchanged(
+    engine_db: Session, turn: _Turn, data_dir: None
 ) -> None:
-    too_long = "x" * (document.REPORT_TEXT_MAX + 1)
-    with pytest.raises(UnprocessableError):
-        turn_actions.save_report_action(
-            engine_db, turn.access, turn.session, expected=None, markdown=too_long
-        )
-    _assert_no_report(engine_db, tmp_path)
-
-
-def test_an_over_limit_first_edit_leaves_no_row_and_no_file(
-    engine_db: Session, turn: _Turn, tmp_path: Path, data_dir: None
-) -> None:
+    report = _report(engine_db, turn, "keep")
     too_long = "x" * (document.REPORT_TEXT_MAX + 1)
     with pytest.raises(UnprocessableError):
         turn_actions.edit_report_action(
-            engine_db, turn.access, turn.session, "", too_long
+            engine_db, turn.access, "doc", None, "keep", too_long
         )
-    _assert_no_report(engine_db, tmp_path)
+    assert report.markdown == "keep"
+
+
+def test_an_empty_old_string_fills_an_empty_report(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    _report(engine_db, turn)
+
+    edited = turn_actions.edit_report_action(
+        engine_db, turn.access, "doc", None, "", "first"
+    )
+
+    assert edited.markdown == "first"
 
 
 def test_a_viewer_reads_the_report_but_cannot_write_it(
     engine_db: Session, turn: _Turn, data_dir: None
 ) -> None:
-    turn_actions.save_report_action(
-        engine_db, turn.access, turn.session, expected=None, markdown="shared"
-    )
-    read = turn_actions.read_report_action(engine_db, turn.viewer, turn.session)
+    report = _report(engine_db, turn, "shared")
+    read = turn_actions.read_report_action(engine_db, turn.viewer, "doc", None)
     assert read.markdown == "shared"
     with pytest.raises(ForbiddenError):
         turn_actions.save_report_action(
-            engine_db, turn.viewer, turn.session, expected=None, markdown="x"
+            engine_db,
+            turn.viewer,
+            "doc",
+            None,
+            expected=report.updated_at,
+            markdown="x",
         )
     with pytest.raises(ForbiddenError):
-        turn_actions.edit_report_action(engine_db, turn.viewer, turn.session, "", "x")
+        turn_actions.edit_report_action(engine_db, turn.viewer, "doc", None, "", "x")
 
 
 # argument limits
@@ -598,3 +634,11 @@ async def test_start_run_refuses_a_configfile_out_of_range(
             pull=None,
             backend=None,
         )
+
+
+@pytest.mark.parametrize("name", ["", "x" * 256])
+def test_create_report_rejects_a_name_outside_one_to_255_characters(
+    engine_db: Session, turn: _Turn, data_dir: None, name: str
+) -> None:
+    with pytest.raises(UnprocessableError):
+        turn_actions.create_report_action(engine_db, turn.access, name)

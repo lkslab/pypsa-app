@@ -45,7 +45,7 @@ class _Run:
     def __init__(self, db: Session, *, rows: int = TOTAL) -> None:
         self.user = add_user(db)
         self.project: Project = add_project(db, self.user)
-        report = Report(project_id=self.project.id, name="r")
+        report = Report(project_id=self.project.id, name="r", slug="r")
         report.cells = [
             ReportCell(position=c["index"], hash="old", code=c["code"], stale=True)
             for c in CELLS[:rows]

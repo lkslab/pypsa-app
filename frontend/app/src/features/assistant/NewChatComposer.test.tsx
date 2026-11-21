@@ -99,31 +99,26 @@ const errorToasts = () => toasts().filter((t) => t.kind === "error")
 
 const failCreate = () => http.route(SESSIONS_PATH, { detail: "boom" }, 500)
 const routeCreate = () => http.route(SESSIONS_PATH, sessionView(), 200)
-const routeReport = () =>
-  http.route(`/api/v1/reports/${REPORT_ID}`, {
-    id: REPORT_ID,
-    name: "Q3 Overview",
-    markdown: "",
-    project_id: PROJECT,
-    effective_role: "owner",
-    created_at: "2026-08-17T09:00:00Z",
-    updated_at: "2026-08-17T09:00:00Z",
-  })
 const failPost = () => http.route("/api/v1/agent/sessions/s9/messages", { detail: "boom" }, 500)
 
-/** Seeds a focused report tab, the same shape `ReportTab.test.tsx` seeds. */
-function focusReportTab(reportId: string) {
-  const entry: TabEntry = {
-    key: `report:${reportId}`,
-    desc: { kind: "report", reportId, projectId: PROJECT },
+/** Seeds two groups: a report focused on the right, a network open on the left. */
+function seedTwoGroups() {
+  const entry = (desc: TabEntry["desc"], key: string): TabEntry => ({
+    key,
+    desc,
     state: { fields: {}, scratch: {} },
-  }
+  })
+  const network = entry({ kind: "network", path: "a.nc", projectId: PROJECT }, "network:a.nc")
+  const report = entry({ kind: "report", reportId: REPORT_ID, projectId: PROJECT }, "report:r1")
   useTabStore.setState({
     activeProjectId: PROJECT,
     projects: {
       [PROJECT]: {
-        groups: [{ id: "g1", entries: [entry], activeKey: entry.key }],
-        focusedGroupId: "g1",
+        groups: [
+          { id: "g1", entries: [network], activeKey: network.key },
+          { id: "g2", entries: [report], activeKey: report.key },
+        ],
+        focusedGroupId: "g2",
       },
     },
   })
@@ -212,7 +207,9 @@ describe("NewChatComposer", () => {
     expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT }])
     expect(projectCreates()).toHaveLength(0)
     expect(http.requests.indexOf(creates()[0])).toBeLessThan(http.requests.indexOf(posts()[0]))
-    expect(posts().map((r) => r.body)).toEqual([{ content: "First question", skill: null }])
+    expect(posts().map((r) => r.body)).toEqual([
+      { content: "First question", skill: null, context: { focused: null, open: [] } },
+    ])
     expect(onStarted).toHaveReturnedWith(1)
     expect(useActiveSessions.getState().activeSessions[PROJECT]).toBe("s9")
   })
@@ -280,41 +277,23 @@ describe("NewChatComposer", () => {
     expect(creates()).toHaveLength(0)
   })
 
-  it("shows a chip naming the focused report and sends its id on create", async () => {
-    focusReportTab(REPORT_ID)
-    routeReport()
-    await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
-    expect(screen.getByText("Q3 Overview")).toBeTruthy()
-
-    const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "Hello")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() =>
-      expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT, report_id: REPORT_ID }]),
-    )
-  })
-
-  it("dismissing the chip creates the session without a report id", async () => {
-    focusReportTab(REPORT_ID)
-    routeReport()
-    await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-
-    await userEvent.click(screen.getByRole("button", { name: /unbind report/i }))
-    expect(screen.queryByText("Q3 Overview")).toBeNull()
-
-    const box = screen.getByPlaceholderText(/ask/i)
-    await userEvent.type(box, "Hello")
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT }]))
-  })
-
-  it("shows no chip and sends no report id when no report tab is focused", async () => {
+  it("posts the on-screen context with the first message and creates the session without a report id", async () => {
+    seedTwoGroups()
     await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.queryByRole("button", { name: /unbind report/i })).toBeNull()
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "Hello")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT }])
+    expect(posts()[0].body).toMatchObject({
+      content: expect.stringContaining("Hello"),
+      context: {
+        focused: { kind: "report", id: REPORT_ID },
+        open: [{ kind: "network", id: "a.nc" }],
+      },
+    })
   })
 
   it("shows the Manage models… footer only when canConfigureModels", async () => {

@@ -1,7 +1,8 @@
 /** The network tab's Results, Map and Tables sections, each lazy loading its view so neither chunk loads until it is active. */
 import { lazy } from "react"
-import { AddToReportButton, requestChatMessage } from "@/features/assistant"
+import { AddToReportMenu, requestChatMessage } from "@/features/assistant"
 import { AdjustPrompt, BoardView } from "@/features/boards"
+import { withCaption } from "@/lib/directive"
 import type { NetworkDescriptor } from "./kind"
 
 const MapView = lazy(() => import("@/features/networks/map/MapView"))
@@ -21,7 +22,12 @@ export function ResultsSection({ entity }: { entity: NetworkDescriptor }) {
           onSend={(message) => requestChatMessage(entity.projectId, message)}
         />
       )}
-      renderExtra={(_figure, payload) => <AddToReportButton directive={payload.directive} />}
+      renderExtra={(figure, payload) => (
+        <AddToReportMenu
+          projectId={entity.projectId}
+          block={withCaption(payload.directive, figure.gist)}
+        />
+      )}
     />
   )
 }

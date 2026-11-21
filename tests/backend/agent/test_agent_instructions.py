@@ -67,6 +67,10 @@ def maximal_deps(**fields: object) -> TurnDeps:
             ],
             notes=["monitor mon-0 on run run-0 was cleared"],
         ),
+        "view_line": (
+            "On screen: focused report Scenario notes (scenario-notes); "
+            "also open: report Costs (costs), network results/base.nc."
+        ),
         "halt": None,
     }
     config.update(fields)
@@ -87,7 +91,7 @@ async def test_rendered_prompt_matches_the_snapshot() -> None:
 
 async def test_rendered_prompt_stays_under_the_line_budget() -> None:
     text = await instructions_text(maximal_deps())
-    assert len(text.splitlines()) < 370
+    assert len(text.splitlines()) < 375
 
 
 def test_every_fragment_is_rendered_exactly_once_in_the_package() -> None:
