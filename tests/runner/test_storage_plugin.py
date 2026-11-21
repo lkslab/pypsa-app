@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import errno
 import hashlib
 import importlib.util
@@ -459,16 +460,72 @@ def test_every_request_names_the_plugin(remote, api, tmp_path, run) -> None:
     assert set(api.agents) == {USER_AGENT}
 
 
-def test_store_uploads_multipart(remote, api, tmp_path, run) -> None:
-    api.part_size = 4
+def test_store_put_sends_the_checksum_of_the_hash(remote, api, tmp_path, run) -> None:
     out = tmp_path / "out.nc"
-    out.write_bytes(b"0123456789")
+    out.write_bytes(b"payload")
 
     _store_remote(remote, api, f"{KEY}.nc", out, run)
 
-    assert api.blobs[_digest(b"0123456789")] == b"0123456789"
-    assert len(api.calls("PUT", "/s3/")) == 3
-    assert f"{KEY}.nc" in api.pointers
+    expected = base64.b64encode(hashlib.sha256(b"payload").digest()).decode()
+    assert api.checksums == [expected]
+
+
+def test_put_of_bytes_not_matching_the_hash_is_refused_by_the_bucket(
+    api, tmp_path
+) -> None:
+    source = tmp_path / "s"
+    source.write_bytes(b"not the claimed bytes")
+    client = StoreClient(api.host, TOKEN)
+
+    with pytest.raises(Unreachable, match="status 400"):
+        client.upload(_digest(b"claimed"), source.stat().st_size, source)
+
+    assert _digest(b"claimed") not in api.blobs
+
+
+@pytest.mark.parametrize("status", [400, 422, 507])
+def test_a_refused_bucket_put_keeps_the_store_local(
+    remote, api, root, tmp_path, run, caplog, status
+) -> None:
+    api.put_status = status
+    caplog.set_level(logging.WARNING, logger="test")
+    first = tmp_path / "a.nc"
+    first.write_bytes(b"first")
+    second = tmp_path / "b.nc"
+    second.write_bytes(b"second")
+
+    _store_remote(remote, api, f"{KEY}.nc", first, run)
+    calls = len(api.requests)
+    _store_remote(remote, api, f"{OTHER_KEY}.nc", second, run)
+
+    assert remote.offline
+    assert len(api.requests) == calls
+    assert not api.pointers
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warnings) == 1
+    assert "unreachable" in warnings[0]
+    assert first.read_bytes() == b"first"
+    assert second.read_bytes() == b"second"
+    assert _blob(root, b"first").exists()
+
+
+def test_an_oversized_blob_is_refused_and_stays_local(
+    remote, api, root, tmp_path, run, caplog
+) -> None:
+    api.max_blob_size = 4
+    caplog.set_level(logging.WARNING, logger="test")
+    out = tmp_path / "out.nc"
+    out.write_bytes(b"payload")
+
+    _store_remote(remote, api, f"{KEY}.nc", out, run)
+
+    assert not remote.offline
+    assert not api.calls("PUT", "/s3/")
+    assert f"{KEY}.nc" not in api.pointers
+    assert _blob(root, b"payload").exists()
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warnings) == 1
+    assert "refused" in warnings[0]
 
 
 def test_store_of_present_blob_skips_the_put(remote, api, tmp_path, run) -> None:
@@ -615,7 +672,6 @@ def test_refusals_are_raised_by_upload_and_write_pointer(api, tmp_path) -> None:
 
 
 def test_complete_size_mismatch_is_a_refusal(api, tmp_path) -> None:
-    api.part_size = 4
     source = tmp_path / "s"
     source.write_bytes(b"0123456789")
     client = StoreClient(api.host, TOKEN)
@@ -630,7 +686,7 @@ def test_local_disk_errors_are_not_outages(api, tmp_path) -> None:
         client.fetch(digest, tmp_path / "missing-dir" / "x")
     api.upload_body = None
     with pytest.raises(OSError):  # noqa: PT011
-        client._put(f"http://{api.host}/s3/x", tmp_path / "absent", 0, 1)
+        client._put(f"http://{api.host}/s3/x", _digest(b"x"), 1, tmp_path / "absent")
 
 
 @pytest.mark.parametrize("body", [{"state": "single"}, {"state": "multipart"}])
