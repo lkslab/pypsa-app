@@ -4927,34 +4927,8 @@ export interface components {
         UploadComplete: {
             /** Hash */
             hash: string;
-            /** Parts */
-            parts?: components["schemas"]["UploadPart"][];
             /** Size */
             size: number;
-            /** Upload Id */
-            upload_id?: string | null;
-        };
-        /** UploadMultipart */
-        UploadMultipart: {
-            /** Part Size */
-            part_size: number;
-            /**
-             * State
-             * @default multipart
-             * @constant
-             */
-            state: "multipart";
-            /** Upload Id */
-            upload_id: string;
-            /** Urls */
-            urls: string[];
-        };
-        /** UploadPart */
-        UploadPart: {
-            /** Etag */
-            etag: string;
-            /** Number */
-            number: number;
         };
         /** UploadPresent */
         UploadPresent: {
@@ -8746,7 +8720,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UploadPresent"] | components["schemas"]["UploadSingle"] | components["schemas"]["UploadMultipart"];
+                    "application/json": components["schemas"]["UploadPresent"] | components["schemas"]["UploadSingle"];
                 };
             };
             /** @description Validation Error */

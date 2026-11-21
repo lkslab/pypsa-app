@@ -603,7 +603,7 @@ The shared content store: pointers into the bucket and upload negotiation.
 
 - `access.py`: The bucket as the store services see it.
 - `pointers.py`: Store pointers: the name to blob mapping behind the plugin's lookups.
-- `uploads.py`: Upload negotiation: presigned single and multipart PUTs into the bucket.
+- `uploads.py`: Upload negotiation: presigned PUTs bound to the claimed sha256.
 
 ### src/pypsa_app/backend/services/study
 

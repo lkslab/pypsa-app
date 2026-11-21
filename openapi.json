@@ -7728,29 +7728,10 @@
       "title": "Hash",
       "type": "string"
      },
-     "parts": {
-      "items": {
-       "$ref": "#/components/schemas/UploadPart"
-      },
-      "maxItems": 10000,
-      "title": "Parts",
-      "type": "array"
-     },
      "size": {
       "minimum": 0.0,
       "title": "Size",
       "type": "integer"
-     },
-     "upload_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Upload Id"
      }
     },
     "required": [
@@ -7758,58 +7739,6 @@
      "size"
     ],
     "title": "UploadComplete",
-    "type": "object"
-   },
-   "UploadMultipart": {
-    "properties": {
-     "part_size": {
-      "title": "Part Size",
-      "type": "integer"
-     },
-     "state": {
-      "const": "multipart",
-      "default": "multipart",
-      "title": "State",
-      "type": "string"
-     },
-     "upload_id": {
-      "title": "Upload Id",
-      "type": "string"
-     },
-     "urls": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Urls",
-      "type": "array"
-     }
-    },
-    "required": [
-     "upload_id",
-     "part_size",
-     "urls"
-    ],
-    "title": "UploadMultipart",
-    "type": "object"
-   },
-   "UploadPart": {
-    "properties": {
-     "etag": {
-      "title": "Etag",
-      "type": "string"
-     },
-     "number": {
-      "maximum": 10000.0,
-      "minimum": 1.0,
-      "title": "Number",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "number",
-     "etag"
-    ],
-    "title": "UploadPart",
     "type": "object"
    },
    "UploadPresent": {
@@ -14322,9 +14251,6 @@
           },
           {
            "$ref": "#/components/schemas/UploadSingle"
-          },
-          {
-           "$ref": "#/components/schemas/UploadMultipart"
           }
          ],
          "title": "Response Post Upload Api V1 Store Uploads Post"

@@ -43,20 +43,6 @@ class UploadSingle(BaseModel):
     url: str
 
 
-class UploadMultipart(BaseModel):
-    state: Literal["multipart"] = "multipart"
-    upload_id: str
-    part_size: int
-    urls: list[str]
-
-
-class UploadPart(BaseModel):
-    number: int = Field(ge=1, le=10000)
-    etag: str
-
-
 class UploadComplete(BaseModel):
     hash: Digest
     size: int = Field(ge=0)
-    upload_id: str | None = None
-    parts: list[UploadPart] = Field(default_factory=list, max_length=10000)

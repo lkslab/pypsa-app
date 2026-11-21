@@ -6,7 +6,9 @@ Imported by the storage plugin beside `__init__.py`, so it must not import
 
 from __future__ import annotations
 
+import base64
 import http.client
+import io
 import json
 import urllib.error
 import urllib.request
@@ -81,13 +83,15 @@ class StoreClient:
         url: str,
         *,
         body: Any = None,
+        headers: dict[str, str] | None = None,
         auth: bool = False,
         expected: tuple[int, ...] = (200,),
     ) -> _Response:
-        headers = {"User-Agent": USER_AGENT}
+        """Send `body` as JSON, or as is when it is bytes or a binary file."""
+        headers = {"User-Agent": USER_AGENT, **(headers or {})}
         data = None
         if body is not None:
-            if isinstance(body, bytes):
+            if isinstance(body, (bytes, io.BufferedIOBase)):
                 data = body
             else:
                 data = json.dumps(body).encode()
@@ -168,48 +172,37 @@ class StoreClient:
         state = resp.get("state")
         if state == "present":
             return
-        parts: list[dict[str, Any]] = []
-        upload_id = None
-        try:
-            if state == "single":
-                self._put(resp["url"], source, 0, size)
-            elif state == "multipart":
-                upload_id = resp["upload_id"]
-                part_size = int(resp["part_size"])
-                for number, url in enumerate(resp["urls"], start=1):
-                    offset = (number - 1) * part_size
-                    length = min(part_size, size - offset)
-                    parts.append(
-                        {
-                            "number": number,
-                            "etag": self._put(url, source, offset, length),
-                        }
-                    )
-            else:
-                msg = f"unexpected upload state {state!r}"
-                raise Unreachable(msg)
-        except (KeyError, TypeError, ValueError, AttributeError) as e:
+        if state != "single":
+            msg = f"unexpected upload state {state!r}"
+            raise Unreachable(msg)
+        url = resp.get("url")
+        if not isinstance(url, str):
             msg = "malformed upload response"
-            raise Unreachable(msg) from e
+            raise Unreachable(msg)
+        self._put(url, digest, size, source)
         self._request(
             "POST",
             f"{self.base}/uploads/complete",
-            body={
-                "hash": digest,
-                "size": size,
-                "upload_id": upload_id,
-                "parts": parts,
-            },
+            body={"hash": digest, "size": size},
             auth=True,
         )
 
-    def _put(self, url: str, source: Path, offset: int, length: int) -> str:
-        """PUT `length` bytes of `source` from `offset` to a presigned URL."""
+    def _put(self, url: str, digest: str, size: int, source: Path) -> None:
+        """Stream `source` to a presigned URL that checks its sha256.
+
+        The bucket refuses the body when it does not hash to `digest`.
+        """
+        checksum = base64.b64encode(bytes.fromhex(digest)).decode()
+        headers = {
+            "Content-Length": str(size),
+            "x-amz-checksum-sha256": checksum,
+        }
         with source.open("rb") as f:
-            f.seek(offset)
-            data = f.read(length)
-        resp = self._request("PUT", url, body=data)
-        return str(resp.headers.get("ETag", ""))
+            try:
+                self._request("PUT", url, body=f, headers=headers)
+            except Refused as e:
+                # A 422 is the store API's refusal; from the bucket it is an outage.
+                raise Unreachable(str(e)) from e
 
     def write_pointer(self, name: str, entries: list[Entry]) -> bool:
         resp = self._request(

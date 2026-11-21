@@ -296,15 +296,14 @@ relative POSIX paths without `..`. Hashes are lowercase hex sha256.
 | `GET /store/pointers/{name}` | `200 {"files": [{"path", "hash", "size"}], "created_at"}`, or `404`. A file is one entry with path `""`, a tree one entry per file. |
 | `PUT /store/pointers/{name}` | Bearer. Body `{"files": [...]}`. `200 {"written": bool}`; `401` on a missing, unknown or expired token; `422` when a hash is absent from the bucket or its size differs; `409` when the name exists with other files (first writer wins, an identical rewrite gives `written=false`). |
 | `GET /store/objects/{hash}` | `307` with `Location` a presigned GET when a public pointer names the hash and the bucket holds it, else `404`. |
-| `POST /store/uploads` | Bearer. Body `{"hash", "size"}`. `{"state": "present"}`, or `{"state": "single", "url"}` when the size is below the part size, or `{"state": "multipart", "upload_id", "part_size", "urls": [...]}`. |
-| `POST /store/uploads/complete` | Bearer. Body `{"hash", "size", "upload_id": str or null, "parts": [{"number", "etag"}]}`. `200 {"state": "present"}`; `422`, with the object deleted, when the bucket's size differs. |
+| `POST /store/uploads` | Bearer. Body `{"hash", "size"}`. `{"state": "present"}` when the bucket holds an object of that size, or `{"state": "single", "url"}`; `422` when the size is over `STORE_MAX_BLOB_SIZE`. |
+| `POST /store/uploads/complete` | Bearer. Body `{"hash", "size"}`. `200 {"state": "present"}`; `422`, with the object deleted, when the bucket's size differs. |
 
-The bucket needs a lifecycle rule that aborts incomplete multipart uploads (for example after
-one day): a failed part upload leaves its open upload and stored parts behind, and nothing in the
-app aborts them.
-
-The multipart part size is `max(STORE_PART_SIZE, ceil(size / 10000))`. Pointer writes record
-the writing run and the tier `public`.
+Every upload is one presigned PUT, capped at `STORE_MAX_BLOB_SIZE` bytes (default 5 GiB, the AWS
+single-PUT limit; Garage accepts larger values). The URL signs `x-amz-checksum-sha256`, so the
+PUT must send that header with the base64 of the raw sha256 digest, and the bucket refuses bytes
+that do not hash to the name they are stored under. The bucket must enforce the header: Garage
+≥ 1.0 and AWS S3 do. Pointer writes record the writing run and the tier `public`.
 
 The storage plugin (standard library only) talks to these routes when the query
 carries a host, `pypsa-app://<host>/<key><ext>`. The base URL is `https://<host>/api/v1/store`,
@@ -314,8 +313,9 @@ and size against the pointer, then moves it to `objects/<aa>/<hash>` and writes 
 pointer. Any failure there is a miss and the job rebuilds. `store_object()` stores locally, and
 with a token (`SNAKEMAKE_STORAGE_PYPSA_APP_TOKEN`) uploads each blob and writes the pointer. The
 first unreachable answer (a connection error, a timeout, a 5xx or any unexpected status) logs one
-warning and the plugin stays local-only for the rest of the run. It uploads nothing it fetched
-from a mirror.
+warning and the plugin stays local-only for the rest of the run; a PUT the bucket refuses counts as
+one. A `422`, such as a blob over `STORE_MAX_BLOB_SIZE`, keeps that output local with a warning
+and the plugin stays online. It uploads nothing it fetched from a mirror.
 
 #### The output cache dedup pass
 

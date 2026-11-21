@@ -1,13 +1,13 @@
 """Bucket client against moto."""
 
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import boto3
 import pytest
 from moto import mock_aws
 
 from pypsa_app.backend.bucket.client import Bucket
-from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.settings import Settings
 
 DIGEST = "a" * 64
@@ -92,40 +92,11 @@ def test_download_and_delete(bucket: Bucket, tmp_path: Path) -> None:
     assert bucket.head(DIGEST) is None
 
 
-def test_multipart_round_trip(bucket: Bucket) -> None:
-    upload_id = bucket.start_multipart(DIGEST)
-    part = b"x" * (5 * 1024 * 1024)
-    etags = []
-    for n, body in ((1, part), (2, b"tail")):
-        r = bucket._client.upload_part(
-            Bucket=NAME,
-            Key=f"objects/{DIGEST}",
-            UploadId=upload_id,
-            PartNumber=n,
-            Body=body,
-        )
-        etags.append((n, r["ETag"]))
-    bucket.complete_multipart(DIGEST, upload_id, etags)
-    assert bucket.head(DIGEST) == len(part) + 4
-
-
-def test_abort_multipart(bucket: Bucket) -> None:
-    upload_id = bucket.start_multipart(DIGEST)
-    bucket.abort_multipart(DIGEST, upload_id)
-    assert bucket.head(DIGEST) is None
-
-
-def test_abort_of_an_unknown_upload_is_unprocessable(bucket: Bucket) -> None:
-    with pytest.raises(UnprocessableError):
-        bucket.abort_multipart(DIGEST, "no-such-upload")
-
-
 def test_presigned_urls_carry_the_object_key(bucket: Bucket) -> None:
-    upload_id = bucket.start_multipart(DIGEST)
-    for url in (
-        bucket.presign_get(DIGEST),
-        bucket.presign_put(DIGEST),
-        bucket.presign_part(DIGEST, upload_id, 1),
-    ):
+    for url in (bucket.presign_get(DIGEST), bucket.presign_put(DIGEST)):
         assert f"/{NAME}/objects/{DIGEST}" in url
-    assert "partNumber=1" in bucket.presign_part(DIGEST, upload_id, 1)
+
+
+def test_presigned_put_signs_the_checksum_of_the_digest(bucket: Bucket) -> None:
+    query = parse_qs(urlsplit(bucket.presign_put(DIGEST)).query)
+    assert query["X-Amz-SignedHeaders"] == ["host;x-amz-checksum-sha256"]

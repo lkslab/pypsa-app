@@ -14,7 +14,6 @@ from pypsa_app.backend.schemas.store import (
     PointerWrite,
     PointerWritten,
     UploadComplete,
-    UploadMultipart,
     UploadPresent,
     UploadRequest,
     UploadSingle,
@@ -57,7 +56,7 @@ def post_upload(
     body: UploadRequest,
     db: Annotated[Session, Depends(get_db)],
     grant: Annotated[RunGrant, Depends(require_run_token)],  # noqa: ARG001 the gate
-) -> UploadPresent | UploadSingle | UploadMultipart:
+) -> UploadPresent | UploadSingle:
     """Negotiate how to upload a blob."""
     return store.request_upload(db, body)
 
