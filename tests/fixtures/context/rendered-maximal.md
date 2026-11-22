@@ -117,6 +117,21 @@ capacity_map: Capacity of one network as a pie per bus on a map of Europe, slice
 conversion_graph: What converts into what in one network: bus carriers as hubs, with the generator, storage and conversion-link carriers between them. Structure only, no numbers. (draws one network)
 - conversion_graph: What converts into what in one network: bus carriers as hubs, with the generator, storage and link carriers between them.
 
+grid: A gridded variable of one NetCDF input file as coloured cells on a map. reduce picks a position or label per extra dimension, window frames it, bands and range shape the colour scale. (binds one file)
+- cells: One rectangle per cell, coloured by value on a map.
+
+geometry: Features of a GeoJSON or CSV input file on a map: polygons coloured by a value (optionally joined from a second table file), points or lines. category splits points into series. (binds up to 2 files)
+- choropleth: Polygons coloured by a value.
+- points: Points, coloured by value or split by category.
+- lines: Lines, coloured by value.
+
+table: A CSV or NetCDF input file as a table: x, series and value columns drawn as bars, lines, areas or a heatmap, with filters and an aggregate for rows that share a key. (binds one file)
+- bar: Bars: x on the axis, series side by side. [facets]
+- stacked_bar: Bars with the series stacked. [facets]
+- line: Lines over x. [facets]
+- area: Stacked areas over x. [facets]
+- heatmap: x by series as a grid, colour by value.
+
 Limits: at most 24 series, at most 9 panels and at most 8 networks on one chart; cannot be summed across components: capacity_factor, market_value, prices.
 
 A statistics chart's query is the statistics source's query, as the
@@ -171,6 +186,27 @@ directive are for the frame attrs (title, subtitle, caption, credit, width)
 and for repairing a broken network path: networks is single-quoted JSON, like
 networks='["results/new.record"]', never a bare path. Reuse a directive you
 already have instead of calling again.
+
+Inputs. A chart can draw project files instead of networks: pass files
+(project-relative paths) in place of networks; the catalog lists each file
+source's forms and the schema types its query. A CSV names its coordinates lon
+and lat, or wkt; a CSV table query sets no variable.
+
+A window frames a map: a bbox [west, south, east, north], or a file with an
+optional property filter {"file": ..., "property": ..., "values": [...]}, both
+property and values or neither; the window file counts as a file of the chart.
+A join colours the features of the first file from a second, table file: file,
+on (the feature property), value (the table column) and key when the column
+name differs; rows sharing a key combine by aggregate.
+
+Call `describe_file` before drawing a file, so the query uses names that exist;
+a file the hub does not hold yet answers with its state and the next step.
+
+Set title, unit and credit in the query: the title says what the figure shows,
+the unit replaces a missing or wrong one, and the credit carries the data
+source's attribution, read from the file's attributes or from the user. The
+sandbox draws nothing: compute any derived quantity into a file under the
+project with the exec tools, then draw that file.
 
 Presets. A topic card's presets name these ids. Compose `create_chart` from
 a preset's source, form and query, add the networks, and change the query when

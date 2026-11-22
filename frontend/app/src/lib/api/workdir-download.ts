@@ -7,6 +7,8 @@ export interface DoorErrorBody {
   detail: string
   /** Branch on this, not on `code`, which only a fill sets. */
   state: string
+  /** The file the answer is about, on a chart render's refusal. */
+  path?: string | null
   size?: number | null
   source?: string | null
   run_id?: string | null

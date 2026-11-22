@@ -3,7 +3,7 @@
  */
 import { loadEcharts, type EchartsModule } from "@/components/chart"
 
-type GeoJson = Parameters<EchartsModule["registerMap"]>[1]
+export type GeoJson = Parameters<EchartsModule["registerMap"]>[1]
 
 /** Every basemap by id; the app and the SVG gallery both register through this table. */
 export const BASEMAPS: Record<string, () => Promise<{ default: GeoJson }>> = {

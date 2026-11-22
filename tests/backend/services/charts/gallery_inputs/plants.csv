@@ -1,0 +1,9 @@
+name,lon,lat,kind,mw,region
+Alder,7.0,52.0,wind,120.0,north
+Birch,9.5,51.5,wind,80.0,north
+Cedar,11.0,52.2,solar,45.0,north
+Dune,7.5,48.5,solar,60.0,southwest
+Elm,8.2,49.2,gas,300.0,southwest
+Fir,10.0,48.2,solar,75.0,southeast
+Gorse,11.2,49.4,wind,55.0,southeast
+Heath,10.5,48.8,gas,210.0,southeast

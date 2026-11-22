@@ -7,7 +7,11 @@ from uuid import uuid4
 
 import pytest
 
-from pypsa_app.backend.schemas.charts import CHART_VARIANTS, StatisticsChart
+from pypsa_app.backend.schemas.charts import (
+    CHART_VARIANTS,
+    FILE_VARIANTS,
+    StatisticsChart,
+)
 from pypsa_app.backend.schemas.directive import (
     ENTITY_REF_KINDS,
     chart_directive,
@@ -56,16 +60,19 @@ def test_every_variant_writes_its_form(variant: type) -> None:
     query = {
         "statistics": {"metric": "prices"},
         "attribute": {"component": "Link", "attribute": "p0"},
+        "grid": {"variable": "t2m", "x": "lon", "y": "lat"},
+        "table": {"variable": "cost", "x": "technology"},
     }.get(source, {})
+    bound = "files" if variant in FILE_VARIANTS else "networks"
     definition = parse_definition(
-        {"source": source, "query": query, "networks": ["a.record"]}
+        {"source": source, "query": query, bound: ["a.record"]}
     )
 
     [parsed] = parse_chart_directives(chart_directive(definition))
 
     assert parsed.attrs["source"] == source
     assert parsed.attrs["form"] == definition.form
-    assert list(parsed.attrs)[:3] == ["source", "form", "networks"]
+    assert list(parsed.attrs)[:3] == ["source", "form", bound]
 
 
 def test_the_query_carries_only_what_was_set() -> None:
@@ -258,3 +265,48 @@ def test_leaf_lines_accept_crlf_line_endings() -> None:
     leaves = parse_leaf_lines('a\r\n::chart{id="x"}\r\nb\r\n::chart\r\n', "chart")
 
     assert [leaf.attrs for leaf in leaves] == [{"id": "x"}, {}]
+
+
+def test_a_file_bound_directive_writes_files_in_place_of_networks() -> None:
+    definition = parse_definition(
+        {
+            "source": "geometry",
+            "files": ["inputs/regions.geojson", "inputs/costs.csv"],
+            "query": {
+                "value": "cost",
+                "join": {"file": "inputs/costs.csv", "on": "name", "value": "cost"},
+            },
+        }
+    )
+
+    [parsed] = parse_chart_directives(chart_directive(definition))
+
+    assert list(parsed.attrs)[:4] == ["source", "form", "files", "query"]
+    assert "networks" not in parsed.attrs
+    assert json.loads(parsed.attrs["files"]) == definition.files
+    assert directive_networks(parsed.attrs) == []
+    back = parse_definition(
+        {
+            "source": parsed.attrs["source"],
+            "form": parsed.attrs["form"],
+            "files": json.loads(parsed.attrs["files"]),
+            "query": json.loads(parsed.attrs["query"]),
+        }
+    )
+    assert back == definition
+
+
+def test_a_table_directive_keeps_its_facet() -> None:
+    definition = parse_definition(
+        {
+            "source": "table",
+            "files": ["costs.csv"],
+            "query": {"variable": "cost", "x": "technology"},
+            "facet": "region",
+        }
+    )
+
+    [parsed] = parse_chart_directives(chart_directive(definition))
+
+    assert parsed.attrs["facet"] == "region"
+    assert parsed.attrs["files"] == '["costs.csv"]'

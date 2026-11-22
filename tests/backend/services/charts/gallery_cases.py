@@ -6,6 +6,7 @@ under `frontend/app/src/features/charts/gallery/fixtures/`.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
@@ -16,17 +17,25 @@ if TYPE_CHECKING:
     from _pytest.mark import ParameterSet
 
 
+INPUTS = Path(__file__).parent / "gallery_inputs"
+
+
 class GalleryCase(NamedTuple):
-    """One chart to draw: its source and form, the fixture it runs on and its query."""
+    """One chart to draw: its source and form, the fixture it runs on and its query.
+
+    A file case has no fixture: it draws the `files` of `gallery_inputs`.
+    """
 
     name: str
     source: str
     form: str
-    fixture: str
+    fixture: str | None
     query: dict[str, Any]
     facet: str | None = None
     extras: dict[str, object] = {}  # noqa: RUF012
     """Further definition fields (`marks`) merged into the definition."""
+    files: tuple[str, ...] = ()
+    """Gallery input files the chart binds, relative to `gallery_inputs`."""
 
 
 _CAPACITY = {"metric": "installed_capacity", "groupby": ["carrier"]}
@@ -164,12 +173,125 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         "model_energy",
         {},
     ),
+    # the file-bound sources, over the committed gallery inputs
+    GalleryCase(
+        "grid.cells",
+        "grid",
+        "cells",
+        None,
+        {
+            "variable": "wind",
+            "reduce": {"time": "first"},
+            "credit": "Synthetic data",
+        },
+        files=("cells.nc",),
+    ),
+    GalleryCase(
+        "geometry.choropleth",
+        "geometry",
+        "choropleth",
+        None,
+        {
+            "join": {
+                "file": "plants.csv",
+                "on": "region",
+                "value": "mw",
+                "aggregate": "sum",
+            },
+            "unit": "MW",
+        },
+        files=("regions.geojson", "plants.csv"),
+    ),
+    GalleryCase(
+        "geometry.points",
+        "geometry",
+        "points",
+        None,
+        {"value": "mw", "category": "kind", "unit": "MW"},
+        files=("points.geojson",),
+    ),
+    GalleryCase(
+        "geometry.lines",
+        "geometry",
+        "lines",
+        None,
+        {"value": "capacity", "unit": "MW"},
+        files=("lines.geojson",),
+    ),
+    GalleryCase(
+        "table.bar",
+        "table",
+        "bar",
+        None,
+        {
+            "x": "technology",
+            "value": "cost",
+            "unit": "EUR/kW",
+            "filters": {"year": 2030, "scenario": "base"},
+        },
+        files=("costs.csv",),
+    ),
+    GalleryCase(
+        "table.stacked_bar.facet",
+        "table",
+        "stacked_bar",
+        None,
+        {"x": "year", "series": "technology", "value": "cost", "unit": "EUR/kW"},
+        "scenario",
+        files=("costs.csv",),
+    ),
+    GalleryCase(
+        "table.line",
+        "table",
+        "line",
+        None,
+        {
+            "x": "year",
+            "series": "technology",
+            "value": "cost",
+            "unit": "EUR/kW",
+            "filters": {"scenario": "base"},
+        },
+        files=("costs.csv",),
+    ),
+    GalleryCase(
+        "table.area",
+        "table",
+        "area",
+        None,
+        {
+            "x": "year",
+            "series": "technology",
+            "value": "cost",
+            "unit": "EUR/kW",
+            "filters": {"scenario": "base"},
+        },
+        files=("costs.csv",),
+    ),
+    GalleryCase(
+        "table.heatmap",
+        "table",
+        "heatmap",
+        None,
+        {
+            "x": "year",
+            "series": "technology",
+            "value": "cost",
+            "unit": "EUR/kW",
+            "filters": {"scenario": "ambitious"},
+        },
+        files=("costs.csv",),
+    ),
 )
 
 
 def gallery_params() -> list[ParameterSet]:
     """`GALLERY_CASES` as pytest params, each in its fixture's xdist group."""
     return [
-        pytest.param(case, id=case.name, marks=[group_of(case.fixture)])
+        pytest.param(
+            case,
+            id=case.name,
+            marks=[] if case.fixture is None else [group_of(case.fixture)],
+        )
         for case in GALLERY_CASES
     ]

@@ -10,7 +10,7 @@ import type {
   XAXisComponentOption,
   YAXisComponentOption,
 } from "echarts"
-import type { ChartRenderResponse } from "@/lib/api/types"
+import type { ChartRenderResponse, NetworkChartDefinition } from "@/lib/api/types"
 import { chartStyle } from "../style"
 import type { CompileOptions, TablePayload } from "./types"
 
@@ -31,6 +31,13 @@ export function fixture(name: string): ChartRenderResponse {
   const payload = FIXTURES[name]
   if (!payload) throw new Error(`no fixture named ${name}`)
   return payload
+}
+
+/** A network-bound fixture's definition, aimed at `networks` when given. */
+export function networkDefinition(name: string, networks?: string[]): NetworkChartDefinition {
+  const { definition } = fixture(name)
+  if (!("networks" in definition)) throw new Error(`${name} is not bound to networks`)
+  return networks ? { ...definition, networks } : definition
 }
 
 /** A fixture whose data is a table, narrowed for the table compilers. */

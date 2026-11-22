@@ -6,7 +6,11 @@ source and form has a bench case.
 
 from __future__ import annotations
 
-from pypsa_app.backend.schemas.charts import CHART_VARIANTS, MAX_NETWORKS
+from pypsa_app.backend.schemas.charts import (
+    CHART_VARIANTS,
+    FILE_VARIANTS,
+    MAX_NETWORKS,
+)
 from pypsa_app.backend.services.charts.definition import source_of
 from tests.benchmarks import case_ids
 from tests.benchmarks.budgets import BUDGETS
@@ -38,10 +42,13 @@ def test_budgets_are_positive() -> None:
 
 def test_every_source_and_form_is_covered() -> None:
     # attribute's heatmap form shares the attribute_time cost shape and has no
-    # case of its own, since a new case would need a new budget.
+    # case of its own, since a new case would need a new budget. The file-bound
+    # sources read small input files, not a scale record, so the record-scale
+    # bench has no case for them, and the gallery covers each of their forms.
     assert {(c.source, c.form) for c in BENCH_CASES} == {
         (source_of(variant), form)
         for variant in CHART_VARIANTS
+        if variant not in FILE_VARIANTS
         for form in variant.FORMS
     } - {("attribute", "heatmap")}
 

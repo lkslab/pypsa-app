@@ -10,6 +10,7 @@ import hashlib
 import json
 import threading
 from collections import OrderedDict
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.cache import get_cache_service
@@ -21,9 +22,10 @@ from pypsa_app.backend.workdir.record import record_version
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
 
-__all__ = ["ENGINE_SALT", "cache_key", "cached_payload"]
+    from pypsa_app.backend.services.charts.inputs.resolve import InputFile
+
+__all__ = ["ENGINE_SALT", "cache_key", "cached_file_payload", "cached_payload"]
 
 # Bump whenever a source changes its payload, so old cached renders are not served.
 ENGINE_SALT = "7"
@@ -73,21 +75,8 @@ class _Lru:
 lru: Holder[_Lru] = Holder(lambda: _Lru(max_size=_MAX_ENTRIES))
 
 
-def cached_payload(
-    definition_dump: Mapping[str, Any],
-    record_paths: Sequence[Path],
-    compute: Callable[[], ChartPayload],
-) -> ChartPayload:
-    """`compute()`'s payload, cached by `cache_key`.
-
-    Checks the LRU, then the shared Redis cache, and computes only on a miss in both.
-    """
-    try:
-        versions = [record_version(p) for p in record_paths]
-    except OSError as exc:
-        msg = "Network not found"
-        raise NotFoundError(msg) from exc
-    key = cache_key(definition_dump, record_paths, versions)
+def _through_cache(key: str, compute: Callable[[], ChartPayload]) -> ChartPayload:
+    """`compute()`'s payload under `key`, from the LRU, then Redis, else computed."""
     local = lru.current()
 
     hit = local.get(key)
@@ -106,3 +95,32 @@ def cached_payload(
         key, payload.model_dump(mode="json"), ttl=settings.chart_cache_ttl
     )
     return payload
+
+
+def cached_payload(
+    definition_dump: Mapping[str, Any],
+    record_paths: Sequence[Path],
+    compute: Callable[[], ChartPayload],
+) -> ChartPayload:
+    """`compute()`'s payload, cached by `cache_key`.
+
+    Checks the LRU, then the shared Redis cache, and computes only on a miss in both.
+    """
+    try:
+        versions = [record_version(p) for p in record_paths]
+    except OSError as exc:
+        msg = "Network not found"
+        raise NotFoundError(msg) from exc
+    return _through_cache(cache_key(definition_dump, record_paths, versions), compute)
+
+
+def cached_file_payload(
+    definition_dump: Mapping[str, Any],
+    files: Sequence[InputFile],
+    compute: Callable[[], ChartPayload],
+) -> ChartPayload:
+    """`compute()`'s payload, keyed on each input file's path and content hash."""
+    key = cache_key(
+        definition_dump, [Path(f.path) for f in files], [f.sha256 for f in files]
+    )
+    return _through_cache(key, compute)

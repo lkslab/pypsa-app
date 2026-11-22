@@ -17,7 +17,12 @@ def _words(value: str) -> str:
 def default_title(definition: ChartDefinition) -> str:
     """`"Optimal capacity"`, `"Prices duration curve"`: what the chart shows."""
     query = definition.query
-    subject = getattr(query, "metric", None) or getattr(query, "attribute", None)
+    subject = (
+        getattr(query, "metric", None)
+        or getattr(query, "attribute", None)
+        or getattr(query, "variable", None)
+        or getattr(query, "value", None)
+    )
     head = _words(str(subject)) if subject else _words(definition.source)
     suffix = _SUFFIX.get(definition.form)
     text = f"{head} {suffix}" if suffix else head

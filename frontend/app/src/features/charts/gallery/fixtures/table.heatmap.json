@@ -1,0 +1,102 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "columns": [
+   "year",
+   "technology",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "technology",
+   "time": false,
+   "x": "year"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    2030.0,
+    "wind",
+    1100.0
+   ],
+   [
+    2030.0,
+    "solar",
+    750.0
+   ],
+   [
+    2030.0,
+    "gas",
+    700.0
+   ],
+   [
+    2040.0,
+    "wind",
+    890.5
+   ],
+   [
+    2040.0,
+    "solar",
+    516.0
+   ],
+   [
+    2040.0,
+    "gas",
+    700.0
+   ],
+   [
+    2050.0,
+    "wind",
+    720.9
+   ],
+   [
+    2050.0,
+    "solar",
+    355.0
+   ],
+   [
+    2050.0,
+    "gas",
+    700.0
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "files": [
+   "costs.csv"
+  ],
+  "form": "heatmap",
+  "query": {
+   "aggregate": "sum",
+   "credit": null,
+   "filters": {
+    "scenario": "ambitious"
+   },
+   "reduce": {},
+   "series": "technology",
+   "title": null,
+   "unit": "EUR/kW",
+   "value": "cost",
+   "variable": null,
+   "x": "year"
+  },
+  "source": "table"
+ },
+ "directive": "::chart{source=\"table\" form=\"heatmap\" files='[\"costs.csv\"]' query='{\"unit\":\"EUR/kW\",\"x\":\"year\",\"series\":\"technology\",\"value\":\"cost\",\"filters\":{\"scenario\":\"ambitious\"}}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 9,
+  "series": "technology",
+  "series_count": 3,
+  "unit": "EUR/kW",
+  "x": "year"
+ },
+ "networks": [],
+ "notes": [],
+ "title": "cost",
+ "unit": "EUR/kW"
+}

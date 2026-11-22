@@ -1,0 +1,133 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Alder",
+    "kind": "wind",
+    "mw": 120.0,
+    "region": "north"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     7.0,
+     52.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Birch",
+    "kind": "wind",
+    "mw": 80.0,
+    "region": "north"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     9.5,
+     51.5
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Cedar",
+    "kind": "solar",
+    "mw": 45.0,
+    "region": "north"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     11.0,
+     52.2
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Dune",
+    "kind": "solar",
+    "mw": 60.0,
+    "region": "southwest"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     7.5,
+     48.5
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Elm",
+    "kind": "gas",
+    "mw": 300.0,
+    "region": "southwest"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     8.2,
+     49.2
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Fir",
+    "kind": "solar",
+    "mw": 75.0,
+    "region": "southeast"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.0,
+     48.2
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Gorse",
+    "kind": "wind",
+    "mw": 55.0,
+    "region": "southeast"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     11.2,
+     49.4
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Heath",
+    "kind": "gas",
+    "mw": 210.0,
+    "region": "southeast"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.5,
+     48.8
+    ]
+   }
+  }
+ ]
+}

@@ -2,9 +2,11 @@
  * Draws one inline definition live, recompiled (never refetched) when the slot's bucketed width or the theme changes.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
-import { EChart, type ECharts } from "@/components/chart"
+import { EChart, loadEcharts, type ECharts } from "@/components/chart"
+import { FillProgress } from "@/components/fill-progress"
 import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/types"
-import { useChartRender } from "@/lib/api/queries"
+import { fileState, useChartRender } from "@/lib/api/queries"
+import type { DoorErrorBody } from "@/lib/api/workdir-download"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/lib/theme"
 import { ensureBasemap } from "./basemaps"
@@ -37,6 +39,57 @@ function useBasemap(id: string | null): { ready: boolean; error: string | null }
     }
   }, [id])
   return { ready: id === null || registered === id, error }
+}
+
+/** Registers a compiled option's payload feature maps before its chart mounts, `ready` at once when it names none. */
+function useMaps(maps: Compiled["maps"]): { ready: boolean; error: string | null } {
+  const [registered, setRegistered] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // Keyed on the names, not the array, since every recompile builds a new array for the same maps.
+  const signature = maps ? maps.map((m) => m.key).join("|") : null
+  const latest = useRef(maps)
+  latest.current = maps
+  useEffect(() => {
+    const current = latest.current
+    if (!current || signature === null) return
+    let cancelled = false
+    loadEcharts()
+      .then((echarts) => {
+        for (const { key, geojson } of current) echarts.registerMap(key, geojson)
+        if (!cancelled) setRegistered(signature)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorText(err))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [signature])
+  return { ready: signature === null || registered === signature, error }
+}
+
+/** What a file's door state says in the frame, with a progress bar while filling. */
+function FileState({ state, height }: { state: DoorErrorBody; height: number }) {
+  const path = state.path ?? "the file"
+  const message: Record<string, string> = {
+    filling: `Fetching ${path} to the hub`,
+    remote: `${path} is on the compute backend; ask the assistant to fetch it`,
+    live: `A run is live; ${path} is not settled`,
+    too_large: `${path} is too large to bring to the hub`,
+    missing: `${path} not found`,
+  }
+  return (
+    <div
+      role="status"
+      className="flex flex-col items-center justify-center gap-2 rounded-md border bg-muted/40 p-4 text-center text-sm text-muted-foreground"
+      style={{ height: Math.min(height, 240) }}
+    >
+      <span>{message[state.state] ?? state.detail}</span>
+      {state.state === "filling" && (
+        <FillProgress done={state.bytes_done} total={state.bytes_total ?? state.size} />
+      )}
+    </div>
+  )
 }
 
 export function ChartView({
@@ -80,21 +133,29 @@ export function ChartView({
       return { compiled: null, compileError: errorText(err) }
     }
   }, [data, isDark, width])
-  const { ready, error: basemapError } = useBasemap(
-    data?.data.kind === "geo" ? data.data.basemap : null,
+  const { ready: basemapReady, error: basemapError } = useBasemap(
+    data?.data.kind === "geo" ? data.data.basemap : (compiled?.basemap ?? null),
   )
+  const { ready: mapsReady, error: mapsError } = useMaps(compiled?.maps)
+  const ready = basemapReady && mapsReady
+  const state = fileState(error)
 
   useEffect(() => {
     onChartRef.current?.(chart, data ?? null)
   }, [chart, data])
 
-  const failure = error ? error.message : (compileError ?? basemapError)
+  const failure = error
+    ? state
+      ? null
+      : error.message
+    : (compileError ?? basemapError ?? mapsError)
   const height = compiled?.height ?? PENDING_HEIGHT
-  const loading = !failure && (isPending || !ready)
+  const loading = !failure && !state && (isPending || !ready)
 
   return (
     <div ref={ref} className={cn("w-full", className)}>
       {loading && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
+      {state && <FileState state={state} height={height} />}
       {failure && (
         <div
           role="alert"

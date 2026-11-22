@@ -508,7 +508,7 @@ async def test_create_chart_emits_chart_event(
     route = stub_service(
         monkeypatch,
         charts_tools,
-        "render_chart_response",
+        "render_chart_request",
         returns=ChartRenderResponse.model_construct(
             definition=StatisticsChart.model_validate(definition),
             spec=None,

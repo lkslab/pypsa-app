@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import uuid
 from typing import TYPE_CHECKING
 
@@ -17,6 +19,9 @@ from pypsa_app.backend.schemas.directive import (
     directive_networks,
     parse_chart_directives,
 )
+from pypsa_app.backend.workdir.paths import content_store, project_dir
+from tests.backend.services.charts.inputs import write_grid
+from tests.support.door import add_live_run, index_remote, open_fill_row
 from tests.support.networks import add_record_network, dispatch_network, solved
 from tests.support.settings import settings_override
 from tests.support.users import (
@@ -271,3 +276,91 @@ def test_render_chart_response_422s_a_facet_on_a_heatmap() -> None:
         render_chart_response(None, definition)  # type: ignore[arg-type]
     assert exc.value.status_code == 422
     assert "draws no facets" in exc.value.detail
+
+
+# --- file-bound charts through the files door ---------------------------------
+
+_GRID = {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}
+
+
+def _file_body(project) -> dict:
+    return {"project_id": str(project.id), "definition": _GRID}
+
+
+def _hold_claim(content: bytes):
+    """The store claim on `content`: a fetch of it answers `remote` after the wait."""
+    holder = content_store().begin(hashlib.sha256(content).hexdigest())
+    assert holder is not None
+    return holder
+
+
+def _put_in_state(door, state: str) -> None:
+    """Bring `cutouts/wind.nc` to the door state `state` through the fake backend."""
+    db, project, fake = door
+    data = b"x" * 9
+    if state == "missing":
+        return
+    asyncio.run(index_remote(db, project, fake, {"cutouts/wind.nc": data}))
+    if state == "live":
+        add_live_run(db, project)
+    elif state == "filling":
+        open_fill_row(db, project, ["cutouts/wind.nc"])
+    elif state == "too_large":
+        settings_override(files_fetch_cap_mib=0)
+
+
+@pytest.mark.parametrize(
+    ("state", "status"),
+    [
+        ("remote", 409),
+        ("filling", 409),
+        ("live", 409),
+        ("too_large", 413),
+        ("missing", 404),
+    ],
+)
+def test_a_file_the_hub_cannot_serve_answers_with_the_doors_status_and_state(
+    app: FastAPI, door, state: str, status: int
+) -> None:
+    _db, project, _fake = door
+    settings_override(files_claim_wait=0.1)
+    holder = _hold_claim(b"x" * 9) if state == "remote" else None
+    try:
+        _put_in_state(door, state)
+        res = TestClient(app).post("/charts/render", json=_file_body(project))
+    finally:
+        if holder is not None:
+            holder.close()
+
+    assert res.status_code == status, res.text
+    body = res.json()
+    assert body["state"] == state
+    if state == "filling":
+        assert (body["bytes_done"], body["bytes_total"]) == (1, 9)
+        assert body["code"]
+        assert body["fill_id"]
+    if state == "live":
+        assert body["run_id"]
+
+
+def test_a_present_file_renders_with_credit_and_no_networks(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+    target = project_dir(project) / "cutouts" / "wind.nc"
+    target.parent.mkdir(parents=True)
+    write_grid(target, variable="wind")
+    definition = {**_GRID, "query": {"variable": "wind", "credit": "ERA5"}}
+
+    res = TestClient(app).post(
+        "/charts/render",
+        json={"project_id": str(project.id), "definition": definition},
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["networks"] == []
+    assert body["credit"] == "ERA5"
+    assert body["data"]["kind"] == "grid"

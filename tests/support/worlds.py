@@ -35,12 +35,14 @@ from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import write_network_record
 from tests.support.agent import EXEC_CONFIG, deps_for, local_exec
+from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.fakes.envs import FakeEnvs
 from tests.support.fakes.fakellm import _Handler
 from tests.support.fakes.fakellm_endpoint import FakeEndpoint
 from tests.support.fakes.session_store import FakeSessionStore
 from tests.support.git import mark_checkout
 from tests.support.settings import settings_override
+from tests.support.study import add_backend
 from tests.support.users import add_project, add_user, admin_user
 from tests.support.workdir import materialize
 
@@ -51,6 +53,7 @@ __all__ = [
     "db",
     "db_engine",
     "deps",
+    "door",
     "engine_db",
     "fake_session_store",
     "fakellm_endpoint",
@@ -290,6 +293,19 @@ def store_env(engine_db: Session) -> tuple[Session, User, Project]:
     engine_db.refresh(project)
     materialize(project)
     return engine_db, user, project
+
+
+@pytest.fixture
+def door(
+    store_env: tuple[Session, User, Project],
+) -> tuple[Session, Project, FakeComputeBackend]:
+    """A project on a hub with a store, and a cluster backend named `slurm`."""
+    db, _user, project = store_env
+    add_backend(db, "slurm", local=False)
+    fake = install_fake_backend(
+        FakeComputeBackend(shares_storage=False, remote_files={})
+    )
+    return db, project, fake
 
 
 @pytest.fixture

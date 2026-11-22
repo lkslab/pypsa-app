@@ -2,11 +2,18 @@
 payload a source returns, and the render body and response.
 """
 
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, ClassVar, Literal, TypeIs
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field
 
+from pypsa_app.backend.schemas.chart_inputs import (
+    GeometryData,
+    GeometryQuery,
+    GridData,
+    GridQuery,
+    TableQuery,
+)
 from recordstats import SnapshotWindow, StatisticsParams
 
 MAX_NETWORKS = 8
@@ -14,6 +21,7 @@ MAX_SERIES = 24
 
 __all__ = [
     "CHART_VARIANTS",
+    "FILE_VARIANTS",
     "MAX_NETWORKS",
     "MAX_SERIES",
     "AttributeChart",
@@ -37,9 +45,13 @@ __all__ = [
     "FormRule",
     "GeoData",
     "GeoPie",
+    "GeometryChart",
+    "GeometryData",
     "GraphData",
     "GraphEdge",
     "GraphNode",
+    "GridChart",
+    "GridData",
     "PieSlice",
     "SankeyChart",
     "SankeyData",
@@ -47,9 +59,11 @@ __all__ = [
     "SankeyNode",
     "SankeyQuery",
     "StatisticsChart",
+    "TableChart",
     "TableData",
     "TreeData",
     "TreeNode",
+    "is_file_bound",
 ]
 
 
@@ -345,6 +359,94 @@ class ConversionGraphChart(BaseModel):
     networks: list[str] = Field(min_length=1, max_length=1)
 
 
+class GridChart(BaseModel):
+    """A gridded variable of one NetCDF input file, drawn as cells."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "A gridded variable of one NetCDF input file as coloured cells on a "
+        "map. reduce picks a position or label per extra dimension, window "
+        "frames it, bands and range shape the colour scale."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "cells": FormRule(
+            description="One rectangle per cell, coloured by value on a map."
+        )
+    }
+
+    source: Literal["grid"]
+    form: Literal["cells"] = "cells"
+    query: GridQuery
+    files: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=1)
+
+
+class GeometryChart(BaseModel):
+    """Features of a vector input file, optionally joined to a table."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "Features of a GeoJSON or CSV input file on a map: polygons coloured "
+        "by a value (optionally joined from a second table file), points or "
+        "lines. category splits points into series."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "choropleth": FormRule(description="Polygons coloured by a value."),
+        "points": FormRule(
+            description="Points, coloured by value or split by category."
+        ),
+        "lines": FormRule(description="Lines, coloured by value."),
+    }
+
+    source: Literal["geometry"]
+    form: Literal["choropleth", "points", "lines"] = "choropleth"
+    query: GeometryQuery
+    files: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=2)
+
+
+class TableChart(BaseModel):
+    """A table of one input file, drawn as a cartesian form."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "A CSV or NetCDF input file as a table: x, series and value columns "
+        "drawn as bars, lines, areas or a heatmap, with filters and an "
+        "aggregate for rows that share a key."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "bar": FormRule(
+            description="Bars: x on the axis, series side by side.", facets=True
+        ),
+        "stacked_bar": FormRule(
+            description="Bars with the series stacked.", facets=True
+        ),
+        "line": FormRule(description="Lines over x.", facets=True),
+        "area": FormRule(description="Stacked areas over x.", facets=True),
+        "heatmap": FormRule(description="x by series as a grid, colour by value."),
+    }
+
+    source: Literal["table"]
+    form: Literal["bar", "stacked_bar", "line", "area", "heatmap"] = "bar"
+    query: TableQuery
+    files: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=1)
+    facet: str | None = Field(
+        default=None,
+        description="Split into small multiples, one panel per value of a column.",
+    )
+
+
+FILE_VARIANTS = (GridChart, GeometryChart, TableChart)
+
+
+def is_file_bound(
+    definition: object,
+) -> TypeIs[GridChart | GeometryChart | TableChart]:
+    """Whether `definition` draws input files rather than networks."""
+    return isinstance(definition, FILE_VARIANTS)
+
+
 # The `type` statement gives the union one `ChartDefinition` component.
 type ChartDefinition = Annotated[
     StatisticsChart
@@ -352,7 +454,10 @@ type ChartDefinition = Annotated[
     | SankeyChart
     | CostTreemapChart
     | CapacityMapChart
-    | ConversionGraphChart,
+    | ConversionGraphChart
+    | GridChart
+    | GeometryChart
+    | TableChart,
     Discriminator("source"),
 ]
 
@@ -364,6 +469,9 @@ type ChartVariant = type[
     | CostTreemapChart
     | CapacityMapChart
     | ConversionGraphChart
+    | GridChart
+    | GeometryChart
+    | TableChart
 ]
 
 CHART_VARIANTS: tuple[ChartVariant, ...] = (
@@ -373,6 +481,9 @@ CHART_VARIANTS: tuple[ChartVariant, ...] = (
     CostTreemapChart,
     CapacityMapChart,
     ConversionGraphChart,
+    GridChart,
+    GeometryChart,
+    TableChart,
 )
 
 
@@ -503,7 +614,8 @@ class GeoData(BaseModel):
 
 
 type ChartData = Annotated[
-    TableData | SankeyData | TreeData | GraphData | GeoData, Discriminator("kind")
+    TableData | SankeyData | TreeData | GraphData | GeoData | GridData | GeometryData,
+    Discriminator("kind"),
 ]
 
 
@@ -514,6 +626,7 @@ class ChartPayload(BaseModel):
 
     data: ChartData
     unit: str | None = None
+    title: str | None = None
     notes: list[str] = Field(default_factory=list)
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
 
@@ -559,5 +672,6 @@ class ChartRenderResponse(BaseModel):
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
     networks: list[ChartNetwork]
     title: str
+    credit: str | None = None
     directive: str
     lint: ChartLint

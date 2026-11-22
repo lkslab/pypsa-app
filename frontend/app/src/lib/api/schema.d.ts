@@ -736,7 +736,9 @@ export interface paths {
          *     404 for an unknown project, one the caller may not view, or a network path
          *     that is no record in it (naming the path); 422 for a definition the union
          *     refuses (unknown source or form, invalid query, too many networks) or a
-         *     facet the form does not draw.
+         *     facet the form does not draw. A file-bound chart answers a file the hub
+         *     cannot serve with the files door's status and body: 409 for remote, filling
+         *     and live, 413 for too_large, 404 for missing.
          */
         post: operations["render_chart_route_api_v1_charts_render_post"];
         delete?: never;
@@ -2550,8 +2552,8 @@ export interface components {
             /** Status */
             status: string;
         };
-        ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"];
-        ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"];
+        ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"] | components["schemas"]["GridData"] | components["schemas"]["GeometryData"];
+        ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"] | components["schemas"]["GridChart"] | components["schemas"]["GeometryChart"] | components["schemas"]["TableChart"];
         /**
          * ChartLint
          * @description What a generic chart would draw, so the agent can check before citing it.
@@ -2652,6 +2654,8 @@ export interface components {
             carriers?: {
                 [key: string]: components["schemas"]["CarrierStyle"];
             };
+            /** Credit */
+            credit?: string | null;
             data: components["schemas"]["ChartData"];
             definition: components["schemas"]["ChartDefinition"];
             /** Directive */
@@ -3032,6 +3036,28 @@ export interface components {
         /** @enum {string} */
         FigureOrigin: "catalogue" | "asked" | "adjusted";
         /**
+         * FileWindow
+         * @description A project-relative geometry file framing the figure, optionally the
+         *     features whose `property` is in `values`.
+         */
+        FileWindow: {
+            /**
+             * File
+             * @description A project-relative geometry file.
+             */
+            file: string;
+            /**
+             * Property
+             * @description The feature property `values` filters on.
+             */
+            property?: string | null;
+            /**
+             * Values
+             * @description Keep the features whose property is one of these.
+             */
+            values?: string[] | null;
+        };
+        /**
          * GeoData
          * @description Pies on a map; `basemap` names the client-side outline to draw under them.
          */
@@ -3059,6 +3085,145 @@ export interface components {
             lon: number;
             /** Slices */
             slices: components["schemas"]["PieSlice"][];
+        };
+        /**
+         * GeometryChart
+         * @description Features of a vector input file, optionally joined to a table.
+         */
+        GeometryChart: {
+            /** Files */
+            files: string[];
+            /**
+             * Form
+             * @default choropleth
+             * @enum {string}
+             */
+            form: "choropleth" | "points" | "lines";
+            query: components["schemas"]["GeometryQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "geometry";
+        };
+        /**
+         * GeometryData
+         * @description GeoJSON features in lon/lat with their properties.
+         */
+        GeometryData: {
+            /** Bbox */
+            bbox: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Category */
+            category?: string | null;
+            /** Context */
+            context?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Features */
+            features: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Geometry
+             * @enum {string}
+             */
+            geometry: "polygon" | "point" | "line";
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "geometry";
+            /** Name */
+            name: string;
+            /** Simplified */
+            simplified?: number | null;
+            /** Value */
+            value?: string | null;
+        };
+        /**
+         * GeometryQuery
+         * @description Features of a vector file, drawn as polygons, points or lines.
+         */
+        GeometryQuery: {
+            /**
+             * Bands
+             * @description A band count (2-12) or explicit edges.
+             */
+            bands?: number | number[] | null;
+            /**
+             * Category
+             * @description The property that splits points into series.
+             */
+            category?: string | null;
+            /**
+             * Credit
+             * @description The data's attribution.
+             */
+            credit?: string | null;
+            /**
+             * Filters
+             * @description Keep the features whose property matches.
+             */
+            filters?: {
+                [key: string]: string | number | (string | number)[];
+            };
+            /** @description A table joined on. */
+            join?: components["schemas"]["Join"] | null;
+            /**
+             * Lat
+             * @description The CSV latitude column.
+             */
+            lat?: string | null;
+            /**
+             * Lon
+             * @description The CSV longitude column.
+             */
+            lon?: string | null;
+            /**
+             * Range
+             * @description Pin the colour scale to [min, max].
+             */
+            range?: [
+                number,
+                number
+            ] | null;
+            /**
+             * Title
+             * @description Replaces the default title.
+             */
+            title?: string | null;
+            /**
+             * Unit
+             * @description Replaces the file's unit.
+             */
+            unit?: string | null;
+            /**
+             * Value
+             * @description The property to colour by.
+             */
+            value?: string | null;
+            /**
+             * Window
+             * @description A bbox [west, south, east, north] or a file.
+             */
+            window?: [
+                number,
+                number,
+                number,
+                number
+            ] | components["schemas"]["FileWindow"] | null;
+            /**
+             * Wkt
+             * @description The CSV WKT geometry column.
+             */
+            wkt?: string | null;
         };
         /**
          * GraphData
@@ -3112,6 +3277,125 @@ export interface components {
             /** Y */
             y: number;
         };
+        /**
+         * GridChart
+         * @description A gridded variable of one NetCDF input file, drawn as cells.
+         */
+        GridChart: {
+            /** Files */
+            files: string[];
+            /**
+             * Form
+             * @default cells
+             * @constant
+             */
+            form: "cells";
+            query: components["schemas"]["GridQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "grid";
+        };
+        /**
+         * GridData
+         * @description Cell values on a regular grid, rows y ascending: `values[j][i]` is the
+         *     cell at `y[j]`, `x[i]`.
+         */
+        GridData: {
+            /** Bbox */
+            bbox: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Context */
+            context?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Factor */
+            factor: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "grid";
+            /** Name */
+            name: string;
+            /** Values */
+            values: (number | null)[][];
+            /** X */
+            x: number[];
+            /** Y */
+            y: number[];
+        };
+        /**
+         * GridQuery
+         * @description A gridded variable of a NetCDF file, drawn as cells.
+         */
+        GridQuery: {
+            /**
+             * Bands
+             * @description A band count (2-12) or explicit edges.
+             */
+            bands?: number | number[] | null;
+            /**
+             * Credit
+             * @description The data's attribution.
+             */
+            credit?: string | null;
+            /**
+             * Range
+             * @description Pin the colour scale to [min, max].
+             */
+            range?: [
+                number,
+                number
+            ] | null;
+            /**
+             * Reduce
+             * @description Per remaining dimension: mean, sum, first, a position or a label.
+             */
+            reduce?: {
+                [key: string]: ("mean" | "sum" | "first") | number | string;
+            };
+            /**
+             * Title
+             * @description Replaces the default title.
+             */
+            title?: string | null;
+            /**
+             * Unit
+             * @description Replaces the file's unit.
+             */
+            unit?: string | null;
+            /**
+             * Variable
+             * @description The variable to draw. Defaults to the only one with x and y.
+             */
+            variable?: string | null;
+            /**
+             * Window
+             * @description A bbox [west, south, east, north] or a file.
+             */
+            window?: [
+                number,
+                number,
+                number,
+                number
+            ] | components["schemas"]["FileWindow"] | null;
+            /**
+             * X
+             * @description The dimension on x. Defaults to x, lon or longitude.
+             */
+            x?: string | null;
+            /**
+             * Y
+             * @description The dimension on y. Defaults to y, lat or latitude.
+             */
+            y?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3126,6 +3410,46 @@ export interface components {
             slug: string;
             /** Title */
             title: string;
+        };
+        /**
+         * Join
+         * @description A table joined onto the geometry's features by a property.
+         */
+        Join: {
+            /**
+             * Aggregate
+             * @description How rows sharing a key combine.
+             * @default sum
+             * @enum {string}
+             */
+            aggregate: "sum" | "mean" | "first";
+            /**
+             * File
+             * @description The second file of the chart.
+             */
+            file: string;
+            /**
+             * Filters
+             * @description Keep the rows whose column equals a value.
+             */
+            filters?: {
+                [key: string]: string | number | (string | number)[];
+            };
+            /**
+             * Key
+             * @description The table column matched to `on`; defaults to `on`.
+             */
+            key?: string | null;
+            /**
+             * On
+             * @description The feature property to join on.
+             */
+            on: string;
+            /**
+             * Value
+             * @description The column that becomes the bound value.
+             */
+            value: string;
         };
         /**
          * ListMeta
@@ -4820,6 +5144,31 @@ export interface components {
             kind: "network" | "report" | "run";
         };
         /**
+         * TableChart
+         * @description A table of one input file, drawn as a cartesian form.
+         */
+        TableChart: {
+            /**
+             * Facet
+             * @description Split into small multiples, one panel per value of a column.
+             */
+            facet?: string | null;
+            /** Files */
+            files: string[];
+            /**
+             * Form
+             * @default bar
+             * @enum {string}
+             */
+            form: "bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            query: components["schemas"]["TableQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "table";
+        };
+        /**
          * TableData
          * @description A tidy table in frame order: columns, row-major cells and the encoding.
          *
@@ -4838,6 +5187,68 @@ export interface components {
             kind: "table";
             /** Rows */
             rows: (string | number | null)[][];
+        };
+        /**
+         * TableQuery
+         * @description A table of a CSV or NetCDF file.
+         */
+        TableQuery: {
+            /**
+             * Aggregate
+             * @description How rows sharing x and series combine.
+             * @default sum
+             * @enum {string}
+             */
+            aggregate: "sum" | "mean" | "first";
+            /**
+             * Credit
+             * @description The data's attribution.
+             */
+            credit?: string | null;
+            /**
+             * Filters
+             * @description Keep the rows whose column equals a value.
+             */
+            filters?: {
+                [key: string]: string | number | (string | number)[];
+            };
+            /**
+             * Reduce
+             * @description Per remaining NetCDF dimension: mean, sum, first, a position or a label.
+             */
+            reduce?: {
+                [key: string]: ("mean" | "sum" | "first") | number | string;
+            };
+            /**
+             * Series
+             * @description The column splitting series.
+             */
+            series?: string | null;
+            /**
+             * Title
+             * @description Replaces the default title.
+             */
+            title?: string | null;
+            /**
+             * Unit
+             * @description Replaces the file's unit.
+             */
+            unit?: string | null;
+            /**
+             * Value
+             * @description The column to plot.
+             */
+            value?: string | null;
+            /**
+             * Variable
+             * @description The NetCDF variable; optional when the file has only one.
+             */
+            variable?: string | null;
+            /**
+             * X
+             * @description The column on x.
+             */
+            x: string;
         };
         /** TextDeltaFrame */
         TextDeltaFrame: {

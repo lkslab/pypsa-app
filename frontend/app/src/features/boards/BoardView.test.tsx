@@ -5,7 +5,7 @@
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fixture } from "@/features/charts/compilers/test-fixtures"
+import { networkDefinition } from "@/features/charts/compilers/test-fixtures"
 import type { Board, BoardFigure } from "@/lib/api/types"
 import {
   PROJECT,
@@ -39,7 +39,7 @@ const figure = (over: Partial<BoardFigure>): BoardFigure => ({
   title: "Capacity",
   gist: "What is built",
   origin: "catalogue",
-  definition: { ...fixture("statistics.bar").definition, networks: [NET] },
+  definition: networkDefinition("statistics.bar", [NET]),
   ...over,
 })
 

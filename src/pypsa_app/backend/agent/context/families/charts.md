@@ -63,6 +63,27 @@ and for repairing a broken network path: networks is single-quoted JSON, like
 networks='["results/new.record"]', never a bare path. Reuse a directive you
 already have instead of calling again.
 
+Inputs. A chart can draw project files instead of networks: pass files
+(project-relative paths) in place of networks; the catalog lists each file
+source's forms and the schema types its query. A CSV names its coordinates lon
+and lat, or wkt; a CSV table query sets no variable.
+
+A window frames a map: a bbox [west, south, east, north], or a file with an
+optional property filter {"file": ..., "property": ..., "values": [...]}, both
+property and values or neither; the window file counts as a file of the chart.
+A join colours the features of the first file from a second, table file: file,
+on (the feature property), value (the table column) and key when the column
+name differs; rows sharing a key combine by aggregate.
+
+Call `describe_file` before drawing a file, so the query uses names that exist;
+a file the hub does not hold yet answers with its state and the next step.
+
+Set title, unit and credit in the query: the title says what the figure shows,
+the unit replaces a missing or wrong one, and the credit carries the data
+source's attribution, read from the file's attributes or from the user. The
+sandbox draws nothing: compute any derived quantity into a file under the
+project with the exec tools, then draw that file.
+
 Presets. A topic card's presets name these ids. Compose `create_chart` from
 a preset's source, form and query, add the networks, and change the query when
 the question needs it:

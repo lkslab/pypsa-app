@@ -1,0 +1,118 @@
+{
+ "carriers": {},
+ "credit": "Synthetic data",
+ "data": {
+  "bbox": [
+   6.0,
+   47.0,
+   12.0,
+   53.0
+  ],
+  "context": null,
+  "factor": 1,
+  "kind": "grid",
+  "name": "Wind capacity factor",
+  "values": [
+   [
+    0.25,
+    0.2656665382,
+    0.2694769526,
+    0.2585475976,
+    0.2411495911,
+    0.2304493976
+   ],
+   [
+    0.3,
+    0.3156665382,
+    0.3194769526,
+    0.3085475976,
+    0.2911495911,
+    0.2804493976
+   ],
+   [
+    0.35,
+    0.3656665382,
+    0.3694769526,
+    0.3585475976,
+    0.3411495911,
+    0.3304493976
+   ],
+   [
+    0.4,
+    0.4156665382,
+    0.4194769526,
+    0.4085475976,
+    0.3911495911,
+    0.3804493976
+   ],
+   [
+    0.45,
+    0.4656665382,
+    0.4694769526,
+    0.4585475976,
+    0.4411495911,
+    0.4304493976
+   ],
+   [
+    0.5,
+    0.5156665382,
+    0.5194769526,
+    0.5085475976,
+    0.4911495911,
+    0.4804493976
+   ]
+  ],
+  "x": [
+   6.5,
+   7.5,
+   8.5,
+   9.5,
+   10.5,
+   11.5
+  ],
+  "y": [
+   47.5,
+   48.5,
+   49.5,
+   50.5,
+   51.5,
+   52.5
+  ]
+ },
+ "definition": {
+  "files": [
+   "cells.nc"
+  ],
+  "form": "cells",
+  "query": {
+   "bands": null,
+   "credit": "Synthetic data",
+   "range": null,
+   "reduce": {
+    "time": "first"
+   },
+   "title": null,
+   "unit": null,
+   "variable": "wind",
+   "window": null,
+   "x": null,
+   "y": null
+  },
+  "source": "grid"
+ },
+ "directive": "::chart{source=\"grid\" form=\"cells\" files='[\"cells.nc\"]' query='{\"credit\":\"Synthetic data\",\"variable\":\"wind\",\"reduce\":{\"time\":\"first\"}}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 36,
+  "series": null,
+  "series_count": 1,
+  "unit": "1",
+  "x": null
+ },
+ "networks": [],
+ "notes": [],
+ "title": "Wind capacity factor",
+ "unit": "1"
+}

@@ -108,7 +108,36 @@ describe("definitionFromAttrs", () => {
 
   it("survives a path with } and a quote", () => {
     const directive = `::chart{source="statistics" form="bar" networks='["a}b\\'c.record"]'}`
-    expect(definitionFromAttrs(line(directive)).definition?.networks).toEqual([`a}b'c.record`])
+    expect(definitionFromAttrs(line(directive)).definition).toHaveProperty("networks", [
+      `a}b'c.record`,
+    ])
+  })
+
+  it("round-trips a files directive", () => {
+    const directive = `::chart{source="geometry" form="lines" files='["inputs/lines.geojson"]' query='{"geometry":"line"}' credit="Src"}`
+    const parsed = definitionFromAttrs(line(directive))
+    expect(parsed.problem).toBeNull()
+    expect(parsed.definition).toEqual({
+      source: "geometry",
+      form: "lines",
+      query: { geometry: "line" },
+      files: ["inputs/lines.geojson"],
+    })
+    expect(parsed.definition).not.toHaveProperty("networks")
+    expect(parsed.frame.credit).toBe("Src")
+    expect(CHART_ATTRS.indexOf("files")).toBe(CHART_ATTRS.indexOf("networks") + 1)
+  })
+
+  it("refuses a directive with neither networks nor files, and a malformed files list", () => {
+    expect(definitionFromAttrs({ source: "geometry", form: "lines" }).problem).toBe(
+      "no networks or files",
+    )
+    expect(definitionFromAttrs({ source: "geometry", form: "lines", files: "x" }).problem).toBe(
+      "files is not valid JSON",
+    )
+    expect(definitionFromAttrs({ source: "geometry", form: "lines", files: "[1]" }).problem).toBe(
+      "files is not a list of paths",
+    )
   })
 
   it("refuses a missing form", () => {
@@ -119,7 +148,9 @@ describe("definitionFromAttrs", () => {
 
   it("names what is wrong, keeping the frame", () => {
     expect(definitionFromAttrs({ networks: "[]" }).problem).toBe("no source")
-    expect(definitionFromAttrs({ source: "statistics", form: "bar" }).problem).toBe("no networks")
+    expect(definitionFromAttrs({ source: "statistics", form: "bar" }).problem).toBe(
+      "no networks or files",
+    )
     expect(
       definitionFromAttrs({ source: "statistics", form: "bar", networks: "not json" }).problem,
     ).toBe("networks is not valid JSON")

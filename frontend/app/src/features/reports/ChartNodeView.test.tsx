@@ -74,6 +74,16 @@ describe("ChartNodeView", () => {
     )
   })
 
+  it("defaults the credit to the response's credit before the network names", async () => {
+    http.route("/api/v1/charts/render", { ...RENDERED, credit: "Source: GADM" })
+
+    mount(DIRECTIVE)
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("credit")).toHaveAttribute("placeholder", "Source: GADM"),
+    )
+  })
+
   it("carries the facet attr into the render POST body", async () => {
     http.route("/api/v1/charts/render", RENDERED)
 

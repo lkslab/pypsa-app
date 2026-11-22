@@ -20,8 +20,6 @@ from pypsa_app.backend.models import (
     FileFill,
     Job,
     Project,
-    Run,
-    RunStatus,
 )
 from pypsa_app.backend.services.projects import files, fill
 from pypsa_app.backend.workdir.manifest import (
@@ -31,9 +29,8 @@ from pypsa_app.backend.workdir.manifest import (
 )
 from pypsa_app.backend.workdir.paths import content_store, project_dir
 from runner.contentstore import Fill
-from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
+from tests.support.door import add_live_run, index_remote, open_fill_row
 from tests.support.settings import settings_override
-from tests.support.study import add_backend
 from tests.support.waiting import async_wait_for
 from tests.support.workdir import put_file
 
@@ -51,24 +48,6 @@ def busy_claim_logged(caplog: pytest.LogCaptureFixture) -> bool | None:
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-@pytest.fixture
-def door(store_env) -> tuple[Session, Project, FakeComputeBackend]:
-    """A project on a hub with a store, and a cluster backend named `slurm`."""
-    db, _user, project = store_env
-    add_backend(db, "slurm", local=False)
-    fake = install_fake_backend(
-        FakeComputeBackend(shares_storage=False, remote_files={})
-    )
-    return db, project, fake
-
-
-async def index_remote(
-    db: Session, project: Project, fake: FakeComputeBackend, files_: dict[str, bytes]
-) -> None:
-    fake.remote_files.update(files_)
-    await files.refresh(db, project, "slurm")
 
 
 def names(listing: files.DoorListing) -> list[tuple[str, str, str, int | None]]:
@@ -129,18 +108,6 @@ async def test_index_during_a_live_run_is_stale(door) -> None:
     assert listing.stale is True
     assert listing.run_id == str(run.id)
     assert names(listing) == [("a.nc", "file", "remote", 1)]
-
-
-def add_live_run(db: Session, project: Project) -> Run:
-    run = Run(
-        id=uuid.uuid4(),
-        project_id=project.id,
-        workflow="pypsa-eur",
-        status=RunStatus.RUNNING,
-    )
-    db.add(run)
-    db.commit()
-    return run
 
 
 def states(result: list[files.FileState]) -> dict[str, str]:
@@ -507,18 +474,6 @@ async def test_a_cancelled_claim_wait_does_not_leak_the_lock(door, caplog) -> No
     again = store.begin(other, wait=False)
     assert isinstance(again, Fill)
     again.close()
-
-
-def open_fill_row(db: Session, project: Project, paths: list[str]) -> FileFill:
-    """An open fill over `paths` of the `slurm` source, half done."""
-    entries = [
-        e for e in read_manifest(project_dir(project)).entries if e.path in paths
-    ]
-    row = fill.start_fill(db, project, "slurm", entries)
-    row.status = "running"
-    row.bytes_done = 1
-    db.commit()
-    return row
 
 
 def count(db: Session, model: type) -> int:

@@ -1,0 +1,179 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "bbox": [
+   7.0,
+   48.2,
+   11.2,
+   52.2
+  ],
+  "category": "kind",
+  "context": null,
+  "features": [
+   {
+    "geometry": {
+     "coordinates": [
+      7.0,
+      52.0
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "wind",
+     "mw": 120.0,
+     "name": "Alder"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      9.5,
+      51.5
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "wind",
+     "mw": 80.0,
+     "name": "Birch"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.0,
+      52.2
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "solar",
+     "mw": 45.0,
+     "name": "Cedar"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      7.5,
+      48.5
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "solar",
+     "mw": 60.0,
+     "name": "Dune"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      8.2,
+      49.2
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "gas",
+     "mw": 300.0,
+     "name": "Elm"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.0,
+      48.2
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "solar",
+     "mw": 75.0,
+     "name": "Fir"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      11.2,
+      49.4
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "wind",
+     "mw": 55.0,
+     "name": "Gorse"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      10.5,
+      48.8
+     ],
+     "type": "Point"
+    },
+    "properties": {
+     "kind": "gas",
+     "mw": 210.0,
+     "name": "Heath"
+    },
+    "type": "Feature"
+   }
+  ],
+  "geometry": "point",
+  "key": "4e8c0506cf0db1bc",
+  "kind": "geometry",
+  "name": "mw",
+  "simplified": null,
+  "value": "mw"
+ },
+ "definition": {
+  "files": [
+   "points.geojson"
+  ],
+  "form": "points",
+  "query": {
+   "bands": null,
+   "category": "kind",
+   "credit": null,
+   "filters": {},
+   "join": null,
+   "lat": null,
+   "lon": null,
+   "range": null,
+   "title": null,
+   "unit": "MW",
+   "value": "mw",
+   "window": null,
+   "wkt": null
+  },
+  "source": "geometry"
+ },
+ "directive": "::chart{source=\"geometry\" form=\"points\" files='[\"points.geojson\"]' query='{\"unit\":\"MW\",\"value\":\"mw\",\"category\":\"kind\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 8,
+  "series": null,
+  "series_count": 3,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [],
+ "notes": [],
+ "title": "mw",
+ "unit": "MW"
+}

@@ -78,6 +78,8 @@ export type MapTarget = Schemas["MapTarget"]
 export type SourceValuesResponse = Schemas["SourceValuesResponse"]
 export type ChartRenderResponse = Schemas["ChartRenderResponse"]
 export type ChartDefinition = Schemas["ChartDefinition"]
+/** The definitions over run networks, the file-bound ones carrying `files` instead. */
+export type NetworkChartDefinition = Extract<ChartDefinition, { networks: string[] }>
 export type FeedbackCreate = Schemas["FeedbackCreate"]
 export type FeedbackResponse = Schemas["FeedbackResponse"]
 export type FeedbackAdminResponse = Schemas["FeedbackAdminResponse"]

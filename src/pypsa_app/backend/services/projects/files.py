@@ -60,7 +60,12 @@ _MIB = 1024 * 1024
 
 
 def _state_body(s: FileState) -> dict[str, Any]:
-    out: dict[str, Any] = {"state": s.state, "size": s.size, "source": s.source}
+    out: dict[str, Any] = {
+        "path": s.path,
+        "state": s.state,
+        "size": s.size,
+        "source": s.source,
+    }
     if s.run_id is not None:
         out["run_id"] = s.run_id
     if s.bytes_done is not None:

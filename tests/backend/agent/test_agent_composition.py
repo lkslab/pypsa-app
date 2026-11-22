@@ -443,6 +443,7 @@ async def test_registered_tool_names_are_pinned(
         "save_report",
         # charts
         "create_chart",
+        "describe_file",
         "place_charts",
         # networks
         "list_networks",
@@ -778,6 +779,7 @@ EXEC_FREE_TOOLS = {
     "save_report",
     "edit_report",
     "create_chart",
+    "describe_file",
     "place_charts",
     "list_networks",
     "describe_network",

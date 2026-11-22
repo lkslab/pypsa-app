@@ -19,6 +19,7 @@ export const CHART_ATTRS = [
   "source",
   "form",
   "networks",
+  "files",
   "query",
   "facet",
   "fold",
@@ -38,14 +39,18 @@ export function definitionFromAttrs(attrs: Record<string, string | null | undefi
 
   if (!attrs.source) return fail("no source")
   if (!attrs.form) return fail("no form")
-  let networks: unknown
+  // A file-bound definition carries `files` in place of `networks`.
+  const bound = attrs.networks || !attrs.files ? "networks" : "files"
+  const raw = attrs[bound]
+  if (!raw) return fail("no networks or files")
+  let paths: unknown
   try {
-    networks = JSON.parse(attrs.networks ?? "")
+    paths = JSON.parse(raw)
   } catch {
-    return fail(attrs.networks ? "networks is not valid JSON" : "no networks")
+    return fail(`${bound} is not valid JSON`)
   }
-  if (!Array.isArray(networks) || !networks.every((n) => typeof n === "string")) {
-    return fail("networks is not a list of paths")
+  if (!Array.isArray(paths) || !paths.every((n) => typeof n === "string")) {
+    return fail(`${bound} is not a list of paths`)
   }
   let query: unknown = {}
   if (attrs.query) {
@@ -76,7 +81,7 @@ export function definitionFromAttrs(attrs: Record<string, string | null | undefi
     source: attrs.source,
     form: attrs.form,
     query,
-    networks,
+    [bound]: paths,
     ...(attrs.facet ? { facet: attrs.facet } : {}),
     ...(fold !== undefined ? { fold } : {}),
     ...(marks ? { marks } : {}),

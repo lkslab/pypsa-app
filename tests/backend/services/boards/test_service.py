@@ -13,6 +13,7 @@ from pypsa_app.backend.schemas.boards import PlaceItem
 from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.boards.merge import fingerprint
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.workdir.record import record_version
 from tests.support.networks import add_project_record, example_network, solved
 from tests.support.users import admin_user, editor_access
@@ -259,6 +260,19 @@ def test_a_bad_item_among_good_ones_writes_nothing(scope: Scope) -> None:
         with pytest.raises((UnprocessableError, NotFoundError)):
             scope.place(good, bad)
         assert scope.rows() == []
+
+
+def test_placing_a_file_bound_chart_is_a_422(scope: Scope) -> None:
+    item = PlaceItem(
+        definition=parse_definition(
+            {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}
+        )
+    )
+
+    with pytest.raises(UnprocessableError, match="lives in chat and reports"):
+        scope.place(PlaceItem(definition=variant(scope)), item)
+
+    assert scope.rows() == []
 
 
 def test_a_viewer_gets_403_on_every_write(scope: Scope) -> None:

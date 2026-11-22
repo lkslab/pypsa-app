@@ -30,6 +30,7 @@ from pypsa.network.io.datarecord import (
 )
 
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
+from pypsa_app.backend.utils.hdf5 import HDF5_LOCK
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -43,11 +44,6 @@ SUPPORTED_SOURCE_SUFFIXES: tuple[str, ...] = (".nc", ".h5", ".xlsx")
 
 # Listed in error messages, so the user is told what the app does accept.
 ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
-
-# HDF5 is not thread-safe and local-mode imports run on a thread pool, so held around
-# `pypsa.Network(source)`.
-_source_load_lock = threading.Lock()
-
 
 # A record sits next to its source with the source's suffix swapped for this one.
 RECORD_SUFFIX = ".record"
@@ -69,7 +65,7 @@ def load_source_network(
     """Read an uploaded source file as a network and the names pypsa rewrote on load,
     `{type: {old: new}}`."""
     try:
-        with _source_load_lock, _dispatchable(path) as source:
+        with HDF5_LOCK, _dispatchable(path) as source:
             n = pypsa.Network(str(source))
     except Exception as exc:
         msg = f"{display_name or path.name} could not be read as a network"
@@ -275,12 +271,12 @@ def convert_to_record(  # noqa: PLR0913
 
 
 def _has_network_attribute(path: Path) -> bool:
-    with _source_load_lock, netCDF4.Dataset(path) as ds:
+    with HDF5_LOCK, netCDF4.Dataset(path) as ds:
         return any(name.startswith("network_") for name in ds.ncattrs())
 
 
 def _has_network_node(path: Path) -> bool:
-    with _source_load_lock, tables.open_file(str(path), "r") as store:
+    with HDF5_LOCK, tables.open_file(str(path), "r") as store:
         return "/network" in store
 
 

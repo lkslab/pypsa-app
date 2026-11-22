@@ -7,6 +7,8 @@ import { compileConversionGraph } from "./conversion-graph"
 import { compileCostTreemap } from "./cost-treemap"
 import { compileDurationCurve } from "./duration-curve"
 import { compileFacets, isFacetForm } from "./facets"
+import { compileGeometry } from "./geometry"
+import { compileGrid } from "./grid"
 import { compileHeatmap } from "./heatmap"
 import { compileLine } from "./line"
 import { compileSankey } from "./sankey"
@@ -46,5 +48,9 @@ export function compileChart(payload: ChartPayload, options: CompileOptions): Co
       return compileConversionGraph({ ...payload, data }, options)
     case "geo":
       return compileCapacityMap({ ...payload, data }, options)
+    case "grid":
+      return compileGrid({ ...payload, data }, options)
+    case "geometry":
+      return compileGeometry({ ...payload, data }, options)
   }
 }

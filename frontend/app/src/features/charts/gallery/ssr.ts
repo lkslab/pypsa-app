@@ -6,13 +6,15 @@ import { BASEMAPS } from "../basemaps"
 import { compileChart } from "../compilers"
 import { chartStyle } from "../style"
 
-async function ensureBasemap(payload: ChartRenderResponse): Promise<void> {
-  if (payload.data.kind !== "geo") return
-  const id = payload.data.basemap
+async function registerBasemap(id: string): Promise<void> {
   if (echarts.getMap(id)) return
   const load = BASEMAPS[id]
   if (!load) throw new Error(`no basemap named "${id}"`)
   echarts.registerMap(id, (await load()).default)
+}
+
+async function ensureBasemap(payload: ChartRenderResponse): Promise<void> {
+  if (payload.data.kind === "geo") await registerBasemap(payload.data.basemap)
 }
 
 export async function renderFixtureSvg(
@@ -23,6 +25,8 @@ export async function renderFixtureSvg(
   await ensureBasemap(payload)
   const isDark = mode === "dark"
   const compiled = compileChart(payload, { width, isDark, style: chartStyle(payload, isDark) })
+  for (const { key, geojson } of compiled.maps ?? []) echarts.registerMap(key, geojson)
+  if (compiled.basemap) await registerBasemap(compiled.basemap)
   const instance = echarts.init(null, undefined, {
     renderer: "svg",
     ssr: true,

@@ -1,0 +1,169 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "bbox": [
+   6.0,
+   47.0,
+   12.0,
+   53.0
+  ],
+  "category": null,
+  "context": null,
+  "features": [
+   {
+    "geometry": {
+     "coordinates": [
+      [
+       [
+        6.0,
+        50.0
+       ],
+       [
+        12.0,
+        50.0
+       ],
+       [
+        12.0,
+        53.0
+       ],
+       [
+        6.0,
+        53.0
+       ],
+       [
+        6.0,
+        50.0
+       ]
+      ]
+     ],
+     "type": "Polygon"
+    },
+    "properties": {
+     "mw": 245.0,
+     "name": "North"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      [
+       [
+        6.0,
+        47.0
+       ],
+       [
+        9.0,
+        47.0
+       ],
+       [
+        9.0,
+        50.0
+       ],
+       [
+        6.0,
+        50.0
+       ],
+       [
+        6.0,
+        47.0
+       ]
+      ]
+     ],
+     "type": "Polygon"
+    },
+    "properties": {
+     "mw": 360.0,
+     "name": "Southwest"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      [
+       [
+        9.0,
+        47.0
+       ],
+       [
+        12.0,
+        47.0
+       ],
+       [
+        12.0,
+        50.0
+       ],
+       [
+        9.0,
+        50.0
+       ],
+       [
+        9.0,
+        47.0
+       ]
+      ]
+     ],
+     "type": "Polygon"
+    },
+    "properties": {
+     "mw": 340.0,
+     "name": "Southeast"
+    },
+    "type": "Feature"
+   }
+  ],
+  "geometry": "polygon",
+  "key": "8e51a236185dea26",
+  "kind": "geometry",
+  "name": "mw",
+  "simplified": null,
+  "value": "mw"
+ },
+ "definition": {
+  "files": [
+   "regions.geojson",
+   "plants.csv"
+  ],
+  "form": "choropleth",
+  "query": {
+   "bands": null,
+   "category": null,
+   "credit": null,
+   "filters": {},
+   "join": {
+    "aggregate": "sum",
+    "file": "plants.csv",
+    "filters": {},
+    "key": null,
+    "on": "region",
+    "value": "mw"
+   },
+   "lat": null,
+   "lon": null,
+   "range": null,
+   "title": null,
+   "unit": "MW",
+   "value": null,
+   "window": null,
+   "wkt": null
+  },
+  "source": "geometry"
+ },
+ "directive": "::chart{source=\"geometry\" form=\"choropleth\" files='[\"regions.geojson\",\"plants.csv\"]' query='{\"unit\":\"MW\",\"join\":{\"file\":\"plants.csv\",\"on\":\"region\",\"value\":\"mw\",\"aggregate\":\"sum\"}}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 3,
+  "series": null,
+  "series_count": 1,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [],
+ "notes": [],
+ "title": "mw",
+ "unit": "MW"
+}
