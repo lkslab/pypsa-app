@@ -71,6 +71,7 @@ def test_packaged_pypsa_eur_profile_carries_the_catalog_values() -> None:
     assert profile.run.targets == (
         "resources/{run_dir}networks/composed_{planning_horizons}.nc",
         "results/{run_dir}networks/solved_{planning_horizons}.nc",
+        "cell_capacity_factors",
     )
     assert profile.run.verify == {
         "prepared": profile.run.targets[0],
@@ -141,7 +142,7 @@ def _earth_dir(tmp_path: Path) -> Path:
             "repo_url: https://github.com/lkslab/pypsa-eur": (
                 "repo_url: https://github.com/pypsa-meets-earth/pypsa-earth"
             ),
-            "pinned_ref: 429cfff32c2b438c676a92afcc7ebcb69ab75d6e": (
+            "pinned_ref: c45e051d536487a3299fe7d87b077b8804e16284": (
                 "pinned_ref: abc123"
             ),
             "knowledge_model: pypsa-eur": "knowledge_model: pypsa-earth",
