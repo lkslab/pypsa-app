@@ -224,7 +224,117 @@ def decide_fetch(
     return Settle(outcome.digest, outcome.expected, mismatch)
 
 
-async def fetch_entries(  # noqa: PLR0912, PLR0913
+class _Progress:
+    """The engine's byte count: finished files plus the one in flight."""
+
+    def __init__(self, on_progress: Callable[[int], Awaitable[None]] | None) -> None:
+        self._on_progress = on_progress
+        self.done = 0
+        self.reports: set[asyncio.Task[None]] = set()
+
+    def note(self, inflight: int) -> None:
+        """Report the bytes of the file in flight, from the backend's callback."""
+        if self._on_progress is None:
+            return
+        task = asyncio.ensure_future(self._on_progress(self.done + inflight))
+        self.reports.add(task)
+        task.add_done_callback(self.reports.discard)
+
+    async def drain(self) -> None:
+        """Wait out the in-flight reports of the last fetch."""
+        if self.reports:
+            await asyncio.gather(*self.reports)
+
+    async def finished(self, size: int) -> None:
+        """Count one settled file and report the new total."""
+        self.done += size
+        if self._on_progress is not None:
+            await self._on_progress(self.done)
+
+
+class _Stop:
+    """The step's answer when `should_stop` ended the engine."""
+
+
+_STOP = _Stop()
+_Step = FileState | Settle | _Stop
+
+
+@dataclass(frozen=True)
+class _Engine:
+    """One `fetch_entries` call's inputs, with its per-entry step and finish."""
+
+    project: Project
+    workdir: str
+    backend: ComputeBackend | None
+    store: Store
+    claim_wait: float | None
+    running_id: Callable[[], str | None]
+    should_stop: Callable[[], Awaitable[bool]] | None
+    settle: Callable[..., FileState]
+    progress: _Progress
+
+    async def step(self, entry: ManifestEntry, claims: contextlib.ExitStack) -> _Step:
+        """Claim `entry` into `claims` and fetch it, with no other side effect."""
+        held = None
+        if entry.hash:
+            held = await _claim_one(
+                self.store, entry.hash, self.claim_wait, self.should_stop
+            )
+            if held is BUSY:
+                if self.should_stop is not None and await self.should_stop():
+                    return _STOP
+                return FileState(
+                    entry.path, "remote", size=entry.size, source=entry.source
+                )
+            if isinstance(held, Fill):
+                claims.enter_context(held)
+        if held is None and entry.hash:
+            return Settle(entry.hash, entry.hash, mismatch=False)
+        if self.backend is None:
+            # The claim found the bucket without the file.
+            return FileState(entry.path, "missing", source=entry.source)
+        before = self.running_id()
+        outcomes = await self.backend.fetch(
+            self.workdir,
+            [FetchRequest(path=entry.path, hash=entry.hash, size=entry.size or 0)],
+            self.store,
+            on_progress=self.progress.note,
+            discard_mismatch=before is not None,
+        )
+        await self.progress.drain()
+        outcome = next((o for o in outcomes if o.path == entry.path), None)
+        return decide_fetch(entry, outcome, before, self.running_id)
+
+    async def finish(
+        self, entry: ManifestEntry, decision: FileState | Settle
+    ) -> FileState:
+        """Apply `decision`'s side effects and answer the entry's state."""
+        if isinstance(decision, FileState):
+            if decision.state == "missing" and self.backend is not None:
+                await asyncio.to_thread(
+                    apply_fetched, project_dir(self.project), {}, [entry.path]
+                )
+            return decision
+        if decision.mismatch:
+            logger.warning(
+                "Fetched %s from %s hashes to %s, not the indexed %s",
+                entry.path,
+                entry.source,
+                decision.digest,
+                decision.expected,
+            )
+        return await asyncio.to_thread(
+            self.settle,
+            self.project,
+            self.store,
+            entry,
+            decision.digest,
+            mismatch=decision.mismatch,
+        )
+
+
+async def fetch_entries(  # noqa: PLR0913
     project: Project,
     backend: ComputeBackend | None,
     entries: list[ManifestEntry],
@@ -244,83 +354,29 @@ async def fetch_entries(  # noqa: PLR0912, PLR0913
     `backend` only the claim can bring a file in, from the bucket.
     `on_progress` gets the bytes of finished files plus the one in flight.
     """
+    engine = _Engine(
+        project,
+        str(project_dir(project)),
+        backend,
+        store,
+        claim_wait,
+        running_id,
+        should_stop,
+        settle,
+        _Progress(on_progress),
+    )
     results: dict[str, FileState] = {}
-    workdir = str(project_dir(project))
-    done = 0
-    reports: set[asyncio.Task[None]] = set()
-
-    def note(inflight: int) -> None:
-        if on_progress is None:
-            return
-        task = asyncio.ensure_future(on_progress(done + inflight))
-        reports.add(task)
-        task.add_done_callback(reports.discard)
-
     for entry in sorted(entries, key=lambda e: e.path):
         with contextlib.ExitStack() as claims:
-            held = None
-            if entry.hash:
-                held = await _claim_one(store, entry.hash, claim_wait, should_stop)
-                if held is BUSY:
-                    if should_stop is not None and await should_stop():
-                        break
-                    results[entry.path] = FileState(
-                        entry.path, "remote", size=entry.size, source=entry.source
-                    )
-                    continue
-                if isinstance(held, Fill):
-                    claims.enter_context(held)
-            if held is None and entry.hash:
-                decision: FileState | Settle = Settle(
-                    entry.hash, entry.hash, mismatch=False
-                )
-            elif backend is None:
-                # The claim found the bucket without the file.
-                decision = FileState(entry.path, "missing", source=entry.source)
-            else:
-                before = running_id()
-                outcomes = await backend.fetch(
-                    workdir,
-                    [
-                        FetchRequest(
-                            path=entry.path, hash=entry.hash, size=entry.size or 0
-                        )
-                    ],
-                    store,
-                    on_progress=note,
-                    discard_mismatch=before is not None,
-                )
-                if reports:
-                    await asyncio.gather(*reports)
-                outcome = next((o for o in outcomes if o.path == entry.path), None)
-                decision = decide_fetch(entry, outcome, before, running_id)
-            if isinstance(decision, FileState):
-                if decision.state == "missing" and backend is not None:
-                    await asyncio.to_thread(
-                        apply_fetched, project_dir(project), {}, [entry.path]
-                    )
-                results[entry.path] = decision
+            decision = await engine.step(entry, claims)
+            if isinstance(decision, _Stop):
+                break
+            state = await engine.finish(entry, decision)
+            if not isinstance(decision, Settle):
+                results[entry.path] = state
                 continue
-            if decision.mismatch:
-                logger.warning(
-                    "Fetched %s from %s hashes to %s, not the indexed %s",
-                    entry.path,
-                    entry.source,
-                    decision.digest,
-                    decision.expected,
-                )
-            state = await asyncio.to_thread(
-                settle,
-                project,
-                store,
-                entry,
-                decision.digest,
-                mismatch=decision.mismatch,
-            )
         results[entry.path] = state
-        done += state.size or 0
-        if on_progress is not None:
-            await on_progress(done)
+        await engine.progress.finished(state.size or 0)
     return results
 
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import hashlib
+import os
 import uuid
 from typing import TYPE_CHECKING
 
@@ -25,6 +27,7 @@ from pypsa_app.backend.services.projects.fill import (
 from pypsa_app.backend.workdir.manifest import read_manifest, store_links
 from pypsa_app.backend.workdir.paths import content_store, project_dir
 from pypsa_app.worker.jobs.fill import entry
+from runner.contentstore import Fill
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.study import add_backend
 
@@ -149,6 +152,73 @@ async def test_progress_counts_finished_files_plus_the_one_in_flight(world) -> N
     assert seen == sorted(seen)
     assert seen[-1] == fill.bytes_total == 6
     assert any(4 < n < 6 for n in seen)
+
+
+async def test_a_stop_during_a_busy_claim_ends_the_engine(world) -> None:
+    db, project, fake = world
+    await start(db, project, fake, {"a.nc": b"aa", "b.nc": b"bbbb"})
+    entries = read_manifest(project_dir(project)).entries
+    holder = content_store().begin(sha(b"aa"))
+    assert isinstance(holder, Fill)
+    try:
+
+        async def stop() -> bool:
+            return True
+
+        states = await fetch_entries(
+            project,
+            fake,
+            entries,
+            content_store(),
+            claim_wait=None,
+            running_id=lambda: None,
+            should_stop=stop,
+        )
+    finally:
+        holder.close()
+
+    assert "a.nc" not in states
+    assert "b.nc" not in states
+    assert fake.fetched == []
+
+
+async def test_the_claim_is_held_while_the_file_settles(world) -> None:
+    db, project, fake = world
+    await start(db, project, fake, {"a.nc": b"aaaa", "b.nc": b"bb"})
+    entries = read_manifest(project_dir(project)).entries
+    real = fill_service.settle_one
+    busy: list[bool] = []
+
+    def spy(proj, store, entry, digest, **kwargs):
+        # `begin` answers None once the object exists, so probe the claim's lock.
+        marker = store.local_path(digest).with_suffix(".partial")
+        fd = os.open(marker, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            busy.append(True)
+        else:
+            busy.append(False)
+            marker.unlink()
+        finally:
+            os.close(fd)
+        return real(proj, store, entry, digest, **kwargs)
+
+    states = await fetch_entries(
+        project,
+        fake,
+        entries,
+        content_store(),
+        claim_wait=0,
+        running_id=lambda: None,
+        settle=spy,
+    )
+
+    assert busy == [True, True]
+    assert {p: s.state for p, s in states.items()} == {
+        "a.nc": "fetched",
+        "b.nc": "fetched",
+    }
 
 
 async def test_a_missing_row_ends_without_error(world) -> None:
