@@ -139,8 +139,16 @@ async def test_submit_dispatches_a_run_with_the_folded_config(
     assert run.configfile == (
         f".pypsa-app/sessions/{session.id}/runs/{run.id}/config.yaml"
     )
-    assert run.snakemake_args == [COMPOSED_TARGET, RENDERED_TARGET]
-    assert submitted.spec.targets == [COMPOSED_TARGET, RENDERED_TARGET]
+    assert run.snakemake_args == [
+        COMPOSED_TARGET,
+        RENDERED_TARGET,
+        "cell_capacity_factors",
+    ]
+    assert submitted.spec.targets == [
+        COMPOSED_TARGET,
+        RENDERED_TARGET,
+        "cell_capacity_factors",
+    ]
 
     on_disk = study_run_config_file(project, session.id, run.id)
     assert on_disk == project_dir(project) / run.configfile
