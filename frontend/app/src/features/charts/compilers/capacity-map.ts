@@ -10,7 +10,7 @@ import type { Compiled, CompileOptions, PayloadOf } from "./types"
 
 const HEIGHT = 480
 const MIN_RADIUS = 6
-const CAPACITY_MAX_RADIUS_PX = 28
+export const CAPACITY_MAX_RADIUS_PX = 28
 const MIN_PAD_LON = 1.5
 const MIN_PAD_LAT = 1
 const PAD_SHARE = 0.15

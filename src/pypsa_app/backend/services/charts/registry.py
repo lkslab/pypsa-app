@@ -4,14 +4,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.schemas.charts import is_file_bound
 from pypsa_app.backend.services.charts.currency import letter_currency, letter_notes
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
     conversion_graph,
     cost_treemap,
+    geometry,
+    grid,
     sankey,
     statistics,
+    table,
 )
 
 if TYPE_CHECKING:
@@ -28,6 +32,9 @@ _BUILTIN: tuple[ChartSource[Any], ...] = (
     cost_treemap.SOURCE,
     capacity_map.SOURCE,
     conversion_graph.SOURCE,
+    grid.SOURCE,
+    geometry.SOURCE,
+    table.SOURCE,
 )
 
 SOURCES: dict[str, ChartSource[Any]] = {source.name: source for source in _BUILTIN}
@@ -40,6 +47,8 @@ def render_definition(
 ) -> ChartPayload:
     """Draw the validated `definition` over `records`, aligned with `network_ids`."""
     payload = SOURCES[definition.source].render(definition, records, network_ids)
+    if is_file_bound(definition):
+        return payload
     return payload.model_copy(
         update={
             "unit": letter_currency(payload.unit, records),

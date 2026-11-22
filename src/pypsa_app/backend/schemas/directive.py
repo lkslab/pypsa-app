@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.schemas.charts import is_file_bound
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from uuid import UUID
@@ -161,14 +163,17 @@ def chart_directive(
     """The canonical directive line that draws `definition` in a report.
 
     A directive carries the whole definition, so a report needs no stored chart.
-    `networks`, `query` and `marks` are compact JSON, quoted so a path holding `}`,
-    `,` or a quote survives the round trip.
+    `networks` (`files` on a file-bound variant), `query` and `marks` are compact
+    JSON, quoted so a path holding `}`, `,` or a quote survives the round trip.
     """
     attrs: dict[str, str] = {
         "source": definition.source,
         "form": definition.form,
-        "networks": _json(definition.networks),
     }
+    if is_file_bound(definition):
+        attrs["files"] = _json(definition.files)
+    else:
+        attrs["networks"] = _json(definition.networks)
     query = definition.query.model_dump(mode="json", exclude_unset=True)
     if query:
         attrs["query"] = _json(query)

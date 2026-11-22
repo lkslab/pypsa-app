@@ -37,6 +37,7 @@ export function ChartNodeView({
     source,
     form,
     networks,
+    files,
     query,
     facet,
     fold,
@@ -53,6 +54,7 @@ export function ChartNodeView({
         source,
         form,
         networks,
+        files,
         query,
         facet,
         fold,
@@ -63,7 +65,21 @@ export function ChartNodeView({
         credit,
         width: rawWidth,
       }),
-    [source, form, networks, query, facet, fold, marks, title, subtitle, caption, credit, rawWidth],
+    [
+      source,
+      form,
+      networks,
+      files,
+      query,
+      facet,
+      fold,
+      marks,
+      title,
+      subtitle,
+      caption,
+      credit,
+      rawWidth,
+    ],
   )
   const [chart, setChart] = useState<ECharts | null>(null)
   const [payload, setPayload] = useState<ChartRenderResponse | null>(null)
@@ -110,7 +126,10 @@ export function ChartNodeView({
         )}
         <ChartFrame
           frame={frame}
-          defaults={{ title: payload?.title || null, credit: networkNames || null }}
+          defaults={{
+            title: payload?.title || null,
+            credit: payload?.credit || networkNames || null,
+          }}
           selected={selected}
           editable={editor.isEditable}
           onFrameChange={(patch) => updateAttributes(patch)}

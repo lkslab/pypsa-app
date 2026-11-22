@@ -12,8 +12,10 @@ from pypsa_app.backend.agent.events import ref_parts
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.agent import ChartPart
+from pypsa_app.backend.schemas.chart_inputs import CsvColumn, CsvDescription
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
+    FILE_VARIANTS,
     MAX_NETWORKS,
     ChartLint,
     ChartRenderResponse,
@@ -21,11 +23,14 @@ from pypsa_app.backend.schemas.charts import (
     StatisticsChart,
     TableData,
 )
+from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
-from pypsa_app.backend.services.charts.definition import source_of
+from pypsa_app.backend.services.charts.definition import parse_definition, source_of
 from pypsa_app.backend.services.charts.encoding import MAX_SERIES
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.presets import PRESETS, presets_prose
+from pypsa_app.backend.services.projects import files
+from pypsa_app.backend.services.projects.file_state import FileState
 from recordstats import METRICS, StatisticsParams
 from tests.support.agent import (
     bare_deps,
@@ -98,13 +103,13 @@ async def test_create_chart_renders_the_definition_and_drops_the_data(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     render = stub_service(
-        monkeypatch, charts_tools, "render_chart_response", returns=_rendered()
+        monkeypatch, charts_tools, "render_chart_request", returns=_rendered()
     )
     definition = _definition()
 
     result = await charts_tools.create_chart(run_context(deps), definition)
 
-    project, passed = render.args
+    _db, project, passed = render.args
     assert project.id == deps.project_id
     assert passed is definition
     assert set(result) == {"definition", "directive", "title", "lint", "project_id"}
@@ -119,12 +124,12 @@ async def test_create_chart_passes_the_facet(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     render = stub_service(
-        monkeypatch, charts_tools, "render_chart_response", returns=_rendered()
+        monkeypatch, charts_tools, "render_chart_request", returns=_rendered()
     )
 
     await charts_tools.create_chart(run_context(deps), _definition(facet="network"))
 
-    assert render.args[1].facet == "network"
+    assert render.args[2].facet == "network"
 
 
 def test_chart_prose_and_tool_docstring_name_fold() -> None:
@@ -142,7 +147,7 @@ async def test_create_chart_refusal_is_a_tool_error(
     stub_service(
         monkeypatch,
         charts_tools,
-        "render_chart_response",
+        "render_chart_request",
         raises=UnprocessableError(detail),
     )
 
@@ -174,7 +179,7 @@ async def test_a_disabled_user_cannot_render(
     from pypsa_app.backend.models import User, UserStatus
 
     render = stub_service(
-        monkeypatch, charts_tools, "render_chart_response", returns=_rendered()
+        monkeypatch, charts_tools, "render_chart_request", returns=_rendered()
     )
     user = engine_db.get(User, deps.user_id)
     user.status = UserStatus.DISABLED
@@ -189,9 +194,7 @@ async def test_a_disabled_user_cannot_render(
 async def test_create_chart_result_fires_a_chart_event(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_service(
-        monkeypatch, charts_tools, "render_chart_response", returns=_rendered()
-    )
+    stub_service(monkeypatch, charts_tools, "render_chart_request", returns=_rendered())
     result = await charts_tools.create_chart(run_context(deps), _definition())
 
     chart = effects.of(charts_tools.toolset.tools["create_chart"].tool_def)
@@ -215,7 +218,7 @@ def test_create_chart_takes_the_definition_union() -> None:
     if "$ref" in definition:
         definition = schema["$defs"][definition["$ref"].rsplit("/", 1)[-1]]
     assert definition.get("discriminator", {}).get("propertyName") == "source"
-    assert len(definition["oneOf"]) == 6
+    assert len(definition["oneOf"]) == len(CHART_VARIANTS)
 
 
 async def test_chart_tools_always_visible() -> None:
@@ -252,9 +255,12 @@ def test_catalog_lists_every_variant_in_order_with_its_forms_and_bound() -> None
         heading, *forms = block.splitlines()
         assert heading.startswith(f"{source_of(variant)}: ")
         assert variant.DESCRIPTION in heading
-        bound = variant.model_fields["networks"].metadata[-1].max_length
+        field = "files" if variant in FILE_VARIANTS else "networks"
+        noun = "file" if field == "files" else "network"
+        bound = variant.model_fields[field].metadata[-1].max_length
+        verb = "binds" if field == "files" else "draws"
         assert (
-            "draws one network" if bound == 1 else f"draws up to {bound} networks"
+            f"{verb} one {noun}" if bound == 1 else f"{verb} up to {bound} {noun}s"
         ) in heading
         assert len(forms) == len(variant.FORMS)
         for line, (form, rule) in zip(forms, variant.FORMS.items(), strict=True):
@@ -409,3 +415,90 @@ async def test_place_charts_refusal_is_an_error_with_no_part(
     assert "error" in result
     declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
     assert ref_parts(declared, result) == []
+
+
+_FILE_DEFINITION = {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}
+
+
+async def test_create_chart_with_a_file_bound_definition_returns_the_directive(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    definition = parse_definition(_FILE_DEFINITION)
+    rendered = _rendered().model_copy(
+        update={"definition": definition, "directive": chart_directive(definition)}
+    )
+    stub_service(monkeypatch, charts_tools, "render_chart_request", returns=rendered)
+
+    result = await charts_tools.create_chart(run_context(deps), definition)
+
+    assert result["directive"].startswith('::chart{source="grid"')
+    assert "cutouts/wind.nc" in result["directive"]
+
+
+@pytest.mark.parametrize(
+    ("state", "hint"),
+    [
+        ("remote", "fetch_files(['cutouts/wind.nc'])"),
+        ("filling", "again shortly"),
+        ("live", "wait for the run"),
+        ("too_large", "unavailable"),
+        ("missing", "unavailable"),
+    ],
+)
+async def test_create_chart_on_an_unservable_file_returns_state_and_hint(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, state: str, hint: str
+) -> None:
+    cls, detail = files.STATE_ERRORS[state]
+    error = cls(f"{detail}: cutouts/wind.nc")
+    error.file_state = FileState("cutouts/wind.nc", state, size=5, source="slurm")
+    stub_service(monkeypatch, charts_tools, "render_chart_request", raises=error)
+
+    result = await charts_tools.create_chart(
+        run_context(deps), parse_definition(_FILE_DEFINITION)
+    )
+
+    assert (result["state"], result["path"]) == (state, "cutouts/wind.nc")
+    assert hint in result["hint"]
+    assert "cutouts/wind.nc" in result["error"]
+
+
+async def test_describe_file_returns_the_description(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    description = CsvDescription(
+        columns=[CsvColumn(name="a", dtype="int")], rows=1, sample=[{"a": 1}]
+    )
+    stub_service(monkeypatch, charts_tools, "describe_input", returns=description)
+
+    result = await charts_tools.describe_file(run_context(deps), "data/a.csv")
+
+    assert result["kind"] == "csv"
+    assert result["rows"] == 1
+
+
+async def test_describe_file_on_a_remote_file_returns_state_and_hint(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cls, detail = files.STATE_ERRORS["remote"]
+    error = cls(f"{detail}: cutouts/wind.nc")
+    error.file_state = FileState("cutouts/wind.nc", "remote", size=5, source="slurm")
+    stub_service(monkeypatch, charts_tools, "describe_input", raises=error)
+
+    result = await charts_tools.describe_file(run_context(deps), "cutouts/wind.nc")
+
+    assert (result["state"], result["path"]) == ("remote", "cutouts/wind.nc")
+    assert "fetch_files(['cutouts/wind.nc'])" in result["hint"]
+
+
+async def test_describe_file_refuses_an_unsupported_suffix(deps: TurnDeps) -> None:
+    result = await charts_tools.describe_file(run_context(deps), "notes.txt")
+
+    assert "NetCDF, GeoJSON or CSV" in result["error"]
+    assert "state" not in result
+
+
+async def test_the_instructions_teach_describe_file_before_drawing(
+    deps: TurnDeps,
+) -> None:
+    assert "describe_file" in await instructions_text(deps)
+    assert "describe_file" in charts_tools.toolset.tools

@@ -14,8 +14,8 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { EmptyList, Row } from "@/components/list-rows"
-import { Progress } from "@/components/ui/progress"
-import { formatBytes, percentOf } from "@/lib/format"
+import { FillProgress } from "@/components/fill-progress"
+import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useRefetchWorkdirDir, useWorkdirDir } from "@/lib/api/queries"
 import type { WorkdirEntry } from "@/lib/api/types"
@@ -29,23 +29,6 @@ import { tabHref } from "@/workspace"
 
 /** The chevron's box, shared by a file row's spacer so file and folder names line up. */
 const CHEVRON_SLOT = "size-3 shrink-0"
-
-/** Bytes on the hub over the total with a bar, in place of a filling file's size. */
-function FillProgress({ done, total }: { done?: number | null; total?: number | null }) {
-  const percent = total ? percentOf(done, total) : 0
-  const bytes = `${formatBytes(done ?? 0)} / ${formatBytes(total ?? 0)}`
-  return (
-    <span
-      className="flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums"
-      title={bytes}
-    >
-      {/* A phone keeps room for the name with the percent alone. */}
-      <span className="md:hidden">{percent}%</span>
-      <span className="hidden md:inline">{bytes}</span>
-      <Progress value={percent} className="w-12" aria-label="Fetch progress" />
-    </span>
-  )
-}
 
 /** The directory holding `path`, `""` for a root entry. */
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/")

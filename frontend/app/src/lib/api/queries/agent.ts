@@ -13,7 +13,7 @@ import {
 } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
-import { api, unwrap, unwrapVoid } from "../client"
+import { api, unwrap, unwrapSchema, unwrapVoid } from "../client"
 import type {
   AgentSessionCreate,
   MessageContext,
@@ -122,7 +122,7 @@ function sessionViewQuery(sessionId: string | undefined) {
   return {
     queryKey: agentKeys.session(sessionId),
     queryFn: async ({ signal }: QueryFunctionContext) =>
-      unwrap(
+      unwrapSchema<AgentSessionView>(
         await api.GET("/api/v1/agent/sessions/{session_id}", {
           params: { path: { session_id: sessionId! } },
           signal,
@@ -304,7 +304,7 @@ export async function createAgentSession(
   projectId: string,
   model?: string | null,
 ): Promise<AgentSessionView> {
-  const session = unwrap(
+  const session = unwrapSchema<AgentSessionView>(
     await api.POST("/api/v1/agent/sessions/", {
       body: {
         project_id: projectId,

@@ -9,15 +9,18 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.schemas.chart_inputs import GeometryData, GridData
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     ChartNetwork,
     ChartRenderResponse,
+    GeoData,
     GraphData,
     SankeyData,
     TableData,
@@ -29,6 +32,7 @@ from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.render import chart_response
 from tests.backend.services.charts.gallery_cases import (
     GALLERY_CASES,
+    INPUTS,
     GalleryCase,
     gallery_params,
 )
@@ -46,6 +50,27 @@ UPDATE_HINT = (
     "run UPDATE_GALLERY=1 uv run pytest tests/backend/services/charts/test_gallery.py "
     "(what make chart-gallery does) to rewrite it"
 )
+
+
+def file_response(case: GalleryCase, workdir: Path) -> ChartRenderResponse:
+    """The file case drawn over copies of its gallery inputs in `workdir`, the
+    files' relative paths standing in as ids.
+    """
+    for name in case.files:
+        shutil.copy(INPUTS / name, workdir / name)
+    raw = {
+        "source": case.source,
+        "form": case.form,
+        "query": case.query,
+        "files": list(case.files),
+        **({"facet": case.facet} if case.facet else {}),
+        **case.extras,
+    }
+    definition = parse_definition(raw)
+    payload = render_definition(
+        definition, [workdir / name for name in case.files], list(case.files)
+    )
+    return chart_response(definition, payload, [])
 
 
 def gallery_response(case: GalleryCase, fixture: Fixture) -> ChartRenderResponse:
@@ -112,6 +137,9 @@ def carrier_ids(data: ChartData) -> set[str] | None:
         return {leaf.name for leaf in _leaves(data.root)}
     if isinstance(data, GraphData):
         return {n.id for n in data.nodes if n.dimension == "carrier"}
+    if isinstance(data, GridData | GeometryData):
+        return None
+    assert isinstance(data, GeoData)
     return {s.carrier for pie in data.pies for s in pie.slices}
 
 
@@ -126,14 +154,28 @@ def numbers(data: ChartData) -> list[float]:
         return [leaf.value for leaf in _leaves(data.root) if leaf.value is not None]
     if isinstance(data, GraphData):
         return [c for n in data.nodes for c in (n.x, n.y)]
+    if isinstance(data, GridData):
+        return [v for row in data.values for v in row if v is not None]
+    if isinstance(data, GeometryData):
+        return [
+            float(v)
+            for f in data.features
+            if data.value is not None
+            and isinstance(v := f["properties"].get(data.value), int | float)
+        ]
+    assert isinstance(data, GeoData)
     return [s.value for pie in data.pies for s in pie.slices]
 
 
 @pytest.mark.parametrize("case", gallery_params())
 def test_case_matches_its_fixture(
-    case: GalleryCase, stats_fixtures: FixtureStore
+    case: GalleryCase, request: pytest.FixtureRequest, tmp_path: Path
 ) -> None:
-    response = gallery_response(case, stats_fixtures.get(case.fixture))
+    if case.fixture is None:
+        response = file_response(case, tmp_path)
+    else:
+        stats_fixtures: FixtureStore = request.getfixturevalue("stats_fixtures")
+        response = gallery_response(case, stats_fixtures.get(case.fixture))
     text = fixture_text(response)
     path = FIXTURES / f"{case.name}.json"
     if os.environ.get("UPDATE_GALLERY") == "1":
@@ -163,7 +205,7 @@ def test_the_fixture_files_are_the_cases() -> None:
 
 
 def test_every_source_and_form_has_a_case() -> None:
-    """Each form of each variant renders a fixture network."""
+    """Each form of each variant has a gallery case."""
     assert {(c.source, c.form) for c in GALLERY_CASES} == {
         (source_of(variant), form)
         for variant in CHART_VARIANTS
@@ -182,4 +224,8 @@ def test_gallery_params_sit_in_their_fixture_groups() -> None:
     params = gallery_params()
     assert [p.id for p in params] == [c.name for c in GALLERY_CASES]
     for param, case in zip(params, GALLERY_CASES, strict=True):
-        assert group_of(case.fixture).mark in [m.mark for m in param.marks]
+        marks = [m.mark for m in param.marks]
+        if case.fixture is None:
+            assert marks == []
+        else:
+            assert group_of(case.fixture).mark in marks

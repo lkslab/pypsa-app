@@ -1660,7 +1660,9 @@
     "discriminator": {
      "mapping": {
       "geo": "#/components/schemas/GeoData",
+      "geometry": "#/components/schemas/GeometryData",
       "graph": "#/components/schemas/GraphData",
+      "grid": "#/components/schemas/GridData",
       "sankey": "#/components/schemas/SankeyData",
       "table": "#/components/schemas/TableData",
       "tree": "#/components/schemas/TreeData"
@@ -1682,6 +1684,12 @@
      },
      {
       "$ref": "#/components/schemas/GeoData"
+     },
+     {
+      "$ref": "#/components/schemas/GridData"
+     },
+     {
+      "$ref": "#/components/schemas/GeometryData"
      }
     ]
    },
@@ -1692,8 +1700,11 @@
       "capacity_map": "#/components/schemas/CapacityMapChart",
       "conversion_graph": "#/components/schemas/ConversionGraphChart",
       "cost_treemap": "#/components/schemas/CostTreemapChart",
+      "geometry": "#/components/schemas/GeometryChart",
+      "grid": "#/components/schemas/GridChart",
       "sankey": "#/components/schemas/SankeyChart",
-      "statistics": "#/components/schemas/StatisticsChart"
+      "statistics": "#/components/schemas/StatisticsChart",
+      "table": "#/components/schemas/TableChart"
      },
      "propertyName": "source"
     },
@@ -1715,6 +1726,15 @@
      },
      {
       "$ref": "#/components/schemas/ConversionGraphChart"
+     },
+     {
+      "$ref": "#/components/schemas/GridChart"
+     },
+     {
+      "$ref": "#/components/schemas/GeometryChart"
+     },
+     {
+      "$ref": "#/components/schemas/TableChart"
      }
     ]
    },
@@ -1932,6 +1952,17 @@
       },
       "title": "Carriers",
       "type": "object"
+     },
+     "credit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Credit"
      },
      "data": {
       "$ref": "#/components/schemas/ChartData"
@@ -2823,6 +2854,50 @@
     ],
     "type": "string"
    },
+   "FileWindow": {
+    "additionalProperties": false,
+    "description": "A project-relative geometry file framing the figure, optionally the\nfeatures whose `property` is in `values`.",
+    "properties": {
+     "file": {
+      "description": "A project-relative geometry file.",
+      "minLength": 1,
+      "title": "File",
+      "type": "string"
+     },
+     "property": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The feature property `values` filters on.",
+      "title": "Property"
+     },
+     "values": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep the features whose property is one of these.",
+      "title": "Values"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "FileWindow",
+    "type": "object"
+   },
    "GeoData": {
     "description": "Pies on a map; `basemap` names the client-side outline to draw under them.",
     "properties": {
@@ -2881,6 +2956,376 @@
      "slices"
     ],
     "title": "GeoPie",
+    "type": "object"
+   },
+   "GeometryChart": {
+    "additionalProperties": false,
+    "description": "Features of a vector input file, optionally joined to a table.",
+    "properties": {
+     "files": {
+      "items": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 2,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     },
+     "form": {
+      "default": "choropleth",
+      "enum": [
+       "choropleth",
+       "points",
+       "lines"
+      ],
+      "title": "Form",
+      "type": "string"
+     },
+     "query": {
+      "$ref": "#/components/schemas/GeometryQuery"
+     },
+     "source": {
+      "const": "geometry",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "query",
+     "files"
+    ],
+    "title": "GeometryChart",
+    "type": "object"
+   },
+   "GeometryData": {
+    "description": "GeoJSON features in lon/lat with their properties.",
+    "properties": {
+     "bbox": {
+      "maxItems": 4,
+      "minItems": 4,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "Bbox",
+      "type": "array"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "context": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context"
+     },
+     "features": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Features",
+      "type": "array"
+     },
+     "geometry": {
+      "enum": [
+       "polygon",
+       "point",
+       "line"
+      ],
+      "title": "Geometry",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "geometry",
+      "default": "geometry",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "simplified": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Simplified"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "geometry",
+     "features",
+     "name",
+     "key",
+     "bbox"
+    ],
+    "title": "GeometryData",
+    "type": "object"
+   },
+   "GeometryQuery": {
+    "additionalProperties": false,
+    "description": "Features of a vector file, drawn as polygons, points or lines.",
+    "properties": {
+     "bands": {
+      "anyOf": [
+       {
+        "maximum": 12.0,
+        "minimum": 2.0,
+        "type": "integer"
+       },
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A band count (2-12) or explicit edges.",
+      "title": "Bands"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The property that splits points into series.",
+      "title": "Category"
+     },
+     "credit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The data's attribution.",
+      "title": "Credit"
+     },
+     "filters": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "items": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "number"
+           }
+          ]
+         },
+         "type": "array"
+        }
+       ]
+      },
+      "description": "Keep the features whose property matches.",
+      "title": "Filters",
+      "type": "object"
+     },
+     "join": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Join"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A table joined on."
+     },
+     "lat": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The CSV latitude column.",
+      "title": "Lat"
+     },
+     "lon": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The CSV longitude column.",
+      "title": "Lon"
+     },
+     "range": {
+      "anyOf": [
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         }
+        ],
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Pin the colour scale to [min, max].",
+      "title": "Range"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Replaces the default title.",
+      "title": "Title"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Replaces the file's unit.",
+      "title": "Unit"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The property to colour by.",
+      "title": "Value"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         }
+        ],
+        "type": "array"
+       },
+       {
+        "$ref": "#/components/schemas/FileWindow"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A bbox [west, south, east, north] or a file.",
+      "title": "Window"
+     },
+     "wkt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The CSV WKT geometry column.",
+      "title": "Wkt"
+     }
+    },
+    "title": "GeometryQuery",
     "type": "object"
    },
    "GraphData": {
@@ -2987,6 +3432,317 @@
     "title": "GraphNode",
     "type": "object"
    },
+   "GridChart": {
+    "additionalProperties": false,
+    "description": "A gridded variable of one NetCDF input file, drawn as cells.",
+    "properties": {
+     "files": {
+      "items": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     },
+     "form": {
+      "const": "cells",
+      "default": "cells",
+      "title": "Form",
+      "type": "string"
+     },
+     "query": {
+      "$ref": "#/components/schemas/GridQuery"
+     },
+     "source": {
+      "const": "grid",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "query",
+     "files"
+    ],
+    "title": "GridChart",
+    "type": "object"
+   },
+   "GridData": {
+    "description": "Cell values on a regular grid, rows y ascending: `values[j][i]` is the\ncell at `y[j]`, `x[i]`.",
+    "properties": {
+     "bbox": {
+      "maxItems": 4,
+      "minItems": 4,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "Bbox",
+      "type": "array"
+     },
+     "context": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context"
+     },
+     "factor": {
+      "title": "Factor",
+      "type": "integer"
+     },
+     "kind": {
+      "const": "grid",
+      "default": "grid",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Values",
+      "type": "array"
+     },
+     "x": {
+      "items": {
+       "type": "number"
+      },
+      "title": "X",
+      "type": "array"
+     },
+     "y": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Y",
+      "type": "array"
+     }
+    },
+    "required": [
+     "x",
+     "y",
+     "values",
+     "name",
+     "factor",
+     "bbox"
+    ],
+    "title": "GridData",
+    "type": "object"
+   },
+   "GridQuery": {
+    "additionalProperties": false,
+    "description": "A gridded variable of a NetCDF file, drawn as cells.",
+    "properties": {
+     "bands": {
+      "anyOf": [
+       {
+        "maximum": 12.0,
+        "minimum": 2.0,
+        "type": "integer"
+       },
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A band count (2-12) or explicit edges.",
+      "title": "Bands"
+     },
+     "credit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The data's attribution.",
+      "title": "Credit"
+     },
+     "range": {
+      "anyOf": [
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         }
+        ],
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Pin the colour scale to [min, max].",
+      "title": "Range"
+     },
+     "reduce": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "enum": [
+          "mean",
+          "sum",
+          "first"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "description": "Per remaining dimension: mean, sum, first, a position or a label.",
+      "title": "Reduce",
+      "type": "object"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Replaces the default title.",
+      "title": "Title"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Replaces the file's unit.",
+      "title": "Unit"
+     },
+     "variable": {
+      "anyOf": [
+       {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The variable to draw. Defaults to the only one with x and y.",
+      "title": "Variable"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "number"
+         }
+        ],
+        "type": "array"
+       },
+       {
+        "$ref": "#/components/schemas/FileWindow"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A bbox [west, south, east, north] or a file.",
+      "title": "Window"
+     },
+     "x": {
+      "anyOf": [
+       {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The dimension on x. Defaults to x, lon or longitude.",
+      "title": "X"
+     },
+     "y": {
+      "anyOf": [
+       {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The dimension on y. Defaults to y, lat or latitude.",
+      "title": "Y"
+     }
+    },
+    "title": "GridQuery",
+    "type": "object"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -3017,6 +3773,86 @@
      "title"
     ],
     "title": "HiddenFigure",
+    "type": "object"
+   },
+   "Join": {
+    "additionalProperties": false,
+    "description": "A table joined onto the geometry's features by a property.",
+    "properties": {
+     "aggregate": {
+      "default": "sum",
+      "description": "How rows sharing a key combine.",
+      "enum": [
+       "sum",
+       "mean",
+       "first"
+      ],
+      "title": "Aggregate",
+      "type": "string"
+     },
+     "file": {
+      "description": "The second file of the chart.",
+      "minLength": 1,
+      "title": "File",
+      "type": "string"
+     },
+     "filters": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "items": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "number"
+           }
+          ]
+         },
+         "type": "array"
+        }
+       ]
+      },
+      "description": "Keep the rows whose column equals a value.",
+      "title": "Filters",
+      "type": "object"
+     },
+     "key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The table column matched to `on`; defaults to `on`.",
+      "title": "Key"
+     },
+     "on": {
+      "description": "The feature property to join on.",
+      "title": "On",
+      "type": "string"
+     },
+     "value": {
+      "description": "The column that becomes the bound value.",
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file",
+     "on",
+     "value"
+    ],
+    "title": "Join",
     "type": "object"
    },
    "ListMeta": {
@@ -7522,6 +8358,61 @@
     "title": "TabRef",
     "type": "object"
    },
+   "TableChart": {
+    "additionalProperties": false,
+    "description": "A table of one input file, drawn as a cartesian form.",
+    "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Split into small multiples, one panel per value of a column.",
+      "title": "Facet"
+     },
+     "files": {
+      "items": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     },
+     "form": {
+      "default": "bar",
+      "enum": [
+       "bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "heatmap"
+      ],
+      "title": "Form",
+      "type": "string"
+     },
+     "query": {
+      "$ref": "#/components/schemas/TableQuery"
+     },
+     "source": {
+      "const": "table",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "query",
+     "files"
+    ],
+    "title": "TableChart",
+    "type": "object"
+   },
    "TableData": {
     "description": "A tidy table in frame order: columns, row-major cells and the encoding.\n\nTimestamps are ISO strings, missing and non-finite numbers `null`. Nothing\nis sorted or pivoted: the duration curve sorts and the heatmap pivots on\nthe client.",
     "properties": {
@@ -7568,6 +8459,158 @@
      "encoding"
     ],
     "title": "TableData",
+    "type": "object"
+   },
+   "TableQuery": {
+    "additionalProperties": false,
+    "description": "A table of a CSV or NetCDF file.",
+    "properties": {
+     "aggregate": {
+      "default": "sum",
+      "description": "How rows sharing x and series combine.",
+      "enum": [
+       "sum",
+       "mean",
+       "first"
+      ],
+      "title": "Aggregate",
+      "type": "string"
+     },
+     "credit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The data's attribution.",
+      "title": "Credit"
+     },
+     "filters": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "items": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "number"
+           }
+          ]
+         },
+         "type": "array"
+        }
+       ]
+      },
+      "description": "Keep the rows whose column equals a value.",
+      "title": "Filters",
+      "type": "object"
+     },
+     "reduce": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "enum": [
+          "mean",
+          "sum",
+          "first"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "description": "Per remaining NetCDF dimension: mean, sum, first, a position or a label.",
+      "title": "Reduce",
+      "type": "object"
+     },
+     "series": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The column splitting series.",
+      "title": "Series"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Replaces the default title.",
+      "title": "Title"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Replaces the file's unit.",
+      "title": "Unit"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The column to plot.",
+      "title": "Value"
+     },
+     "variable": {
+      "anyOf": [
+       {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The NetCDF variable; optional when the file has only one.",
+      "title": "Variable"
+     },
+     "x": {
+      "description": "The column on x.",
+      "minLength": 1,
+      "title": "X",
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ],
+    "title": "TableQuery",
     "type": "object"
    },
    "TextDeltaFrame": {
@@ -10626,7 +11669,7 @@
   },
   "/api/v1/charts/render": {
    "post": {
-    "description": "Draw a chart definition fresh from the networks' current records.\n\n404 for an unknown project, one the caller may not view, or a network path\nthat is no record in it (naming the path); 422 for a definition the union\nrefuses (unknown source or form, invalid query, too many networks) or a\nfacet the form does not draw.",
+    "description": "Draw a chart definition fresh from the networks' current records.\n\n404 for an unknown project, one the caller may not view, or a network path\nthat is no record in it (naming the path); 422 for a definition the union\nrefuses (unknown source or form, invalid query, too many networks) or a\nfacet the form does not draw. A file-bound chart answers a file the hub\ncannot serve with the files door's status and body: 409 for remote, filling\nand live, 413 for too_large, 404 for missing.",
     "operationId": "render_chart_route_api_v1_charts_render_post",
     "requestBody": {
      "content": {

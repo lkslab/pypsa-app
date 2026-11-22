@@ -12,12 +12,17 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
+    FILE_VARIANTS,
     MAX_NETWORKS,
     AttributeChart,
+    ChartPayload,
     FormRule,
+    GeometryData,
+    GridData,
     SankeyChart,
     StatisticsChart,
     TableData,
+    is_file_bound,
 )
 from pypsa_app.backend.schemas.directive import (
     chart_directive,
@@ -26,11 +31,16 @@ from pypsa_app.backend.schemas.directive import (
 from pypsa_app.backend.services.charts import cache
 from pypsa_app.backend.services.charts.cache import cache_key
 from pypsa_app.backend.services.charts.definition import (
+    bound_files,
     parse_definition,
     source_of,
 )
 from pypsa_app.backend.services.charts.registry import render_definition
-from pypsa_app.backend.services.charts.render import cache_dump, chart_lint
+from pypsa_app.backend.services.charts.render import (
+    cache_dump,
+    chart_lint,
+    chart_response,
+)
 from pypsa_app.backend.services.charts.titles import default_title
 from recordstats import StatisticsParams
 from tests.backend.services.charts.gallery_cases import gallery_params
@@ -53,6 +63,9 @@ SOURCES = (
     "cost_treemap",
     "capacity_map",
     "conversion_graph",
+    "grid",
+    "geometry",
+    "table",
 )
 
 
@@ -71,7 +84,7 @@ def _parse(
     return parse_definition(raw)
 
 
-def test_the_variants_are_the_six_sources_in_registry_order() -> None:
+def test_the_variants_are_the_nine_sources_in_registry_order() -> None:
     assert tuple(source_of(v) for v in CHART_VARIANTS) == SOURCES
 
 
@@ -157,7 +170,9 @@ def test_an_unknown_field_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    "variant", [v for v in CHART_VARIANTS if v is not StatisticsChart], ids=source_of
+    "variant",
+    [v for v in CHART_VARIANTS if v is not StatisticsChart and v not in FILE_VARIANTS],
+    ids=source_of,
 )
 def test_a_second_network_on_a_one_network_variant_fails(
     variant: type[BaseModel],
@@ -405,7 +420,12 @@ _KINDS = {
 
 
 @pytest.mark.parametrize(
-    "case", [p for p in gallery_params() if p.values[0].name.count(".") == 1]
+    "case",
+    [
+        p
+        for p in gallery_params()
+        if p.values[0].name.count(".") == 1 and p.values[0].fixture is not None
+    ],
 )
 def test_the_data_kind_per_source(case, stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get(case.fixture)
@@ -467,3 +487,179 @@ def test_more_than_four_thresholds_are_refused() -> None:
     }
     with pytest.raises(UnprocessableError, match=r"marks\.above"):
         parse_definition(raw)
+
+
+GRID = {
+    "source": "grid",
+    "files": ["inputs/era5.nc"],
+    "query": {"variable": "t2m", "x": "lon", "y": "lat"},
+}
+GEOMETRY = {
+    "source": "geometry",
+    "files": ["inputs/regions.geojson", "inputs/costs.csv"],
+    "query": {
+        "value": "cost",
+        "join": {"file": "inputs/costs.csv", "on": "name", "value": "cost"},
+    },
+}
+TABLE = {
+    "source": "table",
+    "files": ["inputs/costs.csv"],
+    "query": {"variable": "cost", "x": "technology"},
+}
+
+
+def _bad(raw: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    return {**raw, **changes}
+
+
+@pytest.mark.parametrize(
+    ("raw", "form"),
+    [(GRID, "cells"), (GEOMETRY, "choropleth"), (TABLE, "bar")],
+    ids=["grid", "geometry", "table"],
+)
+def test_a_file_bound_mapping_parses(raw: dict[str, Any], form: str) -> None:
+    definition = parse_definition(raw)
+    assert is_file_bound(definition)
+    assert type(definition) in FILE_VARIANTS
+    assert definition.form == form
+    assert not is_file_bound(_parse("sankey", None, {}, ["a"]))
+
+
+def test_networks_on_a_file_variant_are_refused() -> None:
+    with pytest.raises(UnprocessableError, match="networks"):
+        parse_definition(_bad(GRID, networks=["a"]))
+
+
+def test_a_join_that_is_not_the_second_file_is_a_422() -> None:
+    query = {
+        **GEOMETRY["query"],
+        "join": {"file": "other.csv", "on": "n", "value": "v"},
+    }
+    with pytest.raises(UnprocessableError, match="join"):
+        parse_definition(_bad(GEOMETRY, query=query))
+
+
+def test_a_second_file_without_a_join_is_a_422() -> None:
+    with pytest.raises(UnprocessableError, match="join"):
+        parse_definition(_bad(GEOMETRY, query={"value": "cost"}))
+
+
+def test_duplicate_files_are_a_422() -> None:
+    files = ["inputs/a.geojson", "./inputs/a.geojson"]
+    query = {"join": {"file": files[1], "on": "n", "value": "v"}}
+    with pytest.raises(UnprocessableError, match="duplicate"):
+        parse_definition(_bad(GEOMETRY, files=files, query=query))
+
+
+@pytest.mark.parametrize("path", ["/etc/passwd", "../x.nc", "a/../../x.nc"])
+def test_an_absolute_or_escaping_path_is_a_422(path: str) -> None:
+    with pytest.raises(UnprocessableError, match="project-relative"):
+        parse_definition(_bad(GRID, files=[path]))
+    window = {**GRID["query"], "window": {"file": path}}
+    with pytest.raises(UnprocessableError, match="project-relative"):
+        parse_definition(_bad(GRID, query=window))
+
+
+def test_a_category_needs_the_points_form() -> None:
+    query = {"category": "kind"}
+    raw = {"source": "geometry", "files": ["a.geojson"], "query": query}
+    with pytest.raises(UnprocessableError, match="category"):
+        parse_definition(raw)
+    assert parse_definition(_bad(raw, form="points")).form == "points"
+
+
+@pytest.mark.parametrize("bands", [1, 13])
+def test_bands_outside_two_to_twelve_are_a_422(bands: int) -> None:
+    query = {**GRID["query"], "bands": bands}
+    with pytest.raises(UnprocessableError, match="bands"):
+        parse_definition(_bad(GRID, query=query))
+    query["bands"] = [0.0, 1.0]
+    assert parse_definition(_bad(GRID, query=query))
+
+
+def test_a_table_facet_follows_the_form_rules() -> None:
+    assert parse_definition(_bad(TABLE, facet="region")).facet == "region"
+    with pytest.raises(UnprocessableError, match="draws no facets"):
+        parse_definition(_bad(TABLE, form="heatmap", facet="region"))
+
+
+def test_bound_files_add_the_window_file_once() -> None:
+    query = {**GRID["query"], "window": {"file": "./inputs/era5.nc"}}
+    assert bound_files(parse_definition(_bad(GRID, query=query))) == ["inputs/era5.nc"]
+    window = {"file": "inputs/eu.geojson", "property": "id", "values": ["DE"]}
+    query = {**GRID["query"], "window": window}
+    definition = parse_definition(_bad(GRID, query=query))
+    assert bound_files(definition) == ["inputs/era5.nc", "inputs/eu.geojson"]
+    assert bound_files(parse_definition(GEOMETRY)) == [
+        "inputs/regions.geojson",
+        "inputs/costs.csv",
+    ]
+    assert bound_files(_parse("sankey", None, {}, ["a"])) == []
+
+
+def test_the_lint_counts_grid_cells_and_geometry_features() -> None:
+    grid = GridData(
+        x=[0.0, 1.0],
+        y=[0.0, 1.0],
+        values=[[1.0, None], [2.0, 3.0]],
+        name="t2m",
+        factor=1,
+        bbox=(0, 0, 1, 1),
+    )
+    lint = chart_lint(parse_definition(GRID), ChartPayload(data=grid, unit="K"))
+    assert (lint.series_count, lint.points, lint.unit) == (1, 3, "K")
+
+    def feature(kind: str) -> dict[str, Any]:
+        return {"type": "Feature", "geometry": None, "properties": {"kind": kind}}
+
+    geometry = GeometryData(
+        geometry="point",
+        features=[feature("a"), feature("b"), feature("a")],
+        category="kind",
+        name="sites",
+        key="k",
+        bbox=(0, 0, 1, 1),
+    )
+    raw = {"source": "geometry", "form": "points", "files": ["a.geojson"]}
+    definition = parse_definition({**raw, "query": {"category": "kind"}})
+    lint = chart_lint(definition, ChartPayload(data=geometry))
+    assert (lint.series_count, lint.points) == (2, 3)
+    plain = geometry.model_copy(update={"category": None})
+    lint = chart_lint(definition, ChartPayload(data=plain))
+    assert (lint.series_count, lint.points) == (1, 3)
+    bare = geometry.model_copy(
+        update={"features": [{"type": "Feature", "geometry": None, "properties": None}]}
+    )
+    lint = chart_lint(definition, ChartPayload(data=bare))
+    assert (lint.series_count, lint.points) == (1, 1)
+
+
+@pytest.mark.parametrize("raw", [GRID, GEOMETRY, TABLE])
+def test_an_empty_file_path_is_refused(raw: dict[str, Any]) -> None:
+    with pytest.raises(UnprocessableError):
+        parse_definition(_bad(raw, files=[""]))
+
+
+def test_the_title_falls_back_from_query_to_payload_to_default() -> None:
+    grid = GridData(
+        x=[0.0], y=[0.0], values=[[1.0]], name="t2m", factor=1, bbox=(0, 0, 1, 1)
+    )
+    titled = {**GRID["query"], "title": "Query title", "credit": "ERA5"}
+    definition = parse_definition(_bad(GRID, query=titled))
+    response = chart_response(definition, ChartPayload(data=grid, title="Payload"), [])
+    assert (response.title, response.credit) == ("Query title", "ERA5")
+
+    definition = parse_definition(GRID)
+    response = chart_response(definition, ChartPayload(data=grid, title="Payload"), [])
+    assert (response.title, response.credit) == ("Payload", None)
+
+    response = chart_response(definition, ChartPayload(data=grid), [])
+    assert response.title == default_title(definition) == "T2m"
+
+
+def test_window_with_only_property_or_values_is_refused() -> None:
+    for half in ({"property": "id"}, {"values": ["DE"]}):
+        window = {"file": "inputs/eu.geojson", **half}
+        with pytest.raises(UnprocessableError):
+            parse_definition(_bad(GRID, query={**GRID["query"], "window": window}))

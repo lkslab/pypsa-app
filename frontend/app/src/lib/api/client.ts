@@ -1,4 +1,5 @@
 import createClient, { type Middleware } from "openapi-fetch"
+import type { Readable } from "openapi-typescript-helpers"
 import { ApiError } from "./errors"
 import type { paths } from "./schema"
 
@@ -55,6 +56,17 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
     throw new ApiError(result.response.status, "Empty response body")
   }
   return result.data
+}
+
+/**
+ * `unwrap` for a response with fixed-length tuples, which openapi-fetch's `Readable` flattens to `number[]`.
+ */
+export function unwrapSchema<T>(result: {
+  data?: Readable<T>
+  error?: unknown
+  response: Response
+}): T {
+  return unwrap(result) as T
 }
 
 /**

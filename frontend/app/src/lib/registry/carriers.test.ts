@@ -142,7 +142,7 @@ describe("CARRIER_ALIASES", () => {
       walk(data.root)
     } else if (data.kind === "graph") {
       for (const node of data.nodes) ids.add(node.id)
-    } else {
+    } else if (data.kind === "geo") {
       for (const pie of data.pies) for (const slice of pie.slices) ids.add(slice.carrier)
     }
     return [...ids]

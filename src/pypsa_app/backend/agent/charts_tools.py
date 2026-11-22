@@ -11,7 +11,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import calls, effects, family
-from pypsa_app.backend.agent.calls import CallError
+from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.schemas.agent import ChartPart, ChartRefPart
 from pypsa_app.backend.schemas.boards import PlaceItem
@@ -24,9 +24,10 @@ from pypsa_app.backend.schemas.charts import (
 from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.charts.definition import source_of
 from pypsa_app.backend.services.charts.encoding import MAX_SERIES
+from pypsa_app.backend.services.charts.inputs.describe import describe_input
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.presets import presets_prose
-from pypsa_app.backend.services.charts.render import render_chart_response
+from pypsa_app.backend.services.charts.render import render_chart_request
 from recordstats import METRICS
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="charts", max_retries=3)
@@ -58,13 +59,16 @@ def catalog() -> str:
 
 
 def _variant_block(variant: ChartVariant) -> str:
+    field = "files" if "files" in variant.model_fields else "networks"
+    noun = "file" if field == "files" else "network"
     (bound,) = (
         rule.max_length
-        for rule in variant.model_fields["networks"].metadata
+        for rule in variant.model_fields[field].metadata
         if isinstance(rule, MaxLen)
     )
-    networks = "draws one network" if bound == 1 else f"draws up to {bound} networks"
-    lines = [f"{source_of(variant)}: {variant.DESCRIPTION} ({networks})"]
+    verb = "binds" if field == "files" else "draws"
+    count = f"one {noun}" if bound == 1 else f"up to {bound} {noun}s"
+    lines = [f"{source_of(variant)}: {variant.DESCRIPTION} ({verb} {count})"]
     for form, rule in variant.FORMS.items():
         flags = [
             flag
@@ -83,6 +87,29 @@ def _variant_block(variant: ChartVariant) -> str:
 instructions = family.instructions(
     toolset, available, catalog=catalog(), presets=presets_prose()
 )
+
+
+_FILE_HINTS = {
+    "filling": (
+        "A background fetch is bringing the file; call create_chart again shortly."
+    ),
+    "live": (
+        "A run is live; wait for the run to finish, then call create_chart again."
+    ),
+}
+
+
+def _file_state_result(refusal: CallRefusal) -> dict[str, Any]:
+    """The result for an input file the hub cannot serve yet, with the next step."""
+    state = refusal.body["state"]
+    path = refusal.body["path"]
+    if state == "remote":
+        hint = f"Fetch the file first: fetch_files(['{path}']), then call again."
+    else:
+        hint = _FILE_HINTS.get(
+            state, "The file is unavailable; explain that to the user."
+        )
+    return {"error": str(refusal), "state": state, "path": path, "hint": hint}
 
 
 @effects.tool(toolset, touches=frozenset(), part=ChartPart)
@@ -112,18 +139,50 @@ async def create_chart(
     check the chart says what you intend before you quote it.
     """
     try:
-        rendered = await calls.call(
+        rendered = await calls.acall(
             ctx.deps,
-            lambda _db, access: render_chart_response(access.project, definition),
+            lambda db, access: render_chart_request(db, access.project, definition),
             action="create_chart",
             write=False,
         )
+    except CallRefusal as e:
+        if "state" in e.body:
+            return _file_state_result(e)
+        return await calls.error_result(ctx.deps, e)
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
     shown = rendered.model_dump(
         mode="json", include={"definition", "directive", "title", "lint"}
     )
     return {**shown, "project_id": ctx.deps.project.project_id}
+
+
+@effects.tool(toolset, touches=frozenset())
+async def describe_file(ctx: RunContext[TurnDeps], path: str) -> dict[str, Any]:
+    """Describe one NetCDF, GeoJSON or CSV file of the project before drawing it.
+
+    `path` is project-relative; the suffix picks the kind. A NetCDF file lists
+    its variables (dims, shape, long_name, units), coordinate ranges and
+    attributes; a GeoJSON file its geometry types, feature count, property
+    names, bbox and crs; a CSV file its columns with dtypes, row count and five
+    sample rows. Call it before `create_chart` on a file, to read the names a
+    query must use. A file the hub does not hold yet returns its `state` and a
+    hint for the next step.
+    """
+    try:
+        described = await calls.acall(
+            ctx.deps,
+            lambda db, access: describe_input(db, access.project, path),
+            action="describe_file",
+            write=False,
+        )
+    except CallRefusal as e:
+        if "state" in e.body:
+            return _file_state_result(e)
+        return await calls.error_result(ctx.deps, e)
+    except CallError as e:
+        return await calls.error_result(ctx.deps, e)
+    return described.model_dump(mode="json")
 
 
 @effects.tool(toolset, touches=frozenset({"boards"}), part=ChartRefPart)

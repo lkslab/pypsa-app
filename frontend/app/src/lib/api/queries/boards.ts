@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { api, unwrap } from "../client"
+import { api, unwrapSchema } from "../client"
 import type { Board, ScopeKind } from "../types"
 import { useRecordVersion } from "./networks"
 import { gated, showApiError, type ReadOptions } from "./shared"
@@ -37,7 +37,7 @@ export const boardQuery = (
     // The client turns focus refetching off, but a board is where new figures show up.
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }) =>
-      unwrap(
+      unwrapSchema<Board>(
         await api.GET("/api/v1/projects/{project_id}/boards/{scope_kind}", {
           signal,
           params: {
@@ -63,7 +63,7 @@ export function useRemoveBoardEntry(projectId: string, kind: ScopeKind, scopeId:
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (entryId: string) =>
-      unwrap(
+      unwrapSchema<Board>(
         await api.DELETE("/api/v1/projects/{project_id}/boards/{scope_kind}/entries/{entry_id}", {
           params: {
             path: { project_id: projectId, scope_kind: kind, entry_id: entryId },
@@ -82,7 +82,7 @@ export function useRestoreBoardEntry(projectId: string, kind: ScopeKind, scopeId
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (slug: string) =>
-      unwrap(
+      unwrapSchema<Board>(
         await api.POST("/api/v1/projects/{project_id}/boards/{scope_kind}/restore", {
           params: {
             path: { project_id: projectId, scope_kind: kind },

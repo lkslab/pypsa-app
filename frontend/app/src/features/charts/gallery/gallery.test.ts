@@ -19,6 +19,9 @@ const DECLARED = {
   cost_treemap: ["cost_treemap"],
   capacity_map: ["capacity_map"],
   conversion_graph: ["conversion_graph"],
+  table: ["bar", "stacked_bar", "line", "area", "heatmap"],
+  grid: ["cells"],
+  geometry: ["choropleth", "points", "lines"],
 } as const satisfies { [S in Source]: readonly FormOf<S>[] }
 
 /** Compiles only while no declared form is missing from `DECLARED`. */

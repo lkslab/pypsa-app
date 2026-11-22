@@ -1,0 +1,93 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "L1",
+    "capacity": 1500.0
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      7.0,
+      52.0
+     ],
+     [
+      9.5,
+      51.5
+     ],
+     [
+      11.0,
+      52.2
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "L2",
+    "capacity": 900.0
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      8.2,
+      49.2
+     ],
+     [
+      10.0,
+      48.2
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "L3",
+    "capacity": 2400.0
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      9.5,
+      51.5
+     ],
+     [
+      8.2,
+      49.2
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "L4",
+    "capacity": 600.0
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      10.0,
+      48.2
+     ],
+     [
+      11.2,
+      49.4
+     ],
+     [
+      11.0,
+      52.2
+     ]
+    ]
+   }
+  }
+ ]
+}

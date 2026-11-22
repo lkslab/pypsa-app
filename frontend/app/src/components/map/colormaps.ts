@@ -156,3 +156,32 @@ export function colorScale(values: (number | null)[], cmap: Colormap): ColorScal
     },
   }
 }
+
+/** 16 stops of ColorBrewer's RdBu (red low, blue high), a diverging table kept out of `COLORMAPS`. */
+const RDBU: readonly Rgb[] = [
+  [103, 0, 31],
+  [153, 16, 39],
+  [190, 48, 54],
+  [214, 96, 77],
+  [234, 142, 112],
+  [247, 183, 153],
+  [253, 219, 199],
+  [249, 238, 231],
+  [234, 241, 245],
+  [209, 229, 240],
+  [167, 208, 228],
+  [120, 180, 213],
+  [67, 147, 195],
+  [44, 117, 180],
+  [24, 84, 147],
+  [5, 48, 97],
+]
+
+/** `n` CSS colours sampled evenly end to end along `name`'s stops. */
+export function colorRamp(name: Colormap | "rdbu", n: number): string[] {
+  const stops = name === "rdbu" ? RDBU : STOPS[name]
+  return Array.from({ length: n }, (_, i) => {
+    const [r, g, b] = interpolate(stops, n === 1 ? 0.5 : i / (n - 1))
+    return `rgb(${r}, ${g}, ${b})`
+  })
+}

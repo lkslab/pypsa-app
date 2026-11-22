@@ -1,0 +1,147 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "bbox": [
+   7.0,
+   48.2,
+   11.2,
+   52.2
+  ],
+  "category": null,
+  "context": null,
+  "features": [
+   {
+    "geometry": {
+     "coordinates": [
+      [
+       7.0,
+       52.0
+      ],
+      [
+       9.5,
+       51.5
+      ],
+      [
+       11.0,
+       52.2
+      ]
+     ],
+     "type": "LineString"
+    },
+    "properties": {
+     "capacity": 1500.0,
+     "name": "L1"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      [
+       8.2,
+       49.2
+      ],
+      [
+       10.0,
+       48.2
+      ]
+     ],
+     "type": "LineString"
+    },
+    "properties": {
+     "capacity": 900.0,
+     "name": "L2"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      [
+       9.5,
+       51.5
+      ],
+      [
+       8.2,
+       49.2
+      ]
+     ],
+     "type": "LineString"
+    },
+    "properties": {
+     "capacity": 2400.0,
+     "name": "L3"
+    },
+    "type": "Feature"
+   },
+   {
+    "geometry": {
+     "coordinates": [
+      [
+       10.0,
+       48.2
+      ],
+      [
+       11.2,
+       49.4
+      ],
+      [
+       11.0,
+       52.2
+      ]
+     ],
+     "type": "LineString"
+    },
+    "properties": {
+     "capacity": 600.0,
+     "name": "L4"
+    },
+    "type": "Feature"
+   }
+  ],
+  "geometry": "line",
+  "key": "3dd48ae50fabf13e",
+  "kind": "geometry",
+  "name": "capacity",
+  "simplified": null,
+  "value": "capacity"
+ },
+ "definition": {
+  "files": [
+   "lines.geojson"
+  ],
+  "form": "lines",
+  "query": {
+   "bands": null,
+   "category": null,
+   "credit": null,
+   "filters": {},
+   "join": null,
+   "lat": null,
+   "lon": null,
+   "range": null,
+   "title": null,
+   "unit": "MW",
+   "value": "capacity",
+   "window": null,
+   "wkt": null
+  },
+  "source": "geometry"
+ },
+ "directive": "::chart{source=\"geometry\" form=\"lines\" files='[\"lines.geojson\"]' query='{\"unit\":\"MW\",\"value\":\"capacity\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 4,
+  "series": null,
+  "series_count": 1,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [],
+ "notes": [],
+ "title": "capacity",
+ "unit": "MW"
+}

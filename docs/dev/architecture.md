@@ -167,6 +167,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   7. `runs`
   8. `monitor_subjects | llm`
   9. `store`
+- Ignored imports:
+  - `pypsa_app.backend.services.charts.inputs.resolve -> pypsa_app.backend.services.projects.workdir`
 
 ## Rules
 
@@ -370,6 +372,7 @@ Pydantic schemas for API request/response models.
 - `boards.py`: Board wire types: the figures a record's board shows and how one is placed.
 - `cache.py`: Cache response schemas
 - `catalogue.py`: Catalogue schemas: the record profile and the charts a network can draw.
+- `chart_inputs.py`: Schemas of the file-bound chart sources: the queries over a run's input files and the grid and geometry payloads they draw.
 - `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
 - `common.py`: Common response schemas shared across routes
 - `directive.py`: The report directive grammar: attributes, leaf lines and inline refs.
@@ -480,6 +483,15 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `source.py`: The protocol every chart source satisfies.
 - `titles.py`: A chart's default title, derived from its definition.
 
+### src/pypsa_app/backend/services/charts/inputs
+
+Readers and the window shared by the file-bound chart sources.
+
+- `describe.py`: What an input file holds, read cheaply so a chart can be drawn from it.
+- `readers.py`: Readers of a run's input files: NetCDF, vector files and CSV tables.
+- `resolve.py`: File-bound charts through the files door: resolve each file to the hub, hash it by content, and render through the content-hash cache.
+- `window.py`: The window of a file-bound figure: its frame, mask and context shapes.
+
 ### src/pypsa_app/backend/services/charts/sources
 
 Sources: one module per chart source, each exposing a `SOURCE` instance that returns a `ChartPayload`.
@@ -488,8 +500,11 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
+- `geometry.py`: The `geometry` source: vector features drawn as polygons, points or lines.
+- `grid.py`: The `grid` source: a gridded NetCDF variable drawn as cells.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, as a table in one of six forms.
+- `table.py`: The `table` source: a CSV or NetCDF input file as a cartesian table.
 
 ### src/pypsa_app/backend/services/execution
 
@@ -629,6 +644,7 @@ The bundle checks: config-static, citations and cross-field, pure functions.
 ### src/pypsa_app/backend/utils
 
 - `errors.py`: Error sanitization for client-facing job failures.
+- `hdf5.py`: The process-wide reentrant lock around every HDF5 read, which is not thread-safe.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.

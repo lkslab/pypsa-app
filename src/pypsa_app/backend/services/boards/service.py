@@ -13,6 +13,7 @@ from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import BoardEntry, ProjectRole
 from pypsa_app.backend.models.boards import EntryOrigin
 from pypsa_app.backend.schemas.boards import Board, PlacedEntry
+from pypsa_app.backend.schemas.charts import is_file_bound
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
 from pypsa_app.backend.services.charts.profile import network_catalogue
@@ -123,6 +124,12 @@ def _validate(scope: _Scope, access: Access, items: list[PlaceItem]) -> None:
     """Pass 1: refuse the whole batch on the first bad item, writing nothing."""
     known = set(scope.catalogue) | {str(r.id) for r in scope.rows() if r.slug is None}
     for index, item in enumerate(items):
+        if is_file_bound(item.definition):
+            msg = (
+                "place_charts draws network charts; an input figure lives in chat "
+                "and reports"
+            )
+            raise UnprocessableError(msg)
         render_chart_response(access.project, item.definition)
         if scope.scope_id not in item.definition.networks:
             msg = f"Item {index} does not draw the network {scope.scope_id!r}."

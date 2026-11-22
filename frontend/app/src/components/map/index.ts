@@ -1,7 +1,14 @@
 /** The domain-free map engine. */
 export { useBasemap, type Basemap, type StyleUrls } from "./basemap"
 export { BasemapItems } from "./BasemapItems"
-export { COLORMAPS, colorScale, parseColormap, type Colormap, type ColorScale } from "./colormaps"
+export {
+  COLORMAPS,
+  colorRamp,
+  colorScale,
+  parseColormap,
+  type Colormap,
+  type ColorScale,
+} from "./colormaps"
 export { ColormapBar } from "./ColormapBar"
 export { boundsOf, lassoHits } from "./geometry"
 export {

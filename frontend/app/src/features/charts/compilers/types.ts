@@ -1,6 +1,7 @@
 /** What every compiler takes and returns, and the payload narrowed per data kind. */
 import type { BarSeriesOption, EChartsOption, LineSeriesOption } from "echarts"
 import type { ChartRenderResponse, Schemas } from "@/lib/api/types"
+import type { GeoJson } from "../basemaps"
 import type { ChartStyle } from "../style"
 import type { CartesianAxis } from "./axes"
 
@@ -17,6 +18,10 @@ export interface Compiled {
   option: EChartsOption
   /** The slot height in px: `options.height` when given, else the chart's own plus its legend rows. */
   height: number
+  /** Maps to register with ECharts under these keys before `setOption`, the frame and the features the option names. */
+  maps?: { key: string; geojson: GeoJson }[]
+  /** A bundled basemap (a `BASEMAPS` id) the option frames on, registered by the consumer before `setOption`. */
+  basemap?: string
 }
 
 export type ChartPayload = Pick<
@@ -32,6 +37,8 @@ export type Encoding = Schemas["Encoding"]
 export type PayloadOf<K extends ChartData["kind"]> = Omit<ChartPayload, "data"> & {
   data: Extract<ChartData, { kind: K }>
 }
+export type GridData = Schemas["GridData"]
+export type GeometryData = Schemas["GeometryData"]
 export type TablePayload = PayloadOf<"table">
 
 export type Compiler<K extends ChartData["kind"]> = (

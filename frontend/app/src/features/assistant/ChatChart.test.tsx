@@ -6,7 +6,7 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { fixture } from "@/features/charts/compilers/test-fixtures"
+import { fixture, networkDefinition } from "@/features/charts/compilers/test-fixtures"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
 import {
   EMPTY_CONTENTS,
@@ -42,10 +42,7 @@ afterEach(() => {
 const PROJECT_ID = "44444444-4444-4444-8444-444444444444"
 const PROJECT_RECORD = { ...PROJECT, id: PROJECT_ID }
 const NET = "results/networks/base.record"
-const DEFINITION: ChartPart["definition"] = {
-  ...fixture("statistics.bar").definition,
-  networks: [NET],
-}
+const DEFINITION: ChartPart["definition"] = networkDefinition("statistics.bar", [NET])
 const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' query='{"metric":"installed_capacity"}'}`
 
 const PART: ChartPart = {

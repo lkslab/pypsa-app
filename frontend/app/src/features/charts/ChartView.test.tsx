@@ -4,7 +4,7 @@ import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { useThemeStore } from "@/lib/theme"
 import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
-import { fixture, stringsIn } from "./compilers/test-fixtures"
+import { fixture, networkDefinition, stringsIn } from "./compilers/test-fixtures"
 import { ChartView } from "./ChartView"
 
 const setOption = vi.fn()
@@ -18,6 +18,8 @@ const init = vi.fn(() => ({
   getDom: vi.fn(),
 }))
 vi.mock("echarts", () => ({ init, registerMap }))
+const ensureBasemap = vi.hoisted(() => vi.fn((_id: string) => Promise.resolve()))
+vi.mock("./basemaps", () => ({ ensureBasemap }))
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -27,8 +29,16 @@ afterEach(() => {
 const PROJECT = "44444444-4444-4444-8444-444444444444"
 const RENDERED: ChartRenderResponse = fixture("statistics.bar")
 const DEFINITION = RENDERED.definition
-const NET = DEFINITION.networks[0]
+const NET = networkDefinition("statistics.bar").networks[0]
 const GEO: ChartRenderResponse = fixture("capacity_map.capacity_map")
+const GEOMETRY: ChartRenderResponse = fixture("geometry.lines")
+const FILE_PATH = "inputs/lines.geojson"
+const doorBody = (state: string, extra: Record<string, unknown> = {}) => ({
+  detail: state,
+  state,
+  path: FILE_PATH,
+  ...extra,
+})
 /** ECharts' built-in theme name, which no compiled option may carry. */
 const BUILTIN_THEME = "dark"
 
@@ -53,6 +63,24 @@ describe("ChartView", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       `${NET} is no record in this project`,
     )
+    expect(setOption).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [409, "remote", `${FILE_PATH} is on the compute backend; ask the assistant to fetch it`],
+    [409, "live", `A run is live; ${FILE_PATH} is not settled`],
+    [413, "too_large", `${FILE_PATH} is too large to bring to the hub`],
+    [404, "missing", `${FILE_PATH} not found`],
+  ])("shows the %i %s state in the frame and asks once", async (status, state, text) => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", doorBody(state), status)
+
+    mount(http, GEOMETRY.definition)
+
+    expect(await screen.findByRole("status")).toHaveTextContent(text)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("progressbar")).toBeNull()
+    expect(http.requests.filter((r) => r.path === "/api/v1/charts/render")).toHaveLength(1)
     expect(setOption).not.toHaveBeenCalled()
   })
 
@@ -106,24 +134,15 @@ describe("ChartView", () => {
     expect(http.requests.filter((r) => r.path === "/api/v1/charts/render")).toHaveLength(1)
   })
 
-  it("registers the basemap once for a geo payload, then draws on it", async () => {
+  it("ensures the basemap a geo payload names before the chart draws on it", async () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", GEO)
 
-    renderApp(
-      <>
-        <ChartView projectId={PROJECT} definition={GEO.definition} />
-        <ChartView projectId={PROJECT} definition={GEO.definition} />
-      </>,
-      { stub: http },
-    )
+    mount(http, GEO.definition)
 
-    await waitFor(() => expect(setOption).toHaveBeenCalledTimes(2))
-    expect(registerMap).toHaveBeenCalledTimes(1)
-    expect(registerMap).toHaveBeenCalledWith(
-      "europe_countries",
-      expect.objectContaining({ type: "FeatureCollection" }),
-    )
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(ensureBasemap).toHaveBeenCalledWith("europe_countries")
+    expect(ensureBasemap.mock.invocationCallOrder[0]).toBeLessThan(init.mock.invocationCallOrder[0])
     const [applied] = setOption.mock.calls.at(-1) as [Applied]
     expect(applied.geo?.map).toBe("europe_countries")
   })
@@ -162,5 +181,64 @@ describe("ChartView", () => {
     mount(http)
 
     expect(await screen.findByText("2 empty series dropped")).toBeInTheDocument()
+  })
+
+  it("re-queries while the file fills with its progress, then draws after a 200", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const http = stubFetch()
+      http.route(
+        "/api/v1/charts/render",
+        doorBody("filling", { bytes_done: 1024, bytes_total: 4096 }),
+        409,
+      )
+
+      mount(http, GEOMETRY.definition)
+
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        `Fetching ${FILE_PATH} to the hub`,
+      )
+      expect(screen.getByRole("progressbar")).toBeInTheDocument()
+      expect(setOption).not.toHaveBeenCalled()
+
+      http.route("/api/v1/charts/render", GEOMETRY)
+      await vi.advanceTimersByTimeAsync(3100)
+
+      await vi.waitFor(() => expect(setOption).toHaveBeenCalled())
+      expect(screen.queryByRole("status")).toBeNull()
+      expect(http.requests.filter((r) => r.path === "/api/v1/charts/render")).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("registers a geometry payload's map before the chart mounts", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", GEOMETRY)
+
+    mount(http, GEOMETRY.definition)
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    const keys = registerMap.mock.calls.map(([key]) => key)
+    expect(keys).toContain(GEOMETRY.data.kind === "geometry" ? GEOMETRY.data.key : "")
+    expect(Math.max(...registerMap.mock.invocationCallOrder)).toBeLessThan(
+      init.mock.invocationCallOrder[0],
+    )
+  })
+
+  it("keeps a geometry chart mounted when the theme changes", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", GEOMETRY)
+
+    mount(http, GEOMETRY.definition)
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(init).toHaveBeenCalledTimes(1)
+    setOption.mockClear()
+
+    act(() => useThemeStore.setState({ isDark: true }))
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(init).toHaveBeenCalledTimes(1)
   })
 })
