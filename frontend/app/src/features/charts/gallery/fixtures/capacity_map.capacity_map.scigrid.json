@@ -9365,6 +9365,8 @@
   }
  ],
  "notes": [],
+ "ordinal": false,
+ "reference": null,
  "title": "Optimal capacity",
  "unit": "MW"
 }

@@ -19,6 +19,14 @@ import { FeedbackDialog } from "./FeedbackDialog"
 
 let http: FetchStub
 
+const SLOW_FIND = { timeout: 5_000 }
+
+// Pastes in one event, since a timed-out test's leftover keystrokes typed into the next test's field.
+async function comment(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.click(screen.getByRole("textbox"))
+  await user.paste(text)
+}
+
 function renderDialog(mode: "server" | "local" = "server", path = "/projects/p1") {
   http.route("/api/v1/feedback", { id: "f1" }, 200)
   return renderApp(<FeedbackDialog request={{ kind: "feedback" }} onOpenChange={() => {}} />, {
@@ -38,7 +46,8 @@ afterEach(() => {
   useActiveSessions.setState({ activeSessions: {} })
 })
 
-describe("FeedbackDialog", () => {
+// The dialog mounts the whole app harness, which can take seconds on a loaded runner.
+describe("FeedbackDialog", { timeout: 15_000 }, () => {
   it("local mode: no Send button; the primary opens a github.com issues URL", async () => {
     const openSpy = vi.fn()
     vi.stubGlobal("open", openSpy)
@@ -46,13 +55,14 @@ describe("FeedbackDialog", () => {
     renderDialog("local")
 
     // The dialog reads the deployment mode from the resolved version, so Send drops out once it lands.
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Send feedback" })).not.toBeInTheDocument(),
+    await waitFor(
+      () => expect(screen.queryByRole("button", { name: "Send feedback" })).not.toBeInTheDocument(),
+      SLOW_FIND,
     )
     const githubButton = screen.getByRole("button", { name: "Open GitHub issue" })
     expect(githubButton).toBeInTheDocument()
 
-    await user.type(screen.getByRole("textbox"), "Something is broken")
+    await comment(user, "Something is broken")
     await user.click(githubButton)
 
     expect(openSpy).toHaveBeenCalledTimes(1)
@@ -64,10 +74,13 @@ describe("FeedbackDialog", () => {
     const user = userEvent.setup()
     renderDialog("server", "/projects/p1/networks/n1")
 
-    await user.type(screen.getByRole("textbox"), "It crashed on load")
+    await comment(user, "It crashed on load")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
-    await vi.waitFor(() => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true))
+    await vi.waitFor(
+      () => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true),
+      SLOW_FIND,
+    )
     const post = apiRequests(http).find((r) => r.method === "POST")
     expect(post?.path).toBe("/api/v1/feedback")
     expect(post?.body).toMatchObject({
@@ -97,10 +110,13 @@ describe("FeedbackDialog", () => {
     const user = userEvent.setup()
     renderDialog("server", "/projects/p1/networks/n1")
 
-    await user.type(screen.getByRole("textbox"), "Session-scoped report")
+    await comment(user, "Session-scoped report")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
-    await vi.waitFor(() => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true))
+    await vi.waitFor(
+      () => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true),
+      SLOW_FIND,
+    )
     const post = apiRequests(http).find((r) => r.method === "POST")
     expect(post?.body).toMatchObject({ context: { session_id: "session-1234-5678" } })
   })
@@ -111,10 +127,13 @@ describe("FeedbackDialog", () => {
     const user = userEvent.setup()
     renderDialog("server", "/projects")
 
-    await user.type(screen.getByRole("textbox"), "Off-project report")
+    await comment(user, "Off-project report")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
-    await vi.waitFor(() => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true))
+    await vi.waitFor(
+      () => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true),
+      SLOW_FIND,
+    )
     const post = apiRequests(http).find((r) => r.method === "POST")
     const context = (post?.body as { context?: Record<string, unknown> } | undefined)?.context
     expect(context).not.toHaveProperty("session_id")
@@ -136,10 +155,13 @@ describe("FeedbackDialog", () => {
     renderDialog("server", "/projects/p1/networks/n1")
 
     await user.click(screen.getByRole("checkbox", { name: "Include page and browser details" }))
-    await user.type(screen.getByRole("textbox"), "Private report")
+    await comment(user, "Private report")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))
 
-    await vi.waitFor(() => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true))
+    await vi.waitFor(
+      () => expect(apiRequests(http).some((r) => r.method === "POST")).toBe(true),
+      SLOW_FIND,
+    )
     const post = apiRequests(http).find((r) => r.method === "POST")
     const context = (post?.body as { context?: Record<string, unknown> } | undefined)?.context
     expect(context).toEqual({ route: "", app_version: "2026.9.0", mode: "server", user_agent: "" })
@@ -155,7 +177,7 @@ describe("FeedbackDialog", () => {
     fireEvent.change(textarea, { target: { value: "x".repeat(9000) } })
     fireEvent.click(screen.getByRole("button", { name: "GitHub issue instead" }))
 
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1), SLOW_FIND)
     expect(openSpy).toHaveBeenCalledTimes(1)
     const [url] = openSpy.mock.calls[0] as [string, string, string]
     expect(url).toBe("https://github.com/lkslab/pypsa-app/issues/new?template=bug.yml")

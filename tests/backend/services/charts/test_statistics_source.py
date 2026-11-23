@@ -12,6 +12,7 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
+    CompareChart,
     StatisticsChart,
     TableChart,
 )
@@ -608,7 +609,7 @@ def test_facet_form_table_marks_the_five_cartesian_forms() -> None:
     assert not any(
         r.facets
         for variant in CHART_VARIANTS
-        if variant not in (StatisticsChart, TableChart)
+        if variant not in (StatisticsChart, CompareChart, TableChart)
         for r in variant.FORMS.values()
     )
 

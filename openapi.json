@@ -1698,6 +1698,7 @@
      "mapping": {
       "attribute": "#/components/schemas/AttributeChart",
       "capacity_map": "#/components/schemas/CapacityMapChart",
+      "compare": "#/components/schemas/CompareChart",
       "conversion_graph": "#/components/schemas/ConversionGraphChart",
       "cost_treemap": "#/components/schemas/CostTreemapChart",
       "geometry": "#/components/schemas/GeometryChart",
@@ -1711,6 +1712,9 @@
     "oneOf": [
      {
       "$ref": "#/components/schemas/StatisticsChart"
+     },
+     {
+      "$ref": "#/components/schemas/CompareChart"
      },
      {
       "$ref": "#/components/schemas/AttributeChart"
@@ -1991,6 +1995,22 @@
       "title": "Notes",
       "type": "array"
      },
+     "ordinal": {
+      "default": false,
+      "title": "Ordinal",
+      "type": "boolean"
+     },
+     "reference": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reference"
+     },
      "title": {
       "title": "Title",
       "type": "string"
@@ -2117,6 +2137,284 @@
      "type"
     ],
     "title": "CompactionPart",
+    "type": "object"
+   },
+   "CompareChart": {
+    "additionalProperties": false,
+    "description": "One metric across two to twelve members, set side by side.",
+    "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "enum": [
+         "sector",
+         "carrier",
+         "bus_carrier",
+         "horizon"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Split into small multiples, one panel per value.",
+      "title": "Facet"
+     },
+     "fold": {
+      "anyOf": [
+       {
+        "maximum": 23.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep the top n series by absolute total and sum the rest into one `Other`.",
+      "title": "Fold"
+     },
+     "form": {
+      "default": "stacked",
+      "enum": [
+       "stacked",
+       "delta",
+       "dots",
+       "lines",
+       "scorecard"
+      ],
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 12,
+      "minItems": 2,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/CompareQuery"
+     },
+     "source": {
+      "const": "compare",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "networks"
+    ],
+    "title": "CompareChart",
+    "type": "object"
+   },
+   "CompareQuery": {
+    "additionalProperties": false,
+    "description": "What each compared member measures and how the members are set side by side.",
+    "properties": {
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep only these bus carriers.",
+      "title": "Bus Carrier"
+     },
+     "by": {
+      "default": "sector",
+      "description": "What the measure splits into; `cost_type` only with `system_cost`.",
+      "enum": [
+       "sector",
+       "carrier",
+       "bus_carrier",
+       "cost_type",
+       "none"
+      ],
+      "title": "By",
+      "type": "string"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep only these carriers.",
+      "title": "Carrier"
+     },
+     "components": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep only these component types.",
+      "title": "Components"
+     },
+     "curve": {
+      "default": "duration",
+      "description": "The curve a `lines` chart draws.",
+      "enum": [
+       "duration",
+       "monthly"
+      ],
+      "title": "Curve",
+      "type": "string"
+     },
+     "direction": {
+      "anyOf": [
+       {
+        "enum": [
+         "supply",
+         "withdrawal",
+         "both"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Which side of the balance, for `energy_balance` only.",
+      "title": "Direction"
+     },
+     "metric": {
+      "default": "system_cost",
+      "description": "The statistic measured in every member.",
+      "enum": [
+       "system_cost",
+       "capex",
+       "installed_capex",
+       "expanded_capex",
+       "overnight_cost",
+       "fom",
+       "optimal_capacity",
+       "installed_capacity",
+       "expanded_capacity",
+       "opex",
+       "supply",
+       "withdrawal",
+       "transmission",
+       "energy_balance",
+       "emissions",
+       "curtailment",
+       "capacity_factor",
+       "revenue",
+       "market_value",
+       "prices"
+      ],
+      "title": "Metric",
+      "type": "string"
+     },
+     "period": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An investment period; each member's last by default.",
+      "title": "Period"
+     },
+     "reference": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The member's record path that changes are measured against; the first member by default.",
+      "title": "Reference"
+     },
+     "relative": {
+      "default": "absolute",
+      "description": "`share` of the member total (stacked only); `change` and `percent_change` against the reference (delta and dots only), the percentage taken of the reference's net total.",
+      "enum": [
+       "absolute",
+       "share",
+       "change",
+       "percent_change"
+      ],
+      "title": "Relative",
+      "type": "string"
+     },
+     "sector": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "Power",
+          "Heat",
+          "Transport",
+          "Industry",
+          "Hydrogen",
+          "Fuels",
+          "Carbon",
+          "Other"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Keep only these sectors.",
+      "title": "Sector"
+     },
+     "storage": {
+      "default": false,
+      "description": "Storage energy in MWh instead of power.",
+      "title": "Storage",
+      "type": "boolean"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnapshotWindow"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Restrict the measure to a snapshot range."
+     }
+    },
+    "title": "CompareQuery",
     "type": "object"
    },
    "ComponentDataResponse": {

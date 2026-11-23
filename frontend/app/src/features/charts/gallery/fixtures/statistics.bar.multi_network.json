@@ -127,6 +127,8 @@
   }
  ],
  "notes": [],
+ "ordinal": false,
+ "reference": null,
  "title": "Installed capacity",
  "unit": "MW"
 }

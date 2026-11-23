@@ -481,6 +481,7 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `quantity.py`: Chart quantities as text, the Python mirror of `compilers/format.ts`.
 - `registry.py`: The source registry: the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache, flattened into the response with its title, directive and lint.
+- `sectors.py`: The sector a carrier belongs to, read off its name, and the sector order.
 - `source.py`: The protocol every chart source satisfies.
 - `titles.py`: A chart's default title, derived from its definition.
 
@@ -500,6 +501,9 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 
 - `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
+- `compare.py`: The `compare` source: one metric across two to twelve members, as a table.
+- `compare_measure.py`: Measuring one member of a comparison as rows of carrier, bus carrier and sector.
+- `compare_scorecard.py`: The scorecard of a comparison: eight fixed indicators down, the members across.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
 - `geometry.py`: The `geometry` source: vector features drawn as polygons, points or lines.

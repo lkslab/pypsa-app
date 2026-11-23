@@ -411,6 +411,19 @@ class RecordReader:
             f"WHERE snapshot IS NULL AND name IN (SELECT name FROM {members})"
         )
 
+    def varying_members(self, component: str, attribute: str) -> frozenset[str]:
+        """The `component` names with a per-snapshot row for `attribute`.
+
+        The long attribute view has no component column, so a name shared across
+        components also matches when another component varies it.
+        """
+        members = self.static_view(component)
+        found = self.query(
+            f"SELECT DISTINCT name FROM {self.attribute_view(attribute)} "  # noqa: S608
+            f"WHERE snapshot IS NOT NULL AND name IN (SELECT name FROM {members})"
+        )
+        return frozenset(found["name"].astype(str))
+
     def relation(self, component: str) -> nw.LazyFrame[Any]:
         """`component`'s static frame as a lazy frame over the cursor, `name` first.
 

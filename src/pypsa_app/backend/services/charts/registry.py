@@ -9,6 +9,7 @@ from pypsa_app.backend.services.charts.currency import letter_currency, letter_n
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
+    compare,
     conversion_graph,
     cost_treemap,
     geometry,
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 _BUILTIN: tuple[ChartSource[Any], ...] = (
     statistics.SOURCE,
+    compare.SOURCE,
     attribute.SOURCE,
     sankey.SOURCE,
     cost_treemap.SOURCE,

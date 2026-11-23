@@ -14,14 +14,16 @@ from pypsa_app.backend.schemas.chart_inputs import (
     GridQuery,
     TableQuery,
 )
-from recordstats import SnapshotWindow, StatisticsParams
+from recordstats import Metric, SnapshotWindow, StatisticsParams
 
 MAX_NETWORKS = 8
+MAX_MEMBERS = 12
 MAX_SERIES = 24
 
 __all__ = [
     "CHART_VARIANTS",
     "FILE_VARIANTS",
+    "MAX_MEMBERS",
     "MAX_NETWORKS",
     "MAX_SERIES",
     "AttributeChart",
@@ -37,6 +39,9 @@ __all__ = [
     "ChartRenderBody",
     "ChartRenderResponse",
     "ChartVariant",
+    "CompareChart",
+    "CompareForm",
+    "CompareQuery",
     "ConversionGraphChart",
     "ConversionGraphQuery",
     "CostTreemapChart",
@@ -58,6 +63,7 @@ __all__ = [
     "SankeyLink",
     "SankeyNode",
     "SankeyQuery",
+    "Sector",
     "StatisticsChart",
     "TableChart",
     "TableData",
@@ -234,6 +240,112 @@ class StatisticsChart(BaseModel):
         default=None,
         description="Mean line and threshold shares on a duration_curve; drawn "
         "by the frontend. Refused on other forms.",
+    )
+
+
+Sector = Literal[
+    "Power", "Heat", "Transport", "Industry", "Hydrogen", "Fuels", "Carbon", "Other"
+]
+CompareForm = Literal["stacked", "delta", "dots", "lines", "scorecard"]
+
+
+class CompareQuery(BaseModel):
+    """What each compared member measures and how the members are set side by side."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    metric: Metric = Field(
+        default="system_cost", description="The statistic measured in every member."
+    )
+    by: Literal["sector", "carrier", "bus_carrier", "cost_type", "none"] = Field(
+        default="sector",
+        description="What the measure splits into; `cost_type` only with "
+        "`system_cost`.",
+    )
+    bus_carrier: str | list[str] | None = Field(
+        default=None, description="Keep only these bus carriers."
+    )
+    carrier: str | list[str] | None = Field(
+        default=None, description="Keep only these carriers."
+    )
+    sector: list[Sector] | None = Field(
+        default=None, description="Keep only these sectors."
+    )
+    components: list[str] | None = Field(
+        default=None, description="Keep only these component types."
+    )
+    direction: Literal["supply", "withdrawal", "both"] | None = Field(
+        default=None,
+        description="Which side of the balance, for `energy_balance` only.",
+    )
+    storage: bool = Field(
+        default=False, description="Storage energy in MWh instead of power."
+    )
+    relative: Literal["absolute", "share", "change", "percent_change"] = Field(
+        default="absolute",
+        description="`share` of the member total (stacked only); `change` and "
+        "`percent_change` against the reference (delta and dots only), the "
+        "percentage taken of the reference's net total.",
+    )
+    reference: str | None = Field(
+        default=None,
+        description="The member's record path that changes are measured "
+        "against; the first member by default.",
+    )
+    curve: Literal["duration", "monthly"] = Field(
+        default="duration", description="The curve a `lines` chart draws."
+    )
+    window: SnapshotWindow | None = Field(
+        default=None, description="Restrict the measure to a snapshot range."
+    )
+    period: int | None = Field(
+        default=None,
+        description="An investment period; each member's last by default.",
+    )
+
+
+class CompareChart(BaseModel):
+    """One metric across two to twelve members, set side by side."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "One metric across members. `networks` holds two to twelve members in "
+        "order; the first is the reference unless `query.reference` names "
+        "another."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "stacked": FormRule(
+            description="One stacked bar per member, split by `query.by`.",
+            facets=True,
+        ),
+        "delta": FormRule(
+            description="Each member's difference to the reference, split by "
+            "`query.by`.",
+            facets=True,
+        ),
+        "dots": FormRule(description="One dot per member for each part of `query.by`."),
+        "lines": FormRule(
+            description=f"One curve per member over time. {_TIME_NEEDED}",
+            needs_time=True,
+        ),
+        "scorecard": FormRule(description="The members' totals as a table of numbers."),
+    }
+
+    source: Literal["compare"]
+    form: CompareForm = "stacked"
+    query: CompareQuery = Field(default_factory=CompareQuery)
+    networks: list[str] = Field(min_length=2, max_length=MAX_MEMBERS)
+    facet: Literal["sector", "carrier", "bus_carrier", "horizon"] | None = Field(
+        default=None,
+        description="Split into small multiples, one panel per value.",
+    )
+    fold: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_SERIES - 1,
+        description="Keep the top n series by absolute total and sum the rest "
+        "into one `Other`.",
     )
 
 
@@ -451,6 +563,7 @@ def is_file_bound(
 # The `type` statement gives the union one `ChartDefinition` component.
 type ChartDefinition = Annotated[
     StatisticsChart
+    | CompareChart
     | AttributeChart
     | SankeyChart
     | CostTreemapChart
@@ -465,6 +578,7 @@ type ChartDefinition = Annotated[
 # The variant classes, so `DESCRIPTION`, `FORMS` and `networks` read off them typed.
 type ChartVariant = type[
     StatisticsChart
+    | CompareChart
     | AttributeChart
     | SankeyChart
     | CostTreemapChart
@@ -477,6 +591,7 @@ type ChartVariant = type[
 
 CHART_VARIANTS: tuple[ChartVariant, ...] = (
     StatisticsChart,
+    CompareChart,
     AttributeChart,
     SankeyChart,
     CostTreemapChart,
@@ -630,6 +745,14 @@ class ChartPayload(BaseModel):
     title: str | None = None
     notes: list[str] = Field(default_factory=list)
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
+    reference: str | None = Field(
+        default=None, description="A compare chart's reference member (its id)."
+    )
+    ordinal: bool = Field(
+        default=False,
+        description="A compare chart's members have distinct horizons rising in "
+        "member order.",
+    )
 
 
 class ChartRenderBody(BaseModel):
@@ -671,6 +794,8 @@ class ChartRenderResponse(BaseModel):
     unit: str | None = None
     notes: list[str] = Field(default_factory=list)
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
+    reference: str | None = None
+    ordinal: bool = False
     networks: list[ChartNetwork]
     title: str
     credit: str | None = None

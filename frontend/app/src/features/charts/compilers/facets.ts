@@ -34,15 +34,23 @@ import type {
   TablePayload,
 } from "./types"
 
-export const FACET_FORMS = ["bar", "stacked_bar", "line", "area", "duration_curve"] as const
+export const FACET_FORMS = [
+  "bar",
+  "stacked_bar",
+  "stacked",
+  "delta",
+  "line",
+  "area",
+  "duration_curve",
+] as const
 export type FacetForm = (typeof FACET_FORMS)[number]
 
 export const isFacetForm = (form: string): form is FacetForm =>
   (FACET_FORMS as readonly string[]).includes(form)
 
-const BAR_FORMS: readonly FacetForm[] = ["bar", "stacked_bar"]
+const BAR_FORMS: readonly FacetForm[] = ["bar", "stacked_bar", "stacked", "delta"]
 /** Forms whose value axis must include zero. */
-const ZERO_FORMS: readonly FacetForm[] = ["bar", "stacked_bar", "area"]
+const ZERO_FORMS: readonly FacetForm[] = ["bar", "stacked_bar", "stacked", "delta", "area"]
 
 export const TITLE_PX = 24
 export const UNIT_PX = 20
@@ -157,7 +165,7 @@ export function compileFacets(
 
   const plotWidth = Math.round((width * (100 / cols - RIGHT_PCT)) / 100)
   // Categories and the bar orientation come from the whole table, so panels compare.
-  const stacked = form === "stacked_bar"
+  const stacked = form === "stacked_bar" || form === "stacked" || form === "delta"
   const layout = BAR_FORMS.includes(form) ? barLayout(data, enc, style.nameFor) : undefined
   const categories = enc.time ? undefined : xLabels(data, enc)
   const horizontal = layout?.horizontal ?? false

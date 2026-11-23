@@ -56,7 +56,10 @@ describe("chartStyle", () => {
 
   it("prefers the record to the token, and hashes when neither knows the carrier", () => {
     const style = chartStyle(
-      payload({ solar: { color: "#000000", nice_name: "Sun" }, mystery: { color: "nan" } }),
+      payload({
+        solar: { color: "#000000", nice_name: "Sun" },
+        mystery: { color: "nan" },
+      }),
       false,
     )
     expect(style.colorFor("solar", "carrier")).toBe("#000000")
@@ -86,4 +89,37 @@ describe("chartStyle", () => {
     const style = chartStyle({ carriers: undefined, networks: [] }, false)
     expect(style.colorFor("onwind", "carrier")).toBe(CARRIER_TOKENS.onwind.color)
   })
+})
+
+describe("chartStyle on ordinal members", () => {
+  const members = ["a", "b", "c", "d", "e"].map((id) => ({
+    id,
+    name: id.toUpperCase(),
+  }))
+
+  it("steps the network colours along the sequential ramp by member index", () => {
+    const theme = chartTheme(false)
+    const style = chartStyle({ carriers: {}, networks: members, ordinal: true }, false)
+    const colours = members.map((m) => style.colorFor(m.id, "network"))
+    expect(colours[0]).toBe(theme.sequential[0])
+    expect(colours[4]).toBe(theme.sequential[theme.sequential.length - 1])
+    expect(new Set(colours).size).toBe(5)
+    expect(colours.every((c) => theme.sequential.includes(c))).toBe(true)
+  })
+
+  it("keeps the palette when the members are not ordinal", () => {
+    const style = chartStyle({ carriers: {}, networks: members, ordinal: false }, false)
+    expect(style.colorFor("b", "network")).toBe(chartTheme(false).categorical[1])
+  })
+
+  it.each([false, true])(
+    "colours sectors from the theme, else from the slot palette (dark: %s)",
+    (isDark) => {
+      const theme = chartTheme(isDark)
+      const style = chartStyle({ carriers: {}, networks: members }, isDark)
+      expect(style.colorFor("Heat", "sector")).toBe(theme.sectors.Heat)
+      expect(style.colorFor("Power", "sector")).toBe(theme.sectors.Power)
+      expect(style.colorFor("Mystery", "sector")).toBe(theme.categorical[0])
+    },
+  )
 })

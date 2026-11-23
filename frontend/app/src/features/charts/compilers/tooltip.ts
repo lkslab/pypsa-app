@@ -6,10 +6,11 @@ import type {
 } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { ChartStyle } from "../style"
+import { CHANGE, NETWORK, PERCENT } from "./compare"
 import { quantityParts } from "./format"
-import { seriesDimension, xDimension } from "./series"
+import { columnIndex, finite, label, seriesDimension, TOTAL, VALUE, xDimension } from "./series"
 import { tooltipCard } from "./theme"
-import type { Encoding } from "./types"
+import type { Encoding, TablePayload } from "./types"
 
 export type TooltipParams = DefaultLabelFormatterCallbackParams
 
@@ -51,12 +52,16 @@ export interface AxisTooltipSpec {
   unit: string | null | undefined
   /** Where the number sits in a point's value when it is a pair or triple. */
   valueIndex: number
+  /** An extra line of HTML after a point's value, empty for none. */
+  extra?: (p: TooltipParams) => string
 }
 
 export function axisTooltip(spec: AxisTooltipSpec): TooltipComponentOption {
   const text = (p: TooltipParams) => {
     const name = escapeHtml(spec.series(p))
-    return `${marker(p)}${name ? `${name} ` : ""}${formatValue(numberAt(p, spec.valueIndex), spec.unit)}`
+    const line = `${marker(p)}${name ? `${name} ` : ""}${formatValue(numberAt(p, spec.valueIndex), spec.unit)}`
+    const extra = spec.extra?.(p)
+    return extra ? `${line} ${extra}` : line
   }
   // The mount bolds the row whose data-series matches the hovered series.
   const row = (p: TooltipParams) => `<div data-series="${p.seriesIndex}">${text(p)}</div>`
@@ -87,6 +92,83 @@ export function itemTooltip(
   }
 }
 
+/** The change against the reference with its percent, or a dash for a missing change. */
+export function changeLine(
+  change: number | null,
+  percent: number | null,
+  unit: string | null | undefined,
+  referenceName: string,
+): string {
+  const sign = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "")
+  const head = `vs ${escapeHtml(referenceName)}`
+  if (change === null || !Number.isFinite(change)) return `${head} <b>–</b>`
+  const amount = `${sign(change)}${formatValue(Math.abs(change), unit)}`
+  const share =
+    percent !== null && Number.isFinite(percent)
+      ? ` (${sign(percent)}${Math.abs(percent).toFixed(1)}%)`
+      : ""
+  return `${head} ${amount}${share}`
+}
+
+/** What a table tooltip needs to say how a member differs from the reference. */
+export interface ReferenceTooltip {
+  name: string
+  /** The change and its percent for a member's value in a group, null for the reference itself or a missing row. */
+  changeFor: (
+    member: string,
+    group: string,
+  ) => { change: number | null; percent: number | null } | null
+}
+
+/**
+ * The reference lookup of a compare table, undefined without a reference.
+ */
+export function referenceTooltip(
+  payload: Pick<TablePayload, "data" | "reference" | "unit">,
+  style: ChartStyle,
+): ReferenceTooltip | undefined {
+  const reference = payload.reference
+  if (!reference) return undefined
+  const { data } = payload
+  const enc = data.encoding
+  const memberFirst = enc.x === NETWORK
+  const groupColumn = memberFirst ? enc.series : enc.x
+  const network = columnIndex(data, NETWORK)
+  const group = groupColumn ? columnIndex(data, groupColumn) : -1
+  const value = columnIndex(data, VALUE)
+  const changeAt = data.columns.indexOf(CHANGE)
+  const percentUnit = payload.unit === PERCENT
+  const rowOf = (member: string, name: string) =>
+    data.rows.find(
+      (row) => label(row[network]) === member && (group < 0 || label(row[group]) === name),
+    )
+  return {
+    name: style.nameFor(reference, NETWORK),
+    changeFor(member, name) {
+      if (member === reference) return null
+      const row = rowOf(member, group < 0 ? TOTAL : name)
+      if (!row) return null
+      const mine = finite(row[value])
+      if (changeAt >= 0) {
+        const change = finite(row[changeAt])
+        if (change === null || percentUnit || mine === null) return { change, percent: null }
+        const base = mine - change
+        return {
+          change,
+          percent: base === 0 ? null : (change / Math.abs(base)) * 100,
+        }
+      }
+      const base = finite(rowOf(reference, name)?.[value] ?? null) ?? 0
+      if (mine === null) return null
+      const change = mine - base
+      return {
+        change,
+        percent: base === 0 || percentUnit ? null : (change / Math.abs(base)) * 100,
+      }
+    },
+  }
+}
+
 /** The x label of a time point: its ISO stamp, date and time apart. */
 function timeLabel(p: TooltipParams): string {
   const value = p.value
@@ -101,9 +183,11 @@ export function tableTooltip(
   unit: string | null | undefined,
   pointer: AxisTooltipSpec["pointer"],
   header?: AxisTooltipSpec["header"],
+  reference?: ReferenceTooltip,
 ): TooltipComponentOption {
   const x = xDimension(enc)
   const series = seriesDimension(enc)
+  const memberFirst = enc.x === NETWORK
   return axisTooltip({
     theme: style.theme,
     pointer,
@@ -111,5 +195,13 @@ export function tableTooltip(
     series: (p) => (enc.series ? style.nameFor(p.seriesName ?? "", series) : ""),
     unit,
     valueIndex: 1,
+    extra: reference
+      ? (p) => {
+          const member = memberFirst ? p.name : (p.seriesName ?? "")
+          const group = memberFirst ? (p.seriesName ?? "") : p.name
+          const found = reference.changeFor(member, group || TOTAL)
+          return found ? changeLine(found.change, found.percent, unit, reference.name) : ""
+        }
+      : undefined,
   })
 }

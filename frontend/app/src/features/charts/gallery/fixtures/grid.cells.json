@@ -113,6 +113,8 @@
  },
  "networks": [],
  "notes": [],
+ "ordinal": false,
+ "reference": null,
  "title": "Wind capacity factor",
  "unit": "1"
 }

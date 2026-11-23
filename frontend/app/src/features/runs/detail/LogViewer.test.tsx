@@ -42,27 +42,37 @@ async function stream(frames: string[], opts: { done?: boolean } = {}) {
 
 const lastLine = (text: string) => screen.findByText(text)
 
-describe("LogViewer row identity across ring-buffer drops", () => {
-  it("keeps a surviving line in its own node when the buffer drops its head", async () => {
-    render(tab("r1"))
-    // A full 5000-line buffer, then one more line: alpha drops, bravo survives.
-    await stream([
-      ["alpha", "bravo", ...Array.from({ length: 4998 }, (_, i) => `fill${i}`)].join("\n"),
-    ])
-    const bravoNode = await screen.findByText("bravo")
+// A loaded CI runner took over 5 s to render a full 5000-line buffer in jsdom.
+const FULL_BUFFER = { timeout: 30_000 }
+const FULL_BUFFER_FIND = { timeout: 10_000 }
 
-    await act(async () => source().emitRaw("message", "foxtrot"))
-    expect(await lastLine("foxtrot")).toBeInTheDocument()
-    expect(screen.queryByText("alpha")).not.toBeInTheDocument()
-    expect(screen.getByText("bravo")).toBe(bravoNode)
-  })
+describe("LogViewer row identity across ring-buffer drops", () => {
+  it(
+    "keeps a surviving line in its own node when the buffer drops its head",
+    FULL_BUFFER,
+    async () => {
+      render(tab("r1"))
+      // A full 5000-line buffer, then one more line: alpha drops, bravo survives.
+      await stream([
+        ["alpha", "bravo", ...Array.from({ length: 4998 }, (_, i) => `fill${i}`)].join("\n"),
+      ])
+      const bravoNode = await screen.findByText("bravo", {}, FULL_BUFFER_FIND)
+
+      await act(async () => source().emitRaw("message", "foxtrot"))
+      expect(await screen.findByText("foxtrot", {}, FULL_BUFFER_FIND)).toBeInTheDocument()
+      expect(screen.queryByText("alpha")).not.toBeInTheDocument()
+      expect(screen.getByText("bravo")).toBe(bravoNode)
+    },
+  )
 })
 
 describe("LogViewer truncation notice", () => {
-  it("shows the notice when lines were dropped", async () => {
+  it("shows the notice when lines were dropped", FULL_BUFFER, async () => {
     render(tab("r1"))
     await stream([Array.from({ length: 5120 }, (_, i) => `l${i}`).join("\n")])
-    expect(await screen.findByText(/120 earlier lines dropped from this view/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/120 earlier lines dropped from this view/, {}, FULL_BUFFER_FIND),
+    ).toBeInTheDocument()
   })
 
   it("shows no notice when nothing was dropped", async () => {
