@@ -384,7 +384,7 @@ async def test_place_charts_returns_the_placed_entries_and_one_part_each(
     items = [PlaceItem(definition=_definition()), PlaceItem(definition=_definition())]
 
     result = await charts_tools.place_charts(
-        run_context(deps), "results/base.record", items
+        run_context(deps), items, network="results/base.record"
     )
 
     assert stub.args[2:5] == ("network", "results/base.record", items)
@@ -414,12 +414,58 @@ async def test_place_charts_refusal_is_an_error_with_no_part(
     )
 
     result = await charts_tools.place_charts(
-        run_context(deps), "n", [PlaceItem(definition=_definition())]
+        run_context(deps), [PlaceItem(definition=_definition())], network="n"
     )
 
     assert "error" in result
     declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
     assert ref_parts(declared, result) == []
+
+
+async def test_place_charts_on_a_run_carries_the_run_scope(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceItem
+    from pypsa_app.backend.services import boards
+
+    placed = [
+        PlacedEntry(entry_id="e0", title="T", gist=None, origin="asked", existing=False)
+    ]
+    stub = stub_service(monkeypatch, boards, "place_charts", returns=placed)
+    run_id = "11111111-2222-3333-4444-555555555555"
+    items = [PlaceItem(definition=_definition())]
+
+    result = await charts_tools.place_charts(
+        run_context(deps), items, run=run_id.upper()
+    )
+
+    assert stub.args[2:5] == ("run", run_id, items)
+    assert result["placed"][0]["scope_kind"] == "run"
+    assert result["placed"][0]["scope_id"] == run_id
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    (part,) = ref_parts(declared, result)
+    assert part.part.scope_kind == "run"  # type: ignore[union-attr]
+    assert part.part.scope_id == run_id  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [{}, {"network": "n", "run": "11111111-2222-3333-4444-555555555555"}],
+)
+async def test_place_charts_needs_exactly_one_target(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, targets: dict[str, str]
+) -> None:
+    from pypsa_app.backend.schemas.boards import PlaceItem
+    from pypsa_app.backend.services import boards
+
+    stub = stub_service(monkeypatch, boards, "place_charts", returns=[])
+
+    result = await charts_tools.place_charts(
+        run_context(deps), [PlaceItem(definition=_definition())], **targets
+    )
+
+    assert "error" in result
+    assert stub.calls == []
 
 
 _FILE_DEFINITION = {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}

@@ -3,6 +3,7 @@
 import uuid
 
 import pytest
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.agent import runs_tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
@@ -13,6 +14,7 @@ from pypsa_app.backend.errors import (
     NotFoundError,
     UnprocessableError,
 )
+from pypsa_app.backend.models import Project, Run
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
@@ -29,6 +31,7 @@ from tests.support.agent import (
     run_context,
     tool_names,
 )
+from tests.support.agent_monitors import add_run
 from tests.support.agent_services import (
     STARTED,
     Stub,
@@ -36,6 +39,7 @@ from tests.support.agent_services import (
     stub_workflow,
 )
 
+RUN_ID = "11111111-2222-3333-4444-555555555555"
 MONITOR_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 
 
@@ -63,6 +67,12 @@ def _monitor(
 
 def _cloned() -> AgentWorkflowClonedResponse:
     return AgentWorkflowClonedResponse(monitor_id=MONITOR_ID)
+
+
+@pytest.fixture(autouse=True)
+def board_run(engine_db: Session, deps: TurnDeps, project_row: Project) -> Run:
+    """The project's run behind `RUN_ID`, so its board reads empty."""
+    return add_run(engine_db, project=project_row, run_id=uuid.UUID(RUN_ID))
 
 
 def _view(monkeypatch: pytest.MonkeyPatch, **fields: object) -> Stub:
@@ -95,7 +105,7 @@ def _arm(deps: TurnDeps, *run_ids: str) -> None:
 async def test_run_config_dispatches_and_returns_reference(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     dispatch = stub_service(
         monkeypatch,
         turn_actions,
@@ -191,7 +201,7 @@ async def test_run_config_dispatches_targets_and_args_without_exec(
 async def test_get_run_status_passes_through_fields(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     view = stub_service(
         monkeypatch,
         turn_actions,
@@ -218,11 +228,59 @@ async def test_get_run_status_passes_through_fields(
     assert result["failed_jobs"][0]["traceback"] == "Traceback"
 
 
+async def test_get_run_status_lists_the_runs_board(
+    engine_db: Session,
+    deps: TurnDeps,
+    project_row: Project,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pypsa_app.backend.models import BoardEntry
+    from pypsa_app.backend.services.boards.merge import fingerprint
+    from pypsa_app.backend.services.charts.definition import parse_definition
+
+    run_id = RUN_ID
+    _view(monkeypatch)
+    definition = parse_definition(
+        {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}
+    )
+    row = BoardEntry(
+        project_id=project_row.id,
+        scope_kind="run",
+        scope_id=run_id,
+        position=0,
+        origin="asked",
+        definition=definition.model_dump(mode="json"),
+        fingerprint=fingerprint(definition),
+    )
+    engine_db.add(row)
+    engine_db.commit()
+
+    result = await runs_tools.get_run_status(run_context(deps), run_id)
+
+    assert result["board"] == [
+        {"entry_id": str(row.id), "title": "Grid", "origin": "asked"}
+    ]
+
+
+async def test_get_run_status_fails_when_the_board_read_fails(
+    engine_db: Session, deps: TurnDeps, board_run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _view(monkeypatch)
+    # The run is gone by the time its board is read.
+    engine_db.delete(board_run)
+    engine_db.commit()
+
+    result = await runs_tools.get_run_status(run_context(deps), RUN_ID)
+
+    assert "not found" in result["error"]
+    assert "board" not in result
+
+
 async def test_get_run_status_monitored_and_running_halts(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A monitored running run halts instead of reporting, so the model won't poll."""
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     deps.monitors = MonitorContext(
         armed=[
             ArmedMonitor(
@@ -245,7 +303,7 @@ async def test_get_run_status_monitored_and_running_halts(
 async def test_get_run_status_first_watched_read_is_free_then_halts(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     _arm(deps, run_id)
     _view(monkeypatch, status="RUNNING")
 
@@ -262,10 +320,14 @@ async def test_get_run_status_first_watched_read_is_free_then_halts(
 
 
 async def test_get_run_status_each_watched_run_gets_one_free_read(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session,
+    deps: TurnDeps,
+    project_row: Project,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    a = "11111111-2222-3333-4444-555555555555"
+    a = RUN_ID
     b = "66666666-2222-3333-4444-555555555555"
+    add_run(engine_db, project=project_row, run_id=uuid.UUID(b))
     _arm(deps, a, b)
     _view(monkeypatch, status="RUNNING")
 
@@ -279,7 +341,7 @@ async def test_get_run_status_each_watched_run_gets_one_free_read(
 async def test_get_run_status_forwards_log_lines(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     view = _view(monkeypatch, status="FAILED")
 
     await runs_tools.get_run_status(run_context(deps), run_id, log_lines=40)
@@ -291,7 +353,7 @@ async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The match keys off the run's own id, so a differently-cased id still halts."""
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     noncanonical = run_id.upper()
     deps.monitors = MonitorContext(
         armed=[
@@ -316,7 +378,7 @@ async def test_get_run_status_unmonitored_and_running_hints_without_halting(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unmonitored running run stays reportable and points at monitor()."""
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     _view(monkeypatch, status="RUNNING", error=None)
 
     result = await runs_tools.get_run_status(run_context(deps), run_id)
@@ -329,7 +391,7 @@ async def test_get_run_status_passive_never_halts_or_points_at_monitor(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A subagent's read of a monitored running run neither halts nor hints."""
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     deps.monitors = MonitorContext(
         armed=[
             ArmedMonitor(
@@ -352,7 +414,7 @@ async def test_get_run_status_passive_never_halts_or_points_at_monitor(
 async def test_get_run_status_terminal_neither_halts_nor_hints(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     deps.monitors = MonitorContext(
         armed=[
             ArmedMonitor(
@@ -375,7 +437,7 @@ async def test_get_run_status_terminal_neither_halts_nor_hints(
 async def test_get_run_status_surfaces_404_as_readable_error(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     stub_service(
         monkeypatch,
         turn_actions,
@@ -674,7 +736,7 @@ async def test_clone_workflow_visible_without_exec_config(deps: TurnDeps) -> Non
 async def test_cancel_run_returns_the_body_and_never_halts(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     cancel = stub_service(
         monkeypatch,
         turn_actions,
@@ -699,7 +761,7 @@ async def test_cancel_run_returns_the_body_and_never_halts(
 async def test_cancel_run_refusal_comes_back_as_an_error(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = "11111111-2222-3333-4444-555555555555"
+    run_id = RUN_ID
     stub_service(
         monkeypatch,
         turn_actions,

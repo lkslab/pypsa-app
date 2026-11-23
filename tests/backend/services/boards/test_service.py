@@ -2,25 +2,27 @@
 
 from __future__ import annotations
 
+import os
+import uuid
 from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
-from pypsa_app.backend.models import BoardEntry, ProjectRole
+from pypsa_app.backend.models import BoardEntry, ProjectRole, Run, RunStatus
 from pypsa_app.backend.schemas.boards import PlaceItem
 from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.boards.merge import fingerprint
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.workdir.record import record_version
+from tests.support.door import add_live_run
 from tests.support.networks import add_project_record, example_network, solved
-from tests.support.users import admin_user, editor_access
+from tests.support.users import add_project, admin_user, editor_access
+from tests.support.workdir import put_file
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.schemas.boards import Board, BoardFigure
@@ -269,7 +271,7 @@ def test_placing_a_file_bound_chart_is_a_422(scope: Scope) -> None:
         )
     )
 
-    with pytest.raises(UnprocessableError, match="lives in chat and reports"):
+    with pytest.raises(UnprocessableError, match="run="):
         scope.place(PlaceItem(definition=variant(scope)), item)
 
     assert scope.rows() == []
@@ -292,3 +294,191 @@ def test_a_viewer_gets_403_on_every_write(scope: Scope) -> None:
         with pytest.raises(ForbiddenError):
             call()
     assert scope.rows() == []
+
+
+class RunScope:
+    """A finished run on a project with small input files in its workdir."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+        self.project = add_project(db, admin_user(db))
+        self.editor: Access = editor_access(self.project)
+        self.viewer: Access = editor_access(self.project, role=ProjectRole.VIEWER)
+        run = Run(
+            id=uuid.uuid4(),
+            project_id=self.project.id,
+            workflow="wf",
+            configfile="config/test.yaml",
+            status=RunStatus.COMPLETED,
+        )
+        db.add(run)
+        db.commit()
+        self.run_id = str(run.id)
+
+    def board(self, access: Access | None = None, run_id: str | None = None) -> Board:
+        return boards.board(
+            self.db, access or self.editor, "run", run_id or self.run_id
+        )
+
+    def place(self, *items: PlaceItem) -> list[boards.PlacedEntry]:
+        return boards.place_charts(
+            self.db, self.editor, "run", self.run_id, list(items), None
+        )
+
+    def rows(self) -> list[BoardEntry]:
+        self.db.expire_all()
+        return list(self.db.scalars(select(BoardEntry).order_by(BoardEntry.position)))
+
+
+@pytest.fixture
+def run_scope(db: Session) -> RunScope:
+    return RunScope(db)
+
+
+def grid(path: str = "data/buses.csv") -> ChartDefinition:
+    return parse_definition({"source": "grid", "query": {}, "files": [path]})
+
+
+def test_an_empty_run_board(run_scope: RunScope) -> None:
+    board = run_scope.board()
+
+    assert (board.scope_kind, board.scope_id) == ("run", run_scope.run_id)
+    assert board.name == "config/test.yaml"
+    assert board.figures == []
+    assert board.hidden == []
+    assert board.skipped == []
+
+
+def test_a_run_placement_appends_in_position_order(run_scope: RunScope) -> None:
+    put_file(run_scope.project, "data/a.csv")
+    put_file(run_scope.project, "data/b.csv")
+
+    run_scope.place(PlaceItem(definition=grid("data/a.csv")))
+    run_scope.place(PlaceItem(definition=grid("data/b.csv")))
+
+    figures = run_scope.board().figures
+    assert [f.definition.model_dump()["files"] for f in figures] == [
+        ["data/a.csv"],
+        ["data/b.csv"],
+    ]
+    assert {f.origin for f in figures} == {"asked"}
+
+
+def test_a_network_bound_item_on_a_run_is_refused_with_nothing_written(
+    run_scope: RunScope, scope: Scope
+) -> None:
+    put_file(run_scope.project, "data/a.csv")
+    network_item = PlaceItem(definition=variant(scope))
+
+    with pytest.raises(UnprocessableError, match="file-bound"):
+        run_scope.place(PlaceItem(definition=grid("data/a.csv")), network_item)
+
+    assert run_scope.rows() == []
+
+
+def test_a_file_bound_item_on_a_network_is_refused_pointing_at_run(
+    scope: Scope,
+) -> None:
+    item = PlaceItem(definition=grid())
+
+    with pytest.raises(UnprocessableError, match="run="):
+        scope.place(PlaceItem(definition=variant(scope)), item)
+
+    assert scope.rows() == []
+
+
+def test_a_missing_file_is_a_404_naming_item_and_path_and_writes_nothing(
+    run_scope: RunScope,
+) -> None:
+    put_file(run_scope.project, "data/a.csv")
+
+    with pytest.raises(NotFoundError, match=r"Item 1.*data/none\.csv"):
+        run_scope.place(
+            PlaceItem(definition=grid("data/a.csv")),
+            PlaceItem(definition=grid("data/none.csv")),
+        )
+
+    assert run_scope.rows() == []
+
+
+def test_a_file_a_live_run_may_still_write_is_accepted(run_scope: RunScope) -> None:
+    add_live_run(run_scope.db, run_scope.project)
+
+    run_scope.place(PlaceItem(definition=grid("far/x.nc")))
+
+    assert len(run_scope.board().figures) == 1
+
+
+def test_replacing_by_row_id_keeps_the_position(run_scope: RunScope) -> None:
+    for name in ("a", "b"):
+        put_file(run_scope.project, f"data/{name}.csv")
+        run_scope.place(PlaceItem(definition=grid(f"data/{name}.csv")))
+    first = run_scope.board().figures[0]
+    put_file(run_scope.project, "data/c.csv")
+
+    run_scope.place(PlaceItem(definition=grid("data/c.csv"), replace=first.entry_id))
+
+    figures = run_scope.board().figures
+    assert [f.definition.model_dump()["files"] for f in figures] == [
+        ["data/c.csv"],
+        ["data/b.csv"],
+    ]
+    assert figures[0].entry_id == first.entry_id
+    assert figures[0].origin == "adjusted"
+
+
+def test_remove_deletes_the_row_and_restore_is_a_404(run_scope: RunScope) -> None:
+    put_file(run_scope.project, "data/a.csv")
+    [placed] = run_scope.place(PlaceItem(definition=grid("data/a.csv")))
+
+    after = boards.remove_entry(
+        run_scope.db, run_scope.editor, "run", run_scope.run_id, placed.entry_id
+    )
+
+    assert after.figures == []
+    assert run_scope.rows() == []
+    with pytest.raises(NotFoundError):
+        boards.restore_entry(
+            run_scope.db, run_scope.editor, "run", run_scope.run_id, "anything"
+        )
+
+
+def test_the_run_version_follows_a_bound_files_size_and_mtime(
+    run_scope: RunScope,
+) -> None:
+    path = put_file(run_scope.project, "data/a.csv", b"one")
+    run_scope.place(PlaceItem(definition=grid("data/a.csv")))
+    before = run_scope.board().version
+    assert run_scope.board().version == before
+
+    path.write_bytes(b"three")
+    after_size = run_scope.board().version
+    os.utime(path, ns=(1, 1))
+    after_mtime = run_scope.board().version
+
+    assert len({before, after_size, after_mtime}) == 3
+
+
+def test_a_run_the_project_does_not_have_is_a_404(
+    run_scope: RunScope, db: Session
+) -> None:
+    other = RunScope(db)
+
+    with pytest.raises(NotFoundError):
+        run_scope.board(run_id=other.run_id)
+    with pytest.raises(NotFoundError):
+        run_scope.board(run_id="not-a-uuid")
+
+
+def test_a_viewer_reads_a_run_board_but_cannot_write(run_scope: RunScope) -> None:
+    run_scope.board(run_scope.viewer)
+
+    with pytest.raises(ForbiddenError):
+        boards.place_charts(
+            run_scope.db,
+            run_scope.viewer,
+            "run",
+            run_scope.run_id,
+            [PlaceItem(definition=grid())],
+            None,
+        )

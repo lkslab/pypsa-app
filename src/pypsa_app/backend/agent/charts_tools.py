@@ -4,7 +4,7 @@
 the presets come from `services/charts/presets.py`.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from annotated_types import MaxLen
 from pydantic_ai import RunContext
@@ -13,8 +13,9 @@ from pydantic_ai.toolsets import FunctionToolset
 from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.agent import ChartPart, ChartRefPart
-from pypsa_app.backend.schemas.boards import PlaceItem
+from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceItem, ScopeKind
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     MAX_NETWORKS,
@@ -29,6 +30,11 @@ from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.presets import presets_prose
 from pypsa_app.backend.services.charts.render import render_chart_request
 from recordstats import METRICS
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.services.access.policy import Access
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="charts", max_retries=3)
 
@@ -189,27 +195,47 @@ async def describe_file(ctx: RunContext[TurnDeps], path: str) -> dict[str, Any]:
 
 @effects.tool(toolset, touches=frozenset({"boards"}), part=ChartRefPart)
 async def place_charts(
-    ctx: RunContext[TurnDeps], network: str, items: list[PlaceItem]
+    ctx: RunContext[TurnDeps],
+    items: list[PlaceItem],
+    network: str | None = None,
+    run: str | None = None,
 ) -> dict[str, Any]:
-    """Put figures on a network's board, where the user finds them again.
+    """Put figures on a network's or a run's board, where the user finds them again.
 
-    `network` is the record path from list_networks. Each item is a
-    `definition` (as for create_chart, over that network), an optional
-    `caption`, and an optional `replace`: the entry id of a figure on the
-    board to swap this one in for (a catalogue slug or a uuid from
-    describe_network). Placing a definition already on the board is a no-op
+    Give exactly one target. `network` is the record path from list_networks.
+    `run` is a run's uuid: its Inputs board takes file-bound definitions only
+    (as create_chart returns for a file), and a network's board refuses them.
+    Each item is a `definition` (as for create_chart), an optional `caption`,
+    and an optional `replace`: the entry id of a figure on the board to swap
+    this one in for (on a network a catalogue slug or a uuid from
+    describe_network; on a run the `entry_id` from `get_run_status`'s board).
+    A run's file may still be remote or arriving; the figure shows its state
+    until the file lands. Placing a definition already on the board is a no-op
     that returns the existing entry with `existing` true. The batch is all or
     none: a refusal names the item to fix and nothing is placed. Each placed
     entry shows in chat as a card opening it on the board.
     """
+
+    def place(
+        db: "Session", access: "Access"
+    ) -> tuple[ScopeKind, str, list[PlacedEntry]]:
+        kind: ScopeKind
+        match (network, run):
+            case (str(), None):
+                kind, scope_id = "network", network
+            case (None, str()):
+                kind, scope_id = "run", str(calls.uuid_arg(run, "run"))
+            case _:
+                msg = "give exactly one of network and run"
+                raise UnprocessableError(msg)
+        placed = boards.place_charts(
+            db, access, kind, scope_id, items, ctx.deps.message_id
+        )
+        return kind, scope_id, placed
+
     try:
-        placed = await calls.call(
-            ctx.deps,
-            lambda db, access: boards.place_charts(
-                db, access, "network", network, items, ctx.deps.message_id
-            ),
-            action="place_charts",
-            write=True,
+        kind, scope_id, placed = await calls.call(
+            ctx.deps, place, action="place_charts", write=True
         )
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
@@ -218,8 +244,8 @@ async def place_charts(
         "placed": [
             {
                 "project_id": project_id,
-                "scope_kind": "network",
-                "scope_id": network,
+                "scope_kind": kind,
+                "scope_id": scope_id,
                 **p.model_dump(mode="json"),
             }
             for p in placed

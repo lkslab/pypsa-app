@@ -1042,3 +1042,90 @@ async def test_a_bucket_hash_obeys_the_size_caps(shared) -> None:
 
     assert state.state == "remote"
     assert not content_store().holds(sha(data))
+
+
+def test_peek_a_hub_file_is_present_with_size_and_mtime(door) -> None:
+    db, project, _ = door
+    put_file(project, "here.csv", b"hub")
+
+    [state] = files.peek(db, project, ["./here.csv"])
+
+    assert state == files.FileState(
+        "here.csv",
+        "present",
+        size=3,
+        mtime_ns=(project_dir(project) / "here.csv").stat().st_mtime_ns,
+    )
+    assert "mtime_ns" not in files._state_body(state)
+
+
+async def test_peek_a_live_run_makes_every_other_path_live(door) -> None:
+    db, project, fake = door
+    put_file(project, "here.csv")
+    await index_remote(db, project, fake, {"far.nc": b"far"})
+    run = add_live_run(db, project)
+
+    result = files.peek(db, project, ["here.csv", "far.nc", "none.nc"])
+
+    assert [(s.path, s.state, s.run_id) for s in result] == [
+        ("here.csv", "present", None),
+        ("far.nc", "live", str(run.id)),
+        ("none.nc", "live", str(run.id)),
+    ]
+
+
+async def test_peek_a_path_in_an_open_fill_is_filling(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"a.nc": b"aaaa", "b.nc": b"bb"})
+    row = open_fill_row(db, project, ["a.nc", "b.nc"])
+
+    [state] = files.peek(db, project, ["a.nc"])
+
+    assert state == files.FileState(
+        "a.nc",
+        "filling",
+        size=4,
+        source="slurm",
+        bytes_done=1,
+        bytes_total=6,
+        fill_id=str(row.id),
+    )
+
+
+async def test_peek_a_manifest_entry_and_a_store_hit_are_remote(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"far.nc": b"far", "hit.nc": b"hit"})
+    put_store(b"hit")
+
+    result = files.peek(db, project, ["far.nc", "hit.nc"])
+
+    assert result == [
+        files.FileState("far.nc", "remote", size=3, source="slurm"),
+        files.FileState("hit.nc", "remote", size=3, source="slurm"),
+    ]
+    assert not (project_dir(project) / "hit.nc").exists()
+
+
+def test_peek_anything_else_is_missing(door) -> None:
+    db, project, _ = door
+    put_file(project, "dir/inner.csv")
+
+    result = files.peek(db, project, ["nothing.nc", "dir", ".git/config"])
+
+    assert states(result) == {
+        "nothing.nc": "missing",
+        "dir": "missing",
+        ".git/config": "missing",
+    }
+
+
+async def test_peek_starts_no_fill_and_calls_no_backend(door) -> None:
+    db, project, fake = door
+    await index_remote(db, project, fake, {"far.nc": b"far"})
+    fake.fetched.clear()
+    before = count(db, FileFill)
+
+    files.peek(db, project, ["far.nc"])
+
+    assert count(db, FileFill) == before
+    assert fake.fetched == []

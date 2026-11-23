@@ -37,6 +37,19 @@ describe("ChartRefCard", () => {
     expect(link).toHaveTextContent("Open in Results")
   })
 
+  it("links a run part to the run tab on Inputs and focuses on the run key", async () => {
+    const run: ChartRefPart = { ...PART, scope_kind: "run", scope_id: "r1" }
+    renderApp(<ChartRefCard part={run} />)
+    const link = screen.getByRole("link")
+    expect(link).toHaveAttribute(
+      "href",
+      tabHref({ kind: "run", projectId: "p1", runId: "r1" }, { section: "inputs" }),
+    )
+    expect(link).toHaveTextContent("Open in Inputs")
+    await userEvent.click(link)
+    expect(focus).toHaveBeenCalledWith("run:r1", "e1")
+  })
+
   it("requests a focus on a plain click", async () => {
     renderApp(<ChartRefCard part={PART} />)
     await userEvent.click(screen.getByRole("link"))

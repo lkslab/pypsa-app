@@ -190,6 +190,35 @@ describe("SidebarExplorer", () => {
     expect(within(other).queryByRole("status")).toBeNull()
   })
 
+  it("shows a New inputs dot on a run row with unseen inputs", async () => {
+    useTabStore.setState({
+      projects: {
+        A: {
+          groups: [
+            {
+              id: "g1",
+              entries: [
+                {
+                  key: "run:r1",
+                  desc: { kind: "run", runId: "r1", projectId: "A" },
+                  state: { fields: {}, scratch: {} },
+                },
+              ],
+              activeKey: "run:r1",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
+    })
+    markUnseen("run:r1", "inputs")
+    routeNetworks([])
+    renderWithRuns([runRow("r1", "config/one.yaml")])
+
+    const row = await screen.findByRole("button", { name: /one\.yaml/i })
+    expect(within(row).getByRole("status")).toHaveTextContent("New inputs")
+  })
+
   it("opens a row as a tab, and only the focused group's row carries aria-current", async () => {
     routeNetworks([network("n1", "Net one"), network("n2", "Net two")])
     renderExplorer()

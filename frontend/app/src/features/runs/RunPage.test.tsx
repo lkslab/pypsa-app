@@ -69,6 +69,14 @@ describe("RunPage", () => {
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })
 
+  it("lists Inputs second and leaves the default section alone", async () => {
+    setup({ runOverrides: { status: "COMPLETED" } })
+    await loaded()
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
+    expect(tabs.slice(0, 3)).toEqual(["Overview", "Inputs", "Jobs"])
+    expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
+  })
+
   it("shows the run once it loads", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()

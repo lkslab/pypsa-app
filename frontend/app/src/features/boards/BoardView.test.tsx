@@ -5,7 +5,7 @@
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { networkDefinition } from "@/features/charts/compilers/test-fixtures"
+import { fixture, networkDefinition } from "@/features/charts/compilers/test-fixtures"
 import type { Board, BoardFigure } from "@/lib/api/types"
 import {
   PROJECT,
@@ -15,6 +15,7 @@ import {
   stubFetch,
   type FetchStub,
 } from "@/test/query-harness"
+import { useTabStore } from "@/workspace"
 import { BoardView, boardScopeKey, requestBoardFocus } from "./index"
 
 vi.mock("echarts", () => ({
@@ -220,5 +221,67 @@ describe("BoardView", () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(apiRequests(http).filter((r) => r.path === BOARD_PATH).length).toBe(before + 1)
     expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+})
+
+describe("BoardView on a run", () => {
+  const RUN_BOARD_PATH = "/api/v1/projects/p1/boards/run"
+  const RUN_ID = "11111111-1111-1111-1111-111111111111"
+  const runBoard = (over: Partial<Board> = {}): Board =>
+    board({ scope_kind: "run", scope_id: RUN_ID, name: "config.yaml", version: "r1", ...over })
+  const mountRun = () =>
+    renderApp(<BoardView projectId="p1" kind="run" scopeId={RUN_ID} />, { stub: http })
+
+  it("reads the version from the response and never lists networks", async () => {
+    setup()
+    http.route(RUN_BOARD_PATH, runBoard({ figures: [figure({ title: "Lines" })] }))
+    mountRun()
+    await screen.findByRole("heading", { name: "Lines" })
+    expect(apiRequests(http).some((r) => r.path.endsWith("/networks"))).toBe(false)
+  })
+
+  it("explains the empty state and shows the chat panel from its button", async () => {
+    setup()
+    http.route(RUN_BOARD_PATH, runBoard())
+    useTabStore.setState((s) => ({ frame: { ...s.frame, chat: false } }))
+    mountRun()
+    expect(await screen.findByText(/draws what this run starts from/i)).toBeInTheDocument()
+    expect(screen.getByText(/as this run's config names them/i)).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /map/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/not solved/i)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
+    expect(useTabStore.getState().frame.chat).toBe(true)
+  })
+
+  it("renders the helper line above the figures", async () => {
+    setup()
+    http.route(RUN_BOARD_PATH, runBoard({ figures: [figure({ title: "Lines" })] }))
+    mountRun()
+    await screen.findByRole("heading", { name: "Lines" })
+    expect(screen.getByText(/as this run's config names them/i)).toBeInTheDocument()
+  })
+
+  it("shows progress for a figure whose file is filling", async () => {
+    setup()
+    http.route(
+      RUN_BOARD_PATH,
+      runBoard({
+        figures: [figure({ title: "Lines", definition: fixture("geometry.lines").definition })],
+      }),
+    )
+    http.route(
+      "/api/v1/charts/render",
+      {
+        detail: "filling",
+        state: "filling",
+        path: "inputs/lines.geojson",
+        bytes_done: 1024,
+        bytes_total: 4096,
+      },
+      409,
+    )
+    mountRun()
+    expect(await screen.findByRole("status")).toHaveTextContent("Fetching inputs/lines.geojson")
+    expect(screen.getByRole("progressbar")).toBeInTheDocument()
   })
 })

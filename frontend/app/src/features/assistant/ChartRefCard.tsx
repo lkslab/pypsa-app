@@ -1,16 +1,15 @@
-/** A figure the agent placed on a board: a link to it in Results, which focuses the entry on a plain click. */
+/** A figure the agent placed on a board, linking to its entry on the scope's board. */
 import { BarChart3 } from "lucide-react"
 import { Link } from "react-router"
 import { EmbedCard } from "@/components/embed-card"
-import { boardScopeKey, requestBoardFocus } from "@/features/boards"
+import { boardScopeKey, requestBoardFocus, scopeTab } from "@/features/boards"
 import type { ChartRefPart } from "@/lib/api/types"
-import { tabHref } from "@/workspace"
+import { kindOf, tabHref } from "@/workspace"
 
 export function ChartRefCard({ part }: { part: ChartRefPart }) {
-  const href = tabHref(
-    { kind: "network", projectId: part.project_id, path: part.scope_id },
-    { section: "results" },
-  )
+  const { desc, section } = scopeTab(part.scope_kind, part.project_id, part.scope_id)
+  const href = tabHref(desc, { section })
+  const label = kindOf(desc).sections.find((s) => s.id === section)?.label ?? section
   return (
     <EmbedCard className="w-fit max-w-sm text-xs">
       <Link
@@ -27,7 +26,7 @@ export function ChartRefCard({ part }: { part: ChartRefPart }) {
           {part.gist && (
             <span className="line-clamp-2 block text-muted-foreground">{part.gist}</span>
           )}
-          <span className="sr-only">Open in Results</span>
+          <span className="sr-only">Open in {label}</span>
         </span>
       </Link>
     </EmbedCard>

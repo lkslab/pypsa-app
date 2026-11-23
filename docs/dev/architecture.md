@@ -275,7 +275,7 @@ Queries, commits and refusals belong to a service; a route returns what one serv
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
-- `boards.py`: A project's boards: read one, hide a figure, restore a hidden slot.
+- `boards.py`: A project's boards, of a network or a run: read, hide a figure, restore a slot.
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency; the owner gate sits in each service.
@@ -458,6 +458,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 Boards: the figures shown for a record, from the catalogue and stored entries.
 
 - `merge.py`: The board merge: catalogue entries and stored rows to the figures shown.
+- `rows.py`: Board row operations that need nothing beyond the table.
 - `service.py`: The boards service: read a board, place charts on it, remove and restore entries.
 
 ### src/pypsa_app/backend/services/charts

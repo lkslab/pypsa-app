@@ -1,10 +1,15 @@
 /**
- * The run tab's five sections, each a thin adapter from the
+ * The run tab's sections, each a thin adapter from the
  * tab's entity (the run RunPage fetches and keeps polling while live) and the
  * tab's own state onto a section body's props.
  */
+import { useEffect, useRef } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import type { RunResponse } from "@/lib/api/types"
-import { isTerminalRun, useProject } from "@/lib/api/queries"
+import { boardKeys, isTerminalRun, useProject } from "@/lib/api/queries"
+import { AddToReportMenu, requestChatMessage } from "@/features/assistant"
+import { AdjustPrompt, BoardView } from "@/features/boards"
+import { withCaption } from "@/lib/directive"
 import { useTabEntry, useTabField } from "@/workspace"
 import { ConfigTab } from "./detail/ConfigTab"
 import { JobsTab } from "./detail/JobsTab"
@@ -42,4 +47,41 @@ export function OutputsSection({ entity: run }: { entity: RunResponse }) {
 
 export function ConfigSection({ entity: run }: { entity: RunResponse }) {
   return <ConfigTab runId={run.id} projectId={run.project_id} />
+}
+
+const BOARD_POLL_MS = 5000
+
+export function InputsSection({ entity: run }: { entity: RunResponse }) {
+  const queryClient = useQueryClient()
+  const terminal = isTerminalRun(run.status)
+  const wasTerminal = useRef(terminal)
+  // Polling stops at terminal, but the run's outputs land after that: one last read.
+  useEffect(() => {
+    if (terminal && !wasTerminal.current) {
+      void queryClient.invalidateQueries({ queryKey: boardKeys.all(run.project_id) })
+    }
+    wasTerminal.current = terminal
+  }, [terminal, queryClient, run.project_id])
+  return (
+    <BoardView
+      projectId={run.project_id}
+      kind="run"
+      scopeId={run.id}
+      refetchInterval={terminal ? false : BOARD_POLL_MS}
+      renderAdjust={(figure, board) => (
+        <AdjustPrompt
+          title={figure.title}
+          boardName={`${board.name}, run ${run.id}`}
+          entryId={figure.entry_id}
+          onSend={(message) => requestChatMessage(run.project_id, message)}
+        />
+      )}
+      renderExtra={(figure, payload) => (
+        <AddToReportMenu
+          projectId={run.project_id}
+          block={withCaption(payload.directive, figure.gist)}
+        />
+      )}
+    />
+  )
 }

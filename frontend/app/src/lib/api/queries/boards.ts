@@ -48,13 +48,25 @@ export const boardQuery = (
       ),
   })
 
-export function useBoard(projectId: string, kind: ScopeKind, scopeId: string, opts?: ReadOptions) {
-  const { ready, version } = useRecordVersion(projectId, scopeId, opts)
-  const query = boardQuery(projectId, kind, scopeId, version)
+/** Only a network board reads the listing for its version, a run's comes from the board response. */
+export function useBoard(
+  projectId: string,
+  kind: ScopeKind,
+  scopeId: string,
+  opts?: ReadOptions & { refetchInterval?: number | false },
+) {
+  const { refetchInterval, ...read } = opts ?? {}
+  const { ready, version } = useRecordVersion(
+    kind === "network" ? projectId : undefined,
+    scopeId,
+    read,
+  )
+  const query = boardQuery(projectId, kind, scopeId, kind === "network" ? version : null)
   return useQuery({
     ...query,
     placeholderData: keepPreviousData,
-    ...gated(query, opts, ready),
+    refetchInterval,
+    ...gated(query, read, kind === "network" ? ready : true),
   })
 }
 

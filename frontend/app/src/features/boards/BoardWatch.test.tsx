@@ -1,12 +1,12 @@
 /**
- * The unseen layer over the board query: one watcher per open network tab feeds the attention
- * store, and the Results section's mount registration is what counts as on screen.
+ * The unseen layer over the board query: one watcher per open network or run tab feeds the
+ * attention store, and the board section's mount registration is what counts as on screen.
  */
 import { act, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
 import { boardKeys, networkKeys } from "@/lib/api/queries"
-import { resetAttention } from "@/workspace/attention"
+import { resetAttention, useAttention } from "@/workspace/attention"
 import type { Board } from "@/lib/api/types"
 import { NETWORK_ENTRY, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import {
@@ -200,5 +200,70 @@ describe("board watchers", () => {
     act(() => useTabStore.getState().setActiveProject("p1"))
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(flags()).toBe("results")
+  })
+})
+
+describe("run board watcher", () => {
+  it("flags Inputs on a new entry id while the section is off screen", async () => {
+    const run: TabDescriptor = { kind: "run", runId: "r1", projectId: "p1" }
+    const runKey = tabKey(run)
+    http.route("/api/v1/projects/p1/boards/run", () => ({
+      ...board(ids),
+      scope_kind: "run",
+      scope_id: "r1",
+    }))
+    open(run)
+    const { client } = renderApp(<TabWatchers />, { stub: http })
+    await waitFor(() =>
+      expect(client.getQueryData(boardKeys.board("p1", "run", "r1", null))).toBeDefined(),
+    )
+    expect(useAttention.getState().unseen[runKey] ?? []).toEqual([])
+    ids = ["e1", "e2"]
+    await refetch(client)
+    await waitFor(() => expect(useAttention.getState().unseen[runKey]).toEqual(["inputs"]))
+  })
+
+  it("does not flag Inputs while the section is on screen", async () => {
+    const run: TabDescriptor = { kind: "run", runId: "r1", projectId: "p1" }
+    const runKey = tabKey(run)
+    http.route("/api/v1/projects/p1/boards/run", () => ({
+      ...board(ids),
+      scope_kind: "run",
+      scope_id: "r1",
+    }))
+    open(run)
+    const inputsKind = {
+      sections: [
+        {
+          id: "inputs",
+          label: "Inputs",
+          unseenLabel: "New inputs",
+          fields: [],
+          component: () => null,
+        },
+      ],
+      defaultSection: () => "inputs",
+    } as unknown as TabKind<TabDescriptor, string>
+    const entry: TabEntry = {
+      key: runKey,
+      desc: run,
+      state: { fields: { section: "inputs" }, scratch: {} },
+    }
+    const { client } = renderApp(
+      <>
+        <TabWatchers />
+        <TabProvider groupId="g1" entry={entry} isFocused={false}>
+          <TabPage kind={inputsKind} entity="x" />
+        </TabProvider>
+      </>,
+      { stub: http },
+    )
+    await waitFor(() =>
+      expect(client.getQueryData(boardKeys.board("p1", "run", "r1", null))).toBeDefined(),
+    )
+    ids = ["e1", "e2"]
+    await refetch(client)
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(useAttention.getState().unseen[runKey] ?? []).toEqual([])
   })
 })

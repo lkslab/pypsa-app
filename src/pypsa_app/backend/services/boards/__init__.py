@@ -8,4 +8,10 @@ from pypsa_app.backend.services.boards.service import (
     restore_entry,
 )
 
-__all__ = ["PlacedEntry", "board", "place_charts", "remove_entry", "restore_entry"]
+__all__ = [
+    "PlacedEntry",
+    "board",
+    "place_charts",
+    "remove_entry",
+    "restore_entry",
+]

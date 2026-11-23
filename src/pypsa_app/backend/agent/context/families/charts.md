@@ -94,7 +94,4 @@ the question needs it:
 
 $presets
 
-`place_charts` puts figures on a network's board; replace takes an entry id from
-`describe_network` (a catalogue slug or uuid); a duplicate is a no-op. Adjust
-the figure "<title>" on <network name> (board entry <id>): <text> means: look up
-the network's path in `list_networks`, then call `place_charts` with replace=<id>.
+`place_charts` puts figures on a network's board, or with its run argument a file-bound figure on a run's Inputs board (find a run's inputs with the workdir listing and `describe_file`; frame a continent-wide file on the run's region shapes as a geometry window). Replace takes an entry id (on a network from `describe_network`, a catalogue slug or uuid); a duplicate is a no-op. Adjust the figure "<title>" on <network name> (board entry <id>): <text> means: look up the network's path in `list_networks`, then call `place_charts` with replace=<id>. On a run it reads the figure "<title>" on <run label>, run <run id> (board entry <id>): call `place_charts` with run=<run id> and replace=<id>.
