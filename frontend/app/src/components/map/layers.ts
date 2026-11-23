@@ -1,8 +1,15 @@
 /** Scene to deck.gl layers, split so a zoom or theme change rebuilds only the glyph half. */
 
 import type { Layer } from "@deck.gl/core"
-import { PathLayer, ScatterplotLayer, SolidPolygonLayer } from "@deck.gl/layers"
-import type { LngLat, Rgb, Scene, SceneLine, SceneWedge } from "./scene"
+import { COORDINATE_SYSTEM } from "@deck.gl/core"
+import {
+  BitmapLayer,
+  GeoJsonLayer,
+  PathLayer,
+  ScatterplotLayer,
+  SolidPolygonLayer,
+} from "@deck.gl/layers"
+import type { LngLat, Rgb, Scene, SceneLine, SceneRaster, SceneShape, SceneWedge } from "./scene"
 
 type Rgba = [number, number, number, number]
 
@@ -128,7 +135,95 @@ interface RingRow {
 const visibleLines = (scene: Scene): SceneLine[] =>
   scene.lines.filter((l) => !scene.hidden.has(l.layer))
 
-/** The zoom-independent layers: visible lines, and a dot for every point without wedges. */
+export const RASTER_LAYER_PREFIX = "raster:"
+export const SHAPES_LAYER_ID = "shapes"
+
+const CLEAR: Rgba = [0, 0, 0, 0]
+
+// An opacity change copies a raster or shape but shares its buffers and geometry, so the
+// image and the feature collection are cached on those to keep deck from re-uploading or re-tessellating.
+const images = new WeakMap<object, ImageBitmap>()
+interface ShapeFeature {
+  type: "Feature"
+  geometry: SceneShape["geometry"]
+  properties: { id: string }
+}
+const features = new WeakMap<object, ShapeFeature>()
+let lastCollection: { features: unknown[]; collection: unknown } | null = null
+
+function imageOf(r: SceneRaster): ImageBitmap {
+  let image = images.get(r.pixels)
+  if (!image) {
+    image = new ImageData(
+      r.pixels as Uint8ClampedArray<ArrayBuffer>,
+      r.width,
+      r.height,
+    ) as unknown as ImageBitmap
+    images.set(r.pixels, image)
+  }
+  return image
+}
+
+function rasterLayer(r: SceneRaster): BitmapLayer {
+  return new BitmapLayer({
+    id: `${RASTER_LAYER_PREFIX}${r.id}`,
+    bounds: [r.bounds.west, r.bounds.south, r.bounds.east, r.bounds.north],
+    image: imageOf(r),
+    _imageCoordinateSystem: COORDINATE_SYSTEM.LNGLAT,
+    textureParameters: { minFilter: "nearest", magFilter: "nearest" },
+    opacity: r.alpha,
+    pickable: true,
+  })
+}
+
+function shapesLayer(shapes: SceneShape[]): GeoJsonLayer {
+  const byId = new Map(shapes.map((s) => [s.id, s]))
+  const colorOf = (id: string | undefined, key: "fill" | "stroke"): Rgba => {
+    const c = id === undefined ? undefined : byId.get(id)?.[key]
+    return c ? withAlpha(c, 1) : CLEAR
+  }
+  const list = shapes.map((s) => {
+    let feature = features.get(s.geometry)
+    if (feature?.properties.id !== s.id) {
+      feature = { type: "Feature", geometry: s.geometry, properties: { id: s.id } }
+      features.set(s.geometry, feature)
+    }
+    return feature
+  })
+  if (
+    !lastCollection ||
+    lastCollection.features.length !== list.length ||
+    lastCollection.features.some((f, i) => f !== list[i])
+  )
+    lastCollection = { features: list, collection: { type: "FeatureCollection", features: list } }
+  const sized = (id: string | undefined, key: "widthPx" | "radiusPx") =>
+    (id === undefined ? undefined : byId.get(id))?.[key] ?? 0
+  // Colours are baked opaque and the shared alpha rides on the layer, so a slider step changes no data.
+  const colours = shapes.map((s) => `${s.fill}|${s.stroke}|${s.widthPx}|${s.radiusPx}`).join(";")
+  return new GeoJsonLayer({
+    id: SHAPES_LAYER_ID,
+    data: lastCollection.collection as never,
+    filled: true,
+    stroked: true,
+    pointType: "circle",
+    pointRadiusUnits: "pixels",
+    lineWidthUnits: "pixels",
+    opacity: shapes[0]?.alpha ?? 1,
+    getFillColor: (f) => colorOf((f.properties as { id?: string })?.id, "fill"),
+    getLineColor: (f) => colorOf((f.properties as { id?: string })?.id, "stroke"),
+    getPointRadius: (f) => sized((f.properties as { id?: string })?.id, "radiusPx"),
+    getLineWidth: (f) => sized((f.properties as { id?: string })?.id, "widthPx"),
+    updateTriggers: {
+      getFillColor: colours,
+      getLineColor: colours,
+      getPointRadius: colours,
+      getLineWidth: colours,
+    },
+    pickable: true,
+  })
+}
+
+/** The zoom-independent layers: rasters, shapes, visible lines, and a dot for every point without wedges. */
 export function buildBaseLayers(scene: Scene): Layer[] {
   const edgeRows: EdgeRow[] = visibleLines(scene).map((l) => ({
     id: l.id,
@@ -165,7 +260,7 @@ export function buildBaseLayers(scene: Scene): Layer[] {
     pickable: true,
   })
 
-  return [edges, dots]
+  return [...scene.rasters.map(rasterLayer), shapesLayer(scene.shapes), edges, dots]
 }
 
 /** The zoom-dependent layers: flow arrows, pie wedges, and the selection rings in the theme foreground. */

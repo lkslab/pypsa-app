@@ -236,5 +236,5 @@ export function buildScene(input: SceneInput): Scene {
     return line
   })
 
-  return { points, lines, hidden }
+  return { points, lines, rasters: [], shapes: [], hidden }
 }

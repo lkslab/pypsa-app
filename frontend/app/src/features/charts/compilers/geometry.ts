@@ -18,26 +18,29 @@ import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, Compiler, GeometryData } from "./types"
 
 const HEIGHT = 480
-const MIN_RADIUS = 3
+/** The smallest radius a point is drawn with. */
+export const POINT_MIN_RADIUS_PX = 3
 const POINT_PX = 8
 const MIN_WIDTH = 1
 const MAX_WIDTH = 6
 const PLAIN_WIDTH = 2
 const TOTAL = "total"
 
-type Feature = {
+export type Feature = {
   properties?: Record<string, unknown>
   geometry?: { type?: string; coordinates?: unknown }
 }
 
 const featuresOf = (data: GeometryData): Feature[] => data.features as Feature[]
 
-function nameOf(feature: Feature, index: number): string {
+/** A feature's `name` property, else `#index`. */
+export function nameOf(feature: Feature, index: number): string {
   const name = feature.properties?.name
   return typeof name === "string" || typeof name === "number" ? String(name) : `#${index}`
 }
 
-function numberProp(feature: Feature, property: string | null | undefined): number | null {
+/** A finite numeric property of a feature, else null. */
+export function numberProp(feature: Feature, property: string | null | undefined): number | null {
   const raw = property ? feature.properties?.[property] : undefined
   return typeof raw === "number" && Number.isFinite(raw) ? raw : null
 }
@@ -69,6 +72,17 @@ function linesOf(feature: Feature): Pt[][] {
   const c = feature.geometry?.coordinates
   if (!Array.isArray(c)) return []
   return (feature.geometry?.type === "MultiLineString" ? c : [c]) as Pt[][]
+}
+
+/** Line width in px by value: linear from 1 to 6 across the values, 2 for a missing value or a single level. */
+export function lineWidths(values: (number | null)[]): (value: number | null) => number {
+  const present = values.filter((v): v is number => v !== null)
+  const low = present.length ? present.reduce((a, b) => Math.min(a, b)) : 0
+  const high = present.length ? present.reduce((a, b) => Math.max(a, b)) : 0
+  return (value) =>
+    value === null || high === low
+      ? PLAIN_WIDTH
+      : MIN_WIDTH + ((value - low) / (high - low)) * (MAX_WIDTH - MIN_WIDTH)
 }
 
 const unitOf = (payload: { unit?: string | null }) => visibleUnit(payload.unit)
@@ -146,7 +160,9 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
     const size = (value: unknown): number => {
       const v = Array.isArray(value) ? Number(value[2]) : 0
       if (!data.value || !(largest > 0)) return POINT_PX
-      return 2 * Math.max(MIN_RADIUS, radiusFor(Math.abs(v), largest, CAPACITY_MAX_RADIUS_PX))
+      return (
+        2 * Math.max(POINT_MIN_RADIUS_PX, radiusFor(Math.abs(v), largest, CAPACITY_MAX_RADIUS_PX))
+      )
     }
     const legendBlock = data.category
       ? houseLegend(categories, (c) => style.nameFor(c, data.category!), options.width, style.theme)
@@ -187,13 +203,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       }
   } else {
     const values = features.map((feature) => numberProp(feature, data.value))
-    const present = values.filter((v): v is number => v !== null)
-    const low = present.length ? present.reduce((a, b) => Math.min(a, b)) : 0
-    const high = present.length ? present.reduce((a, b) => Math.max(a, b)) : 0
-    const width = (value: number | null): number =>
-      value === null || high === low
-        ? PLAIN_WIDTH
-        : MIN_WIDTH + ((value - low) / (high - low)) * (MAX_WIDTH - MIN_WIDTH)
+    const width = lineWidths(values)
     const layer: LinesSeriesOption = {
       type: "lines",
       coordinateSystem: "geo",

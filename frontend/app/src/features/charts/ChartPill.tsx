@@ -1,12 +1,12 @@
 /**
  * The floating toolbar above a rendered chart, the row-width segmented control (only inside a row, a
- * full-column chart has no width to pick between), PNG and CSV export, Fullscreen, surface-specific
+ * full-column chart has no width to pick between), PNG and CSV export, Open on map (grid and geometry payloads), Fullscreen, surface-specific
  * `extra` buttons and Delete. `ChartNodeView` mounts it only for a selected node in an
  * editable document and `ChatChart` as a view-only bar; this component is pure props in, the
  * same seam `MapPalette`/`MoreEditor` use.
  *
  * `actions.edit` is the report-only bundle: Delete only renders when it's present, so a
- * read-only mount (a bare view-only action bar) gets Download and Fullscreen only.
+ * read-only mount (a bare view-only action bar) gets Download, Open on map and Fullscreen only.
  * `actions.extra` is the surface-specific trailing slot, rendered between Fullscreen and
  * Delete.
  *
@@ -28,6 +28,8 @@ import type { ChartRenderResponse } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/lib/theme"
 import { compileChart } from "./compilers"
+import { OpenOnMap } from "./map/OpenOnMap"
+import { isInputPayload } from "./map/scene"
 import { downloadCsv, downloadEChartPng } from "./export"
 import { useBoxSize } from "./slot-size"
 import { chartStyle } from "./style"
@@ -233,6 +235,8 @@ export function ChartPill({
           <FileSpreadsheet />
         </IconButton>
       )}
+
+      {payload && isInputPayload(payload) && <OpenOnMap payload={payload} title={actions.title} />}
 
       <IconButton
         label="Fullscreen"

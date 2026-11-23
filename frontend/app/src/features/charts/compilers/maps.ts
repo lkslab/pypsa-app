@@ -6,6 +6,7 @@ import type {
 } from "echarts"
 import { colorRamp } from "@/components/map"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
+import { mix } from "@/lib/registry/colour"
 import type { GeoJson } from "../basemaps"
 import { formatQuantity } from "./format"
 import { FONT, landStyle, textStyle } from "./theme"
@@ -101,11 +102,27 @@ export interface ScaleSpec {
   dimension?: number
 }
 
+type BandPiece = {
+  lt?: number
+  gt?: number
+  min?: number
+  max?: number
+  color: string
+  label: string
+}
+
 export interface Scale {
   visualMap: ContinuousVisualMapComponentOption | PiecewiseVisualMapComponentOption
   /** The px the plot gives up under it. */
   reserve: number
+  /** The colour the scale gives `value`, as the ECharts visual map would; null where it draws nothing (outside a set range). */
+  colorOf(value: number): string | null
+  legend: ScaleLegend
 }
+
+export type ScaleLegend =
+  | { kind: "ramp"; gradient: string; low: number; high: number }
+  | { kind: "bands"; pieces: { color: string; label: string }[] }
 
 export function valueScale(spec: ScaleSpec): Scale {
   const { values, bands, range, theme } = spec
@@ -140,7 +157,7 @@ export function valueScale(spec: ScaleSpec): Scale {
       label: `${formatQuantity(edges[i]!, unit)} – ${formatQuantity(edges[i + 1]!, unit)}`,
     }))
     // Open-ended end pieces keep values beyond the edges on the end colours, not ECharts' outOfRange grey.
-    const pieces =
+    const pieces: BandPiece[] =
       banded.length > 0
         ? [
             { lt: edges[0]!, color: colors[0]!, label: `< ${formatQuantity(edges[0]!, unit)}` },
@@ -164,6 +181,20 @@ export function valueScale(spec: ScaleSpec): Scale {
         itemSymbol: "rect",
       },
       reserve: pieces.length * (PIECE_PX + PIECE_GAP_PX) + INSET,
+      colorOf: (value) => {
+        const hit = pieces.find((piece) =>
+          piece.lt !== undefined
+            ? value < piece.lt
+            : piece.gt !== undefined
+              ? value > piece.gt
+              : value >= piece.min! && value <= piece.max!,
+        )
+        return hit?.color ?? colors[colors.length - 1] ?? ""
+      },
+      legend: {
+        kind: "bands",
+        pieces: pieces.map(({ color, label }) => ({ color, label })),
+      },
     }
   }
   const ends = [low, high].map((bound) => formatQuantity(bound, unit))
@@ -184,5 +215,18 @@ export function valueScale(spec: ScaleSpec): Scale {
       formatter: (value) => formatQuantity(Number(value), unit),
     },
     reserve: SCALE_PX,
+    colorOf: (value) => {
+      if (range && (value < low || value > high)) return null
+      const t = high === low ? 0.5 : Math.min(1, Math.max(0, (value - low) / (high - low)))
+      const at = t * (colors.length - 1)
+      const i = Math.min(colors.length - 2, Math.floor(at))
+      return mix(colors[i]!, colors[i + 1]!, at - i)
+    },
+    legend: {
+      kind: "ramp",
+      gradient: `linear-gradient(to right, ${colors.join(", ")})`,
+      low,
+      high,
+    },
   }
 }

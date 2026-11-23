@@ -22,6 +22,10 @@ const init = vi.fn(() => ({
   getDataURL,
 }))
 vi.mock("echarts", () => ({ init }))
+vi.mock("./map/MapDialog", () => ({
+  default: ({ open, title }: { open: boolean; title: string }) =>
+    open ? <div role="dialog" aria-label={title} /> : null,
+}))
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -209,5 +213,29 @@ describe("ChartPill", () => {
       b.getAttribute("aria-label"),
     )
     expect(names).toEqual(["Download PNG", "Download CSV", "Fullscreen", "Extra", "Delete"])
+  })
+
+  describe("Open on map", () => {
+    const pill = (a: ChartPillActions) =>
+      render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={a} />)
+
+    it.each(["grid.cells", "geometry.choropleth"])("is present for %s", (name) => {
+      pill(actions({ payload: fixture(name) }))
+      expect(screen.getByRole("button", { name: "Open on map" })).toBeInTheDocument()
+    })
+
+    it("is absent for other payloads and for none", () => {
+      const { unmount } = pill(actions({ payload: fixture("statistics.bar") }))
+      expect(screen.queryByRole("button", { name: "Open on map" })).not.toBeInTheDocument()
+      unmount()
+      pill(actions({ payload: null }))
+      expect(screen.queryByRole("button", { name: "Open on map" })).not.toBeInTheDocument()
+    })
+
+    it("is present in a read-only mount and opens a dialog titled with the chart", async () => {
+      pill(actions({ payload: fixture("grid.cells"), edit: undefined }))
+      await userEvent.click(screen.getByRole("button", { name: "Open on map" }))
+      expect(await screen.findByRole("dialog", { name: "Capacity" })).toBeInTheDocument()
+    })
   })
 })

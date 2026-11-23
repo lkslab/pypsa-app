@@ -3,7 +3,7 @@ import { Activity } from "react"
 import { act, fireEvent, render } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { MapCanvas, type MapCanvasHandle } from "./MapCanvas"
-import type { Scene, Viewport } from "./scene"
+import type { Scene, ScenePoint, Viewport } from "./scene"
 
 const fake = vi.hoisted(() => {
   const handlers = new Map<string, Set<() => void>>()
@@ -16,6 +16,7 @@ const fake = vi.hoisted(() => {
     flights: [] as unknown[],
     overlayProps: {} as Record<string, unknown>,
     webgl2: true,
+    styleLayers: [] as { id: string; type: string }[],
     emit(event: string) {
       for (const fn of [...(handlers.get(event) ?? [])]) fn()
     },
@@ -65,6 +66,12 @@ vi.mock("maplibre-gl", () => {
       fake.flights.push(options)
       return this
     }
+    getStyle() {
+      return { layers: fake.styleLayers }
+    }
+    isStyleLoaded() {
+      return false
+    }
     getZoom() {
       return fake.zoom
     }
@@ -97,7 +104,16 @@ vi.mock("@deck.gl/mapbox", () => {
 
 vi.mock("./webgl", () => ({ webgl2Available: () => fake.webgl2 }))
 
-const EMPTY: Scene = { points: [], lines: [], hidden: new Set() }
+const EMPTY: Scene = { points: [], lines: [], rasters: [], shapes: [], hidden: new Set() }
+const POINT: ScenePoint = {
+  id: "p",
+  position: [1, 2],
+  radiusPx: 5,
+  fill: [1, 2, 3],
+  wedges: [],
+  alpha: 1,
+  ring: false,
+}
 const FIT = { west: 0, south: 0, east: 10, north: 5 }
 const WORLD = { west: -180, south: -90, east: 180, north: 90 }
 const URLS = { light: "https://tiles.test/light.json", dark: "https://tiles.test/dark.json" }
@@ -152,6 +168,7 @@ beforeEach(() => {
   fake.flights.length = 0
   fake.overlayProps = {}
   fake.webgl2 = true
+  fake.styleLayers = []
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 300)
 })
@@ -244,6 +261,31 @@ describe("MapCanvas picks", () => {
     expect(onPick).toHaveBeenLastCalledWith({ kind: "line", id: "l1" }, { shift: false })
   })
 
+  it("resolves a raster hover to a cell and a shapes hover to a shape", () => {
+    const { onHover } = canvas()
+    const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
+    act(() =>
+      onHoverProp({
+        object: null,
+        layer: { id: "raster:r1" },
+        bitmap: { pixel: [2, 3] },
+        x: 5,
+        y: 6,
+      }),
+    )
+    expect(onHover).toHaveBeenLastCalledWith({
+      pick: { kind: "cell", id: "r1", column: 2, row: 3 },
+      x: 5,
+      y: 6,
+    })
+    act(() =>
+      onHoverProp({ object: { properties: { id: "7" } }, layer: { id: "shapes" }, x: 1, y: 2 }),
+    )
+    expect(onHover).toHaveBeenLastCalledWith({ pick: { kind: "shape", id: "7" }, x: 1, y: 2 })
+    act(() => onHoverProp({ object: null, layer: { id: "raster:r1" }, x: 1, y: 2 }))
+    expect(onHover).toHaveBeenLastCalledWith(null)
+  })
+
   it("reports a hover with its surface offset and null when the pointer leaves", () => {
     const { onHover } = canvas()
     const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
@@ -251,6 +293,24 @@ describe("MapCanvas picks", () => {
     expect(onHover).toHaveBeenLastCalledWith({ pick: { kind: "line", id: "l1" }, x: 11, y: 22 })
     act(() => onHoverProp({ object: null, layer: null, x: 0, y: 0 }))
     expect(onHover).toHaveBeenLastCalledWith(null)
+  })
+})
+
+describe("MapCanvas interleaving", () => {
+  it("clones every layer with the host's beforeId when interleaved", () => {
+    fake.styleLayers = [{ id: "place", type: "symbol" }]
+    canvas({ interleaved: true, scene: { ...EMPTY, points: [POINT] } })
+    act(() => fake.emit("style.load"))
+    const layers = fake.overlayProps.layers as { props: { beforeId?: string } }[]
+    expect(layers.length).toBeGreaterThan(0)
+    for (const l of layers) expect(l.props.beforeId).toBe("place")
+  })
+
+  it("leaves layers untouched when not interleaved", () => {
+    canvas({ scene: { ...EMPTY, points: [POINT] } })
+    act(() => fake.emit("style.load"))
+    const layers = fake.overlayProps.layers as { props: { beforeId?: string } }[]
+    for (const l of layers) expect(l.props.beforeId).toBeUndefined()
   })
 })
 

@@ -26,7 +26,7 @@ export interface Compiled {
 
 export type ChartPayload = Pick<
   ChartRenderResponse,
-  "definition" | "data" | "unit" | "notes" | "carriers" | "networks" | "lint"
+  "definition" | "data" | "unit" | "notes" | "carriers" | "networks" | "lint" | "credit"
 >
 
 export type ChartData = Schemas["ChartData"]

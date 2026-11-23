@@ -22,10 +22,11 @@ export {
   type LegendReferences,
 } from "./glyphs"
 export { LadderLegend, type FormatValue } from "./LadderLegend"
-export { themeForeground } from "./layers"
+export { RASTER_LAYER_PREFIX, SHAPES_LAYER_ID, themeForeground } from "./layers"
 export { MapCanvas, type MapCanvasHandle, type MapCanvasProps } from "./MapCanvas"
 export type {
   Bounds,
+  GeoJsonGeometry,
   LngLat,
   Rgb,
   Scene,
@@ -33,6 +34,8 @@ export type {
   SceneLine,
   ScenePick,
   ScenePoint,
+  SceneRaster,
+  SceneShape,
   SceneWedge,
   Viewport,
 } from "./scene"

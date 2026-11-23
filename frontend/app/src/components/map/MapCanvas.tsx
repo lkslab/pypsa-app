@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
 import { useIsDark } from "@/lib/theme"
 import { useBasemapStyle, type StyleUrls } from "./basemap"
 import { useMapHost } from "./host"
-import { buildBaseLayers, buildGlyphLayers } from "./layers"
+import { RASTER_LAYER_PREFIX, SHAPES_LAYER_ID, buildBaseLayers, buildGlyphLayers } from "./layers"
 import type { Bounds, LngLat, Scene, SceneHover, ScenePick, Viewport } from "./scene"
 
 type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
@@ -41,6 +41,8 @@ export interface MapCanvasProps {
   onLasso(polygon: LngLat[], mods: { shift: boolean }): void
   /** After every move, the quantized camera (centre to 3 decimals, zoom to 1) and the visible bounds. */
   onViewport(viewport: Viewport, bounds: Bounds): void
+  /** Draw the layers inside the basemap, under its labels. Read once when the map is created. */
+  interleaved?: boolean
   handleRef?: Ref<MapCanvasHandle>
   className?: string
   children?: ReactNode
@@ -51,9 +53,26 @@ const POINT_LAYERS = new Set(["dots", "pies"])
 
 /** The scene id a deck pick carries, typed by the layer it came from. */
 function pickOf(info: PickingInfo): ScenePick | null {
-  const id = (info.object as { id?: unknown } | null | undefined)?.id
+  // deck already reports the outermost layer here.
   const layer = info.layer?.id
-  if (typeof id !== "string" || !layer) return null
+  if (!layer) return null
+  if (layer.startsWith(RASTER_LAYER_PREFIX)) {
+    const pixel = (info as { bitmap?: { pixel?: number[] } | null }).bitmap?.pixel
+    if (!pixel) return null
+    return {
+      kind: "cell",
+      id: layer.slice(RASTER_LAYER_PREFIX.length),
+      column: pixel[0],
+      row: pixel[1],
+    }
+  }
+  if (layer === SHAPES_LAYER_ID) {
+    const shapeId = (info.object as { properties?: { id?: unknown } } | null | undefined)
+      ?.properties?.id
+    return typeof shapeId === "string" ? { kind: "shape", id: shapeId } : null
+  }
+  const id = (info.object as { id?: unknown } | null | undefined)?.id
+  if (typeof id !== "string") return null
   if (LINE_LAYERS.has(layer)) return { kind: "line", id }
   if (POINT_LAYERS.has(layer)) return { kind: "point", id }
   return null
@@ -80,13 +99,14 @@ export function MapCanvas(props: MapCanvasProps) {
     onHover,
     onLasso,
     onViewport,
+    interleaved,
     handleRef,
     className,
     children,
   } = props
   const style = useBasemapStyle(styleUrls)
   const isDark = useIsDark()
-  const host = useMapHost({ style, mode, fitBounds, firstFit: viewport === null })
+  const host = useMapHost({ style, mode, fitBounds, firstFit: viewport === null, interleaved })
   const latest = useLatest({ onLasso, onViewport })
 
   useImperativeHandle(handleRef, () => ({ fit: host.fit, flyTo: host.flyTo }), [
@@ -105,7 +125,14 @@ export function MapCanvas(props: MapCanvasProps) {
     void generation
     return buildGlyphLayers(scene, host.zoom, isDark ? "dark" : "light")
   }, [scene, host.zoom, isDark, generation])
-  const layers = useMemo(() => [...baseLayers, ...glyphLayers], [baseLayers, glyphLayers])
+  const beforeId = host.beforeId
+  const layers = useMemo(() => {
+    // `beforeId` is read by deck's maplibre integration but missing from deck's layer prop types.
+    const all = [...baseLayers, ...glyphLayers]
+    return interleaved && beforeId
+      ? all.map((l) => l.clone({ beforeId } as Parameters<typeof l.clone>[0]))
+      : all
+  }, [baseLayers, glyphLayers, interleaved, beforeId])
 
   const onClick = useCallback<ClickHandler>(
     (info, event) => {

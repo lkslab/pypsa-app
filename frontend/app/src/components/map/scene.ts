@@ -1,4 +1,4 @@
-/** The engine's domain-free input contract: a `Scene` of points and lines sized in pixels, plus the viewport and pick shapes reported back. */
+/** The engine's domain-free input contract: a `Scene` of points, lines, rasters and shapes. */
 
 export type Rgb = readonly [number, number, number]
 
@@ -45,14 +45,45 @@ export interface SceneLine {
   arrow?: { headPx: number; direction: 1 | -1 }
 }
 
+/** A client-painted bitmap over `bounds`. `pixels` is RGBA, row 0 the north row, `width*height*4` long, masked cells `[0,0,0,0]`. */
+export interface SceneRaster {
+  id: string
+  bounds: Bounds
+  width: number
+  height: number
+  pixels: Uint8ClampedArray
+  alpha: number
+}
+
+/** A GeoJSON geometry, structurally. */
+export type GeoJsonGeometry = { type: string; coordinates: unknown }
+
+/** One GeoJSON shape; a null `fill` or `stroke` is not drawn. Points use `radiusPx`, lines and outlines `widthPx`. */
+export interface SceneShape {
+  id: string
+  geometry: GeoJsonGeometry
+  fill: Rgb | null
+  stroke: Rgb | null
+  widthPx: number
+  radiusPx: number
+  alpha: number
+}
+
 /** Lines whose `layer` is in `hidden` are neither drawn nor pickable. */
 export interface Scene {
   points: ScenePoint[]
   lines: SceneLine[]
+  rasters: SceneRaster[]
+  shapes: SceneShape[]
   hidden: ReadonlySet<string>
 }
 
-export type ScenePick = { kind: "point"; id: string } | { kind: "line"; id: string }
+/** A raster pick's `column` and `row` are bitmap pixel coordinates, row 0 the north row. */
+export type ScenePick =
+  | { kind: "point"; id: string }
+  | { kind: "line"; id: string }
+  | { kind: "cell"; id: string; column: number; row: number }
+  | { kind: "shape"; id: string }
 
 /** A hover over `pick`, with the pointer's surface pixel offset. */
 export interface SceneHover {

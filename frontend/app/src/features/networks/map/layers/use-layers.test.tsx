@@ -115,7 +115,13 @@ describe("useLayers without a payload", () => {
     const { result } = renderHook(() =>
       useLayers(inputOf({ geo: null, glyphs: null, hidden: new Set(["Line:"]) })),
     )
-    expect(result.current.scene).toEqual({ points: [], lines: [], hidden: new Set(["Line:"]) })
+    expect(result.current.scene).toEqual({
+      points: [],
+      lines: [],
+      rasters: [],
+      shapes: [],
+      hidden: new Set(["Line:"]),
+    })
     expect(result.current.legend.hasContent).toBe(false)
   })
 })
