@@ -46,7 +46,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import AgentSessionCreate
-from pypsa_app.backend.schemas.boards import PlaceItem
+from pypsa_app.backend.schemas.boards import PlaceDefinition
 from pypsa_app.backend.schemas.project import ProjectUpdate
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
@@ -410,8 +410,8 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
 }
 
 
-def _place_item() -> PlaceItem:
-    return PlaceItem.model_validate(
+def _place_item() -> PlaceDefinition:
+    return PlaceDefinition.model_validate(
         {
             "definition": {
                 "source": "capacity_map",

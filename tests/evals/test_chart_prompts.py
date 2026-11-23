@@ -19,6 +19,7 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.evals.exec_cases import CASE_COUNT as EXEC_CASE_COUNT
 from tests.evals.turns import TurnEvent, create_session, events_named, post_turn
 
+FIGURE_CASE_COUNT = 3  # cases in test_figure_prompts.py
 RENDER_URL = f"{API_V1_PREFIX}/charts/render"
 MAX_CREATE_ATTEMPTS = 2
 # A family whose prompt does not pin one chart form (see the "vague" case in
@@ -116,6 +117,6 @@ def test_eval_suite_is_skipped_without_credentials(
         check=False,
     )
 
-    expected_skips = CASE_COUNT + EXEC_CASE_COUNT
+    expected_skips = CASE_COUNT + EXEC_CASE_COUNT + FIGURE_CASE_COUNT
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{expected_skips} skipped" in result.stdout, result.stdout

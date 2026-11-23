@@ -30,6 +30,7 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import parse_definition, source_of
 from pypsa_app.backend.services.charts.encoding import MAX_SERIES
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
@@ -242,11 +243,14 @@ async def test_instructions_contain_the_chart_guide(deps: TurnDeps) -> None:
 
 def test_instructions_render_the_catalog_into_the_family_text() -> None:
     expected = string.Template(RAW_GUIDE).substitute(
-        catalog=charts_tools.catalog(), presets=presets_prose()
+        catalog=charts_tools.catalog(),
+        presets=presets_prose(),
+        figures=charts_tools.figures(),
     )
 
     assert CHART_GUIDE == expected
     assert RAW_GUIDE.count("$catalog") == 1
+    assert RAW_GUIDE.count("$figures") == 1
     assert RAW_GUIDE.count("$presets") == 1
     assert "$catalog" not in CHART_GUIDE
     assert "\n\n\n" not in CHART_GUIDE
@@ -316,6 +320,7 @@ def test_the_markdown_keeps_no_hand_list_of_the_catalog() -> None:
         "24",
         "9 panels",
         "list_chart_sources",
+        *(entry.slug for entry in ENTRIES),
     ):
         assert word not in RAW_GUIDE, word
     assert "schema carries that compatibility table" not in RAW_GUIDE
@@ -367,11 +372,81 @@ async def test_place_charts_touches_boards_and_declares_the_chart_ref_part() -> 
     assert declared.part is ChartRefPart
 
 
+def test_figures_lists_one_line_per_catalogue_entry_in_order() -> None:
+    lines = charts_tools.figures().split("\n")
+
+    assert [line.split(":")[0] for line in lines] == [f"- {e.slug}" for e in ENTRIES]
+    assert lines[0] == f"- {ENTRIES[0].slug}: {ENTRIES[0].title}. {ENTRIES[0].role}"
+
+
+def test_the_family_text_carries_the_slugs_and_the_figure_rule() -> None:
+    text = " ".join(CHART_GUIDE.split()).lower()
+
+    for entry in ENTRIES:
+        assert f"- {entry.slug}: " in CHART_GUIDE
+    assert "$figures" not in CHART_GUIDE
+    for anchor in (
+        "at most one unasked figure",
+        "already pointed at",
+        "scoping",
+        "asked for no figures",
+    ):
+        assert anchor in text, anchor
+
+
+def test_place_charts_schema_offers_both_item_shapes() -> None:
+    tool = charts_tools.toolset.tools["place_charts"].tool_def
+    schema = tool.parameters_json_schema
+
+    def resolve(node: dict) -> dict:
+        ref = node.get("$ref")
+        return schema["$defs"][ref.rsplit("/", 1)[1]] if ref else node
+
+    item = resolve(schema["properties"]["items"]["items"])
+    branches = item.get("anyOf") or item.get("oneOf")
+    assert branches, item
+    shapes = [set(resolve(b)["properties"]) for b in branches]
+    assert any("definition" in s for s in shapes)
+    assert {"entry"} in shapes
+
+
+async def test_place_charts_entry_item_returns_the_placed_shape(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.agent import ChartRefPart
+    from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceEntry
+    from pypsa_app.backend.services import boards
+
+    placed = [
+        PlacedEntry(
+            entry_id="emissions",
+            title="Emissions",
+            gist=None,
+            origin="catalogue",
+            existing=True,
+        )
+    ]
+    stub = stub_service(monkeypatch, boards, "place_charts", returns=placed)
+    items = [PlaceEntry(entry="emissions")]
+
+    result = await charts_tools.place_charts(
+        run_context(deps), items, network="results/base.record"
+    )
+
+    assert stub.args[4] == items
+    assert result["placed"][0]["entry_id"] == "emissions"
+    assert result["placed"][0]["existing"] is True
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    assert declared.touches == ("boards",)
+    parts = ref_parts(declared, result)
+    assert [type(p.part) for p in parts] == [ChartRefPart]
+
+
 async def test_place_charts_returns_the_placed_entries_and_one_part_each(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pypsa_app.backend.schemas.agent import ChartRefPart
-    from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceItem
+    from pypsa_app.backend.schemas.boards import PlaceDefinition, PlacedEntry
     from pypsa_app.backend.services import boards
 
     placed = [
@@ -381,7 +456,10 @@ async def test_place_charts_returns_the_placed_entries_and_one_part_each(
         for i in range(2)
     ]
     stub = stub_service(monkeypatch, boards, "place_charts", returns=placed)
-    items = [PlaceItem(definition=_definition()), PlaceItem(definition=_definition())]
+    items = [
+        PlaceDefinition(definition=_definition()),
+        PlaceDefinition(definition=_definition()),
+    ]
 
     result = await charts_tools.place_charts(
         run_context(deps), items, network="results/base.record"
@@ -403,7 +481,7 @@ async def test_place_charts_returns_the_placed_entries_and_one_part_each(
 async def test_place_charts_refusal_is_an_error_with_no_part(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.schemas.boards import PlaceItem
+    from pypsa_app.backend.schemas.boards import PlaceDefinition
     from pypsa_app.backend.services import boards
 
     stub_service(
@@ -414,7 +492,7 @@ async def test_place_charts_refusal_is_an_error_with_no_part(
     )
 
     result = await charts_tools.place_charts(
-        run_context(deps), [PlaceItem(definition=_definition())], network="n"
+        run_context(deps), [PlaceDefinition(definition=_definition())], network="n"
     )
 
     assert "error" in result
@@ -425,7 +503,7 @@ async def test_place_charts_refusal_is_an_error_with_no_part(
 async def test_place_charts_on_a_run_carries_the_run_scope(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceItem
+    from pypsa_app.backend.schemas.boards import PlaceDefinition, PlacedEntry
     from pypsa_app.backend.services import boards
 
     placed = [
@@ -433,7 +511,7 @@ async def test_place_charts_on_a_run_carries_the_run_scope(
     ]
     stub = stub_service(monkeypatch, boards, "place_charts", returns=placed)
     run_id = "11111111-2222-3333-4444-555555555555"
-    items = [PlaceItem(definition=_definition())]
+    items = [PlaceDefinition(definition=_definition())]
 
     result = await charts_tools.place_charts(
         run_context(deps), items, run=run_id.upper()
@@ -455,13 +533,13 @@ async def test_place_charts_on_a_run_carries_the_run_scope(
 async def test_place_charts_needs_exactly_one_target(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, targets: dict[str, str]
 ) -> None:
-    from pypsa_app.backend.schemas.boards import PlaceItem
+    from pypsa_app.backend.schemas.boards import PlaceDefinition
     from pypsa_app.backend.services import boards
 
     stub = stub_service(monkeypatch, boards, "place_charts", returns=[])
 
     result = await charts_tools.place_charts(
-        run_context(deps), [PlaceItem(definition=_definition())], **targets
+        run_context(deps), [PlaceDefinition(definition=_definition())], **targets
     )
 
     assert "error" in result

@@ -23,6 +23,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartVariant,
 )
 from pypsa_app.backend.services import boards
+from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import source_of
 from pypsa_app.backend.services.charts.encoding import MAX_SERIES
 from pypsa_app.backend.services.charts.inputs.describe import describe_input
@@ -90,8 +91,17 @@ def _variant_block(variant: ChartVariant) -> str:
     return "\n".join(lines)
 
 
+def figures() -> str:
+    """One `- <slug>: <title>. <role>` line per catalogue entry, in order."""
+    return "\n".join(f"- {e.slug}: {e.title}. {e.role}" for e in ENTRIES)
+
+
 instructions = family.instructions(
-    toolset, available, catalog=catalog(), presets=presets_prose()
+    toolset,
+    available,
+    catalog=catalog(),
+    presets=presets_prose(),
+    figures=figures(),
 )
 
 
@@ -205,10 +215,15 @@ async def place_charts(
     Give exactly one target. `network` is the record path from list_networks.
     `run` is a run's uuid: its Inputs board takes file-bound definitions only
     (as create_chart returns for a file), and a network's board refuses them.
-    Each item is a `definition` (as for create_chart), an optional `caption`,
-    and an optional `replace`: the entry id of a figure on the board to swap
-    this one in for (on a network a catalogue slug or a uuid from
-    describe_network; on a run the `entry_id` from `get_run_status`'s board).
+    Each item is a definition or an entry. A definition item carries a
+    `definition` (as for create_chart), an optional `caption`, and an optional
+    `replace`: the entry id of a figure on the board to swap this one in for
+    (on a network a catalogue slug or a uuid from describe_network; on a run
+    the `entry_id` from `get_run_status`'s board). An entry item is
+    `{"entry": <catalogue slug or entry id>}` and points at a figure already on
+    the board: nothing is rendered or added, it answers `existing` true, and a
+    hidden catalogue figure is shown again. A slug the catalogue does not draw
+    for the network is refused with the reason, an unknown id is not found.
     A run's file may still be remote or arriving; the figure shows its state
     until the file lands. Placing a definition already on the board is a no-op
     that returns the existing entry with `existing` true. The batch is all or

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from knowledge import CARRIER_BOOKS, MODELS, TABLES, Knowledge, Model, Policy
+from pypsa_app.backend.schemas.chart_inputs import GeometryQuery, GridQuery, TableQuery
 from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 from pypsa_app.backend.workflows.profile import PROFILES
 
@@ -76,3 +77,18 @@ def test_dockerignore_reincludes_every_read_set_directory():
     assert directories
     for directory in sorted(directories):
         assert any(line.startswith(f"{directory}/") for line in reincluded), directory
+
+
+def test_pypsa_eur_input_files_sit_under_the_run_resources():
+    files = _open("pypsa-eur").input_files()
+
+    assert files
+    for file in files:
+        assert file.path.startswith("resources/{run}/"), file.path
+
+
+def test_pypsa_eur_input_queries_match_the_chart_schemas():
+    schemas = {"grid": GridQuery, "geometry": GeometryQuery, "table": TableQuery}
+
+    for file in _open("pypsa-eur").input_files():
+        schemas[file.source].model_validate(file.query)

@@ -249,3 +249,11 @@ def test_study_skill_names_the_six_study_tools() -> None:
 
 def test_the_study_specs_fragment_takes_the_specs_block() -> None:
     assert "SPECS-BLOCK" in TREE.render("study-specs", specs="SPECS-BLOCK")
+
+
+def test_study_skill_post_oracle_points_at_one_board_figure() -> None:
+    body = TREE.skill("study").body
+    start = body.index("Then tell the user the headline numbers plainly.")
+    after = body[start : start + 600]
+    assert "one card" in after
+    assert "no solved network" in after

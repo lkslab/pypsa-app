@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.schemas.catalogue import CatalogueEntry  # noqa: TC001
 from pypsa_app.backend.schemas.charts import ChartDefinition  # noqa: TC001
@@ -14,6 +14,8 @@ __all__ = [
     "BoardFigure",
     "FigureOrigin",
     "HiddenFigure",
+    "PlaceDefinition",
+    "PlaceEntry",
     "PlaceItem",
     "PlacedEntry",
     "ScopeKind",
@@ -53,7 +55,7 @@ class Board(BaseModel):
     skipped: list[CatalogueEntry]
 
 
-class PlaceItem(BaseModel):
+class PlaceDefinition(BaseModel):
     """A figure to place on a board, or to swap in for the entry `replace`."""
 
     model_config = ConfigDict(extra="forbid")
@@ -61,6 +63,17 @@ class PlaceItem(BaseModel):
     definition: ChartDefinition
     caption: str | None = None
     replace: str | None = None
+
+
+class PlaceEntry(BaseModel):
+    """A figure already on the board, pointed at by its slug or row id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entry: str = Field(min_length=1)
+
+
+type PlaceItem = PlaceDefinition | PlaceEntry
 
 
 class PlacedEntry(BaseModel):

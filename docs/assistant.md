@@ -26,6 +26,9 @@ condition holds, so the list a session sees depends on the mode and the project.
 `delegate` hands a failed run to a specialist, which diagnoses it and applies a config fix
 checked by a dry run; it is available while execution is active.
 
+Beside a reply, the assistant may point at one figure that carries the reply's point, and never
+twice at the same one in a session. Say "no charts" and it stops for the rest of the session.
+
 Files that live only on a compute cluster are visible to the assistant. It reads one of
 up to 1 MiB without asking, fetching it to the project on the way. Larger files and whole
 directories it fetches on purpose with `fetch_files`; a big fetch runs in the background
