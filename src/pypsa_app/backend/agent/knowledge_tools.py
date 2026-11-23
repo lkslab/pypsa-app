@@ -168,3 +168,18 @@ async def get_data_quality(ctx: RunContext[TurnDeps], country: str) -> dict[str,
     with family.model_facing():
         card = _handle(ctx).data_quality(country)
     return card.model_dump(mode="json", exclude_none=True)
+
+
+@effects.tool(toolset, touches=frozenset())
+async def get_input_figures(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
+    """List the input files of this session's model worth drawing, with queries.
+
+    Read it before placing input figures on a run board. Each row names a
+    project-relative `path`, what it `shows`, the `question` it answers and the
+    `query` that draws it. Substitute the run's name for `{run}`, a technology
+    the row names for `{technology}` and the run's planning year for `{horizon}`;
+    `describe_file` still confirms the names a file carries.
+    """
+    with family.model_facing():
+        files = _handle(ctx).input_files()
+    return [file.model_dump(mode="json") for file in files]

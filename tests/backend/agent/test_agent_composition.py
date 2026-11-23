@@ -61,7 +61,9 @@ from tests.support.agent_llm import patch_build_model
 from tests.support.knowledge import fixture_knowledge, fixture_policy
 
 CHARTS_TEXT = Template(TREE.family("charts")).substitute(
-    catalog=charts_tools.catalog(), presets=presets_prose()
+    catalog=charts_tools.catalog(),
+    presets=presets_prose(),
+    figures=charts_tools.figures(),
 )
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -451,6 +453,7 @@ async def test_registered_tool_names_are_pinned(
         # knowledge
         "get_carrier",
         "get_data_quality",
+        "get_input_figures",
         "get_method",
         "get_topic_card",
         "list_carriers",

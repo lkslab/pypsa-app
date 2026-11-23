@@ -91,7 +91,7 @@ async def test_rendered_prompt_matches_the_snapshot() -> None:
 
 async def test_rendered_prompt_stays_under_the_line_budget() -> None:
     text = await instructions_text(maximal_deps())
-    assert len(text.splitlines()) < 430
+    assert len(text.splitlines()) < 450
 
 
 def test_every_fragment_is_rendered_exactly_once_in_the_package() -> None:
@@ -114,11 +114,17 @@ _FAMILY_DEPS = {
 }
 
 
+# charts names `get_input_figures` only when the knowledge tools are shown.
+_HEDGED = {"charts": {"get_input_figures"}}
+
+
 @pytest.mark.parametrize("family", FAMILIES, ids=lambda f: f.toolset.id)
 async def test_family_text_names_only_tools_its_turn_offers(family) -> None:
     family_id = family.toolset.id
     deps = _FAMILY_DEPS.get(family_id, bare_deps)()
-    mentioned = backticked_tool_mentions(TREE.family(family_id))
+    mentioned = backticked_tool_mentions(TREE.family(family_id)) - _HEDGED.get(
+        family_id, set()
+    )
     assert mentioned <= await tool_names(deps), family_id
 
 

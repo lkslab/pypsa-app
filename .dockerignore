@@ -10,6 +10,7 @@
 # Docker walks a directory only if a `!` line starts with its literal path, so one line per directory.
 src/pypsa_app/knowledge/**
 !src/pypsa_app/knowledge/topics/*.yaml
+!src/pypsa_app/knowledge/inputs/*.yaml
 !src/pypsa_app/knowledge/methods/*.yaml
 !src/pypsa_app/knowledge/methods/annual-matching/spec.yaml
 !src/pypsa_app/knowledge/methods/flow-based-market-coupling/spec.yaml

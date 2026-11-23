@@ -145,6 +145,7 @@ exclude = ["pypsa_app.knowledge*"]
   "knowledge/topics/*.yaml",
   "knowledge/carriers/*/*.yaml",
   "knowledge/methods/*.yaml",
+  "knowledge/inputs/*.yaml",
   "knowledge/methods/*/spec.yaml",
   "knowledge/data_quality/*/countries/*.yaml",
   "knowledge/policy/*.csv",

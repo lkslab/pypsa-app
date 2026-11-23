@@ -14,7 +14,12 @@ from sqlalchemy import func, select
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import BoardEntry, ProjectRole, Run
 from pypsa_app.backend.models.boards import EntryOrigin
-from pypsa_app.backend.schemas.boards import Board, PlacedEntry
+from pypsa_app.backend.schemas.boards import (
+    Board,
+    PlaceDefinition,
+    PlacedEntry,
+    PlaceEntry,
+)
 from pypsa_app.backend.schemas.charts import is_file_bound
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
@@ -193,7 +198,7 @@ def _placed(figure: BoardFigure, *, existing: bool) -> PlacedEntry:
 
 
 def _check_network_item(
-    scope: _Scope, access: Access, index: int, item: PlaceItem
+    scope: _Scope, access: Access, index: int, item: PlaceDefinition
 ) -> None:
     if is_file_bound(item.definition):
         msg = (
@@ -207,7 +212,9 @@ def _check_network_item(
         raise UnprocessableError(msg)
 
 
-def _check_run_item(scope: _Scope, access: Access, index: int, item: PlaceItem) -> None:
+def _check_run_item(
+    scope: _Scope, access: Access, index: int, item: PlaceDefinition
+) -> None:
     """A run board takes only file-bound figures whose files the project has."""
     if not is_file_bound(item.definition):
         msg = f"Item {index} is network-bound; a run board takes file-bound charts."
@@ -219,10 +226,33 @@ def _check_run_item(scope: _Scope, access: Access, index: int, item: PlaceItem) 
             raise NotFoundError(msg)
 
 
+def _check_entry(scope: _Scope, index: int, item: PlaceEntry) -> None:
+    """An entry item points at a slot or row `merge` resolves, else it is refused."""
+    rows = scope.rows()
+    figures, hidden = merge(scope.entries, rows)
+    on_board = {f.entry_id for f in figures} | {h.slug for h in hidden}
+    if item.entry in on_board:
+        return
+    skipped = next(
+        (e for e in scope.entries if e.slug == item.entry and e.skipped), None
+    )
+    if skipped is not None:
+        msg = (
+            f"Item {index} points at {item.entry!r}, which this network "
+            f"does not draw: {skipped.skipped}."
+        )
+        raise UnprocessableError(msg)
+    msg = f"Item {index} points at {item.entry!r}, which is not on the board."
+    raise NotFoundError(msg)
+
+
 def _validate(scope: _Scope, access: Access, items: list[PlaceItem]) -> None:
     """Pass 1: refuse the whole batch on the first bad item, writing nothing."""
     known = set(scope.catalogue) | {str(r.id) for r in scope.rows() if r.slug is None}
     for index, item in enumerate(items):
+        if isinstance(item, PlaceEntry):
+            _check_entry(scope, index, item)
+            continue
         if scope.kind == "run":
             _check_run_item(scope, access, index, item)
         else:
@@ -233,10 +263,24 @@ def _validate(scope: _Scope, access: Access, items: list[PlaceItem]) -> None:
             raise NotFoundError(msg)
 
 
+def _point_at(scope: _Scope, item: PlaceEntry) -> PlacedEntry:
+    """Answer with the figure `item` points at, restoring it if it was hidden."""
+    hide = next(
+        (r for r in scope.rows() if r.slug == item.entry and r.definition is None),
+        None,
+    )
+    if hide is not None:
+        scope.db.delete(hide)
+        scope.db.flush()
+    return _placed(_figure(scope, item.entry), existing=True)
+
+
 def _place_one(
     scope: _Scope, item: PlaceItem, message_id: uuid.UUID | None
 ) -> PlacedEntry:
     """Pass 2 for one item, against the board as the earlier items left it."""
+    if isinstance(item, PlaceEntry):
+        return _point_at(scope, item)
     rows = scope.rows()
     key = fingerprint(item.definition)
     figures, _ = merge(scope.entries, rows)

@@ -6,6 +6,7 @@ typed card, through a `Knowledge` handle bound to a root and a model:
     topics/<slug>.yaml                          Topic
     carriers/<book>/<slug>.yaml                 Carrier
     methods/<slug>.yaml | <slug>/spec.yaml     Method
+    inputs/<slug>.yaml                          InputFigures
     data_quality/<model>/countries/<ISO2>.yaml  DataQuality
     policy/                                     CSV tables, read by `knowledge.policy`
 
@@ -180,6 +181,38 @@ class Method(_Sectioned):
         return section
 
 
+class InputFile(_Card):
+    """A project file worth drawing, and the query that draws it."""
+
+    path: str
+    source: Literal["grid", "geometry", "table"]
+    shows: str
+    question: str
+    query: dict[str, Any]
+
+
+class InputFiguresSection(_Card):
+    """The input files of one model."""
+
+    model: Model
+    version_anchor: VersionAnchor
+    files: list[InputFile]
+
+
+class InputFigures(_Sectioned):
+    """The input files a model's runs carry, with the figure each one answers."""
+
+    kind: ClassVar[str] = "inputs"
+
+    title: str
+    models: list[InputFiguresSection]
+
+    def section(self, model: Model) -> InputFiguresSection:
+        """The section for one model."""
+        section: InputFiguresSection = super().section(model)
+        return section
+
+
 class DataQuality(_Card):
     """How well the model's input data covers one country."""
 
@@ -288,6 +321,14 @@ class Knowledge:
         method = _parse(Method, doc, "methods", slug)
         return method, method.section(self.model)
 
+    def input_files(self) -> list[InputFile]:
+        """The model's input files over every inputs card, sorted by card id."""
+        return [
+            file
+            for card in self._input_cards()
+            for file in card.section(self.model).files
+        ]
+
     def data_quality_cards(self) -> list[DataQuality]:
         """Every country scorecard for the model, sorted by file name."""
         countries = self._countries()
@@ -328,7 +369,16 @@ class Knowledge:
             _anchor(out, key, carrier.section(self.model))
         for method in self.methods():
             _anchor(out, f"methods/{method.id}", method.section(self.model))
+        for card in self._input_cards():
+            _anchor(out, f"inputs/{card.id}", card.section(self.model))
         return out
+
+    def _input_cards(self) -> list[InputFigures]:
+        cards = [
+            _parse(InputFigures, _read(path, "inputs", path.stem), "inputs", path.stem)
+            for path in (self.root / "inputs").glob("*.yaml")
+        ]
+        return sorted((c for c in cards if self._covers(c)), key=lambda card: card.id)
 
     def _covers(self, card: _Sectioned) -> bool:
         return any(entry.model == self.model for entry in card.models)

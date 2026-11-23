@@ -7,11 +7,12 @@ import uuid
 from typing import TYPE_CHECKING
 
 import pytest
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import BoardEntry, ProjectRole, Run, RunStatus
-from pypsa_app.backend.schemas.boards import PlaceItem
+from pypsa_app.backend.schemas.boards import PlaceDefinition, PlaceEntry, PlaceItem
 from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.boards.merge import fingerprint
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
@@ -126,7 +127,7 @@ def test_an_unknown_network_is_a_404(scope: Scope) -> None:
 def test_a_placement_appends(scope: Scope) -> None:
     before = len(scope.board().figures)
 
-    [placed] = scope.place(PlaceItem(definition=variant(scope), caption="why"))
+    [placed] = scope.place(PlaceDefinition(definition=variant(scope), caption="why"))
 
     assert placed.origin == "asked"
     assert placed.existing is False
@@ -139,7 +140,7 @@ def test_a_placement_appends(scope: Scope) -> None:
 def test_placing_a_catalogue_definition_is_a_no_op(scope: Scope) -> None:
     figure = scope.figure("balance-week")
 
-    [placed] = scope.place(PlaceItem(definition=figure.definition))
+    [placed] = scope.place(PlaceDefinition(definition=figure.definition))
 
     assert placed.existing is True
     assert placed.entry_id == "balance-week"
@@ -151,26 +152,28 @@ def test_replacing_a_slug_adjusts_that_slot_in_place(scope: Scope) -> None:
     slugs = [f.slug for f in scope.board().figures]
     original = scope.figure("balance-week").definition
 
-    [placed] = scope.place(PlaceItem(definition=variant(scope), replace="balance-week"))
+    [placed] = scope.place(
+        PlaceDefinition(definition=variant(scope), replace="balance-week")
+    )
 
     assert placed.entry_id == "balance-week"
     assert placed.origin == "adjusted"
     assert [f.slug for f in scope.board().figures] == slugs
     assert fold(scope.figure("balance-week")) == 3
 
-    scope.place(PlaceItem(definition=original, replace="balance-week"))
+    scope.place(PlaceDefinition(definition=original, replace="balance-week"))
     assert scope.rows() == []
 
 
 def test_replacing_a_row_keeps_its_position(scope: Scope) -> None:
     [first, second] = scope.place(
-        PlaceItem(definition=variant(scope, fold=3)),
-        PlaceItem(definition=variant(scope, fold=4)),
+        PlaceDefinition(definition=variant(scope, fold=3)),
+        PlaceDefinition(definition=variant(scope, fold=4)),
     )
     ids = [f.entry_id for f in scope.board().figures]
 
     [placed] = scope.place(
-        PlaceItem(definition=variant(scope, fold=5), replace=first.entry_id)
+        PlaceDefinition(definition=variant(scope, fold=5), replace=first.entry_id)
     )
 
     assert placed.entry_id == first.entry_id
@@ -181,7 +184,7 @@ def test_replacing_a_row_keeps_its_position(scope: Scope) -> None:
 
 
 def test_remove_hides_a_slot_and_deletes_an_appended_row(scope: Scope) -> None:
-    [placed] = scope.place(PlaceItem(definition=variant(scope)))
+    [placed] = scope.place(PlaceDefinition(definition=variant(scope)))
 
     board = boards.remove_entry(
         scope.db, scope.editor, "network", scope.path, "emissions"
@@ -200,7 +203,7 @@ def test_remove_hides_a_slot_and_deletes_an_appended_row(scope: Scope) -> None:
 
 
 def test_removing_an_adjusted_slot_hides_it(scope: Scope) -> None:
-    scope.place(PlaceItem(definition=variant(scope), replace="balance-week"))
+    scope.place(PlaceDefinition(definition=variant(scope), replace="balance-week"))
 
     board = boards.remove_entry(
         scope.db, scope.editor, "network", scope.path, "balance-week"
@@ -229,7 +232,7 @@ def test_placing_a_hidden_entrys_definition_unhides_it(scope: Scope) -> None:
     figure = scope.figure("emissions")
     boards.remove_entry(scope.db, scope.editor, "network", scope.path, "emissions")
 
-    [placed] = scope.place(PlaceItem(definition=figure.definition))
+    [placed] = scope.place(PlaceDefinition(definition=figure.definition))
 
     assert placed.existing is True
     assert placed.entry_id == "emissions"
@@ -243,7 +246,7 @@ def test_placing_a_stale_slug_overrides_fingerprint_keeps_the_override(
     definition = variant(scope)
     stale = scope.new_row_for_test(definition)
 
-    scope.place(PlaceItem(definition=definition))
+    scope.place(PlaceDefinition(definition=definition))
 
     kept = next(r for r in scope.rows() if r.id == stale)
     assert kept.slug == "gone"
@@ -252,11 +255,11 @@ def test_placing_a_stale_slug_overrides_fingerprint_keeps_the_override(
 
 
 def test_a_bad_item_among_good_ones_writes_nothing(scope: Scope) -> None:
-    good = PlaceItem(definition=variant(scope))
-    elsewhere = PlaceItem(
+    good = PlaceDefinition(definition=variant(scope))
+    elsewhere = PlaceDefinition(
         definition=variant(scope).model_copy(update={"networks": ["other.record"]})
     )
-    unknown = PlaceItem(definition=variant(scope, fold=4), replace="nope")
+    unknown = PlaceDefinition(definition=variant(scope, fold=4), replace="nope")
 
     for bad in (elsewhere, unknown):
         with pytest.raises((UnprocessableError, NotFoundError)):
@@ -265,20 +268,20 @@ def test_a_bad_item_among_good_ones_writes_nothing(scope: Scope) -> None:
 
 
 def test_placing_a_file_bound_chart_is_a_422(scope: Scope) -> None:
-    item = PlaceItem(
+    item = PlaceDefinition(
         definition=parse_definition(
             {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}
         )
     )
 
     with pytest.raises(UnprocessableError, match="run="):
-        scope.place(PlaceItem(definition=variant(scope)), item)
+        scope.place(PlaceDefinition(definition=variant(scope)), item)
 
     assert scope.rows() == []
 
 
 def test_a_viewer_gets_403_on_every_write(scope: Scope) -> None:
-    item = PlaceItem(definition=variant(scope))
+    item = PlaceDefinition(definition=variant(scope))
     calls = [
         lambda: boards.place_charts(
             scope.db, scope.viewer, "network", scope.path, [item], None
@@ -353,8 +356,8 @@ def test_a_run_placement_appends_in_position_order(run_scope: RunScope) -> None:
     put_file(run_scope.project, "data/a.csv")
     put_file(run_scope.project, "data/b.csv")
 
-    run_scope.place(PlaceItem(definition=grid("data/a.csv")))
-    run_scope.place(PlaceItem(definition=grid("data/b.csv")))
+    run_scope.place(PlaceDefinition(definition=grid("data/a.csv")))
+    run_scope.place(PlaceDefinition(definition=grid("data/b.csv")))
 
     figures = run_scope.board().figures
     assert [f.definition.model_dump()["files"] for f in figures] == [
@@ -368,10 +371,10 @@ def test_a_network_bound_item_on_a_run_is_refused_with_nothing_written(
     run_scope: RunScope, scope: Scope
 ) -> None:
     put_file(run_scope.project, "data/a.csv")
-    network_item = PlaceItem(definition=variant(scope))
+    network_item = PlaceDefinition(definition=variant(scope))
 
     with pytest.raises(UnprocessableError, match="file-bound"):
-        run_scope.place(PlaceItem(definition=grid("data/a.csv")), network_item)
+        run_scope.place(PlaceDefinition(definition=grid("data/a.csv")), network_item)
 
     assert run_scope.rows() == []
 
@@ -379,10 +382,10 @@ def test_a_network_bound_item_on_a_run_is_refused_with_nothing_written(
 def test_a_file_bound_item_on_a_network_is_refused_pointing_at_run(
     scope: Scope,
 ) -> None:
-    item = PlaceItem(definition=grid())
+    item = PlaceDefinition(definition=grid())
 
     with pytest.raises(UnprocessableError, match="run="):
-        scope.place(PlaceItem(definition=variant(scope)), item)
+        scope.place(PlaceDefinition(definition=variant(scope)), item)
 
     assert scope.rows() == []
 
@@ -394,8 +397,8 @@ def test_a_missing_file_is_a_404_naming_item_and_path_and_writes_nothing(
 
     with pytest.raises(NotFoundError, match=r"Item 1.*data/none\.csv"):
         run_scope.place(
-            PlaceItem(definition=grid("data/a.csv")),
-            PlaceItem(definition=grid("data/none.csv")),
+            PlaceDefinition(definition=grid("data/a.csv")),
+            PlaceDefinition(definition=grid("data/none.csv")),
         )
 
     assert run_scope.rows() == []
@@ -404,7 +407,7 @@ def test_a_missing_file_is_a_404_naming_item_and_path_and_writes_nothing(
 def test_a_file_a_live_run_may_still_write_is_accepted(run_scope: RunScope) -> None:
     add_live_run(run_scope.db, run_scope.project)
 
-    run_scope.place(PlaceItem(definition=grid("far/x.nc")))
+    run_scope.place(PlaceDefinition(definition=grid("far/x.nc")))
 
     assert len(run_scope.board().figures) == 1
 
@@ -412,11 +415,13 @@ def test_a_file_a_live_run_may_still_write_is_accepted(run_scope: RunScope) -> N
 def test_replacing_by_row_id_keeps_the_position(run_scope: RunScope) -> None:
     for name in ("a", "b"):
         put_file(run_scope.project, f"data/{name}.csv")
-        run_scope.place(PlaceItem(definition=grid(f"data/{name}.csv")))
+        run_scope.place(PlaceDefinition(definition=grid(f"data/{name}.csv")))
     first = run_scope.board().figures[0]
     put_file(run_scope.project, "data/c.csv")
 
-    run_scope.place(PlaceItem(definition=grid("data/c.csv"), replace=first.entry_id))
+    run_scope.place(
+        PlaceDefinition(definition=grid("data/c.csv"), replace=first.entry_id)
+    )
 
     figures = run_scope.board().figures
     assert [f.definition.model_dump()["files"] for f in figures] == [
@@ -429,7 +434,7 @@ def test_replacing_by_row_id_keeps_the_position(run_scope: RunScope) -> None:
 
 def test_remove_deletes_the_row_and_restore_is_a_404(run_scope: RunScope) -> None:
     put_file(run_scope.project, "data/a.csv")
-    [placed] = run_scope.place(PlaceItem(definition=grid("data/a.csv")))
+    [placed] = run_scope.place(PlaceDefinition(definition=grid("data/a.csv")))
 
     after = boards.remove_entry(
         run_scope.db, run_scope.editor, "run", run_scope.run_id, placed.entry_id
@@ -447,7 +452,7 @@ def test_the_run_version_follows_a_bound_files_size_and_mtime(
     run_scope: RunScope,
 ) -> None:
     path = put_file(run_scope.project, "data/a.csv", b"one")
-    run_scope.place(PlaceItem(definition=grid("data/a.csv")))
+    run_scope.place(PlaceDefinition(definition=grid("data/a.csv")))
     before = run_scope.board().version
     assert run_scope.board().version == before
 
@@ -479,6 +484,121 @@ def test_a_viewer_reads_a_run_board_but_cannot_write(run_scope: RunScope) -> Non
             run_scope.viewer,
             "run",
             run_scope.run_id,
-            [PlaceItem(definition=grid())],
+            [PlaceDefinition(definition=grid())],
             None,
         )
+
+
+def test_pointing_at_a_slug_returns_the_existing_figure(scope: Scope) -> None:
+    [placed] = scope.place(PlaceEntry(entry="balance-week"))
+
+    assert placed.existing is True
+    assert placed.entry_id == "balance-week"
+    assert placed.origin == "catalogue"
+    assert scope.rows() == []
+
+
+def test_pointing_at_a_placed_row_id_returns_it(scope: Scope) -> None:
+    [first] = scope.place(PlaceDefinition(definition=variant(scope)))
+    before = [r.id for r in scope.rows()]
+
+    [placed] = scope.place(PlaceEntry(entry=first.entry_id))
+
+    assert placed.existing is True
+    assert placed.entry_id == first.entry_id
+    assert placed.origin == "asked"
+    assert [r.id for r in scope.rows()] == before
+
+
+def test_pointing_at_an_adjusted_slot_answers_adjusted(scope: Scope) -> None:
+    scope.place(PlaceDefinition(definition=variant(scope), replace="balance-week"))
+
+    [placed] = scope.place(PlaceEntry(entry="balance-week"))
+
+    assert placed.existing is True
+    assert placed.origin == "adjusted"
+    assert len(scope.rows()) == 1
+
+
+def test_pointing_at_a_hidden_slug_restores_it(scope: Scope) -> None:
+    boards.remove_entry(scope.db, scope.editor, "network", scope.path, "emissions")
+
+    [placed] = scope.place(PlaceEntry(entry="emissions"))
+
+    assert placed.existing is True
+    assert placed.entry_id == "emissions"
+    assert placed.origin == "catalogue"
+    assert scope.board().hidden == []
+    assert scope.rows() == []
+
+
+def test_pointing_at_a_skipped_slug_is_a_422_that_writes_nothing(db: Session) -> None:
+    record = add_project_record(db, admin_user(db), example_network("ac_dc_meshed"))
+    assert record.project is not None
+    access = editor_access(record.project)
+    [skipped, *_] = boards.board(db, access, "network", record.path).skipped
+    assert skipped.skipped == "UNSOLVED"
+
+    with pytest.raises(UnprocessableError, match=f"Item 0.*{skipped.slug}.*UNSOLVED"):
+        boards.place_charts(
+            db, access, "network", record.path, [PlaceEntry(entry=skipped.slug)], None
+        )
+
+    assert db.scalars(select(BoardEntry)).all() == []
+
+
+def test_pointing_at_an_unknown_entry_is_a_404_that_writes_nothing(
+    scope: Scope,
+) -> None:
+    for entry in ("nope", str(uuid.uuid4())):
+        with pytest.raises(NotFoundError, match=r"Item 0 points at .*not on the board"):
+            scope.place(PlaceEntry(entry=entry))
+        assert scope.rows() == []
+
+
+def test_a_definition_then_a_bad_entry_writes_nothing(scope: Scope) -> None:
+    with pytest.raises(NotFoundError):
+        scope.place(
+            PlaceDefinition(definition=variant(scope)), PlaceEntry(entry="nope")
+        )
+
+    assert scope.rows() == []
+
+
+def test_a_definition_and_an_entry_in_one_batch_both_land(scope: Scope) -> None:
+    placed = scope.place(
+        PlaceDefinition(definition=variant(scope)), PlaceEntry(entry="emissions")
+    )
+
+    assert [p.existing for p in placed] == [False, True]
+    assert placed[1].entry_id == "emissions"
+    assert len(scope.rows()) == 1
+
+
+def test_an_item_with_both_a_definition_and_an_entry_is_rejected(
+    scope: Scope,
+) -> None:
+    adapter = TypeAdapter(PlaceItem)
+    definition = variant(scope).model_dump(mode="json")
+
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"definition": definition, "entry": "emissions"})
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"entry": "emissions", "caption": "x"})
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"entry": ""})
+
+
+def test_on_a_run_board_a_row_id_resolves_and_a_slug_is_a_404(
+    run_scope: RunScope,
+) -> None:
+    put_file(run_scope.project, "data/a.csv")
+    [placed] = run_scope.place(PlaceDefinition(definition=grid("data/a.csv")))
+
+    [pointed] = run_scope.place(PlaceEntry(entry=placed.entry_id))
+
+    assert pointed.existing is True
+    assert pointed.entry_id == placed.entry_id
+    with pytest.raises(NotFoundError):
+        run_scope.place(PlaceEntry(entry="balance-week"))
+    assert len(run_scope.rows()) == 1

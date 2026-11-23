@@ -107,7 +107,7 @@ extraction numbers, drawn from that network; `create_chart`'s own
 networks=[...] argument is what records a chart's source network. Lead the
 results findings with one whose gist carries the headline numbers, and move
 or revise the existing policy prose to close the report, outside any finding.
-Then tell the user the headline numbers plainly. On fail, read the
+Then tell the user the headline numbers plainly. After the findings, point at the board figure that answers what the run was for with one `place_charts` entry item, one card; none when the run produced no solved network. Place the run's headline input figures on its run board only when the study's question turns on them. On fail, read the
 fail lines the verdict returned and fix what a cited carrier actually
 supports, rewriting the bundle with `write_bundle` and a trigger naming the
 failed run (kind refinement, prior_run_id the failed run) before each

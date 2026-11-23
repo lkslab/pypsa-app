@@ -14,3 +14,5 @@ any "yes we can model that". Retrieval discipline:
    card it came from, with its version anchor when you quote a mechanism.
 4. If the knowledge base has no card for the question, say that plainly and
    name the nearest topic instead of improvising.
+5. `get_input_figures` lists the input files of the model worth drawing, with
+   the query for each; read it before placing input figures on a run board.

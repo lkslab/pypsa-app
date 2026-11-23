@@ -299,3 +299,93 @@ def test_card_models_are_frozen():
         topic.title = "x"  # type: ignore[misc]
     assert knowledge.CARRIER_BOOKS == ("generation_conversion", "demand")
     assert knowledge.MODELS == ("pypsa-eur", "pypsa-earth")
+
+
+INPUT_CARD = """\
+id: grids
+title: Grid inputs
+models:
+  - model: pypsa-eur
+    version_anchor: {ref: abc1234, date: "2026-01-01"}
+    files:
+      - path: resources/{run}/base.csv
+        source: grid
+        shows: The base grid
+        question: Where are the lines?
+        query: {variable: s_nom, reduce: sum}
+      - path: data/{technology}.geojson
+        source: geometry
+        shows: Regions
+        question: Which regions?
+        query: {}
+  - model: pypsa-earth
+    version_anchor: {ref: abc1234, date: "2026-01-01"}
+    files: []
+"""
+
+
+def write_input_card(root: Path, text: str = INPUT_CARD, name: str = "grids") -> None:
+    (root / "inputs").mkdir(exist_ok=True)
+    (root / "inputs" / f"{name}.yaml").write_text(text)
+
+
+def test_input_files_list_the_models_files(tree: Path):
+    write_input_card(tree)
+
+    files = eur(tree).input_files()
+
+    assert [f.path for f in files] == [
+        "resources/{run}/base.csv",
+        "data/{technology}.geojson",
+    ]
+    assert files[0].source == "grid"
+    assert files[0].query == {"variable": "s_nom", "reduce": "sum"}
+
+
+def test_input_files_are_empty_for_a_model_the_card_lacks(tree: Path):
+    write_input_card(tree, INPUT_CARD.split("  - model: pypsa-earth")[0])
+
+    earth = Knowledge.open(tree, "pypsa-earth")
+    assert earth is not None
+    assert earth.input_files() == []
+
+
+def test_input_files_are_empty_without_an_inputs_directory(tree: Path):
+    assert eur(tree).input_files() == []
+
+
+def test_input_files_are_sorted_by_card_id(tree: Path):
+    write_input_card(tree, INPUT_CARD.replace("id: grids", "id: zzz"), "zzz")
+    write_input_card(
+        tree,
+        INPUT_CARD.replace("id: grids", "id: aaa").replace("base.csv", "first.csv"),
+        "aaa",
+    )
+
+    paths = [f.path for f in eur(tree).input_files()]
+
+    assert paths[0] == "resources/{run}/first.csv"
+    assert paths[2] == "resources/{run}/base.csv"
+
+
+def test_anchors_carry_the_input_card(tree: Path):
+    write_input_card(tree)
+
+    assert eur(tree).anchors()["inputs/grids"] == "abc1234"
+
+
+def test_a_malformed_input_card_raises(tree: Path):
+    write_input_card(tree, "id: grids\ntitle: x\nmodels: nope\n")
+
+    with pytest.raises(KnowledgeError, match="inputs/grids"):
+        eur(tree).input_files()
+
+
+def test_an_input_section_without_an_anchor_raises(tree: Path):
+    text = INPUT_CARD.split("  - model: pypsa-earth")[0].replace(
+        '    version_anchor: {ref: abc1234, date: "2026-01-01"}\n', ""
+    )
+    write_input_card(tree, text)
+
+    with pytest.raises(KnowledgeError, match="inputs/grids"):
+        eur(tree).input_files()

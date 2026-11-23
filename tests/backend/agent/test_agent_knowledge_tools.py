@@ -6,14 +6,18 @@ one model section instead of a whole card, retries that name the next call
 instead of a path, and a toolset gated on the turn's handle.
 """
 
+import shutil
+from pathlib import Path
+
 import pytest
 from pydantic_ai import ModelRetry
 
+from knowledge import Knowledge
 from pypsa_app.backend.agent import knowledge_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.services.charts.presets import PRESETS
 from tests.support.agent import bare_deps, run_context, tool_names
-from tests.support.knowledge import fixture_knowledge, fixture_policy
+from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
 
 KNOWLEDGE_TOOLS = {
     "list_topics",
@@ -22,6 +26,7 @@ KNOWLEDGE_TOOLS = {
     "get_carrier",
     "get_method",
     "get_data_quality",
+    "get_input_figures",
 }
 
 
@@ -267,3 +272,35 @@ async def test_data_quality_rejects_non_iso2_codes(deps: TurnDeps, code: str) ->
 async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="FR"):
         await knowledge_tools.get_data_quality(run_context(deps), "fr")
+
+
+# --- input figures ----------------------------------------------------------
+
+
+async def test_get_input_figures_returns_the_models_files(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    root = tmp_path / "knowledge"
+    shutil.copytree(FIXTURE_TREE, root)
+    (root / "inputs").mkdir()
+    (root / "inputs" / "grids.yaml").write_text(
+        "id: grids\ntitle: Grids\nmodels:\n"
+        "  - model: pypsa-eur\n"
+        '    version_anchor: {ref: abc1234, date: "2026-01-01"}\n    files:\n'
+        "      - path: resources/{run}/base.csv\n        source: grid\n"
+        "        shows: The grid\n        question: Where?\n"
+        "        query: {variable: s_nom}\n"
+    )
+    deps.knowledge = Knowledge.open(root, "pypsa-eur")
+
+    rows = await knowledge_tools.get_input_figures(run_context(deps))
+
+    assert rows == [
+        {
+            "path": "resources/{run}/base.csv",
+            "source": "grid",
+            "shows": "The grid",
+            "question": "Where?",
+            "query": {"variable": "s_nom"},
+        }
+    ]

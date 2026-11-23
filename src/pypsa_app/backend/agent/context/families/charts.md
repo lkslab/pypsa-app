@@ -66,7 +66,8 @@ already have instead of calling again.
 Inputs. A chart can draw project files instead of networks: pass files
 (project-relative paths) in place of networks; the catalog lists each file
 source's forms and the schema types its query. A CSV names its coordinates lon
-and lat, or wkt; a CSV table query sets no variable.
+and lat, or wkt; a CSV table query sets no variable. When the knowledge tools
+show, call `get_input_figures` before exploring a run's files.
 
 A window frames a map: a bbox [west, south, east, north], or a file with an
 optional property filter {"file": ..., "property": ..., "values": [...]}, both
@@ -94,4 +95,10 @@ the question needs it:
 
 $presets
 
-`place_charts` puts figures on a network's board, or with its run argument a file-bound figure on a run's Inputs board (find a run's inputs with the workdir listing and `describe_file`; frame a continent-wide file on the run's region shapes as a geometry window). Replace takes an entry id (on a network from `describe_network`, a catalogue slug or uuid); a duplicate is a no-op. Adjust the figure "<title>" on <network name> (board entry <id>): <text> means: look up the network's path in `list_networks`, then call `place_charts` with replace=<id>. On a run it reads the figure "<title>" on <run label>, run <run id> (board entry <id>): call `place_charts` with run=<run id> and replace=<id>.
+`place_charts` puts figures on a network's board, or with its run argument a file-bound figure on a run's Inputs board (find a run's inputs with the workdir listing and `describe_file`; frame a continent-wide file on the run's region shapes as a geometry window). Each item is a definition or `{"entry": <slug or entry id>}`, which points at a figure already on the board, needs no render and answers existing true. Replace takes an entry id (on a network from `describe_network`, a catalogue slug or uuid); a duplicate is a no-op. Adjust the figure "<title>" on <network name> (board entry <id>): <text> means: look up the network's path in `list_networks`, then call `place_charts` with replace=<id>. On a run it reads the figure "<title>" on <run label>, run <run id> (board entry <id>): call `place_charts` with run=<run id> and replace=<id>.
+
+The figure rule. Beside a reply, point at or place the one figure that carries the reply's point: a number stated, a comparison made, a shape described. A question a sentence answers gets no figure. At most one unasked figure per reply; figures the user asked for don't count toward that. Prefer a catalogue figure by slug, through an entry item; place a new or adjusted definition only when no catalogue figure shows the point. Don't point at a figure already pointed at in this session unless the user asks again. No figure while the study's stage is scoping or the user is answering a question, none after the user asked for no figures, and none for a message off the study's topic.
+
+These are the catalogue slugs a network board may carry; `describe_network` says which of them it draws:
+
+$figures
