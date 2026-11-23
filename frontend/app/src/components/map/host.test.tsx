@@ -28,6 +28,13 @@ const fake = vi.hoisted(() => {
     removed: 0,
     throwOnConstruct: false,
     webgl2: true,
+    styleLayers: [] as { id: string; type: string }[],
+    styleLoaded: false,
+    overlayOptions: [] as unknown[],
+    styles: [] as unknown[],
+    styleOptions: [] as unknown[],
+    /** Like maplibre, a diffed setStyle never fires style.load; only a full reload does. */
+    reloads: 0,
     on(event: string, fn: () => void) {
       const set = handlers.get(event) ?? new Set<() => void>()
       set.add(fn)
@@ -60,8 +67,17 @@ vi.mock("maplibre-gl", () => {
     addControl() {
       return this
     }
-    setStyle() {
+    setStyle(style: unknown, options?: { diff?: boolean }) {
+      fake.styles.push(style)
+      fake.styleOptions.push(options)
+      if (options?.diff === false) fake.reloads++
       return this
+    }
+    getStyle() {
+      return { layers: fake.styleLayers }
+    }
+    isStyleLoaded() {
+      return fake.styleLoaded
     }
     // Like maplibre, a resize and a zero-duration fit both end in a synchronous moveend.
     resize() {
@@ -105,6 +121,15 @@ vi.mock("maplibre-gl", () => {
   return { Map: FakeMap, setWorkerUrl: (url: string) => fake.workerUrls.push(url) }
 })
 
+vi.mock("@deck.gl/mapbox", () => {
+  class FakeMapboxOverlay {
+    constructor(options: unknown) {
+      fake.overlayOptions.push(options)
+    }
+  }
+  return { MapboxOverlay: FakeMapboxOverlay }
+})
+
 vi.mock("./webgl", () => ({ webgl2Available: () => fake.webgl2 }))
 
 let frames: Map<number, FrameRequestCallback>
@@ -123,13 +148,18 @@ const hostLog: MapHost[] = []
 function Probe({
   mode = "pan",
   firstFit = true,
+  interleaved,
+  style = "https://tiles.test/style.json",
 }: {
+  interleaved?: boolean
+  style?: string
   mode?: "pan" | "lasso"
   firstFit?: boolean
 }): ReactElement {
   const host = useMapHost({
-    style: "https://tiles.test/style.json",
+    style,
     mode,
+    interleaved,
     fitBounds: null,
     firstFit,
   })
@@ -155,6 +185,12 @@ beforeEach(() => {
   fake.removed = 0
   fake.throwOnConstruct = false
   fake.webgl2 = true
+  fake.styleLayers = []
+  fake.styleLoaded = false
+  fake.overlayOptions.length = 0
+  fake.styles.length = 0
+  fake.styleOptions.length = 0
+  fake.reloads = 0
   hostLog.length = 0
   zoomLog.length = 0
   viewLog.length = 0
@@ -470,5 +506,65 @@ describe("useMapHost first fit", () => {
       width.mockRestore()
       height.mockRestore()
     }
+  })
+})
+
+describe("useMapHost interleaving", () => {
+  const STYLE = [
+    { id: "background", type: "background" },
+    { id: "fill", type: "fill" },
+    { id: "place", type: "symbol" },
+    { id: "road_label", type: "symbol" },
+  ]
+
+  it("creates a non-interleaved overlay by default and keeps beforeId null", () => {
+    fake.styleLayers = STYLE
+    render(<Probe />)
+    act(() => fake.emit("style.load"))
+    expect(fake.overlayOptions).toEqual([expect.objectContaining({ interleaved: false })])
+    expect(hostLog.at(-1)!.beforeId).toBeNull()
+  })
+
+  it("resolves the first symbol layer after style.load", () => {
+    fake.styleLayers = STYLE
+    render(<Probe interleaved />)
+    expect(fake.overlayOptions).toEqual([expect.objectContaining({ interleaved: true })])
+    expect(hostLog.at(-1)!.beforeId).toBeNull()
+    act(() => fake.emit("style.load"))
+    expect(hostLog.at(-1)!.beforeId).toBe("place")
+  })
+
+  it("resolves at once when the style is already loaded", () => {
+    fake.styleLayers = STYLE
+    fake.styleLoaded = true
+    render(<Probe interleaved />)
+    expect(hostLog.at(-1)!.beforeId).toBe("place")
+  })
+
+  it("gives null for a style without symbol layers", () => {
+    fake.styleLayers = [{ id: "background", type: "background" }]
+    render(<Probe interleaved />)
+    act(() => fake.emit("style.load"))
+    expect(hostLog.at(-1)!.beforeId).toBeNull()
+  })
+
+  it("resets to null on a style change and re-resolves on the next style.load", () => {
+    fake.styleLayers = STYLE
+    const view = render(<Probe interleaved />)
+    act(() => fake.emit("style.load"))
+    expect(hostLog.at(-1)!.beforeId).toBe("place")
+    fake.styleLayers = [{ id: "label2", type: "symbol" }]
+    view.rerender(<Probe interleaved style="https://tiles.test/dark.json" />)
+    expect(hostLog.at(-1)!.beforeId).toBeNull()
+    // The interleaved map must force a full reload, or style.load never fires.
+    expect(fake.styleOptions.at(-1)).toEqual({ diff: false })
+    if (fake.reloads > 0) act(() => fake.emit("style.load"))
+    expect(hostLog.at(-1)!.beforeId).toBe("label2")
+  })
+
+  it("leaves the diff default on for a non-interleaved map", () => {
+    const view = render(<Probe />)
+    view.rerender(<Probe style="https://tiles.test/dark.json" />)
+    expect(fake.styleOptions.at(-1)).toBeUndefined()
   })
 })

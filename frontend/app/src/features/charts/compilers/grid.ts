@@ -3,13 +3,13 @@ import type { CustomSeriesOption, CustomSeriesRenderItem } from "echarts"
 import { clampHeight } from "./axes"
 import { frameMap, geoComponent, valueScale, visibleUnit } from "./maps"
 import { applyTheme } from "./theme"
-import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
+import { escapeHtml, formatLonLat, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiler } from "./types"
 
 const HEIGHT = 480
 
 /** The distance between neighbouring coordinates, the bbox span for a lone one. */
-function step(coords: number[], span: number): number {
+export function cellStep(coords: number[], span: number): number {
   return coords.length > 1 ? (coords[coords.length - 1]! - coords[0]!) / (coords.length - 1) : span
 }
 
@@ -25,8 +25,8 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
     }),
   )
   const [west, south, east, north] = data.bbox
-  const halfX = Math.abs(step(data.x, east - west)) / 2
-  const halfY = Math.abs(step(data.y, north - south)) / 2
+  const halfX = Math.abs(cellStep(data.x, east - west)) / 2
+  const halfY = Math.abs(cellStep(data.y, north - south)) / 2
   const scale = valueScale({
     values: cells.map((cell) => cell[2]),
     unit,
@@ -67,9 +67,7 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
       visualMap: scale.visualMap,
       tooltip: itemTooltip((p) => {
         const [lon, lat] = Array.isArray(p.value) ? p.value : []
-        const east = Number(lon)
-        const north = Number(lat)
-        const where = `${Math.abs(east).toFixed(2)}°${east < 0 ? "W" : "E"}, ${Math.abs(north).toFixed(2)}°${north < 0 ? "S" : "N"}`
+        const where = formatLonLat(Number(lon), Number(lat))
         return `${escapeHtml(where)} ${formatValue(numberAt(p, 2), unit)}`
       }, style.theme),
       series,

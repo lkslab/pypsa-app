@@ -16,6 +16,11 @@ export type TooltipParams = DefaultLabelFormatterCallbackParams
 export const escapeHtml = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
+/** A position as degrees east and north. */
+export function formatLonLat(lon: number, lat: number): string {
+  return `${Math.abs(lon).toFixed(2)}°${lon < 0 ? "W" : "E"}, ${Math.abs(lat).toFixed(2)}°${lat < 0 ? "S" : "N"}`
+}
+
 /** The number in bold with the unit beside it; a dash for a missing value. */
 export function formatValue(value: number | null, unit: string | null | undefined): string {
   if (value === null) return "<b>–</b>"

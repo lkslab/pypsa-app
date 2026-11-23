@@ -1,7 +1,23 @@
 import type { Layer } from "@deck.gl/core"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { buildBaseLayers, buildGlyphLayers } from "./layers"
-import type { LngLat, Scene, SceneLine, ScenePoint } from "./scene"
+import type { LngLat, Scene, SceneLine, ScenePoint, SceneRaster, SceneShape } from "./scene"
+
+beforeAll(() => {
+  if (typeof globalThis.ImageData === "undefined") {
+    class FakeImageData {
+      data: Uint8ClampedArray
+      width: number
+      height: number
+      constructor(data: Uint8ClampedArray, width: number, height: number) {
+        this.data = data
+        this.width = width
+        this.height = height
+      }
+    }
+    ;(globalThis as unknown as { ImageData: unknown }).ImageData = FakeImageData
+  }
+})
 
 /** A layer's rows and accessors, untyped, since the fixtures reach past what `Layer`'s own type keeps. */
 const rows = <T>(layer: Layer): T[] => layer.props.data as T[]
@@ -49,6 +65,8 @@ function line(overrides: Partial<SceneLine>): SceneLine {
 const scene = (overrides: Partial<Scene>): Scene => ({
   points: [],
   lines: [],
+  rasters: [],
+  shapes: [],
   hidden: new Set(),
   ...overrides,
 })
@@ -60,12 +78,15 @@ interface PolygonRow {
 }
 
 describe("buildBaseLayers", () => {
-  it("returns the edges and dots layers, in that order", () => {
-    expect(buildBaseLayers(scene({})).map((l) => l.id)).toEqual(["edges", "dots"])
+  it("returns the shapes, edges and dots layers, in that order", () => {
+    expect(buildBaseLayers(scene({})).map((l) => l.id)).toEqual(["shapes", "edges", "dots"])
   })
 
   it("draws a line along its path at its width, colour and alpha, keyed by the scene id", () => {
-    const [edges] = buildBaseLayers(scene({ lines: [line({ color: WIND, alpha: 0.35 })] }))
+    const edges = byId(
+      buildBaseLayers(scene({ lines: [line({ color: WIND, alpha: 0.35 })] })),
+      "edges",
+    )
     const [row] = rows<{ id: string; path: LngLat[]; color: number[]; width: number }>(edges!)
     expect(row).toEqual({
       id: "L_AB",
@@ -85,7 +106,7 @@ describe("buildBaseLayers", () => {
       line({ id: "L_AB", layer: "Line:" }),
       line({ id: "T_BC", layer: "Transformer:" }),
     ]
-    const [edges] = buildBaseLayers(scene({ lines, hidden }))
+    const edges = byId(buildBaseLayers(scene({ lines, hidden })), "edges")
     expect(rows<{ id: string }>(edges!).map((r) => r.id)).toEqual(["T_BC"])
     expect(hidden).toEqual(new Set(["Line:"]))
   })
@@ -95,7 +116,7 @@ describe("buildBaseLayers", () => {
       line({ id: "S", widthPx: 4, color: WIND, alpha: 0.35, ring: true }),
       line({ id: "N", widthPx: 4, color: WIND, alpha: 0.35 }),
     ]
-    const [edges] = buildBaseLayers(scene({ lines }))
+    const edges = byId(buildBaseLayers(scene({ lines })), "edges")
     expect(
       rows<{ id: string; color: number[]; width: number }>(edges!).map(({ id, color, width }) => ({
         id,
@@ -110,8 +131,11 @@ describe("buildBaseLayers", () => {
 
   it("draws a point without wedges as a dot of its radius in its fill", () => {
     const dot = point({ id: "Z", position: [3, 4], radiusPx: 2, fill: WIND, alpha: 0.35 })
-    const [, dots] = buildBaseLayers(
-      scene({ points: [dot, point({ id: "P", wedges: [{ value: 1, color: SOLAR }] })] }),
+    const dots = byId(
+      buildBaseLayers(
+        scene({ points: [dot, point({ id: "P", wedges: [{ value: 1, color: SOLAR }] })] }),
+      ),
+      "dots",
     )
     expect(rows<unknown>(dots!)).toEqual([
       { id: "Z", position: [3, 4], radius: 2, color: [0x11, 0x22, 0x33, 89] },
@@ -240,5 +264,71 @@ describe("buildGlyphLayers", () => {
     expect(props(light).pickable).toBe(false)
     const dark = byId(buildGlyphLayers(scene({ points }), 4, "dark"), "selected")
     expect(props(dark).getLineColor).toEqual([245, 245, 245, 255])
+  })
+})
+
+describe("raster and shape layers", () => {
+  const raster: SceneRaster = {
+    id: "r1",
+    bounds: { west: -10, south: 35, east: 5, north: 50 },
+    width: 1,
+    height: 1,
+    pixels: new Uint8ClampedArray([1, 2, 3, 255]),
+    alpha: 0.8,
+  }
+  const shape = (id: string, overrides: Partial<SceneShape> = {}): SceneShape => ({
+    id,
+    geometry: { type: "Point", coordinates: [0, 0] },
+    fill: [10, 20, 30],
+    stroke: null,
+    widthPx: 1,
+    radiusPx: 4,
+    alpha: 0.5,
+    ...overrides,
+  })
+
+  it("draws a raster as a nearest-sampled bitmap with its bounds and opacity", () => {
+    const layers = buildBaseLayers(scene({ rasters: [raster] }))
+    const bitmap = byId(layers, "raster:r1")
+    const p = props(bitmap)
+    expect(p.bounds).toEqual([-10, 35, 5, 50])
+    expect(p.opacity).toBe(0.8)
+    expect(p.pickable).toBe(true)
+    expect(p.textureParameters).toEqual({ minFilter: "nearest", magFilter: "nearest" })
+    expect(p.image).toBeInstanceOf(ImageData)
+  })
+
+  it("draws shapes as one layer whose features carry the ids", () => {
+    const layers = buildBaseLayers(
+      scene({ shapes: [shape("a"), shape("b", { fill: null, stroke: [1, 1, 1] })] }),
+    )
+    const data = props(byId(layers, "shapes")).data as {
+      features: { properties: { id: string } }[]
+    }
+    expect(data.features.map((f) => f.properties.id)).toEqual(["a", "b"])
+  })
+
+  it("carries the alpha as layer opacity and keeps the data and image on an alpha-only change", () => {
+    const a = scene({ rasters: [raster], shapes: [shape("a"), shape("b")] })
+    const b = scene({
+      rasters: [{ ...raster, alpha: 0.2 }],
+      shapes: a.shapes.map((s) => ({ ...s, alpha: 0.2 })),
+    })
+    const first = buildBaseLayers(a)
+    const second = buildBaseLayers(b)
+    expect(props(byId(first, "shapes")).opacity).toBe(0.5)
+    expect(props(byId(second, "shapes")).opacity).toBe(0.2)
+    expect(props(byId(second, "shapes")).data).toBe(props(byId(first, "shapes")).data)
+    expect(props(byId(second, "raster:r1")).opacity).toBe(0.2)
+    expect(props(byId(second, "raster:r1")).image).toBe(props(byId(first, "raster:r1")).image)
+  })
+
+  it("orders rasters, shapes, edges, dots", () => {
+    const layers = buildBaseLayers(scene({ rasters: [raster], shapes: [shape("a")] }))
+    expect(layers.map((l) => l.id)).toEqual(["raster:r1", "shapes", "edges", "dots"])
+  })
+
+  it("builds edges and dots and no raster for an empty scene", () => {
+    expect(buildBaseLayers(scene({})).map((l) => l.id)).toEqual(["shapes", "edges", "dots"])
   })
 })

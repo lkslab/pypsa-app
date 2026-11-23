@@ -51,7 +51,7 @@ export function useLayers(input: LayersInput): { scene: Scene; legend: Legend } 
             geometry,
             theme,
           })
-        : { points: [], lines: [], hidden },
+        : { points: [], lines: [], rasters: [], shapes: [], hidden },
     [
       geo,
       glyphs,

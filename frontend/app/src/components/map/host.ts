@@ -28,6 +28,8 @@ export interface MapHost {
   zoom: number
   /** Null until the map has moved once (a fit or jump counts). While a first fit is pending, moves before it stay unpublished. */
   view: MapView | null
+  /** The first symbol layer of the loaded style when interleaved, else null. */
+  beforeId: string | null
   fit(): void
   flyTo(center: LngLat, zoom?: number): void
 }
@@ -44,6 +46,7 @@ export function useMapHost(args: {
   mode: "pan" | "lasso" // lasso disables dragPan
   fitBounds: Bounds | null
   firstFit: boolean // off while the caller restores a viewport of its own
+  interleaved?: boolean // read once at creation
 }): MapHost {
   const { style, mode, fitBounds, firstFit } = args
   const containerRef = useRef<HTMLDivElement>(null)
@@ -54,6 +57,7 @@ export function useMapHost(args: {
   const [generation, setGeneration] = useState(0)
   const [zoom, setZoom] = useState(0)
   const [view, setView] = useState<MapView | null>(null)
+  const [beforeId, setBeforeId] = useState<string | null>(null)
   const fitted = useRef(false)
   // Read by the once-per-map moveend listener.
   const firstFitWanted = useRef(firstFit)
@@ -61,6 +65,7 @@ export function useMapHost(args: {
   // Read by the once-per-mount creation effect, a style change reloads in place instead.
   const styleRef = useRef(style)
   styleRef.current = style
+  const interleavedRef = useRef(args.interleaved ?? false)
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -80,7 +85,7 @@ export function useMapHost(args: {
       })
       // Swallowed so an offline user still gets the network on the ground colour.
       map.on("error", () => {})
-      overlay = new MapboxOverlay({ interleaved: false, layers: [] })
+      overlay = new MapboxOverlay({ interleaved: interleavedRef.current, layers: [] })
       map.addControl(overlay)
     } catch (error: unknown) {
       console.error("Failed to build the map", error)
@@ -111,8 +116,26 @@ export function useMapHost(args: {
   // base map in place, independent of the deck.gl overlay sitting above it.
   useEffect(() => {
     if (!ready || !mapRef.current) return
-    mapRef.current.setStyle(style)
+    // Deck must never get an id the new style lacks, so it waits for the next style.load.
+    setBeforeId(null)
+    // A diffed update never fires style.load, which is the only place beforeId is resolved again.
+    mapRef.current.setStyle(style, interleavedRef.current ? { diff: false } : undefined)
   }, [ready, style])
+
+  // Interleaved deck layers sit under the first symbol layer, and `none` has none.
+  useEffect(() => {
+    if (!ready || !mapRef.current || !interleavedRef.current) return
+    const map = mapRef.current
+    const resolve = () => {
+      const symbol = map.getStyle().layers.find((l) => l.type === "symbol")
+      setBeforeId(symbol?.id ?? null)
+    }
+    map.on("style.load", resolve)
+    if (map.isStyleLoaded()) resolve()
+    return () => {
+      map.off("style.load", resolve)
+    }
+  }, [ready])
 
   useEffect(() => {
     if (!ready || !mapRef.current) return
@@ -202,5 +225,17 @@ export function useMapHost(args: {
     firstFitIfSized()
   }, [firstFitIfSized])
 
-  return { containerRef, mapRef, overlayRef, ready, failure, generation, zoom, view, fit, flyTo }
+  return {
+    containerRef,
+    mapRef,
+    overlayRef,
+    ready,
+    failure,
+    generation,
+    zoom,
+    view,
+    beforeId,
+    fit,
+    flyTo,
+  }
 }
