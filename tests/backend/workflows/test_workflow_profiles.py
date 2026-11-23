@@ -243,6 +243,7 @@ def test_packaged_profile_carries_the_specs_vocabulary() -> None:
         "spatial_resolution": "clustering.cluster_network.n_clusters",
         "temporal_resolution": "clustering.temporal.averaging",
         "emissions_target": "co2_budget.upper",
+        "carbon_price": "costs.emission_prices.co2",
     }
 
 

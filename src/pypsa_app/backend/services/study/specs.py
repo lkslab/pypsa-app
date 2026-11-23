@@ -6,6 +6,7 @@
 """
 
 import json
+import math
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -33,7 +34,13 @@ _CO2_YEAR_MIN, _CO2_YEAR_MAX = 1990, 2100
 _CO2_FRACTION_MAX = 1.5
 # Types whose null is a legal settled value, not an empty entry.
 _NULLABLE = frozenset(
-    {"str-or-null", "list-str-or-null", "scenarios-or-null", "co2-fractions-or-null"}
+    {
+        "str-or-null",
+        "list-str-or-null",
+        "number-or-null",
+        "scenarios-or-null",
+        "co2-fractions-or-null",
+    }
 )
 
 
@@ -159,6 +166,17 @@ KEYS: tuple[KeySpec, ...] = (
             "the CO2 cap per planning horizon as a fraction of 1990 emissions "
             "(e.g. {2030: 0.45, 2050: 0.0}); null = an uncapped run, the why "
             "says why"
+        ),
+    ),
+    KeySpec(
+        id="carbon_price",
+        required_from="pre-bundle",
+        profiled=True,
+        type="number-or-null",
+        desc=(
+            "one CO2 price in EUR per tCO2 for every horizon; null = no explicit "
+            "price, the why says why; a non-null price also needs "
+            "costs.emission_prices.enable: true"
         ),
     ),
     KeySpec(
@@ -316,6 +334,17 @@ def _shape_error_int(value: Any, _spec: KeySpec) -> str | None:
     return None
 
 
+def _shape_error_number_or_null(value: Any, _spec: KeySpec) -> str | None:
+    """Null, or a finite number of zero or more."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return f"want a number or null, got {type(value).__name__}"
+    if not math.isfinite(value) or value < 0:
+        return f"want a finite number of zero or more, got {value!r}"
+    return None
+
+
 def _shape_error_str_or_null(value: Any, _spec: KeySpec) -> str | None:
     if value is not None and not isinstance(value, str):
         return f"want a string or null, got {type(value).__name__}"
@@ -392,6 +421,7 @@ _SHAPE_CHECKS: dict[str, Callable[[Any, KeySpec], str | None]] = {
     "list-str": _shape_error_list_str,
     "list-str-or-null": _shape_error_list_str_or_null,
     "int": _shape_error_int,
+    "number-or-null": _shape_error_number_or_null,
     "str-or-null": _shape_error_str_or_null,
     "str-or-list": _shape_error_str_or_list,
     "all-or-list-str": _shape_error_all_or_list_str,

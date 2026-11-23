@@ -55,6 +55,9 @@ keys:
   emissions_target:
     value: null
     why: "the user wants an uncapped run"
+  carbon_price:
+    value: null
+    why: "no explicit price, the cap alone constrains CO2"
   extraction:
     value: "system cost"
     why: "the number that answers the question"
@@ -89,13 +92,13 @@ def test_good_specs_has_zero_fails_at_pre_bundle() -> None:
     assert _check(GOOD_SPECS).failed is False
 
 
-def test_fourteen_required_keys_empty_fails_at_pre_bundle_not_scoping() -> None:
+def test_fifteen_required_keys_empty_fails_at_pre_bundle_not_scoping() -> None:
     scoping = check_specs({}, "scoping", EUR)
     pre_bundle = check_specs({}, "pre-bundle", EUR)
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
-    assert _fail_codes(pre_bundle).count("key-missing") == 14
+    assert _fail_codes(pre_bundle).count("key-missing") == 15
 
 
 @pytest.mark.parametrize(
@@ -243,6 +246,36 @@ def test_emissions_target_shapes_that_no_cap_can_express_fail(bad: str) -> None:
     )
 
     assert "key-shape" in codes or "value-empty" in codes
+
+
+NO_PRICE = 'value: null\n    why: "no explicit price, the cap alone constrains CO2"'
+
+
+@pytest.mark.parametrize(
+    "good", ["value: 0", "value: 85", "value: 85.5", "value: null"]
+)
+def test_carbon_price_is_a_non_negative_number_or_null(good: str) -> None:
+    text = GOOD_SPECS.replace(NO_PRICE, good + '\n    why: "the agreed price"')
+
+    assert _check(text).failed is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ['value: "85 EUR/t"', "value: -10", "value: true", "value: .nan", "value: .inf"],
+)
+def test_carbon_price_shapes_that_are_not_a_price_fail(bad: str) -> None:
+    text = GOOD_SPECS.replace(NO_PRICE, bad + '\n    why: "the agreed price"')
+
+    assert "key-shape" in _fail_codes(_check(text))
+
+
+def test_carbon_price_is_required_only_where_the_profile_lists_it() -> None:
+    without = GOOD_SPECS.replace("  carbon_price:\n    " + NO_PRICE + "\n", "")
+    assert "carbon_price" not in without
+
+    assert "key-missing" in _fail_codes(_check(without))
+    assert _check(without, profile=None).failed is False
 
 
 def test_wrong_enum_value_for_foresight_fails() -> None:
@@ -588,6 +621,7 @@ def test_specs_block_names_the_config_path_and_the_sector_toggles() -> None:
     sectors = _line(block, "sectors")
     assert "[values: electricity | transport | heating" in sectors
     assert f"[config: {EUR.specs.config_paths['sectors']}.<toggle>]" in sectors
+    assert "[config: costs.emission_prices.co2]" in _line(block, "carbon_price")
     assert "config:" not in specs_block({}, None)
 
 
