@@ -18,6 +18,7 @@ from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.boards.rows import drop_board
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import resolve_backend
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
@@ -172,6 +173,7 @@ def _settle_for_delete(db: Session, run: Run) -> _Settled:
 
 
 def _remove_row(db: Session, run: Run) -> None:
+    drop_board(db, run.project_id, "run", str(run.id))
     db.delete(run)
     db.commit()
 

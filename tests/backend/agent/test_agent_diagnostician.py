@@ -32,11 +32,13 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.schemas.boards import Board
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     ProjectDirInfo,
 )
+from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import (
     AgentLiveRunResponse,
@@ -88,6 +90,15 @@ FAILED_RUN = AgentRunStatusResponse(
     dispatched_by_session=True,
 )
 IDLE = AgentLiveRunResponse(run_id=None, status=None, name=None, cancellable=False)
+EMPTY_BOARD = Board(
+    scope_kind="run",
+    scope_id=RUN_ID,
+    name="run",
+    version="",
+    figures=[],
+    hidden=[],
+    skipped=[],
+)
 
 
 def final_tool(info: AgentInfo, kind: str) -> str:
@@ -261,6 +272,7 @@ def _serve_run(
 ) -> None:
     stub_service(monkeypatch, turn_actions, "session_run_view", returns=view)
     stub_service(monkeypatch, turn_actions, "session_live_run", returns=IDLE)
+    stub_service(monkeypatch, boards, "board", returns=EMPTY_BOARD)
 
 
 async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnSignal]:

@@ -890,7 +890,7 @@ export interface paths {
         };
         /**
          * Get Board
-         * @description The board of the scope: its figures, hidden slots and skipped entries.
+         * @description The board of a network or a run: figures, hidden slots and skipped entries.
          */
         get: operations["get_board_api_v1_projects__project_id__boards__scope_kind__get"];
         put?: never;
@@ -913,7 +913,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Board Entry
-         * @description Hide a catalogue slot or delete an appended entry.
+         * @description Hide a network catalogue slot or delete an appended entry, on a run too.
          */
         delete: operations["remove_board_entry_api_v1_projects__project_id__boards__scope_kind__entries__entry_id__delete"];
         options?: never;
@@ -932,7 +932,7 @@ export interface paths {
         put?: never;
         /**
          * Restore Board Entry
-         * @description Bring a hidden catalogue slot back.
+         * @description Bring a hidden catalogue slot back; a run has none, so it answers 404.
          */
         post: operations["restore_board_entry_api_v1_projects__project_id__boards__scope_kind__restore_post"];
         delete?: never;
@@ -4877,8 +4877,8 @@ export interface components {
             /** @description Restrict the balance to a snapshot range. */
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
-        /** @constant */
-        ScopeKind: "network";
+        /** @enum {string} */
+        ScopeKind: "network" | "run";
         /**
          * SessionFrame
          * @description The session's own fields after a rename, model change or skill load.
@@ -7255,7 +7255,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network";
+                scope_kind: "network" | "run";
                 /** @description Project UUID */
                 project_id: string;
             };
@@ -7290,7 +7290,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network";
+                scope_kind: "network" | "run";
                 entry_id: string;
                 /** @description Project UUID */
                 project_id: string;
@@ -7327,7 +7327,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network";
+                scope_kind: "network" | "run";
                 /** @description Project UUID */
                 project_id: string;
             };

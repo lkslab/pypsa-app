@@ -219,10 +219,7 @@ the question needs it:
 - price_duration: the statistics: each bus carrier's price sorted descending over the share of snapshots. source=statistics form=duration_curve query={"metric":"prices","groupby":["bus_carrier"],"step":"snapshot"}
 - price_heatmap: the temporal shape: daily price per bus carrier, time on x. source=statistics form=heatmap query={"metric":"prices","groupby":["bus_carrier"],"step":"D"}
 
-`place_charts` puts figures on a network's board; replace takes an entry id from
-`describe_network` (a catalogue slug or uuid); a duplicate is a no-op. Adjust
-the figure "<title>" on <network name> (board entry <id>): <text> means: look up
-the network's path in `list_networks`, then call `place_charts` with replace=<id>.
+`place_charts` puts figures on a network's board, or with its run argument a file-bound figure on a run's Inputs board (find a run's inputs with the workdir listing and `describe_file`; frame a continent-wide file on the run's region shapes as a geometry window). Replace takes an entry id (on a network from `describe_network`, a catalogue slug or uuid); a duplicate is a no-op. Adjust the figure "<title>" on <network name> (board entry <id>): <text> means: look up the network's path in `list_networks`, then call `place_charts` with replace=<id>. On a run it reads the figure "<title>" on <run label>, run <run id> (board entry <id>): call `place_charts` with run=<run id> and replace=<id>.
 
 `list_networks` lists the project's networks; `describe_network` profiles one (solved, periods, horizon, step, bus carriers, storage, CO₂ bus and limit) and lists chart entries, each a definition or a skip reason: copy or edit a definition into `create_chart`. Open a network as `pypsa.Network("<path>")`, where `<path>` is the project-relative record path `list_networks` returns. The code runs in the project directory, so that path resolves as written, not as a filesystem path of your own.
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import posixpath
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from pypsa_app.backend.errors import (
@@ -526,6 +526,48 @@ async def _pull_without_backend(
             )
         )
     return out
+
+
+def peek(db: Session, project: Project, paths: list[str]) -> list[FileState]:
+    """A state per path without fetching, filling or touching a backend.
+
+    Each path is a single file, as under `file_only`. Precedence as in `materialize`:
+    a hub file is `present` (with size and `mtime_ns`); under a live run every other
+    path is `live`; a path in an open fill is `filling`; a manifest entry, store hit
+    included, is `remote`; anything else is `missing`.
+    """
+    store = content_store()
+    planned = _plan(project, [normalize(p) for p in paths], store, file_only=True)
+    live = current_run_id(db, project)
+    if live is not None:
+        return [_stamped(project, s) for s in _all_live(planned, live)]
+    filling = _filling_by_path(open_fills(db, project))
+    out: list[FileState] = []
+    for item in planned:
+        if isinstance(item, FileState):
+            out.append(_stamped(project, item))
+            continue
+        entry = item.entry
+        progress = filling.get(entry.path)
+        if progress is not None:
+            out.append(_joined(progress, entry))
+        else:
+            out.append(
+                FileState(entry.path, "remote", size=entry.size, source=entry.source)
+            )
+    return out
+
+
+def _stamped(project: Project, state: FileState) -> FileState:
+    """A `present` state with the hub file's mtime."""
+    if state.state != "present":
+        return state
+    hub = on_hub(project, state.path)
+    try:
+        mtime_ns = hub.stat().st_mtime_ns if hub is not None else None
+    except FileNotFoundError:
+        return FileState(state.path, "missing")
+    return replace(state, mtime_ns=mtime_ns)
 
 
 async def materialize(

@@ -1,4 +1,4 @@
-"""A project's boards: read one, hide a figure, restore a hidden slot."""
+"""A project's boards, of a network or a run: read, hide a figure, restore a slot."""
 
 from typing import Annotated
 
@@ -22,7 +22,7 @@ def get_board(
     scope_kind: ScopeKind,
     scope_id: ScopeId,
 ) -> Board:
-    """The board of the scope: its figures, hidden slots and skipped entries."""
+    """The board of a network or a run: figures, hidden slots and skipped entries."""
     return boards.board(db, auth.access, scope_kind, scope_id)
 
 
@@ -34,7 +34,7 @@ def remove_board_entry(
     entry_id: str,
     scope_id: ScopeId,
 ) -> Board:
-    """Hide a catalogue slot or delete an appended entry."""
+    """Hide a network catalogue slot or delete an appended entry, on a run too."""
     return boards.remove_entry(db, auth.access, scope_kind, scope_id, entry_id)
 
 
@@ -46,5 +46,5 @@ def restore_board_entry(
     scope_id: ScopeId,
     slug: Annotated[str, Query()],
 ) -> Board:
-    """Bring a hidden catalogue slot back."""
+    """Bring a hidden catalogue slot back; a run has none, so it answers 404."""
     return boards.restore_entry(db, auth.access, scope_kind, scope_id, slug)

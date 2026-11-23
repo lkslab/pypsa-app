@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.boards import router as boards_router
-from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.models import Project, ProjectRole, Run, RunStatus
 from tests.support.networks import add_project_record, example_network, solved
-from tests.support.users import add_member, add_user, admin_user, authenticate_as
+from tests.support.users import (
+    add_member,
+    add_project,
+    add_user,
+    admin_user,
+    authenticate_as,
+)
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, FastAPI
@@ -108,3 +115,67 @@ def test_delete_then_restore_round_trips_the_board(app: FastAPI, db: Session) ->
     assert [f["entry_id"] for f in restored.json()["figures"]] == [
         f["entry_id"] for f in before["figures"]
     ]
+
+
+def run_board(db: Session) -> tuple[str, str]:
+    """A project with one run, as its id and the run's id."""
+    project = add_project(db, admin_user(db))
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        workflow="wf",
+        configfile="config/test.yaml",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    return project.id, str(run.id)
+
+
+def test_get_on_a_run_answers_its_empty_board(app: FastAPI, db: Session) -> None:
+    project_id, run_id = run_board(db)
+
+    res = TestClient(app).get(
+        f"/projects/{project_id}/boards/run", params={"scope_id": run_id}
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["scope_kind"], body["scope_id"]) == ("run", run_id)
+    assert body["figures"] == []
+    assert body["name"] == "config/test.yaml"
+
+
+def test_an_unknown_run_is_a_404(app: FastAPI, db: Session) -> None:
+    project_id, _ = run_board(db)
+
+    res = TestClient(app).get(
+        f"/projects/{project_id}/boards/run", params={"scope_id": str(uuid.uuid4())}
+    )
+
+    assert res.status_code == 404
+
+
+def test_a_viewer_cannot_delete_a_run_entry(app: FastAPI, db: Session) -> None:
+    project_id, run_id = run_board(db)
+    viewer = add_user(db)
+    add_member(db, db.get(Project, project_id), viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = TestClient(app).delete(
+        f"/projects/{project_id}/boards/run/entries/anything",
+        params={"scope_id": run_id},
+    )
+
+    assert res.status_code == 403
+
+
+def test_restore_on_a_run_is_a_404(app: FastAPI, db: Session) -> None:
+    project_id, run_id = run_board(db)
+
+    res = TestClient(app).post(
+        f"/projects/{project_id}/boards/run/restore",
+        params={"scope_id": run_id, "slug": "anything"},
+    )
+
+    assert res.status_code == 404

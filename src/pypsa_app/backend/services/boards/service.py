@@ -5,28 +5,33 @@ Writes need the editor role and touch only `board_entries`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import hashlib
+import uuid
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlalchemy import func, select
 
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
-from pypsa_app.backend.models import BoardEntry, ProjectRole
+from pypsa_app.backend.models import BoardEntry, ProjectRole, Run
 from pypsa_app.backend.models.boards import EntryOrigin
 from pypsa_app.backend.schemas.boards import Board, PlacedEntry
 from pypsa_app.backend.schemas.charts import is_file_bound
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
+from pypsa_app.backend.services.charts.definition import bound_files, parse_definition
 from pypsa_app.backend.services.charts.profile import network_catalogue
 from pypsa_app.backend.services.charts.render import render_chart_response
 from pypsa_app.backend.services.networks.records import network_name, require_network
+from pypsa_app.backend.services.projects import files
+from pypsa_app.backend.services.runs.live import run_label
 from pypsa_app.backend.workdir.record import record_version
 
 if TYPE_CHECKING:
-    import uuid
-    from pathlib import Path
+    from collections.abc import Callable
 
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.boards import (
         BoardFigure,
         PlaceItem,
@@ -36,7 +41,74 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ChartDefinition
     from pypsa_app.backend.services.access.policy import Access
 
-__all__ = ["PlacedEntry", "board", "place_charts", "remove_entry", "restore_entry"]
+__all__ = [
+    "PlacedEntry",
+    "board",
+    "place_charts",
+    "remove_entry",
+    "restore_entry",
+]
+
+
+class _Resolved(NamedTuple):
+    scope_id: str
+    entries: list[CatalogueEntry]
+    name: str
+    version: Callable[[], str]
+
+
+def _resolve(db: Session, access: Access, kind: ScopeKind, scope_id: str) -> _Resolved:
+    """Everything that differs per scope kind: catalogue, name and version."""
+    if kind == "network":
+        record = require_network(access.project, scope_id)
+        entries = network_catalogue(record, scope_id).entries
+        return _Resolved(
+            scope_id,
+            entries,
+            network_name(record, scope_id),
+            lambda: record_version(record),
+        )
+    run = _project_run(db, access.project, scope_id)
+    run_id = str(run.id)
+    return _Resolved(
+        run_id,
+        [],
+        run_label(run),
+        lambda: _run_version(db, access.project, run_id),
+    )
+
+
+def _project_run(db: Session, project: Project, scope_id: str) -> Run:
+    try:
+        run_uuid = uuid.UUID(scope_id)
+    except ValueError:
+        msg = f"Run {scope_id!r} not found."
+        raise NotFoundError(msg) from None
+    run = db.scalar(select(Run).where(Run.id == run_uuid, Run.project_id == project.id))
+    if run is None:
+        msg = f"Run {scope_id!r} not found."
+        raise NotFoundError(msg)
+    return run
+
+
+def _run_version(db: Session, project: Project, run_id: str) -> str:
+    """A digest over the state of every file the run board's figures read."""
+    rows = db.scalars(
+        select(BoardEntry).where(
+            BoardEntry.project_id == project.id,
+            BoardEntry.scope_kind == "run",
+            BoardEntry.scope_id == run_id,
+        )
+    )
+    paths = {
+        path
+        for row in rows
+        if row.definition is not None
+        for path in bound_files(parse_definition(row.definition))
+    }
+    states = files.peek(db, project, sorted(paths))
+    seen = sorted((s.path, s.state, s.size, s.mtime_ns) for s in states)
+    return hashlib.sha256(repr(seen).encode()).hexdigest()
 
 
 class _Scope:
@@ -48,11 +120,11 @@ class _Scope:
         self.db = db
         self.project_id = access.project.id
         self.kind = kind
-        self.scope_id = scope_id
-        self.record: Path = require_network(access.project, scope_id)
-        self.entries: list[CatalogueEntry] = network_catalogue(
-            self.record, scope_id
-        ).entries
+        resolved = _resolve(db, access, kind, scope_id)
+        self.scope_id = resolved.scope_id
+        self.entries: list[CatalogueEntry] = resolved.entries
+        self.name = resolved.name
+        self.version = resolved.version
         self.catalogue = {e.slug: e for e in self.entries if e.definition is not None}
 
     def rows(self) -> list[BoardEntry]:
@@ -97,8 +169,8 @@ class _Scope:
         return Board(
             scope_kind=self.kind,
             scope_id=self.scope_id,
-            name=network_name(self.record, self.scope_id),
-            version=record_version(self.record),
+            name=self.name,
+            version=self.version(),
             figures=figures,
             hidden=hidden,
             skipped=skipped,
@@ -106,7 +178,7 @@ class _Scope:
 
 
 def board(db: Session, access: Access, kind: ScopeKind, scope_id: str) -> Board:
-    """The board of the network `scope_id`: its figures, hidden slots and skips."""
+    """The board of the network or run `scope_id`: figures, hidden slots and skips."""
     return _Scope(db, access, kind, scope_id).board()
 
 
@@ -120,20 +192,41 @@ def _placed(figure: BoardFigure, *, existing: bool) -> PlacedEntry:
     )
 
 
+def _check_network_item(
+    scope: _Scope, access: Access, index: int, item: PlaceItem
+) -> None:
+    if is_file_bound(item.definition):
+        msg = (
+            f"Item {index} is file-bound; a network board draws network charts. "
+            "Place input figures with run= on the run's board."
+        )
+        raise UnprocessableError(msg)
+    render_chart_response(access.project, item.definition)
+    if scope.scope_id not in item.definition.networks:
+        msg = f"Item {index} does not draw the network {scope.scope_id!r}."
+        raise UnprocessableError(msg)
+
+
+def _check_run_item(scope: _Scope, access: Access, index: int, item: PlaceItem) -> None:
+    """A run board takes only file-bound figures whose files the project has."""
+    if not is_file_bound(item.definition):
+        msg = f"Item {index} is network-bound; a run board takes file-bound charts."
+        raise UnprocessableError(msg)
+    paths = bound_files(item.definition)
+    for state in files.peek(scope.db, access.project, paths):
+        if state.state == "missing":
+            msg = f"Item {index}: the project has no file {state.path!r}."
+            raise NotFoundError(msg)
+
+
 def _validate(scope: _Scope, access: Access, items: list[PlaceItem]) -> None:
     """Pass 1: refuse the whole batch on the first bad item, writing nothing."""
     known = set(scope.catalogue) | {str(r.id) for r in scope.rows() if r.slug is None}
     for index, item in enumerate(items):
-        if is_file_bound(item.definition):
-            msg = (
-                "place_charts draws network charts; an input figure lives in chat "
-                "and reports"
-            )
-            raise UnprocessableError(msg)
-        render_chart_response(access.project, item.definition)
-        if scope.scope_id not in item.definition.networks:
-            msg = f"Item {index} does not draw the network {scope.scope_id!r}."
-            raise UnprocessableError(msg)
+        if scope.kind == "run":
+            _check_run_item(scope, access, index, item)
+        else:
+            _check_network_item(scope, access, index, item)
         replace = item.replace
         if replace is not None and replace not in known:
             msg = f"Item {index} replaces {replace!r}, which is not on the board."

@@ -8,6 +8,7 @@ import logging
 import uuid
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
@@ -17,6 +18,7 @@ from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.jobs import claim_job
 from pypsa_app.backend.models import (
     BackendType,
+    BoardEntry,
     ComputeBackendRow,
     Project,
     Run,
@@ -490,3 +492,38 @@ async def test_stop_job_on_an_inactive_backend_row_is_a_logged_no_op(
 
     assert fake.cancelled == []
     assert "Backend cancel failed" in caplog.text
+
+
+async def test_delete_run_deletes_its_board_rows_and_only_its_own(
+    db: Session,
+) -> None:
+    install_fake_backend(FakeComputeBackend())
+    run = _local_run(db)
+    other = Run(
+        id=uuid.uuid4(),
+        project_id=run.project_id,
+        workflow="wf",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(other)
+    db.commit()
+    for target in (run, other):
+        db.add(
+            BoardEntry(
+                project_id=target.project_id,
+                scope_kind="run",
+                scope_id=str(target.id),
+                position=0,
+                origin="asked",
+                definition={"source": "grid", "query": {}, "files": ["a.csv"]},
+            )
+        )
+    db.commit()
+    kept = str(other.id)
+
+    await control.delete_run(
+        db, editor_access(run.project), run, add_task=lambda *_a, **_k: None
+    )
+
+    db.expire_all()
+    assert [r.scope_id for r in db.scalars(select(BoardEntry))] == [kept]

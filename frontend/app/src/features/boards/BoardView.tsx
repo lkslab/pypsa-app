@@ -13,12 +13,16 @@ import { Spinner } from "@/components/ui/spinner"
 import { useBoard, useProject, useRemoveBoardEntry, useRestoreBoardEntry } from "@/lib/api/queries"
 import type { Board, ChartRenderResponse, ScopeKind } from "@/lib/api/types"
 import { canEdit } from "@/lib/roles"
-import { tabHref } from "@/workspace"
+import { showChat, tabHref } from "@/workspace"
 import { BoardFigure } from "./BoardFigure"
 import { boardScopeKey, useConsumeBoardFocus } from "./focus"
 import { HiddenLine } from "./HiddenLine"
 
 const RING_MS = 2000
+
+const RUN_EMPTY =
+  "The assistant draws what this run starts from. Ask it for a figure of the run's inputs."
+const RUN_HELPER = "Figures read the project's current files, as this run's config names them."
 
 const SKIP_TEXT: Record<NonNullable<Board["skipped"][number]["skipped"]>, string> = {
   UNSOLVED: "The network is not solved yet.",
@@ -46,6 +50,7 @@ export function BoardView({
   scopeId,
   renderAdjust,
   renderExtra,
+  refetchInterval,
 }: {
   projectId: string
   kind: ScopeKind
@@ -54,6 +59,8 @@ export function BoardView({
   renderAdjust?: (figure: Board["figures"][number], board: Board) => ReactNode
   /** Fills each figure's pill extra slot, given the rendered chart. */
   renderExtra?: (figure: Board["figures"][number], payload: ChartRenderResponse) => ReactNode
+  /** Polls the board at this interval, for a run that is still live. */
+  refetchInterval?: number | false
 }) {
   const {
     data: board,
@@ -63,6 +70,7 @@ export function BoardView({
     isFetching,
   } = useBoard(projectId, kind, scopeId, {
     throwOnError: false,
+    refetchInterval,
   })
   const { data: project } = useProject(projectId)
   const editable = !!project && canEdit(project.effective_role)
@@ -115,14 +123,18 @@ export function BoardView({
     <HiddenLine hidden={board.hidden} onRestore={editable ? (s) => restore.mutate(s) : undefined} />
   )
 
+  const helper =
+    kind === "run" ? <p className="px-2 text-sm text-muted-foreground">{RUN_HELPER}</p> : null
+
   if (board.figures.length === 0) {
-    const reasons = skipReasons(board.skipped)
+    const reasons = kind === "run" ? [RUN_EMPTY] : skipReasons(board.skipped)
     const mapHref =
       kind === "network"
         ? tabHref({ kind: "network", path: scopeId, projectId }, { section: "map" })
         : null
     return (
       <div className="flex flex-col gap-4 px-3 py-4">
+        {helper}
         <Empty>
           <EmptyHeader>
             <EmptyTitle>No figures yet</EmptyTitle>
@@ -134,7 +146,7 @@ export function BoardView({
                   : "Nothing could be drawn for this network:"}
             </EmptyDescription>
           </EmptyHeader>
-          {(reasons.length > 1 || mapHref) && (
+          {(reasons.length > 1 || mapHref || kind === "run") && (
             <EmptyContent>
               {reasons.length > 1 && (
                 <ul className="list-disc pl-5 text-left text-sm text-muted-foreground">
@@ -152,6 +164,16 @@ export function BoardView({
                   Open map
                 </Button>
               )}
+              {kind === "run" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="max-md:min-h-11"
+                  onClick={() => showChat()}
+                >
+                  Show chat
+                </Button>
+              )}
             </EmptyContent>
           )}
         </Empty>
@@ -162,6 +184,7 @@ export function BoardView({
 
   return (
     <div className="flex flex-col gap-6 px-3 py-4">
+      {helper}
       {board.figures.map((figure) => (
         <BoardFigure
           key={figure.entry_id}

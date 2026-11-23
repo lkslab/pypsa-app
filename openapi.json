@@ -7614,7 +7614,10 @@
     "type": "object"
    },
    "ScopeKind": {
-    "const": "network",
+    "enum": [
+     "network",
+     "run"
+    ],
     "type": "string"
    },
    "SessionFrame": {
@@ -12183,7 +12186,7 @@
   },
   "/api/v1/projects/{project_id}/boards/{scope_kind}": {
    "get": {
-    "description": "The board of the scope: its figures, hidden slots and skipped entries.",
+    "description": "The board of a network or a run: figures, hidden slots and skipped entries.",
     "operationId": "get_board_api_v1_projects__project_id__boards__scope_kind__get",
     "parameters": [
      {
@@ -12191,7 +12194,10 @@
       "name": "scope_kind",
       "required": true,
       "schema": {
-       "const": "network",
+       "enum": [
+        "network",
+        "run"
+       ],
        "title": "Scope Kind",
        "type": "string"
       }
@@ -12248,7 +12254,7 @@
   },
   "/api/v1/projects/{project_id}/boards/{scope_kind}/entries/{entry_id}": {
    "delete": {
-    "description": "Hide a catalogue slot or delete an appended entry.",
+    "description": "Hide a network catalogue slot or delete an appended entry, on a run too.",
     "operationId": "remove_board_entry_api_v1_projects__project_id__boards__scope_kind__entries__entry_id__delete",
     "parameters": [
      {
@@ -12256,7 +12262,10 @@
       "name": "scope_kind",
       "required": true,
       "schema": {
-       "const": "network",
+       "enum": [
+        "network",
+        "run"
+       ],
        "title": "Scope Kind",
        "type": "string"
       }
@@ -12322,7 +12331,7 @@
   },
   "/api/v1/projects/{project_id}/boards/{scope_kind}/restore": {
    "post": {
-    "description": "Bring a hidden catalogue slot back.",
+    "description": "Bring a hidden catalogue slot back; a run has none, so it answers 404.",
     "operationId": "restore_board_entry_api_v1_projects__project_id__boards__scope_kind__restore_post",
     "parameters": [
      {
@@ -12330,7 +12339,10 @@
       "name": "scope_kind",
       "required": true,
       "schema": {
-       "const": "network",
+       "enum": [
+        "network",
+        "run"
+       ],
        "title": "Scope Kind",
        "type": "string"
       }

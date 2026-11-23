@@ -12,6 +12,7 @@ from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
+from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.monitors import WORKFLOW_CLONE_NAME
 from pypsa_app.backend.services.agent.turn_sink import MonitorsChanged
@@ -61,6 +62,21 @@ async def get_run_status_impl(
     except CallError as e:
         return await calls.error_result(deps, e)
     body = view.model_dump(mode="json")
+    try:
+        board = await calls.call(
+            deps,
+            lambda db, access: boards.board(
+                db, access, "run", str(calls.uuid_arg(run_id, "run_id"))
+            ),
+            action="get_run_status",
+            write=False,
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body["board"] = [
+        {"entry_id": f.entry_id, "title": f.title, "origin": f.origin}
+        for f in board.figures
+    ]
     if body.get("status") not in _TERMINAL_RUN_STATUSES:
         if passive:
             body["hint"] = "the run has not finished, nothing to diagnose yet"
@@ -229,7 +245,8 @@ async def get_run_status(
     """Fetch the status of a dispatched run by its id.
 
     A failed run lists every failed job's exception and traceback. A live run
-    also lists its running and recent jobs. `log_lines` (0-200) adds the
+    also lists its running and recent jobs. `board` lists the run's Inputs
+    board as entry_id, title, origin. `log_lines` (0-200) adds the
     console tail. A watched live run allows one read per turn.
     """
     return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)

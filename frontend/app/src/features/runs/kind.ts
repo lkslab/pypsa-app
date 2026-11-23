@@ -40,6 +40,13 @@ export const RUN_KIND = {
       component: lazy(() => import("./sections").then((m) => ({ default: m.OverviewSection }))),
     },
     {
+      id: "inputs",
+      label: "Inputs",
+      unseenLabel: "New inputs",
+      fields: [],
+      component: lazy(() => import("./sections").then((m) => ({ default: m.InputsSection }))),
+    },
+    {
       id: "jobs",
       label: "Jobs",
       fields: JOB_FIELDS,
@@ -69,6 +76,7 @@ export const RUN_KIND = {
   ],
   defaultSection: (run) => (isTerminalRun(run.status) ? "overview" : "logs"),
   content: lazy(() => import("./RunPage")),
+  Watch: lazy(() => import("./BoardWatch")),
   Icon: Play,
   useName: (desc) => {
     const { data: run } = useRun(desc.runId, { throwOnError: false })

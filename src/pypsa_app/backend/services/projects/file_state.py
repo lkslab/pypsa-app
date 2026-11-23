@@ -26,3 +26,5 @@ class FileState:
     bytes_done: int | None = None
     bytes_total: int | None = None
     fill_id: str | None = None
+    # Set only by `peek`, for a `present` file.
+    mtime_ns: int | None = None
