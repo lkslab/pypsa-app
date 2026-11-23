@@ -35,6 +35,8 @@ import { CompactionMarker } from "./CompactionMarker"
 import { CloneChip } from "./CloneChip"
 import { SKILLS } from "./skills"
 import { partsText, type TurnView } from "./turn"
+import { AnswerCards } from "./AnswerCards"
+import { AskCards } from "./AskCards"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
 function tokenTooltip(usage: TokenUsage): string {
@@ -70,9 +72,11 @@ export const ChatMessage = memo(function ChatMessage({
   if (view.role === "user") {
     const text = partsText(view.parts)
     const skills = view.parts.flatMap((p) => (p.type === "skill" ? [p.name] : []))
+    const answers = view.parts.flatMap((p) => (p.type === "answer" ? [p] : []))
     return (
       <Message from="user">
         <div className="group flex max-w-80p flex-col items-end gap-1">
+          {answers.length > 0 && <AnswerCards answers={answers} />}
           {skills.map((name) => (
             <Badge key={name} variant="secondary">
               /{name}
@@ -104,6 +108,7 @@ export const ChatMessage = memo(function ChatMessage({
             <PartView
               key={i}
               part={part}
+              messageId={view.id}
               hideTrailing={view.status === "streaming" && i === lastTextIndex}
             />
           )
@@ -342,9 +347,11 @@ function TurnActions({
 /** Text, change cards, reports and charts. Tool calls are grouped a level up. */
 function PartView({
   part,
+  messageId,
   hideTrailing,
 }: {
   part: Exclude<MessagePart, { type: "tool-call" }>
+  messageId: string
   /** While the turn is still streaming, hides a trailing fragment of the last text part
    * that could still turn into a reference chip once more tokens arrive. */
   hideTrailing?: boolean
@@ -366,6 +373,11 @@ function PartView({
       return <ChartRefCard part={part} />
     case "compaction":
       // Rendered once after all other parts, see ChatMessage.
+      return null
+    case "ask":
+      return <AskCards messageId={messageId} questions={part.questions} />
+    case "answer":
+      // Only a user row carries one, and its own branch renders it as compact cards.
       return null
     case "skill":
       // Only a user row carries one, and its own branch renders it as a chip.

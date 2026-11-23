@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from pypsa_app.backend.schemas.agent import (
+    AgentMessageCreate,
     AgentMessageParts,
     AgentMessageResponse,
     AgentSessionCreate,
@@ -191,3 +192,74 @@ def test_agent_message_response_cache_tokens_default_to_null() -> None:
 def test_a_summary_entry_rejects_extras() -> None:
     with pytest.raises(ValidationError):
         SummaryEntry.model_validate({"content": "x", "extra": 1})
+
+
+def test_ask_and_answer_parts_roundtrip() -> None:
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "ask",
+                "questions": [
+                    {
+                        "kind": "choice",
+                        "key": "sectors",
+                        "question": "Which sectors?",
+                        "hint": None,
+                        "options": [
+                            {"value": "power", "label": "Power", "default": True}
+                        ],
+                        "multiple": False,
+                        "id": "q1",
+                        "position": 1,
+                        "total": 14,
+                    },
+                    {
+                        "kind": "number",
+                        "key": "x",
+                        "question": "How many?",
+                        "hint": None,
+                        "presets": [{"value": 1.5, "tag": "low"}],
+                        "unit": "EUR",
+                        "id": "q2",
+                        "position": None,
+                        "total": None,
+                    },
+                    {
+                        "kind": "text",
+                        "key": "y",
+                        "question": "Why?",
+                        "hint": None,
+                        "readings": ["a"],
+                        "id": "q3",
+                        "position": None,
+                        "total": None,
+                    },
+                ],
+            },
+            {
+                "type": "answer",
+                "question_id": "q1",
+                "key": "sectors",
+                "values": ["power"],
+            },
+        ],
+    }
+    dumped = AgentMessageParts.model_validate(raw).model_dump(mode="json")
+    ask, answer = dumped["parts"]
+    assert [q["kind"] for q in ask["questions"]] == ["choice", "number", "text"]
+    assert ask["questions"][0]["options"][0]["detail"] is None
+    assert ask["questions"][1]["fields"] == []
+    assert answer["values"] == ["power"]
+
+
+def test_message_create_allows_blank_content_with_answers() -> None:
+    body = AgentMessageCreate.model_validate(
+        {"content": "", "answers": [{"question_id": "q1", "values": ["a"]}]}
+    )
+    assert body.answers[0].question_id == "q1"
+
+
+def test_message_create_refuses_blank_content_without_answers() -> None:
+    with pytest.raises(ValidationError):
+        AgentMessageCreate.model_validate({"content": " "})

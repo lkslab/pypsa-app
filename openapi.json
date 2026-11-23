@@ -301,6 +301,13 @@
    },
    "AgentMessageCreate": {
     "properties": {
+     "answers": {
+      "items": {
+       "$ref": "#/components/schemas/QuestionAnswer"
+      },
+      "title": "Answers",
+      "type": "array"
+     },
      "content": {
       "maxLength": 32000,
       "title": "Content",
@@ -342,6 +349,8 @@
       "items": {
        "discriminator": {
         "mapping": {
+         "answer": "#/components/schemas/AnswerPart",
+         "ask": "#/components/schemas/AskPart",
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
          "chart-ref": "#/components/schemas/ChartRefPart",
@@ -385,6 +394,12 @@
         },
         {
          "$ref": "#/components/schemas/CompactionPart"
+        },
+        {
+         "$ref": "#/components/schemas/AskPart"
+        },
+        {
+         "$ref": "#/components/schemas/AnswerPart"
         }
        ]
       },
@@ -987,6 +1002,80 @@
      "seq"
     ],
     "title": "AgentSessionView",
+    "type": "object"
+   },
+   "AnswerPart": {
+    "description": "One answered question, stored on the user's message.",
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "question_id": {
+      "title": "Question Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "answer",
+      "title": "Type",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "type",
+     "question_id",
+     "key",
+     "values"
+    ],
+    "title": "AnswerPart",
+    "type": "object"
+   },
+   "AskPart": {
+    "description": "A batch of questions, drawn as cards after the assistant's text.",
+    "properties": {
+     "questions": {
+      "items": {
+       "discriminator": {
+        "mapping": {
+         "choice": "#/components/schemas/ChoiceQuestion",
+         "number": "#/components/schemas/NumberQuestion",
+         "text": "#/components/schemas/TextQuestion"
+        },
+        "propertyName": "kind"
+       },
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/ChoiceQuestion"
+        },
+        {
+         "$ref": "#/components/schemas/NumberQuestion"
+        },
+        {
+         "$ref": "#/components/schemas/TextQuestion"
+        }
+       ]
+      },
+      "title": "Questions",
+      "type": "array"
+     },
+     "type": {
+      "const": "ask",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "questions"
+    ],
+    "title": "AskPart",
     "type": "object"
    },
    "AttributeChart": {
@@ -2016,6 +2105,115 @@
      "lint"
     ],
     "title": "ChartRenderResponse",
+    "type": "object"
+   },
+   "ChoiceOption": {
+    "properties": {
+     "default": {
+      "default": false,
+      "title": "Default",
+      "type": "boolean"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "value",
+     "label"
+    ],
+    "title": "ChoiceOption",
+    "type": "object"
+   },
+   "ChoiceQuestion": {
+    "properties": {
+     "hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hint"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "choice",
+      "title": "Kind",
+      "type": "string"
+     },
+     "multiple": {
+      "default": false,
+      "title": "Multiple",
+      "type": "boolean"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/ChoiceOption"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "position": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Position"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "total": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total"
+     }
+    },
+    "required": [
+     "kind",
+     "key",
+     "question",
+     "options",
+     "id"
+    ],
+    "title": "ChoiceQuestion",
     "type": "object"
    },
    "ClearCacheResponse": {
@@ -4992,6 +5190,146 @@
     "title": "NetworkUploadUrlRequest",
     "type": "object"
    },
+   "NumberField": {
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "label"
+    ],
+    "title": "NumberField",
+    "type": "object"
+   },
+   "NumberPreset": {
+    "properties": {
+     "tag": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tag"
+     },
+     "value": {
+      "title": "Value",
+      "type": "number"
+     }
+    },
+    "required": [
+     "value"
+    ],
+    "title": "NumberPreset",
+    "type": "object"
+   },
+   "NumberQuestion": {
+    "properties": {
+     "fields": {
+      "items": {
+       "$ref": "#/components/schemas/NumberField"
+      },
+      "title": "Fields",
+      "type": "array"
+     },
+     "hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hint"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "number",
+      "title": "Kind",
+      "type": "string"
+     },
+     "position": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Position"
+     },
+     "presets": {
+      "items": {
+       "$ref": "#/components/schemas/NumberPreset"
+      },
+      "title": "Presets",
+      "type": "array"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "total": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "kind",
+     "key",
+     "question",
+     "id"
+    ],
+    "title": "NumberQuestion",
+    "type": "object"
+   },
    "PartFrame": {
     "description": "A part set at ``index``, appended when new and replaced when it exists.",
     "properties": {
@@ -5013,6 +5351,8 @@
      "part": {
       "discriminator": {
        "mapping": {
+        "answer": "#/components/schemas/AnswerPart",
+        "ask": "#/components/schemas/AskPart",
         "change-card": "#/components/schemas/ChangeCardPart",
         "chart": "#/components/schemas/ChartPart",
         "chart-ref": "#/components/schemas/ChartRefPart",
@@ -5056,6 +5396,12 @@
        },
        {
         "$ref": "#/components/schemas/CompactionPart"
+       },
+       {
+        "$ref": "#/components/schemas/AskPart"
+       },
+       {
+        "$ref": "#/components/schemas/AnswerPart"
        }
       ],
       "title": "Part"
@@ -5669,6 +6015,28 @@
      }
     },
     "title": "ProjectUpdate",
+    "type": "object"
+   },
+   "QuestionAnswer": {
+    "description": "One answer in a message body: a number as text, a field as `name=number`.",
+    "properties": {
+     "question_id": {
+      "title": "Question Id",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "question_id",
+     "values"
+    ],
+    "title": "QuestionAnswer",
     "type": "object"
    },
    "RatingRequest": {
@@ -8768,6 +9136,75 @@
      "type"
     ],
     "title": "TextPart",
+    "type": "object"
+   },
+   "TextQuestion": {
+    "properties": {
+     "hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hint"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "text",
+      "title": "Kind",
+      "type": "string"
+     },
+     "position": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Position"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "readings": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Readings",
+      "type": "array"
+     },
+     "total": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total"
+     }
+    },
+    "required": [
+     "kind",
+     "key",
+     "question",
+     "id"
+    ],
+    "title": "TextQuestion",
     "type": "object"
    },
    "ToolCallPart": {

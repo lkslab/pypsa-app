@@ -135,7 +135,9 @@ async def _registered_tool_names(
     await collect_events(_full_request(skills))
 
     assert captured, "the model was never called"
-    return {tool.name for tool in captured[0].function_tools}
+    return {
+        tool.name for tool in (*captured[0].function_tools, *captured[0].output_tools)
+    }
 
 
 # --- instructions composition ------------------------------------------------
@@ -464,6 +466,7 @@ async def test_registered_tool_names_are_pinned(
         # backends
         "add_backend",
         # study
+        "ask",
         "check_study",
         "close_study",
         "drop_spec",

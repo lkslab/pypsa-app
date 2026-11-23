@@ -43,6 +43,40 @@ class Reply:
     hold: float | None = None
 
 
+# A bare `!ask`: one card of each kind, a batch `asks.place_batch` accepts.
+CANNED_ASK: list[dict[str, Any]] = [
+    {
+        "kind": "choice",
+        "key": "foresight",
+        "question": "How far ahead should the model plan?",
+        "options": [
+            {"value": "overnight", "label": "Overnight", "default": True},
+            {"value": "myopic", "label": "Myopic"},
+        ],
+    },
+    {
+        "kind": "number",
+        "key": "emissions_target",
+        "question": "What emissions reduction do you target per horizon?",
+        "unit": "% vs 1990",
+        "fields": [
+            {"name": "y2030", "label": "2030", "default": 55},
+            {"name": "y2040", "label": "2040", "default": 80},
+            {"name": "y2050", "label": "2050", "default": 100},
+        ],
+    },
+    {
+        "kind": "text",
+        "key": "question",
+        "question": "What should the study answer?",
+        "readings": [
+            "How much does the system cost?",
+            "Which technologies does it build?",
+        ],
+    },
+]
+
+
 def _parse_payload(text: str) -> Any:
     """The directive's following lines as JSON."""
     return json.loads(text)
@@ -59,6 +93,7 @@ def parse_directive(text: str) -> ToolCall | None:
     `value` and `why` on the following lines) -> `settle_spec`. `!drop <key>`
     -> `drop_spec`. `!bundle` (the bundle on the following lines) ->
     `write_bundle` with `{"bundle": <parsed>}`. `!check` -> `check_study`.
+    `!ask` (a JSON list of questions on the following lines) -> `ask`.
     `!submit` -> `submit_bundle`. `!close <run_id>` -> `close_study`. Anything
     else is not a directive.
 
@@ -114,6 +149,10 @@ def parse_directive(text: str) -> ToolCall | None:
 
     if first_line == "!bundle":
         return ToolCall(name="write_bundle", arguments={"bundle": _parse_payload(rest)})
+
+    if first_line == "!ask":
+        questions = _parse_payload(rest) if rest.strip() else CANNED_ASK
+        return ToolCall(name="ask", arguments={"questions": questions})
 
     if first_line == "!check":
         return ToolCall(name="check_study", arguments={})

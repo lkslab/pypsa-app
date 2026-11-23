@@ -123,7 +123,7 @@ const location = () => screen.getByTestId("location").textContent
 describe("AppRoutes", () => {
   it("sends the root to the projects list", async () => {
     setup("/")
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+    await waitFor(() => expect(location()).toBe("/projects"))
   })
 
   it("says so on the withdrawn networks list route", async () => {
@@ -140,9 +140,7 @@ describe("AppRoutes", () => {
 
   it("mounts the workspace under a project, chat filling the empty editor", async () => {
     setup("/projects/p1")
-    expect(
-      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/enable a model/i)).toBeInTheDocument()
     expect(location()).toBe("/projects/p1")
   })
 
@@ -158,7 +156,7 @@ describe("AppRoutes", () => {
 
   it("sends the bare admin path to its first resource", async () => {
     setup("/admin")
-    await waitFor(() => expect(location()).toBe("/admin/users"), { timeout: 5000 })
+    await waitFor(() => expect(location()).toBe("/admin/users"))
   })
 
   it("says so on a path nothing matches, keeping the URL", async () => {
@@ -310,9 +308,7 @@ describe("AppRoutes bare project route", () => {
       h.route("/api/v1/projects/p1/contents", POPULATED_CONTENTS)
     })
 
-    expect(
-      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/enable a model/i)).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
     expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Upload network" })).not.toBeInTheDocument()
@@ -326,12 +322,12 @@ describe("AppRoutes bare project route", () => {
       h.route("/api/v1/agent/sessions/", [])
     })
     const { default: userEvent } = await import("@testing-library/user-event")
-    const composer = await screen.findByRole("textbox", undefined, { timeout: 5000 })
+    const composer = await screen.findByRole("textbox")
     await userEvent.type(composer, "Half a thought")
 
     const sidebar = await sidebarInner()
     await userEvent.click(within(sidebar).getByRole("button", { name: "Settings" }))
-    await screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 })
+    await screen.findByRole("dialog", { name: "Settings" })
     await userEvent.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
 
@@ -363,10 +359,8 @@ describe("AppRoutes bare project route", () => {
 
     await userEvent.click(launcher)
 
-    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
-    expect(
-      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
+    expect(await screen.findByText(/enable a model/i)).toBeInTheDocument()
     const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
     expect(post?.body).toEqual({})
     expect(useDialogStore.getState().open).toBeNull()
@@ -379,9 +373,7 @@ describe("AppRoutes bare project route", () => {
       h.route("/api/v1/projects/p1/contents", POPULATED_CONTENTS)
     })
 
-    expect(
-      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/enable a model/i)).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
     expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
     expect(location()).toBe("/projects/p1/overview")
@@ -415,11 +407,9 @@ describe("AppRoutes mis-filed artifacts", () => {
         updated_at: "2026-01-01T00:00:00Z",
       })
     })
-    await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"), { timeout: 5000 })
-    await waitFor(
-      () =>
-        expect(within(editorTabStrip()).getByRole("tab", { name: /Findings/ })).toBeInTheDocument(),
-      { timeout: 5000 },
+    await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"))
+    await waitFor(() =>
+      expect(within(editorTabStrip()).getByRole("tab", { name: /Findings/ })).toBeInTheDocument(),
     )
   })
 
@@ -430,7 +420,7 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/projects/p2/networks", { data: [] })
       h.route("/api/v1/runs/j1", RUN)
     })
-    await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
+    await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"))
     // The run's own section bar, present regardless of which section is active.
     expect(await screen.findByRole("tab", { name: /overview/i })).toBeInTheDocument()
   })
@@ -470,7 +460,7 @@ describe("AppRoutes mis-filed artifacts", () => {
         updated_at: "2026-01-01T00:00:00Z",
       })
     })
-    await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"), { timeout: 5000 })
+    await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"))
     expect(screen.queryByText(/network not found/i)).not.toBeInTheDocument()
     const tabs = within(editorTabStrip()).getAllByRole("tab")
     expect(tabs).toHaveLength(1)
@@ -481,9 +471,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     setup("/projects/p1/networks/networks/n1.record", (h) => {
       h.route("/api/v1/projects/p1/contents", { detail: "Server error" }, 500)
     })
-    await waitFor(() => expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1), {
-      timeout: 5000,
-    })
+    await waitFor(() => expect(within(editorTabStrip()).getAllByRole("tab")).toHaveLength(1))
   })
 })
 
@@ -514,11 +502,12 @@ describe("AppRoutes run page", () => {
 
     // The strip tab's accessible name also carries the status glyph's label
     // ("Queued", RUN's default status), hence the regex over an exact string.
-    expect(
-      await screen.findByRole("tab", { name: /config\.validator\.yaml/ }, { timeout: 5000 }),
-    ).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByRole("tab", { name: /config\.validator\.yaml/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
     // The section tabs wait on the run query, so they land after the strip tab.
-    expect(await screen.findByRole("tab", { name: "Logs" }, { timeout: 5000 })).toHaveAttribute(
+    expect(await screen.findByRole("tab", { name: "Logs" })).toHaveAttribute(
       "aria-selected",
       "true",
     )
@@ -534,7 +523,7 @@ describe("AppRoutes run page", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    expect(await screen.findByRole("tab", { name: /config/i }, { timeout: 5000 })).toHaveAttribute(
+    expect(await screen.findByRole("tab", { name: /config/i })).toHaveAttribute(
       "aria-selected",
       "true",
     )
@@ -552,7 +541,7 @@ describe("AppRoutes run page", () => {
       // The Outputs section's workdir tree fetches this on mount.
       h.route("/api/v1/projects/p1/workdir", { path: "", entries: [], stale: false })
     })
-    await screen.findByText(RUN.workflow, undefined, { timeout: 5000 })
+    await screen.findByText(RUN.workflow)
 
     const { default: userEvent } = await import("@testing-library/user-event")
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
@@ -574,9 +563,7 @@ describe("AppRoutes run page", () => {
     })
 
     // Job 1's rule as the opened drawer's sheet title.
-    expect(
-      await screen.findByRole("heading", { name: "per_sample" }, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
   })
 
   it("renders no breadcrumb on a desktop workspace, the tab strip is the header", async () => {
@@ -597,7 +584,7 @@ describe("AppRoutes run page", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })
+    await screen.findByRole("tab", { name: /overview/i })
     expect(screen.queryByRole("navigation", { name: /breadcrumb/i })).not.toBeInTheDocument()
   })
 
@@ -611,7 +598,7 @@ describe("AppRoutes run page", () => {
         h.route("/api/v1/projects/p1", { ...PROJECT, id: "p1", name: "Acme" })
         h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
       })
-      const nav = await screen.findByRole("navigation", { name: /breadcrumb/i }, { timeout: 5000 })
+      const nav = await screen.findByRole("navigation", { name: /breadcrumb/i })
       expect(within(nav).getByText("Projects")).toBeInTheDocument()
       expect(await within(nav).findByText("Acme")).toBeInTheDocument()
       expect(within(nav).queryByText("Runs")).not.toBeInTheDocument()
@@ -641,8 +628,6 @@ describe("AppRoutes run page", () => {
       })
     })
 
-    await waitFor(() => expect(document.title).toBe("config.validator.yaml · Acme · PyPSA App"), {
-      timeout: 5000,
-    })
+    await waitFor(() => expect(document.title).toBe("config.validator.yaml · Acme · PyPSA App"))
   })
 })

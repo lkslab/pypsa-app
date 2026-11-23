@@ -14,6 +14,7 @@ from pypsa_app.backend.services.study.specs import (
     check_specs,
     entry_error,
     key_for_profile,
+    required_keys,
     specs_block,
 )
 from pypsa_app.backend.workflows.profile import SpecsRules, get_profile
@@ -638,3 +639,34 @@ def test_specs_block_renders_the_settled_entries() -> None:
 def test_specs_block_without_entries_says_nothing_settled() -> None:
     assert specs_block({}, EUR).splitlines()[-1] == "Settled: nothing yet"
     assert re.search(r"^Settled:", specs_block({}, EUR), re.M)
+
+
+def test_required_keys_are_the_pre_bundle_keys_in_order() -> None:
+    assert required_keys(None) == (
+        "question",
+        "model",
+        "scenarios",
+        "extraction",
+        "policy",
+    )
+
+
+def test_required_keys_include_a_profiled_key_only_when_listed() -> None:
+    assert EUR is not None
+    assert required_keys(EUR) == (
+        "question",
+        "model",
+        "countries",
+        "topic_card",
+        "sectors",
+        "carriers",
+        "foresight",
+        "planning_horizons",
+        "spatial_resolution",
+        "temporal_resolution",
+        "scenarios",
+        "emissions_target",
+        "carbon_price",
+        "extraction",
+        "policy",
+    )

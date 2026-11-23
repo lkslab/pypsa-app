@@ -90,11 +90,7 @@ describe("Landing", () => {
     })
 
     expect(
-      await screen.findByRole(
-        "heading",
-        { name: "Where would you like to start?" },
-        { timeout: 5000 },
-      ),
+      await screen.findByRole("heading", { name: "Where would you like to start?" }),
     ).toBeInTheDocument()
     expect(location()).toBe("/")
   })
@@ -108,7 +104,7 @@ describe("Landing", () => {
       })
     })
 
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+    await waitFor(() => expect(location()).toBe("/projects"))
   })
 
   it("still redirects when the assistant is unconfigured, even with no projects", async () => {
@@ -116,7 +112,7 @@ describe("Landing", () => {
       h.route("/api/v1/version/", { ...VERSION, agent: "unconfigured" })
     })
 
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
+    await waitFor(() => expect(location()).toBe("/projects"))
   })
 
   it("renders the boundary's error, not the composer or a redirect, when the project-list fetch errors", async () => {
@@ -125,7 +121,7 @@ describe("Landing", () => {
       h.route("/api/v1/projects/", { detail: "Server error" }, 500)
     })
 
-    expect(await screen.findByText("Server error", {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText("Server error", {})).toBeInTheDocument()
     expect(
       screen.queryByRole("heading", { name: "Where would you like to start?" }),
     ).not.toBeInTheDocument()
@@ -172,11 +168,7 @@ describe("Landing", () => {
       )
     })
 
-    await screen.findByRole(
-      "heading",
-      { name: "Where would you like to start?" },
-      { timeout: 5000 },
-    )
+    await screen.findByRole("heading", { name: "Where would you like to start?" })
 
     const gate = () => {
       let release!: () => void
@@ -246,7 +238,7 @@ describe("Landing", () => {
 
     messageGate.release()
 
-    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     expect(http.requests.find(messagesPost)?.body).toEqual({
       content: "Let's get started",
       skill: null,
@@ -280,11 +272,7 @@ describe("Landing", () => {
       h.route("/api/v1/agent/sessions/", { detail: "Session limit reached" }, 500)
     })
 
-    await screen.findByRole(
-      "heading",
-      { name: "Where would you like to start?" },
-      { timeout: 5000 },
-    )
+    await screen.findByRole("heading", { name: "Where would you like to start?" })
 
     let releaseSession!: () => void
     const sessionGate = new Promise<void>((resolve) => {

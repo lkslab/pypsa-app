@@ -2030,6 +2030,8 @@ export interface components {
         };
         /** AgentMessageCreate */
         AgentMessageCreate: {
+            /** Answers */
+            answers?: components["schemas"]["QuestionAnswer"][];
             /** Content */
             content: string;
             context?: components["schemas"]["MessageContext"] | null;
@@ -2042,7 +2044,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"])[];
             /**
              * Version
              * @default 1
@@ -2265,6 +2267,36 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * AnswerPart
+         * @description One answered question, stored on the user's message.
+         */
+        AnswerPart: {
+            /** Key */
+            key: string;
+            /** Question Id */
+            question_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer";
+            /** Values */
+            values: string[];
+        };
+        /**
+         * AskPart
+         * @description A batch of questions, drawn as cards after the assistant's text.
+         */
+        AskPart: {
+            /** Questions */
+            questions: (components["schemas"]["ChoiceQuestion"] | components["schemas"]["NumberQuestion"] | components["schemas"]["TextQuestion"])[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "ask";
         };
         /**
          * AttributeChart
@@ -2669,6 +2701,47 @@ export interface components {
             title: string;
             /** Unit */
             unit?: string | null;
+        };
+        /** ChoiceOption */
+        ChoiceOption: {
+            /**
+             * Default
+             * @default false
+             */
+            default: boolean;
+            /** Detail */
+            detail?: string | null;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** ChoiceQuestion */
+        ChoiceQuestion: {
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "choice";
+            /**
+             * Multiple
+             * @default false
+             */
+            multiple: boolean;
+            /** Options */
+            options: components["schemas"]["ChoiceOption"][];
+            /** Position */
+            position?: number | null;
+            /** Question */
+            question: string;
+            /** Total */
+            total?: number | null;
         };
         /** ClearCacheResponse */
         ClearCacheResponse: {
@@ -3860,6 +3933,48 @@ export interface components {
              */
             url: string;
         };
+        /** NumberField */
+        NumberField: {
+            /** Default */
+            default?: number | null;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
+        /** NumberPreset */
+        NumberPreset: {
+            /** Tag */
+            tag?: string | null;
+            /** Value */
+            value: number;
+        };
+        /** NumberQuestion */
+        NumberQuestion: {
+            /** Fields */
+            fields?: components["schemas"]["NumberField"][];
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "number";
+            /** Position */
+            position?: number | null;
+            /** Presets */
+            presets?: components["schemas"]["NumberPreset"][];
+            /** Question */
+            question: string;
+            /** Total */
+            total?: number | null;
+            /** Unit */
+            unit?: string | null;
+        };
         /**
          * PartFrame
          * @description A part set at ``index``, appended when new and replaced when it exists.
@@ -3878,7 +3993,7 @@ export interface components {
              */
             message_id: string;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"];
         };
         /**
          * PasswordChangeRequest
@@ -4170,6 +4285,16 @@ export interface components {
             instance_visible?: boolean | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * QuestionAnswer
+         * @description One answer in a message body: a number as text, a field as `name=number`.
+         */
+        QuestionAnswer: {
+            /** Question Id */
+            question_id: string;
+            /** Values */
+            values: string[];
         };
         /**
          * RatingRequest
@@ -5323,6 +5448,28 @@ export interface components {
              * @enum {string}
              */
             type: "text";
+        };
+        /** TextQuestion */
+        TextQuestion: {
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            /** Position */
+            position?: number | null;
+            /** Question */
+            question: string;
+            /** Readings */
+            readings?: string[];
+            /** Total */
+            total?: number | null;
         };
         /** ToolCallPart */
         ToolCallPart: {

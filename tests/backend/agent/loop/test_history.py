@@ -1,14 +1,17 @@
 """The loop's SSE events: turn events and the recorded history."""
 
+import uuid
+
 import pytest
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
-from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent.tree import TREE
+from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.schemas.turn import (
     RecordedEntry,
     TextEntry,
 )
+from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.turn_sink import (
     Failed,
     History,
@@ -23,9 +26,11 @@ from tests.support.agent_llm import patch_build_model
 
 
 async def test_plain_text_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    patch_build_model(
-        monkeypatch, TestModel(call_tools=[], custom_output_text="Hello there")
-    )
+    async def stream_model(messages, info: AgentInfo):
+        yield "Hello "
+        yield "there"
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_request())
     text_deltas = of(events, TextDelta)
     assert len(text_deltas) > 1
@@ -195,3 +200,44 @@ def test_to_history_maps_a_summary_to_one_user_request() -> None:
         "compacted-history", summary="we chose the 2030 case"
     )  # type: ignore[union-attr]
     assert "we chose the 2030 case" in part.content  # type: ignore[union-attr]
+
+
+def _answered_session(text: str) -> AgentSession:
+    answers = [
+        {"type": "answer", "question_id": "q1", "key": "solver", "values": ["highs"]},
+        {"type": "answer", "question_id": "q2", "key": "horizon", "values": []},
+        {"type": "answer", "question_id": "q3", "key": "region", "values": []},
+    ]
+    parts = [*answers, {"type": "text", "text": text}] if text else answers
+    earlier = AgentMessage(
+        id=uuid.uuid4(), role="user", parts={"version": 1, "parts": parts}
+    )
+    final = AgentMessage(
+        id=uuid.uuid4(),
+        role="user",
+        parts={"version": 1, "parts": [{"type": "text", "text": "go on"}]},
+    )
+    session = AgentSession()
+    session.messages = [earlier, final]
+    return session
+
+
+def test_history_renders_answer_parts_as_text() -> None:
+    history = build_history(_answered_session("about ten years"))
+    assert history == [
+        {
+            "kind": "text",
+            "role": "user",
+            "content": (
+                "Answer to the solver question: highs\n"
+                "The horizon, region questions, in their own words: about ten years"
+            ),
+        }
+    ]
+
+
+def test_history_marks_unpicked_answers_with_none_given() -> None:
+    history = build_history(_answered_session(""))
+    assert history[0]["content"].endswith(
+        "The horizon, region questions, in their own words: none given"
+    )

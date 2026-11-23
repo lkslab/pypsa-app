@@ -804,3 +804,213 @@ def test_a_report_tab_with_a_malformed_id_is_rejected(
     )
 
     assert r.status_code == 422
+
+
+def _ask_batch() -> dict:
+    return {
+        "type": "ask",
+        "questions": [
+            {
+                "kind": "choice",
+                "key": "solver",
+                "question": "Which solver?",
+                "options": [
+                    {"value": "highs", "label": "HiGHS"},
+                    {"value": "gurobi", "label": "Gurobi"},
+                ],
+                "id": "q-solver",
+            },
+            {
+                "kind": "number",
+                "key": "horizon",
+                "question": "How long?",
+                "fields": [{"name": "years", "label": "Years"}],
+                "id": "q-horizon",
+            },
+        ],
+    }
+
+
+def _asked_session(agent_client, db: Session, extra: list[dict] | None = None) -> str:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    prompt = _seed_reply(db, session_id, "user", "plan a study", seconds=0)
+    reply = _seed_reply(
+        db, session_id, "assistant", "A few questions.", prompt_id=prompt.id, seconds=1
+    )
+    batch = _ask_batch()
+    batch["questions"] = [*batch["questions"], *(extra or [])]
+    reply.parts = {"version": 1, "parts": [*reply.parts["parts"], batch]}
+    db.commit()
+    return session_id
+
+
+def _post_answers(agent_client, session_id: str, answers: list[dict], content=""):
+    return agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": content, "answers": answers},
+    )
+
+
+def _full_answers() -> list[dict]:
+    return [
+        {"question_id": "q-solver", "values": ["highs"]},
+        {"question_id": "q-horizon", "values": ["years=25"]},
+    ]
+
+
+def test_answers_persist_one_part_per_question_ahead_of_the_text(
+    agent_client, db: Session
+) -> None:
+    session_id = _asked_session(agent_client, db)
+    r = _post_answers(agent_client, session_id, _full_answers(), "thanks")
+    assert r.status_code == 200
+    user = _session_row(agent_client, session_id)["messages"][-2]
+    assert user["parts"]["parts"] == [
+        {
+            "type": "answer",
+            "question_id": "q-solver",
+            "key": "solver",
+            "values": ["highs"],
+        },
+        {
+            "type": "answer",
+            "question_id": "q-horizon",
+            "key": "horizon",
+            "values": ["years=25"],
+        },
+        {"type": "text", "text": "thanks"},
+    ]
+
+
+def test_blank_content_with_full_answers_stores_no_text_part(
+    agent_client, db: Session
+) -> None:
+    session_id = _asked_session(agent_client, db)
+    assert _post_answers(agent_client, session_id, _full_answers()).status_code == 200
+    user = _session_row(agent_client, session_id)["messages"][-2]
+    assert [p["type"] for p in user["parts"]["parts"]] == ["answer", "answer"]
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [{"question_id": "nope", "values": ["highs"]}],
+        [
+            {"question_id": "q-solver", "values": ["highs"]},
+            {"question_id": "q-solver", "values": ["gurobi"]},
+        ],
+        [{"question_id": "q-solver", "values": ["highs"]}],
+        [
+            {"question_id": "q-solver", "values": ["cbc"]},
+            {"question_id": "q-horizon", "values": ["years=25"]},
+        ],
+        [
+            {"question_id": "q-solver", "values": ["highs", "gurobi"]},
+            {"question_id": "q-horizon", "values": ["years=25"]},
+        ],
+        [
+            {"question_id": "q-solver", "values": ["highs"]},
+            {"question_id": "q-horizon", "values": ["years=lots"]},
+        ],
+        [
+            {"question_id": "q-solver", "values": ["highs"]},
+            {"question_id": "q-horizon", "values": ["days=3"]},
+        ],
+        [
+            {"question_id": "q-solver", "values": ["highs"]},
+            {"question_id": "q-horizon", "values": ["years=1", "years=2"]},
+        ],
+    ],
+)
+def test_bad_answers_are_422(agent_client, db: Session, answers: list[dict]) -> None:
+    session_id = _asked_session(agent_client, db)
+    assert _post_answers(agent_client, session_id, answers).status_code == 422
+    assert len(_session_row(agent_client, session_id)["messages"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("question", "values"),
+    [
+        (
+            {
+                "kind": "number",
+                "key": "target",
+                "question": "How much?",
+                "id": "q-target",
+            },
+            ["1", "2"],
+        ),
+        (
+            {
+                "kind": "text",
+                "key": "notes",
+                "question": "Anything else?",
+                "id": "q-notes",
+            },
+            ["sneaky"],
+        ),
+    ],
+    ids=["plain-number-many-values", "text-values"],
+)
+def test_extra_values_on_number_or_text_questions_are_422(
+    agent_client, db: Session, question: dict, values: list[str]
+) -> None:
+    session_id = _asked_session(agent_client, db, [question])
+    answers = [*_full_answers(), {"question_id": question["id"], "values": values}]
+    assert _post_answers(agent_client, session_id, answers).status_code == 422
+    assert len(_session_row(agent_client, session_id)["messages"]) == 2
+
+
+def test_answers_with_a_skill_are_422(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db)
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": "", "answers": _full_answers(), "skill": "study"},
+    )
+    assert r.status_code == 422
+
+
+def test_answers_without_an_open_batch_are_422(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    assert _post_answers(agent_client, session_id, _full_answers()).status_code == 422
+
+
+def test_answers_while_a_turn_runs_conflict(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db)
+    assert _post_answers(agent_client, session_id, _full_answers()).status_code == 200
+    assert _post_answers(agent_client, session_id, _full_answers()).status_code == 409
+
+
+def test_plain_text_covers_an_open_batch_with_empty_answers(
+    agent_client, db: Session
+) -> None:
+    session_id = _asked_session(agent_client, db)
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": "use whatever is cheapest"},
+    )
+    assert r.status_code == 200
+    user = _session_row(agent_client, session_id)["messages"][-2]
+    assert [(p["type"], p.get("values")) for p in user["parts"]["parts"]] == [
+        ("answer", []),
+        ("answer", []),
+        ("text", None),
+    ]
+
+
+def test_the_next_prompt_reads_the_answers_as_text(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db)
+    r = _post_answers(
+        agent_client,
+        session_id,
+        [{"question_id": "q-solver", "values": ["highs"]}],
+        "about ten years",
+    )
+    assert r.status_code == 200
+    turn = _turn_for(db, uuid.UUID(r.json()["message_id"]))
+    assert turn.prompt == (
+        "Answer to the solver question: highs\n"
+        "The horizon question, in their own words: about ten years"
+    )

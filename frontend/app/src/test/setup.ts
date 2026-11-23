@@ -1,8 +1,12 @@
 import "./animation-event"
 import "@testing-library/jest-dom/vitest"
-import { cleanup } from "@testing-library/react"
+import { cleanup, configure } from "@testing-library/react"
 import { afterEach, vi } from "vitest"
 import { resetToasts, type ToastOptions } from "./toast-spy"
+
+// A loaded CI runner runs the suite several times slower than a laptop, and
+// the library's 1s default for `findBy*` and `waitFor` timed out there.
+configure({ asyncUtilTimeout: 5000 })
 
 // jsdom ships no matchMedia, and the theme store and several layout components
 // ask for it the moment they load.

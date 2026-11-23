@@ -259,6 +259,11 @@ def _required_from(key: KeySpec, profile: WorkflowProfile | None) -> Stage | Non
     return key.required_from
 
 
+def required_keys(profile: WorkflowProfile | None) -> tuple[str, ...]:
+    """The key ids due before the bundle, in vocabulary order."""
+    return tuple(key.id for key in KEYS if _required_from(key, profile) == "pre-bundle")
+
+
 def _due(stage: Stage, required_from: Stage | None) -> bool:
     if required_from is None:
         return False

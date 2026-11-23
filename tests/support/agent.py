@@ -233,22 +233,31 @@ def _through_the_seam(deps: TurnDeps, model: Model) -> Model:
         return model_module.build_model(deps.model)
 
 
+async def _seen_tools(deps: TurnDeps) -> list[Any]:
+    """The function and output tools the model was offered on a one-request text turn.
+
+    `TestModel` cannot answer in text once the agent has an output tool, so a
+    scripted `FunctionModel` stands in.
+    """
+    seen: list[Any] = []
+
+    def reply(messages: list[Any], info: AgentInfo) -> ModelResponse:
+        seen.extend([*info.function_tools, *info.output_tools])
+        return ModelResponse(parts=[TextPart("ok")])
+
+    built = _through_the_seam(deps, FunctionModel(reply))
+    await primary.agent.run("hi", deps=deps, model=built)
+    return seen
+
+
 async def tool_names(deps: TurnDeps) -> set[str]:
     """The names of the tools the model saw for this turn's dependencies."""
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    built = _through_the_seam(deps, model)
-    await primary.agent.run("hi", deps=deps, model=built)
-    return {t.name for t in model.last_model_request_parameters.function_tools}
+    return {t.name for t in await _seen_tools(deps)}
 
 
 async def tool_description(deps: TurnDeps, name: str) -> str:
     """The description the model saw for tool `name` on this turn."""
-    model = TestModel(call_tools=[], custom_output_text="ok")
-    built = _through_the_seam(deps, model)
-    await primary.agent.run("hi", deps=deps, model=built)
-    (tool,) = [
-        t for t in model.last_model_request_parameters.function_tools if t.name == name
-    ]
+    (tool,) = [t for t in await _seen_tools(deps) if t.name == name]
     return tool.description or ""
 
 
