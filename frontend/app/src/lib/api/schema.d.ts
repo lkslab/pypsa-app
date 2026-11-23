@@ -3278,8 +3278,18 @@ export interface components {
             y: number;
         };
         /**
+         * GridCategory
+         * @description A class of a classed grid: its label and colour, null for the palette.
+         */
+        GridCategory: {
+            /** Color */
+            color: string | null;
+            /** Label */
+            label: string;
+        };
+        /**
          * GridChart
-         * @description A gridded variable of one NetCDF input file, drawn as cells.
+         * @description A gridded variable of one NetCDF or GeoTIFF input file, drawn as cells.
          */
         GridChart: {
             /** Files */
@@ -3298,6 +3308,27 @@ export interface components {
             source: "grid";
         };
         /**
+         * GridClass
+         * @description One class of a classed raster: the pixel codes it groups, and its colour.
+         */
+        GridClass: {
+            /**
+             * Codes
+             * @description The pixel codes in this class.
+             */
+            codes: number[];
+            /**
+             * Color
+             * @description A #rrggbb colour. Defaults to the categorical palette.
+             */
+            color?: string | null;
+            /**
+             * Label
+             * @description The class name in legend and tooltip.
+             */
+            label: string;
+        };
+        /**
          * GridData
          * @description Cell values on a regular grid, rows y ascending: `values[j][i]` is the
          *     cell at `y[j]`, `x[i]`.
@@ -3310,6 +3341,11 @@ export interface components {
                 number,
                 number
             ];
+            /**
+             * Categories
+             * @description The classes in index order; `values` are then class indices.
+             */
+            categories?: components["schemas"]["GridCategory"][] | null;
             /** Context */
             context?: {
                 [key: string]: unknown;
@@ -3336,10 +3372,20 @@ export interface components {
          */
         GridQuery: {
             /**
+             * Band
+             * @description The GeoTIFF band to draw. Defaults to 1; NetCDF takes none.
+             */
+            band?: number | null;
+            /**
              * Bands
              * @description A band count (2-12) or explicit edges.
              */
             bands?: number | number[] | null;
+            /**
+             * Classes
+             * @description Group an integer GeoTIFF's codes into labelled classes, drawn as categories. Unlisted codes are blank.
+             */
+            classes?: components["schemas"]["GridClass"][] | null;
             /**
              * Credit
              * @description The data's attribution.

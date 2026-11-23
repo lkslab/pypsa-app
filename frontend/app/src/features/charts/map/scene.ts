@@ -9,7 +9,7 @@ import {
   type SceneShape,
 } from "@/components/map"
 import { parseColor } from "@/lib/registry/colour"
-import { cellStep } from "../compilers/grid"
+import { categoryColors, cellStep } from "../compilers/grid"
 import {
   POINT_MIN_RADIUS_PX,
   lineWidths,
@@ -55,7 +55,13 @@ const hoverValue = (value: number | null, unit: string | null | undefined): Hove
   value === null ? { number: "–", unit: "" } : quantityParts(value, unit)
 
 export type LayerHover =
-  | { kind: "cell"; name: string; where: string; value: HoverValue }
+  | {
+      kind: "cell"
+      name: string
+      where: string
+      value: HoverValue | null
+      category: LegendItem | null
+    }
   | { kind: "feature"; name: string; category: LegendItem | null; value: HoverValue | null }
 
 export interface InputLayer {
@@ -125,19 +131,34 @@ function gridLayer(payload: PayloadOf<"grid">, style: ChartStyle): InputLayer {
       const value = valueAt(column, row)
       if (value !== null) values.push(value)
     }
-  const scale = valueScale({
-    values,
-    unit,
-    bands: query?.bands,
-    range: query?.range,
-    theme: style.theme,
-    dimension: 2,
-  })
+  const categories = data.categories ?? null
+  const classColors = categories ? categoryColors(categories, style.theme) : []
+  const items: LegendItem[] = (categories ?? []).map((category, i) => ({
+    color: classColors[i]!,
+    label: category.label,
+  }))
+  const scale = categories
+    ? null
+    : valueScale({
+        values,
+        unit,
+        bands: query?.bands,
+        range: query?.range,
+        theme: style.theme,
+        dimension: 2,
+      })
+  const categoryAt = (value: number): LegendItem => {
+    const item = items[Math.round(value)]
+    if (!item) throw new Error(`class index ${value} has no category`)
+    return item
+  }
+  const colorOf = (value: number): string | null =>
+    categories ? categoryAt(value).color : scale!.colorOf(value)
   const pixels = new Uint8ClampedArray(width * height * 4)
   for (let row = 0; row < height; row++)
     for (let column = 0; column < width; column++) {
       const value = valueAt(column, row)
-      const color = value === null ? null : scale.colorOf(value)
+      const color = value === null ? null : colorOf(value)
       const rgb = color === null ? null : parseColor(color)
       if (!rgb) continue
       pixels.set([...rgb, 255], (row * width + column) * 4)
@@ -151,7 +172,12 @@ function gridLayer(payload: PayloadOf<"grid">, style: ChartStyle): InputLayer {
       rasters: [{ id: "grid", bounds, width, height, pixels, alpha: GRID_OPACITY }],
     },
     bounds,
-    legend: { name: data.name, unit, scale: legendScale(scale, unit), hint },
+    legend: {
+      name: data.name,
+      unit: categories ? undefined : unit,
+      scale: scale ? legendScale(scale, unit) : { kind: "categories", items },
+      hint,
+    },
     defaultOpacity: GRID_OPACITY,
     hover(pick) {
       if (pick.kind !== "cell") return null
@@ -159,11 +185,13 @@ function gridLayer(payload: PayloadOf<"grid">, style: ChartStyle): InputLayer {
       if (value === null) return null
       const lon = data.x[columns[pick.column]!]!
       const lat = data.y[rows[pick.row]!]!
+      const category = categories ? categoryAt(value) : null
       return {
         kind: "cell",
         name: data.name,
         where: formatLonLat(lon, lat),
-        value: hoverValue(value, unit),
+        value: categories ? null : hoverValue(value, unit),
+        category,
       }
     },
   }

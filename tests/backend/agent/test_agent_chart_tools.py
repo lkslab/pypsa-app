@@ -12,7 +12,12 @@ from pypsa_app.backend.agent.events import ref_parts
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.agent import ChartPart
-from pypsa_app.backend.schemas.chart_inputs import CsvColumn, CsvDescription
+from pypsa_app.backend.schemas.chart_inputs import (
+    CsvColumn,
+    CsvDescription,
+    RasterDescription,
+    RasterValue,
+)
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     FILE_VARIANTS,
@@ -490,10 +495,53 @@ async def test_describe_file_on_a_remote_file_returns_state_and_hint(
     assert "fetch_files(['cutouts/wind.nc'])" in result["hint"]
 
 
+async def test_describe_file_on_a_tif_returns_the_raster_kind(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    description = RasterDescription(
+        bands=1,
+        dtype="uint8",
+        crs="EPSG:3035",
+        width=4,
+        height=3,
+        pixel_size=(100.0, 100.0),
+        bounds=(0.0, 0.0, 400.0, 300.0),
+        bbox=(10.0, 50.0, 10.1, 50.1),
+        nodata=None,
+        values=[RasterValue(value=1, count=12)],
+        values_truncated=False,
+    )
+    stub_service(monkeypatch, charts_tools, "describe_input", returns=description)
+
+    result = await charts_tools.describe_file(run_context(deps), "data/x.tif")
+
+    assert result["kind"] == "raster"
+    assert result["values"] == [{"value": 1.0, "count": 12}]
+
+
+async def test_describe_file_on_a_remote_tif_returns_state_and_hint(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cls, detail = files.STATE_ERRORS["remote"]
+    error = cls(f"{detail}: data/x.tif")
+    error.file_state = FileState("data/x.tif", "remote", size=5, source="slurm")
+    stub_service(monkeypatch, charts_tools, "describe_input", raises=error)
+
+    result = await charts_tools.describe_file(run_context(deps), "data/x.tif")
+
+    assert (result["state"], result["path"]) == ("remote", "data/x.tif")
+    assert "fetch_files(['data/x.tif'])" in result["hint"]
+
+
+async def test_the_charts_text_names_geotiff_grids() -> None:
+    for word in ("GeoTIFF", "band", "classes", "remote until"):
+        assert word in RAW_GUIDE
+
+
 async def test_describe_file_refuses_an_unsupported_suffix(deps: TurnDeps) -> None:
     result = await charts_tools.describe_file(run_context(deps), "notes.txt")
 
-    assert "NetCDF, GeoJSON or CSV" in result["error"]
+    assert "NetCDF, GeoTIFF, GeoJSON or CSV" in result["error"]
     assert "state" not in result
 
 

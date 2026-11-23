@@ -159,15 +159,17 @@ async def create_chart(
 
 @effects.tool(toolset, touches=frozenset())
 async def describe_file(ctx: RunContext[TurnDeps], path: str) -> dict[str, Any]:
-    """Describe one NetCDF, GeoJSON or CSV file of the project before drawing it.
+    """Describe one NetCDF, GeoTIFF, GeoJSON or CSV project file before drawing it.
 
     `path` is project-relative; the suffix picks the kind. A NetCDF file lists
     its variables (dims, shape, long_name, units), coordinate ranges and
-    attributes; a GeoJSON file its geometry types, feature count, property
-    names, bbox and crs; a CSV file its columns with dtypes, row count and five
-    sample rows. Call it before `create_chart` on a file, to read the names a
-    query must use. A file the hub does not hold yet returns its `state` and a
-    hint for the next step.
+    attributes; a GeoTIFF (`raster` kind) its bands, dtype, crs, width, height,
+    pixel_size, bounds, bbox in lon/lat, nodata and, for an integer raster, its
+    most frequent values with counts (`values`, `values_truncated`); a GeoJSON
+    file its geometry types, feature count, property names, bbox and crs; a CSV
+    file its columns with dtypes, row count and five sample rows. Call it
+    before `create_chart` on a file, to read the names a query must use. A file
+    the hub does not hold yet returns its `state` and a hint for the next step.
     """
     try:
         described = await calls.acall(

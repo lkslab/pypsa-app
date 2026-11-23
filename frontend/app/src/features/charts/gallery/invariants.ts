@@ -132,6 +132,18 @@ function tooltipViolations(option: Node, theme: ChartTheme, out: string[]): void
   })
 }
 
+/** A categorical visualMap draws one coloured, labelled swatch per class. */
+function categoryViolations(option: Node, out: string[]): void {
+  list(option.visualMap).forEach((map, i) => {
+    if (map.type !== "piecewise") return
+    list(map.pieces).forEach((piece, n) => {
+      if (piece.value === undefined) return
+      if (typeof piece.color !== "string" || piece.color === "" || typeof piece.label !== "string")
+        out.push(`visualMap[${i}].pieces[${n}]: class piece lacks a colour or a label`)
+    })
+  })
+}
+
 /** The house rules the compiled `option` breaks, one line each; empty when it keeps them all. */
 export function houseViolations(option: EChartsOption, theme: ChartTheme): string[] {
   const root = option as Node
@@ -142,5 +154,6 @@ export function houseViolations(option: EChartsOption, theme: ChartTheme): strin
   legendViolations(root, out)
   axisViolations(root, out)
   tooltipViolations(root, theme, out)
+  categoryViolations(root, out)
   return out
 }

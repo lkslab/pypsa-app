@@ -360,18 +360,19 @@ class ConversionGraphChart(BaseModel):
 
 
 class GridChart(BaseModel):
-    """A gridded variable of one NetCDF input file, drawn as cells."""
+    """A gridded variable of one NetCDF or GeoTIFF input file, drawn as cells."""
 
     model_config = ConfigDict(extra="forbid")
 
     DESCRIPTION: ClassVar[str] = (
-        "A gridded variable of one NetCDF input file as coloured cells on a "
-        "map. reduce picks a position or label per extra dimension, window "
-        "frames it, bands and range shape the colour scale."
+        "A gridded variable of one NetCDF or GeoTIFF input file as coloured "
+        "cells on a map. reduce picks a position or label per extra dimension, "
+        "band a GeoTIFF band, window frames it, bands and range shape the "
+        "colour scale, classes group an integer GeoTIFF's codes into categories."
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "cells": FormRule(
-            description="One rectangle per cell, coloured by value on a map."
+            description="One rectangle per cell, coloured by value or class on a map."
         )
     }
 

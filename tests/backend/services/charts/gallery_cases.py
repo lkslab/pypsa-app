@@ -187,6 +187,29 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         files=("cells.nc",),
     ),
     GalleryCase(
+        "grid.cells.tif",
+        "grid",
+        "cells",
+        None,
+        {"credit": "Synthetic data"},
+        files=("cells.tif",),
+    ),
+    GalleryCase(
+        "grid.cells.classes",
+        "grid",
+        "cells",
+        None,
+        {
+            "classes": [
+                {"label": "Urban", "codes": [12], "color": "#d62728"},
+                {"label": "Cropland", "codes": [21, 31]},
+                {"label": "Forest", "codes": [41], "color": "#2ca02c"},
+            ],
+            "credit": "Synthetic data",
+        },
+        files=("cells.tif",),
+    ),
+    GalleryCase(
         "geometry.choropleth",
         "geometry",
         "choropleth",

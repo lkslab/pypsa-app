@@ -3432,9 +3432,35 @@
     "title": "GraphNode",
     "type": "object"
    },
+   "GridCategory": {
+    "description": "A class of a classed grid: its label and colour, null for the palette.",
+    "properties": {
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "color"
+    ],
+    "title": "GridCategory",
+    "type": "object"
+   },
    "GridChart": {
     "additionalProperties": false,
-    "description": "A gridded variable of one NetCDF input file, drawn as cells.",
+    "description": "A gridded variable of one NetCDF or GeoTIFF input file, drawn as cells.",
     "properties": {
      "files": {
       "items": {
@@ -3469,6 +3495,46 @@
     "title": "GridChart",
     "type": "object"
    },
+   "GridClass": {
+    "additionalProperties": false,
+    "description": "One class of a classed raster: the pixel codes it groups, and its colour.",
+    "properties": {
+     "codes": {
+      "description": "The pixel codes in this class.",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "title": "Codes",
+      "type": "array"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "pattern": "^#[0-9a-fA-F]{6}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A #rrggbb colour. Defaults to the categorical palette.",
+      "title": "Color"
+     },
+     "label": {
+      "description": "The class name in legend and tooltip.",
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "codes"
+    ],
+    "title": "GridClass",
+    "type": "object"
+   },
    "GridData": {
     "description": "Cell values on a regular grid, rows y ascending: `values[j][i]` is the\ncell at `y[j]`, `x[i]`.",
     "properties": {
@@ -3491,6 +3557,21 @@
       ],
       "title": "Bbox",
       "type": "array"
+     },
+     "categories": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/GridCategory"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The classes in index order; `values` are then class indices.",
+      "title": "Categories"
      },
      "context": {
       "anyOf": [
@@ -3568,6 +3649,19 @@
     "additionalProperties": false,
     "description": "A gridded variable of a NetCDF file, drawn as cells.",
     "properties": {
+     "band": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The GeoTIFF band to draw. Defaults to 1; NetCDF takes none.",
+      "title": "Band"
+     },
      "bands": {
       "anyOf": [
        {
@@ -3587,6 +3681,22 @@
       ],
       "description": "A band count (2-12) or explicit edges.",
       "title": "Bands"
+     },
+     "classes": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/GridClass"
+        },
+        "maxItems": 32,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Group an integer GeoTIFF's codes into labelled classes, drawn as categories. Unlisted codes are blank.",
+      "title": "Classes"
      },
      "credit": {
       "anyOf": [

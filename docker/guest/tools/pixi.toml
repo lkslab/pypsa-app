@@ -20,6 +20,9 @@ matplotlib = "3.11.2"
 geopandas = "1.1.4"
 duckdb = "1.5.5"
 ipython = "9.17.1"
+# The grid source reads GeoTIFF inputs with rasterio; keep in step with pyproject.toml.
+rasterio = "1.5.2"
+rioxarray = "0.24.0"
 
 # Pinned equal to pyproject.toml's pypsa/datarecord pins, so a tool call opens
 # an app-written record; drop once the dev-lkstrp changes land upstream in

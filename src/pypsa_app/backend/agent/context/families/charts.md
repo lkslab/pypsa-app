@@ -75,8 +75,12 @@ A join colours the features of the first file from a second, table file: file,
 on (the feature property), value (the table column) and key when the column
 name differs; rows sharing a key combine by aggregate.
 
-Call `describe_file` before drawing a file, so the query uses names that exist;
-a file the hub does not hold yet answers with its state and the next step.
+The grid source reads NetCDF or GeoTIFF, which arrives in lon/lat whatever its
+CRS. band picks a band. classes groups integer codes into labelled classes
+(codes, optional colour; a missing colour takes the shared palette). Window a
+global raster: a full read is slow. Call `describe_file` before drawing a file,
+so the query uses names that exist; a file the hub does not hold yet answers
+with its state and next step (data/ on a remote backend: remote until fetch_files).
 
 Set title, unit and credit in the query: the title says what the figure shows,
 the unit replaces a missing or wrong one, and the credit carries the data
