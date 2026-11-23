@@ -1,7 +1,9 @@
 import type { PiecewiseVisualMapComponentOption } from "echarts"
 import { describe, expect, it } from "vitest"
 import { colorRamp } from "@/components/map"
+import { chartTheme } from "@/lib/registry/chart-tokens"
 import { compileChart } from "./index"
+import { categoryColors } from "./grid"
 import { compileOptions, fixture, one, seriesOf } from "./test-fixtures"
 import type { ChartRenderResponse } from "@/lib/api/types"
 
@@ -38,6 +40,21 @@ describe("compileGrid", () => {
       [12, 47],
     ])
     expect(geo.map).toBe("europe_countries")
+  })
+
+  it("widens the frame to the cell edges when the cells reach past the bbox", () => {
+    const base = gridWith({})
+    if (base.data.kind !== "grid") throw new Error("not a grid")
+    // Cells at 6.5..11.5 span 6..12; a bbox ending at 11.9 would cut the last column.
+    const payload = {
+      ...base,
+      data: { ...base.data, bbox: [6.2, 47, 11.9, 53] },
+    } as ChartRenderResponse
+    const { option } = compileChart(payload, compileOptions(payload, false))
+    expect(one(option.geo, "geo").boundingCoords).toEqual([
+      [6, 53],
+      [12, 47],
+    ])
   })
 
   it("registers an empty frame outside Europe and the context features when given", () => {
@@ -133,5 +150,42 @@ describe("colorRamp", () => {
     expect(ramp[0]).toBe("rgb(68, 1, 84)")
     expect(ramp[2]).toBe("rgb(253, 231, 37)")
     expect(colorRamp("rdbu", 16)).toHaveLength(16)
+  })
+})
+
+describe("classed grid", () => {
+  const classed = () => fixture("grid.cells.classes")
+
+  it("falls back to the palette by class index and wraps past its end", () => {
+    const theme = chartTheme(false)
+    const colors = categoryColors([{ color: "#111111" }, { color: null }, {}], theme)
+    expect(colors).toEqual(["#111111", theme.categorical[1], theme.categorical[2]])
+    const many = categoryColors(
+      Array.from({ length: theme.categorical.length + 1 }, () => ({ color: null })),
+      theme,
+    )
+    expect(many[theme.categorical.length]).toBe(theme.categorical[0])
+  })
+
+  it("draws a piecewise visualMap with a swatch piece per class instead of a scale", () => {
+    const payload = classed()
+    const { map } = visualMapOf(payload)
+    const theme = chartTheme(false)
+    expect(map.type).toBe("piecewise")
+    expect((map as PiecewiseVisualMapComponentOption).pieces).toEqual([
+      { value: 0, label: "Urban", color: "#d62728" },
+      { value: 1, label: "Cropland", color: theme.categorical[1] },
+      { value: 2, label: "Forest", color: "#2ca02c" },
+    ])
+    expect(map.dimension).toBe(2)
+  })
+
+  it("names the class in the tooltip", () => {
+    const payload = classed()
+    const { option } = compileChart(payload, compileOptions(payload, false))
+    const tooltip = one(option.tooltip, "tooltip") as { formatter: (p: unknown) => string }
+    const html = tooltip.formatter({ value: [8.5, 51.5, 2], seriesIndex: 0 })
+    expect(html).toContain("Forest")
+    expect(html).toContain("8.50°E")
   })
 })

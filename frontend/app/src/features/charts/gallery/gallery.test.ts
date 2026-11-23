@@ -69,6 +69,28 @@ describe("gallery fixtures", () => {
   })
 })
 
+describe("gallery categories", () => {
+  const classed = fixtures.filter(
+    ({ payload }) => payload.data.kind === "grid" && payload.data.categories,
+  )
+
+  it("holds a classed grid whose classes compile to one swatch piece each", () => {
+    expect(classed.length).toBeGreaterThan(0)
+    for (const { payload } of classed) {
+      const data = payload.data
+      if (data.kind !== "grid") throw new Error("not a grid")
+      const { option } = compileChart(payload, {
+        width: 900,
+        isDark: false,
+        style: chartStyle(payload, false),
+      })
+      const map = [option.visualMap].flat()[0] as { type: string; pieces: { label: string }[] }
+      expect(map.type).toBe("piecewise")
+      expect(map.pieces.map((piece) => piece.label)).toEqual(data.categories!.map((c) => c.label))
+    }
+  })
+})
+
 describe("houseViolations", () => {
   it("names the missing font and bar border of a stripped option", () => {
     const theme = chartTheme(false)
@@ -96,6 +118,17 @@ describe("houseViolations", () => {
     }
     expect(houseViolations(option, chartTheme(false))).toEqual([
       expect.stringContaining("series[0].upperLabel: font size 9"),
+    ])
+  })
+
+  it("names a class piece without a colour", () => {
+    const option: EChartsOption = {
+      textStyle: { fontFamily: CHART_FONT, fontSize: 12 },
+      visualMap: { type: "piecewise", pieces: [{ value: 0, label: "Urban" }] },
+      series: [],
+    }
+    expect(houseViolations(option, chartTheme(false))).toEqual([
+      expect.stringContaining("class piece lacks a colour"),
     ])
   })
 

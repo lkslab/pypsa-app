@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from rasterio.enums import Resampling
+from rasterio.warp import transform_bounds
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.chart_inputs import (
@@ -17,16 +19,27 @@ from pypsa_app.backend.schemas.chart_inputs import (
     FileDescription,
     NetcdfDescription,
     NetcdfVariable,
+    RasterDescription,
+    RasterValue,
     VectorDescription,
+)
+from pypsa_app.backend.services.charts.inputs.kinds import (
+    CSV,
+    NETCDF,
+    RASTER,
+    VECTOR,
 )
 from pypsa_app.backend.services.charts.inputs.readers import (
     open_dataset,
+    open_raster,
+    raster_crs,
     read_frame,
     read_vector,
 )
 from pypsa_app.backend.services.charts.inputs.resolve import resolve_inputs
 
 if TYPE_CHECKING:
+    import rasterio
     import xarray as xr
     from sqlalchemy.orm import Session
 
@@ -36,9 +49,10 @@ __all__ = ["cut", "describe_input", "describe_path"]
 
 ATTR_LIMIT = 200
 SAMPLE_ROWS = 5
-_VECTOR_SUFFIXES = {".geojson", ".json"}
-_SUFFIXES = {".nc", ".csv", *_VECTOR_SUFFIXES}
-_UNSUPPORTED = "{!r} is not a NetCDF, GeoJSON or CSV file"
+RASTER_VALUES = 64
+RASTER_SAMPLE_PIXELS = 1_000_000
+_SUFFIXES = NETCDF | RASTER | VECTOR | CSV
+_UNSUPPORTED = "{!r} is not a NetCDF, GeoTIFF, GeoJSON or CSV file"
 _DTYPES = {"i": "int", "u": "int", "f": "float", "b": "bool", "M": "datetime"}
 
 
@@ -83,6 +97,38 @@ def _netcdf(local: Path) -> NetcdfDescription:
         )
 
 
+def _raster_values(src: rasterio.DatasetReader) -> tuple[list[RasterValue], bool]:
+    """The most frequent values of band 1 from a read of about 1M pixels."""
+    scale = max(1.0, (src.width * src.height / RASTER_SAMPLE_PIXELS) ** 0.5)
+    shape = (max(1, int(src.height / scale)), max(1, int(src.width / scale)))
+    band = src.read(1, out_shape=shape, masked=True, resampling=Resampling.nearest)
+    found, counts = np.unique(band.compressed(), return_counts=True)
+    order = np.argsort(-counts, kind="stable")
+    values = [RasterValue(value=float(found[i]), count=int(counts[i])) for i in order]
+    return values[:RASTER_VALUES], len(values) > RASTER_VALUES
+
+
+def _raster(local: Path) -> RasterDescription:
+    with open_raster(local) as src:
+        crs = raster_crs(src)
+        left, bottom, right, top = src.bounds
+        integer = np.issubdtype(np.dtype(src.dtypes[0]), np.integer)
+        values, truncated = _raster_values(src) if integer else (None, False)
+        return RasterDescription(
+            bands=src.count,
+            dtype=src.dtypes[0],
+            crs=crs.to_string(),
+            width=src.width,
+            height=src.height,
+            pixel_size=(abs(src.transform.a), abs(src.transform.e)),
+            bounds=(left, bottom, right, top),
+            bbox=transform_bounds(crs, "EPSG:4326", left, bottom, right, top),
+            nodata=src.nodata,
+            values=values,
+            values_truncated=truncated,
+        )
+
+
 def _vector(local: Path) -> VectorDescription:
     features = read_vector(local)
     bbox = None
@@ -116,9 +162,11 @@ def describe_path(local: Path, suffix: str | None = None) -> FileDescription:
     suffix = (suffix or local.suffix).lower()
     if suffix not in _SUFFIXES:
         raise UnprocessableError(_UNSUPPORTED.format(local.name))
-    if suffix == ".nc":
+    if suffix in NETCDF:
         return _netcdf(local)
-    if suffix in _VECTOR_SUFFIXES:
+    if suffix in RASTER:
+        return _raster(local)
+    if suffix in VECTOR:
         return _vector(local)
     return _csv(local)
 

@@ -488,6 +488,7 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 Readers and the window shared by the file-bound chart sources.
 
 - `describe.py`: What an input file holds, read cheaply so a chart can be drawn from it.
+- `kinds.py`: The file suffixes the chart inputs recognise, shared by describe and the sources.
 - `readers.py`: Readers of a run's input files: NetCDF, vector files and CSV tables.
 - `resolve.py`: File-bound charts through the files door: resolve each file to the hub, hash it by content, and render through the content-hash cache.
 - `window.py`: The window of a file-bound figure: its frame, mask and context shapes.

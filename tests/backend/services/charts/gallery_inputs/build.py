@@ -10,7 +10,10 @@ import json
 from pathlib import Path
 
 import numpy as np
+import rasterio
 import xarray as xr
+from rasterio.transform import from_origin
+from rasterio.warp import transform_bounds
 
 HERE = Path(__file__).parent
 
@@ -38,6 +41,43 @@ LINES = [
     ("L3", 2400.0, [[9.5, 51.5], [8.2, 49.2]]),
     ("L4", 600.0, [[10.0, 48.2], [11.2, 49.4], [11.0, 52.2]]),
 ]
+CELLS_TIF_SIZE = 24
+CELLS_TIF_PIXEL_M = 30_000
+CELLS_TIF_NODATA = 255
+# Class codes laid out in blocks, row-major over a 2x2 tiling of the grid.
+CELLS_TIF_CODES = ((12, 21), (31, 41))
+
+
+def _cells_tif(path: Path) -> None:
+    """A classed raster in EPSG:3035 over the 6-12E, 47-53N area, with a nodata hole."""
+    west, _, _, north = transform_bounds(
+        "EPSG:4326", "EPSG:3035", 6.0, 47.0, 12.0, 53.0
+    )
+    size = CELLS_TIF_SIZE
+    x0 = np.floor(west / 1000) * 1000
+    y1 = np.floor(north / 1000) * 1000 + CELLS_TIF_PIXEL_M
+    half = size // 2
+    data = np.empty((size, size), dtype="uint8")
+    for row, codes in enumerate(CELLS_TIF_CODES):
+        for col, code in enumerate(codes):
+            data[row * half : (row + 1) * half, col * half : (col + 1) * half] = code
+    data[8:12, 9:13] = CELLS_TIF_NODATA
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=size,
+        height=size,
+        count=1,
+        dtype="uint8",
+        crs="EPSG:3035",
+        transform=from_origin(x0, y1, CELLS_TIF_PIXEL_M, CELLS_TIF_PIXEL_M),
+        nodata=CELLS_TIF_NODATA,
+        compress="deflate",
+    ) as dst:
+        dst.write(data, 1)
+
+
 TECHS = ("wind", "solar", "gas")
 YEARS = (2030, 2040, 2050)
 SCENARIOS = ("base", "ambitious")
@@ -71,6 +111,7 @@ def build(out: Path = HERE) -> None:
         attrs={"title": "Synthetic wind capacity factors", "source": "gallery build"},
     )
     ds.to_netcdf(out / "cells.nc")
+    _cells_tif(out / "cells.tif")
 
     (out / "regions.geojson").write_text(
         _collection(

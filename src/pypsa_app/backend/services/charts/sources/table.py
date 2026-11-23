@@ -14,6 +14,7 @@ from pypsa_app.backend.schemas.charts import (
     TableChart,
 )
 from pypsa_app.backend.services.charts.encoding import VALUE, table_data
+from pypsa_app.backend.services.charts.inputs.kinds import NETCDF
 from pypsa_app.backend.services.charts.inputs.readers import (
     apply_filters,
     local_path,
@@ -31,8 +32,6 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa_app.backend.schemas.chart_inputs import TableQuery
-
-_SUFFIXES = (".nc", ".nc4", ".netcdf")
 
 
 def _columns(frame: pd.DataFrame) -> str:
@@ -127,12 +126,12 @@ class TableSource:
         path = local_path(
             dict(zip(network_ids, records, strict=True)), definition.files[0]
         )
-        if query.variable is not None and path.suffix.lower() not in _SUFFIXES:
+        if query.variable is not None and path.suffix.lower() not in NETCDF:
             msg = "`variable` names a NetCDF variable; a CSV plots its `value` column"
             raise UnprocessableError(msg)
         notes: list[str] = []
         keys = [k for k in (query.x, query.series, facet) if k is not None]
-        if path.suffix.lower() in _SUFFIXES:
+        if path.suffix.lower() in NETCDF:
             frame, notes = _netcdf_frame(path, query, set(keys))
         else:
             frame = read_frame(path)

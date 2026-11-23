@@ -99,6 +99,50 @@ describe("inputLayer grid", () => {
   })
 })
 
+describe("inputLayer classed grid", () => {
+  const classed = () => {
+    const base = payloadOf("grid.cells.classes") as PayloadOf<"grid">
+    return { payload: base, layer: inputLayer(base, styleFor(base)) }
+  }
+
+  it("paints each class colour, the palette for a missing one, and nothing for null", () => {
+    const { payload, layer } = classed()
+    const theme = styleFor(payload).theme
+    const raster = layer.scene.rasters[0]!
+    // The fixture's y runs south to north, so its first row is the bottom pixel row,
+    // which holds only the lone Forest cell; the row above it is the first full one.
+    const bottom = raster.height - 2
+    expect(pixel(raster, 0, bottom)).toEqual([0, 0, 0, 0])
+    expect(pixel(raster, 1, bottom)).toEqual([...parseColor(theme.categorical[1]!)!, 255])
+    expect(pixel(raster, 0, 0)).toEqual([...parseColor("#d62728")!, 255])
+    expect(pixel(raster, 13, bottom)).toEqual([...parseColor("#2ca02c")!, 255])
+  })
+
+  it("shows a category legend of the classes", () => {
+    const { payload, layer } = classed()
+    const theme = styleFor(payload).theme
+    expect(layer.legend.scale).toEqual({
+      kind: "categories",
+      items: [
+        { color: "#d62728", label: "Urban" },
+        { color: theme.categorical[1], label: "Cropland" },
+        { color: "#2ca02c", label: "Forest" },
+      ],
+    })
+  })
+
+  it("names the class on hover instead of a number", () => {
+    const { layer } = classed()
+    const bottom = layer.scene.rasters[0]!.height - 2
+    expect(layer.hover({ kind: "cell", id: "grid", column: 13, row: bottom })).toMatchObject({
+      kind: "cell",
+      value: null,
+      category: { label: "Forest", color: "#2ca02c" },
+    })
+    expect(layer.hover({ kind: "cell", id: "grid", column: 0, row: bottom })).toBeNull()
+  })
+})
+
 describe("inputLayer geometry", () => {
   it("colours a choropleth by the scale under a land border, outline-only without a value", () => {
     const { payload, layer } = geometry("geometry.choropleth")

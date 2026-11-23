@@ -1,7 +1,7 @@
 /** The card at the cursor: a cell's place and value, or a feature's name, category and value. */
 import type { CSSProperties } from "react"
 import { cn } from "@/lib/utils"
-import type { HoverValue, LayerHover } from "./scene"
+import type { HoverValue, LayerHover, LegendItem } from "./scene"
 
 function Quantity({ value }: { value: HoverValue }) {
   return (
@@ -9,6 +9,19 @@ function Quantity({ value }: { value: HoverValue }) {
       {value.number && <b className="font-semibold">{value.number}</b>}
       {value.unit && ` ${value.unit}`}
     </>
+  )
+}
+
+function Category({ item }: { item: LegendItem }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span
+        data-swatch
+        className="size-2.5 shrink-0 rounded-sm bg-(--swatch)"
+        style={{ "--swatch": item.color } as CSSProperties}
+      />
+      {item.label}
+    </div>
   )
 }
 
@@ -40,23 +53,17 @@ export function HoverCard({
       {hover.kind === "cell" && (
         <>
           <div className="text-muted-foreground">{hover.where}</div>
-          <div>
-            <Quantity value={hover.value} />
-          </div>
+          {hover.category && <Category item={hover.category} />}
+          {hover.value && (
+            <div>
+              <Quantity value={hover.value} />
+            </div>
+          )}
         </>
       )}
       {hover.kind === "feature" && (
         <>
-          {hover.category && (
-            <div className="flex items-center gap-1.5">
-              <span
-                data-swatch
-                className="size-2.5 shrink-0 rounded-sm bg-(--swatch)"
-                style={{ "--swatch": hover.category.color } as CSSProperties}
-              />
-              {hover.category.label}
-            </div>
-          )}
+          {hover.category && <Category item={hover.category} />}
           {hover.value && (
             <div>
               <Quantity value={hover.value} />

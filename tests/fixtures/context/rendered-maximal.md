@@ -117,8 +117,8 @@ capacity_map: Capacity of one network as a pie per bus on a map of Europe, slice
 conversion_graph: What converts into what in one network: bus carriers as hubs, with the generator, storage and conversion-link carriers between them. Structure only, no numbers. (draws one network)
 - conversion_graph: What converts into what in one network: bus carriers as hubs, with the generator, storage and link carriers between them.
 
-grid: A gridded variable of one NetCDF input file as coloured cells on a map. reduce picks a position or label per extra dimension, window frames it, bands and range shape the colour scale. (binds one file)
-- cells: One rectangle per cell, coloured by value on a map.
+grid: A gridded variable of one NetCDF or GeoTIFF input file as coloured cells on a map. reduce picks a position or label per extra dimension, band a GeoTIFF band, window frames it, bands and range shape the colour scale, classes group an integer GeoTIFF's codes into categories. (binds one file)
+- cells: One rectangle per cell, coloured by value or class on a map.
 
 geometry: Features of a GeoJSON or CSV input file on a map: polygons coloured by a value (optionally joined from a second table file), points or lines. category splits points into series. (binds up to 2 files)
 - choropleth: Polygons coloured by a value.
@@ -199,8 +199,12 @@ A join colours the features of the first file from a second, table file: file,
 on (the feature property), value (the table column) and key when the column
 name differs; rows sharing a key combine by aggregate.
 
-Call `describe_file` before drawing a file, so the query uses names that exist;
-a file the hub does not hold yet answers with its state and the next step.
+The grid source reads NetCDF or GeoTIFF, which arrives in lon/lat whatever its
+CRS. band picks a band. classes groups integer codes into labelled classes
+(codes, optional colour; a missing colour takes the shared palette). Window a
+global raster: a full read is slow. Call `describe_file` before drawing a file,
+so the query uses names that exist; a file the hub does not hold yet answers
+with its state and next step (data/ on a remote backend: remote until fetch_files).
 
 Set title, unit and credit in the query: the title says what the figure shows,
 the unit replaces a missing or wrong one, and the credit carries the data

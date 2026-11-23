@@ -21,6 +21,8 @@ __all__ = [
     "Join",
     "NetcdfDescription",
     "NetcdfVariable",
+    "RasterDescription",
+    "RasterValue",
     "Reduction",
     "TableQuery",
     "VectorDescription",
@@ -90,6 +92,22 @@ class InputChrome(BaseModel):
     credit: str | None = Field(default=None, description="The data's attribution.")
 
 
+class GridClass(BaseModel):
+    """One class of a classed raster: the pixel codes it groups, and its colour."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(
+        min_length=1, description="The class name in legend and tooltip."
+    )
+    codes: list[int] = Field(min_length=1, description="The pixel codes in this class.")
+    color: str | None = Field(
+        default=None,
+        pattern=r"^#[0-9a-fA-F]{6}$",
+        description="A #rrggbb colour. Defaults to the categorical palette.",
+    )
+
+
 class GridQuery(InputChrome):
     """A gridded variable of a NetCDF file, drawn as cells."""
 
@@ -112,6 +130,19 @@ class GridQuery(InputChrome):
         default_factory=dict,
         description="Per remaining dimension: mean, sum, first, a position or a label.",
     )
+    band: int | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=lambda v: v is None,
+        description="The GeoTIFF band to draw. Defaults to 1; NetCDF takes none.",
+    )
+    classes: list[GridClass] | None = Field(
+        default=None,
+        max_length=32,
+        exclude_if=lambda v: v is None,
+        description="Group an integer GeoTIFF's codes into labelled classes, "
+        "drawn as categories. Unlisted codes are blank.",
+    )
     window: Window | None = Field(
         default=None, description="A bbox [west, south, east, north] or a file."
     )
@@ -121,6 +152,22 @@ class GridQuery(InputChrome):
     range: tuple[float, float] | None = Field(
         default=None, description="Pin the colour scale to [min, max]."
     )
+
+    @model_validator(mode="after")
+    def _classes_are_unambiguous(self) -> Self:
+        if self.classes is None:
+            return self
+        if self.bands is not None or self.range is not None:
+            msg = "`classes` cannot be combined with `bands` or `range`"
+            raise ValueError(msg)
+        seen: set[int] = set()
+        for cls in self.classes:
+            for code in cls.codes:
+                if code in seen:
+                    msg = f"code {code} is listed in more than one class"
+                    raise ValueError(msg)
+                seen.add(code)
+        return self
 
 
 class GeometryQuery(InputChrome):
@@ -172,6 +219,13 @@ class TableQuery(InputChrome):
     )
 
 
+class GridCategory(BaseModel):
+    """A class of a classed grid: its label and colour, null for the palette."""
+
+    label: str
+    color: str | None
+
+
 class GridData(BaseModel):
     """Cell values on a regular grid, rows y ascending: `values[j][i]` is the
     cell at `y[j]`, `x[i]`.
@@ -185,6 +239,11 @@ class GridData(BaseModel):
     factor: int
     bbox: Bbox
     context: list[dict[str, Any]] | None = None
+    categories: list[GridCategory] | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="The classes in index order; `values` are then class indices.",
+    )
 
 
 class GeometryData(BaseModel):
@@ -240,6 +299,30 @@ class VectorDescription(BaseModel):
     crs: str
 
 
+class RasterValue(BaseModel):
+    """A distinct raster value and the number of pixels holding it."""
+
+    value: float
+    count: int
+
+
+class RasterDescription(BaseModel):
+    """What a GeoTIFF holds: its grid, extent and, for integers, its values."""
+
+    kind: Literal["raster"] = "raster"
+    bands: int
+    dtype: str
+    crs: str
+    width: int
+    height: int
+    pixel_size: tuple[float, float]  # x, y in CRS units
+    bounds: Bbox  # in the file's CRS
+    bbox: Bbox  # lon/lat
+    nodata: float | None
+    values: list[RasterValue] | None  # most frequent first; null for a float raster
+    values_truncated: bool
+
+
 class CsvColumn(BaseModel):
     """A CSV column and its dtype."""
 
@@ -257,6 +340,6 @@ class CsvDescription(BaseModel):
 
 
 FileDescription = Annotated[
-    NetcdfDescription | VectorDescription | CsvDescription,
+    NetcdfDescription | RasterDescription | VectorDescription | CsvDescription,
     Field(discriminator="kind"),
 ]

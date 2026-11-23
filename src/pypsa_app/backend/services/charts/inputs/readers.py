@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING
 
 import geopandas as gpd
 import pandas as pd
+import rasterio
+import rasterio.crs
+import rasterio.errors
 import shapely
 import xarray as xr
 
@@ -24,6 +27,8 @@ __all__ = [
     "local_path",
     "need",
     "open_dataset",
+    "open_raster",
+    "raster_crs",
     "read_frame",
     "read_vector",
     "reduce_dim",
@@ -62,6 +67,48 @@ def open_dataset(path: Path) -> Iterator[xr.Dataset]:
             raise UnprocessableError(msg) from exc
         with ds:
             yield ds
+
+
+@contextmanager
+def open_raster(path: Path) -> Iterator[rasterio.DatasetReader]:
+    """The GeoTIFF at `path`, open for the block."""
+    try:
+        src = rasterio.open(path)
+    except rasterio.errors.RasterioIOError as exc:
+        msg = f"{path.name} could not be read as a GeoTIFF file: {exc}"
+        raise UnprocessableError(msg) from exc
+    with src:
+        yield src
+
+
+# ETRS89-LAEA's origin, which a code-less copy of it still carries.
+_LAEA_EUROPE = {"lat_0": 52.0, "lon_0": 10.0, "x_0": 4321000.0, "y_0": 3210000.0}
+_LAEA_TOLERANCE = 1e-6
+
+
+def _is_laea_europe(crs: rasterio.crs.CRS) -> bool:
+    params = crs.to_dict()
+    return params.get("proj") == "laea" and all(
+        abs(float(params.get(key, 0.0)) - value) <= _LAEA_TOLERANCE
+        for key, value in _LAEA_EUROPE.items()
+    )
+
+
+def raster_crs(src: rasterio.DatasetReader) -> rasterio.crs.CRS:
+    """The CRS of the open GeoTIFF `src`.
+
+    A code-less Lambert azimuthal equal area CRS with the parameters of EPSG:3035
+    is returned as EPSG:3035, which pyproj can read where it cannot read the
+    file's own. Any other CRS is returned as it is. A file without a CRS is
+    refused, as guessing one would misplace it silently.
+    """
+    crs = src.crs
+    if crs is None:
+        msg = f"{Path(src.name).name} has no CRS, so it cannot be placed on the map"
+        raise UnprocessableError(msg)
+    if crs.to_epsg() is None and _is_laea_europe(crs):
+        return rasterio.crs.CRS.from_epsg(3035)
+    return crs
 
 
 def read_frame(path: Path) -> pd.DataFrame:

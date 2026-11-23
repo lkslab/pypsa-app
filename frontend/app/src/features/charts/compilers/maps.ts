@@ -124,6 +124,31 @@ export type ScaleLegend =
   | { kind: "ramp"; gradient: string; low: number; high: number }
   | { kind: "bands"; pieces: { color: string; label: string }[] }
 
+/** A vertical piecewise legend in the bottom-left corner, and the room under the plot it takes. */
+export function pieceScale(
+  pieces: PiecewiseVisualMapComponentOption["pieces"] & {},
+  theme: ChartTheme,
+  dimension?: number,
+): { visualMap: PiecewiseVisualMapComponentOption; reserve: number } {
+  return {
+    visualMap: {
+      type: "piecewise",
+      ...(dimension !== undefined && { dimension }),
+      left: INSET,
+      bottom: INSET,
+      padding: 0,
+      textStyle: textStyle(theme, FONT.text, theme.muted),
+      orient: "vertical",
+      pieces,
+      itemWidth: 14,
+      itemHeight: PIECE_PX,
+      itemGap: PIECE_GAP_PX,
+      itemSymbol: "rect",
+    },
+    reserve: pieces.length * (PIECE_PX + PIECE_GAP_PX) + INSET,
+  }
+}
+
 export function valueScale(spec: ScaleSpec): Scale {
   const { values, bands, range, theme } = spec
   const unit = visibleUnit(spec.unit)
@@ -170,17 +195,7 @@ export function valueScale(spec: ScaleSpec): Scale {
           ]
         : banded
     return {
-      visualMap: {
-        type: "piecewise",
-        ...common,
-        orient: "vertical",
-        pieces,
-        itemWidth: 14,
-        itemHeight: PIECE_PX,
-        itemGap: PIECE_GAP_PX,
-        itemSymbol: "rect",
-      },
-      reserve: pieces.length * (PIECE_PX + PIECE_GAP_PX) + INSET,
+      ...pieceScale(pieces, theme, spec.dimension),
       colorOf: (value) => {
         const hit = pieces.find((piece) =>
           piece.lt !== undefined

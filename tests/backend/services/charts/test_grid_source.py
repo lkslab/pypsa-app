@@ -7,10 +7,15 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+import rasterio
 import xarray as xr
+from rasterio.transform import from_origin
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.chart_inputs import GridData
+from pypsa_app.backend.schemas.chart_inputs import GridData, GridQuery
+from pypsa_app.backend.schemas.charts import GridChart
+from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.charts.sources.grid import GridSource
 from tests.backend.services.charts.inputs import (
     render_file_chart,
     square,
@@ -243,3 +248,343 @@ def test_variable_and_dimensions_default_when_omitted(tmp_path: Path) -> None:
     data = _data(payload)
     assert data.x == [0.5, 1.5, 2.5, 3.5]
     assert data.y == [10.5, 11.5, 12.5]
+
+
+def _tif(
+    path: Path,
+    data: np.ndarray,
+    *,
+    crs: str = "EPSG:4326",
+    origin: tuple[float, float] = (0.0, 13.0),
+    res: tuple[float, float] = (1.0, 1.0),
+    nodata: float | None = None,
+) -> Path:
+    """Write `data` (bands, rows, cols) north-up with its top-left at `origin`."""
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=data.shape[1],
+        width=data.shape[2],
+        count=data.shape[0],
+        dtype=data.dtype,
+        crs=crs,
+        transform=from_origin(origin[0], origin[1], res[0], res[1]),
+        nodata=nodata,
+    ) as dst:
+        dst.write(data)
+    return path
+
+
+def _raster(path: Path, query: dict[str, Any], **files: Path) -> ChartPayload:
+    return render_file_chart("grid", query, {path.name: path, **files})
+
+
+def _capped_raster(path: Path, query: dict[str, Any], max_cells: int) -> ChartPayload:
+    definition = parse_definition(
+        {"source": "grid", "query": query, "files": [path.name]}
+    )
+    assert isinstance(definition, GridChart)
+    return GridSource(max_cells=max_cells).render(definition, [path], [path.name])
+
+
+def _ramp(rows: int = 3, cols: int = 4) -> np.ndarray:
+    return (np.arange(rows)[:, None] * 10.0 + np.arange(cols))[None].astype("float32")
+
+
+def test_lonlat_raster_at_factor_one_keeps_its_exact_grid(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "a.tif", _ramp())
+    data = _data(_raster(path, {}))
+    assert data.x == pytest.approx([0.5, 1.5, 2.5, 3.5])
+    assert data.y == pytest.approx([10.5, 11.5, 12.5])
+    # Rows run south to north, so the file's last row comes first.
+    assert data.values == [
+        [20.0, 21.0, 22.0, 23.0],
+        [10.0, 11.0, 12.0, 13.0],
+        [0.0, 1.0, 2.0, 3.0],
+    ]
+    assert data.factor == 1
+    assert data.bbox == pytest.approx((0.0, 10.0, 4.0, 13.0))
+
+
+def test_window_snaps_outward_to_source_pixels(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "a.tif", _ramp())
+    data = _data(_raster(path, {"window": [1.2, 10.2, 2.8, 11.8]}))
+    assert data.x == pytest.approx([1.5, 2.5])
+    assert data.y == pytest.approx([10.5, 11.5])
+    assert data.values == [[21.0, 22.0], [11.0, 12.0]]
+
+
+def test_projected_raster_arrives_in_lonlat_with_ascending_axes(
+    tmp_path: Path,
+) -> None:
+    # 10 by 10 pixels of 10 km in EPSG:3035 around Germany.
+    path = _tif(
+        tmp_path / "p.tif",
+        np.arange(100, dtype="float32").reshape(1, 10, 10),
+        crs="EPSG:3035",
+        origin=(4_300_000.0, 3_200_000.0),
+        res=(10_000.0, 10_000.0),
+    )
+    data = _data(_raster(path, {}))
+    assert data.x == sorted(data.x)
+    assert data.y == sorted(data.y)
+    assert 8 < data.x[0] < data.x[-1] < 13
+    assert 49 < data.y[0] < data.y[-1] < 52
+    assert data.factor == 1
+    assert all(len(row) == len(data.x) for row in data.values)
+    assert any(v is not None for row in data.values for v in row)
+
+
+def test_large_raster_is_coarsened_with_factor_and_note(tmp_path: Path) -> None:
+    path = _tif(
+        tmp_path / "big.tif",
+        np.zeros((1, 200, 250), dtype="float32"),
+        origin=(0.0, 20.0),
+        res=(0.4, 0.1),
+    )
+    payload = _raster(path, {})
+    data = _data(payload)
+    assert data.factor == 2
+    assert len(data.x) * len(data.y) <= 40_000
+    assert "coarsened \u00d72 to 40000 cells" in payload.notes
+
+
+def test_coarsened_raster_keeps_its_last_column_and_row(tmp_path: Path) -> None:
+    path = _tif(
+        tmp_path / "odd.tif",
+        np.ones((1, 401, 400), dtype="float32"),
+        origin=(0.0, 40.1),
+        res=(0.1, 0.1),
+    )
+    data = _data(_raster(path, {}))
+    assert data.factor == 3
+    assert len(data.x) == 134
+    assert len(data.y) == 134
+    assert data.x[-1] == pytest.approx((39.9 + 40.0) / 2)
+    assert data.y[0] == pytest.approx(0.1)
+
+
+def test_nodata_comes_back_null(tmp_path: Path) -> None:
+    arr = _ramp()
+    arr[0, 0, 0] = -9999.0
+    path = _tif(tmp_path / "n.tif", arr, nodata=-9999.0)
+    data = _data(_raster(path, {}))
+    assert data.values[2][0] is None
+    assert data.values[2][1] == 1.0
+
+
+def test_bbox_window_clips_a_raster(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "a.tif", _ramp())
+    data = _data(_raster(path, {"window": [1.0, 10.0, 3.0, 12.0]}))
+    assert data.x == pytest.approx([1.5, 2.5])
+    assert data.y == pytest.approx([10.5, 11.5])
+    assert data.values == [[21.0, 22.0], [11.0, 12.0]]
+    assert data.bbox == (1.0, 10.0, 3.0, 12.0)
+
+
+def test_geometry_window_masks_a_raster(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "a.tif", _ramp())
+    triangle = [[0.0, 10.0], [4.0, 10.0], [0.0, 13.0], [0.0, 10.0]]
+    shapes = write_geojson(tmp_path / "s.geojson", [("t", triangle)])
+    data = _data(
+        _raster(path, {"window": {"file": "s.geojson"}}, **{"s.geojson": shapes})
+    )
+    assert data.values[0][0] == 20.0
+    assert data.values[2][0] == 0.0
+    assert data.values[2][3] is None
+
+
+def test_band_selects_the_band(tmp_path: Path) -> None:
+    arr = np.concatenate([_ramp(), _ramp() + 100.0])
+    path = _tif(tmp_path / "b.tif", arr)
+    assert _data(_raster(path, {})).values[2][0] == 0.0
+    assert _data(_raster(path, {"band": 2})).values[2][0] == 100.0
+
+
+def test_a_corrupt_tif_is_a_422(tmp_path: Path) -> None:
+    path = tmp_path / "bad.tif"
+    path.write_bytes(b"not a tiff")
+    with pytest.raises(UnprocessableError, match="could not be read as a GeoTIFF"):
+        _raster(path, {})
+
+
+def test_unknown_band_names_the_band_count(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "b.tif", _ramp())
+    with pytest.raises(UnprocessableError, match="1 band"):
+        _raster(path, {"band": 3})
+
+
+def test_band_is_refused_on_netcdf(tmp_path: Path) -> None:
+    with pytest.raises(UnprocessableError, match="band"):
+        _grid(write_grid(tmp_path / "w.nc"), {"band": 1})
+
+
+def test_window_outside_the_raster_is_refused(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "a.tif", _ramp())
+    with pytest.raises(UnprocessableError, match="the window holds no grid cells"):
+        _raster(path, {"window": [50.0, 50.0, 60.0, 60.0]})
+
+
+def test_integer_raster_reads_nearest(tmp_path: Path) -> None:
+    arr = (np.arange(12, dtype="uint8").reshape(1, 3, 4) + 1) * 10
+    path = _tif(tmp_path / "i.tif", arr, nodata=255)
+    data = _data(_raster(path, {}))
+    assert data.values[2][0] == 10.0
+    assert {v for row in data.values for v in row} == {float(v) for v in arr.ravel()}
+
+
+def test_concurrent_raster_renders_succeed(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "a.tif", _ramp())
+    results: list[object] = []
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            results.extend(_data(_raster(path, {})).values for _ in range(5))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert len(results) == 20
+
+
+def _codes(rows: int = 2, cols: int = 4) -> np.ndarray:
+    """Codes 10, 20, 30, 40 by column, repeated down the rows."""
+    return np.tile((np.arange(cols, dtype="uint8") + 1) * 10, (rows, 1))[None]
+
+
+_CLASSES = [
+    {"label": "Low", "codes": [10, 20], "color": "#112233"},
+    {"label": "High", "codes": [40]},
+]
+
+
+def test_classed_read_maps_codes_to_indices_and_nulls_the_rest(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "c.tif", _codes(), origin=(0.0, 2.0), nodata=255)
+    data = _data(_raster(path, {"classes": _CLASSES}))
+    assert data.values == [[0.0, 0.0, None, 1.0]] * 2
+    assert data.categories is not None
+    assert [(c.label, c.color) for c in data.categories] == [
+        ("Low", "#112233"),
+        ("High", None),
+    ]
+
+
+def test_classed_nodata_is_null(tmp_path: Path) -> None:
+    arr = _codes()
+    arr[0, 1, 0] = 255
+    path = _tif(tmp_path / "c.tif", arr, origin=(0.0, 2.0), nodata=255)
+    data = _data(_raster(path, {"classes": _CLASSES}))
+    assert data.values[0][0] is None
+    assert data.values[1][0] == 0.0
+
+
+def test_classed_coarsening_keeps_the_dominant_class(
+    tmp_path: Path,
+) -> None:
+    # Each 2x2 block is three of one code and one stray, so only a mode keeps it.
+    arr = np.array(
+        [
+            [10, 10, 40, 40],
+            [10, 40, 40, 10],
+            [40, 40, 10, 10],
+            [10, 40, 10, 40],
+        ],
+        dtype="uint8",
+    )[None]
+    path = _tif(tmp_path / "c.tif", arr, origin=(0.0, 4.0), nodata=255)
+    data = _data(_capped_raster(path, {"classes": _CLASSES}, max_cells=4))
+    assert data.factor == 2
+    # Rows run south to north.
+    assert data.values == [[1.0, 0.0], [0.0, 1.0]]
+
+
+def test_classes_are_refused_on_netcdf(tmp_path: Path) -> None:
+    with pytest.raises(UnprocessableError, match="classes"):
+        _grid(write_grid(tmp_path / "w.nc"), {"classes": _CLASSES})
+
+
+def test_classes_are_refused_on_a_float_raster(tmp_path: Path) -> None:
+    path = _tif(tmp_path / "f.tif", _ramp())
+    with pytest.raises(UnprocessableError, match="integer"):
+        _raster(path, {"classes": _CLASSES})
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"bands": 4}, {"range": [0, 1]}],
+)
+def test_classes_with_bands_or_range_are_refused(extra: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="classes"):
+        GridQuery(classes=_CLASSES, **extra)
+
+
+def test_overlapping_codes_are_refused() -> None:
+    with pytest.raises(ValueError, match="more than one class"):
+        GridQuery(
+            classes=[
+                {"label": "a", "codes": [1, 2]},
+                {"label": "b", "codes": [2]},
+            ]
+        )
+
+
+def test_unset_band_and_classes_stay_out_of_the_dump() -> None:
+    dumped = GridQuery().model_dump(mode="json")
+    assert "band" not in dumped
+    assert "classes" not in dumped
+
+
+def _laea_codes() -> np.ndarray:
+    """Codes in 2x2 blocks with a nodata hole, as an EPSG:3035 raster."""
+    blocks = (np.arange(144, dtype="uint8").reshape(12, 12) % 3 + 1) * 10
+    arr = np.kron(blocks, np.ones((2, 2), dtype="uint8"))
+    arr[8:12, 9:13] = 255
+    return arr[None]
+
+
+_LAEA = {
+    "crs": "EPSG:3035",
+    "origin": (4_000_000.0, 3_000_000.0),
+    "res": (10_000.0, 10_000.0),
+    "nodata": 255,
+}
+_THREE_CLASSES = [
+    {"label": "A", "codes": [10]},
+    {"label": "B", "codes": [20]},
+    {"label": "C", "codes": [30]},
+]
+
+
+def test_classed_read_at_factor_one_matches_the_continuous_footprint(
+    tmp_path: Path,
+) -> None:
+    path = _tif(tmp_path / "c.tif", _laea_codes(), **_LAEA)
+    plain = _data(_raster(path, {})).values
+    classed = _data(_raster(path, {"classes": _THREE_CLASSES})).values
+    assert [[v is None for v in r] for r in classed] == [
+        [v is None for v in r] for r in plain
+    ]
+    for crow, prow in zip(classed, plain, strict=True):
+        for c, p in zip(crow, prow, strict=True):
+            if p is not None:
+                assert c == p // 10 - 1
+
+
+def test_classed_coarsening_keeps_a_mostly_nodata_block_null(
+    tmp_path: Path,
+) -> None:
+    arr = np.full((4, 4), 255, dtype="uint8")
+    arr[0, 0] = 10  # one valid pixel in the top-left block
+    arr[2:, 2:] = 10  # a fully valid bottom-right block
+    path = _tif(tmp_path / "c.tif", arr[None], origin=(0.0, 4.0), nodata=255)
+    data = _data(_capped_raster(path, {"classes": _CLASSES}, max_cells=4))
+    assert data.factor == 2
+    # Rows run south to north.
+    assert data.values == [[None, 0.0], [None, None]]
