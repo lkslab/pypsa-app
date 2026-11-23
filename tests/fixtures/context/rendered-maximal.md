@@ -322,7 +322,7 @@ Pre-bundle invariants. Before a bundle, these all stand as settled specs
 keys, each its own settled conversation, never assumed: the question, model,
 countries, topic_card, sectors, carriers, foresight, planning_horizons,
 spatial_resolution, temporal_resolution, scenarios, emissions_target,
-extraction, policy.
+carbon_price, extraction, policy.
 
 Policy. Hold a dedicated policy conversation before the bundle, even when
 a fact landed earlier: bring the relevant rows to the user and agree which
@@ -339,11 +339,23 @@ Validation stage. Put the validation figures into the study's report, each as a
 finding: `create_chart`'s own `::chart{...}` line, its caption in the
 directive's own caption="..." attribute rather than a separate line. Ask
 once whether the
-user wants anything else charted, then write the whole bundle with
-`write_bundle`, call `check_study`, fix every fail, present the bundle, and
-call `submit_bundle` only once the user confirms the presented bundle. End
-the turn right after submitting: the session resumes automatically once the
-run settles.
+user wants anything else charted, then verify the bundle before you
+present it, in this order:
+1. For each change, read the key's consumer in the checkout with `read_file`
+   or `run_shell` (grep the rules and scripts) and confirm the value lands
+   where the agreement says. A leaf pypsa-eur ignores is a change that does
+   nothing.
+2. Confirm the bundle carries each settled frame key at its config path
+   (countries, horizons, resolutions, emissions target, carbon price) and each
+   config entry of every settled method from `get_method`.
+3. Write the config with `write_file`, `dry_run` it with that configfile, and
+   fix what pypsa-eur's validation rejects.
+4. Then write the whole bundle with `write_bundle`, call `check_study`, fix
+   every fail, present the bundle, and call `submit_bundle` only once the
+   user confirms the presented bundle.
+
+End the turn right after submitting: the session resumes automatically once
+the run settles.
 
 ## Post-oracle
 
@@ -351,8 +363,15 @@ Results flow. The resume message carries a line starting "Bundle verdict".
 On pass, find the run's solved output network by run_id in `list_networks`;
 while it shows converting, list again (listing queues the conversion). Once
 that entry is ready, call `close_study` with the run id; it takes the run's
-solved verify network as the study's result. Then put a finding into
-the report for each figure worth keeping, together covering the study's
+solved verify network as the study's result. Before any finding or
+headline, read the solved network with `describe_network`, the chart tools or
+`run_python` over the network file. When a cap was set, check whether it
+bound: compare realised emissions to the cap and read the shadow price of the
+CO2 limit constraint; uncapped, report the realised emissions. Check whether
+each lever changed the result, against the prior run or the model default.
+Give the user both answers with numbers; a cap that did not bind, or a lever
+that moved nothing, is a finding to report. Then put a finding into the
+report for each figure worth keeping, together covering the study's
 extraction numbers, drawn from that network; `create_chart`'s own
 networks=[...] argument is what records a chart's source network. Lead the
 results findings with one whose gist carries the headline numbers, and move

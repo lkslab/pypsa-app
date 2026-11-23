@@ -212,12 +212,21 @@ def test_study_skill_sections_stay_within_their_budgets() -> None:
     budgets = {
         "": 25,
         "## Scoping": 50,
-        "## Pre-bundle": 15,
-        "## Post-oracle": 40 + 3,  # the trailing .pypsa-app/ clause rides here
+        "## Pre-bundle": 22,
+        "## Post-oracle": 45 + 3,  # the trailing .pypsa-app/ clause rides here
     }
 
     for heading, budget in budgets.items():
         assert sections[heading].count("\n") <= budget, heading
+
+
+def test_study_skill_names_the_bundle_and_result_verification_tools() -> None:
+    sections = study_sections(TREE.skill("study").body)
+
+    for name in ("read_file", "get_method", "dry_run"):
+        assert f"`{name}`" in sections["## Pre-bundle"], name
+    for name in ("describe_network", "run_python"):
+        assert f"`{name}`" in sections["## Post-oracle"], name
 
 
 def test_study_skill_never_passes_a_stage_to_check_study() -> None:

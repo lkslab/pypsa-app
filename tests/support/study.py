@@ -82,6 +82,10 @@ GOOD_SPECS: dict[str, dict[str, Any]] = {
         "why": "weekly averaging, the question is not about time",
     },
     "emissions_target": {"value": None, "why": "the user wants an uncapped run"},
+    "carbon_price": {
+        "value": None,
+        "why": "no explicit price, the cap alone constrains CO2",
+    },
     "extraction": {
         "value": "system cost",
         "why": "the number that answers the question",

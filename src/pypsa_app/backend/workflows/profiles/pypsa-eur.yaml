@@ -46,6 +46,7 @@ specs:
   - spatial_resolution
   - temporal_resolution
   - emissions_target
+  - carbon_price
   min_nodes_all_countries: 40
   single_horizon_overnight: true
   sectors:
@@ -62,3 +63,4 @@ specs:
     spatial_resolution: clustering.cluster_network.n_clusters
     temporal_resolution: clustering.temporal.averaging
     emissions_target: co2_budget.upper
+    carbon_price: costs.emission_prices.co2
