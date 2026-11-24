@@ -1,6 +1,6 @@
 id: pypsa-eur
 display_name: PyPSA-Eur
-repo_url: https://github.com/lkslab/pypsa-eur
+repo_url: https://github.com/LukasFrankenQ/pypsa-eur
 pinned_ref: 8ac32b87db61256db24d133791ed13fa101bb68f
 # ISO 4217 code of the model's costs, lettered onto charts in place of `currency`.
 currency: EUR

@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 MODEL = "pypsa-eur"
-EUR_URL = "https://github.com/lkslab/pypsa-eur"
+EUR_URL = "https://github.com/LukasFrankenQ/pypsa-eur"
 FIXTURE_URL = "http://gitserver/workflow.git"
 # The key the repo's default config and consumer script both carry.
 CHANGE_KEY = "renewable.onwind.capacity_per_sqkm"
