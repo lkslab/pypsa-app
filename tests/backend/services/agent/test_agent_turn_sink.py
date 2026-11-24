@@ -17,6 +17,7 @@ from pypsa_app.backend.models import (
     Job,
     MessageStatus,
     Project,
+    Study,
     TitleSource,
     utcnow,
 )
@@ -57,6 +58,7 @@ from pypsa_app.backend.services.agent.turn_sink import (
     History,
     MonitorsChanged,
     NewPart,
+    StudyReviewWrite,
     TextDelta,
     TitleProposed,
     ToolResult,
@@ -67,6 +69,7 @@ from pypsa_app.backend.services.agent.turn_sink import (
 )
 from tests.support.agent import session_frames
 from tests.support.agent_monitors import add_run, add_session, arm_run
+from tests.support.study import study_for
 from tests.support.users import add_project, add_user
 from tests.support.waiting import async_wait_for
 
@@ -364,6 +367,45 @@ async def test_usage_history_and_delegations_land_on_the_row_not_the_log(
     assert [f.event for f in wire] == ["text-delta", "message"]
     assert isinstance(wire[-1], MessageFrame)
     assert (wire[-1].message.input_tokens, wire[-1].message.output_tokens) == (3, 4)
+
+
+async def test_a_delegation_with_a_review_stores_it_on_the_study_with_the_run_row(
+    turn: _Turn, sink: TurnSink, engine_db: Session
+) -> None:
+    study = study_for(engine_db, turn.session)
+    sink.put(
+        DelegationEnd(
+            call_id="d1",
+            agent="bundle_reviewer",
+            parent_call_id="c1",
+            input={"brief": "q"},
+            output={"outcome": "reviewed"},
+            status="succeeded",
+            error=None,
+            requests=1,
+            input_tokens=1,
+            output_tokens=1,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            started_at=utcnow(),
+            study_review=StudyReviewWrite(
+                study_id=study.id,
+                bundle_hash="h1",
+                review={"outcome": "reviewed", "findings": []},
+            ),
+        )
+    )
+
+    await sink.finish("complete")
+
+    engine_db.expire_all()
+    stored = engine_db.get(Study, study.id)
+    assert stored is not None
+    assert stored.review == {"outcome": "reviewed", "findings": []}
+    assert stored.review_bundle_hash == "h1"
+    assert engine_db.scalars(
+        select(AgentRun).where(AgentRun.message_id == turn.id)
+    ).all()
 
 
 async def test_the_last_failure_lands_on_the_row_and_in_the_settled_frame(

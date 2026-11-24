@@ -254,6 +254,7 @@ describe("effectKeys", () => {
       networks: [networkKeys.list("p1")],
       reports: [reportKeys.lists()],
       boards: [boardKeys.all("p1")],
+      study: [agentKeys.study("s1")],
     } satisfies Record<Resource, QueryKeys>
     for (const [resource, want] of Object.entries(expected) as [Resource, QueryKeys][])
       expect(effectKeys([resource], full), resource).toEqual(want)

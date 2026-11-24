@@ -6,7 +6,7 @@ from pydantic_ai import ModelRetry, RunContext, ToolOutput
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls, effects, family
+from pypsa_app.backend.agent import calls, effects, exec_tools, family
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.schemas.agent import STUDY_SKILL
@@ -55,7 +55,7 @@ def _fail_lines(verdict: dict[str, Any] | None) -> list[str]:
     ]
 
 
-@effects.tool(toolset, touches=frozenset())
+@effects.tool(toolset, touches=frozenset({"study"}))
 async def settle_spec(
     ctx: RunContext[TurnDeps], key: str, value: Any, why: str
 ) -> dict[str, Any]:
@@ -79,7 +79,7 @@ async def settle_spec(
     )
 
 
-@effects.tool(toolset, touches=frozenset())
+@effects.tool(toolset, touches=frozenset({"study"}))
 async def drop_spec(ctx: RunContext[TurnDeps], key: str) -> dict[str, Any]:
     """Retract a settled specs key the user takes back. Refused for a key that
     is not settled. Returns the same result as settle_spec."""
@@ -95,7 +95,7 @@ async def drop_spec(ctx: RunContext[TurnDeps], key: str) -> dict[str, Any]:
     )
 
 
-@effects.tool(toolset, touches=frozenset())
+@effects.tool(toolset, touches=frozenset({"study"}))
 async def write_bundle(ctx: RunContext[TurnDeps], bundle: Bundle) -> dict[str, Any]:
     """Write the whole bundle the study will run, replacing any earlier draft.
 
@@ -140,7 +140,7 @@ async def check_study(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 
 @effects.tool(
     toolset,
-    touches=frozenset({"runs", "session", "project-contents"}),
+    touches=frozenset({"runs", "session", "project-contents", "study"}),
     prepare=_bundle_ready,
 )
 async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
@@ -156,7 +156,11 @@ async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
         submitted = await calls.acall(
             ctx.deps,
             lambda db, access: turn_actions.submit_session_bundle(
-                db, access, calls.session_of(db, ctx.deps), backend=None
+                db,
+                access,
+                calls.session_of(db, ctx.deps),
+                backend=None,
+                require_review=exec_tools.available(ctx.deps),
             ),
             action="submit_bundle",
         )
@@ -168,7 +172,7 @@ async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     return body
 
 
-@effects.tool(toolset, touches=frozenset({"session"}), prepare=_post_oracle)
+@effects.tool(toolset, touches=frozenset({"session", "study"}), prepare=_post_oracle)
 async def close_study(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     """End the study over a run that settled pass, once its solved network is
     a ready record.

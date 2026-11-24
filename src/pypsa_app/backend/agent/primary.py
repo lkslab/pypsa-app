@@ -26,6 +26,9 @@ from pypsa_app.backend.agent import (
     subagents,
 )
 from pypsa_app.backend.agent import (
+    bundle_reviewer as _bundle_reviewer,  # noqa: F401 registers the subagent
+)
+from pypsa_app.backend.agent import (
     diagnostician as _diagnostician,  # noqa: F401 registers the subagent
 )
 from pypsa_app.backend.agent.deps import Gate, TurnDeps

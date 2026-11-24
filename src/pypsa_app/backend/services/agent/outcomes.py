@@ -94,7 +94,35 @@ def _log_tail(run: Run) -> str:
     return _truncate_tail(text) or _LOGS_UNAVAILABLE
 
 
-def _run_fired_text(db: Session, run: Run) -> str:
+def _records_block(run: Run, records: list[dict[str, Any]]) -> list[str]:
+    """The verify records, one line each, closing on the close pointer when the
+    solved record is ready and otherwise on why the result cannot close."""
+    lines = ["Verify records:"]
+    for r in records:
+        line = f"- {r['path']} ({r['stage']}): {r['state']}"
+        lines.append(f"{line}: {r['error']}" if r.get("error") else line)
+    solved = next((r for r in records if r["stage"] == "solved"), None)
+    if solved is None:
+        return lines
+    if solved["state"] == "ready":
+        lines += ["", f"Call close_study({run.id})"]
+    elif solved["state"] == "failed":
+        lines += [
+            "",
+            "The result cannot close: the solved network's conversion failed.",
+        ]
+    else:
+        lines += [
+            "",
+            "The result cannot close: the solved network is still converting.",
+            "Call list_networks to requeue the conversion, then try to close again.",
+        ]
+    return lines
+
+
+def _run_fired_text(
+    db: Session, run: Run, records: list[dict[str, Any]] | None = None
+) -> str:
     """The status line, imported networks, an optional bundle verdict, and
     for a failed run its failed jobs, closing on a pointer to the status tool.
 
@@ -137,6 +165,8 @@ def _run_fired_text(db: Session, run: Run) -> str:
         lines += [
             f"Call get_run_status({run.id}) for each failed job's details.",
         ]
+    if records:
+        lines += ["", *_records_block(run, records)]
     return "\n".join(lines)
 
 
@@ -204,7 +234,7 @@ def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
     run = db.get(Run, monitor.subject_id)
     if run is None:
         return f"Run {monitor.name} ({monitor.subject_id}) is no longer available."
-    return _run_fired_text(db, run)
+    return _run_fired_text(db, run, outcome.get("records"))
 
 
 def _clone_outcome_text(monitor: AgentMonitor) -> str:

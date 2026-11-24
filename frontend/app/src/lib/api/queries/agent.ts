@@ -44,6 +44,8 @@ export const agentKeys = {
   // Off the list prefix: the session's stream keeps the view current, so a list
   // invalidation never refetches it.
   session: (id: string | undefined) => ["agent-session", id],
+  // The open study's read, refreshed by the `study` touch rather than the stream's snapshot.
+  study: (id: string | undefined) => ["agent-session-study", id],
 }
 
 export interface ToolEffectContext {
@@ -62,6 +64,7 @@ const resourceKeys = {
   workdir: (ctx) => (ctx.projectId ? [projectKeys.workdirRoot(ctx.projectId)] : []),
   networks: (ctx) => (ctx.projectId ? [networkKeys.list(ctx.projectId)] : []),
   reports: () => [reportKeys.lists()],
+  study: (ctx) => [agentKeys.study(ctx.sessionId)],
   boards: (ctx) => (ctx.projectId ? [boardKeys.all(ctx.projectId)] : []),
 } satisfies Record<Resource, (ctx: ToolEffectContext) => QueryKeys>
 
@@ -78,6 +81,23 @@ export function effectKeys(touched: readonly Resource[], ctx: ToolEffectContext)
     }
   }
   return out
+}
+
+/** The session's open study with its bundle review. Gated off until the study skill is loaded. */
+export function useSessionStudy(sessionId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: agentKeys.study(sessionId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/study", {
+          params: { path: { session_id: sessionId! } },
+          signal,
+        }),
+      ),
+    enabled: enabled && !!sessionId,
+    // A missing read leaves the card absent rather than failing the chat pane.
+    throwOnError: false,
+  })
 }
 
 /** The session list, optionally narrowed by a filter AST (the project facet). */

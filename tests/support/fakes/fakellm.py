@@ -3,7 +3,9 @@
 Drives the assistant black-box over HTTP in the integration suite. It scripts the
 agent's tools, picked from a directive in the last user message. `!hold <seconds>`
 streams one text chunk, sleeps, then streams the rest, so a turn can be cancelled
-mid-stream. A tool result always ends a turn in plain text, so exactly one tool call
+mid-stream. A request that offers a `BundleReview` output tool (the reviewer child) and
+carries no directive is answered with that output tool, a clean review. A tool
+result always ends a turn in plain text, so exactly one tool call
 happens per turn. A `!hold <seconds>` line after the directive pauses that final
 answer, so a turn can be held past a tool call.
 
@@ -157,6 +159,12 @@ def parse_directive(text: str) -> ToolCall | None:
     if first_line == "!check":
         return ToolCall(name="check_study", arguments={})
 
+    if first_line == "!review":
+        return ToolCall(
+            name="delegate",
+            arguments={"agent": "bundle_reviewer", "brief": "review"},
+        )
+
     if first_line == "!submit":
         return ToolCall(name="submit_bundle", arguments={})
 
@@ -175,7 +183,28 @@ def parse_hold(text: str) -> float | None:
     return float(first_line.removeprefix("!hold "))
 
 
-def reply_for(messages: list[dict]) -> Reply:
+_REVIEW = {
+    "findings": [],
+    "dry_run_ok": True,
+    "dry_run_tail": "",
+    "plain_summary": "The bundle reads clean and the dry run passed.",
+}
+
+
+def _output_tool(tools: list[dict] | None) -> str | None:
+    """The name of the offered output tool for a `BundleReview`, else None.
+
+    A child or salvage run offers pydantic-ai output tools
+    (`final_result_<Type>`) beside any read tools it has.
+    """
+    names = [t.get("function", {}).get("name", "") for t in tools or []]
+    for name in names:
+        if name == "final_result_BundleReview":
+            return name
+    return None
+
+
+def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
     """Script the next assistant turn from the conversation's last message.
 
     A trailing tool message is echoed back verbatim as text (the turn's
@@ -211,6 +240,9 @@ def reply_for(messages: list[dict]) -> Reply:
         call = parse_directive(content)
         if call is not None:
             return Reply(text=None, tool_call=call)
+        output = _output_tool(tools)
+        if output is not None:
+            return Reply(text=None, tool_call=ToolCall(output, dict(_REVIEW)))
 
     return Reply(text="ok", tool_call=None)
 
@@ -355,7 +387,7 @@ class _Handler(BaseHTTPRequestHandler):
             if refusal is not None:
                 self._send_text(refusal, endpoint.probe_status)
                 return
-        reply = reply_for(messages)
+        reply = reply_for(messages, body.get("tools"))
 
         if body.get("stream"):
             self.send_response(200)

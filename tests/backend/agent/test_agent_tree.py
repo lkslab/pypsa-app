@@ -184,8 +184,11 @@ def test_packaged_tree_study_is_a_skill() -> None:
     assert "::chart" in study.body
 
 
-def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:
-    assert [s.name for s in TREE.subagents()] == ["diagnostician"]
+def test_packaged_tree_has_only_the_diagnostician_and_the_bundle_reviewer() -> None:
+    assert sorted(s.name for s in TREE.subagents()) == [
+        "bundle_reviewer",
+        "diagnostician",
+    ]
 
 
 def test_packaged_tree_matches_the_contract_skill_names() -> None:
@@ -223,10 +226,26 @@ def test_study_skill_sections_stay_within_their_budgets() -> None:
 def test_study_skill_names_the_bundle_and_result_verification_tools() -> None:
     sections = study_sections(TREE.skill("study").body)
 
-    for name in ("read_file", "get_method", "dry_run"):
-        assert f"`{name}`" in sections["## Pre-bundle"], name
+    pre_bundle = sections["## Pre-bundle"]
+    for name in (
+        "delegate",
+        "write_bundle",
+        "check_study",
+        "submit_bundle",
+    ):
+        assert f"`{name}`" in pre_bundle, name
+    assert "bundle_reviewer" in pre_bundle
+    for name in ("dry_run", "write_file"):
+        assert f"`{name}`" not in pre_bundle, name
     for name in ("describe_network", "run_python"):
         assert f"`{name}`" in sections["## Post-oracle"], name
+
+
+def test_bundle_reviewer_file_names_the_verification_tools() -> None:
+    body = TREE.subagent("bundle_reviewer").body
+
+    for name in ("read_file", "get_method", "dry_run"):
+        assert f"`{name}`" in body, name
 
 
 def test_study_skill_never_passes_a_stage_to_check_study() -> None:

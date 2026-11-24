@@ -197,3 +197,44 @@ class StudyCheck(_Strict):
     specs: Verdict
     bundle: Verdict | None
     passed: bool
+
+
+class Fix(_Strict):
+    """A config change a subagent applied."""
+
+    file: str
+    key: str
+    old_value: str = ""
+    new_value: str
+    why: str
+
+
+class ReviewFinding(_Strict):
+    """One problem the bundle reviewer found.
+
+    `target` is a change key or `"frame"`, `evidence` a checkout `path:line` or
+    a card id.
+    """
+
+    severity: Literal["blocking", "advisory"]
+    target: str
+    problem: str
+    evidence: str
+    fix: Fix | None = None
+
+
+class BundleReview(_Strict):
+    """The reviewer's complete verdict on one bundle."""
+
+    findings: list[ReviewFinding] = Field(default_factory=list)
+    dry_run_ok: bool = False
+    dry_run_tail: str = ""
+    plain_summary: str
+    outcome: Literal["reviewed"] = "reviewed"
+
+
+class NotReviewable(_Strict):
+    """The bundle cannot be reviewed."""
+
+    outcome: Literal["not_reviewable"]
+    reason: str

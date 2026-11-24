@@ -27,6 +27,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionSummary,
     AgentSessionUpdate,
     AgentSessionView,
+    SessionStudyResponse,
     TurnStartedResponse,
 )
 from pypsa_app.backend.schemas.session_events import WireFrame
@@ -60,6 +61,7 @@ from pypsa_app.backend.services.agent.turn_open import (
 from pypsa_app.backend.services.agent.versions import (
     set_active_version,
 )
+from pypsa_app.backend.services.study.view import session_study
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +86,17 @@ async def get_session(
 ) -> AgentSessionView:
     session = await run_in_threadpool(get_own_session, db, user, session_id)
     return await session_view(log, db, user, session)
+
+
+@router.get("/sessions/{session_id}/study")
+def get_session_study(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> SessionStudyResponse:
+    """The session's open study with its stored bundle review, or null."""
+    session = get_own_session(db, user, session_id)
+    return session_study(db, session)
 
 
 @router.post("/sessions/", status_code=201)

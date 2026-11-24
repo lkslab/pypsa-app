@@ -106,6 +106,7 @@ describe("ChatPane skills", () => {
 
   it("shows the chip on and disabled once the session has the skill loaded", async () => {
     setup({ view: { skills: ["study"] } })
+    http.route("/api/v1/agent/sessions/s1/study", { study: null })
     const chip = await screen.findByRole("button", { name: "Study on" })
     await waitFor(() => expect(chip).toBeDisabled())
     expect(chip).toHaveAttribute("aria-pressed", "true")

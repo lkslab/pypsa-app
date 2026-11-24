@@ -20,6 +20,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, User
@@ -63,17 +65,19 @@ def add_study_run(
     *,
     verdict: str | None = None,
     cause: RunJobCauseClass | None = None,
+    verify: list[dict[str, str]] | None = None,
+    settled_at: datetime | None = None,
 ) -> StudyRun:
     """The `StudyRun` row of `run`, settled when `verdict` is given."""
     row = StudyRun(
         run_id=run.id,
         study_id=run.study_id,
         bundle={},
-        verify=[],
+        verify=verify or [],
         submitted_at=utcnow(),
         verdict=verdict,
         cause=cause,
-        settled_at=utcnow() if verdict is not None else None,
+        settled_at=settled_at or (utcnow() if verdict is not None else None),
     )
     db.add(row)
     db.commit()

@@ -14,17 +14,7 @@ from pypsa_app.backend.agent.subagents import (
     register,
 )
 from pypsa_app.backend.agent.tree import TREE
-from pypsa_app.backend.schemas.study import RunJobCauseClass
-
-
-class Fix(BaseModel):
-    """A config change the diagnostician applied."""
-
-    file: str
-    key: str
-    old_value: str = ""
-    new_value: str
-    why: str
+from pypsa_app.backend.schemas.study import Fix, RunJobCauseClass
 
 
 class Diagnosis(BaseModel):

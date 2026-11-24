@@ -2,10 +2,11 @@
 
 import asyncio
 import json
+import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from pydantic import BaseModel
@@ -18,11 +19,15 @@ from pypsa_app.backend.agent import effects, subagents
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.subagents import (
     SALVAGE_PROMPT,
+    Brief,
+    BriefRefused,
+    ReviewTarget,
     SubagentDeps,
     define,
 )
 from pypsa_app.backend.agent.tree import load_tree
 from pypsa_app.backend.schemas.agent import ToolCallPart
+from pypsa_app.backend.schemas.study import BundleReview, NotReviewable
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import (
@@ -40,6 +45,7 @@ from runner.calls.runtime import CallSurface
 from runner.envstore import DisabledEnvs
 from tests.support.agent import make_turn, of, tool_calls
 from tests.support.agent_llm import patch_build_model
+from tests.support.settings import settings_override
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "context"
 
@@ -62,6 +68,8 @@ class _Probe:
     fan = 6
     looks = 1  # tool calls each child makes before answering
     ping = False  # the parent makes one more tool call after its first
+    review = "reviewed"  # reviewed | partial | not_reviewable | loop (reviewer child)
+    prompts: ClassVar[list[str]] = []  # the first user prompt each child saw
 
     def __init__(self) -> None:
         self.gate = asyncio.Event()
@@ -122,12 +130,40 @@ def _winding_down(messages: list[ModelMessage]) -> bool:
     )
 
 
+def _first_prompt(messages: list[ModelMessage]) -> str:
+    return next(
+        str(p.content)
+        for m in messages
+        for p in m.parts
+        if isinstance(p, UserPromptPart)
+    )
+
+
 async def _script(
     messages: list[ModelMessage], info: AgentInfo
 ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
     names = {t.name for t in info.function_tools}
     returns = _returns(messages)
-    if _winding_down(messages):
+    outputs = {t.name for t in info.output_tools}
+    if "final_result_BundleReview" in outputs:
+        PROBE.prompts.append(_first_prompt(messages))
+        if PROBE.review == "loop" and not _winding_down(messages):
+            yield {0: DeltaToolCall(name="look", json_args='{"where": "here"}')}
+        elif PROBE.review == "not_reviewable":
+            yield {
+                0: DeltaToolCall(
+                    name="final_result_NotReviewable",
+                    json_args='{"outcome": "not_reviewable", "reason": "empty"}',
+                )
+            }
+        else:
+            yield {
+                0: DeltaToolCall(
+                    name="final_result_BundleReview",
+                    json_args='{"plain_summary": "all good", "dry_run_ok": true}',
+                )
+            }
+    elif _winding_down(messages):
         PROBE.salvaged += 1
         if PROBE.salvage == "text":
             yield "I still would rather chat"
@@ -170,15 +206,20 @@ def _scripted_model(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_build_model(monkeypatch, FunctionModel(stream_function=_script))
 
 
+def _register_helper(monkeypatch: pytest.MonkeyPatch, spec: Any) -> None:
+    monkeypatch.setitem(subagents.REGISTRY, "helper", spec)
+
+
 @pytest.fixture(autouse=True)
 def _helper_registered(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(subagents.REGISTRY, "helper", HELPER)
+    _register_helper(monkeypatch, HELPER)
 
 
 @pytest.fixture(autouse=True)
 def _reset() -> None:
     global PROBE
     PROBE = _Probe()
+    PROBE.prompts = []
 
 
 def _request() -> TurnInput:
@@ -415,3 +456,133 @@ async def test_the_child_runs_on_the_parent_model(
     assert [c.model for c in built] == ["claude-sonnet-4-5"]
     (end,) = _named(events, DelegationEnd)
     assert end.output == {"answer": "found"}
+
+
+TARGET = ReviewTarget(
+    study_id=uuid.UUID("33333333-3333-3333-3333-333333333333"), bundle_hash="h1"
+)
+
+
+def _register_reviewer(
+    monkeypatch: pytest.MonkeyPatch, brief: subagents.BriefBuilder | None
+) -> None:
+    spec = define(
+        load_tree(FIXTURES / "valid"),
+        "helper",
+        output_type=BundleReview | NotReviewable,
+        toolsets=[_helper_tools],
+        requires=(),
+        brief=brief,
+    )
+    _register_helper(monkeypatch, spec)
+
+
+async def _builds(ctx: RunContext[Any], prose: str) -> Brief:
+    return Brief(f"built from {prose}", review_target=TARGET)
+
+
+async def test_a_brief_builders_text_reaches_the_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _register_reviewer(monkeypatch, _builds)
+
+    events = await _run()
+
+    assert PROBE.prompts == ["built from dig"]
+    (end,) = _named(events, DelegationEnd)
+    assert end.input == {"brief": "built from dig"}
+
+
+async def test_without_a_builder_the_brief_is_the_prose(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _register_reviewer(monkeypatch, None)
+
+    events = await _run()
+
+    assert PROBE.prompts == ["dig"]
+    (end,) = _named(events, DelegationEnd)
+    assert end.input == {"brief": "dig"}
+    assert end.study_review is None
+
+
+async def test_a_refused_brief_returns_the_error_and_runs_no_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def refuse(ctx: RunContext[Any], prose: str) -> Brief:
+        raise BriefRefused("no open study")
+
+    _register_reviewer(monkeypatch, refuse)
+
+    events = await _run()
+
+    assert PROBE.prompts == []
+    assert not _named(events, DelegationEnd)
+    assert "no open study" in _result(events, "delegate").summary
+
+
+async def test_a_complete_review_carries_the_write_for_the_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _register_reviewer(monkeypatch, _builds)
+
+    events = await _run()
+
+    (end,) = _named(events, DelegationEnd)
+    assert end.study_review is not None
+    assert end.study_review.study_id == TARGET.study_id
+    assert end.study_review.bundle_hash == "h1"
+    assert end.study_review.review["plain_summary"] == "all good"
+
+
+@pytest.mark.parametrize("mode", ["partial", "not_reviewable"])
+async def test_a_partial_or_unreviewable_result_stores_nothing(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    _register_reviewer(monkeypatch, _builds)
+    PROBE.review = "loop" if mode == "partial" else mode
+
+    events = await _run()
+
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "succeeded"
+    assert end.study_review is None
+
+
+def _no_child_model(config: ModelConfig) -> FunctionModel:
+    if config.model == "broken-model":
+        msg = "no model"
+        raise RuntimeError(msg)
+    return FunctionModel(stream_function=_script)
+
+
+async def test_a_failed_review_stores_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _register_reviewer(monkeypatch, _builds)
+    patch_build_model(monkeypatch, _no_child_model)
+    settings_override(mode="server", agent_subagent_models={"helper": "broken-model"})
+
+    events = await _run()
+
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "failed"
+    assert end.study_review is None
+
+
+async def test_the_setting_picks_a_different_model_for_the_named_subagent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[ModelConfig] = []
+
+    def record(config: ModelConfig) -> FunctionModel:
+        built.append(config)
+        return FunctionModel(stream_function=_script)
+
+    patch_build_model(monkeypatch, record)
+    settings_override(mode="server", agent_subagent_models={"helper": "cheap-model"})
+
+    await _run()
+
+    assert [(c.model, c.api_key, c.base_url) for c in built] == [
+        ("claude-sonnet-4-5", "k", "http://x/"),
+        ("cheap-model", "k", "http://x/"),
+    ]

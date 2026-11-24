@@ -21,6 +21,7 @@ type Resource = Literal[
     "networks",
     "reports",
     "boards",
+    "study",
 ]
 
 

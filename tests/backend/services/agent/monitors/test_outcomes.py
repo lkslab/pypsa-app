@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend.models import (
     AgentMonitor,
+    Run,
     RunJobCauseClass,
     RunStatus,
     StudyRun,
@@ -142,3 +143,51 @@ def test_clone_failure_keys_off_the_failed_state() -> None:
         {"state": "succeeded", "result": {"status": "error", "error": "n"}}
     ) == (False, None)
     assert outcomes_module.clone_failure({"state": "FAILURE"}) == (False, None)
+
+
+def _passed_monitor(db: Session, records: list[dict[str, object]]) -> AgentMonitor:
+    monitor = _fired_bundle_monitor(db, verdict="pass")
+    run = db.get(Run, monitor.subject_id)
+    run.status = RunStatus.COMPLETED
+    monitor.outcome = {"status": "COMPLETED", "exit_code": 0, "records": records}
+    db.commit()
+    return monitor
+
+
+def test_a_ready_solved_record_ends_the_wake_with_the_close_pointer(
+    db: Session,
+) -> None:
+    monitor = _passed_monitor(
+        db,
+        [{"path": "a.nc", "stage": "solved", "state": "ready", "error": None}],
+    )
+
+    text = outcomes_module.outcome_text(db, monitor)
+
+    assert "Verify records:\n- a.nc (solved): ready" in text
+    assert text.endswith(f"Call close_study({monitor.subject_id})")
+
+
+def test_a_failed_or_converting_solved_record_says_the_result_cannot_close(
+    db: Session,
+) -> None:
+    monitor = _passed_monitor(
+        db,
+        [
+            {"path": "a.nc", "stage": "solved", "state": "failed", "error": "bad nc"},
+            {
+                "path": "b.nc",
+                "stage": "collected",
+                "state": "converting",
+                "error": None,
+            },
+        ],
+    )
+
+    text = outcomes_module.outcome_text(db, monitor)
+
+    assert "- a.nc (solved): failed: bad nc" in text
+    assert "- b.nc (collected): converting" in text
+    assert "Call close_study" not in text
+    assert "cannot close" in text
+    assert "conversion failed" in text

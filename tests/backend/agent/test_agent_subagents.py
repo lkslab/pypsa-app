@@ -9,11 +9,13 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import subagents
 from pypsa_app.backend.agent.subagents import (
+    Brief,
     RegisteredSubagent,
     SubagentDeps,
     define,
     register,
     verify_registry,
+    verify_subagent_models,
 )
 from pypsa_app.backend.agent.tree import Tree, TreeError, load_tree
 
@@ -87,3 +89,26 @@ def test_register_twice_raises(tree: Tree, monkeypatch: pytest.MonkeyPatch) -> N
     register(spec)
     with pytest.raises(ValueError, match="already registered"):
         register(spec)
+
+
+def test_verify_subagent_models_accepts_known_names_and_ids(tree: Tree) -> None:
+    verify_subagent_models({"helper": "m1"}, {"helper": _helper(tree)}, ["m1", "m2"])
+
+
+def test_verify_subagent_models_refuses_an_unknown_name(tree: Tree) -> None:
+    with pytest.raises(TreeError, match="ghost"):
+        verify_subagent_models({"ghost": "m1"}, {"helper": _helper(tree)}, ["m1"])
+
+
+def test_verify_subagent_models_refuses_an_id_outside_the_catalogue(tree: Tree) -> None:
+    with pytest.raises(TreeError, match="m9"):
+        verify_subagent_models({"helper": "m9"}, {"helper": _helper(tree)}, ["m1"])
+
+
+def test_define_keeps_the_brief_builder(tree: Tree) -> None:
+    async def build(ctx: object, prose: str) -> Brief:
+        return Brief(prose)
+
+    spec = define(tree, "helper", output_type=_Out, toolsets=[], brief=build)  # type: ignore[arg-type]
+    assert spec.brief is build
+    assert _helper(tree).brief is None

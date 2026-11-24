@@ -416,6 +416,10 @@ def _assert_every_route_is_404(agent_client: TestClient, session_id: str) -> Non
     assert (
         agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}").status_code == 404
     )
+    assert (
+        agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/study").status_code
+        == 404
+    )
 
 
 def test_a_stranger_is_404_on_every_route_of_someone_elses_session(

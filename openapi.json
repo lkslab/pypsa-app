@@ -1451,6 +1451,44 @@
     "title": "Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "type": "object"
    },
+   "BundleReview": {
+    "additionalProperties": false,
+    "description": "The reviewer's complete verdict on one bundle.",
+    "properties": {
+     "dry_run_ok": {
+      "default": false,
+      "title": "Dry Run Ok",
+      "type": "boolean"
+     },
+     "dry_run_tail": {
+      "default": "",
+      "title": "Dry Run Tail",
+      "type": "string"
+     },
+     "findings": {
+      "items": {
+       "$ref": "#/components/schemas/ReviewFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+     },
+     "outcome": {
+      "const": "reviewed",
+      "default": "reviewed",
+      "title": "Outcome",
+      "type": "string"
+     },
+     "plain_summary": {
+      "title": "Plain Summary",
+      "type": "string"
+     }
+    },
+    "required": [
+     "plain_summary"
+    ],
+    "title": "BundleReview",
+    "type": "object"
+   },
    "BusCarrierProfile": {
     "description": "One bus carrier: its unit, buses, the asset carriers on it and its load.",
     "properties": {
@@ -3392,6 +3430,41 @@
      "file"
     ],
     "title": "FileWindow",
+    "type": "object"
+   },
+   "Fix": {
+    "additionalProperties": false,
+    "description": "A config change a subagent applied.",
+    "properties": {
+     "file": {
+      "title": "File",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "new_value": {
+      "title": "New Value",
+      "type": "string"
+     },
+     "old_value": {
+      "default": "",
+      "title": "Old Value",
+      "type": "string"
+     },
+     "why": {
+      "title": "Why",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file",
+     "key",
+     "new_value",
+     "why"
+    ],
+    "title": "Fix",
     "type": "object"
    },
    "GeoData": {
@@ -7021,9 +7094,54 @@
      "workdir",
      "networks",
      "reports",
-     "boards"
+     "boards",
+     "study"
     ],
     "type": "string"
+   },
+   "ReviewFinding": {
+    "additionalProperties": false,
+    "description": "One problem the bundle reviewer found.\n\n`target` is a change key or `\"frame\"`, `evidence` a checkout `path:line` or\na card id.",
+    "properties": {
+     "evidence": {
+      "title": "Evidence",
+      "type": "string"
+     },
+     "fix": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Fix"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problem": {
+      "title": "Problem",
+      "type": "string"
+     },
+     "severity": {
+      "enum": [
+       "blocking",
+       "advisory"
+      ],
+      "title": "Severity",
+      "type": "string"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "severity",
+     "target",
+     "problem",
+     "evidence"
+    ],
+    "title": "ReviewFinding",
+    "type": "object"
    },
    "RuleAggregate": {
     "description": "Per-rule roll-up of a run's job rows.",
@@ -8444,6 +8562,25 @@
     "title": "SessionFrame",
     "type": "object"
    },
+   "SessionStudyResponse": {
+    "properties": {
+     "study": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StudyView"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "study"
+    ],
+    "title": "SessionStudyResponse",
+    "type": "object"
+   },
    "SetupRequest": {
     "description": "Body for the first-run admin bootstrap.",
     "properties": {
@@ -9111,6 +9248,66 @@
      "size"
     ],
     "title": "StoreFile",
+    "type": "object"
+   },
+   "StudyView": {
+    "description": "The open study as the chat pane shows it: bundle, and its stored review.",
+    "properties": {
+     "bundle": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bundle"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "review": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BundleReview"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "review_current": {
+      "title": "Review Current",
+      "type": "boolean"
+     },
+     "specs": {
+      "additionalProperties": true,
+      "title": "Specs",
+      "type": "object"
+     },
+     "stage": {
+      "enum": [
+       "scoping",
+       "pre-bundle",
+       "post-oracle"
+      ],
+      "title": "Stage",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "stage",
+     "specs",
+     "bundle",
+     "review",
+     "review_current"
+    ],
+    "title": "StudyView",
     "type": "object"
    },
    "TabRef": {
@@ -12184,6 +12381,50 @@
      }
     },
     "summary": "Stream Session",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/study": {
+   "get": {
+    "description": "The session's open study with its stored bundle review, or null.",
+    "operationId": "get_session_study_api_v1_agent_sessions__session_id__study_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionStudyResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Session Study",
     "tags": [
      "agent"
     ]

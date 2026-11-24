@@ -5,12 +5,14 @@ import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
+import { StudyReviewCard } from "./StudyReviewCard"
 import { isSettingsRefusal, liveReply, turnViewOf } from "./turn"
 import type { AgentMessageResponse, AgentSessionView, SkillName } from "@/lib/api/types"
 import {
   useCancelAgentSession,
   useRegenerateMessage,
   useSendAgentMessage,
+  useSessionStudy,
   useSetActiveVersion,
   useUpdateAgentSession,
   type OutgoingMessage,
@@ -50,6 +52,7 @@ export function ChatPane({
   const setVersion = useSetActiveVersion(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
+  const study = useSessionStudy(sessionId, view?.skills?.includes("study") ?? false)
   const { agentModels, agent, mode } = useAuth()
   // Until the version loads, `agent` is only a default, so the composer stays usable.
   const noWorkingModel = mode !== "loading" && agent === "unconfigured"
@@ -248,6 +251,7 @@ export function ChatPane({
             </ConversationContent>
           </Conversation>
           <div className="px-6 pb-4">
+            <StudyReviewCard study={study.data?.study} />
             <MonitorCard monitors={view?.monitors ?? []} sessionId={sessionId} />
             <div ref={composerRef}>{composer}</div>
             {noWorkingModel && (

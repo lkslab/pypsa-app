@@ -72,32 +72,28 @@ record the agreed value under the assumptions key.
 Validation stage. Put the validation figures into the study's report, each as a
 finding: `create_chart`'s own `::chart{...}` line, its caption in the
 directive's own caption="..." attribute rather than a separate line. Ask
-once whether the
-user wants anything else charted, then verify the bundle before you
-present it, in this order:
-1. For each change, read the key's consumer in the checkout with `read_file`
-   or `run_shell` (grep the rules and scripts) and confirm the value lands
-   where the agreement says. A leaf pypsa-eur ignores is a change that does
-   nothing.
-2. Confirm the bundle carries each settled frame key at its config path
-   (countries, horizons, resolutions, emissions target, carbon price) and each
-   config entry of every settled method from `get_method`.
-3. Write the config with `write_file`, `dry_run` it with that configfile, and
-   fix what pypsa-eur's validation rejects.
-4. Then write the whole bundle with `write_bundle`, call `check_study`, fix
-   every fail, present the bundle, and `ask` for confirmation as a
-   one-option choice card; `submit_bundle` only on a yes. Objections arrive as text.
+once whether the user wants anything else charted, then take every bundle
+(initial, fix, refinement, sensitivity) through these steps.
+1. Settle the specs.
+2. `write_bundle`, then `check_study`, fixing every fail until it is clean.
+3. Use `delegate` with agent bundle_reviewer; it reads the checkout, dry-runs
+   the config and checks the cards. Your brief adds only what it cannot see.
+   Without the reviewer (no execution here), skip steps 3-4: the bundle goes unreviewed.
+4. Resolve each blocking finding: edit the bundle, or argue it to the user
+   with the finding's evidence, then delegate again (with the argument in the
+   brief). Any bundle edit makes the review stale.
+5. Present the bundle with the review's summary and findings, `ask` to confirm it
+   as a one-option choice card; `submit_bundle` only on a yes. Objections arrive as text.
 
-End the turn right after submitting: the session resumes automatically once
-the run settles.
+End the turn right after submitting: the session resumes once the run settles.
 
 ## Post-oracle
 
 Results flow. The resume message carries a line starting "Bundle verdict".
-On pass, find the run's solved output network by run_id in `list_networks`;
-while it shows converting, list again (listing queues the conversion). Once
-that entry is ready, call `close_study` with the run id; it takes the run's
-solved verify network as the study's result. Before any finding or
+On pass, call `close_study` with the run id at once; it takes the run's
+solved verify network as the study's result. If the resume reports a failed
+conversion, say so and do not close; if it is still converting, call
+`list_networks`, then try again. Before any finding or
 headline, read the solved network with `describe_network`, the chart tools or
 `run_python` over the network file. When a cap was set, check whether it
 bound: compare realised emissions to the cap and read the shadow price of the

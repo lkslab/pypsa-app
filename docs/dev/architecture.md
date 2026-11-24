@@ -231,6 +231,7 @@ Runs inside the worker as the `turn` job runner (`turn_job.py`), calling service
 The worker is trusted like the api, and the agent's own Python tools are trusted code, not model output. No service acts without an `Access`. The agent resolves a fresh one per call and passes it to the service, which checks the role. The agent layer imports nothing below services (the `agent-above-services` import contract), so it cannot reach the database, models or auth directly. A worker limited to turns and cell runs (`WORKER_KINDS`) needs no backends file and holds no cluster keys. Only code the model writes crosses into the sandbox.
 
 - `backends_tools.py`: The backends family: `add_backend`, local mode only.
+- `bundle_reviewer.py`: The bundle reviewer subagent: a fresh read of the study's bundle before submit.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `charts_tools.py`: The charts family: chart creation from a typed definition, no exec needed.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
@@ -635,11 +636,13 @@ The study: pure checks over its specs and bundle, and the services that call the
 - `edit.py`: Writes to the open study: settling specs, the bundle draft, and the checks.
 - `gate.py`: The one gate behind `write_bundle`, `check_study` and `submit_bundle`.
 - `lifecycle.py`: A study's row lifecycle: open with the skill load, closed on a result run.
+- `review.py`: The bundle review's storage and the submit gate's check of it.
 - `run_spec.py`: A bundle run's spec: the base config with the changes folded on, the targets and the verify networks.
 - `settle.py`: Settling a study run: a terminal status mapped to a verdict on its `StudyRun` row.
 - `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
 - `stage.py`: Where a study stands, read off its row.
 - `submit.py`: Turning a gated bundle into a normal app run.
+- `view.py`: The open study as the chat pane reads it.
 
 ### src/pypsa_app/backend/services/study/checks
 

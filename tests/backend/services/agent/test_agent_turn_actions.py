@@ -441,7 +441,7 @@ async def test_submit_bundle_dispatches_and_arms_its_monitor(
     run_id = uuid.uuid4()
     picked: list[Any] = []
 
-    async def fake_submit(db, access, session, backend):
+    async def fake_submit(db, access, session, backend, *, require_review):
         picked.append((access, session.id, backend))
         run = SimpleNamespace(
             id=run_id, status=RunStatus.QUEUED, configfile="config/b.yaml"
@@ -456,7 +456,11 @@ async def test_submit_bundle_dispatches_and_arms_its_monitor(
     monkeypatch.setattr(turn_actions, "submit_bundle", fake_submit)
 
     response = await turn_actions.submit_session_bundle(
-        engine_db, turn.access, turn.session, backend="local"
+        engine_db,
+        turn.access,
+        turn.session,
+        backend="local",
+        require_review=False,
     )
 
     assert picked == [(turn.access, turn.session.id, "['b1']/local")]
@@ -476,7 +480,11 @@ async def test_submit_bundle_dispatches_and_arms_its_monitor(
 async def test_submit_bundle_refuses_a_viewer(engine_db: Session, turn: _Turn) -> None:
     with pytest.raises(ForbiddenError):
         await turn_actions.submit_session_bundle(
-            engine_db, turn.viewer, turn.session, backend=None
+            engine_db,
+            turn.viewer,
+            turn.session,
+            backend=None,
+            require_review=False,
         )
 
     assert _monitors(engine_db, turn) == []

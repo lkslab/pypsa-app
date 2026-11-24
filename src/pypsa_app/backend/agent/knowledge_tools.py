@@ -25,9 +25,9 @@ def available(deps: TurnDeps) -> bool:
 instructions = family.instructions(toolset, available)
 
 
-def _handle(ctx: RunContext[TurnDeps]) -> Knowledge:
+def _handle(deps: TurnDeps) -> Knowledge:
     """The turn's handle, which the gate guarantees whenever a tool is offered."""
-    knowledge = ctx.deps.knowledge
+    knowledge = deps.knowledge
     assert knowledge is not None  # noqa: S101 - the toolset hides without a handle
     return knowledge
 
@@ -42,23 +42,14 @@ async def list_topics(ctx: RunContext[TurnDeps]) -> list[dict[str, str]]:
     with family.model_facing():
         return [
             {"id": topic.id, "title": topic.title, "question": topic.question}
-            for topic in _handle(ctx).topics()
+            for topic in _handle(ctx.deps).topics()
         ]
 
 
-@effects.tool(toolset, touches=frozenset())
-async def get_topic_card(ctx: RunContext[TurnDeps], topic_id: str) -> dict[str, Any]:
-    """Open one topic card, how the model answers it, then its methods.
-
-    Read `approach`, `trade_offs` and `limitations` before anything else and
-    tell the user what the model cannot do. A topic with no section for the
-    model is not covered there, do not carry it over.
-
-    Args:
-        topic_id: The topic's id from `list_topics`.
-    """
+async def get_topic_card_impl(deps: TurnDeps, topic_id: str) -> dict[str, Any]:
+    """The body of `get_topic_card`, shared with the bundle reviewer."""
     with family.model_facing():
-        topic, section = _handle(ctx).topic(topic_id)
+        topic, section = _handle(deps).topic(topic_id)
     dump = section.model_dump(mode="json")
     presets = [
         {
@@ -88,6 +79,20 @@ async def get_topic_card(ctx: RunContext[TurnDeps], topic_id: str) -> dict[str, 
 
 
 @effects.tool(toolset, touches=frozenset())
+async def get_topic_card(ctx: RunContext[TurnDeps], topic_id: str) -> dict[str, Any]:
+    """Open one topic card, how the model answers it, then its methods.
+
+    Read `approach`, `trade_offs` and `limitations` before anything else and
+    tell the user what the model cannot do. A topic with no section for the
+    model is not covered there, do not carry it over.
+
+    Args:
+        topic_id: The topic's id from `list_topics`.
+    """
+    return await get_topic_card_impl(ctx.deps, topic_id)
+
+
+@effects.tool(toolset, touches=frozenset())
 async def list_carriers(
     ctx: RunContext[TurnDeps],
 ) -> dict[CarrierBook, list[dict[str, str]]]:
@@ -98,10 +103,26 @@ async def list_carriers(
     """
     rows: dict[CarrierBook, list[dict[str, str]]] = {b: [] for b in CARRIER_BOOKS}
     with family.model_facing():
-        carriers = _handle(ctx).carriers()
+        carriers = _handle(ctx.deps).carriers()
     for carrier in carriers:
         rows[carrier.book].append({"id": carrier.id, "title": carrier.title})
     return rows
+
+
+async def get_carrier_impl(
+    deps: TurnDeps, carrier_id: str, book: CarrierBook | None = None
+) -> dict[str, Any]:
+    """The body of `get_carrier`, shared with the bundle reviewer."""
+    with family.model_facing():
+        carrier, section = _handle(deps).carrier(carrier_id, book)
+    return {
+        "id": carrier.id,
+        "book": carrier.book,
+        "title": carrier.title,
+        "summary": carrier.summary,
+        "when_to_use": carrier.when_to_use,
+        "section": section.model_dump(mode="json", exclude={"model"}),
+    }
 
 
 @effects.tool(toolset, touches=frozenset())
@@ -120,14 +141,20 @@ async def get_carrier(
         carrier_id: The carrier's id from `list_carriers`.
         book: The carrier book, only needed when an id exists in several.
     """
+    return await get_carrier_impl(ctx.deps, carrier_id, book)
+
+
+async def get_method_impl(deps: TurnDeps, method_id: str) -> dict[str, Any]:
+    """The body of `get_method`, shared with the bundle reviewer."""
     with family.model_facing():
-        carrier, section = _handle(ctx).carrier(carrier_id, book)
+        method, section = _handle(deps).method(method_id)
     return {
-        "id": carrier.id,
-        "book": carrier.book,
-        "title": carrier.title,
-        "summary": carrier.summary,
-        "when_to_use": carrier.when_to_use,
+        "id": method.id,
+        "title": method.title,
+        "family": method.family,
+        "what": method.what,
+        "when_to_use": method.when_to_use,
+        "notes": method.notes,
         "section": section.model_dump(mode="json", exclude={"model"}),
     }
 
@@ -142,17 +169,7 @@ async def get_method(ctx: RunContext[TurnDeps], method_id: str) -> dict[str, Any
     Args:
         method_id: The method's id from the topic card.
     """
-    with family.model_facing():
-        method, section = _handle(ctx).method(method_id)
-    return {
-        "id": method.id,
-        "title": method.title,
-        "family": method.family,
-        "what": method.what,
-        "when_to_use": method.when_to_use,
-        "notes": method.notes,
-        "section": section.model_dump(mode="json", exclude={"model"}),
-    }
+    return await get_method_impl(ctx.deps, method_id)
 
 
 @effects.tool(toolset, touches=frozenset())
@@ -166,7 +183,7 @@ async def get_data_quality(ctx: RunContext[TurnDeps], country: str) -> dict[str,
         country: Two-letter ISO code.
     """
     with family.model_facing():
-        card = _handle(ctx).data_quality(country)
+        card = _handle(ctx.deps).data_quality(country)
     return card.model_dump(mode="json", exclude_none=True)
 
 
@@ -181,5 +198,5 @@ async def get_input_figures(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     `describe_file` still confirms the names a file carries.
     """
     with family.model_facing():
-        files = _handle(ctx).input_files()
+        files = _handle(ctx.deps).input_files()
     return [file.model_dump(mode="json") for file in files]

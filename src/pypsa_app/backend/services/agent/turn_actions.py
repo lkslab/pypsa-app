@@ -305,7 +305,12 @@ async def clone_session_workflow(
 
 
 async def submit_session_bundle(
-    db: Session, access: Access, session: AgentSession, *, backend: str | None
+    db: Session,
+    access: Access,
+    session: AgentSession,
+    *,
+    backend: str | None,
+    require_review: bool,
 ) -> AgentBundleSubmitResponse:
     """Gate the open study's bundle and dispatch it as a study run.
 
@@ -315,7 +320,9 @@ async def submit_session_bundle(
     """
     require(access, ProjectRole.EDITOR)
     run_backend = select_backend(get_user_backends(access.user, db), name=backend)
-    submitted = await submit_bundle(db, access, session, run_backend)
+    submitted = await submit_bundle(
+        db, access, session, run_backend, require_review=require_review
+    )
     run = submitted.run
     name = f"bundle-o{submitted.ordinal}"
     monitor = arm_monitor(

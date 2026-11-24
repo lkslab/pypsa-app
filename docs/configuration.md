@@ -110,6 +110,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
 | `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | server |
+| `AGENT_SUBAGENT_MODELS` | Model id per subagent name, as JSON. A named subagent runs on that model instead of the turn's; each id must be in the model catalogue. Checked at boot. | - | server |
 | `REPORT_RUN_TIMEOUT` | Wall clock limit in seconds for one report cell run. | `600` | both |
 
 ## Redis
