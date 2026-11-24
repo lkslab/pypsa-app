@@ -22,13 +22,9 @@ def instructions(ctx: RunContext[TurnDeps]) -> str:
 
     Every skill is listed on every request, so the prefix stays stable.
     """
-    invoked = ctx.deps.invoked_skills
+    del ctx
     lines = [TREE.render("skill-catalog")]
-    lines += [
-        f"- {skill.name}{' [invoked by the user]' if skill.name in invoked else ''}: "
-        f"{skill.description}"
-        for skill in TREE.skills
-    ]
+    lines += [f"- {skill.name}: {skill.description}" for skill in TREE.skills]
     return TREE.family("skills") + "\n\n" + "\n".join(lines)
 
 

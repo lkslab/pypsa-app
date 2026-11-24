@@ -33,7 +33,7 @@ _RENDER_CALL = re.compile(r"""TREE\.render\(\s*["']([\w-]+)["']""")
 
 
 def maximal_deps(**fields: object) -> TurnDeps:
-    """Every family on, the study skill invoked, every per-turn block present."""
+    """Every family on, a study open from a topic tile, every per-turn block present."""
     config = {
         "project": ProjectDirInfo(
             project_id=PROJECT_ID,
@@ -42,14 +42,17 @@ def maximal_deps(**fields: object) -> TurnDeps:
             profiled=True,
             workdir="/projects/maximal",
             stage="pre-bundle",
-            specs_block="- question (text, due scoping): settled: 2030 heat",
+            specs_block=(
+                "- question (text, due scoping): settled: 2030 heat\n"
+                "- topic_card (text, required before bundle): settled: heat-pumps -- "
+                "The user picked the Heat pumps topic on the new-chat screen."
+            ),
         ),
         "exec": local_exec(),
         "knowledge": fixture_knowledge(),
         "policy": fixture_policy(),
         "local_mode": True,
         "skills": {"study"},
-        "invoked_skills": frozenset({"study"}),
         "backends": [
             BackendInfo(name="local", type="local", default=True),
             BackendInfo(name="zecm", type="slurm-ssh", default=False),

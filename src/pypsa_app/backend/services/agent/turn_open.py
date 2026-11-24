@@ -28,16 +28,16 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import TurnStartedResponse
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.agent.asks import answer_parts, open_batch
-from pypsa_app.backend.services.agent.skills import invoke_skill
 from pypsa_app.backend.services.agent.titles import derive_title
 from pypsa_app.backend.services.agent.versions import last_prompt, last_reply
 from pypsa_app.backend.services.llm import agent_capability
+from pypsa_app.backend.services.study.lifecycle import open_study_of
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
-    from pypsa_app.backend.schemas.agent import MessageContext, SkillName
+    from pypsa_app.backend.schemas.agent import MessageContext
     from pypsa_app.backend.schemas.questions import QuestionAnswer
     from pypsa_app.backend.services.access.policy import Access
 
@@ -74,28 +74,22 @@ def open_spec(
     prompt_row: AgentMessage,
     *,
     message_id: uuid.UUID,
-    skill: str | None = None,
 ) -> None:
     """Insert ``prompt_row`` and a fresh queued assistant row under
     ``message_id``, with the `turn` job the worker claims it by.
 
     Flushes only, the caller commits. A concurrent open turn trips the partial
     unique index and raises ``ConflictError`` after a rollback.
-
-    A ``skill`` is invoked after the flush, so the session row locks after the
-    message rows, as finalize does.
     """
     if prompt_row.id is None:
         prompt_row.id = uuid.uuid4()
     db.add(prompt_row)
     _queue_reply(db, session, prompt_row.id, message_id)
-    _flush_pending(db, session, skill=skill)
+    _flush_pending(db, session)
 
 
-def _flush_pending(
-    db: Session, session: AgentSession, skill: str | None = None
-) -> None:
-    """Flush the pending rows, then invoke the turn's skill.
+def _flush_pending(db: Session, session: AgentSession) -> None:
+    """Flush the pending rows.
 
     The open-turn index trips here when a concurrent turn won the race.
     """
@@ -106,9 +100,15 @@ def _flush_pending(
         db.rollback()
         msg = "A turn is already running in this session"
         raise ConflictError(msg) from exc
-    if skill is not None:
-        invoke_skill(db, session.id, skill)
-        db.flush()
+
+
+def _is_topic_opening(db: Session, session: AgentSession) -> bool:
+    """Whether the session is a fresh one created with a topic, the only state
+    that may open on blank content."""
+    if session.messages:
+        return False
+    study = open_study_of(db, session.id)
+    return study is not None and "topic_card" in study.specs
 
 
 def open_interactive_turn(
@@ -116,7 +116,6 @@ def open_interactive_turn(
     session: AgentSession,
     content: str,
     message_id: uuid.UUID,
-    skill: str | None = None,
     context: MessageContext | None = None,
     answers: list[QuestionAnswer] | None = None,
 ) -> bool:
@@ -127,26 +126,25 @@ def open_interactive_turn(
     """
     _require_ready(db)
     answers = answers or []
-    if answers and skill is not None:
-        msg = "A skill cannot be invoked together with answers"
-        raise UnprocessableError(msg)
     if answers and any(m.status in OPEN_STATUSES for m in session.messages):
         msg = "A turn is already running in this session"
         raise ConflictError(msg)
-    batch = open_batch(session) if skill is None else None
+    batch = open_batch(session)
     if answers and batch is None:
         msg = "There are no open questions to answer"
+        raise UnprocessableError(msg)
+
+    if not content.strip() and not answers and not _is_topic_opening(db, session):
+        msg = "content must not be blank"
         raise UnprocessableError(msg)
 
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
 
     parts: list[dict[str, Any]] = []
-    if skill is not None:
-        parts.append({"type": "skill", "name": skill})
     if batch is not None:
         parts.extend(answer_parts(batch, answers, content))
-    if content.strip() or (skill is None and batch is None):
+    if content.strip():
         parts.append({"type": "text", "text": content})
     prompt_row = AgentMessage(
         session_id=session.id,
@@ -154,7 +152,7 @@ def open_interactive_turn(
         parts={"version": 1, "parts": parts},
         context=context.model_dump() if context is not None else None,
     )
-    open_spec(db, session, prompt_row, message_id=message_id, skill=skill)
+    open_spec(db, session, prompt_row, message_id=message_id)
     db.commit()
     return True
 
@@ -204,7 +202,6 @@ def start_interactive_turn(
     session: AgentSession,
     content: str,
     *,
-    skill: SkillName | None,
     context: MessageContext | None = None,
     answers: list[QuestionAnswer] | None = None,
 ) -> TurnStartedResponse:
@@ -216,7 +213,6 @@ def start_interactive_turn(
             db,
             session,
             content,
-            skill=skill,
             context=context,
             answers=answers,
         )

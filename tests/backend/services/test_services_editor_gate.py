@@ -292,9 +292,7 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         EDITOR,
     ),
     "turn_open.start_interactive_turn": (
-        lambda s, a: turn_open.start_interactive_turn(
-            s.db, a, s.session, "hi", skill=None
-        ),
+        lambda s, a: turn_open.start_interactive_turn(s.db, a, s.session, "hi"),
         EDITOR,
     ),
     "turn_open.start_regenerate_turn": (

@@ -20,10 +20,9 @@ import {
   type FetchStub,
 } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
-import { peekChatDraft, sessionDraftKey } from "./drafts"
+import { clearChatDraft, newChatDraftKey, peekChatDraft, sessionDraftKey } from "./drafts"
 import { useActiveSessions } from "./sessions"
 import { useTabStore, type TabEntry } from "@/workspace"
-import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
 
 let agentModels: string[] = ["model-a", "model-b"]
@@ -133,6 +132,7 @@ beforeEach(() => {
   deploymentMode = "server"
   agent = "ready"
   routeCreate()
+  http.route("/api/v1/agent/topics", [])
   http.route("/api/v1/agent/sessions/s9/messages", { message_id: "m9" }, 200)
   http.route("/api/v1/projects/", { ...PROJECT_FIXTURE, id: NEW_PROJECT }, 200)
   useActiveSessions.setState({ activeSessions: {} })
@@ -148,7 +148,6 @@ describe("NewChatComposer", () => {
 
     expect(screen.getByRole("heading", { name: "Where would you like to start?" })).toBeTruthy()
     expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
-    for (const s of SUGGESTIONS) expect(screen.getByRole("button", { name: s })).toBeTruthy()
 
     expect(
       screen.queryByText("Ask about this project's networks, or have a report written."),
@@ -208,7 +207,7 @@ describe("NewChatComposer", () => {
     expect(projectCreates()).toHaveLength(0)
     expect(http.requests.indexOf(creates()[0])).toBeLessThan(http.requests.indexOf(posts()[0]))
     expect(posts().map((r) => r.body)).toEqual([
-      { content: "First question", skill: null, context: { focused: null, open: [] } },
+      { content: "First question", context: { focused: null, open: [] } },
     ])
     expect(onStarted).toHaveReturnedWith(1)
     expect(useActiveSessions.getState().activeSessions[PROJECT]).toBe("s9")
@@ -243,15 +242,6 @@ describe("NewChatComposer", () => {
     )
   })
 
-  it("hands an armed skill back with the first message, even with no text", async () => {
-    const onStarted = vi.fn()
-    await renderComposer({ projectId: PROJECT, onStarted })
-    await userEvent.click(screen.getByRole("button", { name: "Study" }))
-    await userEvent.click(screen.getByRole("button", { name: "Send" }))
-
-    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(PROJECT))
-  })
-
   it("keeps the text and skips onStarted when the create fails", async () => {
     failCreate()
     const onStarted = vi.fn()
@@ -268,13 +258,102 @@ describe("NewChatComposer", () => {
     expect(box).toHaveValue("Kept text")
   })
 
-  it("fills the composer from an opener chip without sending", async () => {
-    await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+  describe("study topics", () => {
+    const TOPICS: components["schemas"]["TopicTile"][] = [
+      { id: "alpha", title: "Alpha topic", question: "What is alpha?" },
+      { id: "beta", title: "Beta topic", question: "What is beta?" },
+    ]
+    const topicRequests = () => http.requests.filter((r) => r.path === "/api/v1/agent/topics")
+    const tile = (name: string) => screen.findByRole("button", { name })
 
-    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[0] }))
+    beforeEach(() => {
+      http.route("/api/v1/agent/topics", TOPICS)
+      clearChatDraft(newChatDraftKey(PROJECT))
+    })
 
-    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[0])
-    expect(creates()).toHaveLength(0)
+    it("renders a tile per topic with the question as its tooltip, and asks for the project's topics", async () => {
+      await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+      const group = await screen.findByRole("group", { name: "Study topics" })
+      expect(group).toBeTruthy()
+      expect(await tile("Alpha topic")).toHaveAttribute("title", "What is alpha?")
+      expect(await tile("Beta topic")).toHaveAttribute("aria-pressed", "false")
+      expect(topicRequests()[0].url).toContain(`project_id=${PROJECT}`)
+    })
+
+    it("omits the project id on the landing", async () => {
+      await renderComposer({ onStarted: vi.fn() })
+      await tile("Alpha topic")
+      expect(topicRequests()[0].url).not.toContain("project_id")
+    })
+
+    it("picks one tile at a time, refocuses the composer, and clears on a second click", async () => {
+      await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+      const box = screen.getByPlaceholderText(/ask/i)
+
+      await userEvent.click(await tile("Alpha topic"))
+      expect(await tile("Alpha topic")).toHaveAttribute("aria-pressed", "true")
+      expect(box).toHaveFocus()
+
+      box.blur()
+      await userEvent.click(await tile("Beta topic"))
+      expect(await tile("Alpha topic")).toHaveAttribute("aria-pressed", "false")
+      expect(await tile("Beta topic")).toHaveAttribute("aria-pressed", "true")
+      expect(box).toHaveFocus()
+
+      await userEvent.click(await tile("Beta topic"))
+      expect(await tile("Beta topic")).toHaveAttribute("aria-pressed", "false")
+    })
+
+    it("sends a picked topic with no text as an empty first message", async () => {
+      const onStarted = vi.fn()
+      await renderComposer({ projectId: PROJECT, onStarted })
+
+      await userEvent.click(await tile("Alpha topic"))
+      await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+      await waitFor(() => expect(onStarted).toHaveBeenCalledWith(PROJECT))
+      expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT, topic: "alpha" }])
+      expect(posts().map((r) => r.body)).toEqual([
+        { content: "", context: { focused: null, open: [] } },
+      ])
+    })
+
+    it("carries both the topic and the typed text", async () => {
+      const onStarted = vi.fn()
+      await renderComposer({ projectId: PROJECT, onStarted })
+
+      await userEvent.click(await tile("Alpha topic"))
+      await userEvent.type(screen.getByPlaceholderText(/ask/i), "Focus on Germany")
+      await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+      await waitFor(() => expect(onStarted).toHaveBeenCalledWith(PROJECT))
+      expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT, topic: "alpha" }])
+      expect(posts().map((r) => (r.body as { content: string }).content)).toEqual([
+        "Focus on Germany",
+      ])
+    })
+
+    it("sends no topic key without a pick, and blocks an empty send", async () => {
+      const onStarted = vi.fn()
+      await renderComposer({ projectId: PROJECT, onStarted })
+      await tile("Alpha topic")
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
+
+      await userEvent.type(screen.getByPlaceholderText(/ask/i), "Hi")
+      await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+      await waitFor(() => expect(onStarted).toHaveBeenCalled())
+      expect(creates().map((r) => r.body)).toEqual([{ project_id: PROJECT }])
+    })
+
+    it("renders no panel when there are no topics", async () => {
+      http.route("/api/v1/agent/topics", [])
+      await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+      await waitFor(() => expect(topicRequests()).toHaveLength(1))
+      expect(screen.queryByRole("group", { name: "Study topics" })).toBeNull()
+    })
   })
 
   it("posts the on-screen context with the first message and creates the session without a report id", async () => {
@@ -340,15 +419,6 @@ describe("NewChatComposer draft stash", () => {
 
     act(() => switchProject("dp-a"))
     expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("For project A")
-  })
-
-  it("keeps an opener chip pick as a draft", async () => {
-    const view = await renderComposer({ projectId: "dp-chip", onStarted: vi.fn() })
-    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[0] }))
-    view.unmount()
-
-    await renderComposer({ projectId: "dp-chip", onStarted: vi.fn() })
-    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[0])
   })
 
   it("clears the draft once the session is created", async () => {

@@ -154,42 +154,6 @@ def test_skills_instructions_carry_the_text_and_the_catalog() -> None:
     assert f"- study: {TREE.skill('study').description}" in text
 
 
-def test_catalog_marks_an_invoked_skill_and_only_that_one() -> None:
-    desc = TREE.skill("study").description
-    plain = bare_deps()
-    invoked = bare_deps(
-        skills={"study"},
-        invoked_skills=frozenset({"study"}),
-    )
-
-    plain_text = skills_tools.instructions(run_context(plain))
-    invoked_text = skills_tools.instructions(run_context(invoked))
-
-    assert f"- study: {desc}" in plain_text
-    assert "- study [invoked by the user]" not in plain_text
-    assert f"- study [invoked by the user]: {desc}" in invoked_text
-    assert (
-        invoked_text.replace("- study [invoked by the user]:", "- study:") == plain_text
-    )
-
-
-async def test_user_invocation_leaves_tools_and_bodies_unchanged(
-    project: ProjectDirInfo,
-) -> None:
-    def make(invoked: frozenset[str]) -> TurnDeps:
-        return bare_deps(
-            project=project,
-            skills={"study"},
-            invoked_skills=invoked,
-        )
-
-    loaded, invoked = make(frozenset()), make(frozenset({"study"}))
-    assert skill_instructions(run_context(loaded)) == skill_instructions(
-        run_context(invoked)
-    )
-    assert await tool_names(loaded) == await tool_names(invoked)
-
-
 def test_skill_instructions_carry_only_loaded_bodies() -> None:
     deps = bare_deps()
     assert skill_instructions(run_context(deps)) == ""

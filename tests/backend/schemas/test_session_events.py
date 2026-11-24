@@ -69,7 +69,7 @@ FRAMES: list[BaseModel] = [
     ToolResultFrame(
         message_id=_MESSAGE_ID, id="t1", summary="ok", touched=["runs", "workdir"]
     ),
-    SessionFrame(name="s", model=None, skills=["study"], invoked_skills=[]),
+    SessionFrame(name="s", model=None, skills=["study"]),
     ProjectFrame(project_id=uuid.UUID(int=4), name="p"),
     MonitorsFrame(monitors=[_monitor()]),
 ]
@@ -125,14 +125,13 @@ def test_session_view_drops_a_skill_the_tree_no_longer_carries() -> None:
         model=None,
         project_id=uuid.UUID(int=4),
         skills=["study", "retired"],  # type: ignore[list-item]
-        invoked_skills=["retired"],  # type: ignore[list-item]
         created_at=_NOW,
         updated_at=_NOW,
         monitors=[_monitor()],
         messages=[_message()],
         seq="0-0",
     )
-    assert (view.skills, view.invoked_skills) == (["study"], [])
+    assert view.skills == ["study"]
     assert "live_message_id" not in view.model_dump()
 
 

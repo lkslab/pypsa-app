@@ -38,6 +38,8 @@ from tests.backend.api.routes.agent.helpers import (
     add_user,
 )
 from tests.support.agent import capture_opened_turns
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.settings import settings_override
 from tests.support.users import add_member, authenticate_as
 
 
@@ -308,18 +310,16 @@ def test_second_message_keeps_title(agent_client, stub_turn, db: Session) -> Non
 def test_untitled_session_is_not_retitled_by_a_later_message(
     agent_client, stub_turn, db: Session
 ) -> None:
-    """A blank first message leaves the default name, no later message fills it.
-
-    A blank message needs a skill invocation to be accepted at all.
-    """
+    """A blank topic opener leaves the default name, no later message fills it."""
+    settings_override(knowledge_dir=str(FIXTURE_TREE))
     project = _add_project(db, _caller(db))
-    session_id = _default_session(agent_client, str(project.id))
-    assert _post(agent_client, session_id, "   ").status_code == 422
-    blank_invocation = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
-        json={"content": "   ", "skill": "study"},
+    created = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"project_id": str(project.id), "topic": "alpha"},
     )
-    assert blank_invocation.status_code == 200
+    assert created.status_code == 201
+    session_id = created.json()["id"]
+    assert _post(agent_client, session_id, "   ").status_code == 200
     assert _name(agent_client, session_id) == "New session"
 
     for message in db.scalars(select(AgentMessage)):

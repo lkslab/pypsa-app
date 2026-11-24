@@ -4,6 +4,7 @@ post-oracle, close, reload. SQLite, no run executes."""
 from __future__ import annotations
 
 import os
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -16,9 +17,10 @@ from pypsa_app.backend.models import (
     Study,
     StudyRun,
     User,
+    utcnow,
 )
 from pypsa_app.backend.schemas.study import Bundle
-from pypsa_app.backend.services.agent.skills import close_study_for_run, invoke_skill
+from pypsa_app.backend.services.agent.skills import close_study_for_run, record_loads
 from pypsa_app.backend.services.runs.status import transition
 from pypsa_app.backend.services.study.edit import (
     check_study,
@@ -48,6 +50,7 @@ from tests.support.study import (
 from tests.support.users import editor_access
 
 if TYPE_CHECKING:
+    import uuid
     from pathlib import Path
 
     from sqlalchemy.orm import Session
@@ -93,14 +96,29 @@ def _session(
     return user, project, session
 
 
+def _load_study(
+    db: Session, session_id: uuid.UUID, *, started: timedelta = timedelta(seconds=-5)
+) -> None:
+    """The model's `load_skill study`, as the turn records it."""
+    parts = [
+        {
+            "type": "tool-call",
+            "name": "load_skill",
+            "args": {"skill": "study"},
+            "summary": "{}",
+        }
+    ]
+    record_loads(db, session_id, parts, utcnow() + started)
+    db.commit()
+
+
 async def test_an_unprofiled_study_walks_from_load_to_close_and_reload(
     db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session = _session(db, tmp_path, FIXTURE_URL)
     access = editor_access(project, user)
 
-    invoke_skill(db, session.id, "study")
-    db.commit()
+    _load_study(db, session.id)
     study = open_study_of(db, session.id)
     assert study is not None
     assert study.specs in (None, {})
@@ -154,8 +172,7 @@ async def test_an_unprofiled_study_walks_from_load_to_close_and_reload(
     assert db.get(AgentSession, session.id).skills == []
 
     # Reload: a fresh study with empty specs, the closed one untouched.
-    invoke_skill(db, session.id, "study")
-    db.commit()
+    _load_study(db, session.id, started=timedelta(seconds=5))
     fresh = open_study_of(db, session.id)
     assert fresh is not None
     assert fresh.id != study.id

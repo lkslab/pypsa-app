@@ -38,7 +38,6 @@ def _view_fields(db: Session, user: User, session: AgentSession) -> dict[str, An
         "name": session.name,
         "model": session.model,
         "skills": session.skills,
-        "invoked_skills": session.invoked_skills,
         "created_at": session.created_at,
         "updated_at": session.updated_at,
         "monitors": active_monitors(db, [session.id]).get(session.id, []),

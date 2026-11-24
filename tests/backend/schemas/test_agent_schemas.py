@@ -258,8 +258,3 @@ def test_message_create_allows_blank_content_with_answers() -> None:
         {"content": "", "answers": [{"question_id": "q1", "values": ["a"]}]}
     )
     assert body.answers[0].question_id == "q1"
-
-
-def test_message_create_refuses_blank_content_without_answers() -> None:
-    with pytest.raises(ValidationError):
-        AgentMessageCreate.model_validate({"content": " "})

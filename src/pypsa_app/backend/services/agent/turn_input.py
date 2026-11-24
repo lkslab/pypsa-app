@@ -77,7 +77,6 @@ class TurnInput:
     prompt: str
     history: list[HistoryEntry]
     skills: tuple[str, ...]
-    invoked_skills: tuple[str, ...]
     monitors: MonitorContext
     model: ModelConfig
     exec: ExecConfig | None
@@ -206,7 +205,6 @@ def build_turn_input(
         prompt=prompt_text(prompt_row) if prompt_row is not None else "",
         history=_HISTORY.validate_python(build_history(session)),
         skills=tuple(session.skills),
-        invoked_skills=tuple(session.invoked_skills),
         monitors=MonitorContext.model_validate(
             monitor_context(db, session, delivered_message_id=message.prompt_id)
         ),

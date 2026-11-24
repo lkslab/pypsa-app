@@ -79,10 +79,6 @@ class AgentSession(Base):
     model: Mapped[str | None] = mapped_column(String(255), default=None)
     # Reassign, never mutate in place: a plain JSON column does not track mutation.
     skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    # The subset of `skills` the user invoked directly. Reassign, never mutate in place.
-    invoked_skills: Mapped[list[str]] = mapped_column(
-        JSON, nullable=False, default=list
-    )
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False

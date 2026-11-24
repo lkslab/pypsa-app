@@ -20,7 +20,6 @@ import type {
   AgentSessionSummary,
   AgentSessionView,
   ChartRefPart,
-  SkillName,
   ProjectListResponse,
   ProjectResponse,
   QuestionAnswer,
@@ -44,6 +43,7 @@ export const agentKeys = {
   // Off the list prefix: the session's stream keeps the view current, so a list
   // invalidation never refetches it.
   session: (id: string | undefined) => ["agent-session", id],
+  topics: (projectId: string | undefined) => ["agent-topics", projectId ?? null],
   // The open study's read, refreshed by the `study` touch rather than the stream's snapshot.
   study: (id: string | undefined) => ["agent-session-study", id],
 }
@@ -117,6 +117,21 @@ export const agentSessionsQuery = (filterQ?: string) =>
 export function useAgentSessions(filterQ?: string, opts?: ReadOptions) {
   const query = agentSessionsQuery(filterQ)
   return useQuery({ ...query, ...gated(query, opts) })
+}
+
+/** The study topics offered on the new-chat hero. Empty without a knowledge checkout. */
+export function useAgentTopics(projectId?: string) {
+  return useQuery({
+    queryKey: agentKeys.topics(projectId),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/v1/agent/topics", {
+          signal,
+          params: { query: { project_id: projectId } },
+        }),
+      ),
+    staleTime: 60_000,
+  })
 }
 
 /** How long stream frames coalesce before one cache write, so a streaming reply does not re-render per delta. */
@@ -324,12 +339,14 @@ export async function createAgentSession(
   qc: QueryClient,
   projectId: string,
   model?: string | null,
+  topic?: string | null,
 ): Promise<AgentSessionView> {
   const session = unwrapSchema<AgentSessionView>(
     await api.POST("/api/v1/agent/sessions/", {
       body: {
         project_id: projectId,
         ...(model ? { model } : {}),
+        ...(topic ? { topic } : {}),
       } as AgentSessionCreate, // `name` is required only by the generator; the server defaults it
     }),
   )
@@ -391,10 +408,9 @@ export function useDeleteAgentSession() {
   })
 }
 
-/** One user message, with the skill invoked alongside it, or null. */
+/** One user message with its view context. */
 export interface OutgoingMessage {
   content: string
-  skill: SkillName | null
   context: MessageContext
   /** The user's picks on the open question batch; sent only when present. */
   answers?: QuestionAnswer[]
@@ -405,12 +421,12 @@ export interface OutgoingMessage {
 /** Post one user message to a session; the reply arrives on the session stream. */
 export async function sendAgentMessage(
   sessionId: string,
-  { content, skill, context, answers }: OutgoingMessage,
+  { content, context, answers }: OutgoingMessage,
 ) {
   return unwrap(
     await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
       params: { path: { session_id: sessionId } },
-      body: { content, skill, context, ...(answers && { answers }) },
+      body: { content, context, ...(answers && { answers }) },
     }),
   )
 }

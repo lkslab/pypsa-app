@@ -28,6 +28,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionUpdate,
     AgentSessionView,
     SessionStudyResponse,
+    TopicTile,
     TurnStartedResponse,
 )
 from pypsa_app.backend.schemas.session_events import WireFrame
@@ -54,6 +55,7 @@ from pypsa_app.backend.services.agent.session_view import (
     session_summaries,
     session_view,
 )
+from pypsa_app.backend.services.agent.topics import topic_tiles
 from pypsa_app.backend.services.agent.turn_open import (
     start_interactive_turn,
     start_regenerate_turn,
@@ -66,6 +68,26 @@ from pypsa_app.backend.services.study.view import session_study
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/topics")
+async def list_topics(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+    project_id: Annotated[
+        uuid.UUID | None,
+        Query(description="The project whose model's topics to list"),
+    ] = None,
+) -> list[TopicTile]:
+    """The study topics the project's model covers, VIEWER or above on it."""
+    project = None
+    if project_id is not None:
+        access = await run_in_threadpool(
+            resolve_body_project, db, user, project_id, request=request
+        )
+        project = access.project
+    return await run_in_threadpool(topic_tiles, project)
 
 
 @router.get("/sessions/")
@@ -157,13 +179,10 @@ async def post_message(
         auth.access,
         auth.model,
         body.content,
-        skill=body.skill,
         context=body.context,
         answers=body.answers,
     )
-    await announce_turn_opened(
-        log, started.message_id, skill_loaded=body.skill is not None
-    )
+    await announce_turn_opened(log, started.message_id)
     return started
 
 

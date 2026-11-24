@@ -238,7 +238,6 @@ def upgrade() -> None:
         sa.Column("title_set_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("model", sa.String(length=255), nullable=True),
         sa.Column("skills", sa.JSON(), nullable=False),
-        sa.Column("invoked_skills", sa.JSON(), nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),

@@ -4,7 +4,6 @@ in a threadpool."""
 import uuid
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -24,7 +23,6 @@ from pypsa_app.backend.models import (
     TitleSource,
     User,
 )
-from pypsa_app.backend.schemas.agent import AgentMessageCreate
 from pypsa_app.backend.services.agent import titles
 from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.titles import apply_generated_title
@@ -32,7 +30,6 @@ from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.study.lifecycle import open_study
 from tests.support.agent import (
     open_interactive,
-    open_regenerate,
     seed_first_exchange_session,
 )
 from tests.support.agent_llm import seed_agent_models
@@ -78,12 +75,11 @@ def test_open_interactive_turn_while_a_message_is_open_raises_and_adds_no_rows(
     db.commit()
 
     with pytest.raises(ConflictError):
-        open_interactive_turn(db, session, "hello", uuid.uuid4(), skill="study")
+        open_interactive_turn(db, session, "hello", uuid.uuid4())
 
     assert len(db.scalars(select(AgentMessage)).all()) == 1
     db.refresh(session)
     assert not session.skills
-    assert not session.invoked_skills
 
 
 # --- uq_agent_messages_streaming: the model-level index directly -----------
@@ -362,87 +358,8 @@ def _settle_rows(db: Session) -> None:
     db.commit()
 
 
-def test_a_skill_post_loads_and_marks_the_skill_on_session_and_spec(
-    db: Session,
-) -> None:
-    session = _session(db, _user(db))
-
-    spec = open_interactive(db, session, "hi", skill="study")
-
-    assert session.skills == ["study"]
-    assert session.invoked_skills == ["study"]
-    assert spec.skills == ("study",)
-    assert spec.invoked_skills == ("study",)
-    assert spec.prompt == "hi"
-
-
-def test_a_later_plain_turn_still_carries_the_skill_and_its_mark(db: Session) -> None:
-    session = _session(db, _user(db))
-    open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
-    _settle_rows(db)
-
-    spec = open_interactive(db, session, "and now?")
-
-    assert spec.skills == ("study",)
-    assert spec.invoked_skills == ("study",)
-
-
-def test_the_user_row_stores_the_skill_part_and_a_blank_invocation_prompts_slash(
-    db: Session,
-) -> None:
-    session = _session(db, _user(db))
-
-    spec = open_interactive(db, session, "  ", skill="study")
-
-    assert spec.prompt == "/study"
-    assert _user_row(db).parts["parts"] == [{"type": "skill", "name": "study"}]
-
-
-def test_a_skill_with_text_stores_both_parts(db: Session) -> None:
-    session = _session(db, _user(db))
-
-    open_interactive_turn(db, session, "plan it", uuid.uuid4(), skill="study")
-
-    assert _user_row(db).parts["parts"] == [
-        {"type": "skill", "name": "study"},
-        {"type": "text", "text": "plan it"},
-    ]
-
-
-def test_a_blank_invocation_is_history_as_slash_study(db: Session) -> None:
-    session = _session(db, _user(db))
-    open_interactive_turn(db, session, "", uuid.uuid4(), skill="study")
-    _settle_rows(db)
-
-    spec = open_interactive(db, session, "next")
-
-    assert spec.history[0] == {"kind": "text", "role": "user", "content": "/study"}
-
-
-def test_blank_content_without_a_skill_and_an_unknown_skill_are_refused() -> None:
-    with pytest.raises(ValidationError):
-        AgentMessageCreate(content="   ")
-    with pytest.raises(ValidationError):
-        AgentMessageCreate(content="hi", skill="nope")  # type: ignore[arg-type]
-    assert AgentMessageCreate(content="", skill="study").skill == "study"
-
-
-def test_regenerating_an_invocation_keeps_the_prompt(db: Session) -> None:
-    session = _session(db, _user(db))
-    open_interactive_turn(db, session, "", uuid.uuid4(), skill="study")
-    _settle_rows(db)
-    db.refresh(session)
-    reply = next(m for m in session.messages if m.role == "assistant")
-
-    spec = open_regenerate(db, session, reply.id)
-
-    assert spec.prompt == "/study"
-    assert spec.invoked_skills == ("study",)
-
-
-def test_close_study_clears_both_lists(db: Session) -> None:
-    session = _session(db, _user(db))
-    open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+def test_close_study_drops_the_study_skill(db: Session) -> None:
+    session = _session(db, _user(db), skills=["study"])
     study = open_study(db, session)
     run = Run(
         id=uuid.uuid4(),
@@ -462,23 +379,11 @@ def test_close_study_clears_both_lists(db: Session) -> None:
     assert study.closed_at is not None
     assert study.result_run_id == run.id
     assert session.skills == []
-    assert session.invoked_skills == []
 
 
-def test_invoking_an_already_loaded_skill_only_adds_the_mark(db: Session) -> None:
-    session = _session(db, _user(db), skills=["study"])
-
-    spec = open_interactive(db, session, "hi", skill="study")
-
-    assert session.skills == ["study"]
-    assert spec.invoked_skills == ("study",)
-
-
-def test_a_first_message_with_a_skill_still_titles_the_session(db: Session) -> None:
+def test_a_first_message_titles_the_session(db: Session) -> None:
     session = _session(db, _user(db))
-    open_interactive_turn(
-        db, session, "Plan a German grid study", uuid.uuid4(), skill="study"
-    )
+    open_interactive_turn(db, session, "Plan a German grid study", uuid.uuid4())
     db.refresh(session)
     assert session.name != DEFAULT_SESSION_NAME
     assert session.name == "Plan a German grid study"

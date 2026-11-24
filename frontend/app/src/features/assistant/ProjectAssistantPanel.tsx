@@ -127,14 +127,12 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
         if (activeId)
           return void (await sendAgentMessage(activeId, {
             content: pending,
-            skill: null,
             context: viewContext(projectId),
           }))
         const created = await createAgentSession(qc, projectId)
         try {
           await sendAgentMessage(created.id, {
             content: pending,
-            skill: null,
             context: viewContext(projectId),
           })
         } finally {

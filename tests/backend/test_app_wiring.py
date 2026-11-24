@@ -542,13 +542,14 @@ def test_a_crashed_worker_loop_is_logged_and_unhealthy(
     assert "loop broke" in str(record.exc_info[1])
 
 
-def test_the_agent_api_carries_only_the_session_routes() -> None:
+def test_the_agent_api_carries_only_the_session_and_topic_routes() -> None:
     spec = json.loads((Path(__file__).parents[2] / "openapi.json").read_text())
 
     agent_paths = [p for p in spec["paths"] if p.startswith(f"{API_V1_PREFIX}/agent/")]
 
     assert agent_paths
-    assert all(p.startswith(f"{API_V1_PREFIX}/agent/sessions") for p in agent_paths)
+    allowed = (f"{API_V1_PREFIX}/agent/sessions", f"{API_V1_PREFIX}/agent/topics")
+    assert all(p.startswith(allowed) for p in agent_paths)
 
 
 def test_the_map_values_route_references_step_and_target_components() -> None:

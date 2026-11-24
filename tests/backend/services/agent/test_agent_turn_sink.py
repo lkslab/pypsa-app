@@ -29,7 +29,6 @@ from pypsa_app.backend.schemas.agent import (
     CompactionPart,
     MessageFailure,
     ReportRefPart,
-    SkillPart,
     TextPart,
     ToolCallPart,
 )
@@ -307,7 +306,7 @@ async def test_a_tool_call_appends_and_its_result_patches_the_summary_by_id(
 async def test_the_seed_parts_sit_before_the_turns_own(
     turn: _Turn, log: MemorySessionLog, engine_db: Session
 ) -> None:
-    seed = [SkillPart(type="skill", name="study")]
+    seed = [TextPart(type="text", text="seed")]
     row = turn.row(engine_db)
     row.parts = AgentMessageParts(parts=seed).model_dump(mode="json")
     engine_db.commit()
@@ -318,7 +317,7 @@ async def test_the_seed_parts_sit_before_the_turns_own(
     await sink.finish("complete")
 
     assert [p.type for p in _stored(turn.row(engine_db))] == [
-        "skill",
+        "text",
         "tool-call",
         "text",
     ]
@@ -762,23 +761,20 @@ async def test_announce_messages_publishes_each_row_to_its_own_session_and_skips
     assert (len(theirs), theirs[0].message.id) == (1, other.id)
 
 
-@pytest.mark.parametrize("skill_loaded", [False, True], ids=["plain", "skill"])
-async def test_announce_turn_opened_orders_prompt_reply_session(
-    turn: _Turn, log: MemorySessionLog, *, skill_loaded: bool
+async def test_announce_turn_opened_orders_prompt_then_reply(
+    turn: _Turn, log: MemorySessionLog
 ) -> None:
-    await announce_turn_opened(log, turn.id, skill_loaded=skill_loaded)
+    await announce_turn_opened(log, turn.id)
 
     wire = await _wire(log, turn)
     rows = [f.message.id for f in wire if isinstance(f, MessageFrame)]
     assert rows == [turn.prompt_id, turn.id]
-    assert [f.event for f in wire] == ["message", "message"] + (
-        ["session"] if skill_loaded else []
-    )
+    assert [f.event for f in wire] == ["message", "message"]
 
 
 async def test_announce_turn_opened_on_a_gone_reply_publishes_nothing(
     turn: _Turn, log: MemorySessionLog
 ) -> None:
-    await announce_turn_opened(log, uuid.uuid4(), skill_loaded=True)
+    await announce_turn_opened(log, uuid.uuid4())
 
     assert await _events(log, turn) == []

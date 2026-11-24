@@ -43,13 +43,6 @@ class ToolCallPart(BaseModel):
     parent_id: str | None = None
 
 
-class SkillPart(BaseModel):
-    """A skill the user invoked directly, shown as a chip on their message."""
-
-    type: Literal["skill"]
-    name: SkillName
-
-
 class RunRefPart(BaseModel):
     type: Literal["run-ref"]
     run_id: UUID
@@ -130,7 +123,6 @@ class CompactionPart(BaseModel):
 
 MessagePart = Annotated[
     TextPart
-    | SkillPart
     | ToolCallPart
     | RunRefPart
     | CloneRefPart
@@ -192,9 +184,8 @@ class SessionFields(BaseModel):
     # Null means the instance default model.
     model: str | None
     skills: list[SkillName] = Field(default_factory=list)
-    invoked_skills: list[SkillName] = Field(default_factory=list)
 
-    @field_validator("skills", "invoked_skills", mode="before")
+    @field_validator("skills", mode="before")
     @classmethod
     def _drop_unknown_skills(cls, names: Any) -> Any:
         # A stored name the tree no longer carries is dropped, as the agent loop does.
@@ -221,6 +212,7 @@ class AgentSessionCreate(BaseModel):
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID
+    topic: str | None = Field(default=None, max_length=100)
 
 
 class AgentSessionUpdate(BaseModel):
@@ -337,17 +329,8 @@ class MessageContext(BaseModel):
 
 class AgentMessageCreate(BaseModel):
     content: str = Field(max_length=32_000)
-    # A skill to load with this message, which lets content be blank.
-    skill: SkillName | None = None
     context: MessageContext | None = None
     answers: list[QuestionAnswer] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _content_unless_skill(self) -> Self:
-        if self.skill is None and not self.answers and not self.content.strip():
-            msg = "content must not be blank"
-            raise ValueError(msg)
-        return self
 
 
 class TurnStartedResponse(BaseModel):
@@ -361,3 +344,11 @@ class AgentCancelResponse(BaseModel):
 class ActiveVersionRequest(BaseModel):
     # 1-based position among the last reply's completed versions, oldest first.
     index: int = Field(ge=1)
+
+
+class TopicTile(BaseModel):
+    """One study topic offered on the new-chat hero."""
+
+    id: str
+    title: str
+    question: str
