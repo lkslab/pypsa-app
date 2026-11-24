@@ -4,9 +4,12 @@ import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { CHART_FONT } from "../compilers/theme"
 import { compileChart } from "../compilers"
+import { formatQuantity } from "../compilers/format"
+import { GRAPH_SECTORS_ID } from "../compilers/graph-sectors"
+import { SANKEY_RETURNS_ID } from "../compilers/sankey-returns"
 import { chartStyle } from "../style"
 import { houseViolations } from "./invariants"
-import { renderFixtureSvg } from "./ssr"
+import { renderFixture, renderFixtureSvg } from "./ssr"
 
 type Source = ChartDefinition["source"]
 type FormOf<S extends Source> = Extract<ChartDefinition, { source: S }>["form"]
@@ -51,7 +54,7 @@ describe("gallery fixtures", () => {
   })
 
   describe.each(fixtures)("$name", ({ payload }) => {
-    it.each(["light", "dark"] as const)("keeps the house rules in %s", (mode) => {
+    it.each(["light", "dark"] as const)("keeps the house rules in %s", async (mode) => {
       const isDark = mode === "dark"
       const { option } = compileChart(payload, {
         width: 900,
@@ -59,6 +62,10 @@ describe("gallery fixtures", () => {
         style: chartStyle(payload, isDark),
       })
       expect(houseViolations(option, chartTheme(isDark))).toEqual([])
+      const { graphic } = await renderFixture(payload, mode)
+      expect(houseViolations({ ...option, graphic } as EChartsOption, chartTheme(isDark))).toEqual(
+        [],
+      )
     })
 
     it.each(["light", "dark"] as const)("renders an SVG in %s", async (mode) => {
@@ -67,6 +74,44 @@ describe("gallery fixtures", () => {
       expect(svg.startsWith("<svg")).toBe(true)
       expect(svg.includes("<path") || svg.includes("<rect")).toBe(true)
     })
+  })
+})
+
+describe("the overlay fixtures", () => {
+  const find = (name: string) => {
+    const payload = fixtures.find((f) => f.name === name)?.payload
+    if (!payload) throw new Error(`no ${name} fixture`)
+    return payload
+  }
+  const hasGroup = (graphic: unknown, id: string): boolean => {
+    const walk = (value: unknown): boolean =>
+      Array.isArray(value)
+        ? value.some(walk)
+        : typeof value === "object" && value !== null
+          ? (value as { id?: unknown }).id === id || Object.values(value).some(walk)
+          : false
+    return walk(graphic)
+  }
+
+  it.each(["light", "dark"] as const)("draws the sankey return pipe in %s", async (mode) => {
+    const payload = find("sankey.sankey.loop")
+    if (payload.data.kind !== "sankey") throw new Error("not a sankey")
+    const returns = payload.data.returns ?? []
+    expect(returns.length).toBeGreaterThan(0)
+    const { svg, graphic } = await renderFixture(payload, mode)
+    expect(hasGroup(graphic, SANKEY_RETURNS_ID)).toBe(true)
+    expect(svg).not.toContain("back to")
+    for (const link of returns) expect(svg).toContain(formatQuantity(link.value, payload.unit))
+  })
+
+  it.each(["light", "dark"] as const)("draws the sector ellipses in %s", async (mode) => {
+    const payload = find("conversion_graph.conversion_graph.sectors")
+    if (payload.data.kind !== "graph") throw new Error("not a graph")
+    const sectors = payload.data.sectors ?? []
+    expect(sectors.length).toBeGreaterThanOrEqual(3)
+    const { svg, graphic } = await renderFixture(payload, mode)
+    expect(hasGroup(graphic, GRAPH_SECTORS_ID)).toBe(true)
+    for (const sector of sectors) expect(svg).toContain(`>${sector.name}<`)
   })
 })
 

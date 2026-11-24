@@ -186,6 +186,8 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     ),
     # the specials
     GalleryCase("sankey.sankey", "sankey", "sankey", "storage_hvdc", {}),
+    # electrolysis and the turbine loop through the same bus carrier
+    GalleryCase("sankey.sankey.loop", "sankey", "sankey", "model_energy", {}),
     GalleryCase(
         "cost_treemap.cost_treemap", "cost_treemap", "cost_treemap", "storage_hvdc", {}
     ),
@@ -204,6 +206,13 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         "conversion_graph",
         "conversion_graph",
         "model_energy",
+        {},
+    ),
+    GalleryCase(
+        "conversion_graph.conversion_graph.sectors",
+        "conversion_graph",
+        "conversion_graph",
+        "sector_coupled",
         {},
     ),
     # the file-bound sources, over the committed gallery inputs

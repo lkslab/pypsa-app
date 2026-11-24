@@ -55,6 +55,29 @@ function fontViolations(root: Node, out: string[]): void {
   for (const [key, child] of Object.entries(root)) visit(child, key, TEXT_KEYS.has(key))
 }
 
+/** Every text element of the option's `graphic` (nested in groups) is in the chart font at a house size, in the ink. */
+function graphicViolations(root: Node, theme: ChartTheme, out: string[]): void {
+  const visit = (value: unknown, path: string): void => {
+    if (Array.isArray(value)) {
+      value.forEach((item, i) => visit(item, `${path}[${i}]`))
+      return
+    }
+    if (!isNode(value)) return
+    if (value.type === "text") {
+      const style = isNode(value.style) ? value.style : {}
+      if (style.fontFamily !== CHART_FONT)
+        out.push(`${path}: text font family is ${String(style.fontFamily)}, not the chart font`)
+      if (typeof style.fontSize !== "number" || !SIZES.includes(style.fontSize))
+        out.push(`${path}: text font size ${String(style.fontSize)} is not a house size`)
+      if (style.fill !== theme.ink)
+        out.push(`${path}: text fill ${String(style.fill)} is not the ink`)
+    }
+    visit(value.elements, `${path}.elements`)
+    visit(value.children, `${path}.children`)
+  }
+  visit(root.graphic, "graphic")
+}
+
 const seriesOf = (option: Node): Node[] => list(option.series)
 
 function barViolations(option: Node, theme: ChartTheme, out: string[]): void {
@@ -149,6 +172,7 @@ export function houseViolations(option: EChartsOption, theme: ChartTheme): strin
   const root = option as Node
   const out: string[] = []
   fontViolations(root, out)
+  graphicViolations(root, theme, out)
   barViolations(root, theme, out)
   markViolations(root, theme, out)
   legendViolations(root, out)

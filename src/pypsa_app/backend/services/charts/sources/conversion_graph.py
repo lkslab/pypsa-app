@@ -3,13 +3,14 @@
 Pure topology from the record's connection views, no engine call. A link carrier
 touching a single bus carrier is transmission and left out (noted). Bus carriers
 are the hubs; a link, generator or storage carrier sits between them, placed by
-a kamada-kawai layout per connected component.
+a kamada-kawai layout per connected component, or per sector when the graph
+spans several (`sector_layout`).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 import networkx as nx
 import pandas as pd
@@ -21,9 +22,20 @@ from pypsa_app.backend.schemas.charts import (
     GraphData,
     GraphEdge,
     GraphNode,
+    GraphSector,
 )
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.display_names import display_name
+from pypsa_app.backend.services.charts.sectors import (
+    OTHER,
+    member_sector,
+    sector_of,
+)
+from pypsa_app.backend.services.charts.sources.sector_layout import (
+    layout,
+    stable_subgraph,
+    weighted_graph,
+)
 from recordstats import open_record
 
 if TYPE_CHECKING:
@@ -32,6 +44,7 @@ if TYPE_CHECKING:
 
 _EFFICIENCIES = ("efficiency", "efficiency2", "efficiency3", "efficiency4")
 _MIN_BUS_CARRIERS = 2
+_MIN_SECTORS = 2
 _ATTACHED = ("Generator", "Store", "StorageUnit")
 
 MAX_NODES = 400
@@ -267,11 +280,7 @@ def _positions(keys: list[Key], edges: list[Edge]) -> dict[Key, tuple[float, flo
     Raw layout units (a component spans about two), rounded to four decimals;
     the client fits them to its canvas.
     """
-    graph: Any = nx.Graph()
-    graph.add_nodes_from(keys)
-    for source, target, _, length in edges:
-        previous = graph.get_edge_data(source, target, {}).get("length")
-        graph.add_edge(source, target, length=min(length, previous or length))
+    graph = weighted_graph(keys, edges)
     positions: dict[Key, tuple[float, float]] = {}
     offset = 0.0
     components = sorted(
@@ -282,7 +291,9 @@ def _positions(keys: list[Key], edges: list[Edge]) -> dict[Key, tuple[float, flo
             positions[next(iter(component))] = (offset, 0.0)
             offset += _COMPONENT_GAP
             continue
-        placed = nx.kamada_kawai_layout(graph.subgraph(component), weight="length")
+        placed = nx.kamada_kawai_layout(
+            stable_subgraph(graph, component), weight="length"
+        )
         xs = [float(p[0]) for p in placed.values()]
         left = min(xs)
         for key, point in placed.items():
@@ -298,6 +309,20 @@ def _capped(keys: list[Key], edges: list[Edge]) -> tuple[list[Key], list[Edge]]:
     kept = keys[:MAX_NODES]
     present = set(kept)
     return kept, [e for e in edges if e[0] in present and e[1] in present]
+
+
+def _sectors_of(keys: list[Key], topology: Topology) -> dict[Key, str]:
+    """The sector of every node: a hub by its bus carrier, the rest by their own
+    carrier, then the bus carrier they attach to or first feed."""
+    bus_of = {("generator", c): b for c, b in topology.generators}
+    bus_of |= {("storage", c): b for c, b in topology.storage}
+    bus_of |= {("link", link.carrier): link.outputs[0] for link in topology.links}
+    return {
+        key: (sector_of(key[1]) or OTHER)
+        if key[0] == "bus"
+        else member_sector(key[1], bus_of.get(key))
+        for key in keys
+    }
 
 
 def graph_data(topology: Topology) -> tuple[GraphData, list[str]]:
@@ -325,7 +350,12 @@ def graph_data(topology: Topology) -> tuple[GraphData, list[str]]:
         if total > len(keys)
         else []
     )
-    positions = _positions(keys, edges)
+    sector_of_key = _sectors_of(keys, topology)
+    sectors: list[GraphSector] = []
+    if len(set(sector_of_key.values())) >= _MIN_SECTORS:
+        positions, sectors = layout(keys, edges, sector_of_key)
+    else:
+        positions = _positions(keys, edges)
     names = _names(keys)
     nodes = [
         GraphNode(
@@ -343,7 +373,7 @@ def graph_data(topology: Topology) -> tuple[GraphData, list[str]]:
         GraphEdge(source=names[source], target=names[target], bus_carrier=bus)
         for source, target, bus, _ in edges
     ]
-    return GraphData(nodes=nodes, edges=links), notes
+    return GraphData(nodes=nodes, edges=links, sectors=sectors), notes
 
 
 class ConversionGraphSource:

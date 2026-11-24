@@ -1,0 +1,438 @@
+{
+ "carriers": {
+  "AC": {
+   "color": null,
+   "nice_name": null
+  },
+  "CCGT": {
+   "color": null,
+   "nice_name": null
+  },
+  "H2": {
+   "color": null,
+   "nice_name": null
+  },
+  "H2 store": {
+   "color": null,
+   "nice_name": null
+  },
+  "H2 turbine": {
+   "color": null,
+   "nice_name": null
+  },
+  "OCGT": {
+   "color": null,
+   "nice_name": null
+  },
+  "battery": {
+   "color": null,
+   "nice_name": null
+  },
+  "co2": {
+   "color": null,
+   "nice_name": null
+  },
+  "electrolysis": {
+   "color": null,
+   "nice_name": null
+  },
+  "gas": {
+   "color": null,
+   "nice_name": null
+  },
+  "gas boiler": {
+   "color": null,
+   "nice_name": null
+  },
+  "heat": {
+   "color": null,
+   "nice_name": null
+  },
+  "heat pump": {
+   "color": null,
+   "nice_name": null
+  },
+  "nuclear": {
+   "color": null,
+   "nice_name": null
+  },
+  "onwind": {
+   "color": null,
+   "nice_name": null
+  },
+  "resistive heater": {
+   "color": null,
+   "nice_name": null
+  },
+  "solar": {
+   "color": null,
+   "nice_name": null
+  }
+ },
+ "credit": null,
+ "data": {
+  "edges": [
+   {
+    "bus_carrier": "gas",
+    "source": "gas (generator)",
+    "target": "gas"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "nuclear",
+    "target": "AC"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "onwind",
+    "target": "AC"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "solar",
+    "target": "AC"
+   },
+   {
+    "bus_carrier": "H2",
+    "source": "H2",
+    "target": "H2 store"
+   },
+   {
+    "bus_carrier": "H2",
+    "source": "H2 store",
+    "target": "H2"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "AC",
+    "target": "battery"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "battery",
+    "target": "AC"
+   },
+   {
+    "bus_carrier": "co2",
+    "source": "co2",
+    "target": "co2 (storage)"
+   },
+   {
+    "bus_carrier": "co2",
+    "source": "co2 (storage)",
+    "target": "co2"
+   },
+   {
+    "bus_carrier": "gas",
+    "source": "gas",
+    "target": "CCGT"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "CCGT",
+    "target": "AC"
+   },
+   {
+    "bus_carrier": "co2",
+    "source": "CCGT",
+    "target": "co2"
+   },
+   {
+    "bus_carrier": "H2",
+    "source": "H2",
+    "target": "H2 turbine"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "H2 turbine",
+    "target": "AC"
+   },
+   {
+    "bus_carrier": "gas",
+    "source": "gas",
+    "target": "OCGT"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "OCGT",
+    "target": "AC"
+   },
+   {
+    "bus_carrier": "co2",
+    "source": "OCGT",
+    "target": "co2"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "AC",
+    "target": "electrolysis"
+   },
+   {
+    "bus_carrier": "H2",
+    "source": "electrolysis",
+    "target": "H2"
+   },
+   {
+    "bus_carrier": "gas",
+    "source": "gas",
+    "target": "gas boiler"
+   },
+   {
+    "bus_carrier": "co2",
+    "source": "gas boiler",
+    "target": "co2"
+   },
+   {
+    "bus_carrier": "heat",
+    "source": "gas boiler",
+    "target": "heat"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "AC",
+    "target": "heat pump"
+   },
+   {
+    "bus_carrier": "heat",
+    "source": "heat pump",
+    "target": "heat"
+   },
+   {
+    "bus_carrier": "AC",
+    "source": "AC",
+    "target": "resistive heater"
+   },
+   {
+    "bus_carrier": "heat",
+    "source": "resistive heater",
+    "target": "heat"
+   }
+  ],
+  "kind": "graph",
+  "nodes": [
+   {
+    "dimension": "bus_carrier",
+    "id": "AC",
+    "kind": "bus",
+    "name": "AC",
+    "x": 8.7547,
+    "y": 9.1926
+   },
+   {
+    "dimension": "bus_carrier",
+    "id": "H2",
+    "kind": "bus",
+    "name": "H2",
+    "x": 193.5062,
+    "y": -160.0516
+   },
+   {
+    "dimension": "bus_carrier",
+    "id": "co2",
+    "kind": "bus",
+    "name": "co2",
+    "x": -87.9485,
+    "y": 147.2954
+   },
+   {
+    "dimension": "bus_carrier",
+    "id": "gas",
+    "kind": "bus",
+    "name": "gas",
+    "x": 142.6534,
+    "y": 162.9983
+   },
+   {
+    "dimension": "bus_carrier",
+    "id": "heat",
+    "kind": "bus",
+    "name": "heat",
+    "x": -177.3326,
+    "y": -197.5908
+   },
+   {
+    "dimension": "carrier",
+    "id": "CCGT",
+    "kind": "link",
+    "name": "CCGT",
+    "x": 58.9844,
+    "y": 38.1929
+   },
+   {
+    "dimension": "carrier",
+    "id": "H2 turbine",
+    "kind": "link",
+    "name": "H2 turbine",
+    "x": 222.5061,
+    "y": -109.8221
+   },
+   {
+    "dimension": "carrier",
+    "id": "OCGT",
+    "kind": "link",
+    "name": "OCGT",
+    "x": 8.7548,
+    "y": 67.193
+   },
+   {
+    "dimension": "carrier",
+    "id": "electrolysis",
+    "kind": "link",
+    "name": "electrolysis",
+    "x": 135.5062,
+    "y": -160.0516
+   },
+   {
+    "dimension": "carrier",
+    "id": "gas boiler",
+    "kind": "link",
+    "name": "gas boiler",
+    "x": -144.7148,
+    "y": -81.9531
+   },
+   {
+    "dimension": "carrier",
+    "id": "heat pump",
+    "kind": "link",
+    "name": "heat pump",
+    "x": -234.2308,
+    "y": -208.8424
+   },
+   {
+    "dimension": "carrier",
+    "id": "resistive heater",
+    "kind": "link",
+    "name": "resistive heater",
+    "x": -134.7008,
+    "y": -236.9167
+   },
+   {
+    "dimension": "carrier",
+    "id": "gas",
+    "kind": "generator",
+    "name": "gas (generator)",
+    "x": 84.6534,
+    "y": 162.9983
+   },
+   {
+    "dimension": "carrier",
+    "id": "nuclear",
+    "kind": "generator",
+    "name": "nuclear",
+    "x": -41.475,
+    "y": 38.1928
+   },
+   {
+    "dimension": "carrier",
+    "id": "onwind",
+    "kind": "generator",
+    "name": "onwind",
+    "x": -41.475,
+    "y": -19.8072
+   },
+   {
+    "dimension": "carrier",
+    "id": "solar",
+    "kind": "generator",
+    "name": "solar",
+    "x": 8.7548,
+    "y": -48.8074
+   },
+   {
+    "dimension": "carrier",
+    "id": "H2 store",
+    "kind": "storage",
+    "name": "H2 store",
+    "x": 222.5061,
+    "y": -210.2811
+   },
+   {
+    "dimension": "carrier",
+    "id": "battery",
+    "kind": "storage",
+    "name": "battery",
+    "x": 58.9844,
+    "y": -19.8074
+   },
+   {
+    "dimension": "carrier",
+    "id": "co2",
+    "kind": "storage",
+    "name": "co2 (storage)",
+    "x": -145.9485,
+    "y": 147.2954
+   }
+  ],
+  "sectors": [
+   {
+    "cx": 8.7547,
+    "cy": 9.1928,
+    "name": "Power",
+    "rx": 86.1585,
+    "ry": 94.8462
+   },
+   {
+    "cx": -184.4658,
+    "cy": -159.4349,
+    "name": "Heat",
+    "rx": 100.3783,
+    "ry": 139.5758
+   },
+   {
+    "cx": 179.0062,
+    "cy": -160.0516,
+    "name": "Hydrogen",
+    "rx": 91.5182,
+    "ry": 101.0353
+   },
+   {
+    "cx": 113.6534,
+    "cy": 162.9983,
+    "name": "Fuels",
+    "rx": 71.0122,
+    "ry": 34.0
+   },
+   {
+    "cx": -116.9485,
+    "cy": 147.2954,
+    "name": "Carbon",
+    "rx": 71.0122,
+    "ry": 34.0
+   }
+  ]
+ },
+ "definition": {
+  "form": "conversion_graph",
+  "networks": [
+   "network-a"
+  ],
+  "query": {},
+  "source": "conversion_graph"
+ },
+ "directive": "::chart{source=\"conversion_graph\" form=\"conversion_graph\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "transmission links between one bus carrier left out: Battery charger, Battery discharger"
+  ],
+  "panels": 1,
+  "points": 27,
+  "series": null,
+  "series_count": 19,
+  "unit": null,
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "transmission links between one bus carrier left out: Battery charger, Battery discharger"
+ ],
+ "ordinal": false,
+ "reference": null,
+ "title": "Conversion graph",
+ "unit": null
+}

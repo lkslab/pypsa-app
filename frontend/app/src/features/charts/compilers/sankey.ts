@@ -2,6 +2,7 @@
 import type { SankeySeriesOption } from "echarts"
 import { clampHeight } from "./axes"
 import { formatQuantity } from "./format"
+import { SANKEY_SERIES_ID, sankeyReturnsHook } from "./sankey-returns"
 import { applyTheme, FONT, INK, textStyle } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, CompileOptions, PayloadOf } from "./types"
@@ -14,6 +15,9 @@ const LABEL_ROOM = 200
 const BASE_HEIGHT = 300
 const PER_NODE = 12
 const FREE_NODES = 10
+
+/** Room a return's lane takes under the diagram, its pipe, the gap and a little air. */
+const LANE_ROOM = 22
 
 const NAME_CHARS = 28
 
@@ -37,8 +41,18 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
     ]),
   )
   const nameOf = (name: string) => display.get(name) ?? name
+  const returns = data.returns ?? []
+  // A node's value counts the returns too, so a pipe fits in the free band of its face.
+  const through = new Map<string, { into: number; out: number }>()
+  for (const link of [...data.links, ...returns]) {
+    const out = through.get(link.source) ?? { into: 0, out: 0 }
+    through.set(link.source, { ...out, out: out.out + link.value })
+    const into = through.get(link.target) ?? { into: 0, out: 0 }
+    through.set(link.target, { ...into, into: into.into + link.value })
+  }
   const series: SankeySeriesOption = {
     type: "sankey",
+    id: SANKEY_SERIES_ID,
     left: MARGIN,
     right: LABEL_ROOM,
     top: MARGIN,
@@ -49,6 +63,9 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
     draggable: false,
     data: data.nodes.map((node) => ({
       name: node.name,
+      ...(returns.length > 0 && through.has(node.name)
+        ? { value: Math.max(through.get(node.name)!.into, through.get(node.name)!.out) }
+        : {}),
       itemStyle: {
         color: style.colorFor(node.id, node.dimension),
         borderColor: style.theme.ink,
@@ -98,6 +115,17 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
     option,
     height:
       options.height ??
-      clampHeight(BASE_HEIGHT + PER_NODE * Math.max(0, data.nodes.length - FREE_NODES)),
+      clampHeight(
+        BASE_HEIGHT +
+          PER_NODE * Math.max(0, data.nodes.length - FREE_NODES) +
+          LANE_ROOM * returns.length,
+      ),
+    ...(returns.length > 0
+      ? {
+          afterRender: sankeyReturnsHook(returns, style, style.theme, (value) =>
+            formatQuantity(value, unit),
+          ),
+        }
+      : {}),
   }
 }

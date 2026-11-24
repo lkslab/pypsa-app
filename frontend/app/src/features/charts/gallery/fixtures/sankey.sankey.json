@@ -57,7 +57,8 @@
     "id": "unassigned",
     "name": "unassigned"
    }
-  ]
+  ],
+  "returns": []
  },
  "definition": {
   "form": "sankey",

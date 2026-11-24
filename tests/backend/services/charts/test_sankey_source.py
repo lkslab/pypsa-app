@@ -14,7 +14,6 @@ from pypsa_app.backend.services.charts import aggregate
 from pypsa_app.backend.services.charts.registry import SOURCES
 from pypsa_app.backend.services.charts.sources import sankey as sankey_source
 from pypsa_app.backend.services.charts.sources.sankey import (
-    BACK_TO,
     Edge,
     break_cycles,
     find_cycle,
@@ -75,8 +74,8 @@ def drawn_supply(spec: dict[str, Any]) -> dict[tuple[str, str], float]:
     """Links from the carrier's own node into a bus node (or its `back to` leaf)."""
     node = nodes(spec)
     drawn: dict[tuple[str, str], float] = {}
-    for link in links(spec):
-        target = link["target"].removeprefix(BACK_TO)
+    for link in [*links(spec), *spec["data"]["returns"]]:
+        target = link["target"]
         # a renamed source (`gas supply`, `X net discharge`) maps back to its carrier
         if (
             node[link["source"]]["id"] == link["carrier"]
@@ -152,12 +151,8 @@ def test_conversion_loop_is_broken_and_noted(stats_fixtures: FixtureStore) -> No
     assert any(n.startswith("loop broken") for n in spec["notes"])
     edges = [Edge(x["source"], x["target"], x["value"], "c") for x in links(spec)]
     assert find_cycle(edges) is None
-    names = nodes(spec)
-    back = [n for n in names.values() if n["name"].startswith(BACK_TO)]
-    assert back
-    for node in back:
-        origin = names[node["name"].removeprefix(BACK_TO)]
-        assert (node["dimension"], node["id"]) == (origin["dimension"], origin["id"])
+    assert spec["data"]["returns"]
+    assert not any(n.startswith("back to ") for n in nodes(spec))
 
 
 def test_unknown_focus_is_refused(stats_fixtures: FixtureStore) -> None:
@@ -180,7 +175,7 @@ def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
         render_payload("sankey", {}, f.records, f.networks)
 
 
-def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
+def test_cycle_returns_the_weakest_edge_and_keeps_every_flow() -> None:
     edges = [
         Edge("a", "b", 5.0, "x"),
         Edge("b", "c", 4.0, "x"),
@@ -188,14 +183,37 @@ def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
         Edge("c", "d", 3.0, "y"),
     ]
     assert find_cycle(edges) is not None
-    kept, notes = break_cycles(edges)
+    kept, returns, notes = break_cycles(edges)
     assert find_cycle(kept) is None
-    assert Edge("c", "back to a", 1.0, "y") in kept
-    assert len(kept) == 4
-    assert sum(e.value for e in kept) == sum(e.value for e in edges)
+    assert returns == [Edge("c", "a", 1.0, "y")]
+    assert not any("back to" in e.target for e in [*kept, *returns])
+    assert sum(e.value for e in [*kept, *returns]) == sum(e.value for e in edges)
     assert len(notes) == 1
     assert "C -> A" in notes[0]
-    assert "back to A" in notes[0]
+    assert notes[0].endswith(", drawn as a return pipe below the diagram")
+
+
+def test_equal_cuts_merge_into_one_return() -> None:
+    edges = [
+        Edge("a", "b", 5.0, "x"),
+        Edge("b", "a", 1.0, "x"),
+        Edge("b", "c", 5.0, "x"),
+        Edge("c", "b", 2.0, "x"),
+    ]
+    # cut b->a (1.0), then c->b (2.0), different edges, not merged
+    _kept, returns, _notes = break_cycles(edges)
+    assert sorted((e.source, e.target, e.value) for e in returns) == [
+        ("b", "a", 1.0),
+        ("c", "b", 2.0),
+    ]
+    twin = [
+        Edge("a", "b", 9.0, "x"),
+        Edge("b", "a", 1.0, "x"),
+        Edge("b", "a", 2.0, "x"),
+    ]
+    kept, returns, _notes = break_cycles(twin)
+    assert returns == [Edge("b", "a", 3.0, "x")]
+    assert kept == [Edge("a", "b", 9.0, "x")]
 
 
 def test_loop_note_amount_is_compact() -> None:
@@ -203,14 +221,14 @@ def test_loop_note_amount_is_compact() -> None:
         Edge("a", "b", 2156758815.0, "x"),
         Edge("b", "a", 3156758815.0, "x"),
     ]
-    _kept, notes = break_cycles(edges, "MWh")
+    _kept, _returns, notes = break_cycles(edges, "MWh")
     assert "2156758815" not in notes[0]
     assert "(2.16 PWh)" in notes[0]
 
 
 def test_loop_note_names_bus_carriers_as_bus_carriers() -> None:
     edges = [Edge("AC", "b", 2.0, "x"), Edge("b", "AC", 1.0, "x")]
-    _kept, notes = break_cycles(edges, "MWh", frozenset({"AC"}))
+    _kept, _returns, notes = break_cycles(edges, "MWh", frozenset({"AC"}))
     assert "Electricity" in notes[0]
     assert "AC" not in notes[0]
 

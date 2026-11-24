@@ -3498,6 +3498,9 @@ export interface components {
         /**
          * GraphData
          * @description A laid-out graph: nodes with positions in layout units and its edges.
+         *
+         *     `sectors` holds one ellipse per sector when the graph spans two or more, else
+         *     nothing.
          */
         GraphData: {
             /** Edges */
@@ -3509,6 +3512,8 @@ export interface components {
             kind: "graph";
             /** Nodes */
             nodes: components["schemas"]["GraphNode"][];
+            /** Sectors */
+            sectors?: components["schemas"]["GraphSector"][];
         };
         /**
          * GraphEdge
@@ -3546,6 +3551,25 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /**
+         * GraphSector
+         * @description A sector's region: an axis-aligned ellipse in the nodes' coordinates.
+         */
+        GraphSector: {
+            /** Cx */
+            cx: number;
+            /** Cy */
+            cy: number;
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "Power" | "Heat" | "Transport" | "Industry" | "Hydrogen" | "Fuels" | "Carbon" | "Other";
+            /** Rx */
+            rx: number;
+            /** Ry */
+            ry: number;
         };
         /**
          * GridCategory
@@ -5205,7 +5229,10 @@ export interface components {
         };
         /**
          * SankeyData
-         * @description Nodes in first-seen edge order and links by descending value.
+         * @description Nodes in first-seen edge order, links and returns by descending value.
+         *
+         *     `returns` are the edges cut to break loops, with their real target; the
+         *     client draws them as return pipes.
          */
         SankeyData: {
             /**
@@ -5217,6 +5244,8 @@ export interface components {
             links: components["schemas"]["SankeyLink"][];
             /** Nodes */
             nodes: components["schemas"]["SankeyNode"][];
+            /** Returns */
+            returns?: components["schemas"]["SankeyLink"][];
         };
         /**
          * SankeyLink

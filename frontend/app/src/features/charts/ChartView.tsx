@@ -167,7 +167,7 @@ export function ChartView({
       )}
       {!failure && compiled && ready && (
         <div style={{ height }}>
-          <EChart option={compiled.option} onInit={setChart} />
+          <EChart option={compiled.option} afterRender={compiled.afterRender} onInit={setChart} />
         </div>
       )}
       {!failure && <ChartNotes notes={data?.notes} />}

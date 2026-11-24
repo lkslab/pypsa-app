@@ -3886,7 +3886,7 @@
     "type": "object"
    },
    "GraphData": {
-    "description": "A laid-out graph: nodes with positions in layout units and its edges.",
+    "description": "A laid-out graph: nodes with positions in layout units and its edges.\n\n`sectors` holds one ellipse per sector when the graph spans two or more, else\nnothing.",
     "properties": {
      "edges": {
       "items": {
@@ -3906,6 +3906,13 @@
        "$ref": "#/components/schemas/GraphNode"
       },
       "title": "Nodes",
+      "type": "array"
+     },
+     "sectors": {
+      "items": {
+       "$ref": "#/components/schemas/GraphSector"
+      },
+      "title": "Sectors",
       "type": "array"
      }
     },
@@ -3987,6 +3994,50 @@
      "y"
     ],
     "title": "GraphNode",
+    "type": "object"
+   },
+   "GraphSector": {
+    "description": "A sector's region: an axis-aligned ellipse in the nodes' coordinates.",
+    "properties": {
+     "cx": {
+      "title": "Cx",
+      "type": "number"
+     },
+     "cy": {
+      "title": "Cy",
+      "type": "number"
+     },
+     "name": {
+      "enum": [
+       "Power",
+       "Heat",
+       "Transport",
+       "Industry",
+       "Hydrogen",
+       "Fuels",
+       "Carbon",
+       "Other"
+      ],
+      "title": "Name",
+      "type": "string"
+     },
+     "rx": {
+      "title": "Rx",
+      "type": "number"
+     },
+     "ry": {
+      "title": "Ry",
+      "type": "number"
+     }
+    },
+    "required": [
+     "name",
+     "cx",
+     "cy",
+     "rx",
+     "ry"
+    ],
+    "title": "GraphSector",
     "type": "object"
    },
    "GridCategory": {
@@ -8365,7 +8416,7 @@
     "type": "object"
    },
    "SankeyData": {
-    "description": "Nodes in first-seen edge order and links by descending value.",
+    "description": "Nodes in first-seen edge order, links and returns by descending value.\n\n`returns` are the edges cut to break loops, with their real target; the\nclient draws them as return pipes.",
     "properties": {
      "kind": {
       "const": "sankey",
@@ -8385,6 +8436,13 @@
        "$ref": "#/components/schemas/SankeyNode"
       },
       "title": "Nodes",
+      "type": "array"
+     },
+     "returns": {
+      "items": {
+       "$ref": "#/components/schemas/SankeyLink"
+      },
+      "title": "Returns",
       "type": "array"
      }
     },
