@@ -52,6 +52,7 @@ def test_profile_renders_against_the_workdir_config(tmp_path: Path) -> None:
         "results/r/networks/solved_2030.nc",
         "results/r/networks/solved_2050.nc",
         "cell_capacity_factors",
+        "availability_rasters",
     ]
 
 
@@ -201,6 +202,7 @@ def test_pypsa_eur_profile_derives_composed_and_solved_targets() -> None:
         "resources/r/networks/composed_2030.nc",
         "results/r/networks/solved_2030.nc",
         "cell_capacity_factors",
+        "availability_rasters",
     ]
 
 
@@ -286,6 +288,7 @@ def test_build_run_spec_renders_targets_and_verify_against_the_folded_config(
         "resources/r/networks/composed_2040.nc",
         "results/r/networks/solved_2040.nc",
         "cell_capacity_factors",
+        "availability_rasters",
     ]
     assert spec.verify == [
         VerifyNetwork(stage="prepared", path="resources/r/networks/composed_2040.nc"),

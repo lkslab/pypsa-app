@@ -147,11 +147,13 @@ async def test_submit_dispatches_a_run_with_the_folded_config(
         COMPOSED_TARGET,
         RENDERED_TARGET,
         "cell_capacity_factors",
+        "availability_rasters",
     ]
     assert submitted.spec.targets == [
         COMPOSED_TARGET,
         RENDERED_TARGET,
         "cell_capacity_factors",
+        "availability_rasters",
     ]
 
     on_disk = study_run_config_file(project, session.id, run.id)
