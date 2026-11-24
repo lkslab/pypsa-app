@@ -37,6 +37,15 @@ describe("ChartRefCard", () => {
     expect(link).toHaveTextContent("Open in Results")
   })
 
+  it("links a compare part to the run tab on Compare", async () => {
+    const compare: ChartRefPart = { ...PART, scope_kind: "compare", scope_id: "r1" }
+    renderApp(<ChartRefCard part={compare} />)
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      tabHref({ kind: "run", projectId: "p1", runId: "r1" }, { section: "compare" }),
+    )
+  })
+
   it("links a run part to the run tab on Inputs and focuses on the run key", async () => {
     const run: ChartRefPart = { ...PART, scope_kind: "run", scope_id: "r1" }
     renderApp(<ChartRefCard part={run} />)

@@ -273,6 +273,9 @@ def _serve_run(
     stub_service(monkeypatch, turn_actions, "session_run_view", returns=view)
     stub_service(monkeypatch, turn_actions, "session_live_run", returns=IDLE)
     stub_service(monkeypatch, boards, "board", returns=EMPTY_BOARD)
+    stub_service(
+        monkeypatch, boards, "compare_view", returns=boards.CompareView([], EMPTY_BOARD)
+    )
 
 
 async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnSignal]:

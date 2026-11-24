@@ -280,6 +280,7 @@
   "facet": null,
   "fold": null,
   "form": "scorecard",
+  "labels": null,
   "networks": [
    "network-a",
    "network-b",

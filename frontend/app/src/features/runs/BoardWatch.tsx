@@ -18,5 +18,17 @@ export default function RunWatch({ desc }: { desc: RunDescriptor }) {
       )
     }
   }, [data, desc])
+  const { data: compare } = useBoard(desc.projectId, "compare", desc.runId, {
+    throwOnError: false,
+  })
+  useEffect(() => {
+    if (compare) {
+      observe(
+        tabKey(desc),
+        "compare",
+        compare.figures.map((f) => f.entry_id),
+      )
+    }
+  }, [compare, desc])
   return null
 }

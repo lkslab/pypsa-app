@@ -87,7 +87,16 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
     hidden: [],
     skipped: [],
   })
-  // A run tab watches its Inputs board: an empty one for it to read.
+  // A run tab watches its Inputs and Compare boards: empty ones for it to read.
+  http.route("/api/v1/projects/p1/boards/compare", {
+    scope_kind: "compare",
+    scope_id: RUN_ID,
+    name: "run",
+    version: "v1",
+    figures: [],
+    hidden: [],
+    skipped: [],
+  })
   http.route("/api/v1/projects/p1/boards/run", {
     scope_kind: "run",
     scope_id: RUN_ID,

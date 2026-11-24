@@ -12,5 +12,7 @@ export function scopeTab(
       return { desc: { kind: "network", projectId, path: scopeId }, section: "results" }
     case "run":
       return { desc: { kind: "run", projectId, runId: scopeId }, section: "inputs" }
+    case "compare":
+      return { desc: { kind: "run", projectId, runId: scopeId }, section: "compare" }
   }
 }

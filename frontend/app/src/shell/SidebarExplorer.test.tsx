@@ -219,6 +219,35 @@ describe("SidebarExplorer", () => {
     expect(within(row).getByRole("status")).toHaveTextContent("New inputs")
   })
 
+  it("shows a New comparisons dot on a run row with unseen comparisons", async () => {
+    useTabStore.setState({
+      projects: {
+        A: {
+          groups: [
+            {
+              id: "g1",
+              entries: [
+                {
+                  key: "run:r1",
+                  desc: { kind: "run", runId: "r1", projectId: "A" },
+                  state: { fields: {}, scratch: {} },
+                },
+              ],
+              activeKey: "run:r1",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
+    })
+    markUnseen("run:r1", "compare")
+    routeNetworks([])
+    renderWithRuns([runRow("r1", "config/one.yaml")])
+
+    const row = await screen.findByRole("button", { name: /one\.yaml/i })
+    expect(within(row).getByRole("status")).toHaveTextContent("New comparisons")
+  })
+
   it("opens a row as a tab, and only the focused group's row carries aria-current", async () => {
     routeNetworks([network("n1", "Net one"), network("n2", "Net two")])
     renderExplorer()

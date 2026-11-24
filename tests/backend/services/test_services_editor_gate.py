@@ -464,6 +464,9 @@ READS: dict[str, Call] = {
         s.db, a, s.session, _id(), log_lines=1
     ),
     "service.board": lambda s, a: boards_service.board(s.db, a, "network", "n.record"),
+    "service.compare_view": lambda s, a: boards_service.compare_view(
+        s.db, a, str(s.stored_run_id)
+    ),
 }
 
 # ``access.policy`` is the gate itself (``require``, ``satisfies``, ``resolved_role``),

@@ -20,13 +20,25 @@ from pypsa_app.backend.schemas.boards import (
     PlacedEntry,
     PlaceEntry,
 )
-from pypsa_app.backend.schemas.charts import is_file_bound
+from pypsa_app.backend.schemas.charts import CompareChart, is_file_bound
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.boards.compare import run_members
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
+from pypsa_app.backend.services.charts.compare_catalogue import (
+    ComparedMember,
+    compare_catalogue,
+)
 from pypsa_app.backend.services.charts.definition import bound_files, parse_definition
-from pypsa_app.backend.services.charts.profile import network_catalogue
+from pypsa_app.backend.services.charts.profile import (
+    network_catalogue,
+    record_profile,
+)
 from pypsa_app.backend.services.charts.render import render_chart_response
-from pypsa_app.backend.services.networks.records import network_name, require_network
+from pypsa_app.backend.services.networks.records import (
+    network_name,
+    optional_network,
+    require_network,
+)
 from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.services.runs.live import run_label
 from pypsa_app.backend.workdir.record import record_version
@@ -47,8 +59,10 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.access.policy import Access
 
 __all__ = [
+    "CompareView",
     "PlacedEntry",
     "board",
+    "compare_view",
     "place_charts",
     "remove_entry",
     "restore_entry",
@@ -62,8 +76,17 @@ class _Resolved(NamedTuple):
     version: Callable[[], str]
 
 
-def _resolve(db: Session, access: Access, kind: ScopeKind, scope_id: str) -> _Resolved:
-    """Everything that differs per scope kind: catalogue, name and version."""
+def _resolve(
+    db: Session,
+    access: Access,
+    kind: ScopeKind,
+    scope_id: str,
+    members: list[ComparedMember] | None = None,
+) -> _Resolved:
+    """Everything that differs per scope kind: catalogue, name and version.
+
+    `members` hands a compare scope the run's members already resolved.
+    """
     if kind == "network":
         record = require_network(access.project, scope_id)
         entries = network_catalogue(record, scope_id).entries
@@ -75,6 +98,14 @@ def _resolve(db: Session, access: Access, kind: ScopeKind, scope_id: str) -> _Re
         )
     run = _project_run(db, access.project, scope_id)
     run_id = str(run.id)
+    if kind == "compare":
+        found = run_members(db, access.project, run) if members is None else members
+        return _Resolved(
+            run_id,
+            compare_catalogue(found),
+            run_label(run),
+            lambda: _compare_version(db, access.project, run_id, [m.id for m in found]),
+        )
     return _Resolved(
         run_id,
         [],
@@ -116,16 +147,46 @@ def _run_version(db: Session, project: Project, run_id: str) -> str:
     return hashlib.sha256(repr(seen).encode()).hexdigest()
 
 
+def _compare_version(
+    db: Session, project: Project, run_id: str, member_ids: list[str]
+) -> str:
+    """A digest over the member versions and the networks compare definitions bind."""
+    rows = db.scalars(
+        select(BoardEntry).where(
+            BoardEntry.project_id == project.id,
+            BoardEntry.scope_kind == "compare",
+            BoardEntry.scope_id == run_id,
+        )
+    )
+    ids = set(member_ids)
+    for row in rows:
+        if row.definition is not None:
+            definition = parse_definition(row.definition)
+            if isinstance(definition, CompareChart):
+                ids.update(definition.networks)
+    seen = []
+    for network in sorted(ids):
+        record = optional_network(project, network)
+        version = "missing" if record is None else record_version(record)
+        seen.append((network, version))
+    return hashlib.sha256(repr(seen).encode()).hexdigest()
+
+
 class _Scope:
     """One board's address, with its catalogue and stored rows."""
 
     def __init__(
-        self, db: Session, access: Access, kind: ScopeKind, scope_id: str
+        self,
+        db: Session,
+        access: Access,
+        kind: ScopeKind,
+        scope_id: str,
+        members: list[ComparedMember] | None = None,
     ) -> None:
         self.db = db
         self.project_id = access.project.id
         self.kind = kind
-        resolved = _resolve(db, access, kind, scope_id)
+        resolved = _resolve(db, access, kind, scope_id, members)
         self.scope_id = resolved.scope_id
         self.entries: list[CatalogueEntry] = resolved.entries
         self.name = resolved.name
@@ -183,8 +244,19 @@ class _Scope:
 
 
 def board(db: Session, access: Access, kind: ScopeKind, scope_id: str) -> Board:
-    """The board of the network or run `scope_id`: figures, hidden slots and skips."""
+    """The board of a network, run or run comparison: figures, hidden slots, skips."""
     return _Scope(db, access, kind, scope_id).board()
+
+
+class CompareView(NamedTuple):
+    members: list[ComparedMember]
+    board: Board
+
+
+def compare_view(db: Session, access: Access, run_id: str) -> CompareView:
+    """A run's compare members and board, from one walk of its records."""
+    members = run_members(db, access.project, _project_run(db, access.project, run_id))
+    return CompareView(members, _Scope(db, access, "compare", run_id, members).board())
 
 
 def _placed(figure: BoardFigure, *, existing: bool) -> PlacedEntry:
@@ -226,6 +298,20 @@ def _check_run_item(
             raise NotFoundError(msg)
 
 
+def _check_compare_item(access: Access, index: int, item: PlaceDefinition) -> None:
+    """A compare board takes compare-source charts over solved records."""
+    definition = item.definition
+    if not isinstance(definition, CompareChart):
+        msg = f"Item {index}: a Compare board takes compare-source definitions."
+        raise UnprocessableError(msg)
+    for network in definition.networks:
+        record = require_network(access.project, network)
+        if not record_profile(record).solved:
+            msg = f"Item {index}: the network {network!r} is not solved."
+            raise UnprocessableError(msg)
+    render_chart_response(access.project, definition)
+
+
 def _check_entry(scope: _Scope, index: int, item: PlaceEntry) -> None:
     """An entry item points at a slot or row `merge` resolves, else it is refused."""
     rows = scope.rows()
@@ -238,7 +324,7 @@ def _check_entry(scope: _Scope, index: int, item: PlaceEntry) -> None:
     )
     if skipped is not None:
         msg = (
-            f"Item {index} points at {item.entry!r}, which this network "
+            f"Item {index} points at {item.entry!r}, which this board "
             f"does not draw: {skipped.skipped}."
         )
         raise UnprocessableError(msg)
@@ -253,7 +339,9 @@ def _validate(scope: _Scope, access: Access, items: list[PlaceItem]) -> None:
         if isinstance(item, PlaceEntry):
             _check_entry(scope, index, item)
             continue
-        if scope.kind == "run":
+        if scope.kind == "compare":
+            _check_compare_item(access, index, item)
+        elif scope.kind == "run":
             _check_run_item(scope, access, index, item)
         else:
             _check_network_item(scope, access, index, item)

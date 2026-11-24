@@ -121,6 +121,7 @@
   "facet": null,
   "fold": null,
   "form": "lines",
+  "labels": null,
   "networks": [
    "network-a",
    "network-b"

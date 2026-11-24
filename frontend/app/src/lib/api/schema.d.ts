@@ -2611,7 +2611,7 @@ export interface components {
             /** Role */
             role: string;
             /** Skipped */
-            skipped?: ("UNSOLVED" | "NO_ELECTRICITY" | "NO_LOAD" | "NO_WEEK" | "NO_EMISSIONS" | "NO_STORAGE" | "NO_GENERATOR" | "ONE_TOTAL" | "TOO_MANY_PERIODS" | "NO_TIME_AXIS") | null;
+            skipped?: ("UNSOLVED" | "NO_ELECTRICITY" | "NO_LOAD" | "NO_WEEK" | "NO_EMISSIONS" | "NO_STORAGE" | "NO_GENERATOR" | "ONE_TOTAL" | "TOO_MANY_PERIODS" | "NO_TIME_AXIS" | "FEW_MEMBERS" | "TOO_MANY_MEMBERS" | "STOCHASTIC") | null;
             /** Slug */
             slug: string;
             /** Title */
@@ -2886,6 +2886,13 @@ export interface components {
              * @enum {string}
              */
             form: "stacked" | "delta" | "dots" | "lines" | "scorecard";
+            /**
+             * Labels
+             * @description Display names of members by network id; a member missing here keeps its record name.
+             */
+            labels?: {
+                [key: string]: string;
+            } | null;
             /** Networks */
             networks: string[];
             query?: components["schemas"]["CompareQuery"];
@@ -4560,6 +4567,8 @@ export interface components {
             snapshot_step: string | null;
             /** Solved */
             solved: boolean;
+            /** Stochastic */
+            stochastic: boolean;
             /** Storage Carriers */
             storage_carriers: string[];
             /** Weighted Hours */
@@ -5267,7 +5276,7 @@ export interface components {
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /** @enum {string} */
-        ScopeKind: "network" | "run";
+        ScopeKind: "network" | "run" | "compare";
         /**
          * SessionFrame
          * @description The session's own fields after a rename, model change or skill load.
@@ -7754,7 +7763,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run";
+                scope_kind: "network" | "run" | "compare";
                 /** @description Project UUID */
                 project_id: string;
             };
@@ -7789,7 +7798,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run";
+                scope_kind: "network" | "run" | "compare";
                 entry_id: string;
                 /** @description Project UUID */
                 project_id: string;
@@ -7826,7 +7835,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run";
+                scope_kind: "network" | "run" | "compare";
                 /** @description Project UUID */
                 project_id: string;
             };

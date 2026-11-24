@@ -94,6 +94,7 @@
   "facet": null,
   "fold": null,
   "form": "delta",
+  "labels": null,
   "networks": [
    "network-a",
    "network-b",

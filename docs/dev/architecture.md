@@ -461,6 +461,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 
 Boards: the figures shown for a record, from the catalogue and stored entries.
 
+- `compare.py`: The members of a run's comparison: which records, how named and in what order.
 - `merge.py`: The board merge: catalogue entries and stored rows to the figures shown.
 - `rows.py`: Board row operations that need nothing beyond the table.
 - `service.py`: The boards service: read a board, place charts on it, remove and restore entries.
@@ -475,6 +476,7 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `catalogue.py`: The chart catalogue: which charts a record's profile can draw, and how.
+- `compare_catalogue.py`: The compare catalogue: which charts a set of members can draw side by side.
 - `currency.py`: Lettering a chart's money unit with the records' currency.
 - `definition.py`: A chart definition: the one validation point for a `ChartDefinition`.
 - `display_names.py`: Carrier names as a chart letters them: the rules of `carrier_names.json`.

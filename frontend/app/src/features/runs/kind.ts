@@ -47,6 +47,13 @@ export const RUN_KIND = {
       component: lazy(() => import("./sections").then((m) => ({ default: m.InputsSection }))),
     },
     {
+      id: "compare",
+      label: "Compare",
+      unseenLabel: "New comparisons",
+      fields: [],
+      component: lazy(() => import("./sections").then((m) => ({ default: m.CompareSection }))),
+    },
+    {
       id: "jobs",
       label: "Jobs",
       fields: JOB_FIELDS,

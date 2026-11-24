@@ -554,9 +554,62 @@ async def test_place_charts_on_a_run_carries_the_run_scope(
     assert part.part.scope_id == run_id  # type: ignore[union-attr]
 
 
+async def test_place_charts_on_a_compare_carries_the_compare_scope(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.boards import PlaceDefinition, PlacedEntry
+    from pypsa_app.backend.services import boards
+
+    placed = [
+        PlacedEntry(entry_id="e0", title="T", gist=None, origin="asked", existing=False)
+    ]
+    stub = stub_service(monkeypatch, boards, "place_charts", returns=placed)
+    run_id = "11111111-2222-3333-4444-555555555555"
+    items = [PlaceDefinition(definition=_definition())]
+
+    result = await charts_tools.place_charts(
+        run_context(deps), items, compare=run_id.upper()
+    )
+
+    assert stub.args[2:5] == ("compare", run_id, items)
+    assert result["placed"][0]["scope_kind"] == "compare"
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    (part,) = ref_parts(declared, result)
+    assert part.part.scope_kind == "compare"  # type: ignore[union-attr]
+    assert part.part.scope_id == run_id  # type: ignore[union-attr]
+
+
+async def test_place_charts_refuses_a_statistics_definition_on_compare(
+    engine_db, deps: TurnDeps, project_row
+) -> None:
+    import uuid
+
+    from pypsa_app.backend.schemas.boards import PlaceDefinition
+    from tests.support.agent_monitors import add_run
+
+    run = add_run(engine_db, project=project_row, run_id=uuid.uuid4())
+
+    result = await charts_tools.place_charts(
+        run_context(deps),
+        [PlaceDefinition(definition=_definition())],
+        compare=str(run.id),
+    )
+
+    assert "error" in result
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    assert ref_parts(declared, result) == []
+
+
 @pytest.mark.parametrize(
     "targets",
-    [{}, {"network": "n", "run": "11111111-2222-3333-4444-555555555555"}],
+    [
+        {},
+        {"network": "n", "run": "11111111-2222-3333-4444-555555555555"},
+        {
+            "run": "11111111-2222-3333-4444-555555555555",
+            "compare": "11111111-2222-3333-4444-555555555555",
+        },
+    ],
 )
 async def test_place_charts_needs_exactly_one_target(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, targets: dict[str, str]

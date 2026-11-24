@@ -101,6 +101,7 @@
   "facet": null,
   "fold": null,
   "form": "stacked",
+  "labels": null,
   "networks": [
    "network-a",
    "network-b",

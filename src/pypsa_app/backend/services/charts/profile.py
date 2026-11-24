@@ -39,6 +39,7 @@ def _build(record: Path) -> RecordProfile:
         )
         return RecordProfile(
             solved=reader.has_results,
+            stochastic=reader.meta.stochastic,
             multi_period=reader.meta.multi_period,
             periods=[p.period for p in reader.meta.periods],
             horizon=snapshots.horizon,

@@ -20,6 +20,7 @@ def bus(name: str, *, count: int = 1, load: float = 1.0, unit: str = "MW", mass=
 def make(**over: Any) -> RecordProfile:
     base: dict[str, Any] = {
         "solved": True,
+        "stochastic": False,
         "multi_period": False,
         "periods": [],
         "horizon": timedelta(days=365),

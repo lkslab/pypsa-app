@@ -20,7 +20,7 @@ from pypsa.network.names import unchecked_names
 from sqlalchemy import select, update
 
 from pypsa_app.backend.database import db_now, new_session
-from pypsa_app.backend.models import NetworkSourceVerdict, Project, User
+from pypsa_app.backend.models import NetworkSourceVerdict, Project, Run, User
 from pypsa_app.backend.workdir import uploads as workdir_uploads
 from pypsa_app.backend.workdir.networks import conversion_staging_root
 from pypsa_app.backend.workdir.paths import project_dir
@@ -212,11 +212,14 @@ def stamp_record(
     *,
     name: str,
     run_id: uuid.UUID | None = None,
+    source_path: str | None = None,
+    network: pypsa.Network | None = None,
 ) -> None:
-    """Convert a one-bus network named ``name`` into a stamped record at ``rel`` through
-    `convert_to_record`."""
-    n = pypsa.Network(name=name)
-    n.add("Bus", "b")
+    """Convert ``network`` (default a one-bus one) into a stamped record at ``rel``."""
+    n = network
+    if n is None:
+        n = pypsa.Network(name=name)
+        n.add("Bus", "b")
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / f"{name}.nc"
         n.export_to_netcdf(source)
@@ -225,12 +228,38 @@ def stamp_record(
             project_dir(project) / rel,
             staging_root=conversion_staging_root(project),
             origin="converted",
-            source_path=None,
+            source_path=source_path,
             run_id=run_id,
             display_name=source.name,
             replace=True,
             currency=None,
         )
+
+
+def stamp_run_record(
+    project: Project,
+    run: Run,
+    source: str,
+    *,
+    name: str | None = None,
+    done: bool = True,
+) -> str:
+    """A record the run stamped from ``source``, solved unless ``done`` is false.
+
+    Returns its project-relative path.
+    """
+    name = name or uuid.uuid4().hex[:8]
+    n = example_network("ac_dc_meshed")
+    rel = f"networks/{name}.record"
+    stamp_record(
+        project,
+        rel,
+        name=name,
+        run_id=run.id,
+        source_path=source,
+        network=solved(n) if done else n,
+    )
+    return rel
 
 
 def corrupt_stamp(record_dir: Path, value: object) -> None:

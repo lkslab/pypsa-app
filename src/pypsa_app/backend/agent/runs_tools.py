@@ -34,6 +34,17 @@ instructions = family.instructions(toolset, available)
 _TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
 
 
+def _compare_section(db: Any, access: Any, run_id: str) -> dict[str, Any]:
+    members, board = boards.compare_view(db, access, run_id)
+    return {
+        "members": [
+            {"id": m.id, "label": m.label, "scenario": m.scenario, "horizon": m.horizon}
+            for m in members
+        ],
+        "board": [{"entry_id": f.entry_id, "title": f.title} for f in board.figures],
+    }
+
+
 async def get_run_status_impl(
     deps: TurnDeps,
     run_id: str,
@@ -77,7 +88,19 @@ async def get_run_status_impl(
         {"entry_id": f.entry_id, "title": f.title, "origin": f.origin}
         for f in board.figures
     ]
-    if body.get("status") not in _TERMINAL_RUN_STATUSES:
+    if body.get("status") in _TERMINAL_RUN_STATUSES:
+        try:
+            body["compare"] = await calls.call(
+                deps,
+                lambda db, access: _compare_section(
+                    db, access, str(calls.uuid_arg(run_id, "run_id"))
+                ),
+                action="get_run_status",
+                write=False,
+            )
+        except CallError as e:
+            return await calls.error_result(deps, e)
+    else:
         if passive:
             body["hint"] = "the run has not finished, nothing to diagnose yet"
             return body

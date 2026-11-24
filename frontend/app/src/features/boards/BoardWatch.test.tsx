@@ -120,6 +120,11 @@ beforeEach(() => {
   http = stubFetch()
   http.route(LIST, () => ({ data: [{ ...NETWORK_ENTRY, version }] }))
   http.route(BOARD, () => board(ids, version))
+  http.route("/api/v1/projects/p1/boards/compare", () => ({
+    ...board([]),
+    scope_kind: "compare",
+    scope_id: "r1",
+  }))
   open(DESC)
 })
 
@@ -204,6 +209,30 @@ describe("board watchers", () => {
 })
 
 describe("run board watcher", () => {
+  it("flags Compare on a new compare entry while the section is off screen", async () => {
+    const run: TabDescriptor = { kind: "run", runId: "r1", projectId: "p1" }
+    const runKey = tabKey(run)
+    http.route("/api/v1/projects/p1/boards/run", () => ({
+      ...board([]),
+      scope_kind: "run",
+      scope_id: "r1",
+    }))
+    http.route("/api/v1/projects/p1/boards/compare", () => ({
+      ...board(ids),
+      scope_kind: "compare",
+      scope_id: "r1",
+    }))
+    open(run)
+    const { client } = renderApp(<TabWatchers />, { stub: http })
+    await waitFor(() =>
+      expect(client.getQueryData(boardKeys.board("p1", "compare", "r1", null))).toBeDefined(),
+    )
+    expect(useAttention.getState().unseen[runKey] ?? []).toEqual([])
+    ids = ["e1", "e2"]
+    await refetch(client)
+    await waitFor(() => expect(useAttention.getState().unseen[runKey]).toEqual(["compare"]))
+  })
+
   it("flags Inputs on a new entry id while the section is off screen", async () => {
     const run: TabDescriptor = { kind: "run", runId: "r1", projectId: "p1" }
     const runKey = tabKey(run)

@@ -51,7 +51,7 @@ describe("RunPage sections", () => {
     setup()
     await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs).toEqual(["Overview", "Inputs", "Jobs", "Logs", "Outputs", "Config"])
+    expect(tabs).toEqual(["Overview", "Inputs", "Compare", "Jobs", "Logs", "Outputs", "Config"])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
   })
 

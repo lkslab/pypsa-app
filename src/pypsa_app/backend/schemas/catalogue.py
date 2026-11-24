@@ -28,6 +28,9 @@ SkipReason = Literal[
     "ONE_TOTAL",
     "TOO_MANY_PERIODS",
     "NO_TIME_AXIS",
+    "FEW_MEMBERS",
+    "TOO_MANY_MEMBERS",
+    "STOCHASTIC",
 ]
 
 
@@ -46,6 +49,7 @@ class RecordProfile(BaseModel, frozen=True):
     """What a record holds, as far as choosing charts for it needs."""
 
     solved: bool
+    stochastic: bool
     multi_period: bool
     periods: list[int]
     horizon: timedelta | None

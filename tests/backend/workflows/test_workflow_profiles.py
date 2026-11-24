@@ -22,6 +22,7 @@ from pypsa_app.backend.workflows.profile import (
     get_profile,
     load_profiles,
     profile_for_url,
+    result_pattern,
     resolve_workflow,
     supported_ids,
 )
@@ -305,3 +306,45 @@ def test_specs_drift_test_skips_without_a_schema_file(
     monkeypatch.setitem(PROFILES, "pypsa-eur", bare)
     with pytest.raises(pytest.skip.Exception):
         test_specs_config_paths_exist_in_the_workflow("pypsa-eur")
+
+
+@pytest.mark.parametrize(
+    ("path", "run_dir", "horizon"),
+    [
+        ("results/networks/solved_2030.nc", None, "2030"),
+        ("results/base/networks/solved_2040.nc", "base/", "2040"),
+        ("results/pre/base/networks/solved_2050.nc", "pre/base/", "2050"),
+    ],
+)
+def test_result_pattern_matches_solved_paths(
+    path: str, run_dir: str | None, horizon: str
+) -> None:
+    pattern = result_pattern(PROFILES["pypsa-eur"])
+    assert pattern is not None
+    match = pattern.fullmatch(path)
+    assert match is not None
+    assert match["run_dir"] == (run_dir or "")
+    assert match["planning_horizons"] == horizon
+
+
+def test_result_pattern_rejects_intermediates() -> None:
+    pattern = result_pattern(PROFILES["pypsa-eur"])
+    assert pattern is not None
+    assert pattern.fullmatch("resources/networks/composed_2030.nc") is None
+
+
+def test_result_pattern_is_none_without_a_solved_entry() -> None:
+    profile = PROFILES["pypsa-eur"]
+    run = profile.run.model_copy(update={"verify": {"prepared": "a/{run_dir}b.nc"}})
+    assert result_pattern(profile.model_copy(update={"run": run})) is None
+
+
+def test_result_pattern_turns_other_placeholders_into_wildcards() -> None:
+    profile = PROFILES["pypsa-eur"]
+    run = profile.run.model_copy(
+        update={"verify": {"solved": "r.s/{scenario.name}/x_{planning_horizons}.nc"}}
+    )
+    pattern = result_pattern(profile.model_copy(update={"run": run}))
+    assert pattern is not None
+    assert pattern.fullmatch("r.s/foo/x_2030.nc")
+    assert pattern.fullmatch("rxs/foo/x_2030.nc") is None

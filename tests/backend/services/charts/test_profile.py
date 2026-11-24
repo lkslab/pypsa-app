@@ -52,3 +52,10 @@ def test_cache_follows_the_record_version(stats_fixtures: FixtureStore) -> None:
     rebuilt = record_profile(member.record)
     assert rebuilt is not first
     assert rebuilt == first
+
+
+def test_stochastic_flag(stats_fixtures: FixtureStore) -> None:
+    stochastic = stats_fixtures.get("stochastic_network").members[0]
+    meshed = stats_fixtures.get("ac_dc_meshed").members[0]
+    assert record_profile(stochastic.record).stochastic is True
+    assert record_profile(meshed.record).stochastic is False

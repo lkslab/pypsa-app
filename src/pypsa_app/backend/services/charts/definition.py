@@ -172,11 +172,14 @@ def _check_compare(definition: CompareChart) -> None:
     if definition.facet is not None and definition.facet == query.by:
         msg = f"facet {definition.facet!r} repeats query.by; split by something else"
         raise UnprocessableError(msg)
-    if query.reference is not None:
-        members = {_normalize(p) for p in definition.networks}
-        if _normalize(query.reference) not in members:
-            msg = f"query.reference {query.reference!r} is not one of the networks"
+    members = {_normalize(p) for p in definition.networks}
+    for key in definition.labels or {}:
+        if _normalize(key) not in members:
+            msg = f"labels key {key!r} is not one of the networks"
             raise UnprocessableError(msg)
+    if query.reference is not None and _normalize(query.reference) not in members:
+        msg = f"query.reference {query.reference!r} is not one of the networks"
+        raise UnprocessableError(msg)
 
 
 def _normalize(path: str) -> str:
