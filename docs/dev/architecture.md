@@ -381,6 +381,7 @@ Pydantic schemas for API request/response models.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
 - `project.py`: Project request and response schemas
+- `questions.py`: Scoping questions the agent asks as cards, and the answers that come back.
 - `report.py`: Report schemas: metadata and the markdown body in the row.
 - `run.py`: Run response schemas
 - `session_events.py`: The session stream's wire vocabulary, one frame per SSE event keyed by ``event``.
@@ -431,6 +432,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `announce.py`: Session frames published from a fresh read, for writers outside the sink.
+- `asks.py`: Scoping-question batches: the rules a batch must meet, and its placement.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `files.py`: The agent's file door: implicit small reads and explicit fetches.
@@ -482,6 +484,7 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `quantity.py`: Chart quantities as text, the Python mirror of `compilers/format.ts`.
 - `registry.py`: The source registry: the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache, flattened into the response with its title, directive and lint.
+- `sectors.py`: The sector a carrier belongs to, read off its name, and the sector order.
 - `source.py`: The protocol every chart source satisfies.
 - `titles.py`: A chart's default title, derived from its definition.
 
@@ -501,6 +504,9 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 
 - `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
+- `compare.py`: The `compare` source: one metric across two to twelve members, as a table.
+- `compare_measure.py`: Measuring one member of a comparison as rows of carrier, bus carrier and sector.
+- `compare_scorecard.py`: The scorecard of a comparison: eight fixed indicators down, the members across.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
 - `geometry.py`: The `geometry` source: vector features drawn as polygons, points or lines.

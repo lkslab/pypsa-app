@@ -1,0 +1,163 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "columns": [
+   "network",
+   "sector",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "sector",
+   "time": false,
+   "x": "network"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-a",
+    "Power",
+    28910562.24
+   ],
+   [
+    "network-a",
+    "Heat",
+    1032196.148
+   ],
+   [
+    "network-a",
+    "Hydrogen",
+    907270.6093
+   ],
+   [
+    "network-a",
+    "Fuels",
+    10993219.26
+   ],
+   [
+    "network-b",
+    "Power",
+    34348535.8
+   ],
+   [
+    "network-b",
+    "Heat",
+    1213940.738
+   ],
+   [
+    "network-b",
+    "Hydrogen",
+    2282158.49
+   ],
+   [
+    "network-b",
+    "Fuels",
+    7799752.799
+   ],
+   [
+    "network-c",
+    "Power",
+    38661662.09
+   ],
+   [
+    "network-c",
+    "Heat",
+    1796011.779
+   ],
+   [
+    "network-c",
+    "Hydrogen",
+    4961534.026
+   ],
+   [
+    "network-c",
+    "Fuels",
+    5537628.101
+   ],
+   [
+    "network-d",
+    "Power",
+    35481499.66
+   ],
+   [
+    "network-d",
+    "Heat",
+    825124.9775
+   ],
+   [
+    "network-d",
+    "Hydrogen",
+    18110942.99
+   ],
+   [
+    "network-d",
+    "Fuels",
+    55570.04131
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "stacked",
+  "networks": [
+   "network-a",
+   "network-b",
+   "network-c",
+   "network-d"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "by": "sector",
+   "carrier": null,
+   "components": null,
+   "curve": "duration",
+   "direction": null,
+   "metric": "system_cost",
+   "period": null,
+   "reference": null,
+   "relative": "absolute",
+   "sector": null,
+   "storage": false,
+   "window": null
+  },
+  "source": "compare"
+ },
+ "directive": "::chart{source=\"compare\" form=\"stacked\" networks='[\"network-a\",\"network-b\",\"network-c\",\"network-d\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "compare: 4 members, reference network-a; forms this query cannot take: none"
+  ],
+  "panels": 1,
+  "points": 16,
+  "series": "sector",
+  "series_count": 4,
+  "unit": "currency",
+  "x": "network"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  },
+  {
+   "id": "network-c",
+   "name": "Network C"
+  },
+  {
+   "id": "network-d",
+   "name": "Network D"
+  }
+ ],
+ "notes": [],
+ "ordinal": false,
+ "reference": "network-a",
+ "title": "System cost",
+ "unit": "currency"
+}

@@ -23,6 +23,7 @@ import type {
   SkillName,
   ProjectListResponse,
   ProjectResponse,
+  QuestionAnswer,
   Resource,
   WireFrame,
 } from "../types"
@@ -395,6 +396,8 @@ export interface OutgoingMessage {
   content: string
   skill: SkillName | null
   context: MessageContext
+  /** The user's picks on the open question batch; sent only when present. */
+  answers?: QuestionAnswer[]
 }
 
 // The turn mutations below invalidate nothing, since the session stream announces each change.
@@ -402,12 +405,12 @@ export interface OutgoingMessage {
 /** Post one user message to a session; the reply arrives on the session stream. */
 export async function sendAgentMessage(
   sessionId: string,
-  { content, skill, context }: OutgoingMessage,
+  { content, skill, context, answers }: OutgoingMessage,
 ) {
   return unwrap(
     await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
       params: { path: { session_id: sessionId } },
-      body: { content, skill, context },
+      body: { content, skill, context, ...(answers && { answers }) },
     }),
   )
 }

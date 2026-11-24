@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
-from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent import calls, charts_tools
 from pypsa_app.backend.errors import (
@@ -64,9 +63,11 @@ from tests.support.fakes.executor import RecordingExecutor
 async def test_usage_carries_cache_token_counts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    patch_build_model(
-        monkeypatch, TestModel(call_tools=[], custom_output_text="Hello there")
-    )
+    async def stream_model(messages, info: AgentInfo):
+        yield "Hello "
+        yield "there"
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_request())
 
     usage = of(events, Usage)[0]

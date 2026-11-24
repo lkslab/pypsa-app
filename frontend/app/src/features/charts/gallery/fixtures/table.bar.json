@@ -64,6 +64,8 @@
  },
  "networks": [],
  "notes": [],
+ "ordinal": false,
+ "reference": null,
  "title": "cost",
  "unit": "EUR/kW"
 }

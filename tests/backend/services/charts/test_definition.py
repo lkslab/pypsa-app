@@ -16,6 +16,7 @@ from pypsa_app.backend.schemas.charts import (
     MAX_NETWORKS,
     AttributeChart,
     ChartPayload,
+    CompareChart,
     FormRule,
     GeometryData,
     GridData,
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
 CAPACITY = {"metric": "installed_capacity", "groupby": ["carrier"]}
 SOURCES = (
     "statistics",
+    "compare",
     "attribute",
     "sankey",
     "cost_treemap",
@@ -84,7 +86,7 @@ def _parse(
     return parse_definition(raw)
 
 
-def test_the_variants_are_the_nine_sources_in_registry_order() -> None:
+def test_the_variants_are_the_ten_sources_in_registry_order() -> None:
     assert tuple(source_of(v) for v in CHART_VARIANTS) == SOURCES
 
 
@@ -106,6 +108,7 @@ def test_a_missing_form_defaults_per_variant() -> None:
         "attribute", None, {"component": "Link", "attribute": "p"}, ["a"]
     )
     assert attribute.form == "bar"
+    assert _parse("compare", None, {}, ["a", "b"]).form == "stacked"
     assert _parse("sankey", None, {}, ["a"]).form == "sankey"
     assert _parse("cost_treemap", None, {}, ["a"]).form == "cost_treemap"
     assert _parse("capacity_map", None, {}, ["a"]).form == "capacity_map"
@@ -171,7 +174,11 @@ def test_an_unknown_field_is_refused() -> None:
 
 @pytest.mark.parametrize(
     "variant",
-    [v for v in CHART_VARIANTS if v is not StatisticsChart and v not in FILE_VARIANTS],
+    [
+        v
+        for v in CHART_VARIANTS
+        if v not in (StatisticsChart, CompareChart) and v not in FILE_VARIANTS
+    ],
     ids=source_of,
 )
 def test_a_second_network_on_a_one_network_variant_fails(
@@ -387,6 +394,27 @@ def test_the_lint_carries_panels_facet_and_the_note(
     assert not any("panels by" in n for n in plain_lint.notes)
 
 
+@group_of("comparison")
+def test_the_compare_lint_counts_facet_panels(stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get("comparison")
+    definition = _parse(
+        "compare",
+        "stacked",
+        {"metric": "optimal_capacity"},
+        list(f.networks),
+        "carrier",
+    )
+    payload = render_definition(definition, f.records, f.networks)
+    lint = chart_lint(definition, payload)
+    assert isinstance(payload.data, TableData)
+    assert lint.facet == "carrier"
+    assert lint.panels == len(
+        {row[payload.data.columns.index("carrier")] for row in payload.data.rows}
+    )
+    assert lint.panels > 1
+    assert f"{lint.panels} panels by carrier" in lint.notes[-1]
+
+
 @pytest.mark.parametrize(
     ("source", "form", "query", "title"),
     [
@@ -396,10 +424,27 @@ def test_the_lint_carries_panels_facet_and_the_note(
         ("attribute", "line", {"component": "Link", "attribute": "p0"}, "P0"),
         ("sankey", "sankey", {}, "Sankey"),
         ("capacity_map", None, {}, "Optimal capacity"),
+        ("compare", "stacked", {"metric": "system_cost"}, "System cost"),
+        ("compare", "delta", {"metric": "system_cost"}, "System cost change"),
+        ("compare", "scorecard", {}, "Headline indicators"),
+        (
+            "compare",
+            "lines",
+            {"metric": "prices", "bus_carrier": "AC"},
+            "Prices duration curve",
+        ),
+        (
+            "compare",
+            "lines",
+            {"metric": "prices", "bus_carrier": "AC", "curve": "monthly"},
+            "Prices by month",
+        ),
     ],
 )
 def test_default_titles(source: str, form: str | None, query: dict, title: str) -> None:
-    definition = _parse(source, form, query, ["a"])
+    definition = _parse(
+        source, form, query, ["a", "b"] if source == "compare" else ["a"]
+    )
     assert default_title(definition) == title
 
 
@@ -416,6 +461,7 @@ _KINDS = {
     "cost_treemap": "tree",
     "conversion_graph": "graph",
     "capacity_map": "geo",
+    "compare": "table",
 }
 
 

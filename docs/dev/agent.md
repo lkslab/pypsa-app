@@ -79,7 +79,7 @@ Every tool registers through `effects.tool(toolset, touches=frozenset({...}), pa
 the resources a call can change (an empty set included) and the chip part its result adds, if any.
 Both go into the tool's metadata and the stream reads them at result time with `effects.of`;
 `primary.py` fails at import for a tool name that repeats across families, and the structural test in
-`tests/backend/agent/test_agent_effects.py` plus `effects.of` at result time fail an undeclared tool. The turn
+`tests/backend/agent/test_agent_effects.py` plus `effects.of` at result time fail an undeclared tool. `ask` is the one tool outside `effects.tool`: a pydantic-ai output tool (`study_tools.ASK_OUTPUT`) that ends the run with no further model request, offered by a `prepare_output_tools` hook only while `study` is loaded and the turn is not halted. `turn_events` emits its `AskPart` as a `part` frame after the run. The turn
 stream carries the set on each `tool-result` as `touched`, and the frontend invalidates the
 matching caches.
 

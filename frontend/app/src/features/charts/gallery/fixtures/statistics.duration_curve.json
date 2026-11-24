@@ -188,6 +188,8 @@
   }
  ],
  "notes": [],
+ "ordinal": false,
+ "reference": null,
  "title": "Energy balance duration curve",
  "unit": ""
 }

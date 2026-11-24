@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./Conversation"
 import { PromptInput } from "./PromptInput"
 import { ChatMessage } from "./ChatMessage"
@@ -20,6 +20,17 @@ import {
 import { useAuth } from "@/stores/auth"
 import { viewContext } from "@/workspace"
 import { ChatProjectContext } from "./chat-project"
+import {
+  AskContext,
+  answeredValues,
+  batchStates,
+  openBatch,
+  questionIndex,
+  seedPicks,
+  toAnswers,
+  type AskContextValue,
+  type Picks,
+} from "./ask"
 import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "./drafts"
 
 /**
@@ -48,8 +59,12 @@ export function ChatPane({
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = view?.model ?? agentModels[0]
-  const messages = view?.messages ?? []
+  const messages = useMemo(() => view?.messages ?? [], [view?.messages])
   const last = messages.length - 1
+  const states = useMemo(() => batchStates(messages), [messages])
+  const answers = useMemo(() => answeredValues(messages), [messages])
+  const questions = useMemo(() => questionIndex(messages), [messages])
+  const batch = useMemo(() => openBatch(messages, states), [messages, states])
   const live = liveReply(messages)
   const draftKey = sessionDraftKey(sessionId)
   const [input, setInput] = useState(() => peekChatDraft(draftKey) ?? "")
@@ -58,6 +73,16 @@ export function ChatPane({
     setInput(text)
     stashChatDraft(draftKey, text)
   }
+  // Touched picks sit on the seeded defaults, per live batch.
+  const [touchedPicks, setTouchedPicks] = useState<{
+    id?: string
+    picks: Picks
+  }>({ picks: {} })
+  const picks = useMemo<Picks>(() => {
+    const seeded = batch ? seedPicks(batch.questions) : {}
+    return touchedPicks.id === batch?.id ? { ...seeded, ...touchedPicks.picks } : seeded
+  }, [batch, touchedPicks])
+  const composerRef = useRef<HTMLDivElement>(null)
 
   /** Sends one message; the stream announces the turn it starts. `useMutation`
    * hands back a fresh result object every render, so wrapping this in
@@ -74,7 +99,7 @@ export function ChatPane({
   // none behind; only a rejected send puts it back, and the input is cleared only
   // when one lands.
   // The armed skill likewise stays armed until a send lands.
-  const submit = (message: Omit<OutgoingMessage, "context">) => {
+  const submit = (message: Omit<OutgoingMessage, "context">, onRejected?: () => void) => {
     clearChatDraft(draftKey)
     startTurn(
       { ...message, context: viewContext(projectId) },
@@ -84,9 +109,14 @@ export function ChatPane({
       },
       () => {
         if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, input)
+        onRejected?.()
       },
     )
   }
+
+  // A lone card send leaves the composer draft and armed skill alone.
+  const submitLone = (message: Omit<OutgoingMessage, "context">, onRejected: () => void) =>
+    startTurn({ ...message, context: viewContext(projectId) }, undefined, onRejected)
 
   // Retry and Regenerate share one callback, cached by id so the memoized ChatMessage
   // keeps its identity, which is also why the in-flight guard reads a ref.
@@ -136,19 +166,62 @@ export function ChatPane({
     return callback
   }
 
+  // Card sends hold the cards off until the stream echoes the answer row.
+  const [sentBatch, setSentBatch] = useState<string>()
+  const cardsBusy = send.isPending || (batch !== undefined && sentBatch === batch.id)
+  const ask: AskContextValue = {
+    states,
+    picks,
+    answers,
+    questions,
+    hasText: input.trim() !== "",
+    setPick: (questionId, values) =>
+      setTouchedPicks((prev) => ({
+        id: batch?.id,
+        picks: {
+          ...(prev.id === batch?.id ? prev.picks : {}),
+          [questionId]: { values, touched: true },
+        },
+      })),
+    busy: cardsBusy,
+    send: (picked, { withText = false } = {}) => {
+      if (cardsBusy) return
+      setSentBatch(batch?.id)
+      const reset = () => setSentBatch(undefined)
+      if (withText) submit({ content: input.trim(), skill: null, answers: picked }, reset)
+      else submitLone({ content: "", skill: null, answers: picked }, reset)
+    },
+    fillComposer: (text) => {
+      changeInput(text)
+      composerRef.current?.querySelector("textarea")?.focus()
+    },
+  }
+  const answerPlaceholder =
+    batch &&
+    (batch.questions.length > 1
+      ? "Your answers, or the rest in your own words…"
+      : "Your answer, in your own words…")
+  // Typing over an open batch sends the touched picks, a skill takes none.
+  const submitTyped = (message: Omit<OutgoingMessage, "context">) => {
+    const own = batch && !message.skill ? toAnswers(picks, { ownOnly: true }) : []
+    submit(own.length > 0 ? { ...message, answers: own } : message)
+  }
+
   const composer = (
     <PromptInput
       className="mx-auto w-full max-w-3xl"
       value={input}
       onChange={changeInput}
-      onSubmit={submit}
+      onSubmit={submitTyped}
       skill={skill}
       onSkillChange={setSkill}
       loadedSkills={view?.skills}
       status={live ? "streaming" : "ready"}
       onStop={() => cancel.mutate()}
       disabled={send.isPending || regenerate.isPending || noWorkingModel}
-      placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
+      placeholder={
+        noWorkingModel ? "No working model yet" : (answerPlaceholder ?? "Ask about your networks…")
+      }
       autoFocus={fill}
       modelSlot={
         <ModelPicker
@@ -161,32 +234,34 @@ export function ChatPane({
 
   return (
     <ChatProjectContext.Provider value={projectId}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <Conversation>
-          <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-            {messages.map((m, i) => (
-              <ChatMessage
-                key={m.id}
-                view={turnViewOf(m, sessionId)}
-                onRegenerate={getRegenerate(m, i)}
-                onSetVersion={getSetVersion(m, i)}
-                versionPending={i === last && busy}
-                isLast={i === last}
-              />
-            ))}
-          </ConversationContent>
-        </Conversation>
-        <div className="px-6 pb-4">
-          <StudyReviewCard study={study.data?.study} />
-          <MonitorCard monitors={view?.monitors ?? []} sessionId={sessionId} />
-          {composer}
-          {noWorkingModel && (
-            <p className="mx-auto mt-2 w-full max-w-3xl text-xs text-muted-foreground">
-              <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
-            </p>
-          )}
+      <AskContext.Provider value={ask}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Conversation>
+            <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
+              {messages.map((m, i) => (
+                <ChatMessage
+                  key={m.id}
+                  view={turnViewOf(m, sessionId)}
+                  onRegenerate={getRegenerate(m, i)}
+                  onSetVersion={getSetVersion(m, i)}
+                  versionPending={i === last && busy}
+                  isLast={i === last}
+                />
+              ))}
+            </ConversationContent>
+          </Conversation>
+          <div className="px-6 pb-4">
+            <StudyReviewCard study={study.data?.study} />
+            <MonitorCard monitors={view?.monitors ?? []} sessionId={sessionId} />
+            <div ref={composerRef}>{composer}</div>
+            {noWorkingModel && (
+              <p className="mx-auto mt-2 w-full max-w-3xl text-xs text-muted-foreground">
+                <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
+              </p>
+            )}
+          </div>
         </div>
-      </div>
+      </AskContext.Provider>
     </ChatProjectContext.Provider>
   )
 }

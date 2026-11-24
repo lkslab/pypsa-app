@@ -16,6 +16,7 @@ from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunSta
 from pypsa_app.backend.schemas.boards import ScopeKind
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.questions import AnswerPart, AskPart, QuestionAnswer
 from pypsa_app.backend.schemas.study import BundleReview, Stage
 
 # The model-facing skill loader's tool name. A skill cannot be named this.
@@ -137,7 +138,9 @@ MessagePart = Annotated[
     | ChartPart
     | ReportRefPart
     | ChartRefPart
-    | CompactionPart,
+    | CompactionPart
+    | AskPart
+    | AnswerPart,
     Field(discriminator="type"),
 ]
 
@@ -337,10 +340,11 @@ class AgentMessageCreate(BaseModel):
     # A skill to load with this message, which lets content be blank.
     skill: SkillName | None = None
     context: MessageContext | None = None
+    answers: list[QuestionAnswer] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _content_unless_skill(self) -> Self:
-        if self.skill is None and not self.content.strip():
+        if self.skill is None and not self.answers and not self.content.strip():
             msg = "content must not be blank"
             raise ValueError(msg)
         return self

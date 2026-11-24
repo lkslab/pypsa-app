@@ -1,0 +1,173 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "columns": [
+   "network",
+   "snapshot",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "network",
+   "time": true,
+   "x": "snapshot"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-a",
+    "2015-01-01T00:00:00",
+    0.1044566353
+   ],
+   [
+    "network-a",
+    "2015-01-01T01:00:00",
+    1421.930623
+   ],
+   [
+    "network-a",
+    "2015-01-01T02:00:00",
+    0.11
+   ],
+   [
+    "network-a",
+    "2015-01-01T03:00:00",
+    0.11
+   ],
+   [
+    "network-a",
+    "2015-01-01T04:00:00",
+    0.11
+   ],
+   [
+    "network-a",
+    "2015-01-01T05:00:00",
+    1593.540107
+   ],
+   [
+    "network-a",
+    "2015-01-01T06:00:00",
+    0.2296359596
+   ],
+   [
+    "network-a",
+    "2015-01-01T07:00:00",
+    1007.038103
+   ],
+   [
+    "network-a",
+    "2015-01-01T08:00:00",
+    0.2918779203
+   ],
+   [
+    "network-a",
+    "2015-01-01T09:00:00",
+    1490.696488
+   ],
+   [
+    "network-b",
+    "2015-01-01T00:00:00",
+    0.11
+   ],
+   [
+    "network-b",
+    "2015-01-01T01:00:00",
+    1421.881988
+   ],
+   [
+    "network-b",
+    "2015-01-01T02:00:00",
+    0.11
+   ],
+   [
+    "network-b",
+    "2015-01-01T03:00:00",
+    0.11
+   ],
+   [
+    "network-b",
+    "2015-01-01T04:00:00",
+    0.11
+   ],
+   [
+    "network-b",
+    "2015-01-01T05:00:00",
+    1593.591776
+   ],
+   [
+    "network-b",
+    "2015-01-01T06:00:00",
+    0.2499934851
+   ],
+   [
+    "network-b",
+    "2015-01-01T07:00:00",
+    1006.958083
+   ],
+   [
+    "network-b",
+    "2015-01-01T08:00:00",
+    0.2918779203
+   ],
+   [
+    "network-b",
+    "2015-01-01T09:00:00",
+    1490.748156
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "lines",
+  "networks": [
+   "network-a",
+   "network-b"
+  ],
+  "query": {
+   "bus_carrier": "AC",
+   "by": "sector",
+   "carrier": null,
+   "components": null,
+   "curve": "duration",
+   "direction": null,
+   "metric": "prices",
+   "period": null,
+   "reference": null,
+   "relative": "absolute",
+   "sector": null,
+   "storage": false,
+   "window": null
+  },
+  "source": "compare"
+ },
+ "directive": "::chart{source=\"compare\" form=\"lines\" networks='[\"network-a\",\"network-b\"]' query='{\"metric\":\"prices\",\"bus_carrier\":\"AC\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "compare: 2 members, reference network-a; forms this query cannot take: scorecard (form 'scorecard' reads fixed indicators; it takes no ['bus_carrier', 'metric'])"
+  ],
+  "panels": 1,
+  "points": 20,
+  "series": "network",
+  "series_count": 2,
+  "unit": "currency / MWh",
+  "x": "snapshot"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  }
+ ],
+ "notes": [],
+ "ordinal": false,
+ "reference": "network-a",
+ "title": "Prices duration curve",
+ "unit": "currency / MWh"
+}

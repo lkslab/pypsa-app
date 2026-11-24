@@ -1,0 +1,386 @@
+{
+ "carriers": {
+  "AC": {
+   "color": null,
+   "nice_name": null
+  },
+  "CCGT": {
+   "color": null,
+   "nice_name": null
+  },
+  "H2 store": {
+   "color": null,
+   "nice_name": null
+  },
+  "H2 turbine": {
+   "color": null,
+   "nice_name": null
+  },
+  "OCGT": {
+   "color": null,
+   "nice_name": null
+  },
+  "co2": {
+   "color": null,
+   "nice_name": null
+  },
+  "electrolysis": {
+   "color": null,
+   "nice_name": null
+  },
+  "gas": {
+   "color": null,
+   "nice_name": null
+  },
+  "gas boiler": {
+   "color": null,
+   "nice_name": null
+  },
+  "heat pump": {
+   "color": null,
+   "nice_name": null
+  },
+  "nuclear": {
+   "color": null,
+   "nice_name": null
+  },
+  "onwind": {
+   "color": null,
+   "nice_name": null
+  },
+  "solar": {
+   "color": null,
+   "nice_name": null
+  }
+ },
+ "credit": null,
+ "data": {
+  "columns": [
+   "network",
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "network",
+   "time": false,
+   "x": "carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-a",
+    "nuclear",
+    0.7371903543
+   ],
+   [
+    "network-b",
+    "nuclear",
+    0.6584210272
+   ],
+   [
+    "network-c",
+    "nuclear",
+    0.6593717763
+   ],
+   [
+    "network-d",
+    "nuclear",
+    0.5310916456
+   ],
+   [
+    "network-a",
+    "heat pump",
+    0.732484249
+   ],
+   [
+    "network-b",
+    "heat pump",
+    0.7139354849
+   ],
+   [
+    "network-c",
+    "heat pump",
+    0.7055515987
+   ],
+   [
+    "network-d",
+    "heat pump",
+    0.7462744194
+   ],
+   [
+    "network-a",
+    "AC",
+    0.5301134155
+   ],
+   [
+    "network-b",
+    "AC",
+    0.5741841643
+   ],
+   [
+    "network-c",
+    "AC",
+    0.5157005088
+   ],
+   [
+    "network-d",
+    "AC",
+    0.4716955663
+   ],
+   [
+    "network-a",
+    "CCGT",
+    0.4637607097
+   ],
+   [
+    "network-b",
+    "CCGT",
+    0.3748884145
+   ],
+   [
+    "network-c",
+    "CCGT",
+    0.2836506741
+   ],
+   [
+    "network-a",
+    "H2 store",
+    0.4576330136
+   ],
+   [
+    "network-b",
+    "H2 store",
+    0.4459883612
+   ],
+   [
+    "network-c",
+    "H2 store",
+    0.4451349863
+   ],
+   [
+    "network-d",
+    "H2 store",
+    0.4513074137
+   ],
+   [
+    "network-a",
+    "onwind",
+    0.3525686263
+   ],
+   [
+    "network-b",
+    "onwind",
+    0.3379844502
+   ],
+   [
+    "network-c",
+    "onwind",
+    0.3360284259
+   ],
+   [
+    "network-d",
+    "onwind",
+    0.3389887646
+   ],
+   [
+    "network-a",
+    "electrolysis",
+    0.2469698817
+   ],
+   [
+    "network-b",
+    "electrolysis",
+    0.3186772533
+   ],
+   [
+    "network-c",
+    "electrolysis",
+    0.3771286212
+   ],
+   [
+    "network-d",
+    "electrolysis",
+    0.3539551649
+   ],
+   [
+    "network-a",
+    "solar",
+    0.2414213562
+   ],
+   [
+    "network-b",
+    "solar",
+    0.2414213562
+   ],
+   [
+    "network-c",
+    "solar",
+    0.2414213562
+   ],
+   [
+    "network-d",
+    "solar",
+    0.2414213562
+   ],
+   [
+    "network-a",
+    "OCGT",
+    0.1479235007
+   ],
+   [
+    "network-b",
+    "OCGT",
+    0.1343632647
+   ],
+   [
+    "network-c",
+    "OCGT",
+    0.125
+   ],
+   [
+    "network-a",
+    "H2 turbine",
+    0.0823232939
+   ],
+   [
+    "network-b",
+    "H2 turbine",
+    0.07965296637
+   ],
+   [
+    "network-c",
+    "H2 turbine",
+    0.1147403244
+   ],
+   [
+    "network-d",
+    "H2 turbine",
+    0.1240698661
+   ],
+   [
+    "network-a",
+    "gas boiler",
+    0.04999541382
+   ],
+   [
+    "network-b",
+    "gas boiler",
+    0.08190885831
+   ],
+   [
+    "network-c",
+    "gas boiler",
+    0.08812444258
+   ],
+   [
+    "network-d",
+    "gas boiler",
+    0.05357142857
+   ],
+   [
+    "network-a",
+    "gas",
+    0.005019734821
+   ],
+   [
+    "network-b",
+    "gas",
+    0.003561530958
+   ],
+   [
+    "network-c",
+    "gas",
+    0.002528597306
+   ],
+   [
+    "network-d",
+    "gas",
+    2.537444809e-05
+   ],
+   [
+    "network-a",
+    "co2",
+    4.437356333e-05
+   ],
+   [
+    "network-b",
+    "co2",
+    3.033592107e-05
+   ],
+   [
+    "network-c",
+    "co2",
+    2.116445108e-05
+   ],
+   [
+    "network-d",
+    "co2",
+    3.731131345e-07
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "dots",
+  "networks": [
+   "network-a",
+   "network-b",
+   "network-c",
+   "network-d"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "by": "carrier",
+   "carrier": null,
+   "components": null,
+   "curve": "duration",
+   "direction": null,
+   "metric": "capacity_factor",
+   "period": null,
+   "reference": null,
+   "relative": "absolute",
+   "sector": null,
+   "storage": false,
+   "window": null
+  },
+  "source": "compare"
+ },
+ "directive": "::chart{source=\"compare\" form=\"dots\" networks='[\"network-a\",\"network-b\",\"network-c\",\"network-d\"]' query='{\"metric\":\"capacity_factor\",\"by\":\"carrier\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "compare: 4 members, reference network-a; forms this query cannot take: scorecard (form 'scorecard' reads fixed indicators; it takes no ['by', 'metric'])"
+  ],
+  "panels": 1,
+  "points": 50,
+  "series": "network",
+  "series_count": 4,
+  "unit": "p.u.",
+  "x": "carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  },
+  {
+   "id": "network-c",
+   "name": "Network C"
+  },
+  {
+   "id": "network-d",
+   "name": "Network D"
+  }
+ ],
+ "notes": [],
+ "ordinal": false,
+ "reference": "network-a",
+ "title": "Capacity factor",
+ "unit": "p.u."
+}

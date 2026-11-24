@@ -14,6 +14,7 @@ type FormOf<S extends Source> = Extract<ChartDefinition, { source: S }>["form"]
 /** Every (source, form) the union declares; the type holds this table to the union in both directions. */
 const DECLARED = {
   statistics: ["bar", "stacked_bar", "line", "area", "duration_curve", "heatmap"],
+  compare: ["stacked", "delta", "dots", "lines", "scorecard"],
   attribute: ["bar", "line", "heatmap"],
   sankey: ["sankey"],
   cost_treemap: ["cost_treemap"],
@@ -66,6 +67,29 @@ describe("gallery fixtures", () => {
       expect(svg.startsWith("<svg")).toBe(true)
       expect(svg.includes("<path") || svg.includes("<rect")).toBe(true)
     })
+  })
+})
+
+describe("the compare bridge fixture", () => {
+  it("compiles to a waterfall whose last bar is the second member's total", () => {
+    const payload = fixtures.find(({ name }) => name === "compare.delta.bridge")?.payload
+    if (!payload || payload.data.kind !== "table") throw new Error("no bridge fixture")
+    const { columns, rows } = payload.data
+    const value = columns.indexOf("value")
+    const total = rows.reduce((sum, row) => sum + Number(row[value]), 0)
+    const { option } = compileChart(payload, {
+      width: 900,
+      isDark: false,
+      style: chartStyle(payload, false),
+    })
+    const series = (Array.isArray(option.series) ? option.series : []) as {
+      name?: string
+      data?: (number | null)[]
+    }[]
+    const ends = (series.find((item) => item.name === "totals")?.data ?? []).filter(
+      (v): v is number => v !== null,
+    )
+    expect(ends.at(-1)).toBeCloseTo(total, 3)
   })
 })
 

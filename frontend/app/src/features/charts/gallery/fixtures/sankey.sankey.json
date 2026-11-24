@@ -93,6 +93,8 @@
  "notes": [
   "1 flows under 1.0% of the total flow left out (1,470)"
  ],
+ "ordinal": false,
+ "reference": null,
  "title": "Sankey",
  "unit": null
 }

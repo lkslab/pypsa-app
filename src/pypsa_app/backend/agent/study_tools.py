@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRetry, RunContext, ToolOutput
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -10,10 +10,12 @@ from pypsa_app.backend.agent import calls, effects, exec_tools, family
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.schemas.agent import STUDY_SKILL
+from pypsa_app.backend.schemas.questions import AskPart, QuestionDraft
 from pypsa_app.backend.schemas.study import Bundle
-from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent import asks, turn_actions
 from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.agent.turn_sink import MonitorsChanged
+from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study import edit
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="study")
@@ -192,3 +194,31 @@ async def close_study(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
     return {"closed": True, "run_id": run_id}
+
+
+async def ask(ctx: RunContext[TurnDeps], questions: list[QuestionDraft]) -> AskPart:
+    """Ask the user a batch of scoping questions, drawn as cards. Ends the turn."""
+    if ctx.deps.halt is not None:
+        msg = "The turn is halting; do not ask now."
+        raise ModelRetry(msg)
+    profile = await calls.call(
+        ctx.deps,
+        lambda _db, access: effective_profile(access.project),
+        action="ask",
+        write=False,
+    )
+    try:
+        return asks.place_batch(questions, profile)
+    except asks.BatchError as e:
+        raise ModelRetry(str(e)) from e
+
+
+ASK_OUTPUT: ToolOutput[AskPart] = ToolOutput(
+    ask,
+    name="ask",
+    description=(
+        "Ask the user 1 to 5 scoping questions as cards and end your turn. "
+        "Write your text first: nothing follows this call, and the answers "
+        "arrive with the user's next message."
+    ),
+)

@@ -14,6 +14,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartNetwork,
     ChartRenderResponse,
+    CompareChart,
     GeoData,
     GeometryData,
     GraphData,
@@ -32,6 +33,7 @@ from pypsa_app.backend.services.charts.cache import (
 )
 from pypsa_app.backend.services.charts.definition import (
     bound_files,
+    compare_refusals,
     parse_definition,
 )
 from pypsa_app.backend.services.charts.inputs.resolve import resolve_inputs
@@ -109,7 +111,19 @@ def chart_lint(definition: ChartDefinition, payload: ChartPayload) -> ChartLint:
     if isinstance(data, TableData):
         x, series = data.encoding.x, data.encoding.series
         series_count, points = _distinct(data, series), len(data.rows)
-        if isinstance(definition, StatisticsChart) and definition.facet is not None:
+        if isinstance(definition, CompareChart):
+            refused = ", ".join(
+                f"{form} ({why})" for form, why in compare_refusals(definition).items()
+            )
+            notes.append(
+                f"compare: {len(definition.networks)} members, reference "
+                f"{payload.reference}; forms this query cannot take: "
+                f"{refused or 'none'}"
+            )
+        if (
+            isinstance(definition, StatisticsChart | CompareChart)
+            and definition.facet is not None
+        ):
             facet = definition.facet
             panels = _distinct(data, facet)
             notes.append(
@@ -216,6 +230,8 @@ def chart_response(
         unit=payload.unit,
         notes=payload.notes,
         carriers=payload.carriers,
+        reference=payload.reference,
+        ordinal=payload.ordinal,
         networks=networks,
         title=getattr(query, "title", None)
         or payload.title

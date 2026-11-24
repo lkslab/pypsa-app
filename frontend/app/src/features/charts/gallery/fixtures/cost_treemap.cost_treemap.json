@@ -85,6 +85,8 @@
   }
  ],
  "notes": [],
+ "ordinal": false,
+ "reference": null,
  "title": "Cost treemap",
  "unit": "currency"
 }

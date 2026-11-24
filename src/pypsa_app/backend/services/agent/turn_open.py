@@ -11,12 +11,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.errors import ConflictError
+from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     OPEN_STATUSES,
@@ -27,6 +27,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import TurnStartedResponse
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.agent.asks import answer_parts, open_batch
 from pypsa_app.backend.services.agent.skills import invoke_skill
 from pypsa_app.backend.services.agent.titles import derive_title
 from pypsa_app.backend.services.agent.versions import last_prompt, last_reply
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.schemas.agent import MessageContext, SkillName
+    from pypsa_app.backend.schemas.questions import QuestionAnswer
     from pypsa_app.backend.services.access.policy import Access
 
 
@@ -116,20 +118,35 @@ def open_interactive_turn(
     message_id: uuid.UUID,
     skill: str | None = None,
     context: MessageContext | None = None,
+    answers: list[QuestionAnswer] | None = None,
 ) -> bool:
     """Validate and persist a chat message, ``start_turn``'s open step, always opening.
 
-    Refuses a disabled assistant or a session already mid-turn.
+    Refuses a disabled assistant or a session already mid-turn. While a batch of
+    questions is open the message answers it, a plain text covering the whole batch.
     """
     _require_ready(db)
+    answers = answers or []
+    if answers and skill is not None:
+        msg = "A skill cannot be invoked together with answers"
+        raise UnprocessableError(msg)
+    if answers and any(m.status in OPEN_STATUSES for m in session.messages):
+        msg = "A turn is already running in this session"
+        raise ConflictError(msg)
+    batch = open_batch(session) if skill is None else None
+    if answers and batch is None:
+        msg = "There are no open questions to answer"
+        raise UnprocessableError(msg)
 
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
 
-    parts: list[dict[str, str]] = []
+    parts: list[dict[str, Any]] = []
     if skill is not None:
         parts.append({"type": "skill", "name": skill})
-    if content.strip() or skill is None:
+    if batch is not None:
+        parts.extend(answer_parts(batch, answers, content))
+    if content.strip() or (skill is None and batch is None):
         parts.append({"type": "text", "text": content})
     prompt_row = AgentMessage(
         session_id=session.id,
@@ -189,12 +206,19 @@ def start_interactive_turn(
     *,
     skill: SkillName | None,
     context: MessageContext | None = None,
+    answers: list[QuestionAnswer] | None = None,
 ) -> TurnStartedResponse:
     """Post a chat message and queue its turn."""
     require(access, ProjectRole.EDITOR)
     message_id = start_turn(
         partial(
-            open_interactive_turn, db, session, content, skill=skill, context=context
+            open_interactive_turn,
+            db,
+            session,
+            content,
+            skill=skill,
+            context=context,
+            answers=answers,
         )
     )
     assert message_id is not None  # noqa: S101 - an interactive turn always opens

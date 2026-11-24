@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
 
@@ -36,9 +36,34 @@ def text_of(message: AgentMessage) -> str:
     )
 
 
+def render_answers(parts: list[dict[str, Any]], text: str) -> str:
+    """The answers as the lines the model reads, the text folded in."""
+    lines = [
+        f"Answer to the {part['key']} question: {', '.join(part['values'])}"
+        for part in parts
+        if part["values"]
+    ]
+    unpicked = [part["key"] for part in parts if not part["values"]]
+    if unpicked:
+        noun = "question" if len(unpicked) == 1 else "questions"
+        lines.append(
+            f"The {', '.join(unpicked)} {noun}, in their own words: "
+            f"{text.strip() or 'none given'}"
+        )
+        return "\n".join(lines)
+    body = "\n".join(lines)
+    return f"{body}\n\n{text}" if text.strip() else body
+
+
 def prompt_text(message: AgentMessage) -> str:
-    """A user row's prompt, `/<skill>` for a bare invocation."""
+    """A user row's prompt, `/<skill>` for a bare invocation, the answers rendered
+    for a row that answers a batch."""
     text = text_of(message)
+    answers = [
+        p for p in (message.parts or {}).get("parts", []) if p.get("type") == "answer"
+    ]
+    if answers:
+        return render_answers(answers, text)
     if text:
         return text
     skill = next(

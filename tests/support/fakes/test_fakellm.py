@@ -16,7 +16,10 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from pydantic import TypeAdapter
 
+from pypsa_app.backend.schemas.questions import QuestionDraft
+from pypsa_app.backend.services.agent.asks import place_batch
 from tests.support.fakes.fakellm import (
     MODEL_ID,
     _Handler,
@@ -117,6 +120,25 @@ def test_parse_directive_bundle_wraps_the_parsed_json() -> None:
     assert call.arguments == {
         "bundle": {"model": "workflow", "changes": [{"key": "fail", "value": False}]}
     }
+
+
+def test_parse_directive_ask_carries_the_json_questions() -> None:
+    questions = [{"kind": "text", "key": "notes", "question": "Anything else?"}]
+    call = parse_directive("!ask\n" + json.dumps(questions))
+    assert call is not None
+    assert call.name == "ask"
+    assert call.arguments == {"questions": questions}
+
+
+def test_parse_directive_bare_ask_is_a_batch_place_batch_accepts() -> None:
+    call = parse_directive("!ask")
+    assert call is not None
+    assert call.name == "ask"
+    drafts = TypeAdapter(list[QuestionDraft]).validate_python(
+        call.arguments["questions"]
+    )
+    batch = place_batch(drafts, None)
+    assert [q.kind for q in batch.questions] == ["choice", "number", "text"]
 
 
 def test_parse_directive_check() -> None:

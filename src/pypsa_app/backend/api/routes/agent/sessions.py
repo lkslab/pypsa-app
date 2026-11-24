@@ -159,6 +159,7 @@ async def post_message(
         body.content,
         skill=body.skill,
         context=body.context,
+        answers=body.answers,
     )
     await announce_turn_opened(
         log, started.message_id, skill_loaded=body.skill is not None

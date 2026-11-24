@@ -2,7 +2,7 @@
 import { createElement, useEffect, useState } from "react"
 import { waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, vi } from "vitest"
-import type { MessagePart } from "@/lib/api/types"
+import type { AnswerPart, MessagePart, Question } from "@/lib/api/types"
 import { useSessionView } from "@/lib/api/queries"
 import { clearChatDraft, sessionDraftKey } from "./drafts"
 import { useTabStore } from "@/workspace"
@@ -207,3 +207,85 @@ export const runMonitor = (over: Partial<Monitor> = {}): Monitor => ({
   run_status: "RUNNING",
   ...over,
 })
+
+/** An assistant row ending in a batch of questions, after its text. */
+export const askMessage = (
+  questions: Question[],
+  overrides: Partial<TestMessage> = {},
+): TestMessage =>
+  assistantMessage({
+    parts: {
+      version: 1,
+      parts: [
+        { type: "text", text: "A few questions first." },
+        { type: "ask", questions },
+      ],
+    },
+    ...overrides,
+  })
+
+/** A user row of answers ahead of an optional text. */
+export const answerMessage = (
+  answers: Omit<AnswerPart, "type">[],
+  text?: string,
+  overrides: Partial<TestMessage> = {},
+): TestMessage =>
+  userMessage("", {
+    id: "m3",
+    created_at: "2026-08-17T09:31:00Z",
+    parts: {
+      version: 1,
+      parts: [
+        ...answers.map((a): AnswerPart => ({ type: "answer", ...a })),
+        ...(text ? [{ type: "text" as const, text }] : []),
+      ],
+    },
+    ...overrides,
+  })
+
+export const threeCardBatch: Question[] = [
+  {
+    id: "q1",
+    key: "scope",
+    position: 1,
+    total: 3,
+    kind: "choice",
+    question: "Which scope?",
+    hint: null,
+    multiple: false,
+    options: [
+      {
+        value: "eu",
+        label: "Europe",
+        detail: "All EU countries",
+        default: true,
+      },
+      { value: "de", label: "Germany", detail: null, default: false },
+    ],
+  },
+  {
+    id: "q2",
+    key: "horizons",
+    position: 2,
+    total: 3,
+    kind: "number",
+    question: "Which horizons?",
+    hint: null,
+    unit: "MW",
+    presets: [],
+    fields: [
+      { name: "y2030", label: "2030", default: null },
+      { name: "y2040", label: "2040", default: null },
+    ],
+  },
+  {
+    id: "q3",
+    key: "extras",
+    position: 3,
+    total: 3,
+    kind: "text",
+    question: "Anything else?",
+    hint: null,
+    readings: ["Keep it simple", "Add storage"],
+  },
+]

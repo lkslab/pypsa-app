@@ -8,6 +8,7 @@ from collections.abc import Callable
 from types import ModuleType
 
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.capabilities import Hooks
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import CombinedToolset
 
@@ -47,6 +48,7 @@ from pypsa_app.backend.agent.subagents import (
     verify_registry,
 )
 from pypsa_app.backend.agent.tree import TREE
+from pypsa_app.backend.schemas.questions import AskPart
 
 # Per-turn ceiling on tool calls, wired into UsageLimits by loop.py.
 TOOL_CALL_BUDGET = 25
@@ -128,9 +130,24 @@ def not_halted(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
     return ctx.deps.halt is None
 
 
-agent: Agent[TurnDeps, str] = Agent(
+hooks: Hooks[TurnDeps] = Hooks()
+
+
+@hooks.on.prepare_output_tools
+async def offer_ask(
+    ctx: RunContext[TurnDeps], tool_defs: list[ToolDefinition]
+) -> list[ToolDefinition]:
+    """`ask` shows only while the study skill is loaded and the turn is not halted."""
+    if study_tools.available(ctx.deps) and ctx.deps.halt is None:
+        return tool_defs
+    return [t for t in tool_defs if t.name != "ask"]
+
+
+agent: Agent[TurnDeps, str | AskPart] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
+    output_type=[str, study_tools.ASK_OUTPUT],
+    capabilities=[hooks],
     toolsets=[
         CombinedToolset(
             [f.toolset.filtered(gate(f.available)) for f in FAMILIES]

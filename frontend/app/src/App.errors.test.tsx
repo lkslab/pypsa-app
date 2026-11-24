@@ -66,32 +66,27 @@ describe("AppRoutes error containment", () => {
   it("shows the error surface instead of a blank page when a routed page throws during render", async () => {
     const { container } = setup(["/projects/p1"])
 
-    expect(
-      await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/could not be displayed/i)).toBeInTheDocument()
     expect(container).not.toBeEmptyDOMElement()
   })
 
   it("offers a reload of the app when a lazy route chunk fails to load", async () => {
     const { container } = setup(["/admin/users"])
 
-    expect(
-      await screen.findByText(/the app was updated/i, undefined, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/the app was updated/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Reload app" })).toBeInTheDocument()
     expect(container).not.toBeEmptyDOMElement()
   })
 
   it("clears the error surface when navigating back to a healthy route", async () => {
     setup(["/projects", "/projects/p1"])
-    await screen.findByText(/could not be displayed/i, undefined, { timeout: 5000 })
+    await screen.findByText(/could not be displayed/i)
 
     await userEvent.click(screen.getByRole("button", { name: "go back" }))
 
-    await waitFor(
-      () => expect(screen.queryByText(/could not be displayed/i)).not.toBeInTheDocument(),
-      { timeout: 5000 },
+    await waitFor(() =>
+      expect(screen.queryByText(/could not be displayed/i)).not.toBeInTheDocument(),
     )
-    expect(await screen.findByText(/projects/i, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText(/projects/i)).toBeInTheDocument()
   })
 })

@@ -2,6 +2,10 @@
  * One compiler per chart form: `compileChart` turns the typed payload into the whole themed ECharts option.
  */
 import { compileBar } from "./bar"
+import { compileCompareDelta } from "./compare-delta"
+import { compileCompareDots } from "./compare-dots"
+import { compileCompareScorecard } from "./compare-scorecard"
+import { ENERGY_BALANCE, type CompareKnobs } from "./compare"
 import { compileCapacityMap } from "./capacity-map"
 import { compileConversionGraph } from "./conversion-graph"
 import { compileCostTreemap } from "./cost-treemap"
@@ -16,8 +20,42 @@ import type { ChartPayload, Compiled, CompileOptions, TablePayload } from "./typ
 
 export type { ChartPayload, Compiled, CompileOptions } from "./types"
 
-function compileTable(payload: TablePayload, options: CompileOptions): Compiled {
+const DEFAULT_KNOBS: CompareKnobs = {
+  metric: "system_cost",
+  relative: "absolute",
+  curve: "duration",
+}
+
+function compileCompare(payload: TablePayload, knobs: CompareKnobs, options: CompileOptions) {
   const { form } = payload.definition
+  switch (form) {
+    case "stacked": {
+      if (payload.data.encoding.facet) return compileFacets(payload, options, "stacked")
+      return compileBar(payload, options, {
+        net: knobs.metric !== ENERGY_BALANCE,
+        share: knobs.relative === "share",
+      })
+    }
+    case "delta":
+      return compileCompareDelta(payload, knobs, options)
+    case "dots":
+      return compileCompareDots(payload, knobs, options)
+    case "scorecard":
+      return compileCompareScorecard(payload, knobs, options)
+    case "lines":
+      return knobs.curve === "monthly"
+        ? compileLine(payload, options)
+        : compileDurationCurve(payload, options)
+    default:
+      throw new Error(`form "${form}" draws no compare table`)
+  }
+}
+
+function compileTable(payload: TablePayload, options: CompileOptions): Compiled {
+  const { definition } = payload
+  if (definition.source === "compare")
+    return compileCompare(payload, definition.query ?? DEFAULT_KNOBS, options)
+  const { form } = definition
   if (payload.data.encoding.facet && isFacetForm(form)) return compileFacets(payload, options, form)
   switch (form) {
     case "bar":

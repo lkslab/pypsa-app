@@ -2050,6 +2050,8 @@ export interface components {
         };
         /** AgentMessageCreate */
         AgentMessageCreate: {
+            /** Answers */
+            answers?: components["schemas"]["QuestionAnswer"][];
             /** Content */
             content: string;
             context?: components["schemas"]["MessageContext"] | null;
@@ -2062,7 +2064,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"])[];
             /**
              * Version
              * @default 1
@@ -2285,6 +2287,36 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * AnswerPart
+         * @description One answered question, stored on the user's message.
+         */
+        AnswerPart: {
+            /** Key */
+            key: string;
+            /** Question Id */
+            question_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer";
+            /** Values */
+            values: string[];
+        };
+        /**
+         * AskPart
+         * @description A batch of questions, drawn as cards after the assistant's text.
+         */
+        AskPart: {
+            /** Questions */
+            questions: (components["schemas"]["ChoiceQuestion"] | components["schemas"]["NumberQuestion"] | components["schemas"]["TextQuestion"])[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "ask";
         };
         /**
          * AttributeChart
@@ -2599,7 +2631,7 @@ export interface components {
             status: string;
         };
         ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"] | components["schemas"]["GridData"] | components["schemas"]["GeometryData"];
-        ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"] | components["schemas"]["GridChart"] | components["schemas"]["GeometryChart"] | components["schemas"]["TableChart"];
+        ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["CompareChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"] | components["schemas"]["GridChart"] | components["schemas"]["GeometryChart"] | components["schemas"]["TableChart"];
         /**
          * ChartLint
          * @description What a generic chart would draw, so the agent can check before citing it.
@@ -2711,10 +2743,58 @@ export interface components {
             networks: components["schemas"]["ChartNetwork"][];
             /** Notes */
             notes?: string[];
+            /**
+             * Ordinal
+             * @default false
+             */
+            ordinal: boolean;
+            /** Reference */
+            reference?: string | null;
             /** Title */
             title: string;
             /** Unit */
             unit?: string | null;
+        };
+        /** ChoiceOption */
+        ChoiceOption: {
+            /**
+             * Default
+             * @default false
+             */
+            default: boolean;
+            /** Detail */
+            detail?: string | null;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** ChoiceQuestion */
+        ChoiceQuestion: {
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "choice";
+            /**
+             * Multiple
+             * @default false
+             */
+            multiple: boolean;
+            /** Options */
+            options: components["schemas"]["ChoiceOption"][];
+            /** Position */
+            position?: number | null;
+            /** Question */
+            question: string;
+            /** Total */
+            total?: number | null;
         };
         /** ClearCacheResponse */
         ClearCacheResponse: {
@@ -2766,6 +2846,113 @@ export interface components {
              * @enum {string}
              */
             type: "compaction";
+        };
+        /**
+         * CompareChart
+         * @description One metric across two to twelve members, set side by side.
+         */
+        CompareChart: {
+            /**
+             * Facet
+             * @description Split into small multiples, one panel per value.
+             */
+            facet?: ("sector" | "carrier" | "bus_carrier" | "horizon") | null;
+            /**
+             * Fold
+             * @description Keep the top n series by absolute total and sum the rest into one `Other`.
+             */
+            fold?: number | null;
+            /**
+             * Form
+             * @default stacked
+             * @enum {string}
+             */
+            form: "stacked" | "delta" | "dots" | "lines" | "scorecard";
+            /** Networks */
+            networks: string[];
+            query?: components["schemas"]["CompareQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "compare";
+        };
+        /**
+         * CompareQuery
+         * @description What each compared member measures and how the members are set side by side.
+         */
+        CompareQuery: {
+            /**
+             * Bus Carrier
+             * @description Keep only these bus carriers.
+             */
+            bus_carrier?: string | string[] | null;
+            /**
+             * By
+             * @description What the measure splits into; `cost_type` only with `system_cost`.
+             * @default sector
+             * @enum {string}
+             */
+            by: "sector" | "carrier" | "bus_carrier" | "cost_type" | "none";
+            /**
+             * Carrier
+             * @description Keep only these carriers.
+             */
+            carrier?: string | string[] | null;
+            /**
+             * Components
+             * @description Keep only these component types.
+             */
+            components?: string[] | null;
+            /**
+             * Curve
+             * @description The curve a `lines` chart draws.
+             * @default duration
+             * @enum {string}
+             */
+            curve: "duration" | "monthly";
+            /**
+             * Direction
+             * @description Which side of the balance, for `energy_balance` only.
+             */
+            direction?: ("supply" | "withdrawal" | "both") | null;
+            /**
+             * Metric
+             * @description The statistic measured in every member.
+             * @default system_cost
+             * @enum {string}
+             */
+            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "emissions" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
+            /**
+             * Period
+             * @description An investment period; each member's last by default.
+             */
+            period?: number | null;
+            /**
+             * Reference
+             * @description The member's record path that changes are measured against; the first member by default.
+             */
+            reference?: string | null;
+            /**
+             * Relative
+             * @description `share` of the member total (stacked only); `change` and `percent_change` against the reference (delta and dots only), the percentage taken of the reference's net total.
+             * @default absolute
+             * @enum {string}
+             */
+            relative: "absolute" | "share" | "change" | "percent_change";
+            /**
+             * Sector
+             * @description Keep only these sectors.
+             */
+            sector?: ("Power" | "Heat" | "Transport" | "Industry" | "Hydrogen" | "Fuels" | "Carbon" | "Other")[] | null;
+            /**
+             * Storage
+             * @description Storage energy in MWh instead of power.
+             * @default false
+             */
+            storage: boolean;
+            /** @description Restrict the measure to a snapshot range. */
+            window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /** ComponentDataResponse */
         ComponentDataResponse: {
@@ -3925,6 +4112,48 @@ export interface components {
              */
             url: string;
         };
+        /** NumberField */
+        NumberField: {
+            /** Default */
+            default?: number | null;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
+        /** NumberPreset */
+        NumberPreset: {
+            /** Tag */
+            tag?: string | null;
+            /** Value */
+            value: number;
+        };
+        /** NumberQuestion */
+        NumberQuestion: {
+            /** Fields */
+            fields?: components["schemas"]["NumberField"][];
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "number";
+            /** Position */
+            position?: number | null;
+            /** Presets */
+            presets?: components["schemas"]["NumberPreset"][];
+            /** Question */
+            question: string;
+            /** Total */
+            total?: number | null;
+            /** Unit */
+            unit?: string | null;
+        };
         /**
          * PartFrame
          * @description A part set at ``index``, appended when new and replaced when it exists.
@@ -3943,7 +4172,7 @@ export interface components {
              */
             message_id: string;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"];
         };
         /**
          * PasswordChangeRequest
@@ -4235,6 +4464,16 @@ export interface components {
             instance_visible?: boolean | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * QuestionAnswer
+         * @description One answer in a message body: a number as text, a field as `name=number`.
+         */
+        QuestionAnswer: {
+            /** Question Id */
+            question_id: string;
+            /** Values */
+            values: string[];
         };
         /**
          * RatingRequest
@@ -5440,6 +5679,28 @@ export interface components {
              * @enum {string}
              */
             type: "text";
+        };
+        /** TextQuestion */
+        TextQuestion: {
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            /** Position */
+            position?: number | null;
+            /** Question */
+            question: string;
+            /** Readings */
+            readings?: string[];
+            /** Total */
+            total?: number | null;
         };
         /** ToolCallPart */
         ToolCallPart: {

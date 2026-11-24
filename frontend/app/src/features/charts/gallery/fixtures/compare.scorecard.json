@@ -1,0 +1,342 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "columns": [
+   "indicator",
+   "network",
+   "value",
+   "unit",
+   "change",
+   "better"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "indicator",
+   "time": false,
+   "x": "network"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "System cost",
+    "network-a",
+    41.84324825,
+    "M currency",
+    null,
+    "lower"
+   ],
+   [
+    "System cost",
+    "network-b",
+    45.64438783,
+    "M currency",
+    9.084236374,
+    "lower"
+   ],
+   [
+    "System cost",
+    "network-c",
+    50.956836,
+    "M currency",
+    21.78030657,
+    "lower"
+   ],
+   [
+    "System cost",
+    "network-d",
+    54.47313766,
+    "M currency",
+    30.18381684,
+    "lower"
+   ],
+   [
+    "Net CO\u2082",
+    "network-a",
+    87.94575406,
+    "kt CO\u2082",
+    null,
+    "lower"
+   ],
+   [
+    "Net CO\u2082",
+    "network-b",
+    62.39802239,
+    "kt CO\u2082",
+    -29.04942023,
+    "lower"
+   ],
+   [
+    "Net CO\u2082",
+    "network-c",
+    44.30102481,
+    "kt CO\u2082",
+    -49.6268748,
+    "lower"
+   ],
+   [
+    "Net CO\u2082",
+    "network-d",
+    0.4445603305,
+    "kt CO\u2082",
+    -99.4945062,
+    "lower"
+   ],
+   [
+    "Mean electricity price",
+    "network-a",
+    46.02784558,
+    "currency / MWh",
+    null,
+    "lower"
+   ],
+   [
+    "Mean electricity price",
+    "network-b",
+    49.07112133,
+    "currency / MWh",
+    6.611814445,
+    "lower"
+   ],
+   [
+    "Mean electricity price",
+    "network-c",
+    54.0551875,
+    "currency / MWh",
+    17.44018609,
+    "lower"
+   ],
+   [
+    "Mean electricity price",
+    "network-d",
+    50.37403047,
+    "currency / MWh",
+    9.442512095,
+    "lower"
+   ],
+   [
+    "Renewable share of electricity",
+    "network-a",
+    66.39732187,
+    "%",
+    null,
+    "higher"
+   ],
+   [
+    "Renewable share of electricity",
+    "network-b",
+    74.48502106,
+    "%",
+    12.18076115,
+    "higher"
+   ],
+   [
+    "Renewable share of electricity",
+    "network-c",
+    77.99014272,
+    "%",
+    17.45977174,
+    "higher"
+   ],
+   [
+    "Renewable share of electricity",
+    "network-d",
+    86.44121654,
+    "%",
+    30.18780592,
+    "higher"
+   ],
+   [
+    "New generation capacity",
+    "network-a",
+    269.2314526,
+    "MW",
+    null,
+    "none"
+   ],
+   [
+    "New generation capacity",
+    "network-b",
+    304.1460951,
+    "MW",
+    12.96826288,
+    "none"
+   ],
+   [
+    "New generation capacity",
+    "network-c",
+    343.266146,
+    "MW",
+    27.49853063,
+    "none"
+   ],
+   [
+    "New generation capacity",
+    "network-d",
+    440.0113833,
+    "MW",
+    63.43238468,
+    "none"
+   ],
+   [
+    "Storage energy capacity",
+    "network-a",
+    2.776970838,
+    "GWh",
+    null,
+    "none"
+   ],
+   [
+    "Storage energy capacity",
+    "network-b",
+    6.985223051,
+    "GWh",
+    151.5411021,
+    "none"
+   ],
+   [
+    "Storage energy capacity",
+    "network-c",
+    16.27429785,
+    "GWh",
+    486.0449678,
+    "none"
+   ],
+   [
+    "Storage energy capacity",
+    "network-d",
+    63.68071386,
+    "GWh",
+    2193.171862,
+    "none"
+   ],
+   [
+    "Hydrogen production",
+    "network-a",
+    12802.12564,
+    "",
+    null,
+    "none"
+   ],
+   [
+    "Hydrogen production",
+    "network-b",
+    31158.04926,
+    "",
+    143.3818425,
+    "none"
+   ],
+   [
+    "Hydrogen production",
+    "network-c",
+    74794.68309,
+    "",
+    484.2364401,
+    "none"
+   ],
+   [
+    "Hydrogen production",
+    "network-d",
+    198419.7387,
+    "",
+    1449.896824,
+    "none"
+   ],
+   [
+    "Curtailment",
+    "network-a",
+    14.41830791,
+    "GWh",
+    null,
+    "lower"
+   ],
+   [
+    "Curtailment",
+    "network-b",
+    36.87376549,
+    "GWh",
+    155.7426692,
+    "lower"
+   ],
+   [
+    "Curtailment",
+    "network-c",
+    39.93219733,
+    "GWh",
+    176.9548104,
+    "lower"
+   ],
+   [
+    "Curtailment",
+    "network-d",
+    51.09071148,
+    "GWh",
+    254.346098,
+    "lower"
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "scorecard",
+  "networks": [
+   "network-a",
+   "network-b",
+   "network-c",
+   "network-d"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "by": "sector",
+   "carrier": null,
+   "components": null,
+   "curve": "duration",
+   "direction": null,
+   "metric": "system_cost",
+   "period": null,
+   "reference": null,
+   "relative": "absolute",
+   "sector": null,
+   "storage": false,
+   "window": null
+  },
+  "source": "compare"
+ },
+ "directive": "::chart{source=\"compare\" form=\"scorecard\" networks='[\"network-a\",\"network-b\",\"network-c\",\"network-d\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "compare: 4 members, reference network-a; forms this query cannot take: none"
+  ],
+  "panels": 1,
+  "points": 32,
+  "series": "indicator",
+  "series_count": 8,
+  "unit": null,
+  "x": "network"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  },
+  {
+   "id": "network-c",
+   "name": "Network C"
+  },
+  {
+   "id": "network-d",
+   "name": "Network D"
+  }
+ ],
+ "notes": [],
+ "ordinal": false,
+ "reference": "network-a",
+ "title": "Headline indicators",
+ "unit": null
+}

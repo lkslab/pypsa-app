@@ -18,6 +18,7 @@ from pypsa_app.backend.schemas.agent import ChartPart, ChartRefPart
 from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceItem, ScopeKind
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
+    MAX_MEMBERS,
     MAX_NETWORKS,
     ChartDefinition,
     ChartVariant,
@@ -51,15 +52,16 @@ def catalog() -> str:
 
     A block is `source: DESCRIPTION` with the networks bound, then one
     `- form: description` line per form flagged `needs time` and `facets`.
-    The limits name `MAX_SERIES`, `MAX_PANELS`, `MAX_NETWORKS` and the metrics
-    `METRICS` marks non-additive.
+    The limits name `MAX_SERIES`, `MAX_PANELS`, `MAX_NETWORKS`, `MAX_MEMBERS` and
+    the metrics `METRICS` marks non-additive.
     """
     intensive = ", ".join(
         sorted(name for name, spec in METRICS.items() if not spec.additive)
     )
     limits = (
         f"Limits: at most {MAX_SERIES} series, at most {MAX_PANELS} panels and "
-        f"at most {MAX_NETWORKS} networks on one chart; cannot be summed across "
+        f"at most {MAX_NETWORKS} networks on one chart "
+        f"({MAX_MEMBERS} members on compare); cannot be summed across "
         f"components: {intensive}."
     )
     return "\n\n".join([*(_variant_block(v) for v in CHART_VARIANTS), limits])
