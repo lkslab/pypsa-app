@@ -63,7 +63,7 @@ def test_packaged_pypsa_eur_profile_carries_the_catalog_values() -> None:
     assert profile.id == "pypsa-eur"
     assert profile.display_name == "PyPSA-Eur"
     assert profile.currency == "EUR"
-    assert profile.repo_url == "https://github.com/lkslab/pypsa-eur"
+    assert profile.repo_url == "https://github.com/LukasFrankenQ/pypsa-eur"
     assert profile.retrieved_inputs == ("data/", "cutouts/")
     assert profile.knowledge_model == "pypsa-eur"
     assert profile.config == GENERIC_CONFIG.model_copy(
@@ -96,7 +96,7 @@ def test_get_profile_returns_none_for_an_unknown_id() -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "https://github.com/lkslab/pypsa-eur",
+        "https://github.com/LukasFrankenQ/pypsa-eur",
         "https://github.com/PyPSA/pypsa-eur.git",
         "https://github.com/PyPSA/PyPSA-Eur/",
         "git@github.com:PyPSA/pypsa-eur.git",
@@ -141,7 +141,7 @@ def _earth_dir(tmp_path: Path) -> Path:
         directory,
         **{
             "id: pypsa-eur": "id: pypsa-earth",
-            "repo_url: https://github.com/lkslab/pypsa-eur": (
+            "repo_url: https://github.com/LukasFrankenQ/pypsa-eur": (
                 "repo_url: https://github.com/pypsa-meets-earth/pypsa-earth"
             ),
             "pinned_ref: 8ac32b87db61256db24d133791ed13fa101bb68f": (

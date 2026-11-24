@@ -5,7 +5,7 @@ Recipes: packaging, migrations, configuration, the frontend gates.
 ## Submodules and packaging
 
 Submodules are initialised non-recursively (`git submodule update --init`): `workflows/pypsa-eur`
-is the `lkslab/pypsa-eur` soft fork (future forks land as `workflows/<model>`),
+is the `LukasFrankenQ/pypsa-eur` soft fork (future forks land as `workflows/<model>`),
 and `src/pypsa_app/knowledge` is `lkslab/zygon-knowledge`.
 The knowledge base ships as package data, so its gitlink is its only pin. The image and the wheel
 build carry only the knowledge submodule. The submodule repos' `main` is caught up by hand.

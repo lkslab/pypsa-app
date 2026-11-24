@@ -72,7 +72,7 @@ ALLOWED: dict[str, dict[str, str]] = {
         "lkslab/zygon-knowledge": "repository slug",
     },
     "docs/dev/development.md": {
-        "lkslab/pypsa-eur": "repository slug",
+        "LukasFrankenQ/pypsa-eur": "repository slug",
         "lkslab/zygon-knowledge": "repository slug",
         "CLAUDE.md": "in the knowledge submodule",
         "design/banned-classes": "oxlint rule id",
