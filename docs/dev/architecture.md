@@ -380,6 +380,7 @@ Pydantic schemas for API request/response models.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
 - `project.py`: Project request and response schemas
+- `questions.py`: Scoping questions the agent asks as cards, and the answers that come back.
 - `report.py`: Report schemas: metadata and the markdown body in the row.
 - `run.py`: Run response schemas
 - `session_events.py`: The session stream's wire vocabulary, one frame per SSE event keyed by ``event``.
@@ -430,6 +431,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `announce.py`: Session frames published from a fresh read, for writers outside the sink.
+- `asks.py`: Scoping-question batches: the rules a batch must meet, and its placement.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `files.py`: The agent's file door: implicit small reads and explicit fetches.

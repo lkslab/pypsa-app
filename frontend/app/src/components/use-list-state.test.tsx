@@ -122,7 +122,7 @@ describe("useListState", () => {
     act(() => result.current.s.setList({ search: "coal" }))
     expect(result.current.s.params.filter_q).toBeUndefined()
 
-    await waitFor(() => expect(result.current.s.params.filter_q).toBeDefined(), { timeout: 2000 })
+    await waitFor(() => expect(result.current.s.params.filter_q).toBeDefined())
     expect(JSON.parse(result.current.s.params.filter_q!)).toEqual({ type: "text", value: "coal" })
   })
 })

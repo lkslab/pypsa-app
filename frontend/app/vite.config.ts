@@ -36,6 +36,8 @@ export default defineConfig({
           name: "dom",
           // Components and localStorage stores need a document.
           environment: "jsdom",
+          // The 5s default timed out on a loaded CI runner.
+          testTimeout: 20_000,
           setupFiles: ["./src/test/setup.ts"],
           include: ["src/**/*.test.{ts,tsx}"],
           exclude: [...configDefaults.exclude, GALLERY_TESTS],

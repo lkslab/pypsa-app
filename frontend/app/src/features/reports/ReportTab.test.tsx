@@ -235,7 +235,9 @@ describe("ReportTab", () => {
     // `waitFor`'s own polling window (not a single tick) is what makes this
     // a genuine assertion that the focus move never happens, not just that
     // it hasn't happened yet.
-    await expect(waitFor(() => expect(liveEditor().isFocused).toBe(true))).rejects.toThrow()
+    await expect(
+      waitFor(() => expect(liveEditor().isFocused).toBe(true), { timeout: 1000 }),
+    ).rejects.toThrow()
     expect(document.activeElement).toBe(title)
   })
 

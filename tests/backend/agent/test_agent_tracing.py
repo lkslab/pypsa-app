@@ -12,8 +12,8 @@ import pytest
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode, get_current_span
+from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.schemas.turn import ModelConfig
@@ -79,12 +79,22 @@ def _has_ancestor(span: ReadableSpan, ancestor: ReadableSpan, spans) -> bool:
     return False
 
 
+def _text_reply(messages: list, info: AgentInfo) -> ModelResponse:
+    return ModelResponse(parts=[TextPart("hi")])
+
+
+async def _text_stream(messages: list, info: AgentInfo):
+    yield "hi"
+
+
 async def test_configured_turn_emits_one_turn_span_with_correlation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
-    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    patch_build_model(
+        monkeypatch, FunctionModel(_text_reply, stream_function=_text_stream)
+    )
     await _drain(_request())
     spans = _finished(exporter)
     turns = [s for s in spans if s.name == telemetry.TURN_SPAN_NAME]
@@ -99,7 +109,9 @@ async def test_pydantic_ai_spans_nest_under_the_turn_span(
 ) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
-    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    patch_build_model(
+        monkeypatch, FunctionModel(_text_reply, stream_function=_text_stream)
+    )
     await _drain(_request())
     spans = _finished(exporter)
     turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
@@ -116,7 +128,9 @@ async def test_chat_span_carries_content_and_request_parameters(
 ) -> None:
     exporter = InMemorySpanExporter()
     telemetry.configure(exporter=exporter)
-    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    patch_build_model(
+        monkeypatch, FunctionModel(_text_reply, stream_function=_text_stream)
+    )
     await _drain(_request())
     spans = _finished(exporter)
     chat = next(s for s in spans if s.name.startswith("chat "))
@@ -201,7 +215,9 @@ async def test_reset_then_reconfigure_routes_spans_to_the_new_exporter(
     telemetry.reset()
     second = InMemorySpanExporter()
     telemetry.configure(exporter=second)
-    patch_build_model(monkeypatch, TestModel(call_tools=[], custom_output_text="hi"))
+    patch_build_model(
+        monkeypatch, FunctionModel(_text_reply, stream_function=_text_stream)
+    )
     await _drain(_request())
     telemetry.configure().force_flush()  # type: ignore[union-attr]
     assert not first.get_finished_spans()

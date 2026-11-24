@@ -30,13 +30,19 @@ from pypsa_app.backend.agent.events import (
 from pypsa_app.backend.agent.primary import TOOL_CALL_BUDGET, agent
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.agent import MessageFailure
+from pypsa_app.backend.schemas.questions import AskPart
 from pypsa_app.backend.schemas.turn import (
     HistoryEntry,
     RecordedEntry,
     TextEntry,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.services.agent.turn_sink import Failed, History, TurnSignal
+from pypsa_app.backend.services.agent.turn_sink import (
+    Failed,
+    History,
+    NewPart,
+    TurnSignal,
+)
 from runner.calls.runtime import CallSurface
 
 logger = logging.getLogger(__name__)
@@ -197,6 +203,13 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSig
                     pump.cancel()
                     await asyncio.gather(pump, return_exceptions=True)
             usage = run.usage
+            result = run.result
+            if (
+                budget_message is None
+                and result is not None
+                and isinstance(result.output, AskPart)
+            ):
+                yield NewPart(result.output)
             # build_history never replays an error row's blob.
             # Stored history drops instructions, pydantic-ai sends the current ones.
             yield History(
