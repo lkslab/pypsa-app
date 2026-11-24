@@ -209,10 +209,21 @@ def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart
         definition=definition,
         payload=payload,
         networks=[
-            ChartNetwork(id=path, name=network_name(record, path))
+            ChartNetwork(
+                id=path,
+                name=member_label(definition, path) or network_name(record, path),
+            )
             for path, record in zip(paths, records, strict=True)
         ],
     )
+
+
+def member_label(definition: ChartDefinition, path: str) -> str | None:
+    """The name a compare definition's `labels` give the member at `path`, if any."""
+    if not isinstance(definition, CompareChart) or not definition.labels:
+        return None
+    labels = {PurePosixPath(k).as_posix(): v for k, v in definition.labels.items()}
+    return labels.get(path)
 
 
 def chart_response(

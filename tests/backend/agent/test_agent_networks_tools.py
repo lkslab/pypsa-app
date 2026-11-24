@@ -212,6 +212,7 @@ def _board(*, hidden: bool = False):
 def _profile() -> dict[str, object]:
     return {
         "solved": False,
+        "stochastic": False,
         "multi_period": False,
         "periods": [],
         "horizon": None,

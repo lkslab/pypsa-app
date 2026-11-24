@@ -10,7 +10,13 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.boards import router as boards_router
 from pypsa_app.backend.models import Project, ProjectRole, Run, RunStatus
-from tests.support.networks import add_project_record, example_network, solved
+from tests.support.agent_monitors import add_run
+from tests.support.networks import (
+    add_project_record,
+    example_network,
+    solved,
+    stamp_run_record,
+)
 from tests.support.users import (
     add_member,
     add_project,
@@ -179,3 +185,76 @@ def test_restore_on_a_run_is_a_404(app: FastAPI, db: Session) -> None:
     )
 
     assert res.status_code == 404
+
+
+def compare_run(db: Session, count: int = 3) -> tuple[str, str]:
+    """A project with a run of `count` solved member records."""
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project=project)
+    for i in range(count):
+        stamp_run_record(project, run, f"m{i}.nc", name=f"m{i}")
+    return project.id, str(run.id)
+
+
+def test_get_on_a_compare_run_answers_its_catalogue(app: FastAPI, db: Session) -> None:
+    project_id, run_id = compare_run(db)
+
+    res = TestClient(app).get(
+        f"/projects/{project_id}/boards/compare", params={"scope_id": run_id}
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["scope_kind"], body["scope_id"]) == ("compare", run_id)
+    assert body["figures"]
+
+
+def test_an_unknown_compare_run_is_a_404(app: FastAPI, db: Session) -> None:
+    project_id, _ = compare_run(db)
+
+    res = TestClient(app).get(
+        f"/projects/{project_id}/boards/compare",
+        params={"scope_id": str(uuid.uuid4())},
+    )
+
+    assert res.status_code == 404
+
+
+def test_remove_and_restore_on_a_compare_board(app: FastAPI, db: Session) -> None:
+    project_id, run_id = compare_run(db)
+    client = TestClient(app)
+    base = f"/projects/{project_id}/boards/compare"
+    params = {"scope_id": run_id}
+    before = client.get(base, params=params).json()
+    slot = next(f for f in before["figures"] if f["slug"])
+
+    removed = client.delete(f"{base}/entries/{slot['entry_id']}", params=params)
+    assert removed.status_code == 200, removed.text
+    assert [h["slug"] for h in removed.json()["hidden"]] == [slot["slug"]]
+
+    restored = client.post(f"{base}/restore", params={**params, "slug": slot["slug"]})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["hidden"] == []
+
+
+def test_a_viewer_cannot_remove_or_restore_on_a_compare_board(
+    app: FastAPI, db: Session
+) -> None:
+    project_id, run_id = compare_run(db)
+    viewer = add_user(db)
+    add_member(db, db.get(Project, project_id), viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+    client = TestClient(app)
+    base = f"/projects/{project_id}/boards/compare"
+
+    assert client.get(base, params={"scope_id": run_id}).status_code == 200
+    assert (
+        client.delete(f"{base}/entries/x", params={"scope_id": run_id}).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"{base}/restore", params={"scope_id": run_id, "slug": "x"}
+        ).status_code
+        == 403
+    )

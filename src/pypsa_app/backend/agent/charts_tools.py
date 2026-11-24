@@ -211,12 +211,18 @@ async def place_charts(
     items: list[PlaceItem],
     network: str | None = None,
     run: str | None = None,
+    compare: str | None = None,
 ) -> dict[str, Any]:
-    """Put figures on a network's or a run's board, where the user finds them again.
+    """Put figures on a board, where the user finds them again.
+
+    The board is a network's, a run's or a run's Compare board.
 
     Give exactly one target. `network` is the record path from list_networks.
     `run` is a run's uuid: its Inputs board takes file-bound definitions only
     (as create_chart returns for a file), and a network's board refuses them.
+    `compare` is a run's uuid too: its Compare board takes compare-source
+    definitions only. Its entries are the `entry_id`s `get_run_status` lists
+    under `compare`.
     Each item is a definition or an entry. A definition item carries a
     `definition` (as for create_chart), an optional `caption`, and an optional
     `replace`: the entry id of a figure on the board to swap this one in for
@@ -237,13 +243,15 @@ async def place_charts(
         db: "Session", access: "Access"
     ) -> tuple[ScopeKind, str, list[PlacedEntry]]:
         kind: ScopeKind
-        match (network, run):
-            case (str(), None):
+        match (network, run, compare):
+            case (str(), None, None):
                 kind, scope_id = "network", network
-            case (None, str()):
+            case (None, str(), None):
                 kind, scope_id = "run", str(calls.uuid_arg(run, "run"))
+            case (None, None, str()):
+                kind, scope_id = "compare", str(calls.uuid_arg(compare, "compare"))
             case _:
-                msg = "give exactly one of network and run"
+                msg = "give exactly one of network, run and compare"
                 raise UnprocessableError(msg)
         placed = boards.place_charts(
             db, access, kind, scope_id, items, ctx.deps.message_id

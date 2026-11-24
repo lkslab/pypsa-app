@@ -51,27 +51,41 @@ export function ConfigSection({ entity: run }: { entity: RunResponse }) {
 
 const BOARD_POLL_MS = 5000
 
-export function InputsSection({ entity: run }: { entity: RunResponse }) {
+/** Polling stops at terminal, but the run's outputs land after that: one last board read. */
+function useInvalidateBoardsOnTerminal(run: RunResponse) {
   const queryClient = useQueryClient()
   const terminal = isTerminalRun(run.status)
   const wasTerminal = useRef(terminal)
-  // Polling stops at terminal, but the run's outputs land after that: one last read.
   useEffect(() => {
     if (terminal && !wasTerminal.current) {
       void queryClient.invalidateQueries({ queryKey: boardKeys.all(run.project_id) })
     }
     wasTerminal.current = terminal
   }, [terminal, queryClient, run.project_id])
+  return terminal
+}
+
+function RunBoard({
+  run,
+  kind,
+  boardLabel,
+  refetchInterval,
+}: {
+  run: RunResponse
+  kind: "run" | "compare"
+  boardLabel: string
+  refetchInterval?: number | false
+}) {
   return (
     <BoardView
       projectId={run.project_id}
-      kind="run"
+      kind={kind}
       scopeId={run.id}
-      refetchInterval={terminal ? false : BOARD_POLL_MS}
+      refetchInterval={refetchInterval}
       renderAdjust={(figure, board) => (
         <AdjustPrompt
           title={figure.title}
-          boardName={`${board.name}, run ${run.id}`}
+          boardName={`${board.name}${boardLabel}, run ${run.id}`}
           entryId={figure.entry_id}
           onSend={(message) => requestChatMessage(run.project_id, message)}
         />
@@ -84,4 +98,21 @@ export function InputsSection({ entity: run }: { entity: RunResponse }) {
       )}
     />
   )
+}
+
+export function InputsSection({ entity: run }: { entity: RunResponse }) {
+  const terminal = useInvalidateBoardsOnTerminal(run)
+  return (
+    <RunBoard
+      run={run}
+      kind="run"
+      boardLabel=""
+      refetchInterval={terminal ? false : BOARD_POLL_MS}
+    />
+  )
+}
+
+export function CompareSection({ entity: run }: { entity: RunResponse }) {
+  useInvalidateBoardsOnTerminal(run)
+  return <RunBoard run={run} kind="compare" boardLabel=" Compare" />
 }

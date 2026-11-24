@@ -43,11 +43,12 @@ def add_run(
     exit_code: int | None = 0,
     study_id: uuid.UUID | None = None,
     configfile: str | None = None,
+    workflow: str = "pypsa-eur",
 ) -> Run:
     run = Run(
         id=run_id or uuid.uuid4(),
         project_id=project.id,
-        workflow="pypsa-eur",
+        workflow=workflow,
         status=status,
         exit_code=exit_code,
         study_id=study_id,

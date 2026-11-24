@@ -145,3 +145,27 @@ def profile_for_url(url: str | None) -> WorkflowProfile | None:
 def supported_ids() -> list[str]:
     """Every curated model id, for a 422 "unsupported model" message."""
     return list(PROFILES)
+
+
+_PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
+
+
+def result_pattern(profile: WorkflowProfile) -> re.Pattern[str] | None:
+    """The regex a project-relative solved-result path matches in full, or `None`."""
+    template = profile.run.verify.get("solved")
+    if template is None:
+        return None
+    parts: list[str] = []
+    last = 0
+    for match in _PLACEHOLDER.finditer(template):
+        parts.append(re.escape(template[last : match.start()]))
+        key = match[1]
+        if key == "run_dir":
+            parts.append(r"(?P<run_dir>(?:[^/]+/)*)")
+        elif key == "planning_horizons":
+            parts.append(r"(?P<planning_horizons>[^/]+)")
+        else:
+            parts.append(r"[^/]+")
+        last = match.end()
+    parts.append(re.escape(template[last:]))
+    return re.compile("".join(parts))

@@ -5,7 +5,7 @@ import { useTabStore } from "@/workspace"
 import { resetAttention, useAttention } from "@/workspace/attention"
 import { revealChartRef } from "./attention"
 
-const part = (kind: "network" | "run", id: string): ChartRefPart => ({
+const part = (kind: "network" | "run" | "compare", id: string): ChartRefPart => ({
   type: "chart-ref",
   project_id: "p1",
   scope_kind: kind,
@@ -27,6 +27,11 @@ describe("revealChartRef", () => {
     const entries = useTabStore.getState().projects.p1.groups.flatMap((g) => g.entries)
     expect(entries.map((e) => e.key)).toEqual(["run:r1"])
     expect(useAttention.getState().unseen["run:r1"]).toEqual(["inputs"])
+  })
+
+  it("opens the run tab for a compare ref and flags compare", () => {
+    revealChartRef(part("compare", "r1"))
+    expect(useAttention.getState().unseen["run:r1"]).toEqual(["compare"])
   })
 
   it("opens a network tab in the background and flags results", () => {

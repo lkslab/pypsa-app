@@ -30,4 +30,6 @@ def test_every_cited_plot_id_is_a_preset() -> None:
 
 
 def test_every_preset_is_cited_by_a_topic() -> None:
-    assert set(PRESETS) <= cited_ids()
+    # the prompt reaches compare presets by name; topics do not cite them
+    cited = {i for i, p in PRESETS.items() if p.source != "compare"}
+    assert cited <= cited_ids()

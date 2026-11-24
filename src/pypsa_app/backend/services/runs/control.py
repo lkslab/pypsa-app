@@ -174,6 +174,7 @@ def _settle_for_delete(db: Session, run: Run) -> _Settled:
 
 def _remove_row(db: Session, run: Run) -> None:
     drop_board(db, run.project_id, "run", str(run.id))
+    drop_board(db, run.project_id, "compare", str(run.id))
     db.delete(run)
     db.commit()
 

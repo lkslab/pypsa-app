@@ -45,7 +45,7 @@ class Entry:
     build: Callable[[RecordProfile, str], ChartDefinition | SkipReason]
 
 
-def _loaded(profile: RecordProfile) -> list[str]:
+def loaded_carriers(profile: RecordProfile) -> list[str]:
     """The non-mass bus carriers with a load, in profile order."""
     return [b.name for b in profile.bus_carriers if not b.mass and b.load > 0]
 
@@ -95,7 +95,7 @@ def _balance(
         return "NO_ELECTRICITY"
     if _too_many_periods(profile):
         return "TOO_MANY_PERIODS"
-    loaded = _loaded(profile)
+    loaded = loaded_carriers(profile)
     coupled = not profile.multi_period and 1 < len(loaded) <= MAX_PANELS
     if coupled:
         groupby = ["carrier", "bus_carrier"]
@@ -216,7 +216,7 @@ def _commodity_prices(
 ) -> ChartDefinition | SkipReason:
     if not profile.solved:
         return "UNSOLVED"
-    loaded = _loaded(profile)
+    loaded = loaded_carriers(profile)
     if not loaded:
         return "NO_LOAD"
     if _too_many_periods(profile):
@@ -239,7 +239,7 @@ def _price_duration(
         return "UNSOLVED"
     if profile.electricity is None:
         return "NO_ELECTRICITY"
-    if profile.electricity not in _loaded(profile):
+    if profile.electricity not in loaded_carriers(profile):
         return "NO_LOAD"
     if _too_many_periods(profile):
         return "TOO_MANY_PERIODS"

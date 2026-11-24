@@ -224,6 +224,60 @@ describe("BoardView", () => {
   })
 })
 
+describe("BoardView on a compare board", () => {
+  it("says the run needs two members and lists the reasons", async () => {
+    setup()
+    http.route(
+      "/api/v1/projects/p1/boards/compare",
+      board({
+        scope_kind: "compare",
+        scope_id: "r1",
+        skipped: [
+          { role: "r", title: "t", definition: null, slug: "few-members", skipped: "FEW_MEMBERS" },
+          { role: "r", title: "t", definition: null, slug: "stochastic", skipped: "STOCHASTIC" },
+        ],
+      }),
+    )
+    renderApp(<BoardView projectId="p1" kind="compare" scopeId="r1" />, { stub: http })
+    expect(
+      await screen.findByText("This run needs two solved scenarios or horizons to compare."),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("The run has fewer than two solved scenarios or horizons."),
+    ).toBeInTheDocument()
+    expect(screen.getByText("A member is a stochastic network.")).toBeInTheDocument()
+  })
+})
+
+describe("BoardView on a compare board without the few-members reason", () => {
+  it("shows the reason, not the needs-two sentence", async () => {
+    setup()
+    http.route(
+      "/api/v1/projects/p1/boards/compare",
+      board({
+        scope_kind: "compare",
+        scope_id: "r1",
+        skipped: [
+          {
+            role: "r",
+            title: "t",
+            definition: null,
+            slug: "too-many-members",
+            skipped: "TOO_MANY_MEMBERS",
+          },
+        ],
+      }),
+    )
+    renderApp(<BoardView projectId="p1" kind="compare" scopeId="r1" />, { stub: http })
+    expect(
+      await screen.findByText("The run has more than twelve solved networks."),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("This run needs two solved scenarios or horizons to compare."),
+    ).not.toBeInTheDocument()
+  })
+})
+
 describe("BoardView on a run", () => {
   const RUN_BOARD_PATH = "/api/v1/projects/p1/boards/run"
   const RUN_ID = "11111111-1111-1111-1111-111111111111"

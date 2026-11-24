@@ -508,16 +508,17 @@ async def test_delete_run_deletes_its_board_rows_and_only_its_own(
     db.add(other)
     db.commit()
     for target in (run, other):
-        db.add(
-            BoardEntry(
-                project_id=target.project_id,
-                scope_kind="run",
-                scope_id=str(target.id),
-                position=0,
-                origin="asked",
-                definition={"source": "grid", "query": {}, "files": ["a.csv"]},
+        for kind in ("run", "compare"):
+            db.add(
+                BoardEntry(
+                    project_id=target.project_id,
+                    scope_kind=kind,
+                    scope_id=str(target.id),
+                    position=0,
+                    origin="asked",
+                    definition={"source": "grid", "query": {}, "files": ["a.csv"]},
+                )
             )
-        )
     db.commit()
     kept = str(other.id)
 
@@ -526,4 +527,6 @@ async def test_delete_run_deletes_its_board_rows_and_only_its_own(
     )
 
     db.expire_all()
-    assert [r.scope_id for r in db.scalars(select(BoardEntry))] == [kept]
+    assert sorted(
+        (r.scope_kind, r.scope_id) for r in db.scalars(select(BoardEntry))
+    ) == [("compare", kept), ("run", kept)]

@@ -69,12 +69,20 @@ describe("RunPage", () => {
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })
 
-  it("lists Inputs second and leaves the default section alone", async () => {
+  it("lists Compare third and leaves the default section alone", async () => {
     setup({ runOverrides: { status: "COMPLETED" } })
     await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs.slice(0, 3)).toEqual(["Overview", "Inputs", "Jobs"])
+    expect(tabs.slice(0, 3)).toEqual(["Overview", "Inputs", "Compare"])
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("opens the Compare section when its tab is clicked", async () => {
+    setup({ runOverrides: { status: "COMPLETED" } })
+    await loaded()
+    await userEvent.click(screen.getByRole("tab", { name: /compare/i }))
+    await waitFor(() => expect(tabState()).toMatchObject({ section: "compare" }))
+    expect(screen.getByRole("tab", { name: /compare/i })).toHaveAttribute("aria-selected", "true")
   })
 
   it("shows the run once it loads", async () => {

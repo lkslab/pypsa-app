@@ -336,6 +336,11 @@ class CompareChart(BaseModel):
     form: CompareForm = "stacked"
     query: CompareQuery = Field(default_factory=CompareQuery)
     networks: list[str] = Field(min_length=2, max_length=MAX_MEMBERS)
+    labels: dict[str, str] | None = Field(
+        default=None,
+        description="Display names of members by network id; a member missing "
+        "here keeps its record name.",
+    )
     facet: Literal["sector", "carrier", "bus_carrier", "horizon"] | None = Field(
         default=None,
         description="Split into small multiples, one panel per value.",

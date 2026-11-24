@@ -137,3 +137,37 @@ def test_variant_carries_its_tables() -> None:
 def test_dumped_definition_parses_again(form: str) -> None:
     first = parse_definition(_compare(form=form))
     parse_definition(first.model_dump(mode="json"))
+
+
+# --- member labels ------------------------------------------------------------
+
+
+def test_labels_name_the_members() -> None:
+    from pypsa_app.backend.services.charts.render import member_label
+
+    definition = _compare(labels={"m0.nc": "base 2030", "./m1.nc": "high"})
+    assert member_label(definition, "m0.nc") == "base 2030"
+    assert member_label(definition, "m1.nc") == "high"
+
+
+def test_unlabelled_members_fall_back_to_record_names() -> None:
+    from pypsa_app.backend.services.charts.render import member_label
+
+    assert member_label(_compare(labels={"m0.nc": "base"}), "m1.nc") is None
+    assert member_label(_compare(), "m0.nc") is None
+
+
+def test_unknown_label_key_is_refused() -> None:
+    with pytest.raises(UnprocessableError, match=r"other\.nc"):
+        parse_definition(_compare(labels={"other.nc": "x"}))
+    parse_definition(_compare(labels={"./m1.nc": "x"}))
+
+
+def test_fingerprint_differs_with_labels_only() -> None:
+    from pypsa_app.backend.services.boards.merge import fingerprint
+
+    plain = _compare()
+    assert fingerprint(plain) != fingerprint(_compare(labels={"m0.nc": "a"}))
+    assert fingerprint(_compare(labels={"m0.nc": "a"})) != fingerprint(
+        _compare(labels={"m0.nc": "b"})
+    )

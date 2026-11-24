@@ -324,6 +324,7 @@
   "facet": null,
   "fold": null,
   "form": "dots",
+  "labels": null,
   "networks": [
    "network-a",
    "network-b",

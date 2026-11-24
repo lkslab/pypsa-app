@@ -1668,7 +1668,10 @@
          "NO_GENERATOR",
          "ONE_TOTAL",
          "TOO_MANY_PERIODS",
-         "NO_TIME_AXIS"
+         "NO_TIME_AXIS",
+         "FEW_MEMBERS",
+         "TOO_MANY_MEMBERS",
+         "STOCHASTIC"
         ],
         "type": "string"
        },
@@ -2410,6 +2413,21 @@
       ],
       "title": "Form",
       "type": "string"
+     },
+     "labels": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Display names of members by network id; a member missing here keeps its record name.",
+      "title": "Labels"
      },
      "networks": {
       "items": {
@@ -6591,6 +6609,10 @@
       "title": "Solved",
       "type": "boolean"
      },
+     "stochastic": {
+      "title": "Stochastic",
+      "type": "boolean"
+     },
      "storage_carriers": {
       "items": {
        "type": "string"
@@ -6605,6 +6627,7 @@
     },
     "required": [
      "solved",
+     "stochastic",
      "multi_period",
      "periods",
      "horizon",
@@ -8494,7 +8517,8 @@
    "ScopeKind": {
     "enum": [
      "network",
-     "run"
+     "run",
+     "compare"
     ],
     "type": "string"
    },
@@ -13318,7 +13342,8 @@
       "schema": {
        "enum": [
         "network",
-        "run"
+        "run",
+        "compare"
        ],
        "title": "Scope Kind",
        "type": "string"
@@ -13386,7 +13411,8 @@
       "schema": {
        "enum": [
         "network",
-        "run"
+        "run",
+        "compare"
        ],
        "title": "Scope Kind",
        "type": "string"
@@ -13463,7 +13489,8 @@
       "schema": {
        "enum": [
         "network",
-        "run"
+        "run",
+        "compare"
        ],
        "title": "Scope Kind",
        "type": "string"

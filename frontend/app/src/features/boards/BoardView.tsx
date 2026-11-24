@@ -24,6 +24,8 @@ const RUN_EMPTY =
   "The assistant draws what this run starts from. Ask it for a figure of the run's inputs."
 const RUN_HELPER = "Figures read the project's current files, as this run's config names them."
 
+const COMPARE_FEW = "This run needs two solved scenarios or horizons to compare."
+
 const SKIP_TEXT: Record<NonNullable<Board["skipped"][number]["skipped"]>, string> = {
   UNSOLVED: "The network is not solved yet.",
   NO_ELECTRICITY: "It has no electricity buses.",
@@ -35,6 +37,9 @@ const SKIP_TEXT: Record<NonNullable<Board["skipped"][number]["skipped"]>, string
   ONE_TOTAL: "Every value is a single total.",
   TOO_MANY_PERIODS: "It has too many investment periods.",
   NO_TIME_AXIS: "It has no time axis.",
+  FEW_MEMBERS: "The run has fewer than two solved scenarios or horizons.",
+  TOO_MANY_MEMBERS: "The run has more than twelve solved networks.",
+  STOCHASTIC: "A member is a stochastic network.",
 }
 
 /** The skip reasons in words, the unsolved one first, each once. */
@@ -128,6 +133,7 @@ export function BoardView({
 
   if (board.figures.length === 0) {
     const reasons = kind === "run" ? [RUN_EMPTY] : skipReasons(board.skipped)
+    const fewMembers = kind === "compare" && board.skipped.some((s) => s.skipped === "FEW_MEMBERS")
     const mapHref =
       kind === "network"
         ? tabHref({ kind: "network", path: scopeId, projectId }, { section: "map" })
@@ -141,9 +147,13 @@ export function BoardView({
             <EmptyDescription>
               {reasons.length === 0
                 ? "Nothing to show."
-                : reasons.length === 1
-                  ? reasons[0]
-                  : "Nothing could be drawn for this network:"}
+                : fewMembers
+                  ? COMPARE_FEW
+                  : reasons.length === 1
+                    ? reasons[0]
+                    : kind === "compare"
+                      ? "Nothing could be drawn for this comparison:"
+                      : "Nothing could be drawn for this network:"}
             </EmptyDescription>
           </EmptyHeader>
           {(reasons.length > 1 || mapHref || kind === "run") && (

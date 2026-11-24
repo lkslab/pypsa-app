@@ -38,6 +38,7 @@ from tests.support.agent_services import (
     stub_service,
     stub_workflow,
 )
+from tests.support.networks import stamp_run_record
 
 RUN_ID = "11111111-2222-3333-4444-555555555555"
 MONITOR_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
@@ -260,6 +261,34 @@ async def test_get_run_status_lists_the_runs_board(
     assert result["board"] == [
         {"entry_id": str(row.id), "title": "Grid", "origin": "asked"}
     ]
+
+
+async def test_get_run_status_lists_the_compare_members_and_board(
+    deps: TurnDeps,
+    project_row: Project,
+    board_run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _view(monkeypatch, status="COMPLETED")
+    for i in range(2):
+        stamp_run_record(project_row, board_run, f"m{i}.nc", name=f"m{i}")
+
+    result = await runs_tools.get_run_status(run_context(deps), RUN_ID)
+
+    members = result["compare"]["members"]
+    assert [m["label"] for m in members] == ["m0", "m1"]
+    assert all(m["scenario"] is None and m["horizon"] is None for m in members)
+    assert [f["title"] for f in result["compare"]["board"]]
+
+
+async def test_get_run_status_of_a_live_run_has_no_compare_section(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _view(monkeypatch, status="RUNNING")
+
+    result = await runs_tools.get_run_status(run_context(deps), RUN_ID)
+
+    assert "compare" not in result
 
 
 async def test_get_run_status_fails_when_the_board_read_fails(
