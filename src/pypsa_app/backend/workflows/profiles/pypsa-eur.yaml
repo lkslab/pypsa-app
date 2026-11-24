@@ -1,7 +1,7 @@
 id: pypsa-eur
 display_name: PyPSA-Eur
 repo_url: https://github.com/lkslab/pypsa-eur
-pinned_ref: c45e051d536487a3299fe7d87b077b8804e16284
+pinned_ref: 8ac32b87db61256db24d133791ed13fa101bb68f
 # ISO 4217 code of the model's costs, lettered onto charts in place of `currency`.
 currency: EUR
 # Workdir-relative directories, trailing slash, that the workflow retrieves
@@ -24,6 +24,7 @@ run:
   - "resources/{run_dir}networks/composed_{planning_horizons}.nc"
   - "results/{run_dir}networks/solved_{planning_horizons}.nc"
   - cell_capacity_factors
+  - availability_rasters
   verify:
     prepared: "resources/{run_dir}networks/composed_{planning_horizons}.nc"
     solved: "results/{run_dir}networks/solved_{planning_horizons}.nc"
