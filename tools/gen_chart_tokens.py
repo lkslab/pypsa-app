@@ -19,7 +19,7 @@ ROOT = Path(__file__).parent.parent
 TOKENS = ROOT / "frontend" / "app" / "src" / "lib" / "registry" / "chart-tokens.json"
 SOURCE = (
     "pypsa-eur config/plotting.default.yaml (tech_colors, nice_names) "
-    "at the workflows/pypsa-eur pointer"
+    "at the pypsa-eur profile's pinned_ref"
 )
 
 HEX = re.compile(r"#[0-9a-fA-F]{6}")

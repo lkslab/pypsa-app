@@ -93,7 +93,7 @@ RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
 COPY --chown=appuser:appuser alembic.ini ./
 
 # The image must never ship without the SPA or the assistant's knowledge base
-# (the submodule under src/pypsa_app/knowledge; the image carries only the read
+# (src/pypsa_app/knowledge, fetched by `make deps`; the image carries only the read
 # set of the tree, see .dockerignore); fail the build if either is missing.
 RUN test -f /app/src/pypsa_app/backend/static/app/index.html \
     && test -d /app/src/pypsa_app/knowledge/topics

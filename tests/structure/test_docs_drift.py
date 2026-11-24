@@ -74,7 +74,7 @@ ALLOWED: dict[str, dict[str, str]] = {
     "docs/dev/development.md": {
         "LukasFrankenQ/pypsa-eur": "repository slug",
         "lkslab/zygon-knowledge": "repository slug",
-        "CLAUDE.md": "in the knowledge submodule",
+        "CLAUDE.md": "in the fetched knowledge tree",
         "design/banned-classes": "oxlint rule id",
     },
     "docs/backends.md": {

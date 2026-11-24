@@ -1,0 +1,11 @@
+# Trees `make deps` (scripts/fetch_pins.py) fetches into this checkout.
+
+[[pin]]
+path = "src/pypsa_app/knowledge"
+url = "https://github.com/lkslab/zygon-knowledge.git"
+sha = "d67da69cf70d8fcfd3b47c9007314fa8e7a85486"
+
+# The workflow profile's `repo_url` + `pinned_ref` are the only pin of the fork.
+[[pin]]
+path = "workflows/pypsa-eur"
+profile = "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"

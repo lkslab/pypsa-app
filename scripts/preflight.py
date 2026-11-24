@@ -6,7 +6,7 @@ Alembic revision, a provider not re-set after a recreate, a leftover snakemake
 lock, an instance already on the port, a stale vite bundle. This script
 checks them all, read-only, and prints one table: group, check, status,
 expected against actual, and the fix. It never writes a file, moves a
-database, checks out a submodule or costs a model token; `--ssh` is the one
+database, fetches a pinned tree or costs a model token; `--ssh` is the one
 network probe.
 
 Two groups: `repo` (the pins, the knowledge tree, the
@@ -27,6 +27,7 @@ Exit 0 when nothing blocks, 1 otherwise. `warn` rows never fail the run.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -93,8 +94,7 @@ class Instance:
 
 
 PROFILE_SOURCE = "profile pinned_ref"
-GITLINK_SOURCE = f"gitlink {FORK_REL}"
-NAMED_SOURCES = (PROFILE_SOURCE, GITLINK_SOURCE)
+NAMED_SOURCES = (PROFILE_SOURCE,)
 
 
 @dataclass(frozen=True)
@@ -194,13 +194,18 @@ def git(args: list[str], cwd: Path, *, strip: bool = True) -> str | None:
     return proc.stdout.strip() if strip else proc.stdout
 
 
-def gitlink(repo: Path, rel: str) -> str | None:
-    """The commit the superproject records for the submodule at `rel`."""
-    out = git(["ls-tree", "HEAD", rel], repo)
-    if not out:
-        return None
-    parts = out.split()
-    return parts[2] if len(parts) >= 3 and parts[1] == "commit" else None  # noqa: PLR2004
+def pinned_sha(repo: Path, rel: str) -> str | None:
+    """The sha `pins.toml` in `repo` pins `rel` to, None when `rel` is unpinned."""
+    path = Path(__file__).resolve().parent / "fetch_pins.py"
+    spec = importlib.util.spec_from_file_location("fetch_pins", path)
+    if spec is None or spec.loader is None:
+        msg = f"cannot load {path}"
+        raise ImportError(msg)
+    fetch_pins = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = fetch_pins  # dataclasses look the module up
+    spec.loader.exec_module(fetch_pins)
+    pins = fetch_pins.read_pins(repo)
+    return next((p.sha for p in pins if p.path == rel), None)
 
 
 def short(sha: str | None) -> str:
@@ -222,7 +227,7 @@ def read_dotenv(path: Path) -> dict[str, str]:
 
 
 def knowledge_root(repo: Path, dotenv: dict[str, str], environ: dict[str, str]) -> Path:
-    """The tree the app reads: `KNOWLEDGE_DIR` (env over .env), else the submodule."""
+    """The tree the app reads: `KNOWLEDGE_DIR` (env over .env), else the fetched one."""
     raw = environ.get("KNOWLEDGE_DIR") or dotenv.get("KNOWLEDGE_DIR")
     if raw:
         return Path(raw).expanduser().resolve()
@@ -247,8 +252,7 @@ def _card_sources(knowledge: Path) -> list[PinSource]:
 def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
     """Every pypsa-eur commit the repo and the knowledge tree record.
 
-    The gitlink is read from the git tree, so the fork needs no checkout. A
-    malformed profile raises `ValueError`.
+    Needs no fork checkout. A malformed profile raises `ValueError`.
     """
     from pypsa_app.backend.workflows.profile import load_profiles  # noqa: PLC0415
 
@@ -258,7 +262,6 @@ def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
     )
     sources = (
         PinSource(PROFILE_SOURCE, profile.pinned_ref if profile else None),
-        PinSource(GITLINK_SOURCE, gitlink(repo, FORK_REL)),
         *_card_sources(knowledge),
     )
     return PinTrio(profile.pinned_ref if profile else None, sources)
@@ -478,30 +481,19 @@ def newest_mtime(paths: list[Path]) -> float:
 def check_fork(ctx: Ctx) -> None:
     fork = ctx.repo / FORK_REL
     trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
-    link = trio.source(GITLINK_SOURCE).sha
     pin = trio.pinned_ref
-    ctx.add(
-        "repo",
-        "fork pin",
-        OK if link and link == pin else BLOCK,
-        f"gitlink {FORK_REL} == profiles/pypsa-eur.yaml pinned_ref",
-        f"gitlink {short(link)}, pinned_ref {short(pin)}",
-        ""
-        if link and link == pin
-        else "bump one of them: the gitlink and `pinned_ref` ship together",
-    )
     head = git(["rev-parse", "HEAD"], fork)
     dirty = git(["status", "--porcelain"], fork)
     unpushed = git(["rev-list", "--count", "origin/dev..HEAD"], fork)
     pieces = [f"checkout {short(head)}"]
     status = OK
     fix = ""
-    if head and link and head != link:
+    if head and pin and head != pin:
         status = WARN
-        pieces.append(f"differs from gitlink {short(link)}")
+        pieces.append(f"differs from pinned_ref {short(pin)}")
         fix = (
             "a run clones the pin, so this only affects tests and the hub dry run; "
-            "commit the gitlink move or leave it for the session that made it"
+            "`make deps` moves a clean checkout to the pin"
         )
     if dirty:
         status = WARN
@@ -516,29 +508,29 @@ def check_fork(ctx: Ctx) -> None:
         "repo",
         "fork checkout",
         status,
-        "checkout == gitlink, clean, pushed",
+        "checkout == profiles/pypsa-eur.yaml pinned_ref, clean, pushed",
         ", ".join(pieces),
         fix,
     )
 
 
 def check_knowledge_tree(ctx: Ctx) -> None:
-    link = gitlink(ctx.repo, KNOWLEDGE_REL)
+    link = pinned_sha(ctx.repo, KNOWLEDGE_REL)
     root = ctx.knowledge
     bundled = root == (ctx.repo / KNOWLEDGE_REL)
     head = git(["rev-parse", "HEAD"], root)
     branch = git(["rev-parse", "--abbrev-ref", "HEAD"], root)
-    where = "the submodule" if bundled else f"KNOWLEDGE_DIR {root}"
-    pieces = [f"{where} at {short(head)} ({branch})", f"gitlink {short(link)}"]
+    where = "the fetched tree" if bundled else f"KNOWLEDGE_DIR {root}"
+    pieces = [f"{where} at {short(head)} ({branch})", f"pin {short(link)}"]
     status = OK
     fix = ""
     if head and link and head != link:
         status = WARN
         behind = git(["rev-list", "--count", f"{link}..HEAD"], root)
-        pieces.append(f"{behind or '?'} commits ahead of the gitlink")
+        pieces.append(f"{behind or '?'} commits ahead of the pin")
         fix = (
-            f"the app reads {where}; ship it with "
-            f"`git -C {KNOWLEDGE_REL} checkout {short(head)}` + commit the gitlink"
+            f"the app reads {where}; ship it by bumping `sha` in pins.toml"
+            f" to {head}, or `make deps` to go back to the pin"
         )
     dirty = git(["status", "--porcelain"], root)
     if dirty:
@@ -557,7 +549,7 @@ def check_knowledge_tree(ctx: Ctx) -> None:
         "repo",
         "knowledge tree",
         status,
-        "gitlink == the tree the app reads, clean, pushed",
+        "pins.toml sha == the tree the app reads, clean, pushed",
         ", ".join(pieces),
         fix,
     )
@@ -567,9 +559,7 @@ def check_knowledge_anchor(ctx: Ctx) -> None:
     from knowledge import MODELS, Knowledge, KnowledgeError  # noqa: PLC0415
 
     trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
-    off = [
-        s for s in trio.disagreeing if s.name not in (PROFILE_SOURCE, GITLINK_SOURCE)
-    ]
+    off = [s for s in trio.disagreeing if s.name not in NAMED_SOURCES]
     ctx.add(
         "repo",
         "knowledge anchor",

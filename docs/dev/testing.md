@@ -64,7 +64,7 @@ benchmark and not slow'"`, so a plain `uv run pytest` skips those five and an un
 | `integration` | talks to the running compose stack | `make test-stack-up`; excluded by default |
 | `eval` | runs a real model | `EVAL_MODEL_URL`; excluded by default |
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
-| `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
+| `knowledge` | reads the real zygon-knowledge tree | the tree fetched with `make deps` |
 | `slurm` | needs the Slurm fixture container | a stack booted with `STACK=slurm` |
 | `scale` | statistics over a full-year hourly record | nightly workflow (`make test-scale`); excluded by default |
 | `benchmark` | timed read-path cases with budgets | nightly workflow (`make bench`), serial; excluded by default |

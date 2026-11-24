@@ -1,11 +1,10 @@
 """Workflow profiles: which model ids map to a repo, pinned ref and run data.
 
-The pypsa-eur `pinned_ref` is checked against the submodule gitlink, and
-skipped when the checkout has none (e.g. an sdist build).
+Checks that read the pypsa-eur tree skip when `workflows/pypsa-eur` is not
+fetched (`make deps`).
 """
 
 import json
-import subprocess
 import tomllib
 from pathlib import Path
 
@@ -35,21 +34,6 @@ PYPSA_EUR_PIXI = EUR_ROOT / "pixi.toml"
 FIXTURE_PIXI = (
     REPO_ROOT / "tests" / "integration" / "fixtures" / "workflow" / "pixi.toml"
 )
-
-
-def _submodule_pin() -> str | None:
-    result = subprocess.run(
-        ["git", "ls-tree", "HEAD", "workflows/pypsa-eur"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    # "160000 commit <sha>\tworkflows/pypsa-eur"
-    fields = result.stdout.strip().split()
-    return fields[2] if len(fields) >= 3 else None
 
 
 def _read_snakemake_pin(path: Path) -> tuple[str, str]:
@@ -195,18 +179,9 @@ def test_load_profiles_rejects_malformed_yaml(tmp_path: Path) -> None:
         load_profiles(tmp_path)
 
 
-def test_pinned_ref_matches_the_submodule_gitlink() -> None:
-    pin = _submodule_pin()
-    if pin is None:
-        pytest.skip("no git checkout with the workflows/pypsa-eur gitlink")
-    profile = get_profile("pypsa-eur")
-    assert profile is not None
-    assert profile.pinned_ref == pin
-
-
 def test_fixture_snakemake_matches_the_pypsa_eur_pin() -> None:
     if not PYPSA_EUR_PIXI.exists():
-        pytest.skip("workflows/pypsa-eur submodule not initialised")
+        pytest.skip("workflows/pypsa-eur not fetched (make deps)")
     production = _read_snakemake_pin(PYPSA_EUR_PIXI)
     fixture = _read_snakemake_pin(FIXTURE_PIXI)
     assert fixture == production, (
@@ -216,7 +191,7 @@ def test_fixture_snakemake_matches_the_pypsa_eur_pin() -> None:
     )
 
 
-def test_fixture_snakemake_pin_check_skips_without_the_submodule(
+def test_fixture_snakemake_pin_check_skips_without_the_fork(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(
@@ -277,7 +252,7 @@ def test_specs_config_paths_exist_in_the_workflow(profile_id: str) -> None:
     root = REPO_ROOT / "workflows" / profile.id
     schema_file = profile.config.schema_file
     if schema_file is None or not (root / schema_file).is_file():
-        pytest.skip(f"{profile.id} submodule not checked out")
+        pytest.skip(f"workflows/{profile.id} not fetched (make deps)")
     schema = json.loads((root / schema_file).read_text())
     rel = first_present(root, profile.config.defaults)
     assert rel is not None, f"{profile.id}: no default config under {root}"
