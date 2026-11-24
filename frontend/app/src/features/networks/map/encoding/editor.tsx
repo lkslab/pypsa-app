@@ -160,7 +160,7 @@ function ColormapSelect({
   )
 }
 
-/** A labeled switch row. Wraps the switch in the label so its accessible name comes from the text, matching LogViewer's Wrap/Autoscroll switches. */
+/** A switch row whose accessible name comes from its label text. */
 function SwitchRow({
   label,
   checked,

@@ -51,14 +51,22 @@ describe("RunPage sections", () => {
     setup()
     await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs).toEqual(["Overview", "Inputs", "Compare", "Jobs", "Logs", "Outputs", "Config"])
+    expect(tabs).toEqual([
+      "Overview",
+      "Inputs",
+      "Compare",
+      "Jobs",
+      "Execution",
+      "Outputs",
+      "Config",
+    ])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
   })
 
-  it("lands a live run on Logs", async () => {
+  it("lands a live run on Execution", async () => {
     setup()
     await loaded()
-    expect(screen.getByRole("tab", { name: /logs/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: /execution/i })).toHaveAttribute("aria-selected", "true")
   })
 
   it("lands a finished run on Overview", async () => {
@@ -129,33 +137,34 @@ describe("RunPage sections", () => {
     expect(screen.getByRole("tab", { name: /outputs/i })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("keeps a log filter across a switch to Jobs and back, the tab holding the logs section throughout", async () => {
+  it("keeps a picked job and an open panel across a switch to Outputs and back", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
-    setup() // a live run, defaulting to Logs
+    setup() // a live run, defaulting to Execution
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     await loaded()
 
-    await userEvent.type(screen.getByPlaceholderText("Filter lines…"), "solve")
+    await userEvent.click(await screen.findByRole("button", { name: /^per_sample.*\(job 1\)/ }))
+    expect(screen.getByRole("button", { name: "Close log" })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("tab", { name: /jobs/i }))
-    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
+    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
+    await userEvent.click(screen.getByRole("tab", { name: /execution/i }))
 
-    expect(screen.getByPlaceholderText("Filter lines…")).toHaveValue("solve")
-    expect(tabState()).toMatchObject({ section: "logs" })
+    expect(await screen.findByRole("button", { name: "Close log" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^per_sample.*\(job 1\)/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
   })
 
-  it("resets Autoscroll to on when returning to Logs after switching it off", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup() // a live run, defaulting to Logs
+  it("opens a field-free link to execution without a selection", async () => {
+    setup({ runOverrides: { status: "COMPLETED" }, state: { section: "execution" } })
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     await loaded()
 
-    await userEvent.click(screen.getByRole("switch", { name: "Autoscroll" }))
-    expect(screen.getByRole("switch", { name: "Autoscroll" })).not.toBeChecked()
-
-    await userEvent.click(screen.getByRole("tab", { name: /jobs/i }))
-    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
-
-    expect(screen.getByRole("switch", { name: "Autoscroll" })).toBeChecked()
+    expect(await screen.findByRole("button", { name: /^per_sample.*\(job 1\)/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    )
+    expect(screen.queryByRole("button", { name: "Close log" })).not.toBeInTheDocument()
   })
 })

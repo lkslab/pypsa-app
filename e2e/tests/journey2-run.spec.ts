@@ -146,7 +146,7 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
 
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/runs/${runId}`))
 
-  // A live run opens on Logs, the finished one on Overview.
+  // A live run opens on Execution, the finished one on Overview.
   await page.getByRole("tab", { name: "Overview" }).click()
 
   const status = runStatusGlyph(page)

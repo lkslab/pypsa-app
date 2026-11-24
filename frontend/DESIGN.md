@@ -14,7 +14,7 @@ defines or exemplifies it.
   set directly in CSS rather than the Tailwind scale above (`.report-title`,
   `.report-doc .ProseMirror h2`/`h3`/`p` in `src/index.css`).
 - Weights: `font-semibold` page titles, `font-medium` emphasis and headers, regular body. Hierarchy descends
-  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/detail/LogViewer.tsx`).
+  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/detail/LogPanel.tsx`).
 - Spacing: Tailwind 4px grid only. No arbitrary `[Npx]` sizes; `h-[22px]` is `h-6`, `[35px]` is `h-9`.
   Page container `px-6 py-10 gap-8` (`features/projects/ProjectsListPage.tsx`), sections `gap-8`, inside a
   block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`workspace/Toolbar.tsx`).

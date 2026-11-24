@@ -29,6 +29,7 @@ export const runKeys = {
   detail: (id: string | undefined) => ["run", id] as const,
   jobs: (id: string | undefined) => ["run", id, "jobs"] as const,
   config: (id: string | undefined) => ["run", id, "config"] as const,
+  logText: (id: string | undefined) => ["run", id, "log-text"] as const,
   configDeviations: (id: string | undefined) => ["run", id, "config-deviations"] as const,
 }
 
@@ -161,6 +162,28 @@ export function useRunJobs(id: string | undefined, live: boolean, opts?: ReadOpt
   }, [live])
 
   return query
+}
+
+/** A finished run's whole console log, dropped from the cache on close because it can be large. */
+export const runLogTextQuery = (id: string | undefined) =>
+  queryOptions({
+    queryKey: runKeys.logText(id),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/v1/runs/{run_id}/logs", {
+          signal,
+          params: { path: { run_id: id! }, query: { format: "text" } },
+          parseAs: "text",
+        }),
+      ) as unknown as string,
+    enabled: !!id,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+
+export function useRunLogText(id: string | undefined, enabled: boolean) {
+  const query = runLogTextQuery(id)
+  return useQuery({ ...query, enabled: !!id && enabled })
 }
 
 /**

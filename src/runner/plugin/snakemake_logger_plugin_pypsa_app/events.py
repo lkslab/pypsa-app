@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # What `scheduler_job_id` can hold: a Slurm job id or an array task `N_M`.
 EXTERNAL_JOBID = re.compile(r"[0-9]+(_[0-9]+)?")
@@ -57,6 +57,8 @@ class JobInfo(_Event):
     resources: dict[str, Any] | None
     threads: int | None
     shellcmd: str | None
+    input: list[str]
+    output: list[str]
     log: list[str]
     benchmark: str | None
     reason: str | None

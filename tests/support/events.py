@@ -38,6 +38,8 @@ def job_info(jobid: int, rule: str = "solve", **fields: Any) -> JobInfo:
         "resources": None,
         "threads": None,
         "shellcmd": None,
+        "input": [],
+        "output": [],
         "log": [],
         "benchmark": None,
         "reason": None,

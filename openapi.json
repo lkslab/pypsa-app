@@ -7708,6 +7708,13 @@
       ],
       "title": "Traceback"
      },
+     "upstream": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Upstream",
+      "type": "array"
+     },
      "wall_seconds": {
       "anyOf": [
        {

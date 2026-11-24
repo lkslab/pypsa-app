@@ -110,6 +110,8 @@ def _job_info(record: LogRecord) -> JobInfo:
         resources=_to_jsonsafe(_attr(record, "resources")),
         threads=_attr(record, "threads"),
         shellcmd=_attr(record, "shellcmd"),
+        input=[str(p) for p in _attr(record, "input") or []],
+        output=[str(p) for p in _attr(record, "output") or []],
         log=[str(item) for item in _attr(record, "log") or []],
         benchmark=_text(_attr(record, "benchmark")),
         reason=_text(_attr(record, "reason")),
