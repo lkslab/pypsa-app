@@ -658,11 +658,16 @@ class SankeyLink(BaseModel):
 
 
 class SankeyData(BaseModel):
-    """Nodes in first-seen edge order and links by descending value."""
+    """Nodes in first-seen edge order, links and returns by descending value.
+
+    `returns` are the edges cut to break loops, with their real target; the
+    client draws them as return pipes.
+    """
 
     kind: Literal["sankey"] = "sankey"
     nodes: list[SankeyNode]
     links: list[SankeyLink]
+    returns: list[SankeyLink] = Field(default_factory=list)
 
 
 class TreeNode(BaseModel):
@@ -702,12 +707,27 @@ class GraphEdge(BaseModel):
     bus_carrier: str
 
 
+class GraphSector(BaseModel):
+    """A sector's region: an axis-aligned ellipse in the nodes' coordinates."""
+
+    name: Sector
+    cx: float
+    cy: float
+    rx: float
+    ry: float
+
+
 class GraphData(BaseModel):
-    """A laid-out graph: nodes with positions in layout units and its edges."""
+    """A laid-out graph: nodes with positions in layout units and its edges.
+
+    `sectors` holds one ellipse per sector when the graph spans two or more, else
+    nothing.
+    """
 
     kind: Literal["graph"] = "graph"
     nodes: list[GraphNode]
     edges: list[GraphEdge]
+    sectors: list[GraphSector] = Field(default_factory=list)
 
 
 class PieSlice(BaseModel):

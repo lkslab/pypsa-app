@@ -1,0 +1,155 @@
+{
+ "carriers": {
+  "electricity-Carrier": {
+   "color": "grey",
+   "nice_name": null
+  },
+  "electrolysis": {
+   "color": "magenta",
+   "nice_name": null
+  },
+  "hydrogen-Carrier": {
+   "color": "grey",
+   "nice_name": null
+  },
+  "solar": {
+   "color": "gold",
+   "nice_name": null
+  },
+  "turbine": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "dodgerblue",
+   "nice_name": null
+  }
+ },
+ "credit": null,
+ "data": {
+  "kind": "sankey",
+  "links": [
+   {
+    "carrier": "unassigned",
+    "source": "electricity-Carrier",
+    "target": "unassigned",
+    "value": 66266089.12
+   },
+   {
+    "carrier": "wind",
+    "source": "wind",
+    "target": "electricity-Carrier",
+    "value": 52490215.97
+   },
+   {
+    "carrier": "solar",
+    "source": "solar",
+    "target": "electricity-Carrier",
+    "value": 25827310.7
+   },
+   {
+    "carrier": "electrolysis",
+    "source": "electricity-Carrier",
+    "target": "electrolysis",
+    "value": 15295140.12
+   },
+   {
+    "carrier": "electrolysis",
+    "source": "electrolysis",
+    "target": "hydrogen-Carrier",
+    "value": 9508988.61
+   },
+   {
+    "carrier": "turbine",
+    "source": "hydrogen-Carrier",
+    "target": "turbine",
+    "value": 9508988.61
+   }
+  ],
+  "nodes": [
+   {
+    "dimension": "bus_carrier",
+    "id": "electricity-Carrier",
+    "name": "electricity-Carrier"
+   },
+   {
+    "dimension": "carrier",
+    "id": "electrolysis",
+    "name": "electrolysis"
+   },
+   {
+    "dimension": "bus_carrier",
+    "id": "hydrogen-Carrier",
+    "name": "hydrogen-Carrier"
+   },
+   {
+    "dimension": "carrier",
+    "id": "turbine",
+    "name": "turbine"
+   },
+   {
+    "dimension": "carrier",
+    "id": "solar",
+    "name": "solar"
+   },
+   {
+    "dimension": "carrier",
+    "id": "wind",
+    "name": "wind"
+   },
+   {
+    "dimension": "carrier",
+    "id": "unassigned",
+    "name": "unassigned"
+   }
+  ],
+  "returns": [
+   {
+    "carrier": "turbine",
+    "source": "turbine",
+    "target": "electricity-Carrier",
+    "value": 3898685.33
+   }
+  ]
+ },
+ "definition": {
+  "form": "sankey",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "threshold": 0.01,
+   "window": null
+  },
+  "source": "sankey"
+ },
+ "directive": "::chart{source=\"sankey\" form=\"sankey\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "3 flows under 1.0% of the total flow left out (845,000)",
+   "loop broken at Turbine -> Electricity (3,900,000), drawn as a return pipe below the diagram"
+  ],
+  "panels": 1,
+  "points": 6,
+  "series": null,
+  "series_count": 7,
+  "unit": null,
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "3 flows under 1.0% of the total flow left out (845,000)",
+  "loop broken at Turbine -> Electricity (3,900,000), drawn as a return pipe below the diagram"
+ ],
+ "ordinal": false,
+ "reference": null,
+ "title": "Sankey",
+ "unit": null
+}

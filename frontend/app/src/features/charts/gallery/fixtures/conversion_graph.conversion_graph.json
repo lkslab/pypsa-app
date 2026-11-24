@@ -103,72 +103,88 @@
     "id": "electricity-Carrier",
     "kind": "bus",
     "name": "electricity-Carrier",
-    "x": 0.5056,
-    "y": -0.1028
+    "x": -91.2976,
+    "y": 0.0
    },
    {
     "dimension": "bus_carrier",
     "id": "hydrogen-Carrier",
     "kind": "bus",
     "name": "hydrogen-Carrier",
-    "x": 1.3031,
-    "y": 0.2802
+    "x": 97.1023,
+    "y": -0.0019
    },
    {
     "dimension": "carrier",
     "id": "electrolysis",
     "kind": "link",
     "name": "electrolysis",
-    "x": 1.0222,
-    "y": -0.1114
+    "x": 96.5814,
+    "y": 57.9994
    },
    {
     "dimension": "carrier",
     "id": "turbine",
     "kind": "link",
     "name": "turbine",
-    "x": 0.8219,
-    "y": 0.3058
+    "x": -44.3746,
+    "y": 34.0916
    },
    {
     "dimension": "carrier",
     "id": "load shedding",
     "kind": "generator",
     "name": "load shedding",
-    "x": 0.2197,
-    "y": 0.3393
+    "x": -109.2206,
+    "y": 55.1613
    },
    {
     "dimension": "carrier",
     "id": "solar",
     "kind": "generator",
     "name": "solar",
-    "x": 0.0,
-    "y": -0.0735
+    "x": -149.2976,
+    "y": 0.0
    },
    {
     "dimension": "carrier",
     "id": "wind",
     "kind": "generator",
     "name": "wind",
-    "x": 0.2123,
-    "y": -0.5157
+    "x": -109.2206,
+    "y": -55.1613
    },
    {
     "dimension": "carrier",
     "id": "battery storage",
     "kind": "storage",
     "name": "battery storage",
-    "x": 0.6719,
-    "y": -0.6023
+    "x": -44.3746,
+    "y": -34.0916
    },
    {
     "dimension": "carrier",
     "id": "hydrogen storage",
     "kind": "storage",
     "name": "hydrogen storage",
-    "x": 1.7196,
-    "y": 0.4802
+    "x": 96.5699,
+    "y": -57.9994
+   }
+  ],
+  "sectors": [
+   {
+    "cx": -96.8361,
+    "cy": 0.0,
+    "name": "Power",
+    "rx": 91.6722,
+    "ry": 94.846
+   },
+   {
+    "cx": 96.8361,
+    "cy": 0.0,
+    "name": "Hydrogen",
+    "rx": 48.0,
+    "ry": 112.0236
    }
   ]
  },

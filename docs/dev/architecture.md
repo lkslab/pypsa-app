@@ -515,6 +515,7 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 - `geometry.py`: The `geometry` source: vector features drawn as polygons, points or lines.
 - `grid.py`: The `grid` source: a gridded NetCDF variable drawn as cells.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
+- `sector_layout.py`: The two-pass layout of a conversion graph that spans several sectors.
 - `statistics.py`: The `statistics` source: any statistics query, as a table in one of six forms.
 - `table.py`: The `table` source: a CSV or NetCDF input file as a cartesian table.
 

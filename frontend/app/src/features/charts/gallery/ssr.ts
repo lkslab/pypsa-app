@@ -17,11 +17,11 @@ async function ensureBasemap(payload: ChartRenderResponse): Promise<void> {
   if (payload.data.kind === "geo") await registerBasemap(payload.data.basemap)
 }
 
-export async function renderFixtureSvg(
+export async function renderFixture(
   payload: ChartRenderResponse,
   mode: "light" | "dark",
   width = 900,
-): Promise<string> {
+): Promise<{ svg: string; graphic: unknown }> {
   await ensureBasemap(payload)
   const isDark = mode === "dark"
   const compiled = compileChart(payload, { width, isDark, style: chartStyle(payload, isDark) })
@@ -33,14 +33,26 @@ export async function renderFixtureSvg(
     width,
     height: compiled.height,
   })
+  let dispose: (() => void) | undefined
   try {
     instance.setOption({
       ...compiled.option,
       animation: false,
       backgroundColor: chartTheme(isDark).surface,
     })
-    return instance.renderToSVGString()
+    dispose = compiled.afterRender?.(instance)
+    const svg = instance.renderToSVGString()
+    return { svg, graphic: (instance.getOption() as { graphic?: unknown }).graphic }
   } finally {
+    dispose?.()
     instance.dispose()
   }
+}
+
+export async function renderFixtureSvg(
+  payload: ChartRenderResponse,
+  mode: "light" | "dark",
+  width = 900,
+): Promise<string> {
+  return (await renderFixture(payload, mode, width)).svg
 }

@@ -76,25 +76,82 @@ describe("EChart", () => {
     expect(onInit).toHaveBeenLastCalledWith(null)
   })
 
-  it("fires onOptionSet only after setOption has applied the option", async () => {
+  it("runs afterRender only after setOption has applied the option", async () => {
     const calls: string[] = []
     setOption.mockImplementation(() => calls.push("setOption"))
-    const onOptionSet = vi.fn(() => calls.push("onOptionSet"))
-    render(<EChart option={{ series: [] }} onOptionSet={onOptionSet} />)
+    const afterRender = vi.fn(() => {
+      calls.push("afterRender")
+      return () => {}
+    })
+    render(<EChart option={{ series: [] }} afterRender={afterRender} />)
 
     await waitFor(() =>
-      expect(onOptionSet).toHaveBeenCalledWith(expect.objectContaining({ setOption })),
+      expect(afterRender).toHaveBeenCalledWith(expect.objectContaining({ setOption })),
     )
-    expect(calls).toEqual(["setOption", "onOptionSet"])
+    expect(calls).toEqual(["setOption", "afterRender"])
   })
 
-  it("fires onOptionSet again when the option changes", async () => {
-    const onOptionSet = vi.fn()
-    const { rerender } = render(<EChart option={{ series: [] }} onOptionSet={onOptionSet} />)
-    await waitFor(() => expect(onOptionSet).toHaveBeenCalledTimes(1))
+  it("runs afterRender again on an option change, the previous dispose first", async () => {
+    const calls: string[] = []
+    const afterRender = vi.fn(() => {
+      const n = afterRender.mock.calls.length
+      calls.push(`hook${n}`)
+      return () => calls.push(`dispose${n}`)
+    })
+    const { rerender } = render(<EChart option={{ series: [] }} afterRender={afterRender} />)
+    await waitFor(() => expect(afterRender).toHaveBeenCalledTimes(1))
 
-    rerender(<EChart option={{ series: [{ type: "line" }] }} onOptionSet={onOptionSet} />)
+    rerender(<EChart option={{ series: [{ type: "line" }] }} afterRender={afterRender} />)
 
-    await waitFor(() => expect(onOptionSet).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(afterRender).toHaveBeenCalledTimes(2))
+    expect(calls).toEqual(["hook1", "dispose1", "hook2"])
+  })
+
+  it("runs the dispose and then the hook again on a resize", async () => {
+    const calls: string[] = []
+    const afterRender = vi.fn(() => {
+      const n = afterRender.mock.calls.length
+      calls.push(`hook${n}`)
+      return () => calls.push(`dispose${n}`)
+    })
+    let fire: () => void = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          fire = cb
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    try {
+      render(<EChart option={{ series: [] }} afterRender={afterRender} />)
+      await waitFor(() => expect(afterRender).toHaveBeenCalledTimes(1))
+
+      fire()
+
+      expect(resize).toHaveBeenCalled()
+      expect(calls).toEqual(["hook1", "dispose1", "hook2"])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("runs the last dispose on unmount, before the chart is disposed", async () => {
+    const calls: string[] = []
+    dispose.mockImplementation(() => calls.push("chart.dispose"))
+    const afterRender = vi.fn(() => () => calls.push("dispose"))
+    const { unmount } = render(<EChart option={{ series: [] }} afterRender={afterRender} />)
+    await waitFor(() => expect(afterRender).toHaveBeenCalledTimes(1))
+
+    unmount()
+
+    expect(calls).toEqual(["dispose", "chart.dispose"])
+  })
+
+  it("no longer takes onOptionSet", () => {
+    // @ts-expect-error onOptionSet was replaced by afterRender
+    render(<EChart option={{ series: [] }} onOptionSet={() => {}} />)
   })
 })

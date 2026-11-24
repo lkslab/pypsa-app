@@ -541,6 +541,7 @@ BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
     "ac_dc_meshed": _loaded("ac_dc_meshed"),
     "storage_hvdc": _loaded("storage_hvdc"),
     "model_energy": _loaded("model_energy"),
+    "sector_coupled": lambda: solved(sector_network(CO2_PRICES[0])),
     "stochastic_network": _stochastic,
     "scigrid_de": _scigrid,
     "multi_period": _multi_period,

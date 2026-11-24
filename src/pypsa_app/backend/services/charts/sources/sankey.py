@@ -35,7 +35,6 @@ _PASSIVE = ("Line", "Transformer")
 _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 # Relative floor under which a value is float noise, not a flow.
 _NOISE = 1e-9
-BACK_TO = "back to "
 
 Row = tuple[str, str, float]
 NodeKey = tuple[str, str]
@@ -82,50 +81,55 @@ def find_cycle(edges: list[Edge]) -> list[Edge] | None:
     return None
 
 
+def _tied(value: float) -> float:
+    """`value` to nine significant digits, so solver noise never orders edges."""
+    return float(f"{value:.9g}")
+
+
 def break_cycles(
     edges: list[Edge],
     unit: str | None = None,
     bus_carriers: frozenset[str] = frozenset(),
-) -> tuple[list[Edge], list[str]]:
-    """`edges` with every loop broken at its weakest edge, and a note per loop.
+) -> tuple[list[Edge], list[Edge], list[str]]:
+    """`edges` split into the kept DAG, the cut edges, and a note per loop.
 
-    The weakest edge `a -> b` is redirected to a leaf `back to b`, so its flow
-    stays drawn and every total stays exact. Ties go to the edge names, so a
-    summation order never decides. Nodes in `bus_carriers` are named as bus
-    carriers in the notes, the others as carriers.
+    Each loop is cut at its weakest edge; the cut keeps its real target so the
+    client draws it as a return pipe. Cuts sharing `(source, target, carrier)`
+    merge by adding their values. Values equal to nine significant digits tie
+    and ties go to the edge names, so float noise below that does not decide;
+    the links and returns sort the same way. Nodes in `bus_carriers` are named
+    as bus carriers in the notes, the others as carriers.
     """
     kept = list(edges)
 
     def shown(node: str) -> str:
         return display_name(node, "bus_carrier" if node in bus_carriers else "carrier")
 
+    returns: list[Edge] = []
     notes: list[str] = []
     while (cycle := find_cycle(kept)) is not None:
-        weakest = min(cycle, key=lambda e: (e.value, e.source, e.target))
-        back = f"{BACK_TO}{weakest.target}"
+        weakest = min(cycle, key=lambda e: (_tied(e.value), e.source, e.target))
         kept.remove(weakest)
+        key = (weakest.source, weakest.target, weakest.carrier)
         twin = next(
             (
-                e
-                for e in kept
-                if (e.source, e.target, e.carrier)
-                == (weakest.source, back, weakest.carrier)
+                i
+                for i, e in enumerate(returns)
+                if (e.source, e.target, e.carrier) == key
             ),
             None,
         )
         if twin is None:
-            kept.append(Edge(weakest.source, back, weakest.value, weakest.carrier))
+            returns.append(weakest)
         else:
-            kept[kept.index(twin)] = Edge(
-                twin.source, back, twin.value + weakest.value, twin.carrier
-            )
+            returns[twin] = Edge(*key[:2], returns[twin].value + weakest.value, key[2])
         notes.append(
             f"loop broken at {shown(weakest.source)} -> "
             f"{shown(weakest.target)} "
             f"({format_quantity(weakest.value, unit)}), "
-            f"drawn as {BACK_TO + shown(weakest.target)!r}"
+            "drawn as a return pipe below the diagram"
         )
-    return kept, notes
+    return kept, returns, notes
 
 
 def sankey_data(
@@ -134,28 +138,33 @@ def sankey_data(
     """The sankey over `edges`, with the notes for the loops it broke.
 
     `node_keys` gives each node's `(dimension, id)`; a node named apart from
-    its carrier (`gas supply`) keeps the raw id, and a `back to X` leaf takes
-    the key of `X`. Nodes sit in the order they first appear in the edges,
-    links run by descending value.
+    its carrier (`gas supply`) keeps the raw id. Nodes sit in the order they
+    first appear in the kept edges, then the returns; links and returns run by
+    descending value.
     """
     bus_carriers = frozenset(
         n for n, (dim, _) in node_keys.items() if dim == "bus_carrier"
     )
-    kept, notes = break_cycles(edges, unit, bus_carriers)
+    kept, returns, notes = break_cycles(edges, unit, bus_carriers)
     names: list[str] = []
-    for edge in kept:
+    for edge in [*kept, *returns]:
         for name in (edge.source, edge.target):
             if name not in names:
                 names.append(name)
-    nodes = []
-    for name in names:
-        dimension, raw = node_keys.get(name) or node_keys[name.removeprefix(BACK_TO)]
-        nodes.append(SankeyNode(name=name, dimension=dimension, id=raw))
-    links = [
-        SankeyLink(source=e.source, target=e.target, value=e.value, carrier=e.carrier)
-        for e in sorted(kept, key=lambda e: (-e.value, e.source, e.target))
+    nodes = [
+        SankeyNode(name=name, dimension=node_keys[name][0], id=node_keys[name][1])
+        for name in names
     ]
-    return SankeyData(nodes=nodes, links=links), notes
+
+    def wire(group: list[Edge]) -> list[SankeyLink]:
+        return [
+            SankeyLink(
+                source=e.source, target=e.target, value=e.value, carrier=e.carrier
+            )
+            for e in sorted(group, key=lambda e: (-_tied(e.value), e.source, e.target))
+        ]
+
+    return SankeyData(nodes=nodes, links=wire(kept), returns=wire(returns)), notes
 
 
 def _mass_bus_carriers(record: Path) -> dict[str, str]:

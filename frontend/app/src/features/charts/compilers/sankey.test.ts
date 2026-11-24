@@ -3,6 +3,7 @@ import { carrierColor, carrierName } from "@/lib/registry/carriers"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { formatQuantity } from "./format"
 import { compileChart } from "./index"
+import type { ChartRenderResponse } from "@/lib/api/types"
 import { compileOptions, fixture, seriesOf } from "./test-fixtures"
 
 describe("compileSankey", () => {
@@ -122,5 +123,60 @@ describe("compileSankey", () => {
     const amount = /\{amount\|([^}]*)\}/.exec(String(text))?.[1] ?? ""
     expect(amount).toBe(formatQuantity(1234567, payload.unit))
     expect(amount.length).toBeLessThan(12)
+  })
+
+  describe("with returns", () => {
+    if (payload.data.kind !== "sankey") throw new Error("expected a sankey")
+    const sankey = payload.data
+    const looping: ChartRenderResponse = {
+      ...payload,
+      data: {
+        ...sankey,
+        returns: [
+          { source: "wind", target: "AC", value: 7, carrier: "wind" },
+          { source: "AC", target: "wind", value: 3, carrier: "AC" },
+        ],
+      },
+    }
+
+    it("leaves a cycle-free payload without a hook, with the same height", () => {
+      const compiled = compileChart(payload, compileOptions(payload, false))
+      const empty: ChartRenderResponse = {
+        ...payload,
+        data: { ...sankey, returns: [] },
+      }
+      const again = compileChart(empty, compileOptions(empty, false))
+      expect(again.afterRender).toBeUndefined()
+      expect(again.height).toBe(compiled.height)
+      // formatters are fresh closures, so compare the serialisable part
+      expect(JSON.stringify(again.option)).toBe(JSON.stringify(compiled.option))
+      expect(compiled.afterRender).toBeUndefined()
+    })
+
+    it("sets node values over links plus returns, grows the height and sets a hook", () => {
+      const base = compileChart(payload, compileOptions(payload, false))
+      const compiled = compileChart(looping, compileOptions(looping, false))
+      const [series] = seriesOf(compiled.option)
+      if (series.type !== "sankey" || payload.data.kind !== "sankey")
+        throw new Error("expected a sankey")
+      expect(series.id).toBe("sankey")
+      const rows = [
+        ...payload.data.links,
+        ...(looping.data.kind === "sankey" ? (looping.data.returns ?? []) : []),
+      ]
+      for (const node of series.data ?? []) {
+        if (typeof node !== "object" || !("name" in node)) continue
+        const into = rows.filter((l) => l.target === node.name).reduce((a, l) => a + l.value, 0)
+        const out = rows.filter((l) => l.source === node.name).reduce((a, l) => a + l.value, 0)
+        expect(node.value).toBe(Math.max(into, out))
+      }
+      expect(compiled.height).toBe(base.height + 44)
+      expect(compiled.afterRender).toBeTypeOf("function")
+    })
+
+    it("adds no height to a fixed one", () => {
+      const compiled = compileChart(looping, { ...compileOptions(looping, false), height: 500 })
+      expect(compiled.height).toBe(500)
+    })
   })
 })

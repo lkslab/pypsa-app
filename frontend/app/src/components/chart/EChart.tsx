@@ -12,24 +12,30 @@ export function EChart({
   option,
   className,
   onInit,
-  onOptionSet,
+  afterRender,
 }: {
   option: EChartsOption
   className?: string
   /** The live instance, for callers that need to reach past the option (PNG export). */
   onInit?: (chart: ECharts | null) => void
   /**
-   * Fired after each `setOption` applies, the point from which `dispatchAction` works; never use `onInit` for it.
+   * Runs after each `setOption` and `resize()`, where `dispatchAction` works, unlike `onInit`. Disposes run before the next call and on unmount.
    */
-  onOptionSet?: (chart: ECharts) => void
+  afterRender?: (chart: ECharts) => () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const chartRef = useRef<ECharts | null>(null)
   const [echarts, setEcharts] = useState<EchartsModule | null>(null)
   const onInitRef = useRef(onInit)
   onInitRef.current = onInit
-  const onOptionSetRef = useRef(onOptionSet)
-  onOptionSetRef.current = onOptionSet
+  const afterRenderRef = useRef(afterRender)
+  afterRenderRef.current = afterRender
+  const disposeHookRef = useRef<(() => void) | null>(null)
+
+  const runAfterRender = (chart: ECharts) => {
+    disposeHookRef.current?.()
+    disposeHookRef.current = afterRenderRef.current?.(chart) ?? null
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -51,11 +57,16 @@ export function EChart({
     chartRef.current = chart
     onInitRef.current?.(chart)
     const untrackHoverRow = trackHoverRow(chart)
-    const observer = new ResizeObserver(() => chart.resize())
+    const observer = new ResizeObserver(() => {
+      chart.resize()
+      runAfterRender(chart)
+    })
     observer.observe(ref.current)
     return () => {
       observer.disconnect()
       untrackHoverRow()
+      disposeHookRef.current?.()
+      disposeHookRef.current = null
       chart.dispose()
       chartRef.current = null
       onInitRef.current?.(null)
@@ -68,7 +79,7 @@ export function EChart({
     if (!chart) return
     // The screen-reader default sits before the spread so an option's own `aria` wins.
     chart.setOption({ aria: { enabled: true }, ...option }, true)
-    onOptionSetRef.current?.(chart)
+    runAfterRender(chart)
   }, [option, echarts])
 
   // Nothing to draw into until the module has loaded and the init effect above has run.

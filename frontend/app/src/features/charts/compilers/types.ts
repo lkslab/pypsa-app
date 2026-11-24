@@ -1,5 +1,5 @@
 /** What every compiler takes and returns, and the payload narrowed per data kind. */
-import type { BarSeriesOption, EChartsOption, LineSeriesOption } from "echarts"
+import type { BarSeriesOption, ECharts, EChartsOption, LineSeriesOption } from "echarts"
 import type { ChartRenderResponse, Schemas } from "@/lib/api/types"
 import type { GeoJson } from "../basemaps"
 import type { ChartStyle } from "../style"
@@ -14,6 +14,9 @@ export interface CompileOptions {
   style: ChartStyle
 }
 
+/** Runs after every `setOption` and resize with the live chart, returns the dispose that undoes what it subscribed. */
+export type AfterRender = (chart: ECharts) => () => void
+
 export interface Compiled {
   option: EChartsOption
   /** The slot height in px: `options.height` when given, else the chart's own plus its legend rows. */
@@ -22,6 +25,8 @@ export interface Compiled {
   maps?: { key: string; geojson: GeoJson }[]
   /** A bundled basemap (a `BASEMAPS` id) the option frames on, registered by the consumer before `setOption`. */
   basemap?: string
+  /** Post-render wiring the option cannot express (event subscriptions), called after each `setOption` and `resize()`. */
+  afterRender?: AfterRender
 }
 
 export type ChartPayload = Pick<

@@ -157,23 +157,22 @@ function WidthControl({
 function FullscreenChart({ payload }: { payload: ChartRenderResponse }) {
   const isDark = useIsDark()
   const [ref, size] = useBoxSize()
-  const { option, problem } = useMemo(() => {
-    if (!size) return { option: null, problem: null }
+  const { compiled, problem } = useMemo(() => {
+    if (!size) return { compiled: null, problem: null }
     try {
       const style = chartStyle(payload, isDark)
       return {
-        option: compileChart(payload, { width: size.width, height: size.height, isDark, style })
-          .option,
+        compiled: compileChart(payload, { width: size.width, height: size.height, isDark, style }),
         problem: null,
       }
     } catch (error) {
-      return { option: null, problem: error instanceof Error ? error.message : String(error) }
+      return { compiled: null, problem: error instanceof Error ? error.message : String(error) }
     }
   }, [payload, size, isDark])
 
   return (
     <div ref={ref} className="h-full w-full">
-      {option && <EChart option={option} />}
+      {compiled && <EChart option={compiled.option} afterRender={compiled.afterRender} />}
       {problem && (
         <div
           role="alert"
