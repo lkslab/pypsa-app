@@ -48,7 +48,7 @@ def _read_monitors(session_id: uuid.UUID) -> MonitorsFrame:
 
 
 def _read_turn_opened(
-    reply_id: uuid.UUID, *, skill_loaded: bool
+    reply_id: uuid.UUID,
 ) -> tuple[uuid.UUID, list[WireFrame]] | None:
     with new_session() as db:
         reply = db.get(AgentMessage, reply_id)
@@ -63,8 +63,6 @@ def _read_turn_opened(
         if prompt is not None:
             frames.append(message_frame(prompt))
         frames.append(message_frame(reply))
-        if skill_loaded:
-            frames.append(session_frame(reply.session))
         return reply.session_id, frames
 
 
@@ -91,14 +89,9 @@ async def announce_monitors(log: SessionLog, session_id: uuid.UUID) -> None:
     await publish(log, session_id, [frame])
 
 
-async def announce_turn_opened(
-    log: SessionLog, reply_id: uuid.UUID, *, skill_loaded: bool
-) -> None:
-    """Publish a claimed turn: its prompt row, the reply row, then the session
-    when the claim loaded a skill."""
-    read = await asyncio.to_thread(
-        _read_turn_opened, reply_id, skill_loaded=skill_loaded
-    )
+async def announce_turn_opened(log: SessionLog, reply_id: uuid.UUID) -> None:
+    """Publish a claimed turn: its prompt row, then the reply row."""
+    read = await asyncio.to_thread(_read_turn_opened, reply_id)
     if read is None:
         return
     session_id, frames = read

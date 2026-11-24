@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func, select
 
 from pypsa_app.backend.models import AgentSession, Study, StudyRun, utcnow
-from pypsa_app.backend.services.agent.skills import invoke_skill, record_loads
+from pypsa_app.backend.services.agent.skills import record_loads
 from pypsa_app.backend.services.study.lifecycle import (
     latest_study_of,
     mark_closed,
@@ -134,6 +134,17 @@ def test_loading_the_study_skill_opens_a_row_in_the_same_transaction(
     assert _count(db, session) == 0
 
 
+def test_loading_a_skill_outside_the_catalog_opens_no_study_row(db: Session) -> None:
+    session = _session(db)
+    parts = [{**_load_study_parts()[0], "args": {"skill": "other"}}]
+
+    assert record_loads(db, session.id, parts, utcnow() - timedelta(seconds=5)) is False
+
+    assert db.get(AgentSession, session.id).skills == []
+    assert open_study_of(db, session.id) is None
+    assert _count(db, session) == 0
+
+
 def test_loading_the_skill_twice_keeps_one_open_study(db: Session) -> None:
     session = _session(db)
     started = utcnow() - timedelta(seconds=5)
@@ -177,22 +188,3 @@ def test_a_load_after_an_earlier_close_starts_a_fresh_study(db: Session) -> None
     assert fresh is not None
     assert fresh.id != old.id
     assert db.get(AgentSession, session.id).skills == ["study"]
-
-
-def test_invoking_the_study_skill_opens_a_row(db: Session) -> None:
-    session = _session(db)
-
-    invoke_skill(db, session.id, "study")
-    db.commit()
-
-    assert open_study_of(db, session.id) is not None
-    assert db.get(AgentSession, session.id).invoked_skills == ["study"]
-
-
-def test_invoking_another_skill_opens_no_study(db: Session) -> None:
-    session = _session(db)
-
-    invoke_skill(db, session.id, "reports")
-    db.commit()
-
-    assert _count(db, session) == 0

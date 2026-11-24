@@ -31,6 +31,23 @@ describe("ChatPane composer", () => {
     expect(screen.getByRole("button", { name: "Dictate" })).toBeTruthy()
   })
 
+  it("has no Study toggle or slash menu, and sends `/study x` as literal text", async () => {
+    setup({ messages: [] })
+    await settled()
+    const box = screen.getByPlaceholderText(/ask/i)
+    expect(screen.queryByRole("button", { name: /study/i })).toBeNull()
+
+    http.reply({ message_id: "m9" })
+    await userEvent.type(box, "/study x")
+    expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(http.requests.some(isSend)).toBe(true))
+    const body = http.requests.find(isSend)?.body as Record<string, unknown>
+    expect(body.content).toBe("/study x")
+    expect("skill" in body).toBe(false)
+  })
+
   it("shows Stop once the sent turn's queued frame lands, and cancels the session with it", async () => {
     setup({ messages: [] })
     await settled()

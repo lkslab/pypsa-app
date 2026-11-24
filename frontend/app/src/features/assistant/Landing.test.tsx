@@ -5,6 +5,7 @@
 import { screen, waitFor } from "@testing-library/react"
 import { Outlet, Route, Routes, useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { components } from "@/lib/api/schema"
 import { useAuth } from "@/stores/auth"
 import {
   EMPTY_CONTENTS,
@@ -40,6 +41,9 @@ const setup = (extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "unconfigured" })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/agent/sessions/", [])
+  http.route("/api/v1/agent/topics", [
+    { id: "alpha", title: "Alpha topic", question: "What is alpha?" },
+  ] satisfies components["schemas"]["TopicTile"][])
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   extra?.(http)
 
@@ -241,7 +245,6 @@ describe("Landing", () => {
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     expect(http.requests.find(messagesPost)?.body).toEqual({
       content: "Let's get started",
-      skill: null,
       context: { focused: null, open: [] },
     })
     expect(useActiveSessions.getState().activeSessions[NEW_ID]).toBe(SESSION_ID)
@@ -251,6 +254,76 @@ describe("Landing", () => {
     expect(
       http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/"),
     ).toHaveLength(1)
+  })
+
+  it("creates the project, then a topic session, then sends an empty message for a picked tile", async () => {
+    const NEW_ID = "88888888-8888-8888-8888-888888888888"
+    const SESSION_ID = "session-2"
+    let listCalls = 0
+    setup((h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+      h.route("/api/v1/projects/", () => {
+        listCalls += 1
+        return listCalls === 1
+          ? { data: [], meta: { ...LIST_META, total: 0 } }
+          : {
+              data: [projectRow(NEW_ID, "Untitled project 1")],
+              meta: { ...LIST_META, total: 1, count: 1 },
+            }
+      })
+      h.route(`/api/v1/projects/${NEW_ID}`, {
+        ...POPULATED_PROJECT,
+        id: NEW_ID,
+        name: "Untitled project 1",
+        name_is_default: true,
+      })
+      h.route(`/api/v1/projects/${NEW_ID}/contents`, EMPTY_CONTENTS)
+      h.route(`/api/v1/projects/${NEW_ID}/networks`, { data: [] })
+      h.route(`/api/v1/agent/sessions/${SESSION_ID}/messages`, () => ({}))
+      h.route("/api/v1/agent/sessions/", (request) =>
+        request.method === "POST"
+          ? {
+              id: SESSION_ID,
+              name: null,
+              model: "model-a",
+              project_id: NEW_ID,
+              monitors: [],
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            }
+          : [],
+      )
+    })
+
+    const { default: userEvent } = await import("@testing-library/user-event")
+    await screen.findByRole(
+      "heading",
+      { name: "Where would you like to start?" },
+      { timeout: 5000 },
+    )
+    http.reply({
+      id: NEW_ID,
+      name: "Untitled project 1",
+      effective_role: "owner" as const,
+      instance_visible: false,
+      via_admin: false,
+      path_missing: false,
+      name_is_default: true,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    })
+    await userEvent.click(await screen.findByRole("button", { name: "Alpha topic" }))
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
+    const posts = http.requests.filter((r) => r.method === "POST")
+    expect(posts.map((r) => r.path)).toEqual([
+      "/api/v1/projects/",
+      "/api/v1/agent/sessions/",
+      `/api/v1/agent/sessions/${SESSION_ID}/messages`,
+    ])
+    expect(posts[1].body).toEqual({ project_id: NEW_ID, topic: "alpha" })
+    expect(posts[2].body).toEqual({ content: "", context: { focused: null, open: [] } })
   })
 
   /** The project-list refetch lands before a failed session create rejects, and must not unmount the composer. */

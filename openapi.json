@@ -322,18 +322,6 @@
         "type": "null"
        }
       ]
-     },
-     "skill": {
-      "anyOf": [
-       {
-        "const": "study",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Skill"
      }
     },
     "required": [
@@ -358,7 +346,6 @@
          "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
-         "skill": "#/components/schemas/SkillPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
         },
@@ -367,9 +354,6 @@
        "oneOf": [
         {
          "$ref": "#/components/schemas/TextPart"
-        },
-        {
-         "$ref": "#/components/schemas/SkillPart"
         },
         {
          "$ref": "#/components/schemas/ToolCallPart"
@@ -816,6 +800,18 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
+     },
+     "topic": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Topic"
      }
     },
     "required": [
@@ -931,14 +927,6 @@
       "format": "uuid",
       "title": "Id",
       "type": "string"
-     },
-     "invoked_skills": {
-      "items": {
-       "const": "study",
-       "type": "string"
-      },
-      "title": "Invoked Skills",
-      "type": "array"
      },
      "messages": {
       "items": {
@@ -5731,7 +5719,6 @@
         "compaction": "#/components/schemas/CompactionPart",
         "report-ref": "#/components/schemas/ReportRefPart",
         "run-ref": "#/components/schemas/RunRefPart",
-        "skill": "#/components/schemas/SkillPart",
         "text": "#/components/schemas/TextPart",
         "tool-call": "#/components/schemas/ToolCallPart"
        },
@@ -5740,9 +5727,6 @@
       "oneOf": [
        {
         "$ref": "#/components/schemas/TextPart"
-       },
-       {
-        "$ref": "#/components/schemas/SkillPart"
        },
        {
         "$ref": "#/components/schemas/ToolCallPart"
@@ -8523,14 +8507,6 @@
       "title": "Event",
       "type": "string"
      },
-     "invoked_skills": {
-      "items": {
-       "const": "study",
-       "type": "string"
-      },
-      "title": "Invoked Skills",
-      "type": "array"
-     },
      "model": {
       "anyOf": [
        {
@@ -8627,27 +8603,6 @@
      "member_lookup"
     ],
     "title": "SharingCapabilities",
-    "type": "object"
-   },
-   "SkillPart": {
-    "description": "A skill the user invoked directly, shown as a chip on their message.",
-    "properties": {
-     "name": {
-      "const": "study",
-      "title": "Name",
-      "type": "string"
-     },
-     "type": {
-      "const": "skill",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "name"
-    ],
-    "title": "SkillPart",
     "type": "object"
    },
    "SnapshotWindow": {
@@ -9794,6 +9749,30 @@
      "touched"
     ],
     "title": "ToolResultFrame",
+    "type": "object"
+   },
+   "TopicTile": {
+    "description": "One study topic offered on the new-chat hero.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "question"
+    ],
+    "title": "TopicTile",
     "type": "object"
    },
    "TreeData": {
@@ -12425,6 +12404,63 @@
      }
     },
     "summary": "Get Session Study",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/topics": {
+   "get": {
+    "description": "The study topics the project's model covers, VIEWER or above on it.",
+    "operationId": "list_topics_api_v1_agent_topics_get",
+    "parameters": [
+     {
+      "description": "The project whose model's topics to list",
+      "in": "query",
+      "name": "project_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The project whose model's topics to list",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/TopicTile"
+         },
+         "title": "Response List Topics Api V1 Agent Topics Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Topics",
     "tags": [
      "agent"
     ]

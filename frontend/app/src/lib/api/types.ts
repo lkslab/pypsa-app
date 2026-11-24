@@ -87,8 +87,6 @@ export type FeedbackAdminResponse = Schemas["FeedbackAdminResponse"]
 export type FeedbackListResponse = Schemas["FeedbackListResponse"]
 /** The five reasons a thumbs-down rating may carry, the single source `RatingRequest.tags` already enumerates. */
 export type FeedbackTag = Schemas["RatingRequest"]["tags"][number]
-/** A skill the user can invoke directly, the one list the API enumerates. */
-export type SkillName = NonNullable<Schemas["AgentMessageCreate"]["skill"]>
 export type MessagePart = NonNullable<Schemas["AgentMessageParts"]["parts"]>[number]
 export type CloneRefPart = Extract<MessagePart, { type: "clone-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>

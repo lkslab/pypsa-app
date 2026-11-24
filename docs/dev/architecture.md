@@ -449,6 +449,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `status.py`: The one writer moving an agent message off an open status.
 - `titles.py`: The chat record's titling: the plan a turn carries, the derived and generated titles and their guards.
+- `topics.py`: The study topics a project's model covers, as the new-chat hero tiles.
 - `turn_actions.py`: What a turn's tools do to the session's project, as services over its ``Access``.
 - `turn_begin.py`: The worker's claim of a turn: validate the row, resolve access, build the input.
 - `turn_input.py`: The turn's input, assembled from its assistant message row alone.

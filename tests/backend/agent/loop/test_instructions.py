@@ -6,7 +6,6 @@ from dataclasses import replace
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from pypsa_app.backend.agent.loop import turn_deps
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
@@ -15,10 +14,6 @@ from pypsa_app.backend.schemas.turn import (
 from pypsa_app.backend.services.agent.turn_sink import (
     Usage,
 )
-from runner.calls.executor import LocalExecutor
-from runner.calls.locks import WorkdirLocks
-from runner.calls.runtime import CallSurface
-from runner.envstore import DisabledEnvs
 from tests.backend.agent.loop.helpers import SESSION_ID, _exec_request, _request
 from tests.support.agent import collect_events
 from tests.support.agent_llm import patch_build_model
@@ -142,15 +137,6 @@ async def test_unknown_skill_is_dropped_with_a_warning(
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.session_id == str(SESSION_ID)
     assert record.skill == "gone"
-
-
-async def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
-    request = _request(skills=["study", "gone"], invoked_skills=["study", "gone"])
-    deps = turn_deps(
-        request, CallSurface(LocalExecutor("pixi", WorkdirLocks()), DisabledEnvs())
-    )
-    assert deps.skills == {"study"}
-    assert deps.invoked_skills == frozenset({"study"})
 
 
 async def test_monitor_instructions_reach_the_model_request(

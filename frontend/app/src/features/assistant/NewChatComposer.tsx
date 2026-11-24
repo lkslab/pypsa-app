@@ -5,11 +5,10 @@ import {
   createAgentSession,
   sendAgentMessage,
   showApiError,
+  useAgentTopics,
   useCreateProject,
   type OutgoingMessage,
 } from "@/lib/api/queries"
-import type { SkillName } from "@/lib/api/types"
-import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import {
   clearChatDraft,
@@ -22,15 +21,15 @@ import { viewContext } from "@/workspace"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { useActiveSessions } from "./sessions"
-import { SUGGESTIONS } from "./suggestions"
+import { TopicTiles } from "./TopicTiles"
 
 /**
- * The no-session hero, a centered heading, the composer, opener chips and the
+ * The no-session hero, a centered heading, the composer, study topic tiles and the
  * model picker. There is no session yet, so the first send creates one with
  * the model chosen here, posts the message to it, makes it the project's
  * active session, then calls `onStarted`. A failed post is toasted and the
  * text is left as the new session's draft for the pane to offer again.
- * Picking a chip only loads the composer, the reader sends.
+ * A picked topic may be sent with no text.
  * Without a `projectId` (the zero-projects landing), the first send creates
  * the project too, before the session. `onStarted`'s argument names whichever
  * project the session landed in, so a caller that never passed one still
@@ -58,12 +57,18 @@ export function NewChatComposer({
     setInput(text)
     if (draftKey) stashChatDraft(draftKey, text)
   }
-  const [skill, setSkill] = useState<SkillName | null>(null)
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   useEffect(() => {
     onSendingChange?.(sending)
   }, [sending, onSendingChange])
+  const [picked, setPicked] = useState<string | null>(null)
+  const { data: topics = [] } = useAgentTopics(projectId)
+  const root = useRef<HTMLDivElement>(null)
+  const pick = (id: string | null) => {
+    setPicked(id)
+    root.current?.querySelector("textarea")?.focus()
+  }
   const createProject = useCreateProject()
   // A retry after a failed session create must not make a second project.
   // Once the first send's own create succeeds, its id is kept here and
@@ -82,7 +87,7 @@ export function NewChatComposer({
         createdProjectId.current = resolvedProjectId
       }
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
-      const session = await createAgentSession(qc, resolvedProjectId, model)
+      const session = await createAgentSession(qc, resolvedProjectId, model, picked)
       try {
         await sendAgentMessage(session.id, {
           ...message,
@@ -94,7 +99,7 @@ export function NewChatComposer({
       }
       setActiveSession(resolvedProjectId, session.id)
       setInput("")
-      setSkill(null)
+      setPicked(null)
       if (draftKey) clearChatDraft(draftKey)
       onStarted?.(resolvedProjectId)
     } catch (error) {
@@ -108,21 +113,20 @@ export function NewChatComposer({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6">
+    <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6 py-10">
         <h2 className="text-center text-2xl font-semibold">Where would you like to start?</h2>
         <PromptInput
           className="mx-auto w-full max-w-3xl"
           value={input}
           onChange={changeInput}
           onSubmit={submit}
-          skill={skill}
-          onSkillChange={setSkill}
           status="ready"
           onStop={() => {}}
           disabled={sending || noWorkingModel}
           placeholder={noWorkingModel ? "No working model yet" : "Ask about your networks…"}
           autoFocus
+          allowEmpty={picked !== null}
           modelSlot={
             <ModelPicker value={pendingModel ?? agentModels[0]} onChange={setPendingModel} />
           }
@@ -132,33 +136,8 @@ export function NewChatComposer({
             <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />
           </p>
         )}
-        <OpenerChips onPick={changeInput} className="justify-center" />
+        <TopicTiles topics={topics} picked={picked} onPick={pick} />
       </div>
-    </div>
-  )
-}
-
-/** The opener chips. Picking one only loads the composer, the reader still
- * decides whether to send it. */
-function OpenerChips({
-  onPick,
-  className,
-}: {
-  onPick: (text: string) => void
-  className?: string
-}) {
-  return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
-      {SUGGESTIONS.map((s) => (
-        <button
-          key={s}
-          type="button"
-          className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-list-item-hover max-md:min-h-11"
-          onClick={() => onPick(s)}
-        >
-          {s}
-        </button>
-      ))}
     </div>
   )
 }

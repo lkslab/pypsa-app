@@ -59,6 +59,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/reports/", [])
   http.route("/api/v1/agent/sessions/", [])
+  http.route("/api/v1/agent/topics", [])
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/networks", { data: [] })
   http.route("/api/v1/projects/p2/networks", { data: [] })

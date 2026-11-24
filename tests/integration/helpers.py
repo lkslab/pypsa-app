@@ -273,13 +273,11 @@ def run_turn(
     content: str,
     *,
     timeout: float,
-    skill: str | None = None,
 ) -> Turn:
-    """Post one user message, invoking `skill` if given, and poll for the reply."""
-    body = (
-        {"content": content} if skill is None else {"content": content, "skill": skill}
+    """Post one user message and poll for the reply."""
+    posted = api.post(
+        f"/api/v1/agent/sessions/{session_id}/messages", json={"content": content}
     )
-    posted = api.post(f"/api/v1/agent/sessions/{session_id}/messages", json=body)
     if posted.status_code != 200:
         pytest.fail(
             f"POST /api/v1/agent/sessions/{session_id}/messages answered "

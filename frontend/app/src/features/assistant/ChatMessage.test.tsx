@@ -66,35 +66,16 @@ afterEach(() => {
 })
 
 describe("ChatMessage parts", () => {
-  it("renders a user row's skill part as a chip before its text", () => {
-    renderTurn({
+  it("renders no bubble for a user row with no text", () => {
+    const { container } = renderTurn({
       id: "u1",
       sessionId: "s1",
       role: "user",
+      parts: [{ type: "text", text: "" }],
       status: "complete",
-      parts: [
-        { type: "skill", name: "study" },
-        { type: "text", text: "Model Germany" },
-      ],
     })
-
-    const chip = screen.getByText("/study")
-    expect(chip).toHaveTextContent("Study")
-    expect(chip.compareDocumentPosition(screen.getByText("Model Germany"))).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    )
-  })
-
-  it("renders a skill-only user row as just the chip", () => {
-    renderTurn({
-      id: "u2",
-      sessionId: "s1",
-      role: "user",
-      status: "complete",
-      parts: [{ type: "skill", name: "study" }],
-    })
-
-    expect(screen.getByText("/study")).toBeInTheDocument()
+    expect(container.querySelector('[data-slot="ai-message"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="ai-message-content"]')).toBeNull()
   })
 
   it("renders nothing for an unknown part type", () => {

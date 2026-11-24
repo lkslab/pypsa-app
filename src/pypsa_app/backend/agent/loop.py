@@ -131,7 +131,6 @@ def turn_deps(
             else None
         ),
         skills=skills,
-        invoked_skills=frozenset(turn.invoked_skills) & skills,
         knowledge=turn.knowledge,
         policy=turn.policy,
         monitors=turn.monitors,

@@ -45,7 +45,6 @@ const view = (
   updated_at: "2026-01-01T00:00:00Z",
   seq: "1-0",
   skills: [],
-  invoked_skills: [],
   monitors: [],
   messages,
   ...extra,
@@ -229,7 +228,6 @@ describe("apply", () => {
         name: "Renamed",
         model: "opus",
         skills: ["study"],
-        invoked_skills: ["study"],
       },
       "2-0",
     )
@@ -239,7 +237,6 @@ describe("apply", () => {
       name: "Renamed",
       model: "opus",
       skills: ["study"],
-      invoked_skills: ["study"],
     })
     expect(next.messages).toBe(old.messages)
   })
@@ -334,7 +331,6 @@ describe("merge", () => {
         name: "N",
         model: null,
         skills: ["study"],
-        invoked_skills: [],
       },
     ],
     ["project", { event: "project", project_id: "p1", name: "P" }],

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.listing import (
     FieldMap,
     FieldSpec,
@@ -29,14 +29,18 @@ from pypsa_app.backend.models import (
     TitleSource,
 )
 from pypsa_app.backend.schemas.agent import (
+    STUDY_SKILL,
     AgentCancelResponse,
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
+from pypsa_app.backend.schemas.study import SpecsEntry
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.access.resolve import resolve_access
 from pypsa_app.backend.services.agent.status import settle_message
+from pypsa_app.backend.services.agent.topics import topic_tiles
 from pypsa_app.backend.services.llm import validated_model
+from pypsa_app.backend.services.study.lifecycle import open_study
 from pypsa_app.backend.workdir.paths import create_session_dir
 
 if TYPE_CHECKING:
@@ -187,6 +191,12 @@ def create_session(
     """Persist a new session in the access's project and create its session dir."""
     require(access, ProjectRole.EDITOR)
     user, project = access.user, access.project
+    tile = None
+    if body.topic is not None:
+        tile = next((t for t in topic_tiles(project) if t.id == body.topic), None)
+        if tile is None:
+            msg = f"Unknown topic '{body.topic}'"
+            raise UnprocessableError(msg)
     session = AgentSession(
         user_id=user.id,
         name=body.name,
@@ -199,6 +209,15 @@ def create_session(
         project_id=project.id,
     )
     db.add(session)
+    if tile is not None:
+        db.flush()
+        session.skills = [STUDY_SKILL]
+        study = open_study(db, session)
+        pick = SpecsEntry(
+            value=tile.id,
+            why=f"The user picked the {tile.title} topic on the new-chat screen.",
+        )
+        study.specs = {"topic_card": pick.model_dump(mode="json")}
     db.commit()
     db.refresh(session)
     create_session_dir(project, session.id)

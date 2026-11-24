@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.agent.loop import turn_deps
@@ -22,10 +23,12 @@ from pypsa_app.backend.models import (
     ProjectMember,
     ProjectRole,
     Report,
+    Study,
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
+from pypsa_app.backend.services.agent.versions import BLANK_TOPIC_PROMPT
 from pypsa_app.backend.services.reports.document import create_report, edit_report
 from pypsa_app.backend.workdir.paths import (
     session_dir,
@@ -40,6 +43,8 @@ from tests.backend.api.routes.agent.helpers import (
 )
 from tests.support.agent import instructions_text, networks_payload
 from tests.support.agent_llm import seed_agent_models
+from tests.support.knowledge import FIXTURE_TREE
+from tests.support.settings import settings_override
 from tests.support.users import add_member, authenticate_as, editor_access
 
 
@@ -810,6 +815,122 @@ def test_a_report_tab_with_a_malformed_id_is_rejected(
     assert r.status_code == 422
 
 
+def _post_with_topic(agent_client, project: Project, topic: str | None):
+    body = {"name": "chat", "project_id": str(project.id)}
+    if topic is not None:
+        body["topic"] = topic
+    return agent_client.post(f"{AGENT_PREFIX}/sessions/", json=body)
+
+
+def test_a_session_created_with_a_topic_opens_a_study_with_the_card(
+    agent_client, db: Session
+) -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    project = _add_project(db, _caller(db))
+
+    r = _post_with_topic(agent_client, project, "alpha")
+
+    assert r.status_code == 201
+    assert r.json()["skills"] == ["study"]
+    study = db.scalar(
+        select(Study).where(Study.session_id == uuid.UUID(r.json()["id"]))
+    )
+    assert study.specs["topic_card"]["value"] == "alpha"
+    assert study.specs["topic_card"]["why"] == (
+        "The user picked the Onshore wind expansion topic on the new-chat screen."
+    )
+    assert set(study.specs["topic_card"]) == {"value", "why"}
+
+
+@pytest.mark.parametrize("topic", ["nope", "beta"])
+def test_an_unknown_or_uncovered_topic_is_422_and_persists_nothing(
+    agent_client, db: Session, topic: str
+) -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    project = _add_project(db, _caller(db))
+
+    r = _post_with_topic(agent_client, project, topic)
+
+    assert r.status_code == 422
+    assert db.scalar(select(func.count()).select_from(AgentSession)) == 0
+    assert db.scalar(select(func.count()).select_from(Study)) == 0
+
+
+def test_a_session_without_a_topic_has_no_study(agent_client, db: Session) -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    project = _add_project(db, _caller(db))
+
+    r = _post_with_topic(agent_client, project, None)
+
+    assert r.status_code == 201
+    assert r.json()["skills"] == []
+    assert db.scalar(select(func.count()).select_from(Study)) == 0
+
+
+def _post_blank(agent_client, session_id: str, extra: dict | None = None):
+    return agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": "  ", **(extra or {})},
+    )
+
+
+def test_a_blank_first_message_on_a_plain_session_is_422(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    assert _post_blank(agent_client, session_id).status_code == 422
+    assert db.scalar(select(func.count()).select_from(AgentMessage)) == 0
+
+
+def test_a_blank_first_message_on_a_topic_session_runs_the_blank_topic_prompt(
+    agent_client, db: Session
+) -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    project = _add_project(db, _caller(db))
+    session_id = _post_with_topic(agent_client, project, "alpha").json()["id"]
+
+    r = _post_blank(agent_client, session_id)
+
+    assert r.status_code == 200
+    turn = _turn_for(db, uuid.UUID(r.json()["message_id"]))
+    assert turn.prompt == BLANK_TOPIC_PROMPT
+    prompt_row = db.get(
+        AgentMessage, db.get(AgentMessage, uuid.UUID(r.json()["message_id"])).prompt_id
+    )
+    assert prompt_row.parts == {"version": 1, "parts": []}
+
+
+def test_a_blank_second_message_on_a_topic_session_is_422(
+    agent_client, db: Session
+) -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    project = _add_project(db, _caller(db))
+    session_id = _post_with_topic(agent_client, project, "alpha").json()["id"]
+    assert _post_blank(agent_client, session_id).status_code == 200
+    for message in db.scalars(select(AgentMessage)):
+        message.status = "complete"
+    db.commit()
+
+    assert _post_blank(agent_client, session_id).status_code == 422
+
+
+def test_a_skill_in_the_message_body_loads_nothing(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
+        json={"content": "hello", "skill": "study"},
+    )
+
+    assert r.status_code == 200
+    assert (
+        agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()["skills"] == []
+    )
+
+
 def _ask_batch() -> dict:
     return {
         "type": "ask",
@@ -964,15 +1085,6 @@ def test_extra_values_on_number_or_text_questions_are_422(
     answers = [*_full_answers(), {"question_id": question["id"], "values": values}]
     assert _post_answers(agent_client, session_id, answers).status_code == 422
     assert len(_session_row(agent_client, session_id)["messages"]) == 2
-
-
-def test_answers_with_a_skill_are_422(agent_client, db: Session) -> None:
-    session_id = _asked_session(agent_client, db)
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/messages",
-        json={"content": "", "answers": _full_answers(), "skill": "study"},
-    )
-    assert r.status_code == 422
 
 
 def test_answers_without_an_open_batch_are_422(agent_client, db: Session) -> None:

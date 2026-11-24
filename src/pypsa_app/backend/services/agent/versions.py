@@ -36,6 +36,9 @@ def text_of(message: AgentMessage) -> str:
     )
 
 
+BLANK_TOPIC_PROMPT = "I picked a topic on the new-chat screen. Start the study on it."
+
+
 def render_answers(parts: list[dict[str, Any]], text: str) -> str:
     """The answers as the lines the model reads, the text folded in."""
     lines = [
@@ -56,25 +59,15 @@ def render_answers(parts: list[dict[str, Any]], text: str) -> str:
 
 
 def prompt_text(message: AgentMessage) -> str:
-    """A user row's prompt, `/<skill>` for a bare invocation, the answers rendered
-    for a row that answers a batch."""
+    """A user row's prompt, the answers rendered for a row that answers a batch,
+    the topic prompt for a blank one."""
     text = text_of(message)
     answers = [
         p for p in (message.parts or {}).get("parts", []) if p.get("type") == "answer"
     ]
     if answers:
         return render_answers(answers, text)
-    if text:
-        return text
-    skill = next(
-        (
-            p.get("name")
-            for p in (message.parts or {}).get("parts", [])
-            if p.get("type") == "skill"
-        ),
-        None,
-    )
-    return f"/{skill}" if skill else ""
+    return text or BLANK_TOPIC_PROMPT
 
 
 def active_messages(session: AgentSession) -> list[AgentMessage]:

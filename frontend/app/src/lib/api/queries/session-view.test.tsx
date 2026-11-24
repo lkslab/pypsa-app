@@ -54,7 +54,6 @@ const view = (extra: Partial<AgentSessionView> = {}): AgentSessionView => ({
   updated_at: "2026-01-01T00:00:00Z",
   seq: "0",
   skills: [],
-  invoked_skills: [],
   monitors: [],
   messages: [row("m1")],
   ...extra,
@@ -537,7 +536,6 @@ describe("useSessionView", () => {
         name: "Renamed",
         model: "sonnet",
         skills: ["study"],
-        invoked_skills: [],
       }),
     )
     await waitFor(() => expect(result.current.data?.name).toBe("Renamed"))

@@ -37,7 +37,7 @@ defines or exemplifies it.
 - Dark mode: `.dark` class (`@custom-variant dark`, `src/lib/theme.ts`). Every surface is a lighter
   tone of the dark ground, never a light card. Saturated hues only through the lower-chroma dark tokens.
 - Icons: lucide only (`components.json`), colored by `currentColor` or `text-muted-foreground`. Colored
-  icons only for status through the status tokens. `size-4` in buttons, `size-3.5` in cells, `size-3` in
+  icons only for status through the status tokens, except the study-topic tile glyphs (`features/assistant/topic-icons.tsx`, two-tone: `currentColor` plus one `chart-N` accent). `size-4` in buttons, `size-3.5` in cells, `size-3` in
   xs controls.
 
 ## 2. Layout and hierarchy

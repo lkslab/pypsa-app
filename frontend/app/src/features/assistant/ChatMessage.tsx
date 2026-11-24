@@ -16,7 +16,6 @@ import { Message, MessageContent } from "./Message"
 import { Response } from "./Response"
 import { ThinkingLogo } from "./ThinkingLogo"
 import { ToolsUsed, type ToolCallView, type ToolState } from "./ToolsUsed"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
@@ -33,7 +32,6 @@ import { ChartRefCard } from "./ChartRefCard"
 import { ChatChart } from "./ChatChart"
 import { CompactionMarker } from "./CompactionMarker"
 import { CloneChip } from "./CloneChip"
-import { SKILLS } from "./skills"
 import { partsText, type TurnView } from "./turn"
 import { AnswerCards } from "./AnswerCards"
 import { AskCards } from "./AskCards"
@@ -71,18 +69,11 @@ export const ChatMessage = memo(function ChatMessage({
 
   if (view.role === "user") {
     const text = partsText(view.parts)
-    const skills = view.parts.flatMap((p) => (p.type === "skill" ? [p.name] : []))
     const answers = view.parts.flatMap((p) => (p.type === "answer" ? [p] : []))
     return (
       <Message from="user">
         <div className="group flex max-w-80p flex-col items-end gap-1">
           {answers.length > 0 && <AnswerCards answers={answers} />}
-          {skills.map((name) => (
-            <Badge key={name} variant="secondary">
-              /{name}
-              <span className="text-muted-foreground">{SKILLS[name].label}</span>
-            </Badge>
-          ))}
           {text && (
             <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>
           )}
@@ -378,9 +369,6 @@ function PartView({
       return <AskCards messageId={messageId} questions={part.questions} />
     case "answer":
       // Only a user row carries one, and its own branch renders it as compact cards.
-      return null
-    case "skill":
-      // Only a user row carries one, and its own branch renders it as a chip.
       return null
     default:
       return null

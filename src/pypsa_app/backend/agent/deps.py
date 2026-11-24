@@ -45,8 +45,6 @@ class TurnDeps:
     model: ModelConfig
     exec: Exec | None = None
     skills: set[str] = field(default_factory=set)
-    # The subset of `skills` the user invoked, read only by the catalog.
-    invoked_skills: frozenset[str] = frozenset()
     knowledge: Knowledge | None = None
     policy: Policy | None = None
     monitors: MonitorContext | None = None

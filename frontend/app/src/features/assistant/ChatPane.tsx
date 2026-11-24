@@ -7,7 +7,7 @@ import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
 import { StudyReviewCard } from "./StudyReviewCard"
 import { isSettingsRefusal, liveReply, turnViewOf } from "./turn"
-import type { AgentMessageResponse, AgentSessionView, SkillName } from "@/lib/api/types"
+import type { AgentMessageResponse, AgentSessionView } from "@/lib/api/types"
 import {
   useCancelAgentSession,
   useRegenerateMessage,
@@ -68,7 +68,6 @@ export function ChatPane({
   const live = liveReply(messages)
   const draftKey = sessionDraftKey(sessionId)
   const [input, setInput] = useState(() => peekChatDraft(draftKey) ?? "")
-  const [skill, setSkill] = useState<SkillName | null>(null)
   const changeInput = (text: string) => {
     setInput(text)
     stashChatDraft(draftKey, text)
@@ -98,14 +97,12 @@ export function ChatPane({
   // The stash is cleared at send start so a pane that unmounts mid-flight leaves
   // none behind; only a rejected send puts it back, and the input is cleared only
   // when one lands.
-  // The armed skill likewise stays armed until a send lands.
   const submit = (message: Omit<OutgoingMessage, "context">, onRejected?: () => void) => {
     clearChatDraft(draftKey)
     startTurn(
       { ...message, context: viewContext(projectId) },
       () => {
         setInput("")
-        setSkill(null)
       },
       () => {
         if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, input)
@@ -114,7 +111,7 @@ export function ChatPane({
     )
   }
 
-  // A lone card send leaves the composer draft and armed skill alone.
+  // A lone card send leaves the composer draft alone.
   const submitLone = (message: Omit<OutgoingMessage, "context">, onRejected: () => void) =>
     startTurn({ ...message, context: viewContext(projectId) }, undefined, onRejected)
 
@@ -188,8 +185,8 @@ export function ChatPane({
       if (cardsBusy) return
       setSentBatch(batch?.id)
       const reset = () => setSentBatch(undefined)
-      if (withText) submit({ content: input.trim(), skill: null, answers: picked }, reset)
-      else submitLone({ content: "", skill: null, answers: picked }, reset)
+      if (withText) submit({ content: input.trim(), answers: picked }, reset)
+      else submitLone({ content: "", answers: picked }, reset)
     },
     fillComposer: (text) => {
       changeInput(text)
@@ -201,9 +198,9 @@ export function ChatPane({
     (batch.questions.length > 1
       ? "Your answers, or the rest in your own words…"
       : "Your answer, in your own words…")
-  // Typing over an open batch sends the touched picks, a skill takes none.
+  // Typing over an open batch sends the touched picks.
   const submitTyped = (message: Omit<OutgoingMessage, "context">) => {
-    const own = batch && !message.skill ? toAnswers(picks, { ownOnly: true }) : []
+    const own = batch ? toAnswers(picks, { ownOnly: true }) : []
     submit(own.length > 0 ? { ...message, answers: own } : message)
   }
 
@@ -213,9 +210,6 @@ export function ChatPane({
       value={input}
       onChange={changeInput}
       onSubmit={submitTyped}
-      skill={skill}
-      onSkillChange={setSkill}
-      loadedSkills={view?.skills}
       status={live ? "streaming" : "ready"}
       onStop={() => cancel.mutate()}
       disabled={send.isPending || regenerate.isPending || noWorkingModel}

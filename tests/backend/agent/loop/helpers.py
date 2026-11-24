@@ -40,7 +40,6 @@ def _request(
     history: list | None = None,
     skills: list[str] | None = None,
     monitors: MonitorContext | None = None,
-    invoked_skills: list[str] | None = None,
 ) -> TurnInput:
     return make_turn(
         session_id=SESSION_ID,
@@ -49,7 +48,6 @@ def _request(
         prompt=prompt,
         history=history or [],
         skills=skills or [],
-        invoked_skills=invoked_skills or [],
         monitors=monitors or MonitorContext(),
         model=CHAT,
     )

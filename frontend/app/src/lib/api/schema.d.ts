@@ -577,6 +577,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Topics
+         * @description The study topics the project's model covers, VIEWER or above on it.
+         */
+        get: operations["list_topics_api_v1_agent_topics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -2055,8 +2075,6 @@ export interface components {
             /** Content */
             content: string;
             context?: components["schemas"]["MessageContext"] | null;
-            /** Skill */
-            skill?: "study" | null;
         };
         /**
          * AgentMessageParts
@@ -2064,7 +2082,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"])[];
             /**
              * Version
              * @default 1
@@ -2203,6 +2221,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Topic */
+            topic?: string | null;
         };
         /** AgentSessionListResponse */
         AgentSessionListResponse: {
@@ -2263,8 +2283,6 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Invoked Skills */
-            invoked_skills?: "study"[];
             /** Messages */
             messages?: components["schemas"]["AgentMessageResponse"][];
             /** Model */
@@ -4172,7 +4190,7 @@ export interface components {
              */
             message_id: string;
             /** Part */
-            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"];
+            part: components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["CloneRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["ChartRefPart"] | components["schemas"]["CompactionPart"] | components["schemas"]["AskPart"] | components["schemas"]["AnswerPart"];
         };
         /**
          * PasswordChangeRequest
@@ -5260,8 +5278,6 @@ export interface components {
              * @enum {string}
              */
             event: "session";
-            /** Invoked Skills */
-            invoked_skills?: "study"[];
             /** Model */
             model: string | null;
             /** Name */
@@ -5300,22 +5316,6 @@ export interface components {
             instance_visible: boolean;
             /** Member Lookup */
             member_lookup: boolean;
-        };
-        /**
-         * SkillPart
-         * @description A skill the user invoked directly, shown as a chip on their message.
-         */
-        SkillPart: {
-            /**
-             * Name
-             * @constant
-             */
-            name: "study";
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "skill";
         };
         /**
          * SnapshotWindow
@@ -5745,6 +5745,18 @@ export interface components {
             summary: string;
             /** Touched */
             touched: components["schemas"]["Resource"][];
+        };
+        /**
+         * TopicTile
+         * @description One study topic offered on the new-chat hero.
+         */
+        TopicTile: {
+            /** Id */
+            id: string;
+            /** Question */
+            question: string;
+            /** Title */
+            title: string;
         };
         /**
          * TreeData
@@ -7125,6 +7137,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionStudyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_topics_api_v1_agent_topics_get: {
+        parameters: {
+            query?: {
+                /** @description The project whose model's topics to list */
+                project_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopicTile"][];
                 };
             };
             /** @description Validation Error */

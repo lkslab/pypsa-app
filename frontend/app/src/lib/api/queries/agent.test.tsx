@@ -136,13 +136,13 @@ describe("useSendAgentMessage", () => {
     http.route("/api/v1/agent/sessions/s1/messages", { turn_id: "t1" }, 200)
     const { result, client } = renderAppHook(() => useSendAgentMessage("s1"), { stub: http })
     const invalidated = recordInvalidations(client)
-    result.current.mutate({ content: "Hello there", skill: "study", context: NO_CONTEXT })
+    result.current.mutate({ content: "Hello there", context: NO_CONTEXT })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(apiRequests(http).at(-1)).toMatchObject({
       method: "POST",
       path: "/api/v1/agent/sessions/s1/messages",
-      body: { content: "Hello there", skill: "study" },
+      body: { content: "Hello there" },
     })
     expect(keys(invalidated)).toEqual([])
   })
@@ -221,22 +221,20 @@ describe("useDeleteAgentSession", () => {
 })
 
 describe("sendAgentMessage", () => {
-  it("posts content and skill to the session's messages path", async () => {
+  it("posts content and context to the session's messages path", async () => {
     http.route("/api/v1/agent/sessions/s1/messages", { turn_id: "t1" }, 200)
     const context: MessageContext = { focused: { kind: "report", id: "r1" }, open: [] }
-    await sendAgentMessage("s1", { content: "hi", skill: null, context })
+    await sendAgentMessage("s1", { content: "hi", context })
     expect(http.requests.at(-1)).toMatchObject({
       method: "POST",
       path: "/api/v1/agent/sessions/s1/messages",
-      body: { content: "hi", skill: null, context },
+      body: { content: "hi", context },
     })
   })
 
   it("rejects on a refused post", async () => {
     http.route("/api/v1/agent/sessions/s1/messages", { detail: "nope" }, 403)
-    await expect(
-      sendAgentMessage("s1", { content: "hi", skill: null, context: NO_CONTEXT }),
-    ).rejects.toThrow()
+    await expect(sendAgentMessage("s1", { content: "hi", context: NO_CONTEXT })).rejects.toThrow()
   })
 })
 

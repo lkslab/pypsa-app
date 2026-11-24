@@ -86,6 +86,7 @@ beforeEach(() => {
   useDialogStore.setState({ open: null })
   resetAttention()
   http = stubFetch()
+  http.route("/api/v1/agent/topics", [])
   ScriptedEventSource.reset()
   vi.stubGlobal("EventSource", ScriptedEventSource)
 })
@@ -267,7 +268,7 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find(
           (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
         )?.body,
-      ).toEqual({ content: "Into the new one", skill: null, context: { focused: null, open: [] } }),
+      ).toEqual({ content: "Into the new one", context: { focused: null, open: [] } }),
     )
     expect(
       http.requests.some(
