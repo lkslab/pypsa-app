@@ -733,6 +733,15 @@ class Settings(BaseSettings):
         description="Wall clock limit in seconds for one snakemake dry-run call.",
         json_schema_extra={"server_only": True, "category": "Agent"},
     )
+    agent_subagent_models: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Model id per subagent name, as JSON. A named subagent runs on that "
+            "model instead of the turn's; each id must be in the model catalogue. "
+            "Checked at boot."
+        ),
+        json_schema_extra={"server_only": True, "category": "Agent"},
+    )
     report_run_timeout: int = Field(
         default=600,
         ge=1,

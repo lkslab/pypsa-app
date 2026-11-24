@@ -16,6 +16,7 @@ from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunSta
 from pypsa_app.backend.schemas.boards import ScopeKind
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.study import BundleReview, Stage
 
 # The model-facing skill loader's tool name. A skill cannot be named this.
 LOAD_TOOL_NAME = "load_skill"
@@ -291,6 +292,22 @@ class AgentSessionView(SessionFields):
     seq: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class StudyView(BaseModel):
+    """The open study as the chat pane shows it: bundle, and its stored review."""
+
+    id: UUID
+    stage: Stage
+    specs: dict[str, Any]
+    bundle: dict[str, Any] | None
+    review: BundleReview | None
+    # The review is of the bundle as it stands now.
+    review_current: bool
+
+
+class SessionStudyResponse(BaseModel):
+    study: StudyView | None
 
 
 TabKind = Literal["network", "report", "run"]

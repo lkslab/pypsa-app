@@ -48,7 +48,7 @@ proves a path stays off the network.
 constants:
 
 - `primary.md`, the root.
-- `subagents/<name>.md`, subagent configs (frontmatter plus body); `diagnostician` is the one.
+- `subagents/<name>.md`, subagent configs (frontmatter plus body); `diagnostician` and `bundle_reviewer` are the two.
 - `families/<name>.md`, the instruction text of each tool family.
 - `skills/<name>/SKILL.md`. `study`, the interview method for a project session, is one: the model
   loads it mid-turn with `load_skill`, which adds its body and its name to the turn's skill set, with no `allowed-tools`; the study family's gate reads that set.
@@ -102,6 +102,19 @@ stay typed. Each current family stands on at least one leg:
 | `skills` | always | Reliability-critical structured op: it loads a skill by name, adding it to the turn's skills. |
 | `subagents` | some registered subagent's requirements hold | Reliability-critical structured op: it runs an in-process subagent (`run_subagent`) and returns its typed output, with the child's tool events tagged on the turn's stream. |
 | diagnostician (subagent) | exec active | Reliability: the specialist behind `delegate` that diagnoses a failed run and applies a dry-run-checked config fix. |
+| bundle_reviewer (subagent) | exec active and the study skill loaded | Reliability, fresh context before an irreversible step: it reviews the study's bundle read-only and returns a typed `BundleReview`, which `submit_bundle` gates on. Request limit 24. |
+
+### Subagent topology
+
+One primary owns the study's writes and all user-facing text; the diagnostician's config fix is the one child write. A subagent is an investigator (bounded read loop,
+typed result) or a reviewer (fresh context before an irreversible step). A child receives a code-assembled
+brief plus the primary's prose, returns a typed object that carries its gaps, and never addresses the user.
+Depth stays one; the delegation slots, the tree request budget and the salvage pass stay as they are.
+Role separation, prompt hiding and citation enforcement are not reasons for a subagent: typed tools and the
+study checks do those.
+
+`AGENT_SUBAGENT_MODELS` (server-only) maps a subagent name to a model id. A subagent not listed runs on the
+turn's model. Boot checks every name and id against the model catalogue and refuses to start on an unknown one.
 
 ## Knowledge base
 

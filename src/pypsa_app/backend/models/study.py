@@ -30,6 +30,9 @@ class Study(Base):
     specs: Mapped[Any] = mapped_column(JSON, default=dict)
     # The draft `Bundle.model_dump(mode="json")`, null until one is written.
     bundle: Mapped[Any | None] = mapped_column(JSON, default=None)
+    # The latest `BundleReview` dump and the hash of the bundle it reviewed.
+    review: Mapped[Any | None] = mapped_column(JSON, default=None)
+    review_bundle_hash: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, onupdate=utcnow
@@ -58,6 +61,8 @@ class StudyRun(Base):
     # `VerifyNetwork.model_dump()` dicts, the paths settlement checks.
     verify: Mapped[Any] = mapped_column(JSON)
     trigger: Mapped[str | None] = mapped_column(String(16), default=None)
+    # The `BundleReview` dump the submit went out under, null when unreviewed.
+    review: Mapped[Any | None] = mapped_column(JSON, default=None)
     submitted_at: Mapped[datetime] = mapped_column(TIMESTAMP)
     # The `StudyVerdict` word, null until settled.
     verdict: Mapped[str | None] = mapped_column(String(16), default=None)

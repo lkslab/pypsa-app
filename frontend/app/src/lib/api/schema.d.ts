@@ -557,6 +557,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/study": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Study
+         * @description The session's open study with its stored bundle review, or null.
+         */
+        get: operations["get_session_study_api_v1_agent_sessions__session_id__study_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -2431,6 +2451,32 @@ export interface components {
             path: string;
         };
         /**
+         * BundleReview
+         * @description The reviewer's complete verdict on one bundle.
+         */
+        BundleReview: {
+            /**
+             * Dry Run Ok
+             * @default false
+             */
+            dry_run_ok: boolean;
+            /**
+             * Dry Run Tail
+             * @default
+             */
+            dry_run_tail: string;
+            /** Findings */
+            findings?: components["schemas"]["ReviewFinding"][];
+            /**
+             * Outcome
+             * @default reviewed
+             * @constant
+             */
+            outcome: "reviewed";
+            /** Plain Summary */
+            plain_summary: string;
+        };
+        /**
          * BusCarrierProfile
          * @description One bus carrier: its unit, buses, the asset carriers on it and its load.
          */
@@ -3056,6 +3102,25 @@ export interface components {
              * @description Keep the features whose property is one of these.
              */
             values?: string[] | null;
+        };
+        /**
+         * Fix
+         * @description A config change a subagent applied.
+         */
+        Fix: {
+            /** File */
+            file: string;
+            /** Key */
+            key: string;
+            /** New Value */
+            new_value: string;
+            /**
+             * Old Value
+             * @default
+             */
+            old_value: string;
+            /** Why */
+            why: string;
         };
         /**
          * GeoData
@@ -4463,7 +4528,28 @@ export interface components {
             updated_at: string;
         };
         /** @enum {string} */
-        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports" | "boards";
+        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports" | "boards" | "study";
+        /**
+         * ReviewFinding
+         * @description One problem the bundle reviewer found.
+         *
+         *     `target` is a change key or `"frame"`, `evidence` a checkout `path:line` or
+         *     a card id.
+         */
+        ReviewFinding: {
+            /** Evidence */
+            evidence: string;
+            fix?: components["schemas"]["Fix"] | null;
+            /** Problem */
+            problem: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "blocking" | "advisory";
+            /** Target */
+            target: string;
+        };
         /**
          * RuleAggregate
          * @description Per-rule roll-up of a run's job rows.
@@ -4944,6 +5030,10 @@ export interface components {
             /** Skills */
             skills?: "study"[];
         };
+        /** SessionStudyResponse */
+        SessionStudyResponse: {
+            study: components["schemas"]["StudyView"] | null;
+        };
         /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
@@ -5178,6 +5268,33 @@ export interface components {
             path: string;
             /** Size */
             size: number;
+        };
+        /**
+         * StudyView
+         * @description The open study as the chat pane shows it: bundle, and its stored review.
+         */
+        StudyView: {
+            /** Bundle */
+            bundle: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            review: components["schemas"]["BundleReview"] | null;
+            /** Review Current */
+            review_current: boolean;
+            /** Specs */
+            specs: {
+                [key: string]: unknown;
+            };
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "scoping" | "pre-bundle" | "post-oracle";
         };
         /** TabRef */
         TabRef: {
@@ -6716,6 +6833,37 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["WireFrame"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_study_api_v1_agent_sessions__session_id__study_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionStudyResponse"];
                 };
             };
             /** @description Validation Error */

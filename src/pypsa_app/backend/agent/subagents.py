@@ -5,11 +5,11 @@ holds a delegating tool.
 """
 
 import logging
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, TypeAdapter
 from pydantic_ai import Agent, RunContext
@@ -26,10 +26,17 @@ from pydantic_ai.toolsets import (
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from pypsa_app.backend.agent import effects, family, telemetry
+from pypsa_app.backend.agent import model as model_seam
 from pypsa_app.backend.agent.deps import Gate, TurnDeps
 from pypsa_app.backend.agent.events import Tag, TreeBudgetExceeded, stream_nodes
 from pypsa_app.backend.agent.tree import TREE, Tree, TreeError
-from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
+from pypsa_app.backend.schemas.study import BundleReview
+from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.services.agent.turn_sink import (
+    DelegationEnd,
+    StudyReviewWrite,
+)
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
@@ -71,6 +78,33 @@ class Delegated[OutputT]:
 
 
 @dataclass(frozen=True)
+class ReviewTarget:
+    """The study and bundle hash a review brief was built from."""
+
+    study_id: UUID
+    bundle_hash: str
+
+
+@dataclass(frozen=True)
+class Brief:
+    """What a child is told, `review_target` marks a brief a review stores against."""
+
+    text: str
+    review_target: ReviewTarget | None = None
+
+
+class BriefRefused(Exception):  # noqa: N818
+    """A brief builder declined the delegation; `reason` goes back to the primary."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+type BriefBuilder = Callable[[RunContext[TurnDeps], str], Awaitable[Brief]]
+
+
+@dataclass(frozen=True)
 class RegisteredSubagent[OutputT]:
     """One registered subagent: its tree config plus its built agent."""
 
@@ -84,6 +118,8 @@ class RegisteredSubagent[OutputT]:
     salvage_agent: Agent[SubagentDeps, OutputT]
     # The gates a turn must pass for this subagent to be offered and to hold tools.
     requires: tuple[Gate, ...]
+    # Builds the full brief from the turn and the primary's prose; none means the prose.
+    brief: BriefBuilder | None = None
 
     def available(self, deps: TurnDeps) -> bool:
         """Whether every gate in `requires` passes on this turn."""
@@ -103,6 +139,7 @@ def define[OutputT](
     output_type: OutputSpec[OutputT],
     toolsets: Sequence[AbstractToolset[SubagentDeps]],
     requires: Sequence[Gate] = (),
+    brief: BriefBuilder | None = None,
 ) -> RegisteredSubagent[OutputT]:
     """Build the spec for the tree's subagent `name`, `TreeError` if absent."""
     config = tree.subagent(name)
@@ -132,6 +169,7 @@ def define[OutputT](
         agent=build(toolsets),
         salvage_agent=build([]),
         requires=gates,
+        brief=brief,
     )
 
 
@@ -151,17 +189,38 @@ def dump_output(output: object) -> Any:
     return _ANY.dump_python(output, mode="json")
 
 
-def _child_model(parent: AbstractModel) -> Model:
-    """The parent turn's model, which the subagent runs on."""
+def _child_model(name: str, parent: AbstractModel, config: ModelConfig) -> Model:
+    """The model `name` runs on: its configured id on the turn's connection, else
+    the parent's."""
+    if model_id := settings.agent_subagent_models.get(name):
+        return model_seam.build_model(config.model_copy(update={"model": model_id}))
     if isinstance(parent, Model):
         return parent
     msg = "the parent turn runs on a model a subagent cannot inherit"
     raise TypeError(msg)
 
 
+def _review_write(
+    result: Delegated[Any] | None, brief: Brief
+) -> StudyReviewWrite | None:
+    """The write for a complete `BundleReview`, none for any other result."""
+    if (
+        result is None
+        or result.partial
+        or not isinstance(result.output, BundleReview)
+        or brief.review_target is None
+    ):
+        return None
+    return StudyReviewWrite(
+        study_id=brief.review_target.study_id,
+        bundle_hash=brief.review_target.bundle_hash,
+        review=dump_output(result.output),
+    )
+
+
 async def run_subagent[OutputT](
     spec: RegisteredSubagent[OutputT],
-    brief: str,
+    brief: Brief,
     ctx: RunContext[TurnDeps],
 ) -> Delegated[OutputT] | DelegationFailure:
     """Run `spec`'s agent on `brief`, returning its output or a `DelegationFailure`."""
@@ -178,13 +237,13 @@ async def run_subagent[OutputT](
     result: Delegated[OutputT] | None = None
     failure: DelegationFailure | None = None
     try:
-        built = _child_model(ctx.model)
+        built = _child_model(spec.name, ctx.model, deps.model)
         with telemetry.role_span(f"subagent:{spec.name}"):
             async with deps.slots:
                 history: list[ModelMessage] | None = None
                 try:
                     async with spec.agent.iter(
-                        brief,
+                        brief.text,
                         deps=child_deps,
                         model=built,
                         usage=usage,
@@ -232,12 +291,13 @@ async def run_subagent[OutputT](
     finally:
         # Tool calls stay parent-only: the parent's tool-call budget is its own.
         ctx.usage.incr(replace(usage, tool_calls=0))
+    review = _review_write(result, brief)
     await deps.events.put(
         DelegationEnd(
             call_id=delegation_id,
             agent=spec.name,
             parent_call_id=ctx.tool_call_id,
-            input={"brief": brief},
+            input={"brief": brief.text},
             output=dump_output(result.output) if result is not None else None,
             status="failed" if failure is not None else "succeeded",
             error=failure.reason if failure is not None else None,
@@ -247,6 +307,7 @@ async def run_subagent[OutputT](
             cache_read_tokens=usage.cache_read_tokens,
             cache_write_tokens=usage.cache_write_tokens,
             started_at=started_at,
+            study_review=review,
         )
     )
     if failure is not None:
@@ -332,7 +393,7 @@ async def _describe(
     return replace(tool_def, description=_DELEGATE_DESCRIPTION + "\n".join(lines))
 
 
-@effects.tool(toolset, touches=frozenset(), prepare=_describe)
+@effects.tool(toolset, touches=frozenset({"study"}), prepare=_describe)
 async def delegate(ctx: RunContext[TurnDeps], agent: str, brief: str) -> dict[str, Any]:
     """Run the named subagent on `brief`; its description is built by `_describe`."""
     spec = REGISTRY.get(agent)
@@ -341,8 +402,34 @@ async def delegate(ctx: RunContext[TurnDeps], agent: str, brief: str) -> dict[st
             sorted(n for n, s in REGISTRY.items() if s.available(ctx.deps))
         )
         return {"error": f"unknown agent {agent}; known: {known}"}
-    result = await run_subagent(spec, brief, ctx)
+    if spec.brief is None:
+        built = Brief(brief)
+    else:
+        try:
+            built = await spec.brief(ctx, brief)
+        except BriefRefused as refused:
+            return {"error": refused.reason}
+    result = await run_subagent(spec, built, ctx)
     if isinstance(result, DelegationFailure):
         return result.model_dump(mode="json")
     output = dump_output(result.output)
     return {**output, "partial": True} if result.partial else output
+
+
+def verify_subagent_models(
+    models: Mapping[str, str],
+    registry: Mapping[str, RegisteredSubagent[Any]],
+    allowed: Collection[str],
+) -> None:
+    """Check each configured subagent is registered and its model is in `allowed`.
+
+    Raises `TreeError` otherwise.
+    """
+    if unknown := sorted(set(models) - set(registry)):
+        msg = f"AGENT_SUBAGENT_MODELS names unknown subagent(s): {unknown}"
+        raise TreeError(msg)
+    if outside := sorted(
+        f"{name}={model}" for name, model in models.items() if model not in allowed
+    ):
+        msg = f"AGENT_SUBAGENT_MODELS uses model(s) outside the catalogue: {outside}"
+        raise TreeError(msg)

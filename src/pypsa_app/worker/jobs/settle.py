@@ -11,6 +11,7 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import TASK_ATTEMPTS_CAP
 from pypsa_app.backend.models import Run
+from pypsa_app.backend.services.networks.scan import queue_record_conversion
 from pypsa_app.backend.services.study.settle import settle_given_up, settle_study_run
 from pypsa_app.worker.jobs.attempts import open_attempts
 
@@ -25,9 +26,12 @@ def execute_settle(run_id: uuid.UUID) -> None:
             # The run was deleted while the job was open.
             logger.warning("Settle job names a run that no longer exists")
         else:
-            settle_study_run(db, run)
+            settled = settle_study_run(db, run)
         jobs.mark_done(db, "settle", run_id)
         db.commit()
+        if run is not None and settled.verdict == "pass":
+            # A conversion blocked by another live run shows as `converting`.
+            queue_record_conversion(db, run.project)
 
 
 def entry(run_id: uuid.UUID) -> int:

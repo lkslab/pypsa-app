@@ -26,7 +26,7 @@ from pypsa_app.backend.observability.health import (
     healthy,
     unhealthy,
 )
-from pypsa_app.backend.services.llm import sync_on_boot
+from pypsa_app.backend.services.llm import allowed_models, sync_on_boot
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.services.runs.exec_host import (
     ExecHostHealthProbe,
@@ -99,6 +99,24 @@ async def _sync_agent_models() -> None:
             sync_on_boot(db)
 
     await asyncio.to_thread(sync)
+
+
+async def _verify_subagent_models() -> None:
+    """Refuse boot when AGENT_SUBAGENT_MODELS names an unknown subagent or model."""
+    # The registry fills when the primary module loads.
+    from pypsa_app.backend.agent import primary  # noqa: F401, PLC0415
+    from pypsa_app.backend.agent.subagents import (  # noqa: PLC0415
+        REGISTRY,
+        verify_subagent_models,
+    )
+
+    def read() -> list[str]:
+        with new_session() as db:
+            return allowed_models(db)
+
+    verify_subagent_models(
+        settings.agent_subagent_models, REGISTRY, await asyncio.to_thread(read)
+    )
 
 
 def _start_liveness(kinds: Sequence[Capacity]) -> asyncio.Task[None]:
@@ -290,6 +308,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         try:
             await _sync_backends()
             await _sync_agent_models()
+            await _verify_subagent_models()
 
             await verify_exec_host_runtime(settings)
 

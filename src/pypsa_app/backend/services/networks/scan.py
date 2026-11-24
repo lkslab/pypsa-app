@@ -293,6 +293,12 @@ def list_networks(db: Session, project: Project) -> ProjectNetworkListResponse:
     return ProjectNetworkListResponse(data=listing.entries)
 
 
+def queue_record_conversion(db: Session, project: Project) -> None:
+    """Scan the project and open a reconcile job when a conversion is due. Commits
+    only when it opens one."""
+    list_networks(db, project)
+
+
 def ready_networks(db: Session, project: Project) -> list[NetworkEntry]:
     """The `ready` entries of `list_networks`."""
     return [

@@ -15,6 +15,8 @@ from tests.backend.services.agent.monitors.helpers import _monitor
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.services.agent.monitors import Listing
+
 
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
@@ -23,8 +25,10 @@ from pypsa_app.backend.models import (
     MonitorState,
     RunStatus,
 )
+from pypsa_app.backend.schemas.network import NetworkEntry
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent.monitors import evaluate_armed
 from pypsa_app.backend.services.agent.session_log import (
     MemorySessionLog,
 )
@@ -35,9 +39,11 @@ from tests.support.agent import (
 from tests.support.agent_monitors import (
     add_run,
     add_session,
+    add_study_run,
     arm_run,
     fail_job,
 )
+from tests.support.study import study_for
 from tests.support.users import add_project, add_user, editor_access
 
 # --- arm_monitor -------------------------------------------------------------
@@ -621,3 +627,132 @@ async def test_two_sessions_changing_in_one_pass_each_get_a_frame(db: Session) -
 
     assert await _events(log, first.id) == ["monitors"]
     assert await _events(log, second.id) == ["monitors"]
+
+
+# --- delivery wait: a passing study run holds for its verify records ----------
+
+
+def _delivery_monitor(
+    db: Session,
+    states: dict[str, str],
+    *,
+    verdict: str = "pass",
+    settled_ago: timedelta = timedelta(minutes=1),
+    verify: list[dict[str, str]] | None = None,
+) -> tuple[AgentMonitor, Listing]:
+    """An armed monitor on a COMPLETED study run, and a listing showing `states`."""
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(
+        db,
+        project=project,
+        study_id=study_for(db, session).id,
+        configfile="bundle.yaml",
+    )
+    add_study_run(
+        db,
+        session,
+        run,
+        verdict=verdict,
+        verify=verify if verify is not None else [{"stage": "solved", "path": "a.nc"}],
+        settled_at=datetime.now(UTC).replace(tzinfo=None) - settled_ago,
+    )
+    entries = [
+        NetworkEntry(
+            path=path,
+            state=state,
+            name=path,
+            error="boom" if state == "failed" else None,
+            # The real scan stamps a run id on ready entries only.
+            run_id=run.id if state == "ready" else None,
+            origin="workflow",
+        )
+        for path, state in states.items()
+    ]
+    return arm_run(db, session, run), lambda *_: entries
+
+
+def test_a_passing_study_run_stays_armed_while_a_record_converts(
+    db: Session,
+) -> None:
+    monitor, listing = _delivery_monitor(db, {"a.nc": "converting"})
+
+    evaluate_armed(listing=listing)
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+
+def test_a_passing_study_run_with_no_listing_entry_stays_armed(
+    db: Session,
+) -> None:
+    monitor, listing = _delivery_monitor(db, {})
+
+    evaluate_armed(listing=listing)
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+
+def test_a_passing_study_run_fires_with_each_state_once_all_are_settled(
+    db: Session,
+) -> None:
+    monitor, listing = _delivery_monitor(
+        db,
+        {"a.nc": "ready", "b.nc": "failed"},
+        verify=[
+            {"stage": "solved", "path": "a.nc"},
+            {"stage": "collected", "path": "b.nc"},
+        ],
+    )
+
+    evaluate_armed(listing=listing)
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["records"] == [
+        {"path": "a.nc", "stage": "solved", "state": "ready", "error": None},
+        {"path": "b.nc", "stage": "collected", "state": "failed", "error": "boom"},
+    ]
+
+
+def test_a_passing_study_run_fires_at_the_wait_cap_with_converting(
+    db: Session,
+) -> None:
+    monitor, listing = _delivery_monitor(
+        db,
+        {},
+        settled_ago=monitors_module.DELIVERY_WAIT + timedelta(seconds=1),
+    )
+
+    evaluate_armed(listing=listing)
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["records"] == [
+        {"path": "a.nc", "stage": "solved", "state": "converting", "error": None}
+    ]
+
+
+@pytest.mark.parametrize("verdict", ["fail", "transient", "infra-error"])
+def test_a_study_run_with_another_verdict_fires_at_once(
+    db: Session, verdict: str
+) -> None:
+    monitor, listing = _delivery_monitor(db, {"a.nc": "converting"}, verdict=verdict)
+
+    evaluate_armed(listing=listing)
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert "records" not in monitor.outcome
+
+
+def test_a_pass_without_verify_networks_fires_at_once(db: Session) -> None:
+    monitor, listing = _delivery_monitor(db, {}, verify=[])
+
+    evaluate_armed(listing=listing)
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert "records" not in monitor.outcome

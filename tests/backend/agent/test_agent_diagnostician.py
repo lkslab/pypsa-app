@@ -518,9 +518,10 @@ async def test_the_diagnosticians_own_tools_need_exec(
     )
 
 
-def test_the_packaged_tree_lists_exactly_the_diagnostician() -> None:
-    assert [spec.name for spec in TREE.subagents()] == ["diagnostician"]
-    assert set(REGISTRY) == {"diagnostician"}
+def test_the_packaged_tree_lists_the_diagnostician_and_the_bundle_reviewer() -> None:
+    names = {"diagnostician", "bundle_reviewer"}
+    assert {spec.name for spec in TREE.subagents()} == names
+    assert set(REGISTRY) == names
 
 
 def test_diagnosis_rejects_a_cause_class_outside_the_taxonomy() -> None:

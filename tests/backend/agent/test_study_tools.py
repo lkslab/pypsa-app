@@ -219,10 +219,24 @@ async def test_submit_bundle_halts_the_turn_on_the_monitor(
 
     result = await study_tools.submit_bundle(run_context(deps))
 
-    assert submit.kwargs == {"backend": None}
+    assert submit.kwargs == {"backend": None, "require_review": False}
     assert submit.args[2].id == session.id
     assert result == SUCCESS.model_dump(mode="json")
     assert deps.halt == f"monitor {MONITOR_ID} armed on run bundle-o1"
+
+
+async def test_submit_bundle_requires_review_when_exec_is_on(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    *_rest, deps = env
+    deps.exec = local_exec()
+    submit = stub_service(
+        monkeypatch, turn_actions, "submit_session_bundle", returns=SUCCESS
+    )
+
+    await study_tools.submit_bundle(run_context(deps))
+
+    assert submit.kwargs == {"backend": None, "require_review": True}
 
 
 async def test_submit_bundle_refusal_is_an_error_result_and_does_not_halt(

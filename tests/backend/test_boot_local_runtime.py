@@ -4,8 +4,11 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend import boot
+from pypsa_app.backend.agent.tree import TreeError
+from tests.support.agent_llm import seed_agent_models
 from tests.support.pixi import write_fake_pixi
 from tests.support.settings import settings_override
 
@@ -36,3 +39,27 @@ def test_local_exec_is_none_without_exec() -> None:
     settings_override(mode="server", exec_runtime="disabled")
 
     assert boot._local_exec() is None
+
+
+async def test_boot_refuses_a_subagent_model_outside_the_catalogue(
+    engine_db: Session,
+) -> None:
+    seed_agent_models(engine_db, "good-model")
+    settings_override(
+        mode="server", agent_subagent_models={"diagnostician": "good-model"}
+    )
+    await boot._verify_subagent_models()
+
+    settings_override(
+        mode="server", agent_subagent_models={"diagnostician": "other-model"}
+    )
+    with pytest.raises(TreeError, match="other-model"):
+        await boot._verify_subagent_models()
+
+
+async def test_boot_refuses_an_unknown_subagent_name(engine_db: Session) -> None:
+    seed_agent_models(engine_db, "good-model")
+    settings_override(mode="server", agent_subagent_models={"nobody": "good-model"})
+
+    with pytest.raises(TreeError, match="nobody"):
+        await boot._verify_subagent_models()

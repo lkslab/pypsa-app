@@ -69,6 +69,8 @@ def test_the_revision_reproduces_the_study_tables_and_the_dropped_columns(
         "updated_at",
         "closed_at",
         "result_run_id",
+        "review",
+        "review_bundle_hash",
     }
     assert columns("study_runs") == {
         "run_id",
@@ -81,6 +83,7 @@ def test_the_revision_reproduces_the_study_tables_and_the_dropped_columns(
         "findings",
         "cause",
         "settled_at",
+        "review",
     }
     assert "study_id" in columns("runs")
     assert "kind" not in columns("runs")

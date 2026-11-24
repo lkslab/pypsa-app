@@ -21,6 +21,7 @@ from pypsa_app.backend.services.runs.backend_sync import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.study.gate import gate
 from pypsa_app.backend.services.study.lifecycle import open_study
+from pypsa_app.backend.services.study.review import review_refusal
 from pypsa_app.backend.services.study.run_spec import RunSpec, build_run_spec
 from pypsa_app.backend.workdir.layout import escape_pattern
 from pypsa_app.backend.workdir.paths import (
@@ -52,12 +53,15 @@ async def submit_bundle(
     access: Access,
     session: AgentSession,
     backend: ComputeBackendRow,
+    *,
+    require_review: bool,
 ) -> Submitted:
     """Gate the study's draft, write its config and dispatch the run.
 
     A registered project runs in place, a provisioned one runs its pinned
     workflow. Local backend only. A failing gate raises `UnprocessableError`
-    with its fail lines and dispatches nothing.
+    with its fail lines and dispatches nothing. With `require_review`, a missing,
+    stale or blocked review refuses the same way.
     """
     require(access, ProjectRole.EDITOR)
     project = access.project
@@ -79,6 +83,8 @@ async def submit_bundle(
     gated = gate(db, study, project)
     if gated.bundle is None or gated.verdict.failed:
         raise UnprocessableError(gated.verdict.fail_lines())
+    if require_review and (refusal := review_refusal(study)) is not None:
+        raise UnprocessableError(refusal)
     bundle = gated.bundle
     spec = build_run_spec(project_dir(project), gated.profile, bundle)
 
@@ -91,6 +97,7 @@ async def submit_bundle(
         bundle=study.bundle,
         verify=[network.model_dump(mode="json") for network in spec.verify],
         trigger=bundle.trigger.kind if bundle.trigger is not None else None,
+        review=study.review,
         submitted_at=utcnow(),
     )
     params = RunCreateParams(

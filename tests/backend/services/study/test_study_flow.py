@@ -119,7 +119,9 @@ async def test_an_unprofiled_study_walks_from_load_to_close_and_reload(
     verdict = write_bundle(db, access, session, Bundle.model_validate(doc))
     assert not verdict.failed, verdict.fail_lines()
 
-    submitted = await submit_bundle(db, access, session, add_backend(db))
+    submitted = await submit_bundle(
+        db, access, session, add_backend(db), require_review=False
+    )
     run = submitted.run
     config = project_dir(project) / run.configfile
     assert config.name == "config.yaml"

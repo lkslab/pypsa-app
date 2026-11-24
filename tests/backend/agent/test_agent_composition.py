@@ -814,6 +814,16 @@ async def test_an_exec_on_turn_offers_delegate_naming_the_diagnostician() -> Non
     assert "diagnostician" not in await tool_description(deps, "run_shell")
 
 
+async def test_delegate_names_the_reviewer_only_with_exec_and_the_study_skill() -> None:
+    both = bare_deps(exec=local_exec(), skills={"study"})
+    no_skill = bare_deps(exec=local_exec())
+    no_exec = bare_deps(skills={"study"})
+
+    assert "bundle_reviewer" in await tool_description(both, "delegate")
+    assert "bundle_reviewer" not in await tool_description(no_skill, "delegate")
+    assert "bundle_reviewer" not in await tool_names(no_exec)
+
+
 async def test_a_halted_turn_offers_no_tool() -> None:
     deps = bare_deps(
         exec=local_exec(),

@@ -144,6 +144,33 @@ def test_parse_directive_submit() -> None:
     assert call.arguments == {}
 
 
+def test_parse_directive_review_delegates_to_the_bundle_reviewer() -> None:
+    call = parse_directive("!review")
+    assert call is not None
+    assert call.name == "delegate"
+    assert call.arguments == {"agent": "bundle_reviewer", "brief": "review"}
+
+
+def _tool(name: str) -> dict:
+    return {"type": "function", "function": {"name": name, "parameters": {}}}
+
+
+def test_reply_for_answers_a_child_with_the_review_output_tool() -> None:
+    tools = [_tool("read_file"), _tool("final_result_BundleReview")]
+    reply = reply_for([{"role": "user", "content": "Question: x"}], tools)
+    assert reply.tool_call is not None
+    assert reply.tool_call.name == "final_result_BundleReview"
+    assert reply.tool_call.arguments["dry_run_ok"] is True
+    assert reply.tool_call.arguments["findings"] == []
+    assert reply.tool_call.arguments["plain_summary"]
+
+
+def test_reply_for_ignores_requests_without_output_tools() -> None:
+    reply = reply_for([{"role": "user", "content": "hi"}], [_tool("read_file")])
+    assert reply.text == "ok"
+    assert reply.tool_call is None
+
+
 def test_parse_directive_none_for_plain_text() -> None:
     assert parse_directive("just a normal message") is None
 

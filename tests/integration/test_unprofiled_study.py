@@ -84,6 +84,10 @@ def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
     assert turn.status == "complete", turn
     assert "[FAIL]" not in turn.text, turn.text
 
+    turn = run_turn(api, session_id, "!review", timeout=TOOL_TIMEOUT)
+    assert turn.status == "complete", turn
+    assert tool_result(turn)["outcome"] == "reviewed", turn
+
     turn = run_turn(api, session_id, "!submit", timeout=TOOL_TIMEOUT)
     assert turn.status == "complete", turn
     assert tool_result(turn)["name"], turn

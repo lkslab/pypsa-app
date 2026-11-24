@@ -26,6 +26,14 @@ condition holds, so the list a session sees depends on the mode and the project.
 `delegate` hands a failed run to a specialist, which diagnoses it and applies a config fix
 checked by a dry run; it is available while execution is active.
 
+It also hands a study bundle to a reviewer. Before submitting, the assistant checks the bundle,
+then the reviewer reads the workflow checkout, dry-runs the config and checks the cited cards. Each
+finding is blocking or advisory. The assistant either fixes a blocking finding or argues it to you
+with the evidence; both end in another review, and a blocking finding blocks submission until a
+review clears it. It shows you the bundle with the review's summary, and submits only on your yes.
+A bundle changed after its review needs a new one. A deployment without
+execution has no reviewer, so its bundles are submitted unreviewed.
+
 Beside a reply, the assistant may point at one figure that carries the reply's point, and never
 twice at the same one in a session. Say "no charts" and it stops for the rest of the session.
 
@@ -61,6 +69,7 @@ settings page is local mode only.
 - `AGENT_LLM_API_KEY` and `AGENT_LLM_BASE_URL` for the model provider.
 - `AGENT_TURN_TIMEOUT` for the limit on one turn.
 - `AGENT_EXEC_TIMEOUT`, `AGENT_EXEC_OUTPUT_CAP`, `AGENT_EXEC_PYTHON` and `AGENT_DRYRUN_TIMEOUT` for execution calls.
+- `AGENT_SUBAGENT_MODELS` to run a subagent on another model than the session's; it maps a subagent name to a model id from the catalogue.
 - `KNOWLEDGE_DIR`, as above; in server mode the path must be visible in both the `api` and `worker` containers.
 
 ### Tracing

@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0073
+Revision ID: 0074
 Revises:
-Create Date: 2026-11-20 19:27:10.973464
+Create Date: 2026-11-23 23:39:15.558628
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0073"
+revision: str = "0074"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -217,6 +217,54 @@ def upgrade() -> None:
     op.create_index(op.f("ix_users_role"), "users", ["role"], unique=False)
     op.create_index(op.f("ix_users_status"), "users", ["status"], unique=False)
     op.create_table(
+        "agent_sessions",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column(
+            "title_source",
+            sa.Enum(
+                "derived",
+                "generated",
+                "user",
+                name="titlesource",
+                native_enum=False,
+                length=32,
+            ),
+            server_default="derived",
+            nullable=False,
+        ),
+        sa.Column("title_set_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("model", sa.String(length=255), nullable=True),
+        sa.Column("skills", sa.JSON(), nullable=False),
+        sa.Column("invoked_skills", sa.JSON(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_project_id"),
+        "agent_sessions",
+        ["project_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
+    )
+    op.create_table(
         "backend_allowlist",
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=False),
@@ -363,109 +411,6 @@ def upgrade() -> None:
         "uq_reports_project_slug", "reports", ["project_id", "slug"], unique=True
     )
     op.create_table(
-        "agent_sessions",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column(
-            "title_source",
-            sa.Enum(
-                "derived",
-                "generated",
-                "user",
-                name="titlesource",
-                native_enum=False,
-                length=32,
-            ),
-            server_default="derived",
-            nullable=False,
-        ),
-        sa.Column("title_set_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("model", sa.String(length=255), nullable=True),
-        sa.Column("skills", sa.JSON(), nullable=False),
-        sa.Column("invoked_skills", sa.JSON(), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_project_id"),
-        "agent_sessions",
-        ["project_id"],
-        unique=False,
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
-    )
-    op.create_table(
-        "report_cells",
-        sa.Column("report_id", sa.Uuid(), nullable=False),
-        sa.Column("position", sa.Integer(), nullable=False),
-        sa.Column("hash", sa.String(length=64), nullable=False),
-        sa.Column("code", sa.Text(), nullable=False),
-        sa.Column("outputs", sa.JSON(), nullable=False),
-        sa.Column("stale", sa.Boolean(), nullable=False),
-        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("report_id", "position"),
-    )
-    op.create_table(
-        "report_runs",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("report_id", sa.Uuid(), nullable=False),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "running",
-                "done",
-                "error",
-                "timeout",
-                "stopped",
-                "superseded",
-                name="reportrunstatus",
-                native_enum=False,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("reason", sa.String(length=500), nullable=True),
-        sa.Column("total", sa.Integer(), nullable=False),
-        sa.Column("cell_index", sa.Integer(), nullable=False),
-        sa.Column("current", sa.Integer(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
-        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_report_runs_report_id"), "report_runs", ["report_id"], unique=False
-    )
-    op.create_index(
-        "uq_report_runs_one_running",
-        "report_runs",
-        ["report_id"],
-        unique=True,
-        sqlite_where=sa.text("status = 'running'"),
-        postgresql_where=sa.text("status = 'running'"),
-    )
-    op.create_table(
         "agent_messages",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("session_id", sa.Uuid(), nullable=False),
@@ -601,12 +546,69 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_table(
+        "report_cells",
+        sa.Column("report_id", sa.Uuid(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("hash", sa.String(length=64), nullable=False),
+        sa.Column("code", sa.Text(), nullable=False),
+        sa.Column("outputs", sa.JSON(), nullable=False),
+        sa.Column("stale", sa.Boolean(), nullable=False),
+        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("report_id", "position"),
+    )
+    op.create_table(
+        "report_runs",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("report_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "running",
+                "done",
+                "error",
+                "timeout",
+                "stopped",
+                "superseded",
+                name="reportrunstatus",
+                native_enum=False,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("reason", sa.String(length=500), nullable=True),
+        sa.Column("total", sa.Integer(), nullable=False),
+        sa.Column("cell_index", sa.Integer(), nullable=False),
+        sa.Column("current", sa.Integer(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
+        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_report_runs_report_id"), "report_runs", ["report_id"], unique=False
+    )
+    op.create_index(
+        "uq_report_runs_one_running",
+        "report_runs",
+        ["report_id"],
+        unique=True,
+        sqlite_where=sa.text("status = 'running'"),
+        postgresql_where=sa.text("status = 'running'"),
+    )
+    op.create_table(
         "studies",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("session_id", sa.Uuid(), nullable=False),
         sa.Column("specs", sa.JSON(), nullable=False),
         sa.Column("bundle", sa.JSON(), nullable=True),
+        sa.Column("review", sa.JSON(), nullable=True),
+        sa.Column("review_bundle_hash", sa.String(length=64), nullable=True),
         sa.Column("created_at", sa.TIMESTAMP(), nullable=False),
         sa.Column("updated_at", sa.TIMESTAMP(), nullable=False),
         sa.Column("closed_at", sa.TIMESTAMP(), nullable=True),
@@ -907,6 +909,7 @@ def upgrade() -> None:
         sa.Column("bundle", sa.JSON(), nullable=False),
         sa.Column("verify", sa.JSON(), nullable=False),
         sa.Column("trigger", sa.String(length=16), nullable=True),
+        sa.Column("review", sa.JSON(), nullable=True),
         sa.Column("submitted_at", sa.TIMESTAMP(), nullable=False),
         sa.Column("verdict", sa.String(length=16), nullable=True),
         sa.Column("findings", sa.JSON(), nullable=False),

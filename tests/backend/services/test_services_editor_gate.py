@@ -67,6 +67,7 @@ from pypsa_app.backend.services.runs import control, dispatch
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams
 from pypsa_app.backend.services.runs.queries import load_run, run_response, run_summary
 from pypsa_app.backend.services.study import edit as study_edit
+from pypsa_app.backend.services.study.review import fold_for_review
 from pypsa_app.backend.services.study.submit import submit_bundle
 from pypsa_app.backend.workdir.paths import ensure_app_dir, project_dir
 from tests.support.agent import mint_turn
@@ -331,7 +332,13 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         EDITOR,
     ),
     "submit.submit_bundle": (
-        lambda s, a: submit_bundle(s.db, a, s.session, _remote_backend()),
+        lambda s, a: submit_bundle(
+            s.db, a, s.session, _remote_backend(), require_review=False
+        ),
+        EDITOR,
+    ),
+    "review.fold_for_review": (
+        lambda s, a: fold_for_review(s.db, a, s.session),
         EDITOR,
     ),
     "turn_actions.save_report_action": (
@@ -371,7 +378,11 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
     ),
     "turn_actions.submit_session_bundle": (
         lambda s, a: turn_actions.submit_session_bundle(
-            s.db, a, s.session, backend=None
+            s.db,
+            a,
+            s.session,
+            backend=None,
+            require_review=False,
         ),
         EDITOR,
     ),

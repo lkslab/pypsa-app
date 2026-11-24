@@ -26,9 +26,11 @@ from pypsa_app.backend.models import (
     User,
     utcnow,
 )
+from pypsa_app.backend.schemas.study import BundleReview, ReviewFinding
 from pypsa_app.backend.services.agent.turn_actions import submit_session_bundle
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.study.lifecycle import open_study_of
+from pypsa_app.backend.services.study.review import bundle_hash
 from pypsa_app.backend.services.study.submit import submit_bundle
 from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
@@ -129,7 +131,9 @@ async def test_submit_dispatches_a_run_with_the_folded_config(
     user, project, session, study = _study(db, tmp_path)
     backend = add_backend(db)
 
-    submitted = await submit_bundle(db, editor_access(project, user), session, backend)
+    submitted = await submit_bundle(
+        db, editor_access(project, user), session, backend, require_review=False
+    )
     run = submitted.run
 
     assert submitted.ordinal == 1
@@ -168,7 +172,11 @@ async def test_a_config_change_wins_over_the_profiles_base_config(
     user, project, session, _ = _study(db, tmp_path, bundle_doc(extra_changes=[extra]))
 
     submitted = await submit_bundle(
-        db, editor_access(project, user), session, add_backend(db)
+        db,
+        editor_access(project, user),
+        session,
+        add_backend(db),
+        require_review=False,
     )
 
     cfg = yaml.safe_load(submitted.spec.config_text)
@@ -184,7 +192,7 @@ async def test_the_study_run_row_carries_the_snapshot_verify_and_trigger(
     access = editor_access(project, user)
     backend = add_backend(db)
 
-    first = await submit_bundle(db, access, session, backend)
+    first = await submit_bundle(db, access, session, backend, require_review=False)
 
     row = db.get(StudyRun, first.run.id)
     assert row is not None
@@ -203,7 +211,7 @@ async def test_the_study_run_row_carries_the_snapshot_verify_and_trigger(
         trigger={"kind": "sensitivity", "prior_run_id": str(first.run.id)},
     )
     db.commit()
-    second = await submit_bundle(db, access, session, backend)
+    second = await submit_bundle(db, access, session, backend, require_review=False)
 
     assert second.ordinal == 2
     assert second.run.id != first.run.id
@@ -223,10 +231,10 @@ async def test_the_second_submission_without_a_trigger_is_refused(
     user, project, session, _ = _study(db, tmp_path)
     access = editor_access(project, user)
     backend = add_backend(db)
-    await submit_bundle(db, access, session, backend)
+    await submit_bundle(db, access, session, backend, require_review=False)
 
     with pytest.raises(UnprocessableError, match="trigger-missing"):
-        await submit_bundle(db, access, session, backend)
+        await submit_bundle(db, access, session, backend, require_review=False)
 
     assert len(db.scalars(select(Run)).all()) == 1
 
@@ -236,7 +244,13 @@ async def test_a_failing_gate_dispatches_nothing(db: Session, tmp_path: Path) ->
     user, project, session, _ = _study(db, tmp_path, bundle_doc(justified_by=cited))
 
     with pytest.raises(UnprocessableError, match="citation-unresolvable"):
-        await submit_bundle(db, editor_access(project, user), session, add_backend(db))
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=False,
+        )
 
     assert db.scalars(select(Run)).all() == []
     assert db.scalars(select(StudyRun)).all() == []
@@ -251,7 +265,13 @@ async def test_no_draft_dispatches_nothing(db: Session, tmp_path: Path) -> None:
     db.commit()
 
     with pytest.raises(UnprocessableError, match="bundle-missing"):
-        await submit_bundle(db, editor_access(project, user), session, add_backend(db))
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=False,
+        )
 
     assert db.scalars(select(Run)).all() == []
 
@@ -261,7 +281,9 @@ async def test_a_non_local_backend_is_refused(db: Session, tmp_path: Path) -> No
     backend = add_backend(db, name="remote", local=False)
 
     with pytest.raises(UnprocessableError, match="local backend"):
-        await submit_bundle(db, editor_access(project, user), session, backend)
+        await submit_bundle(
+            db, editor_access(project, user), session, backend, require_review=False
+        )
 
 
 async def test_a_viewer_is_refused(db: Session, tmp_path: Path) -> None:
@@ -273,6 +295,7 @@ async def test_a_viewer_is_refused(db: Session, tmp_path: Path) -> None:
             editor_access(project, user, role=ProjectRole.VIEWER),
             session,
             add_backend(db),
+            require_review=False,
         )
 
 
@@ -291,7 +314,13 @@ async def test_a_provisioned_project_without_a_checkout_is_workflow_not_ready(
     db.commit()
 
     with pytest.raises(WorkflowNotReadyError):
-        await submit_bundle(db, editor_access(project, user), session, add_backend(db))
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=False,
+        )
 
     assert db.scalars(select(Run)).all() == []
 
@@ -304,7 +333,13 @@ async def test_a_registered_project_with_a_missing_directory_is_refused(
     db.commit()
 
     with pytest.raises(UnprocessableError, match="directory is unavailable"):
-        await submit_bundle(db, editor_access(project, user), session, add_backend(db))
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=False,
+        )
 
 
 async def test_pull_is_the_layout_files_pull_plus_anchored_verify_paths(
@@ -315,7 +350,11 @@ async def test_pull_is_the_layout_files_pull_plus_anchored_verify_paths(
     user, project, session, _ = _study(db, tmp_path, repo=repo)
 
     submitted = await submit_bundle(
-        db, editor_access(project, user), session, add_backend(db)
+        db,
+        editor_access(project, user),
+        session,
+        add_backend(db),
+        require_review=False,
     )
 
     verify = [v.path for v in submitted.spec.verify]
@@ -330,7 +369,11 @@ async def test_without_a_layout_file_the_run_pulls_everything(
     user, project, session, _ = _study(db, tmp_path)
 
     submitted = await submit_bundle(
-        db, editor_access(project, user), session, add_backend(db)
+        db,
+        editor_access(project, user),
+        session,
+        add_backend(db),
+        require_review=False,
     )
 
     assert submitted.run.pull is None
@@ -343,7 +386,11 @@ async def test_an_unprofiled_project_has_no_targets_or_verify(
     user, project, session, _ = _unprofiled(db, tmp_path)
 
     submitted = await submit_bundle(
-        db, editor_access(project, user), session, add_backend(db)
+        db,
+        editor_access(project, user),
+        session,
+        add_backend(db),
+        require_review=False,
     )
 
     assert submitted.spec.targets == []
@@ -369,7 +416,11 @@ async def test_an_unprofiled_project_renders_the_invocations_entries(
     )
 
     submitted = await submit_bundle(
-        db, editor_access(project, user), session, add_backend(db)
+        db,
+        editor_access(project, user),
+        session,
+        add_backend(db),
+        require_review=False,
     )
 
     assert submitted.spec.targets == ["results/extra_5.nc"]
@@ -447,7 +498,11 @@ async def test_session_submit_returns_the_run_and_arms_a_monitor(
     add_backend(db)
 
     body = await submit_session_bundle(
-        db, editor_access(project, user), session, backend=None
+        db,
+        editor_access(project, user),
+        session,
+        backend=None,
+        require_review=False,
     )
 
     assert body.name == "bundle-o1"
@@ -477,7 +532,11 @@ async def test_session_submit_with_no_bundle_yet_is_refused(
 
     with pytest.raises(UnprocessableError, match="bundle-missing"):
         await submit_session_bundle(
-            db, editor_access(project, user), session, backend=None
+            db,
+            editor_access(project, user),
+            session,
+            backend=None,
+            require_review=False,
         )
 
 
@@ -489,7 +548,11 @@ async def test_session_submit_on_a_cluster_only_install_is_the_local_only_refusa
 
     with pytest.raises(UnprocessableError, match="local backend"):
         await submit_session_bundle(
-            db, editor_access(project, user), session, backend=None
+            db,
+            editor_access(project, user),
+            session,
+            backend=None,
+            require_review=False,
         )
 
 
@@ -501,7 +564,11 @@ async def test_session_submit_beside_a_cluster_lands_on_local(
     add_backend(db, name="zecm", local=False)
 
     body = await submit_session_bundle(
-        db, editor_access(project, user), session, backend=None
+        db,
+        editor_access(project, user),
+        session,
+        backend=None,
+        require_review=False,
     )
 
     assert db.get(Run, body.run_id).backend_id == local.id
@@ -516,7 +583,11 @@ async def test_session_submit_naming_a_cluster_is_the_local_only_refusal(
 
     with pytest.raises(UnprocessableError, match="local backend"):
         await submit_session_bundle(
-            db, editor_access(project, user), session, backend="zecm"
+            db,
+            editor_access(project, user),
+            session,
+            backend="zecm",
+            require_review=False,
         )
 
 
@@ -535,4 +606,120 @@ async def test_a_project_mid_clone_or_with_a_failed_clone_is_workflow_not_ready(
     db.commit()
 
     with pytest.raises(WorkflowNotReadyError):
-        await submit_bundle(db, editor_access(project, user), session, add_backend(db))
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=False,
+        )
+
+
+# --- the review gate ------------------------------------------------------------
+
+
+def _reviewed(study: Study, *findings: dict[str, Any], stale: bool = False) -> None:
+    study.review = BundleReview(
+        findings=[ReviewFinding(**f) for f in findings], plain_summary="ok"
+    ).model_dump(mode="json")
+    study.review_bundle_hash = "0" * 64 if stale else bundle_hash(study.bundle)
+
+
+def _finding(severity: str, target: str = "frame") -> dict[str, Any]:
+    return {
+        "severity": severity,
+        "target": target,
+        "problem": "p",
+        "evidence": "e",
+    }
+
+
+async def test_submit_with_exec_refuses_a_bundle_with_no_review(
+    db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session, _ = _study(db, tmp_path)
+
+    with pytest.raises(UnprocessableError, match="no review of this bundle"):
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=True,
+        )
+
+    assert db.scalars(select(Run)).all() == []
+
+
+async def test_submit_with_exec_refuses_a_stale_review(
+    db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session, study = _study(db, tmp_path)
+    _reviewed(study, stale=True)
+    db.commit()
+
+    with pytest.raises(UnprocessableError, match="review is of an earlier bundle"):
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=True,
+        )
+
+
+async def test_submit_with_exec_refuses_an_open_blocking_finding(
+    db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session, study = _study(db, tmp_path)
+    _reviewed(study, _finding("blocking", "solver"), _finding("advisory"))
+    db.commit()
+
+    with pytest.raises(
+        UnprocessableError, match=r"open blocking finding\(s\) on solver"
+    ):
+        await submit_bundle(
+            db,
+            editor_access(project, user),
+            session,
+            add_backend(db),
+            require_review=True,
+        )
+
+
+async def test_an_advisory_only_current_review_submits_and_the_run_carries_it(
+    db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session, study = _study(db, tmp_path)
+    _reviewed(study, _finding("advisory"))
+    db.commit()
+
+    submitted = await submit_bundle(
+        db,
+        editor_access(project, user),
+        session,
+        add_backend(db),
+        require_review=True,
+    )
+
+    row = db.get(StudyRun, submitted.run.id)
+    assert row is not None
+    assert row.review == study.review
+
+
+async def test_submit_without_exec_proceeds_unreviewed(
+    db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session, _ = _study(db, tmp_path)
+
+    submitted = await submit_bundle(
+        db,
+        editor_access(project, user),
+        session,
+        add_backend(db),
+        require_review=False,
+    )
+
+    row = db.get(StudyRun, submitted.run.id)
+    assert row is not None
+    assert row.review is None

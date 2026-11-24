@@ -46,6 +46,7 @@ from pypsa_app.backend.services.agent.session_view import message_frame, session
 from pypsa_app.backend.services.agent.skills import record_loads
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.titles import apply_title
+from pypsa_app.backend.services.study.review import store_review
 from pypsa_app.backend.workdir.git import (
     anchor_ref,
     commit_tree_of,
@@ -119,6 +120,15 @@ class History:
 
 
 @dataclass(frozen=True)
+class StudyReviewWrite:
+    """A complete bundle review to store on its study with the delegation's row."""
+
+    study_id: uuid.UUID
+    bundle_hash: str
+    review: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class DelegationEnd:
     """A finished delegation, written as an ``AgentRun`` row."""
 
@@ -135,6 +145,7 @@ class DelegationEnd:
     cache_read_tokens: int
     cache_write_tokens: int
     started_at: datetime
+    study_review: StudyReviewWrite | None = None
 
 
 @dataclass(frozen=True)
@@ -576,6 +587,13 @@ class TurnSink:
                 row.cache_write_tokens = signal.cache_write_tokens
             case DelegationEnd():
                 db.add(_run_from(signal, row.session_id, row.id))
+                if signal.study_review is not None:
+                    store_review(
+                        db,
+                        signal.study_review.study_id,
+                        signal.study_review.review,
+                        signal.study_review.bundle_hash,
+                    )
             case TitleProposed():
                 title, project_name = apply_title(db, row.session_id, signal)
                 landed.session = landed.session or title is not None

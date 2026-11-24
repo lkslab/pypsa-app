@@ -19,9 +19,12 @@ from sqlalchemy import and_, distinct, exists, or_, select, update
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Callable
 
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.schemas.network import NetworkEntry
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import (
@@ -49,6 +52,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.schemas.session_events import MonitorsFrame
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.networks.scan import scan
 from pypsa_app.backend.services.projects.workflow import clone_state
 
 if TYPE_CHECKING:
@@ -60,6 +64,11 @@ CLONE_DEFAULT_TIMEOUT = timedelta(minutes=30)
 # Names the clone monitor so a not-ready site can find it in `deps.monitors`.
 WORKFLOW_CLONE_NAME = "workflow clone"
 MONITOR_MAX_TIMEOUT = timedelta(hours=2)
+# How long past `settled_at` a passing study run waits for its verify records.
+DELIVERY_WAIT = timedelta(minutes=30)
+
+# Reads a project's network entries, the live scan outside tests.
+type Listing = Callable[[Session, Project], list[NetworkEntry]]
 
 RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
@@ -299,7 +308,68 @@ def _stamp_early(db: Session, monitor: AgentMonitor, now: datetime) -> None:
         monitor.early_fired_at = now
 
 
-def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
+def _delivery_records(
+    db: Session,
+    run: Run,
+    study_run: StudyRun,
+    listings: dict[uuid.UUID, list[NetworkEntry]],
+    listing: Listing,
+) -> list[dict[str, Any]]:
+    """One record per verify path of `study_run` from the live listing, a path with
+    no entry from this run being `converting`.
+
+    `listings` caches `listing` per project for one evaluate pass.
+    """
+    if run.project_id not in listings:
+        listings[run.project_id] = listing(db, run.project)
+    entries = listings[run.project_id]
+    records: list[dict[str, Any]] = []
+    for item in study_run.verify or []:
+        path = item["path"]
+        entry = next(
+            (
+                e
+                for e in entries
+                # Only ready entries carry a run id, a pending or failed one has none.
+                if path in (e.path, e.source_path)
+                and (e.run_id == run.id or e.state != "ready")
+            ),
+            None,
+        )
+        records.append(
+            {
+                "path": path,
+                "stage": item["stage"],
+                "state": "converting" if entry is None else entry.state,
+                "error": None if entry is None else entry.error,
+            }
+        )
+    return records
+
+
+def _delivery_holds(
+    monitor: AgentMonitor,
+    study_run: StudyRun,
+    records: list[dict[str, Any]],
+    now: datetime,
+) -> bool:
+    """Whether a record still converts and neither wait cap has passed."""
+    if all(r["state"] != "converting" for r in records):
+        return False
+    if monitor.deadline is not None and monitor.deadline <= now:
+        return False
+    if study_run.settled_at is None:
+        return False
+    return now < study_run.settled_at + DELIVERY_WAIT
+
+
+def _apply_run_decision(
+    db: Session,
+    monitor: AgentMonitor,
+    now: datetime,
+    listings: dict[uuid.UUID, list[NetworkEntry]],
+    listing: Listing,
+) -> None:
     run = db.get(Run, monitor.subject_id)
     if run is None:
         clear_monitor(monitor, {"status": "deleted"}, now)
@@ -313,15 +383,22 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
         if run.study_id is None or (
             study_run is not None and study_run.verdict is not None
         ):
-            _fire(
-                monitor,
-                {
-                    "status": run.status.value,
-                    "exit_code": run.exit_code,
-                    "status_reason": run.status_reason,
-                },
-                now,
-            )
+            outcome: dict[str, Any] = {
+                "status": run.status.value,
+                "exit_code": run.exit_code,
+                "status_reason": run.status_reason,
+            }
+            if (
+                study_run is not None
+                and study_run.verdict == "pass"
+                and study_run.verify
+            ):
+                # A pass holds for its verify records to convert.
+                records = _delivery_records(db, run, study_run, listings, listing)
+                if _delivery_holds(monitor, study_run, records, now):
+                    return
+                outcome["records"] = records
+            _fire(monitor, outcome, now)
             return
         # Only the verdict row is missing, and the settle job's attempts cap
         # writes a give-up row, so stay armed rather than expire.
@@ -375,9 +452,16 @@ def _enqueue_deliveries(db: Session) -> None:
         jobs.enqueue(db, "delivery", session_id, group_key=f"session:{session_id}")
 
 
-def evaluate_armed() -> set[uuid.UUID]:
+def live_entries(db: Session, project: Project) -> list[NetworkEntry]:
+    """The project's network entries from a live scan."""
+    return scan(db, project, live=True).entries
+
+
+def evaluate_armed(*, listing: Listing = live_entries) -> set[uuid.UUID]:
     """Write every armed monitor's transition and enqueue the deliveries, off the
     event loop, and return the sessions whose monitors changed state.
+
+    `listing` reads a project's network entries for the delivery wait.
 
     Returns an empty set at once while another instance holds the lock. Rows another
     writer settled or another replica holds are skipped, and one monitor raising is
@@ -393,10 +477,11 @@ def evaluate_armed() -> set[uuid.UUID]:
             )
         ).all()
         changed: set[uuid.UUID] = set()
+        listings: dict[uuid.UUID, list[NetworkEntry]] = {}
         for monitor in monitors:
             try:
                 if monitor.kind == MonitorKind.RUN:
-                    _apply_run_decision(db, monitor, now)
+                    _apply_run_decision(db, monitor, now, listings, listing)
                 else:
                     _apply_clone_decision(db, monitor, now)
                 if monitor.state != MonitorState.ARMED:

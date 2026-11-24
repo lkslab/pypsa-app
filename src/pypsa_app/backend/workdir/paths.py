@@ -215,6 +215,25 @@ def study_run_config_file(
     return path / "config.yaml"
 
 
+SESSION_REVIEW_DIR = "review"
+
+
+def study_review_configfile(session_id: uuid.UUID) -> str:
+    """The workdir-relative path of the folded config a bundle review dry-runs."""
+    return f"{APP_DIR}/sessions/{session_id}/{SESSION_REVIEW_DIR}/config.yaml"
+
+
+def study_review_config_file(project: Project, session_id: uuid.UUID) -> Path:
+    """The path a review's folded config writes to, its dir created, gated on
+    the checkout."""
+    if not has_workflow(project):
+        raise WorkflowNotReadyError
+    sdir = create_session_dir(project, session_id)
+    path = sdir / SESSION_REVIEW_DIR
+    path.mkdir(parents=True, exist_ok=True)
+    return path / "config.yaml"
+
+
 def delete_project_files(root: Path, *, registered: bool) -> None:
     """Remove the app's files for a deleted project, sparing a registered dir."""
     shutil.rmtree(root / APP_DIR, ignore_errors=True)
