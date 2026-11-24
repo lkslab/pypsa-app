@@ -64,9 +64,8 @@ def test_every_variant_writes_its_form(variant: type) -> None:
         "table": {"variable": "cost", "x": "technology"},
     }.get(source, {})
     bound = "files" if variant in FILE_VARIANTS else "networks"
-    definition = parse_definition(
-        {"source": source, "query": query, bound: ["a.record"]}
-    )
+    ids = ["a.record", "b.record"] if source == "compare" else ["a.record"]
+    definition = parse_definition({"source": source, "query": query, bound: ids})
 
     [parsed] = parse_chart_directives(chart_directive(definition))
 

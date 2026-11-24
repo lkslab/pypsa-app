@@ -5,7 +5,7 @@ import type {
 } from "echarts"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { tooltipCard } from "./theme"
-import { axisTooltip, formatValue, itemTooltip, numberAt } from "./tooltip"
+import { axisTooltip, changeLine, formatValue, itemTooltip, numberAt } from "./tooltip"
 
 const point = (
   over: Partial<DefaultLabelFormatterCallbackParams>,
@@ -51,7 +51,10 @@ describe("numberAt", () => {
 })
 
 describe("axisTooltip", () => {
-  const names: Record<string, string> = { onwind: "Onshore Wind", solar: "Solar" }
+  const names: Record<string, string> = {
+    onwind: "Onshore Wind",
+    solar: "Solar",
+  }
   const theme = chartTheme(false)
   const tooltip = axisTooltip({
     theme,
@@ -113,5 +116,17 @@ describe("itemTooltip", () => {
     expect(tooltip).toMatchObject(tooltipCard(chartTheme(false)))
     expect(render(tooltip.formatter, point({ name: "gas", value: 7 }))).toBe("gas <b>7</b> MW")
     expect(render(tooltip.formatter, [point({ name: "gas", value: 7 })])).toBe("gas <b>7</b> MW")
+  })
+})
+
+describe("changeLine", () => {
+  it("signs the change, scales it and adds the percent", () => {
+    expect(changeLine(1500, 3.456, "MW", "Base")).toBe("vs Base +<b>1.5</b> GW (+3.5%)")
+    expect(changeLine(-20, -2, "MW", "Base")).toBe("vs Base −<b>20</b> MW (−2.0%)")
+  })
+
+  it("leaves the percent out when there is none and dashes a missing change", () => {
+    expect(changeLine(5, null, "MW", "A<B")).toBe("vs A&lt;B +<b>5</b> MW")
+    expect(changeLine(null, null, "MW", "Base")).toBe("vs Base <b>–</b>")
   })
 })

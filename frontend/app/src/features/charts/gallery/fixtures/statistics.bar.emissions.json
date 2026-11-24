@@ -77,6 +77,8 @@
  "notes": [
   "emissions: carrier emission factors \u00d7 generator primary energy"
  ],
+ "ordinal": false,
+ "reference": null,
  "title": "Emissions",
  "unit": "t_co2"
 }

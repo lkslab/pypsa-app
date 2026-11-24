@@ -129,6 +129,39 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         "ac_dc_meshed",
         {**_BALANCE, "step": "D"},
     ),
+    # the compare source, every form
+    GalleryCase("compare.stacked", "compare", "stacked", "scenarios", {}),
+    GalleryCase("compare.stacked.pathway", "compare", "stacked", "pathway", {}),
+    GalleryCase(
+        "compare.delta",
+        "compare",
+        "delta",
+        "scenarios",
+        {"relative": "change"},
+    ),
+    GalleryCase(
+        "compare.delta.bridge",
+        "compare",
+        "delta",
+        "comparison",
+        {"metric": "system_cost", "by": "carrier", "relative": "change"},
+    ),
+    GalleryCase(
+        "compare.dots",
+        "compare",
+        "dots",
+        "scenarios",
+        {"metric": "capacity_factor", "by": "carrier"},
+    ),
+    GalleryCase(
+        "compare.lines",
+        "compare",
+        "lines",
+        # prices weight by dispatch, which the sector members leave degenerate
+        "comparison",
+        {"metric": "prices", "bus_carrier": "AC"},
+    ),
+    GalleryCase("compare.scorecard", "compare", "scorecard", "scenarios", {}),
     # the attribute source, every form
     GalleryCase(
         "attribute.bar",

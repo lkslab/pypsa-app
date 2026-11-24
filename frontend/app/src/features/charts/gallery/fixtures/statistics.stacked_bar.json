@@ -102,6 +102,8 @@
  "notes": [
   "bus_carrier: AC"
  ],
+ "ordinal": false,
+ "reference": null,
  "title": "Optimal capacity",
  "unit": "MW"
 }

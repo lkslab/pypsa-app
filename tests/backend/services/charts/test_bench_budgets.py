@@ -10,6 +10,7 @@ from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     FILE_VARIANTS,
     MAX_NETWORKS,
+    CompareChart,
 )
 from pypsa_app.backend.services.charts.definition import source_of
 from tests.benchmarks import case_ids
@@ -45,10 +46,14 @@ def test_every_source_and_form_is_covered() -> None:
     # case of its own, since a new case would need a new budget. The file-bound
     # sources read small input files, not a scale record, so the record-scale
     # bench has no case for them, and the gallery covers each of their forms.
+    # The compare source reads each member through the statistics engine, whose
+    # cost over 1 to 8 networks `test_multi_compute` already benches. Its forms
+    # add no read of their own and need distinct member ids, so a bench case
+    # per form would need budgets of its own for little signal.
     assert {(c.source, c.form) for c in BENCH_CASES} == {
         (source_of(variant), form)
         for variant in CHART_VARIANTS
-        if variant not in FILE_VARIANTS
+        if variant not in FILE_VARIANTS and variant is not CompareChart
         for form in variant.FORMS
     } - {("attribute", "heatmap")}
 

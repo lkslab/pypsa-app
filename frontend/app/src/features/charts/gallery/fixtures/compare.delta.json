@@ -1,0 +1,156 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "columns": [
+   "network",
+   "sector",
+   "value",
+   "change"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "sector",
+   "time": false,
+   "x": "network"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-b",
+    "Power",
+    34348535.8,
+    5437973.565
+   ],
+   [
+    "network-b",
+    "Heat",
+    1213940.738,
+    181744.5907
+   ],
+   [
+    "network-b",
+    "Hydrogen",
+    2282158.49,
+    1374887.881
+   ],
+   [
+    "network-b",
+    "Fuels",
+    7799752.799,
+    -3193466.459
+   ],
+   [
+    "network-c",
+    "Power",
+    38661662.09,
+    9751099.856
+   ],
+   [
+    "network-c",
+    "Heat",
+    1796011.779,
+    763815.631
+   ],
+   [
+    "network-c",
+    "Hydrogen",
+    4961534.026,
+    4054263.417
+   ],
+   [
+    "network-c",
+    "Fuels",
+    5537628.101,
+    -5455591.157
+   ],
+   [
+    "network-d",
+    "Power",
+    35481499.66,
+    6570937.42
+   ],
+   [
+    "network-d",
+    "Heat",
+    825124.9775,
+    -207071.1702
+   ],
+   [
+    "network-d",
+    "Hydrogen",
+    18110942.99,
+    17203672.38
+   ],
+   [
+    "network-d",
+    "Fuels",
+    55570.04131,
+    -10937649.22
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "delta",
+  "networks": [
+   "network-a",
+   "network-b",
+   "network-c",
+   "network-d"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "by": "sector",
+   "carrier": null,
+   "components": null,
+   "curve": "duration",
+   "direction": null,
+   "metric": "system_cost",
+   "period": null,
+   "reference": null,
+   "relative": "change",
+   "sector": null,
+   "storage": false,
+   "window": null
+  },
+  "source": "compare"
+ },
+ "directive": "::chart{source=\"compare\" form=\"delta\" networks='[\"network-a\",\"network-b\",\"network-c\",\"network-d\"]' query='{\"relative\":\"change\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "compare: 4 members, reference network-a; forms this query cannot take: stacked (relative 'change' suits the 'delta' and 'dots' forms only), lines (relative 'change' suits the 'delta' and 'dots' forms only), scorecard (relative 'change' suits the 'delta' and 'dots' forms only)"
+  ],
+  "panels": 1,
+  "points": 12,
+  "series": "sector",
+  "series_count": 4,
+  "unit": "currency",
+  "x": "network"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  },
+  {
+   "id": "network-c",
+   "name": "Network C"
+  },
+  {
+   "id": "network-d",
+   "name": "Network D"
+  }
+ ],
+ "notes": [],
+ "ordinal": false,
+ "reference": "network-a",
+ "title": "System cost change",
+ "unit": "currency"
+}

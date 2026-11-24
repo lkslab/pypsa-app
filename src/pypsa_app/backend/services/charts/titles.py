@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pypsa_app.backend.schemas.charts import ChartDefinition
 
-_SUFFIX = {"duration_curve": "duration curve", "heatmap": "heatmap"}
+_SUFFIX = {
+    "duration_curve": "duration curve",
+    "heatmap": "heatmap",
+    "delta": "change",
+}
 
 
 def _words(value: str) -> str:
@@ -23,8 +27,12 @@ def default_title(definition: ChartDefinition) -> str:
         or getattr(query, "variable", None)
         or getattr(query, "value", None)
     )
+    if definition.source == "compare" and definition.form == "scorecard":
+        return "Headline indicators"
     head = _words(str(subject)) if subject else _words(definition.source)
     suffix = _SUFFIX.get(definition.form)
+    if definition.source == "compare" and definition.form == "lines":
+        suffix = "by month" if definition.query.curve == "monthly" else "duration curve"
     text = f"{head} {suffix}" if suffix else head
     facet = getattr(definition, "facet", None)
     if facet:

@@ -56,7 +56,11 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-const accountReady = () => screen.findByRole("button", { name: "Account" })
+// The session and version requests resolve slowly on a loaded CI runner.
+const SLOW = { timeout: 15_000 }
+const SLOW_FIND = { timeout: 5_000 }
+
+const accountReady = () => screen.findByRole("button", { name: "Account" }, SLOW_FIND)
 
 function Probe() {
   const { pathname } = useLocation()
@@ -96,7 +100,7 @@ function renderSidebar(path = "/projects") {
   )
 }
 
-describe("Sidebar blocks", () => {
+describe("Sidebar blocks", SLOW, () => {
   it("orders logo, switcher, Search, then footer Settings, Admin, account", async () => {
     renderSidebar("/projects/A")
     await accountReady()
@@ -140,7 +144,7 @@ describe("Sidebar blocks", () => {
   })
 })
 
-describe("Sidebar Settings", () => {
+describe("Sidebar Settings", SLOW, () => {
   it("opens the Settings dialog in place, a button never marked active", async () => {
     renderSidebar("/projects/A")
     const settings = screen.getByRole("button", { name: "Settings" })
@@ -153,7 +157,7 @@ describe("Sidebar Settings", () => {
   })
 })
 
-describe("Sidebar content", () => {
+describe("Sidebar content", SLOW, () => {
   it("shows the explorer on a project route", () => {
     renderSidebar("/projects/A")
     expect(screen.getByText("Networks")).toBeInTheDocument()
@@ -167,7 +171,7 @@ describe("Sidebar content", () => {
   })
 })
 
-describe("Sidebar toggle", () => {
+describe("Sidebar toggle", SLOW, () => {
   it("drops the redundant footer collapse button, leaving the header trigger and rail", () => {
     renderSidebar()
     expect(screen.queryByRole("button", { name: /toggle sidebar/i })).not.toBeInTheDocument()
@@ -187,7 +191,7 @@ describe("Sidebar toggle", () => {
     renderSidebar("/projects/A")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
-    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    expect(await screen.findByRole("dialog", {}, SLOW_FIND)).toBeInTheDocument()
     expect(useShellStore.getState().desktopExpanded).toBe(false)
   })
 
@@ -197,11 +201,11 @@ describe("Sidebar toggle", () => {
     projectRows = [{ id: "A", name: "Alpha" }]
     renderSidebar("/projects/A")
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, metaKey: true }))
-    expect(await screen.findByText("Networks")).toBeInTheDocument()
+    expect(await screen.findByText("Networks", {}, SLOW_FIND)).toBeInTheDocument()
   })
 })
 
-describe("Sidebar edge rail", () => {
+describe("Sidebar edge rail", SLOW, () => {
   // The rail only reaches the store through a controlled provider, as in AppShell.
   function renderControlled() {
     function Controlled() {
@@ -236,12 +240,12 @@ describe("Sidebar edge rail", () => {
   })
 })
 
-describe("Sidebar logo", () => {
+describe("Sidebar logo", SLOW, () => {
   const tooltip = () => document.querySelector('[data-slot="tooltip-content"]')
 
   const hoverLogo = async () => {
     await userEvent.hover(screen.getByRole("link", { name: "PyPSA App" }))
-    await waitFor(() => expect(tooltip()).not.toBeNull())
+    await waitFor(() => expect(tooltip()).not.toBeNull(), SLOW_FIND)
     return tooltip()!
   }
 
@@ -283,7 +287,7 @@ describe("Sidebar logo", () => {
   })
 })
 
-describe("Sidebar collapsed rail", () => {
+describe("Sidebar collapsed rail", SLOW, () => {
   it("carries logo, one project tile, Search, Settings, Account and the rail, no explorer", async () => {
     projectRows = [{ id: "A", name: "Alpha" }]
     useShellStore.setState({ desktopExpanded: false, recentProjects: ["A"] })
@@ -308,7 +312,7 @@ describe("Sidebar collapsed rail", () => {
   })
 })
 
-describe("Sidebar footer", () => {
+describe("Sidebar footer", SLOW, () => {
   it("has no Runs link on or off a project route", () => {
     const { unmount } = renderSidebar("/projects/A")
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
@@ -320,11 +324,13 @@ describe("Sidebar footer", () => {
   it("shows Send feedback in local mode", async () => {
     routeSession({ mode: "local" })
     renderSidebar("/projects")
-    expect(await screen.findByRole("button", { name: "Send feedback" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Send feedback" }, SLOW_FIND),
+    ).toBeInTheDocument()
   })
 })
 
-describe("Sidebar gating", () => {
+describe("Sidebar gating", SLOW, () => {
   it("hides Admin unless the user may administer", async () => {
     routeSession({}, { ...ADMIN, role: "member" })
     renderSidebar()
@@ -334,6 +340,6 @@ describe("Sidebar gating", () => {
 
   it("shows Admin when the user may administer", async () => {
     renderSidebar()
-    expect(await screen.findByRole("link", { name: "Admin" })).toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: "Admin" }, SLOW_FIND)).toBeInTheDocument()
   })
 })

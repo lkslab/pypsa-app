@@ -1,0 +1,133 @@
+{
+ "carriers": {},
+ "credit": null,
+ "data": {
+  "columns": [
+   "network",
+   "sector",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "sector",
+   "time": false,
+   "x": "network"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-a",
+    "Power",
+    37725358.26
+   ],
+   [
+    "network-a",
+    "Heat",
+    1447505.996
+   ],
+   [
+    "network-a",
+    "Hydrogen",
+    2744439.91
+   ],
+   [
+    "network-a",
+    "Fuels",
+    6610984.896
+   ],
+   [
+    "network-b",
+    "Power",
+    27058763.49
+   ],
+   [
+    "network-b",
+    "Heat",
+    954806.1387
+   ],
+   [
+    "network-b",
+    "Hydrogen",
+    12970270.85
+   ],
+   [
+    "network-b",
+    "Fuels",
+    191285.7895
+   ],
+   [
+    "network-c",
+    "Power",
+    20097498.93
+   ],
+   [
+    "network-c",
+    "Heat",
+    329964.3649
+   ],
+   [
+    "network-c",
+    "Hydrogen",
+    10163156.57
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "stacked",
+  "networks": [
+   "network-a",
+   "network-b",
+   "network-c"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "by": "sector",
+   "carrier": null,
+   "components": null,
+   "curve": "duration",
+   "direction": null,
+   "metric": "system_cost",
+   "period": null,
+   "reference": null,
+   "relative": "absolute",
+   "sector": null,
+   "storage": false,
+   "window": null
+  },
+  "source": "compare"
+ },
+ "directive": "::chart{source=\"compare\" form=\"stacked\" networks='[\"network-a\",\"network-b\",\"network-c\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "compare: 3 members, reference network-a; forms this query cannot take: none"
+  ],
+  "panels": 1,
+  "points": 11,
+  "series": "sector",
+  "series_count": 4,
+  "unit": "currency",
+  "x": "network"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  },
+  {
+   "id": "network-c",
+   "name": "Network C"
+  }
+ ],
+ "notes": [],
+ "ordinal": true,
+ "reference": "network-a",
+ "title": "System cost",
+ "unit": "currency"
+}

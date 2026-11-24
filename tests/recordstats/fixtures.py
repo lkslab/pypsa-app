@@ -25,6 +25,12 @@ from recordstats.cache import open_record
 from recordstats.engine import compute_statistics
 from tests.recordstats.networks import example_network, solved, write_record_dir
 from tests.recordstats.oracle import pypsa_statistics
+from tests.recordstats.sector_networks import (
+    CO2_PRICES,
+    HORIZONS,
+    PATHWAY_PRICES,
+    sector_network,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -55,6 +61,8 @@ FOCUSED_FIXTURES = (
     "stochastic_costs",
     "price_buses",
 )
+# Groups of solved members for the compare chart source; outside the parity grid.
+COMPARE_FIXTURES = ("scenarios", "pathway")
 ALL_FIXTURES = SMALL_FIXTURES + LARGE_FIXTURES + FOCUSED_FIXTURES
 
 
@@ -603,6 +611,15 @@ class FixtureStore:
             members = (
                 self._member(_scaled_ac_dc_meshed(1.0)),
                 self._member(_scaled_ac_dc_meshed(1.25)),
+            )
+        elif name == "scenarios":
+            members = tuple(
+                self._member(solved(sector_network(price))) for price in CO2_PRICES
+            )
+        elif name == "pathway":
+            members = tuple(
+                self._member(solved(sector_network(price, horizon)))
+                for horizon, price in zip(HORIZONS, PATHWAY_PRICES, strict=True)
             )
         else:
             members = (self._member(BUILDERS[name]()),)

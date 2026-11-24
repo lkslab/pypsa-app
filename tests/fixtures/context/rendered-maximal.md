@@ -100,6 +100,13 @@ statistics: Any statistic. Dimensions map to axes by one rule: time (or the firs
 - duration_curve: Each series sorted descending over the share of snapshots (0-100 %). Needs a time-resolved metric with groupby_time="none" or a step. [needs time, facets, marks]
 - heatmap: Time on x, one row per series value, colour by value. Needs a time-resolved metric with groupby_time="none" or a step. [needs time]
 
+compare: One metric across members. `networks` holds two to twelve members in order; the first is the reference unless `query.reference` names another. (draws up to 12 networks)
+- stacked: One stacked bar per member, split by `query.by`. [facets]
+- delta: Each member's difference to the reference, split by `query.by`. [facets]
+- dots: One dot per member for each part of `query.by`.
+- lines: One curve per member over time. Needs a time-resolved metric with groupby_time="none" or a step. [needs time]
+- scorecard: The members' totals as a table of numbers.
+
 attribute: Any numeric attribute of a component type (static, input or output). bar: one bar per component over the whole horizon, top `limit` by absolute value. line: the attribute aggregated over components per step. heatmap: the top `limit` components per step. (draws one network)
 - bar: One bar per component over the whole horizon, top `limit` by absolute value.
 - line: The attribute aggregated over components per step.
@@ -132,7 +139,7 @@ table: A CSV or NetCDF input file as a table: x, series and value columns drawn 
 - area: Stacked areas over x. [facets]
 - heatmap: x by series as a grid, colour by value.
 
-Limits: at most 24 series, at most 9 panels and at most 8 networks on one chart; cannot be summed across components: capacity_factor, market_value, prices.
+Limits: at most 24 series, at most 9 panels and at most 8 networks on one chart (12 members on compare); cannot be summed across components: capacity_factor, market_value, prices.
 
 A statistics chart's query is the statistics source's query, as the
 `create_chart` schema types it: the metric and its options. Nothing else

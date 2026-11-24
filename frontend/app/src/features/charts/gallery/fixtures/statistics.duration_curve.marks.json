@@ -116,6 +116,8 @@
  "notes": [
   "bus_carrier: AC"
  ],
+ "ordinal": false,
+ "reference": null,
  "title": "Prices duration curve",
  "unit": "currency / MWh"
 }

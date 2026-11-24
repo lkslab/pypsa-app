@@ -1,5 +1,5 @@
 /** Bars: one bar per x category, one series per series value; many or long categories flip the chart horizontal. */
-import type { BarSeriesOption } from "echarts"
+import type { BarSeriesOption, ScatterSeriesOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import { isCarrierDimension, type ChartStyle } from "../style"
 import {
@@ -14,7 +14,7 @@ import {
   tiltInset,
   valueAxis,
 } from "./axes"
-import { axisScale, formatNumber, type AxisScale } from "./format"
+import { axisScale, formatNumber, formatQuantity, type AxisScale } from "./format"
 import { houseLegendFor } from "./legend"
 import {
   align,
@@ -29,7 +29,7 @@ import {
   type Frame,
 } from "./series"
 import { applyTheme, FONT, groundStrip, INK, textStyle } from "./theme"
-import { tableTooltip } from "./tooltip"
+import { referenceTooltip, tableTooltip } from "./tooltip"
 import type { Compiled, CompileOptions, Panel, TablePayload } from "./types"
 
 export interface BarLayout {
@@ -71,6 +71,81 @@ export interface BarPanelSpec {
   lone?: boolean
   /** The scale the value labels divide by, read when a label draws; defaults to the panel's own axis scale. */
   labelScale?: () => AxisScale
+  /** Compare stacks: `net` adds a net-total marker per x, `share` caps the value axis at 100. */
+  totals?: Totals
+}
+
+/** A bar panel and the net-total markers that draw over it. */
+export interface BarPanel extends Panel {
+  markers: ScatterSeriesOption[]
+}
+
+export interface Totals {
+  net: boolean
+  share: boolean
+}
+
+/** The most x values whose net total is lettered. */
+const MAX_LETTERED = 10
+const NET = "Net"
+/** The px a diamond's label keeps from the edge of the widest bar. */
+const CLEAR = 4
+
+/** One marker per x at its net total, a diamond only where negatives pull the stack below its sum; elsewhere a transparent point, as zero opacity would blank its label too. */
+function netMarker(
+  groups: { frame: Frame }[],
+  enc: Encoding,
+  categories: string[],
+  horizontal: boolean,
+  unit: string | null | undefined,
+  theme: ChartTheme,
+): ScatterSeriesOption {
+  const aligned = groups.map((group) => align(group.frame, enc, categories))
+  const data = categories.flatMap((category, i) => {
+    const present = aligned.map((values) => values[i]).filter((v): v is number => v !== null)
+    if (present.length === 0) return []
+    const net = present.reduce((sum, v) => sum + v, 0)
+    const diamond = present.some((v) => v < 0)
+    return [
+      {
+        name: category,
+        value: [category, net],
+        symbol: diamond ? "diamond" : "circle",
+        symbolSize: diamond ? 10 : 1,
+        itemStyle: diamond
+          ? {
+              color: theme.ink,
+              borderColor: theme.surface,
+              borderWidth: INK.mark,
+            }
+          : { color: "transparent" },
+        // A diamond sits inside the stack, so its label steps clear of the bar beside it.
+        ...(diamond && {
+          label: {
+            position: horizontal ? ("top" as const) : ("right" as const),
+            distance: BAR_MAX_WIDTH / 2 + CLEAR,
+          },
+        }),
+      },
+    ]
+  })
+  return {
+    type: "scatter",
+    name: NET,
+    z: 5,
+    encode: horizontal ? { x: 1, y: 0 } : { x: 0, y: 1 },
+    data,
+    label: {
+      show: categories.length <= MAX_LETTERED,
+      ...textStyle(theme, FONT.amount, theme.ink),
+      position: horizontal ? "right" : "top",
+      formatter: (p: { value?: unknown }) => {
+        const net = Array.isArray(p.value) ? p.value[1] : undefined
+        return typeof net === "number" ? formatQuantity(net, unit) : ""
+      },
+    },
+    labelLayout: { hideOverlap: true },
+  }
 }
 
 /** A muted value label past the bar end, inside the end for a negative bar; hidden where labels would overprint. */
@@ -107,7 +182,7 @@ export function barPanel(
   unit: string | null | undefined,
   style: ChartStyle,
   spec: BarPanelSpec,
-): Panel {
+): BarPanel {
   const { categories, horizontal } = spec.layout
   const groups = seriesGroups(frame, enc)
   const x = xDimension(enc)
@@ -150,6 +225,11 @@ export function barPanel(
     if (index === 0) item.markLine = groundStrip(theme, horizontal)
     return item
   })
+  const totals = spec.totals
+  const markers =
+    totals && totals.net && !totals.share
+      ? [netMarker(groups, enc, categories, horizontal, unit, theme)]
+      : []
   const category = {
     ...categoryAxis(categories, theme, {
       horizontal,
@@ -160,11 +240,15 @@ export function barPanel(
     // The ground strip stands in for the spine.
     axisLine: { show: false },
   }
-  const value = valueAxis(scale, theme, { horizontal })
+  const value = {
+    ...valueAxis(scale, theme, { horizontal }),
+    ...(totals?.share && { max: 100 }),
+  }
   return {
     xAxis: horizontal ? value : category,
     yAxis: horizontal ? category : value,
     series,
+    markers,
     legend: enc.series ? groups.map((group) => group.name) : [],
   }
 }
@@ -175,16 +259,21 @@ export function barHeight(layout: BarLayout, seriesCount: number, stacked: boole
   return clampHeight(80 + layout.categories.length * (10 + 9 * (stacked ? 1 : seriesCount)))
 }
 
-export function compileBar(payload: TablePayload, options: CompileOptions): Compiled {
+export function compileBar(
+  payload: TablePayload,
+  options: CompileOptions,
+  totals?: Totals,
+): Compiled {
   const { data, unit } = payload
   const enc = data.encoding
   const { style, width } = options
-  const stacked = payload.definition.form === "stacked_bar"
+  const stacked = totals !== undefined || payload.definition.form === "stacked_bar"
   const layout = barLayout(data, enc, style.nameFor)
   const panel = barPanel(data, enc, unit, style, {
     stacked,
     layout,
     plotWidth: width - GRID_LEFT - GRID_RIGHT,
+    totals,
   })
   const legend = houseLegendFor(panel, enc, style, width)
   const option = applyTheme(
@@ -199,8 +288,15 @@ export function compileBar(payload: TablePayload, options: CompileOptions): Comp
       xAxis: panel.xAxis,
       yAxis: panel.yAxis,
       ...(legend.legend && { legend: legend.legend }),
-      tooltip: tableTooltip(enc, style, unit, "shadow"),
-      series: panel.series,
+      tooltip: tableTooltip(
+        enc,
+        style,
+        unit,
+        "shadow",
+        undefined,
+        referenceTooltip(payload, style),
+      ),
+      series: [...panel.series, ...panel.markers],
     },
     style.theme,
   )

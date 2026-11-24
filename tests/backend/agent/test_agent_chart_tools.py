@@ -21,6 +21,7 @@ from pypsa_app.backend.schemas.chart_inputs import (
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     FILE_VARIANTS,
+    MAX_MEMBERS,
     MAX_NETWORKS,
     ChartLint,
     ChartRenderResponse,
@@ -124,6 +125,22 @@ async def test_create_chart_renders_the_definition_and_drops_the_data(
     assert result["title"] == "Capacity"
     assert result["lint"]["unit"] == "GW"
     assert result["project_id"] == str(deps.project_id)
+
+
+async def test_create_chart_accepts_a_compare_definition(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = stub_service(
+        monkeypatch, charts_tools, "render_chart_request", returns=_rendered()
+    )
+    definition = parse_definition(
+        {"source": "compare", "networks": [NETWORK_ID, "b"], "form": "delta"}
+    )
+
+    result = await charts_tools.create_chart(run_context(deps), definition)
+
+    assert render.args[2] is definition
+    assert "error" not in result
 
 
 async def test_create_chart_passes_the_facet(
@@ -279,6 +296,16 @@ def test_catalog_lists_every_variant_in_order_with_its_forms_and_bound() -> None
     assert f"draws up to {MAX_NETWORKS} networks" in blocks[0]
 
 
+def test_catalog_lists_the_compare_block_with_its_forms_and_twelve_members() -> None:
+    block = next(
+        b for b in charts_tools.catalog().split("\n\n") if b.startswith("compare: ")
+    )
+    assert MAX_MEMBERS == 12
+    assert "draws up to 12 networks" in block
+    for form in ("stacked", "delta", "dots", "lines", "scorecard"):
+        assert f"- {form}: " in block
+
+
 def test_catalog_states_the_limits_and_the_non_additive_metrics() -> None:
     limits = charts_tools.catalog().split("\n\n")[-1]
     intensive = ", ".join(
@@ -287,7 +314,8 @@ def test_catalog_states_the_limits_and_the_non_additive_metrics() -> None:
 
     assert f"at most {MAX_SERIES} series" in limits
     assert f"at most {MAX_PANELS} panels" in limits
-    assert f"at most {MAX_NETWORKS} networks" in limits
+    assert f"at most {MAX_NETWORKS} networks on one chart" in limits
+    assert f"({MAX_MEMBERS} members on compare)" in limits
     assert f"cannot be summed across components: {intensive}" in limits
     assert intensive == "capacity_factor, market_value, prices"
 

@@ -1,0 +1,115 @@
+{
+ "carriers": {
+  "AC": {
+   "color": "orange",
+   "nice_name": null
+  },
+  "DC": {
+   "color": "purple",
+   "nice_name": null
+  },
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "credit": null,
+ "data": {
+  "columns": [
+   "network",
+   "carrier",
+   "value",
+   "change"
+  ],
+  "encoding": {
+   "facet": null,
+   "series": "carrier",
+   "time": false,
+   "x": "network"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "network-b",
+    "wind",
+    23483605.13,
+    5150811.773
+   ],
+   [
+    "network-b",
+    "gas",
+    110557.2127,
+    3737.321332
+   ],
+   [
+    "network-b",
+    "DC",
+    984.0284734,
+    185.4215438
+   ],
+   [
+    "network-b",
+    "AC",
+    716.4307453,
+    106.8034251
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "delta",
+  "networks": [
+   "network-a",
+   "network-b"
+  ],
+  "query": {
+   "bus_carrier": null,
+   "by": "carrier",
+   "carrier": null,
+   "components": null,
+   "curve": "duration",
+   "direction": null,
+   "metric": "system_cost",
+   "period": null,
+   "reference": null,
+   "relative": "change",
+   "sector": null,
+   "storage": false,
+   "window": null
+  },
+  "source": "compare"
+ },
+ "directive": "::chart{source=\"compare\" form=\"delta\" networks='[\"network-a\",\"network-b\"]' query='{\"metric\":\"system_cost\",\"by\":\"carrier\",\"relative\":\"change\"}'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "compare: 2 members, reference network-a; forms this query cannot take: stacked (relative 'change' suits the 'delta' and 'dots' forms only), lines (relative 'change' suits the 'delta' and 'dots' forms only), scorecard (relative 'change' suits the 'delta' and 'dots' forms only)"
+  ],
+  "panels": 1,
+  "points": 4,
+  "series": "carrier",
+  "series_count": 4,
+  "unit": "currency",
+  "x": "network"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  },
+  {
+   "id": "network-b",
+   "name": "Network B"
+  }
+ ],
+ "notes": [],
+ "ordinal": false,
+ "reference": "network-a",
+ "title": "System cost change",
+ "unit": "currency"
+}

@@ -142,6 +142,8 @@
  },
  "networks": [],
  "notes": [],
+ "ordinal": false,
+ "reference": null,
  "title": "capacity",
  "unit": "MW"
 }

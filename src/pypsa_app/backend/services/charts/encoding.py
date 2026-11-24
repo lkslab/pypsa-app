@@ -122,30 +122,47 @@ def assign_encoding(
 
 
 def fold_series(
-    frame: pd.DataFrame, column: str, keep: int
+    frame: pd.DataFrame,
+    column: str,
+    keep: int,
+    *,
+    rank_within: str | None = None,
+    drop_rest: bool = False,
 ) -> tuple[pd.DataFrame, str | None]:
     """`frame` with all but the top `keep` values of `column` summed into `Other`.
 
     Values rank by absolute total over the whole frame, so every facet panel
-    keeps the same set. A no-op when `column` has `keep` values or fewer.
+    keeps the same set. With `rank_within` they rank by their largest absolute
+    value inside any one group of that column instead, so a value that is large
+    in one member only is kept. With `drop_rest` the rest are dropped, not
+    summed. `Other` is drawn last. A no-op when `column` has `keep` values or
+    fewer.
     """
-    totals = frame.groupby(column, observed=True)[VALUE].sum().abs()
+    if rank_within is None:
+        totals = frame.groupby(column, observed=True)[VALUE].sum().abs()
+    else:
+        per_group = frame.groupby([column, rank_within], observed=True)[VALUE].sum()
+        totals = per_group.abs().groupby(level=column, observed=True).max()
     if len(totals) <= keep:
         return frame, None
     ranked = totals.sort_values(ascending=False, kind="stable")
     kept = set(ranked.index[:keep])
     is_kept = frame[column].isin(kept)
+    count = len(totals) - keep
+    kept_rows = frame[is_kept]
+    if isinstance(kept_rows[column].dtype, pd.CategoricalDtype):
+        kept_rows = kept_rows.assign(**{column: kept_rows[column].astype(object)})
+    if drop_rest:
+        note = f"dropped {count} {column} values beyond the top {keep}"
+        return kept_rows.reset_index(drop=True), note
     rest = frame[~is_kept].copy()
     rest[column] = OTHER
     keys = [c for c in frame.columns if c != VALUE]
     other = rest.groupby(keys, sort=False, as_index=False, observed=True, dropna=False)[
         VALUE
     ].sum(min_count=1)
-    kept_rows = frame[is_kept]
-    if isinstance(kept_rows[column].dtype, pd.CategoricalDtype):
-        kept_rows = kept_rows.assign(**{column: kept_rows[column].astype(object)})
     out = pd.concat([kept_rows, other], ignore_index=True)[list(frame.columns)]
-    return out, f"folded {len(totals) - keep} {column} values into Other"
+    return out, f"folded {count} {column} values into Other"
 
 
 def _fold_chosen(
