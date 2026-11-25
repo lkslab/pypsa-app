@@ -31,6 +31,7 @@ const fake = vi.hoisted(() => {
     styleLayers: [] as { id: string; type: string }[],
     styleLoaded: false,
     overlayOptions: [] as unknown[],
+    multiPickCalls: [] as unknown[],
     styles: [] as unknown[],
     styleOptions: [] as unknown[],
     /** Like maplibre, a diffed setStyle never fires style.load; only a full reload does. */
@@ -55,7 +56,10 @@ vi.mock("maplibre-gl", () => {
       fake.constructed += 1
       if (fake.throwOnConstruct) throw new Error("Failed to initialize WebGL")
     }
-    dragPan = { enable: () => fake.dragPan.push(true), disable: () => fake.dragPan.push(false) }
+    dragPan = {
+      enable: () => fake.dragPan.push(true),
+      disable: () => fake.dragPan.push(false),
+    }
     on(event: string, fn: () => void) {
       fake.on(event, fn)
       return this
@@ -118,13 +122,20 @@ vi.mock("maplibre-gl", () => {
       }
     }
   }
-  return { Map: FakeMap, setWorkerUrl: (url: string) => fake.workerUrls.push(url) }
+  return {
+    Map: FakeMap,
+    setWorkerUrl: (url: string) => fake.workerUrls.push(url),
+  }
 })
 
 vi.mock("@deck.gl/mapbox", () => {
   class FakeMapboxOverlay {
     constructor(options: unknown) {
       fake.overlayOptions.push(options)
+    }
+    pickMultipleObjects(opts: unknown) {
+      fake.multiPickCalls.push(opts)
+      return [{ index: 1 }]
     }
   }
   return { MapboxOverlay: FakeMapboxOverlay }
@@ -149,9 +160,11 @@ function Probe({
   mode = "pan",
   firstFit = true,
   interleaved,
+  multiPick,
   style = "https://tiles.test/style.json",
 }: {
   interleaved?: boolean
+  multiPick?: boolean
   style?: string
   mode?: "pan" | "lasso"
   firstFit?: boolean
@@ -160,6 +173,7 @@ function Probe({
     style,
     mode,
     interleaved,
+    multiPick,
     fitBounds: null,
     firstFit,
   })
@@ -188,6 +202,7 @@ beforeEach(() => {
   fake.styleLayers = []
   fake.styleLoaded = false
   fake.overlayOptions.length = 0
+  fake.multiPickCalls.length = 0
   fake.styles.length = 0
   fake.styleOptions.length = 0
   fake.reloads = 0
@@ -523,6 +538,22 @@ describe("useMapHost interleaving", () => {
     act(() => fake.emit("style.load"))
     expect(fake.overlayOptions).toEqual([expect.objectContaining({ interleaved: false })])
     expect(hostLog.at(-1)!.beforeId).toBeNull()
+  })
+
+  it("pickAll queries the overlay around the point and reads multiPick once", () => {
+    const view = render(<Probe multiPick />)
+    expect(hostLog.at(-1)!.multiPick).toBe(true)
+    view.rerender(<Probe multiPick={false} />)
+    expect(hostLog.at(-1)!.multiPick).toBe(true)
+    expect(hostLog.at(-1)!.pickAll(4, 5)).toEqual([{ index: 1 }])
+    expect(fake.multiPickCalls).toEqual([{ x: 4, y: 5, radius: 2 }])
+  })
+
+  it("pickAll is empty without an overlay and multiPick defaults off", () => {
+    fake.webgl2 = false
+    render(<Probe />)
+    expect(hostLog.at(-1)!.multiPick).toBe(false)
+    expect(hostLog.at(-1)!.pickAll(1, 2)).toEqual([])
   })
 
   it("resolves the first symbol layer after style.load", () => {

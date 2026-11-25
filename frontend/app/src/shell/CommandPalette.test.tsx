@@ -18,6 +18,7 @@ import {
   renderApp,
   routeProject,
   stubFetch,
+  emptyMapBoard,
 } from "@/test/query-harness"
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import * as commandsModule from "./commands"
@@ -213,6 +214,7 @@ const runRow = (id: string, projectId: string, configfile: string) => ({
 const setupScoped = () => {
   const http = stubFetch()
   http.route("/api/v1/projects/", projectList("A", "editor"))
+  http.route("/api/v1/projects/A/boards/map", emptyMapBoard("A"))
   http.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
     reports: [
@@ -348,7 +350,7 @@ describe("Project-scoped palette", () => {
     expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/)
   })
 
-  it("groups entities as Open report, Open network, Open run, Open chat", async () => {
+  it("groups entities as Open report, Open network, Open run, Open map, Open chat", async () => {
     setupScoped()
     useTabStore.setState({ activeProjectId: "A" })
 
@@ -356,7 +358,7 @@ describe("Project-scoped palette", () => {
     await user.keyboard("{Control>}k{/Control}")
     await screen.findByRole("option", { name: "alpha-1.yaml" })
     const headings = screen.getAllByText(/^Open /).map((e) => e.textContent)
-    expect(headings).toEqual(["Open report", "Open network", "Open run", "Open chat"])
+    expect(headings).toEqual(["Open report", "Open network", "Open run", "Open map", "Open chat"])
   })
 
   it("keeps the list across re-renders and refreshes it on a tab-store change", async () => {

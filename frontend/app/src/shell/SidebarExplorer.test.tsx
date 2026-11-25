@@ -16,6 +16,7 @@ import {
   renderApp,
   stubFetch,
   type FetchStub,
+  emptyMapBoard,
 } from "@/test/query-harness"
 import { SidebarExplorer } from "./SidebarExplorer"
 
@@ -78,6 +79,7 @@ beforeEach(() => {
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
+  fetchStub.route("/api/v1/projects/A/boards/map", emptyMapBoard("A"))
   fetchStub.route(NETWORKS, { data: [] })
 })
 
@@ -401,6 +403,7 @@ describe("SidebarExplorer", () => {
 
   it("shows none of the previous project's runs after a project switch", async () => {
     fetchStub.route("/api/v1/projects/B/contents", EMPTY_CONTENTS)
+    fetchStub.route("/api/v1/projects/B/boards/map", emptyMapBoard("B"))
     fetchStub.route("/api/v1/projects/B/networks", { data: [] })
     fetchStub.route("/api/v1/projects/B", { ...PROJECT, id: "B", name: "Beta" })
     fetchStub.route("/api/v1/runs/", {

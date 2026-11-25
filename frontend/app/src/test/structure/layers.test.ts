@@ -131,6 +131,8 @@ const ALLOWED_THROW_OPT_OUT = [
   // Name and status lookups for tabs, chips and glyphs: a failed lookup falls back to the path or id.
   "features/networks/kind.ts",
   "features/runs/kind.ts",
+  "features/layers/kind.ts",
+  "features/layers/MapWatch.tsx",
   "features/reports/kind.ts",
   "features/runs/RunStatusGlyph.tsx",
   "features/runs/RunChip.tsx",
@@ -142,6 +144,7 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/charts/ChartView.tsx",
   "features/charts/map/MapDialog.tsx",
   "features/boards/BoardView.tsx",
+  "features/layers/MapTab.tsx",
   "features/reports/at-items.ts",
   // The session bootstrap decides the app's mode, so it reads the error itself.
   "stores/auth-provider.tsx",

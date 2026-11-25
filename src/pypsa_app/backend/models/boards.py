@@ -24,6 +24,7 @@ class EntryOrigin(enum.StrEnum):
 
     ASKED = "asked"
     ADJUSTED = "adjusted"
+    ADDED = "added"
 
 
 class BoardEntry(Base):
@@ -71,6 +72,7 @@ class BoardEntry(Base):
     definition: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     caption: Mapped[str | None] = mapped_column(Text, nullable=True)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
     origin: Mapped[EntryOrigin] = mapped_column(str_enum(EntryOrigin), nullable=False)
     message_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_messages.id", ondelete="SET NULL"), nullable=True

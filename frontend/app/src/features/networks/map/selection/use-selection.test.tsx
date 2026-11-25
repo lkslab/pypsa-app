@@ -149,7 +149,8 @@ describe("useSelection", () => {
 
   it("resolves a hover to the section's target with the pointer offset", () => {
     const { result } = renderSelection()
-    act(() => result.current.onHover({ pick: { kind: "line", id: "Line:L1" }, x: 3, y: 4 }))
+    const pick = { kind: "line", id: "Line:L1" } as const
+    act(() => result.current.onHover({ pick, picks: [pick], x: 3, y: 4 }))
     expect(result.current.hover).toEqual({ target: { kind: "edge", index: 0 }, x: 3, y: 4 })
     act(() => result.current.onHover(null))
     expect(result.current.hover).toBeNull()

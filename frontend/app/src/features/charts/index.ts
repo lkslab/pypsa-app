@@ -3,6 +3,18 @@
  * payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.
  */
 export { ChartView } from "./ChartView"
+export { fileStateText } from "./fileState"
+export {
+  mapLayer,
+  withOpacity,
+  isInputPayload,
+  type InputLayer,
+  type InputPayload,
+  type LayerHover,
+  type LayerLegend,
+} from "./map/scene"
+export { LegendBody } from "./map/LegendCard"
+export { HoverBody } from "./map/HoverCard"
 export {
   ChartPill,
   CHART_PILL_HOVER_REVEAL_CLASSES,

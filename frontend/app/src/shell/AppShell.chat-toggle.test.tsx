@@ -16,6 +16,7 @@ import {
   renderApp,
   stubFetch,
   type FetchStub,
+  emptyMapBoard,
 } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { components } from "@/lib/api/schema"
@@ -100,6 +101,7 @@ const routes = ({ agent = "ready", sessions = [] }: SetupOptions = {}) => {
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
   http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
   http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
+  http.route(`/api/v1/projects/${ALPHA}/boards/map`, emptyMapBoard(ALPHA))
   // The network tab the tests open mounts the real network pane.
   const nets = `/api/v1/projects/${ALPHA}/networks`
   http.route(`${nets}/detail`, { ...NETWORK_ENTRY, effective_role: "owner" })

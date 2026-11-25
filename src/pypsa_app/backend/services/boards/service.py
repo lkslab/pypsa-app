@@ -15,6 +15,7 @@ from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.models import BoardEntry, ProjectRole, Run
 from pypsa_app.backend.models.boards import EntryOrigin
 from pypsa_app.backend.schemas.boards import (
+    AddEntry,
     Board,
     PlaceDefinition,
     PlacedEntry,
@@ -61,10 +62,12 @@ if TYPE_CHECKING:
 __all__ = [
     "CompareView",
     "PlacedEntry",
+    "add_entry",
     "board",
     "compare_view",
     "place_charts",
     "remove_entry",
+    "reorder",
     "restore_entry",
 ]
 
@@ -96,6 +99,17 @@ def _resolve(
             network_name(record, scope_id),
             lambda: record_version(record),
         )
+    if kind == "map":
+        project_id = str(access.project.id)
+        if scope_id != project_id:
+            msg = f"Map {scope_id!r} not found."
+            raise NotFoundError(msg)
+        return _Resolved(
+            project_id,
+            [],
+            "Map",
+            lambda: _files_version(db, access.project, "map", project_id),
+        )
     run = _project_run(db, access.project, scope_id)
     run_id = str(run.id)
     if kind == "compare":
@@ -110,7 +124,7 @@ def _resolve(
         run_id,
         [],
         run_label(run),
-        lambda: _run_version(db, access.project, run_id),
+        lambda: _files_version(db, access.project, "run", run_id),
     )
 
 
@@ -127,13 +141,15 @@ def _project_run(db: Session, project: Project, scope_id: str) -> Run:
     return run
 
 
-def _run_version(db: Session, project: Project, run_id: str) -> str:
-    """A digest over the state of every file the run board's figures read."""
+def _files_version(
+    db: Session, project: Project, kind: ScopeKind, scope_id: str
+) -> str:
+    """A digest over the state of every file a file-bound board's figures read."""
     rows = db.scalars(
         select(BoardEntry).where(
             BoardEntry.project_id == project.id,
-            BoardEntry.scope_kind == "run",
-            BoardEntry.scope_id == run_id,
+            BoardEntry.scope_kind == kind,
+            BoardEntry.scope_id == scope_id,
         )
     )
     paths = {
@@ -298,6 +314,20 @@ def _check_run_item(
             raise NotFoundError(msg)
 
 
+def _check_map_item(
+    scope: _Scope, access: Access, index: int, item: PlaceDefinition
+) -> None:
+    """A map board takes only grid and geometry charts whose files the project has."""
+    definition = item.definition
+    if not is_file_bound(definition) or definition.source not in {"grid", "geometry"}:
+        msg = (
+            f"Item {index} is not a map layer; a map board takes only grid and "
+            "geometry charts of input files, not tables or network charts."
+        )
+        raise UnprocessableError(msg)
+    _check_run_item(scope, access, index, item)
+
+
 def _check_compare_item(access: Access, index: int, item: PlaceDefinition) -> None:
     """A compare board takes compare-source charts over solved records."""
     definition = item.definition
@@ -339,7 +369,9 @@ def _validate(scope: _Scope, access: Access, items: list[PlaceItem]) -> None:
         if isinstance(item, PlaceEntry):
             _check_entry(scope, index, item)
             continue
-        if scope.kind == "compare":
+        if scope.kind == "map":
+            _check_map_item(scope, access, index, item)
+        elif scope.kind == "compare":
             _check_compare_item(access, index, item)
         elif scope.kind == "run":
             _check_run_item(scope, access, index, item)
@@ -364,7 +396,12 @@ def _point_at(scope: _Scope, item: PlaceEntry) -> PlacedEntry:
 
 
 def _place_one(
-    scope: _Scope, item: PlaceItem, message_id: uuid.UUID | None
+    scope: _Scope,
+    item: PlaceItem,
+    message_id: uuid.UUID | None,
+    *,
+    origin: EntryOrigin,
+    title: str | None,
 ) -> PlacedEntry:
     """Pass 2 for one item, against the board as the earlier items left it."""
     if isinstance(item, PlaceEntry):
@@ -414,7 +451,7 @@ def _place_one(
         _update(target, fields)
         entry_id = str(target.id)
     else:
-        row = scope.new_row(origin=EntryOrigin.ASKED, **fields)
+        row = scope.new_row(origin=origin, title=title, **fields)
         entry_id = str(row.id)
     scope.db.flush()
     return _placed(_figure(scope, entry_id), existing=False)
@@ -463,12 +500,54 @@ def place_charts(
     scope = _Scope(db, access, kind, scope_id)
     try:
         _validate(scope, access, items)
-        placed = [_place_one(scope, item, message_id) for item in items]
+        placed = [
+            _place_one(scope, item, message_id, origin=EntryOrigin.ASKED, title=None)
+            for item in items
+        ]
     except Exception:
         db.rollback()
         raise
     db.commit()
     return placed
+
+
+def add_entry(
+    db: Session, access: Access, kind: ScopeKind, scope_id: str, item: AddEntry
+) -> Board:
+    """Add a figure the user chose, titled by them, then the new board."""
+    require(access, ProjectRole.EDITOR)
+    scope = _Scope(db, access, kind, scope_id)
+    place = PlaceDefinition(definition=item.definition, caption=item.caption)
+    try:
+        _validate(scope, access, [place])
+        _place_one(scope, place, None, origin=EntryOrigin.ADDED, title=item.title)
+    except Exception:
+        db.rollback()
+        raise
+    db.commit()
+    return scope.board()
+
+
+def reorder(
+    db: Session,
+    access: Access,
+    kind: ScopeKind,
+    scope_id: str,
+    entry_ids: list[str],
+) -> Board:
+    """Store the appended entries in `entry_ids` order, then the new board."""
+    require(access, ProjectRole.EDITOR)
+    scope = _Scope(db, access, kind, scope_id)
+    rows = {str(r.id): r for r in scope.rows()}
+    figures, _ = merge(scope.entries, list(rows.values()))
+    appended = {f.entry_id: rows[f.entry_id] for f in figures if f.slug is None}
+    if len(entry_ids) != len(set(entry_ids)) or set(entry_ids) != set(appended):
+        msg = "The order must list every appended entry on the board exactly once."
+        raise UnprocessableError(msg)
+    for position, entry_id in enumerate(entry_ids):
+        appended[entry_id].position = position
+    db.commit()
+    return scope.board()
 
 
 def remove_entry(

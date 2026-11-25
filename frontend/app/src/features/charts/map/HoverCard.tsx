@@ -25,6 +25,36 @@ function Category({ item }: { item: LegendItem }) {
   )
 }
 
+/** A pick's text: the name, then a cell's place or a feature's category, and the value. */
+export function HoverBody({ hover }: { hover: LayerHover }) {
+  return (
+    <>
+      <div className="font-medium">{hover.name}</div>
+      {hover.kind === "cell" && (
+        <>
+          <div className="text-muted-foreground">{hover.where}</div>
+          {hover.category && <Category item={hover.category} />}
+          {hover.value && (
+            <div>
+              <Quantity value={hover.value} />
+            </div>
+          )}
+        </>
+      )}
+      {hover.kind === "feature" && (
+        <>
+          {hover.category && <Category item={hover.category} />}
+          {hover.value && (
+            <div>
+              <Quantity value={hover.value} />
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
 export function HoverCard({
   hover,
   x,
@@ -49,28 +79,7 @@ export function HoverCard({
       )}
       style={{ "--x": `${x}px`, "--y": `${y}px` } as CSSProperties}
     >
-      <div className="font-medium">{hover.name}</div>
-      {hover.kind === "cell" && (
-        <>
-          <div className="text-muted-foreground">{hover.where}</div>
-          {hover.category && <Category item={hover.category} />}
-          {hover.value && (
-            <div>
-              <Quantity value={hover.value} />
-            </div>
-          )}
-        </>
-      )}
-      {hover.kind === "feature" && (
-        <>
-          {hover.category && <Category item={hover.category} />}
-          {hover.value && (
-            <div>
-              <Quantity value={hover.value} />
-            </div>
-          )}
-        </>
-      )}
+      <HoverBody hover={hover} />
     </div>
   )
 }

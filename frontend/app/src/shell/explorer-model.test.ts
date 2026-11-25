@@ -54,16 +54,26 @@ const bodyOf = (model: ReturnType<typeof buildExplorer>, kind: string) => {
 const ids = (rows: ExplorerRowModel[]) => rows.map((r) => r.ref.id)
 
 describe("buildExplorer", () => {
-  it("orders sections Reports, Networks, Runs and omits an unavailable kind", () => {
-    expect(EXPLORER_KINDS.map((k) => k.id)).toEqual(["report", "network", "run"])
+  it("orders sections Reports, Networks, Runs, Map and omits an unavailable kind", () => {
+    expect(EXPLORER_KINDS.map((k) => k.id)).toEqual(["report", "network", "run", "map"])
     const lists = [
+      { kind: "map", items: [] },
       { kind: "run", items: [] },
       { kind: "network", items: [] },
       { kind: "report", items: [] },
     ] as const
-    expect(buildExplorer(input({ lists })).map((s) => s.kind)).toEqual(["report", "network", "run"])
+    expect(buildExplorer(input({ lists })).map((s) => s.kind)).toEqual([
+      "report",
+      "network",
+      "run",
+      "map",
+    ])
     const off = lists.map((l) => (l.kind === "run" ? { ...l, unavailable: true } : l))
-    expect(buildExplorer(input({ lists: off })).map((s) => s.kind)).toEqual(["report", "network"])
+    expect(buildExplorer(input({ lists: off })).map((s) => s.kind)).toEqual([
+      "report",
+      "network",
+      "map",
+    ])
   })
 
   it("lists pins first in pin order and renders no pinned id missing from the list", () => {

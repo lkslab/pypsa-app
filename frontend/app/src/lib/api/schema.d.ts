@@ -941,6 +941,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/boards/{scope_kind}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Board Entry
+         * @description Add a figure by hand; one the board already draws leaves it unchanged.
+         */
+        post: operations["add_board_entry_api_v1_projects__project_id__boards__scope_kind__entries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/boards/{scope_kind}/entries/{entry_id}": {
         parameters: {
             query?: never;
@@ -956,6 +976,26 @@ export interface paths {
          * @description Hide a network catalogue slot or delete an appended entry, on a run too.
          */
         delete: operations["remove_board_entry_api_v1_projects__project_id__boards__scope_kind__entries__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/boards/{scope_kind}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reorder Board
+         * @description Store the appended entries in the given order, bottom layer first.
+         */
+        put: operations["reorder_board_api_v1_projects__project_id__boards__scope_kind__order_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1959,6 +1999,17 @@ export interface components {
             /** Index */
             index: number;
         };
+        /**
+         * AddEntry
+         * @description A figure the user adds to a board by hand, with the title they gave it.
+         */
+        AddEntry: {
+            /** Caption */
+            caption?: string | null;
+            definition: components["schemas"]["ChartDefinition"];
+            /** Title */
+            title: string;
+        };
         /** AdminProjectListResponse */
         AdminProjectListResponse: {
             /** Data */
@@ -2484,6 +2535,14 @@ export interface components {
             slug: string | null;
             /** Title */
             title: string;
+        };
+        /**
+         * BoardOrder
+         * @description The appended entry ids of a board, in the order to store them.
+         */
+        BoardOrder: {
+            /** Entry Ids */
+            entry_ids: string[];
         };
         /** Body_upload_network_api_v1_projects__project_id__networks_upload_post */
         Body_upload_network_api_v1_projects__project_id__networks_upload_post: {
@@ -3292,7 +3351,7 @@ export interface components {
             user_id: string;
         };
         /** @enum {string} */
-        FigureOrigin: "catalogue" | "asked" | "adjusted";
+        FigureOrigin: "catalogue" | "asked" | "adjusted" | "added";
         /**
          * FileWindow
          * @description A project-relative geometry file framing the figure, optionally the
@@ -5307,7 +5366,7 @@ export interface components {
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /** @enum {string} */
-        ScopeKind: "network" | "run" | "compare";
+        ScopeKind: "network" | "run" | "compare" | "map";
         /**
          * SessionFrame
          * @description The session's own fields after a rename, model change or skill load.
@@ -7794,13 +7853,52 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare";
+                scope_kind: "network" | "run" | "compare" | "map";
                 /** @description Project UUID */
                 project_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_board_entry_api_v1_projects__project_id__boards__scope_kind__entries_post: {
+        parameters: {
+            query: {
+                scope_id: string;
+            };
+            header?: never;
+            path: {
+                scope_kind: "network" | "run" | "compare" | "map";
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddEntry"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7829,7 +7927,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare";
+                scope_kind: "network" | "run" | "compare" | "map";
                 entry_id: string;
                 /** @description Project UUID */
                 project_id: string;
@@ -7837,6 +7935,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_board_api_v1_projects__project_id__boards__scope_kind__order_put: {
+        parameters: {
+            query: {
+                scope_id: string;
+            };
+            header?: never;
+            path: {
+                scope_kind: "network" | "run" | "compare" | "map";
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardOrder"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7866,7 +8003,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                scope_kind: "network" | "run" | "compare";
+                scope_kind: "network" | "run" | "compare" | "map";
                 /** @description Project UUID */
                 project_id: string;
             };

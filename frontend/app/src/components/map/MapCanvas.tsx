@@ -43,6 +43,8 @@ export interface MapCanvasProps {
   onViewport(viewport: Viewport, bounds: Bounds): void
   /** Draw the layers inside the basemap, under its labels. Read once when the map is created. */
   interleaved?: boolean
+  /** Reports every pick under the cursor on hover, read once at creation. */
+  multiPick?: boolean
   handleRef?: Ref<MapCanvasHandle>
   className?: string
   children?: ReactNode
@@ -100,13 +102,21 @@ export function MapCanvas(props: MapCanvasProps) {
     onLasso,
     onViewport,
     interleaved,
+    multiPick,
     handleRef,
     className,
     children,
   } = props
   const style = useBasemapStyle(styleUrls)
   const isDark = useIsDark()
-  const host = useMapHost({ style, mode, fitBounds, firstFit: viewport === null, interleaved })
+  const host = useMapHost({
+    style,
+    mode,
+    fitBounds,
+    firstFit: viewport === null,
+    interleaved,
+    multiPick,
+  })
   const latest = useLatest({ onLasso, onViewport })
 
   useImperativeHandle(handleRef, () => ({ fit: host.fit, flyTo: host.flyTo }), [
@@ -141,12 +151,20 @@ export function MapCanvas(props: MapCanvasProps) {
     },
     [onPick],
   )
+  const { multiPick: multiPickOn, pickAll } = host
   const onDeckHover = useCallback<HoverHandler>(
     (info) => {
+      if (multiPickOn) {
+        const picks = pickAll(info.x, info.y)
+          .map(pickOf)
+          .filter((p): p is ScenePick => p !== null)
+        onHover(picks.length ? { pick: picks[0], picks, x: info.x, y: info.y } : null)
+        return
+      }
       const pick = pickOf(info)
-      onHover(pick ? { pick, x: info.x, y: info.y } : null)
+      onHover(pick ? { pick, picks: [pick], x: info.x, y: info.y } : null)
     },
-    [onHover],
+    [onHover, multiPickOn, pickAll],
   )
 
   useEffect(() => {
@@ -170,7 +188,10 @@ export function MapCanvas(props: MapCanvasProps) {
   useEffect(() => {
     const map = host.mapRef.current
     if (!host.ready || !map || !viewport || sameViewport(viewport, reported.current)) return
-    map.jumpTo({ center: [viewport.center[0], viewport.center[1]], zoom: viewport.zoom })
+    map.jumpTo({
+      center: [viewport.center[0], viewport.center[1]],
+      zoom: viewport.zoom,
+    })
   }, [host.ready, host.generation, host.mapRef, viewport])
 
   const [lassoPoints, setLassoPoints] = useState<[number, number][]>([])

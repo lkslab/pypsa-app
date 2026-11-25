@@ -9,6 +9,9 @@ import type { RunResponse } from "@/lib/api/types"
 import { boardKeys, isTerminalRun, useProject } from "@/lib/api/queries"
 import { AddToReportMenu, requestChatMessage } from "@/features/assistant"
 import { AdjustPrompt, BoardView } from "@/features/boards"
+import { isInputPayload } from "@/features/charts"
+import { AddToMap } from "@/features/layers"
+import { runLabel } from "@/lib/run-label"
 import { withCaption } from "@/lib/directive"
 import { useScratch, useTabEntry, useTabField } from "@/workspace"
 import { ConfigTab } from "./detail/ConfigTab"
@@ -100,6 +103,16 @@ function RunBoard({
           onSend={(message) => requestChatMessage(run.project_id, message)}
         />
       )}
+      renderMapToggle={(figure, payload) =>
+        isInputPayload(payload) && (
+          <AddToMap
+            projectId={run.project_id}
+            payload={payload}
+            title={figure.title}
+            caption={`Run ${runLabel(run.configfile, run.workflow)} · Inputs`}
+          />
+        )
+      }
       renderExtra={(figure, payload) => (
         <AddToReportMenu
           projectId={run.project_id}

@@ -29,6 +29,10 @@ interface EdgeDraggableOptions {
   canDrop: (source: DragData) => boolean
   /** Dropping an item on itself is a no-op, so no indicator is shown. */
   isSelf: (source: DragData) => boolean
+  /** Restrict the drag to this child (a grip) instead of the whole element. */
+  handle?: RefObject<HTMLElement | null>
+  /** Attach the listeners only while true (a handle that mounts later). Defaults to true. */
+  enabled?: boolean
 }
 
 /**
@@ -41,6 +45,8 @@ export function useEdgeDraggable<E extends HTMLElement>({
   allowedEdges,
   canDrop,
   isSelf,
+  handle,
+  enabled = true,
 }: EdgeDraggableOptions): {
   ref: RefObject<E | null>
   dragging: boolean
@@ -55,10 +61,11 @@ export function useEdgeDraggable<E extends HTMLElement>({
 
   useEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || !enabled) return
     return combine(
       draggable({
         element: el,
+        dragHandle: handle?.current ?? undefined,
         getInitialData: () => latest.current.dragData,
         onDragStart: () => setDragging(true),
         onDrop: () => setDragging(false),
@@ -78,7 +85,7 @@ export function useEdgeDraggable<E extends HTMLElement>({
         onDrop: () => setClosestEdge(null),
       }),
     )
-  }, [])
+  }, [enabled, handle])
 
   return { ref, dragging, closestEdge }
 }

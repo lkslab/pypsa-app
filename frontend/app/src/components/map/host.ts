@@ -1,5 +1,6 @@
 /** The imperative maplibre-gl and deck.gl lifecycle, kept as refs and effects since neither library is React-aware. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
+import type { PickingInfo } from "@deck.gl/core"
 import { MapboxOverlay } from "@deck.gl/mapbox"
 import { Map as MaplibreMap, setWorkerUrl } from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
@@ -30,6 +31,10 @@ export interface MapHost {
   view: MapView | null
   /** The first symbol layer of the loaded style when interleaved, else null. */
   beforeId: string | null
+  /** Whether hover reports every pick under the cursor, read once at creation. */
+  multiPick: boolean
+  /** Every deck pick within 2px of the point, topmost first; empty without an overlay. */
+  pickAll(x: number, y: number): PickingInfo[]
   fit(): void
   flyTo(center: LngLat, zoom?: number): void
 }
@@ -47,6 +52,7 @@ export function useMapHost(args: {
   fitBounds: Bounds | null
   firstFit: boolean // off while the caller restores a viewport of its own
   interleaved?: boolean // read once at creation
+  multiPick?: boolean // read once at creation
 }): MapHost {
   const { style, mode, fitBounds, firstFit } = args
   const containerRef = useRef<HTMLDivElement>(null)
@@ -66,6 +72,7 @@ export function useMapHost(args: {
   const styleRef = useRef(style)
   styleRef.current = style
   const interleavedRef = useRef(args.interleaved ?? false)
+  const multiPickRef = useRef(args.multiPick ?? false)
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -85,7 +92,10 @@ export function useMapHost(args: {
       })
       // Swallowed so an offline user still gets the network on the ground colour.
       map.on("error", () => {})
-      overlay = new MapboxOverlay({ interleaved: interleavedRef.current, layers: [] })
+      overlay = new MapboxOverlay({
+        interleaved: interleavedRef.current,
+        layers: [],
+      })
       map.addControl(overlay)
     } catch (error: unknown) {
       console.error("Failed to build the map", error)
@@ -174,7 +184,10 @@ export function useMapHost(args: {
       const c = map.getCenter()
       const [[west, south], [east, north]] = map.getBounds().toArray()
       setView({
-        viewport: { center: [round(c.lng, 3), round(c.lat, 3)], zoom: quantizedZoom() },
+        viewport: {
+          center: [round(c.lng, 3), round(c.lat, 3)],
+          zoom: quantizedZoom(),
+        },
         bounds: { west, south, east, north },
       })
     }
@@ -207,6 +220,12 @@ export function useMapHost(args: {
     })
   }, [])
 
+  const pickAll = useCallback(
+    (x: number, y: number): PickingInfo[] =>
+      overlayRef.current?.pickMultipleObjects({ x, y, radius: 2 }) ?? [],
+    [],
+  )
+
   // A map fitted while its pane is 0x0 gets a world-zoom camera that `resize()` never corrects.
   const firstFitIfSized = useCallback(() => {
     const el = containerRef.current
@@ -235,6 +254,8 @@ export function useMapHost(args: {
     zoom,
     view,
     beforeId,
+    multiPick: multiPickRef.current,
+    pickAll,
     fit,
     flyTo,
   }

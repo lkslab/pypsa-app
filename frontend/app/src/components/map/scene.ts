@@ -85,9 +85,10 @@ export type ScenePick =
   | { kind: "cell"; id: string; column: number; row: number }
   | { kind: "shape"; id: string }
 
-/** A hover over `pick`, with the pointer's surface pixel offset. */
+/** A hover over `pick`, with the pointer's surface pixel offset. `picks` is every pick under it, topmost first (just `[pick]` in single-pick mode). */
 export interface SceneHover {
   pick: ScenePick
+  picks: ScenePick[]
   x: number
   y: number
 }

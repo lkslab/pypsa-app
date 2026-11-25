@@ -83,7 +83,7 @@ def merge(
                 entry_id=str(row.id),
                 slug=None,
                 definition=definition,
-                title=default_title(definition),
+                title=row.title or default_title(definition),
                 gist=row.caption,
                 origin=row.origin.value,
             )

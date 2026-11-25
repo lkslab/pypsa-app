@@ -2,7 +2,7 @@
 
 Revision ID: 0075
 Revises:
-Create Date: 2026-11-24 09:58:47.875003
+Create Date: 2026-11-24 10:40:15.388821
 
 """
 
@@ -668,10 +668,16 @@ def upgrade() -> None:
         sa.Column("definition", sa.JSON(), nullable=True),
         sa.Column("fingerprint", sa.String(length=64), nullable=True),
         sa.Column("caption", sa.Text(), nullable=True),
+        sa.Column("title", sa.Text(), nullable=True),
         sa.Column(
             "origin",
             sa.Enum(
-                "asked", "adjusted", name="entryorigin", native_enum=False, length=32
+                "asked",
+                "adjusted",
+                "added",
+                name="entryorigin",
+                native_enum=False,
+                length=32,
             ),
             nullable=False,
         ),

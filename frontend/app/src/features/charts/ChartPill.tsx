@@ -66,6 +66,8 @@ export interface ChartPillActions {
   }
   /** Trailing surface-specific buttons, rendered between Fullscreen and Delete (chat). */
   extra?: ReactNode
+  /** An input-layer toggle (grid or geometry payloads only), rendered right after Open on map. */
+  mapToggle?: ReactNode
 }
 
 function EditDirective({
@@ -236,6 +238,7 @@ export function ChartPill({
       )}
 
       {payload && isInputPayload(payload) && <OpenOnMap payload={payload} title={actions.title} />}
+      {payload && isInputPayload(payload) && actions.mapToggle}
 
       <IconButton
         label="Fullscreen"

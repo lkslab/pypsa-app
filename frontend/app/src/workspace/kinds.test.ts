@@ -32,9 +32,18 @@ interface Sample {
   entities: unknown[]
   /** Whether decodeId rejects a slash. */
   idKind: boolean
+  /** One tab per project: it has no id to reject. */
+  singleton?: true
 }
 
 const SAMPLES: Record<keyof typeof KINDS, Sample> = {
+  map: {
+    desc: { kind: "map", projectId: "p1" },
+    id: "",
+    entities: [{ count: 0 }],
+    idKind: false,
+    singleton: true,
+  },
   network: {
     desc: { kind: "network", path: "results/base.nc", projectId: "p1" },
     id: "results/base.nc",
@@ -137,7 +146,7 @@ describe.each(kinds)("kind %s", (id, kind) => {
     expect(kind.isDescriptor({ ...sample.desc, projectId: 3 })).toBe(false)
   })
 
-  it("rejects an empty id", () => {
+  it.skipIf(sample.singleton)("rejects an empty id", () => {
     expect(kind.decodeId("", "p1")).toBeNull()
   })
 
@@ -440,12 +449,12 @@ describe("explorer contract", () => {
 
   beforeEach(() => useDialogStore.setState({ open: null }))
 
-  it("sorts the explorer kinds Reports, Networks, Runs by order", () => {
+  it("sorts the explorer kinds Reports, Networks, Runs, Map by order", () => {
     const explorers = Object.values(KINDS)
       .map((k) => ("explorer" in k ? (k.explorer as ExplorerKind<unknown>) : null))
       .filter((e): e is ExplorerKind<unknown> => !!e)
       .sort((a, b) => a.order - b.order)
-    expect(explorers.map((e) => e.label)).toEqual(["Reports", "Networks", "Runs"])
+    expect(explorers.map((e) => e.label)).toEqual(["Reports", "Networks", "Runs", "Map"])
   })
 
   describe("reports", () => {
