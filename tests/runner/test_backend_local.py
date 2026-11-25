@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from runner import control
-from runner.backend import REASON_NEVER_STARTED, ShellBackend
+from runner.backend import ShellBackend
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.config import RunnerConfig
@@ -26,6 +26,7 @@ from runner.events import JobStarted, WorkflowStarted, parse_events
 from runner.models import JobCreate, JobStatusResponse
 from runner.pixi import PixiLayout
 from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
+from runner.runstate import REASON_NEVER_STARTED
 from runner.transports.process import ProcessTransport
 from runner.wrapper import REASON_LOGGER_UNAVAILABLE
 from tests.support.events import job_started, workflow_started

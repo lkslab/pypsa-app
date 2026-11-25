@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import time
+from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,7 @@ from runner.errors import (
 from runner.git import hardened_prefix
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
+from runner.runstate import Facts, Verdict, decide_state, resolve_reason
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
 from runner.wrapper import build_wrapper_script
@@ -37,7 +39,7 @@ if TYPE_CHECKING:
     from runner.config import RunnerConfig
     from runner.control import Stream
     from runner.envstore import EnvRef, EnvSurface
-    from runner.models import JobCreate, JobState
+    from runner.models import JobCreate
     from runner.transport import Transport
 
 logger = logging.getLogger(__name__)
@@ -47,19 +49,7 @@ logger = logging.getLogger(__name__)
 # interval and one liveness probe.
 _CANCEL_TIMEOUT = 5.0
 _POLL_INTERVAL = 0.5
-# A heartbeat older than this means the wrapper is gone.
-HEARTBEAT_STALE = 60.0
-REASON_NEVER_STARTED = "controller never started"
-REASON_UNREADABLE_EXIT = "unreadable exit file"
 _MAX_TAIL_LIMIT = 1 << 20  # 1 MiB
-
-
-def _parse_exit_code(text: str) -> int | None:
-    """The exit code in `text`, or None when it is not an integer."""
-    try:
-        return int(text.strip())
-    except ValueError:
-        return None
 
 
 def _parse_git(text: str) -> tuple[str | None, bool | None, bool]:
@@ -276,75 +266,62 @@ class ShellBackend:
             sibling_marker = self._marker(workdir, sibling_id)
             if await self._transport.file_size(sibling_marker) is None:
                 continue
-            sibling_status = await self.status(sibling_id, workdir)
-            if sibling_status.state in ("running", "queued"):
+            verdict = await self._settle(sibling_id, workdir)
+            if verdict.state in ("running", "queued"):
                 msg = "Another run is still active in this project"
                 raise WorkdirBusyError(msg)
+
+    async def _settle(self, job_id: str, workdir: str) -> Verdict:
+        """Probe the run's control files until its state is decided.
+
+        Frees the run's resource on a terminal verdict, the one chance to.
+        """
+
+        def ctl(name: str) -> str:
+            return str(control.control_file(workdir, job_id, name))
+
+        facts = Facts()
+        while isinstance(need := decide_state(facts), str):
+            match need:
+                case "exit":
+                    exit_text = await self._read_text(ctl(control.EXIT_FILE))
+                    facts = replace(facts, exit_text=exit_text)
+                case "cancelled":
+                    size = await self._transport.file_size(ctl(control.CANCELLED_FILE))
+                    facts = replace(facts, cancelled=size is not None)
+                case "heartbeat":
+                    age = await self._transport.age(ctl(control.HEARTBEAT_FILE))
+                    facts = replace(facts, heartbeat_age=age)
+                case "alive":
+                    alive = await self._transport.is_alive(job_id, workdir)
+                    facts = replace(facts, alive=alive)
+        verdict = need
+        if verdict.unreadable_exit:
+            logger.warning(
+                "Job %s: unreadable %s control file", job_id, control.EXIT_FILE
+            )
+        if verdict.state == "exited":
+            await self._transport.release(job_id, workdir)
+        return verdict
 
     async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         """This run's current state, derived fresh from its control directory."""
         if await self._transport.file_size(self._marker(workdir, job_id)) is None:
             raise JobNotFoundError(job_id)
 
-        exit_text = await self._read_text(
-            str(control.control_file(workdir, job_id, control.EXIT_FILE))
-        )
-
-        state: JobState
-        exit_code: int | None = None
-        never_started = False
-        unreadable_exit = False
-        if exit_text is not None and exit_text.strip():
-            # A non-empty exit file means the wrapper finished, even if its
-            # content is lost.
-            state = "exited"
-            exit_code = _parse_exit_code(exit_text)
-            if exit_code is None:
-                unreadable_exit = True
-                logger.warning(
-                    "Job %s: unreadable %s control file", job_id, control.EXIT_FILE
-                )
-        elif (
-            await self._transport.file_size(
-                str(control.control_file(workdir, job_id, control.CANCELLED_FILE))
-            )
-            is not None
-        ):
-            state = "exited"
-        else:
-            heartbeat_age = await self._transport.age(
-                str(control.control_file(workdir, job_id, control.HEARTBEAT_FILE))
-            )
-            if heartbeat_age is not None and heartbeat_age < HEARTBEAT_STALE:
-                state = "running"
-            elif await self._transport.is_alive(job_id, workdir):
-                state = "queued"
-            else:
-                state = "exited"
-                never_started = heartbeat_age is None
-
-        if state == "exited":
-            # The terminal derivation is the one chance to free the run's resource.
-            await self._transport.release(job_id, workdir)
-
-        reason: str | None = None
-        if state == "exited":
+        verdict = await self._settle(job_id, workdir)
+        reason_text: str | None = None
+        if verdict.state == "exited":
             reason_text = await self._read_text(
                 str(control.control_file(workdir, job_id, control.REASON_FILE))
             )
-            reason = (reason_text or "").strip() or None
-            if never_started:
-                reason = REASON_NEVER_STARTED
-            elif unreadable_exit and reason is None:
-                reason = REASON_UNREADABLE_EXIT
-
         git_sha, git_dirty = await self._read_git(job_id, workdir)
 
         return JobStatusResponse(
             job_id=job_id,
-            state=state,
-            exit_code=exit_code,
-            reason=reason,
+            state=verdict.state,
+            exit_code=verdict.exit_code,
+            reason=resolve_reason(verdict, reason_text),
             git_sha=git_sha,
             git_dirty=git_dirty,
         )

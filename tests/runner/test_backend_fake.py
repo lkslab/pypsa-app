@@ -11,13 +11,7 @@ from __future__ import annotations
 import pytest
 
 from runner import control
-from runner.backend import (
-    HEARTBEAT_STALE,
-    REASON_NEVER_STARTED,
-    REASON_UNREADABLE_EXIT,
-    ShellBackend,
-    build_backend,
-)
+from runner.backend import ShellBackend, build_backend
 from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.envstore import EnvRef
@@ -31,6 +25,11 @@ from runner.errors import (
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
 from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
+from runner.runstate import (
+    HEARTBEAT_STALE,
+    REASON_NEVER_STARTED,
+    REASON_UNREADABLE_EXIT,
+)
 from runner.transport import CommandResult, VmHealth
 from tests.support.fakes.transport import FakeTransport
 from tests.support.timing import FakeClock
@@ -78,6 +77,34 @@ def _reason_path(job_id: str = JOB_ID) -> str:
 
 def _console_path() -> str:
     return str(control.control_file(WORKDIR, JOB_ID, control.CONSOLE_LOG))
+
+
+class _Recording(FakeTransport):
+    """Records the status-derivation probes as `(method, path-or-job_id)`."""
+
+    def __init__(self, **kwargs: bool) -> None:
+        super().__init__(**kwargs)
+        self.calls: list[tuple[str, str]] = []
+
+    async def read_range(self, path: str, offset: int, limit: int) -> bytes:
+        self.calls.append(("read_range", path))
+        return await super().read_range(path, offset, limit)
+
+    async def file_size(self, path: str) -> int | None:
+        self.calls.append(("file_size", path))
+        return await super().file_size(path)
+
+    async def age(self, path: str) -> float | None:
+        self.calls.append(("age", path))
+        return await super().age(path)
+
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
+        self.calls.append(("is_alive", job_id))
+        return await super().is_alive(job_id, workdir)
+
+    async def release(self, job_id: str, workdir: str) -> None:
+        self.calls.append(("release", job_id))
+        await super().release(job_id, workdir)
 
 
 class _FailsOnceSpawnTransport(FakeTransport):
@@ -471,6 +498,7 @@ class TestCreateWorkdirBusyGuard:
         # Refused before ever touching git or writing this job's own files.
         assert transport.run_cwds == []
         assert _marker() not in transport.files
+        assert transport.spawned == []
 
     async def test_raises_when_a_sibling_job_is_queued(self) -> None:
         transport = FakeTransport(live_on_spawn=True)
@@ -480,6 +508,35 @@ class TestCreateWorkdirBusyGuard:
 
         with pytest.raises(WorkdirBusyError):
             await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert transport.run_cwds == []
+        assert _marker() not in transport.files
+        assert transport.spawned == []
+
+    async def test_exited_sibling_is_released_and_create_proceeds(self) -> None:
+        transport = FakeTransport(live_on_spawn=True)
+        transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
+        transport.files[_exit_path(SIBLING_ID)] = b"0"
+        backend = ShellBackend(transport, _config())
+
+        _, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is True
+        assert SIBLING_ID in transport.released
+        assert _marker() in transport.files
+
+    async def test_exited_sibling_scan_reads_no_reason_or_git(self) -> None:
+        transport = _Recording(live_on_spawn=True)
+        transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
+        transport.files[_exit_path(SIBLING_ID)] = b"0"
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        paths = [target for _, target in transport.calls]
+        assert _reason_path(SIBLING_ID) not in paths
+        assert _git_path(SIBLING_ID) not in paths
+        assert paths.count(_marker(SIBLING_ID)) == 1
 
     async def test_proceeds_when_the_sibling_has_already_exited(self) -> None:
         transport = FakeTransport(live_on_spawn=True)
@@ -747,6 +804,91 @@ class TestStatus:
         assert JOB_ID in caplog.text
         assert control.GIT_FILE in caplog.text
         assert git_bytes.decode() not in caplog.text
+
+
+class TestStatusProbeOrder:
+    """Each derivation probes only what its rule needs, in a fixed order."""
+
+    @staticmethod
+    def _head() -> list[tuple[str, str]]:
+        return [("file_size", _marker()), ("read_range", _exit_path())]
+
+    @staticmethod
+    def _tail_exited() -> list[tuple[str, str]]:
+        return [
+            ("release", JOB_ID),
+            ("read_range", _reason_path()),
+            ("read_range", _git_path()),
+        ]
+
+    async def test_exit_file_skips_cancelled_heartbeat_and_liveness(self) -> None:
+        transport = _Recording()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+
+        await ShellBackend(transport, _config()).status(JOB_ID, WORKDIR)
+
+        assert transport.calls == self._head() + self._tail_exited()
+
+    async def test_cancelled_marker_skips_heartbeat_and_liveness(self) -> None:
+        transport = _Recording()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.touch(_cancelled_path())
+
+        await ShellBackend(transport, _config()).status(JOB_ID, WORKDIR)
+
+        assert transport.calls == [
+            *self._head(),
+            ("file_size", _cancelled_path()),
+            *self._tail_exited(),
+        ]
+
+    async def test_fresh_heartbeat_skips_liveness_release_and_reason(self) -> None:
+        transport = _Recording()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.touch(_heartbeat_path())
+
+        await ShellBackend(transport, _config()).status(JOB_ID, WORKDIR)
+
+        assert transport.calls == [
+            *self._head(),
+            ("file_size", _cancelled_path()),
+            ("age", _heartbeat_path()),
+            ("read_range", _git_path()),
+        ]
+
+    async def test_stale_heartbeat_and_alive_probes_liveness_without_release(
+        self,
+    ) -> None:
+        transport = _Recording()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.touch(_heartbeat_path())
+        transport.now += HEARTBEAT_STALE + 1
+        transport.alive_jobs.add(JOB_ID)
+
+        await ShellBackend(transport, _config()).status(JOB_ID, WORKDIR)
+
+        assert transport.calls == [
+            *self._head(),
+            ("file_size", _cancelled_path()),
+            ("age", _heartbeat_path()),
+            ("is_alive", JOB_ID),
+            ("read_range", _git_path()),
+        ]
+
+    async def test_no_heartbeat_and_dead_probes_everything(self) -> None:
+        transport = _Recording()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+
+        await ShellBackend(transport, _config()).status(JOB_ID, WORKDIR)
+
+        assert transport.calls == [
+            *self._head(),
+            ("file_size", _cancelled_path()),
+            ("age", _heartbeat_path()),
+            ("is_alive", JOB_ID),
+            *self._tail_exited(),
+        ]
 
 
 class TestTail:

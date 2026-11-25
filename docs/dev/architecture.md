@@ -123,7 +123,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.calls`, `runner.contentstore`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.mirrorfiles`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.snakemake_args`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.calls`, `runner.contentstore`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.mirrorfiles`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.runstate`, `runner.snakemake_args`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
   - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
@@ -760,6 +760,7 @@ VM host checks, guest image resolution, the batch wrapper script, the logger plu
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.
+- `runstate.py`: A run's state from the facts probed in its control directory.
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
