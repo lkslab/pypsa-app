@@ -65,7 +65,7 @@ def _log_failure(url: str, payload: dict[str, Any], exc: Exception) -> None:
     logger.warning(
         "Callback failed for run %s to %s",
         payload.get("run_id"),
-        url,
+        redacted_callback_url(url),
         exc_info=exc,
     )
 
