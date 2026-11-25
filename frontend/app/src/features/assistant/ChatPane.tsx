@@ -32,6 +32,7 @@ import {
   type Picks,
 } from "./ask"
 import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "./drafts"
+import { useRequestedMessage } from "./sessions"
 
 /**
  * One conversation over the caller's `useSessionView` data, plus the composer.
@@ -114,6 +115,22 @@ export function ChatPane({
   // A lone card send leaves the composer draft alone.
   const submitLone = (message: Omit<OutgoingMessage, "context">, onRejected: () => void) =>
     startTurn({ ...message, context: viewContext(projectId) }, undefined, onRejected)
+
+  // A requested message (`requestChatMessage`) leaves the draft alone; a rejected
+  // one goes back in front of it. The stash, not `input`, is the base, so the
+  // text survives a pane that unmounted mid-send.
+  const submitRequested = (text: string) =>
+    startTurn({ content: text, context: viewContext(projectId) }, undefined, () => {
+      const base = peekChatDraft(draftKey) ?? ""
+      const restored = base.trim() ? `${text}\n\n${base}` : text
+      stashChatDraft(draftKey, restored)
+      setInput(restored)
+    })
+  useRequestedMessage(
+    projectId,
+    !send.isPending && !regenerate.isPending && !noWorkingModel,
+    submitRequested,
+  )
 
   // Retry and Regenerate share one callback, cached by id so the memoized ChatMessage
   // keeps its identity, which is also why the in-flight guard reads a ref.

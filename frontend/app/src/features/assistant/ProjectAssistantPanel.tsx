@@ -6,9 +6,10 @@
  * `fill` distinguishes the wide, editor-less presentation from the narrow side
  * pane. There is no eager session. An empty project shows the new-chat composer
  * directly, and the session is created on the first message. `requestNewChat`
- * lets an outside trigger open that composer.
+ * lets an outside trigger open that composer. A `requestChatMessage` is taken
+ * and sent by whichever surface is mounted, the chat pane or that composer.
  */
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router"
 import { Ellipsis, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -34,16 +35,7 @@ import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
 import { RunStatusDot } from "@/components/run-status"
-import {
-  createAgentSession,
-  sendAgentMessage,
-  showApiError,
-  useProject,
-  useSessionView,
-  useUpdateAgentSession,
-} from "@/lib/api/queries"
-import { useQueryClient } from "@tanstack/react-query"
-import { viewContext } from "@/workspace"
+import { useProject, useSessionView, useUpdateAgentSession } from "@/lib/api/queries"
 import { modelsTarget } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { openSettings, showDialog } from "@/stores/dialogs"
@@ -114,35 +106,6 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
   const activeRunStatus = activeRunMonitor?.run_status
   const hasCloneMonitor = activeMonitors.some((m) => m.kind === "clone")
-
-  // A message asked for from outside (`requestChatMessage`) is taken once, cleared before it is sent.
-  const qc = useQueryClient()
-  const pending = useActiveSessions((s) => s.pendingMessage[projectId])
-  const setPendingMessage = useActiveSessions((s) => s.setPendingMessage)
-  useEffect(() => {
-    if (pending === undefined || mode === "loading" || activeId === undefined) return
-    setPendingMessage(projectId, null)
-    void (async () => {
-      try {
-        if (activeId)
-          return void (await sendAgentMessage(activeId, {
-            content: pending,
-            context: viewContext(projectId),
-          }))
-        const created = await createAgentSession(qc, projectId)
-        try {
-          await sendAgentMessage(created.id, {
-            content: pending,
-            context: viewContext(projectId),
-          })
-        } finally {
-          setActiveSession(projectId, created.id)
-        }
-      } catch (error) {
-        showApiError(error)
-      }
-    })()
-  }, [pending, mode, activeId, projectId, qc, setPendingMessage, setActiveSession])
 
   if (mode === "loading") return null
 

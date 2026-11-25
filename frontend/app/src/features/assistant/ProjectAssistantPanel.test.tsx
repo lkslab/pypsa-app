@@ -21,6 +21,7 @@ import {
   apiRequests,
   renderApp,
   stubFetch,
+  toasts,
   type FetchStub,
 } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
@@ -28,12 +29,15 @@ import type { components } from "@/lib/api/schema"
 import type { WireFrame } from "@/lib/api/types"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 import { holdBack } from "./chat-pane.test.fixtures"
+import { clearChatDraft, newChatDraftKey, peekChatDraft, sessionDraftKey } from "./drafts"
 
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const BETA = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 const ME = "u1"
 
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
+const S1_MESSAGES = "/api/v1/agent/sessions/s1/messages"
+const S9_MESSAGES = "/api/v1/agent/sessions/s9/messages"
 
 const project = (
   id: string,
@@ -93,6 +97,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  // The draft stash outlives the panel, so tests sharing a session must not inherit text.
+  for (const key of [sessionDraftKey("s1"), sessionDraftKey("s9"), newChatDraftKey(ALPHA)])
+    clearChatDraft(key)
 })
 
 interface SetupOptions {
@@ -128,7 +135,7 @@ const routes = ({
   http.route(`/api/v1/projects/${BETA}/contents`, { reports: [], runs: [], sessions: [] })
   http.route(`/api/v1/projects/${BETA}/networks`, { data: [] })
   http.route("/api/v1/runs/run-1", { ...RUN, id: "run-1", status: "RUNNING" })
-  http.route("/api/v1/agent/sessions/s9/messages", { message_id: "m9" })
+  http.route(S9_MESSAGES, { message_id: "m9" })
   http.route(SESSIONS_PATH, sessions)
   // Every session the panel may open answers its view; the listed ones override the defaults.
   for (const s of [
@@ -162,6 +169,11 @@ const lastSessionFilter = () => {
 const projectFacet = (value: string) => ({ type: "in", field: "project", values: [value] })
 
 const TWO = [session("s1", "Grid capacity", ALPHA), session("s2", "Cost curve", ALPHA)]
+
+const postsTo = (path: string) =>
+  http.requests.filter((r) => r.method === "POST" && r.path === path)
+const s1Posts = () => postsTo(S1_MESSAGES)
+const errorToasts = () => toasts().filter((t) => t.kind === "error")
 
 /** The session the panel header names as open. */
 const openSessionName = () => screen.getByTestId("active-session-name").textContent
@@ -597,6 +609,59 @@ describe("ProjectAssistantPanel", () => {
     expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBeUndefined()
   })
 
+  it("keeps a requested message when sending it to the active session fails", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(S1_MESSAGES, { detail: "boom" }, 500)
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("Adjust this chart"),
+    )
+    expect(peekChatDraft(sessionDraftKey("s1"))).toBe("Adjust this chart")
+    expect(errorToasts()).toEqual([{ kind: "error", message: "boom" }])
+    expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBeUndefined()
+  })
+
+  it("puts a rejected requested message in front of the text already typed", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(S1_MESSAGES, { detail: "boom" }, 500)
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "My own words")
+
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+
+    const joined = "Adjust this chart\n\nMy own words"
+    await waitFor(() => expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(joined))
+    expect(peekChatDraft(sessionDraftKey("s1"))).toBe(joined)
+  })
+
+  it("holds a requested message while a send is in flight, then sends it once", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(S1_MESSAGES, { message_id: "m1" })
+    holdBack(S1_MESSAGES, 200, "POST")
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Typed first")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(screen.getByPlaceholderText(/ask/i)).toBeDisabled()
+
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+    expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBe("Adjust this chart")
+
+    await waitFor(() => expect(s1Posts()).toHaveLength(2))
+    expect(s1Posts().map((r) => (r.body as { content: string }).content)).toEqual([
+      "Typed first",
+      "Adjust this chart",
+    ])
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(s1Posts()).toHaveLength(2)
+    expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBeUndefined()
+  })
+
   it("creates a session, then sends, when the project has no chat", async () => {
     routes({ sessions: [] })
     http.route(
@@ -617,6 +682,67 @@ describe("ProjectAssistantPanel", () => {
       ).toBe(true),
     )
     expect(useActiveSessions.getState().activeSessions[ALPHA]).toBe("s9")
+  })
+
+  it("keeps a requested message when sending it to a freshly created session fails", async () => {
+    routes({ sessions: [] })
+    http.route(
+      SESSIONS_PATH,
+      (r: { method: string }) => (r.method === "POST" ? session("s9", "New session") : []),
+      200,
+    )
+    http.route(S9_MESSAGES, { detail: "boom" }, 500)
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await screen.findByRole("heading", { name: "Where would you like to start?" })
+    // The refetch after the create carries the new session.
+    http.route(
+      SESSIONS_PATH,
+      (r: { method: string }) =>
+        r.method === "POST" ? session("s9", "New session") : [session("s9", "New session")],
+      200,
+    )
+
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+
+    await waitFor(() => expect(useActiveSessions.getState().activeSessions[ALPHA]).toBe("s9"))
+    expect(peekChatDraft(sessionDraftKey("s9"))).toBe("Adjust this chart")
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Adjust this chart")
+    expect(errorToasts()).toEqual([{ kind: "error", message: "boom" }])
+    expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBeUndefined()
+  })
+
+  it("holds a requested message while the session list loads, then sends it once", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    http.route(S1_MESSAGES, { message_id: "m1" })
+    holdBack(SESSIONS_PATH, 300)
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(await screen.findByTestId("panel-loading")).toBeInTheDocument()
+    expect(useActiveSessions.getState().pendingMessage[ALPHA]).toBe("Adjust this chart")
+
+    await waitFor(() => expect(s1Posts()).toHaveLength(1))
+    expect(s1Posts()[0]!.body).toMatchObject({ content: "Adjust this chart" })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(s1Posts()).toHaveLength(1)
+    expect(postsTo(SESSIONS_PATH)).toHaveLength(0)
+  })
+
+  it("leaves the typed new-chat draft alone and sends a requested message with defaults", async () => {
+    routes({ sessions: [] })
+    http.route(
+      SESSIONS_PATH,
+      (r: { method: string }) => (r.method === "POST" ? session("s9", "New session") : []),
+      200,
+    )
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Half a thought")
+
+    act(() => requestChatMessage(ALPHA, "Adjust this chart"))
+
+    await waitFor(() => expect(postsTo(S9_MESSAGES)).toHaveLength(1))
+    expect(postsTo(SESSIONS_PATH).map((r) => r.body)).toEqual([{ project_id: ALPHA }])
+    expect(peekChatDraft(newChatDraftKey(ALPHA))).toBe("Half a thought")
   })
 
   describe("a chart-ref frame", () => {
