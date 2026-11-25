@@ -1,0 +1,116 @@
+{
+ "carriers": {
+  "battery": {
+   "color": null,
+   "nice_name": null
+  }
+ },
+ "credit": null,
+ "data": {
+  "carrier": "battery",
+  "charge": [
+   -116.2297376,
+   -972.7949781,
+   -2.411130253,
+   -1856.490729,
+   -0.0,
+   -1131.724844,
+   -0.0,
+   -1941.571516,
+   -6.735260618,
+   -709.8441553,
+   -2096.049143,
+   -2372.506996
+  ],
+  "discharge": [
+   1952.421182,
+   19.0,
+   2611.063028,
+   19.0,
+   830.3090555,
+   19.0,
+   381.3040763,
+   19.0,
+   2755.568224,
+   422.5524066,
+   19.0,
+   32.47798884
+  ],
+  "energy_capacity": 20009.36312,
+  "energy_unit": "MWh",
+  "form": "storage",
+  "kind": "dispatch",
+  "layout": "stacked",
+  "output": [],
+  "power_capacity": 3334.893853,
+  "power_unit": "MW",
+  "snapshots": [
+   "2015-01-01T00:00:00",
+   "2015-01-01T01:00:00",
+   "2015-01-01T02:00:00",
+   "2015-01-01T03:00:00",
+   "2015-01-01T04:00:00",
+   "2015-01-01T05:00:00",
+   "2015-01-01T06:00:00",
+   "2015-01-01T07:00:00",
+   "2015-01-01T08:00:00",
+   "2015-01-01T09:00:00",
+   "2015-01-01T10:00:00",
+   "2015-01-01T11:00:00"
+  ],
+  "state_of_charge": [
+   7658.71049,
+   10057.78557,
+   1580.10714,
+   6545.701347,
+   3789.258875,
+   6732.371177,
+   5388.294885,
+   10470.50023,
+   1535.906717,
+   2132.49195,
+   7728.487493,
+   13862.15051
+  ]
+ },
+ "definition": {
+  "form": "storage",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "carrier": null,
+   "layout": null,
+   "window": null
+  },
+  "source": "dispatch"
+ },
+ "directive": "::chart{source=\"dispatch\" form=\"storage\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "carrier: battery, the one of 1 that cycles the most; set carrier to draw another",
+   "3.33 GW power, 20 GWh energy, 0.5 days of 1-hourly dispatch"
+  ],
+  "panels": 2,
+  "points": 12,
+  "series": "power, state of charge",
+  "series_count": 2,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "carrier: battery, the one of 1 that cycles the most; set carrier to draw another",
+  "3.33 GW power, 20 GWh energy, 0.5 days of 1-hourly dispatch"
+ ],
+ "ordinal": false,
+ "reference": null,
+ "title": "Dispatch",
+ "unit": "MW"
+}

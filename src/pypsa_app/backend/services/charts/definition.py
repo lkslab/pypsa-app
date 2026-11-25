@@ -19,6 +19,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartDefinition,
     CompareChart,
     CompareQuery,
+    DispatchChart,
     GeometryChart,
     GridChart,
     StatisticsChart,
@@ -64,6 +65,8 @@ def parse_definition(raw: Mapping[str, Any] | ChartDefinition) -> ChartDefinitio
         _check_files(definition)
     if isinstance(definition, StatisticsChart) and definition.marks is not None:
         _check_marks(definition)
+    if isinstance(definition, DispatchChart) and definition.query.layout is not None:
+        _check_layout(definition)
     if isinstance(definition, CompareChart):
         _check_compare(definition)
     return definition
@@ -74,6 +77,16 @@ def _check_marks(definition: StatisticsChart) -> None:
         allowed = [name for name, rule in definition.FORMS.items() if rule.marks]
         msg = (
             f"form {definition.form!r} draws no marks; marks work on the "
+            f"forms {allowed}"
+        )
+        raise UnprocessableError(msg)
+
+
+def _check_layout(definition: DispatchChart) -> None:
+    if not definition.FORMS[definition.form].layout:
+        allowed = [name for name, rule in definition.FORMS.items() if rule.layout]
+        msg = (
+            f"form {definition.form!r} takes no layout; layout works on the "
             f"forms {allowed}"
         )
         raise UnprocessableError(msg)

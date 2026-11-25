@@ -513,6 +513,7 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 - `compare_scorecard.py`: The scorecard of a comparison: eight fixed indicators down, the members across.
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
+- `dispatch.py`: The `dispatch` source: one carrier's storage or generator power over time.
 - `geometry.py`: The `geometry` source: vector features drawn as polygons, points or lines.
 - `grid.py`: The `grid` source: a gridded NetCDF variable drawn as cells.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.

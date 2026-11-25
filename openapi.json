@@ -1718,6 +1718,8 @@
          "ONE_TOTAL",
          "TOO_MANY_PERIODS",
          "NO_TIME_AXIS",
+         "NOT_FLAT",
+         "TOO_MANY_SNAPSHOTS",
          "FEW_MEMBERS",
          "TOO_MANY_MEMBERS",
          "STOCHASTIC"
@@ -1826,6 +1828,7 @@
    "ChartData": {
     "discriminator": {
      "mapping": {
+      "dispatch": "#/components/schemas/DispatchData",
       "geo": "#/components/schemas/GeoData",
       "geometry": "#/components/schemas/GeometryData",
       "graph": "#/components/schemas/GraphData",
@@ -1857,6 +1860,9 @@
      },
      {
       "$ref": "#/components/schemas/GeometryData"
+     },
+     {
+      "$ref": "#/components/schemas/DispatchData"
      }
     ]
    },
@@ -1868,6 +1874,7 @@
       "compare": "#/components/schemas/CompareChart",
       "conversion_graph": "#/components/schemas/ConversionGraphChart",
       "cost_treemap": "#/components/schemas/CostTreemapChart",
+      "dispatch": "#/components/schemas/DispatchChart",
       "geometry": "#/components/schemas/GeometryChart",
       "grid": "#/components/schemas/GridChart",
       "sankey": "#/components/schemas/SankeyChart",
@@ -1885,6 +1892,9 @@
      },
      {
       "$ref": "#/components/schemas/AttributeChart"
+     },
+     {
+      "$ref": "#/components/schemas/DispatchChart"
      },
      {
       "$ref": "#/components/schemas/SankeyChart"
@@ -3051,6 +3061,248 @@
      "entries"
     ],
     "title": "DirectoryListingResponse",
+    "type": "object"
+   },
+   "DispatchChart": {
+    "additionalProperties": false,
+    "description": "The dispatch of one carrier's storage or generators over time.",
+    "properties": {
+     "form": {
+      "default": "storage",
+      "enum": [
+       "storage",
+       "generator"
+      ],
+      "title": "Form",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/DispatchQuery"
+     },
+     "source": {
+      "const": "dispatch",
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "query",
+     "networks"
+    ],
+    "title": "DispatchChart",
+    "type": "object"
+   },
+   "DispatchData": {
+    "description": "Dispatch of one carrier in columns as long as `snapshots`, non-finite values\n`null`; the other form's columns are `[]`.",
+    "properties": {
+     "carrier": {
+      "title": "Carrier",
+      "type": "string"
+     },
+     "charge": {
+      "description": "Storage: withdrawal per snapshot, <= 0.",
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Charge",
+      "type": "array"
+     },
+     "discharge": {
+      "description": "Storage: supply per snapshot, >= 0.",
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Discharge",
+      "type": "array"
+     },
+     "energy_capacity": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "MWh; storage only.",
+      "title": "Energy Capacity"
+     },
+     "energy_unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Energy Unit"
+     },
+     "form": {
+      "enum": [
+       "storage",
+       "generator"
+      ],
+      "title": "Form",
+      "type": "string"
+     },
+     "kind": {
+      "const": "dispatch",
+      "default": "dispatch",
+      "title": "Kind",
+      "type": "string"
+     },
+     "layout": {
+      "enum": [
+       "stacked",
+       "single"
+      ],
+      "title": "Layout",
+      "type": "string"
+     },
+     "output": {
+      "description": "Generator: supply per snapshot.",
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Output",
+      "type": "array"
+     },
+     "power_capacity": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "MW; storage, StorageUnit only.",
+      "title": "Power Capacity"
+     },
+     "power_unit": {
+      "title": "Power Unit",
+      "type": "string"
+     },
+     "snapshots": {
+      "description": "ISO timestamps.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Snapshots",
+      "type": "array"
+     },
+     "state_of_charge": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "State Of Charge"
+     }
+    },
+    "required": [
+     "form",
+     "layout",
+     "carrier",
+     "snapshots",
+     "discharge",
+     "charge",
+     "output",
+     "power_unit"
+    ],
+    "title": "DispatchData",
+    "type": "object"
+   },
+   "DispatchQuery": {
+    "additionalProperties": false,
+    "description": "Which carrier's dispatch to draw, over which snapshots.",
+    "properties": {
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The carrier to draw; the source picks one if unset.",
+      "title": "Carrier"
+     },
+     "layout": {
+      "anyOf": [
+       {
+        "enum": [
+         "stacked",
+         "single"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Storage form only: power and state of charge in two stacked panels (the default) or in one.",
+      "title": "Layout"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnapshotWindow"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The snapshot range to ship; the whole horizon when unset."
+     }
+    },
+    "title": "DispatchQuery",
     "type": "object"
    },
    "DurationMarks": {

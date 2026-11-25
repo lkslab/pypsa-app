@@ -17,6 +17,7 @@ from pypsa_app.backend.schemas.charts import (
     AttributeChart,
     ChartPayload,
     CompareChart,
+    DispatchData,
     FormRule,
     GeometryData,
     GridData,
@@ -61,6 +62,7 @@ SOURCES = (
     "statistics",
     "compare",
     "attribute",
+    "dispatch",
     "sankey",
     "cost_treemap",
     "capacity_map",
@@ -86,7 +88,7 @@ def _parse(
     return parse_definition(raw)
 
 
-def test_the_variants_are_the_ten_sources_in_registry_order() -> None:
+def test_the_variants_are_the_eleven_sources_in_registry_order() -> None:
     assert tuple(source_of(v) for v in CHART_VARIANTS) == SOURCES
 
 
@@ -422,6 +424,8 @@ def test_the_compare_lint_counts_facet_panels(stats_fixtures: FixtureStore) -> N
         ("statistics", "duration_curve", {"metric": "prices"}, "Prices duration curve"),
         ("statistics", "heatmap", {"metric": "prices"}, "Prices heatmap"),
         ("attribute", "line", {"component": "Link", "attribute": "p0"}, "P0"),
+        ("dispatch", "storage", {"carrier": "battery"}, "Battery dispatch"),
+        ("dispatch", "generator", {}, "Dispatch"),
         ("sankey", "sankey", {}, "Sankey"),
         ("capacity_map", None, {}, "Optimal capacity"),
         ("compare", "stacked", {"metric": "system_cost"}, "System cost"),
@@ -462,6 +466,7 @@ _KINDS = {
     "conversion_graph": "graph",
     "capacity_map": "geo",
     "compare": "table",
+    "dispatch": "dispatch",
 }
 
 
@@ -709,3 +714,74 @@ def test_window_with_only_property_or_values_is_refused() -> None:
         window = {"file": "inputs/eu.geojson", **half}
         with pytest.raises(UnprocessableError):
             parse_definition(_bad(GRID, query={**GRID["query"], "window": window}))
+
+
+def _dispatch(form: str, **query: Any) -> dict[str, Any]:
+    return {
+        "source": "dispatch",
+        "form": form,
+        "query": query,
+        "networks": ["a"],
+    }
+
+
+def test_a_storage_dispatch_parses_with_defaults() -> None:
+    definition = parse_definition(
+        {k: v for k, v in _dispatch("storage").items() if k != "form"}
+    )
+    assert definition.form == "storage"
+    assert definition.query.carrier is None
+    assert definition.query.window is None
+    assert definition.query.layout is None
+    assert all(rule.needs_time for rule in definition.FORMS.values())
+
+
+def test_layout_on_the_generator_form_is_refused() -> None:
+    with pytest.raises(UnprocessableError) as err:
+        parse_definition(_dispatch("generator", layout="single"))
+    assert str(err.value) == (
+        "form 'generator' takes no layout; layout works on the forms ['storage']"
+    )
+    assert parse_definition(_dispatch("storage", layout="single")).query.layout
+
+
+def test_dispatch_takes_one_network_and_known_query_keys() -> None:
+    with pytest.raises(UnprocessableError):
+        parse_definition({**_dispatch("storage"), "networks": ["a", "b"]})
+    with pytest.raises(UnprocessableError):
+        parse_definition(_dispatch("storage", period="2030"))
+
+
+@pytest.mark.parametrize(
+    ("form", "layout", "series", "panels"),
+    [
+        ("storage", None, "power, state of charge", 2),
+        ("storage", "stacked", "power, state of charge", 2),
+        ("storage", "single", "power, state of charge", 1),
+        ("generator", None, "output", 1),
+    ],
+)
+def test_the_dispatch_lint(
+    form: str, layout: str | None, series: str, panels: int
+) -> None:
+    query = {} if layout is None else {"layout": layout}
+    definition = parse_definition(_dispatch(form, **query))
+    data = DispatchData(
+        form=form,  # type: ignore[arg-type]
+        layout=layout or "stacked",  # type: ignore[arg-type]
+        carrier="battery",
+        snapshots=["2030-01-01T00:00:00", "2030-01-01T01:00:00", "2030-01-01T02:00:00"],
+        discharge=[1.0, None, 0.0],
+        charge=[0.0, -1.0, None],
+        output=[1.0, 2.0, 3.0],
+        state_of_charge=None,
+        power_capacity=None,
+        energy_capacity=None,
+        power_unit="MW",
+        energy_unit=None,
+    )
+    lint = chart_lint(definition, ChartPayload(data=data, unit="MW"))
+    assert lint.series == series
+    assert lint.series_count == len(series.split(", "))
+    assert lint.points == 3
+    assert lint.panels == panels

@@ -59,6 +59,11 @@ BUDGETS: dict[str, float] = {
     "render.cost_treemap.small": 4.2,
     "render.capacity_map.small": 0.83,
     "render.conversion_graph.small": 0.79,
+    # Dispatch bounds are unmeasured, set at 2x the slowest statistics render.
+    "render.dispatch_storage.scale": 32,
+    "render.dispatch_generator.scale": 32,
+    "render.dispatch_storage.small": 3.8,
+    "render.dispatch_generator.small": 3.8,
     # Multi-network renders and bare compute_statistics, 1 to 8 networks
     "multi.statistics_bar.1.scale": 2,
     "multi.statistics_bar.2.scale": 3.9,

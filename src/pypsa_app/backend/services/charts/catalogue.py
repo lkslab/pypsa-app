@@ -14,6 +14,8 @@ from pypsa_app.backend.schemas.charts import (
     CapacityMapChart,
     CapacityMapQuery,
     CostTreemapChart,
+    DispatchChart,
+    DispatchQuery,
     DurationMarks,
     SankeyChart,
     StatisticsChart,
@@ -29,6 +31,8 @@ if TYPE_CHECKING:
 # Panels a facet may have, and the series a balance keeps before folding.
 MAX_PANELS = 9
 FOLD = 12
+# Rows a dispatch chart may return, pinned to `limits.MAX_ROWS` by a test.
+MAX_ROWS = 100_000
 _WEEK = timedelta(days=7)
 _DAY_HOURS = 24
 _WEEKLY_FROM = timedelta(days=28)
@@ -272,6 +276,41 @@ def _capacity_map(profile: RecordProfile, network: str) -> ChartDefinition | Ski
     )
 
 
+def _dispatch(
+    profile: RecordProfile, network: str, form: str
+) -> ChartDefinition | SkipReason:
+    """Storage or generator dispatch over one flat, timestamped, solved record."""
+    if not profile.solved:
+        return "UNSOLVED"
+    if profile.snapshot_start is None:
+        return "NO_TIME_AXIS"
+    if profile.multi_period or profile.stochastic:
+        return "NOT_FLAT"
+    storage = form == "storage"
+    if not (profile.storage_carriers if storage else profile.generator_carriers):
+        return "NO_STORAGE" if storage else "NO_GENERATOR"
+    if profile.snapshot_count * (2 if storage else 1) > MAX_ROWS:
+        return "TOO_MANY_SNAPSHOTS"
+    return DispatchChart(
+        source="dispatch",
+        form=form,
+        networks=[network],
+        query=DispatchQuery(),
+    )
+
+
+def _storage_dispatch(
+    profile: RecordProfile, network: str
+) -> ChartDefinition | SkipReason:
+    return _dispatch(profile, network, "storage")
+
+
+def _generator_dispatch(
+    profile: RecordProfile, network: str
+) -> ChartDefinition | SkipReason:
+    return _dispatch(profile, network, "generator")
+
+
 ENTRIES: tuple[Entry, ...] = (
     Entry(
         "energy-flows",
@@ -314,6 +353,18 @@ ENTRIES: tuple[Entry, ...] = (
         "Electricity price duration",
         "How often the electricity price is high or low, and what it averages.",
         _price_duration,
+    ),
+    Entry(
+        "storage-dispatch",
+        "Storage dispatch and state of charge",
+        "When storage charges and discharges, and how full it is over time.",
+        _storage_dispatch,
+    ),
+    Entry(
+        "generator-dispatch",
+        "Generator dispatch",
+        "How one generator runs against its capacity over time.",
+        _generator_dispatch,
     ),
     Entry(
         "capacity-map",

@@ -15,6 +15,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartNetwork,
     ChartRenderResponse,
     CompareChart,
+    DispatchData,
     GeoData,
     GeometryData,
     GraphData,
@@ -141,6 +142,12 @@ def chart_lint(definition: ChartDefinition, payload: ChartPayload) -> ChartLint:
         series_count = points = _leaves(data.root)
     elif isinstance(data, GraphData):
         series_count, points = len(data.nodes), len(data.edges)
+    elif isinstance(data, DispatchData):
+        stacked = data.form == "storage" and data.layout == "stacked"
+        names = ["power", "state of charge"] if data.form == "storage" else ["output"]
+        series, series_count = ", ".join(names), len(names)
+        points = len(data.snapshots)
+        panels = 2 if stacked else 1
     else:
         assert isinstance(data, GeoData)  # noqa: S101 the union is exhausted
         series_count = len(data.pies)

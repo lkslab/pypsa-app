@@ -113,6 +113,10 @@ attribute: Any numeric attribute of a component type (static, input or output). 
 - line: The attribute aggregated over components per step.
 - heatmap: The top `limit` components per step, colour by value.
 
+dispatch: Dispatch time series of one carrier in one network: storage charge, discharge and state of charge, or generator output. Needs a time axis and exactly one network. (draws one network)
+- storage: Discharge and charge per snapshot with the state of charge; `layout` picks stacked panels or one. [needs time]
+- generator: Generator output per snapshot. [needs time]
+
 sankey: Energy flows of one network as a sankey: carriers supplying and drawing from each bus carrier, summed over the window. bus_carrier focuses one carrier, threshold drops the smallest flows. (draws one network)
 - sankey: Energy flows of one network: carriers supplying and drawing from each bus carrier, summed over the window.
 
@@ -258,6 +262,8 @@ These are the catalogue slugs a network board may carry; `describe_network` says
 - cost-treemap: System cost. What the system costs and which carriers the money goes to.
 - commodity-prices: Commodity prices. What each energy carrier is worth at its buses, weighted by load.
 - price-duration: Electricity price duration. How often the electricity price is high or low, and what it averages.
+- storage-dispatch: Storage dispatch and state of charge. When storage charges and discharges, and how full it is over time.
+- generator-dispatch: Generator dispatch. How one generator runs against its capacity over time.
 - capacity-map: Capacity map. Where the optimised capacity sits, by carrier, across the network.
 
 `list_networks` lists the project's networks; `describe_network` profiles one (solved, periods, horizon, step, bus carriers, storage, CO₂ bus and limit) and lists chart entries, each a definition or a skip reason: copy or edit a definition into `create_chart`. Open a network as `pypsa.Network("<path>")`, where `<path>` is the project-relative record path `list_networks` returns. The code runs in the project directory, so that path resolves as written, not as a filesystem path of your own.

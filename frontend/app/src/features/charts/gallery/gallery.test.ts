@@ -8,7 +8,7 @@ import { formatQuantity } from "../compilers/format"
 import { GRAPH_SECTORS_ID } from "../compilers/graph-sectors"
 import { SANKEY_RETURNS_ID } from "../compilers/sankey-returns"
 import { chartStyle } from "../style"
-import { houseViolations } from "./invariants"
+import { colourViolations, houseViolations } from "./invariants"
 import { renderFixture, renderFixtureSvg } from "./ssr"
 
 type Source = ChartDefinition["source"]
@@ -26,6 +26,7 @@ const DECLARED = {
   table: ["bar", "stacked_bar", "line", "area", "heatmap"],
   grid: ["cells"],
   geometry: ["choropleth", "points", "lines"],
+  dispatch: ["storage", "generator"],
 } as const satisfies { [S in Source]: readonly FormOf<S>[] }
 
 /** Compiles only while no declared form is missing from `DECLARED`. */
@@ -61,11 +62,19 @@ describe("gallery fixtures", () => {
         isDark,
         style: chartStyle(payload, isDark),
       })
-      expect(houseViolations(option, chartTheme(isDark))).toEqual([])
+      const theme = chartTheme(isDark)
+      expect(houseViolations(option, theme)).toEqual([])
       const { graphic } = await renderFixture(payload, mode)
-      expect(houseViolations({ ...option, graphic } as EChartsOption, chartTheme(isDark))).toEqual(
-        [],
-      )
+      expect(houseViolations({ ...option, graphic } as EChartsOption, theme)).toEqual([])
+      if (payload.definition.source === "dispatch") {
+        const style = chartStyle(payload, isDark)
+        const carriers = Object.keys(payload.carriers ?? {}).map((id) =>
+          style.colorFor(id, "carrier"),
+        )
+        const own =
+          "carrier" in payload.data ? [style.colorFor(String(payload.data.carrier), "carrier")] : []
+        expect(colourViolations(option, theme, [...carriers, ...own])).toEqual([])
+      }
     })
 
     it.each(["light", "dark"] as const)("renders an SVG in %s", async (mode) => {

@@ -20,6 +20,7 @@ from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     ChartNetwork,
     ChartRenderResponse,
+    DispatchData,
     GeoData,
     GraphData,
     SankeyData,
@@ -139,6 +140,8 @@ def carrier_ids(data: ChartData) -> set[str] | None:
         return {n.id for n in data.nodes if n.dimension == "carrier"}
     if isinstance(data, GridData | GeometryData):
         return None
+    if isinstance(data, DispatchData):
+        return {data.carrier}
     assert isinstance(data, GeoData)
     return {s.carrier for pie in data.pies for s in pie.slices}
 
@@ -162,6 +165,16 @@ def numbers(data: ChartData) -> list[float]:
             for f in data.features
             if data.value is not None
             and isinstance(v := f["properties"].get(data.value), int | float)
+        ]
+    if isinstance(data, DispatchData):
+        series = [
+            data.discharge,
+            data.charge,
+            data.output,
+            data.state_of_charge or [],
+        ]
+        return [v for column in series for v in column if v is not None] + [
+            c for c in (data.power_capacity, data.energy_capacity) if c is not None
         ]
     assert isinstance(data, GeoData)
     return [s.value for pie in data.pies for s in pie.slices]

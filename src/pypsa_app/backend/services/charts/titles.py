@@ -24,6 +24,7 @@ def default_title(definition: ChartDefinition) -> str:
     subject = (
         getattr(query, "metric", None)
         or getattr(query, "attribute", None)
+        or getattr(query, "carrier", None)
         or getattr(query, "variable", None)
         or getattr(query, "value", None)
     )
@@ -31,6 +32,8 @@ def default_title(definition: ChartDefinition) -> str:
         return "Headline indicators"
     head = _words(str(subject)) if subject else _words(definition.source)
     suffix = _SUFFIX.get(definition.form)
+    if definition.source == "dispatch" and subject:
+        suffix = "dispatch"
     if definition.source == "compare" and definition.form == "lines":
         suffix = "by month" if definition.query.curve == "monthly" else "duration curve"
     text = f"{head} {suffix}" if suffix else head

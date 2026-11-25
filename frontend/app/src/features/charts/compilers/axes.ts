@@ -14,7 +14,7 @@ export const BAR_MAX_WIDTH = 40
 /** `containLabel` reserves room for tick labels, not for an axis title below them. */
 const AXIS_NAME_MARGIN = 44
 /** A vertical value axis names its unit above the axis, clear of the tick labels. */
-const UNIT_BAND = 36
+export const UNIT_BAND = 36
 /** The slot of a chart whose height the data does not set. */
 export const DEFAULT_HEIGHT = 360
 export const MIN_HEIGHT = 240

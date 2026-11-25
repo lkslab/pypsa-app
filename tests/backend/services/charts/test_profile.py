@@ -5,13 +5,20 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+import pandas as pd
+import pypsa
+
+from pypsa_app.backend.services.charts.catalogue import catalogue
 from pypsa_app.backend.services.charts.profile import (
     network_catalogue,
     record_profile,
 )
+from pypsa_app.backend.workdir.record import write_network_record
 from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.recordstats.fixtures import FixtureStore
 
 _MANIFEST = "manifest.json"
@@ -31,15 +38,31 @@ def test_co2_store_is_not_storage(stats_fixtures: FixtureStore) -> None:
     assert co2_only
 
 
+def test_only_a_co2_store_skips_storage_dispatch(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "co2"], unit=["MW", "t_co2"])
+    n.add("Bus", "b", carrier="AC")
+    n.add("Bus", "atmosphere", carrier="co2", unit="t_co2")
+    n.add("Store", "sink", bus="atmosphere", carrier="co2", e_nom=10)
+    record = tmp_path / "n.record"
+    write_network_record(n, record)
+    profile = record_profile(record).model_copy(update={"solved": True})
+    assert profile.storage_carriers == []
+    skipped = {e.slug: e.skipped for e in catalogue(profile, "n")}
+    assert skipped["storage-dispatch"] == "NO_STORAGE"
+
+
 def test_profile_facts(stats_fixtures: FixtureStore) -> None:
     member = stats_fixtures.get("carbon_management").members[0]
     profile = record_profile(member.record)
     assert profile.bus_count == profile.components["Bus"]
+    assert profile.stochastic is False
     assert profile.horizon is not None
     assert profile.electricity is not None
     catalogue = network_catalogue(member.record, member.id)
     assert catalogue.profile == profile
-    assert len(catalogue.entries) == 8
+    assert len(catalogue.entries) == 10
 
 
 def test_cache_follows_the_record_version(stats_fixtures: FixtureStore) -> None:
