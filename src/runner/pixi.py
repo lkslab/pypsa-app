@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import tomllib
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
 
 from runner.errors import EnvInstallError
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 PIXI_VERSION = "0.81.0"
 PIXI_RELEASE_BASE = "https://github.com/prefix-dev/pixi/releases/download"
@@ -34,45 +38,93 @@ _DEP_TABLES = ("dependencies", "pypi-dependencies")
 _SKIPPED_DIRS = frozenset({"__pycache__"})
 
 
+class EnvFile(BaseModel):
+    """One file of the environment: workdir-relative name, bytes, file mode."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    data: bytes
+    mode: int
+
+
+class EnvSnapshot(BaseModel):
+    """The files that define an environment, read once, with their digest.
+
+    `files` lists the lock files first, then the sorted path-dependency files.
+    `digest` is the lock hash of exactly these bytes.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    workdir: Path
+    digest: str
+    files: tuple[EnvFile, ...]
+
+    @property
+    def manifest(self) -> str:
+        """The pixi manifest's name: `pixi.toml` if shipped, else `pyproject.toml`."""
+        return _manifest_name({f.name for f in self.files})
+
+
+def _manifest_name(names: Collection[str]) -> str:
+    """`pixi.toml` if present among `names`, else `pyproject.toml`."""
+    return "pixi.toml" if "pixi.toml" in names else "pyproject.toml"
+
+
 def lock_hash(workdir: Path) -> str | None:
     """Return the environment's lock hash, `None` without a `pixi.lock`.
 
-    Raises `EnvInstallError` as `env_files` does.
+    Raises `EnvInstallError` as `read_env` does.
     """
-    lock = workdir / "pixi.lock"
-    if not (lock.is_file() or lock.is_symlink()):
-        return None
-    files = env_files(workdir)
-    listing = "".join(
-        f"{hashlib.sha256((workdir / name).read_bytes()).hexdigest()}  {name}\n"
-        for name in files
-    )
-    return hashlib.sha256(listing.encode()).hexdigest()
+    return snap.digest if (snap := read_env(workdir)) else None
 
 
-def env_files(workdir: Path) -> list[str]:
-    """The workdir-relative files that define the environment, lock files first.
+def read_env(workdir: Path) -> EnvSnapshot | None:
+    """Read the files that define the environment, `None` without a `pixi.lock`.
 
     Raises `EnvInstallError` on a symlink or a path dependency outside the
     workdir, since these files land in a store other runs share.
     """
-    files: list[str] = []
+    lock = workdir / "pixi.lock"
+    if not (lock.is_file() or lock.is_symlink()):
+        return None
+    files: list[EnvFile] = []
     for name in LOCK_FILES:
         if (workdir / name).is_symlink():
             msg = f"{name} in the workflow is a symlink; refusing to install from it"
             raise EnvInstallError(msg)
         if (workdir / name).is_file():
-            files.append(name)
+            files.append(_read_file(workdir, name))
+    by_name = {f.name: f for f in files}
+    manifest = by_name.get(_manifest_name(by_name))
     root = workdir.resolve()
     extra: set[str] = set()
-    for dep in _path_deps(workdir):
-        extra.update(_dep_files(workdir, root, dep))
-    return files + sorted(extra - set(files))
+    if manifest is not None:
+        for dep in _path_deps(manifest.name, manifest.data):
+            extra.update(_dep_files(workdir, root, dep))
+    read = {f.name for f in files}
+    files.extend(_read_file(workdir, name) for name in sorted(extra - read))
+    listing = "".join(
+        f"{hashlib.sha256(f.data).hexdigest()}  {f.name}\n" for f in files
+    )
+    return EnvSnapshot(
+        workdir=workdir,
+        digest=hashlib.sha256(listing.encode()).hexdigest(),
+        files=tuple(files),
+    )
 
 
-def _path_deps(workdir: Path) -> list[str]:
+def _read_file(workdir: Path, name: str) -> EnvFile:
+    """Open `name` once; its bytes and mode come from that one descriptor."""
+    with (workdir / name).open("rb") as fh:
+        mode = stat.S_IMODE(os.fstat(fh.fileno()).st_mode)
+        return EnvFile(name=name, data=fh.read(), mode=mode)
+
+
+def _path_deps(name: str, data: bytes) -> list[str]:
     """The `path` of every local dependency the pixi manifest declares."""
-    manifest = _pixi_manifest(workdir)
+    manifest = _pixi_manifest(name, data)
     tables = [manifest]
     features = manifest.get("feature")
     if isinstance(features, dict):
@@ -95,13 +147,10 @@ def _path_deps(workdir: Path) -> list[str]:
     return paths
 
 
-def _pixi_manifest(workdir: Path) -> dict[str, Any]:
-    """`pixi.toml`, else `[tool.pixi]` of `pyproject.toml`, `{}` without either."""
-    name = "pixi.toml" if (workdir / "pixi.toml").is_file() else "pyproject.toml"
-    if not (workdir / name).is_file():
-        return {}
+def _pixi_manifest(name: str, raw: bytes) -> dict[str, Any]:
+    """`pixi.toml`, else `[tool.pixi]` of `pyproject.toml`, from the bytes read."""
     try:
-        data = tomllib.loads((workdir / name).read_text())
+        data = tomllib.loads(raw.decode())
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         msg = f"{name} in the workflow is not valid TOML: {exc}"
         raise EnvInstallError(msg) from exc

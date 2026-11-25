@@ -12,8 +12,8 @@ from runner.pixi import (
     LOCK_FILES,
     PIXI_RELEASE_BASE,
     PIXI_VERSION,
-    env_files,
     lock_hash,
+    read_env,
 )
 
 DOCKERFILE = Path(__file__).resolve().parents[2] / "Dockerfile"
@@ -69,7 +69,7 @@ def _vendored(workdir: Path, path: str = "vendor/x") -> Path:
     return workdir / "vendor" / "x"
 
 
-def test_env_files_lists_the_files_of_a_path_dependency(tmp_path: Path):
+def test_read_env_lists_the_files_of_a_path_dependency(tmp_path: Path):
     plugin = _vendored(tmp_path)
     (plugin / "src" / "__pycache__").mkdir(parents=True)
     (plugin / "src" / "__pycache__" / "m.pyc").write_bytes(b"pyc")
@@ -78,7 +78,7 @@ def test_env_files_lists_the_files_of_a_path_dependency(tmp_path: Path):
     (plugin / "src" / "m.py").write_text("x = 1\n")
     (plugin / "pyproject.toml").write_text("[project]\nname = 'x'\n")
 
-    assert env_files(tmp_path) == [
+    assert [f.name for f in read_env(tmp_path).files] == [
         "pixi.lock",
         "pixi.toml",
         "vendor/x/pyproject.toml",
@@ -86,7 +86,7 @@ def test_env_files_lists_the_files_of_a_path_dependency(tmp_path: Path):
     ]
 
 
-def test_env_files_reads_features_targets_and_pyproject(tmp_path: Path):
+def test_read_env_reads_features_targets_and_pyproject(tmp_path: Path):
     (tmp_path / "pixi.lock").write_text("lock")
     (tmp_path / "pyproject.toml").write_text(
         "[tool.pixi.feature.f.target.linux-64.dependencies]\n"
@@ -98,7 +98,12 @@ def test_env_files_reads_features_targets_and_pyproject(tmp_path: Path):
     (tmp_path / "a" / "f").write_text("a")
     (tmp_path / "b.whl").write_bytes(b"wheel")
 
-    assert env_files(tmp_path) == ["pixi.lock", "pyproject.toml", "a/f", "b.whl"]
+    assert [f.name for f in read_env(tmp_path).files] == [
+        "pixi.lock",
+        "pyproject.toml",
+        "a/f",
+        "b.whl",
+    ]
 
 
 def test_lock_hash_changes_with_a_vendored_file(tmp_path: Path):
@@ -111,17 +116,17 @@ def test_lock_hash_changes_with_a_vendored_file(tmp_path: Path):
 
 
 @pytest.mark.parametrize("path", ["/etc", "../outside", "vendor/../../outside"])
-def test_env_files_refuses_a_path_outside_the_workdir(tmp_path: Path, path: str):
+def test_read_env_refuses_a_path_outside_the_workdir(tmp_path: Path, path: str):
     workdir = tmp_path / "w"
     workdir.mkdir()
     (tmp_path / "outside").mkdir()
     _vendored(workdir, path)
 
     with pytest.raises(EnvInstallError, match="refusing"):
-        env_files(workdir)
+        read_env(workdir)
 
 
-def test_env_files_refuses_a_symlink_in_a_path_dependency(tmp_path: Path):
+def test_read_env_refuses_a_symlink_in_a_path_dependency(tmp_path: Path):
     plugin = _vendored(tmp_path)
     plugin.mkdir(parents=True)
     secret = tmp_path / "secret"
@@ -129,33 +134,33 @@ def test_env_files_refuses_a_symlink_in_a_path_dependency(tmp_path: Path):
     (plugin / "leak").symlink_to(secret)
 
     with pytest.raises(EnvInstallError, match=r"vendor/x/leak.*symlink"):
-        env_files(tmp_path)
+        read_env(tmp_path)
 
 
-def test_env_files_ships_nothing_more_for_the_workdir_itself(tmp_path: Path):
+def test_read_env_ships_nothing_more_for_the_workdir_itself(tmp_path: Path):
     _vendored(tmp_path, ".")
     (tmp_path / "results").mkdir()
     (tmp_path / "results" / "out.nc").write_bytes(b"nc")
 
-    assert env_files(tmp_path) == ["pixi.lock", "pixi.toml"]
+    assert [f.name for f in read_env(tmp_path).files] == ["pixi.lock", "pixi.toml"]
 
 
-def test_env_files_refuses_a_symlink_inside_the_dependency_path(tmp_path: Path):
+def test_read_env_refuses_a_symlink_inside_the_dependency_path(tmp_path: Path):
     _vendored(tmp_path, "link/x")
     (tmp_path / "vendor" / "x").mkdir(parents=True)
     (tmp_path / "link").symlink_to(tmp_path / "vendor")
 
     with pytest.raises(EnvInstallError, match="symlink"):
-        env_files(tmp_path)
+        read_env(tmp_path)
 
 
-def test_env_files_refuses_a_fifo_in_a_path_dependency(tmp_path: Path):
+def test_read_env_refuses_a_fifo_in_a_path_dependency(tmp_path: Path):
     plugin = _vendored(tmp_path)
     plugin.mkdir(parents=True)
     os.mkfifo(plugin / "pipe")
 
     with pytest.raises(EnvInstallError, match="not a regular file"):
-        env_files(tmp_path)
+        read_env(tmp_path)
 
 
 def test_lock_hash_refuses_an_unparsable_manifest(tmp_path: Path):
@@ -164,3 +169,41 @@ def test_lock_hash_refuses_an_unparsable_manifest(tmp_path: Path):
 
     with pytest.raises(EnvInstallError, match=r"pixi\.toml.*TOML"):
         lock_hash(tmp_path)
+
+
+def test_digest_matches_the_listing_formula(tmp_path: Path):
+    (tmp_path / "pixi.lock").write_bytes(b"lock\xff")
+    (tmp_path / "pixi.toml").write_text(
+        '[pypi-dependencies]\nx = { path = "vendor/x.whl" }\n'
+    )
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "x.whl").write_bytes(b"wheel")
+
+    names = ["pixi.lock", "pixi.toml", "vendor/x.whl"]
+    listing = "".join(
+        f"{hashlib.sha256((tmp_path / n).read_bytes()).hexdigest()}  {n}\n"
+        for n in names
+    )
+
+    assert lock_hash(tmp_path) == hashlib.sha256(listing.encode()).hexdigest()
+
+
+def test_manifest_is_pyproject_without_a_pixi_toml(tmp_path: Path):
+    (tmp_path / "pixi.lock").write_text("lock")
+    (tmp_path / "pyproject.toml").write_text("[tool.pixi]\n")
+
+    snap = read_env(tmp_path)
+
+    assert snap is not None
+    assert snap.manifest == "pyproject.toml"
+
+
+def test_manifest_is_pixi_toml_when_present(tmp_path: Path):
+    (tmp_path / "pixi.lock").write_text("lock")
+    (tmp_path / "pixi.toml").write_text("")
+    (tmp_path / "pyproject.toml").write_text("")
+
+    snap = read_env(tmp_path)
+
+    assert snap is not None
+    assert snap.manifest == "pixi.toml"
