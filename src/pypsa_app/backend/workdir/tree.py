@@ -73,7 +73,7 @@ def open_verified(resolved: Path) -> BinaryIO:
 
 
 def read_workflow_layout(project: Project) -> WorkflowLayout | None:
-    """The checkout's ``pypsa-app.yaml`` parsed, None when it declares none, else
+    """The checkout's ``workdir-layout.yaml`` parsed, None when it declares none, else
     `UnprocessableError` on a bad file."""
     if not os.path.lexists(project_dir(project) / LAYOUT_FILE):
         return None

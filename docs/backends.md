@@ -360,9 +360,9 @@ both exclude every workdir path that is a store link. The push never sends the d
 link, and its `--delete` keeps the mirror's real file. The collect never overwrites the
 link with a plain copy.
 
-## Workflow layout: `pypsa-app.yaml`
+## Workflow layout: `workdir-layout.yaml`
 
-A workflow repo can declare which of its trees matter to the app in a root `pypsa-app.yaml`,
+A workflow repo can declare which of its trees matter to the app in a root `workdir-layout.yaml`,
 tracked alongside the workflow. It is read from the project's checkout when a run is created
 and both lists are stored on the run. Two optional keys, each a list of strings; unknown keys
 and wrong types are errors.
@@ -385,7 +385,7 @@ keep:
 Precedence for `pull`: the run request's own `pull`, then the file's, then everything. `keep`
 comes only from the file. With no file a run pulls everything and protects nothing. A file
 that is malformed (invalid YAML, an unknown key, a non-list or non-string entry) refuses the
-run with a 422 naming `pypsa-app.yaml` and the key, on every backend. The file is read and
+run with a 422 naming `workdir-layout.yaml` and the key, on every backend. The file is read and
 stored on every run; the local backend stores the lists but acts on neither, since it has no
 mirror to protect and nothing to pull.
 

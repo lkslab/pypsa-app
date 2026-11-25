@@ -1,4 +1,4 @@
-"""The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
+"""The workflow's declared layout: a root ``workdir-layout.yaml`` (``pull``, ``keep``).
 
 Every failure is a 422 naming the file and the key, never a filesystem path.
 """
@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from pypsa_app.backend.errors import UnprocessableError
 
-LAYOUT_FILE = "pypsa-app.yaml"
+LAYOUT_FILE = "workdir-layout.yaml"
 _LIST_KEYS = ("pull", "keep")
 
 

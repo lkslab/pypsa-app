@@ -1,6 +1,6 @@
 """App code names no workflow; the end goal is that the app runs every
 supported upstream PyPSA workflow. Per-workflow knowledge has three homes: the
-app-side profile, the workflow's root `pypsa-app.yaml` and the knowledge tree
+app-side profile, the workflow's root `workdir-layout.yaml` and the knowledge tree
 per model, so adding a workflow is a profile, a layout file and a knowledge
 model, no Python.
 

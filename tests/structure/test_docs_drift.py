@@ -81,13 +81,14 @@ ALLOWED: dict[str, dict[str, str]] = {
         "data_dir/backends.yaml": "runtime path under the data dir",
         "config.v8+.yaml": "a profile file on the remote",
         "config.yaml": "a profile file on the remote",
-        "pypsa-app.yaml": "a workflow file on the remote",
+        "workdir-layout.yaml": "a workflow file on the remote",
     },
     "docs/runs.md": {
         "config/test/config.validator.yaml": "a pypsa-eur path",
     },
     "docs/dev/architecture.md": {
         ".pypsa-app/project.json": "workdir runtime file",
+        "workdir-layout.yaml": "a workflow file on the remote",
     },
     "docs/workdirs.md": {
         "results/output.txt": "example workdir file",

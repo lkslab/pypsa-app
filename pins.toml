@@ -3,7 +3,7 @@
 [[pin]]
 path = "src/pypsa_app/knowledge"
 url = "https://github.com/lkslab/zygon-knowledge.git"
-sha = "d67da69cf70d8fcfd3b47c9007314fa8e7a85486"
+sha = "f2d679e9f7d954cf65c2374fbf18156b3c0bfce4"
 
 # The workflow profile's `repo_url` + `pinned_ref` are the only pin of the fork.
 [[pin]]
