@@ -5,8 +5,11 @@ import type { TabDescriptor } from "./kinds"
 /** The API accepts at most this many open tabs. */
 const MAX_OPEN = 50
 
-const refOf = (desc: TabDescriptor): TabRef => {
+/** The map tab names no artifact, so the assistant is not told about it. */
+const refOf = (desc: TabDescriptor): TabRef | null => {
   switch (desc.kind) {
+    case "map":
+      return null
     case "report":
       return { kind: "report", id: desc.reportId }
     case "network":
@@ -32,6 +35,7 @@ export function viewContext(projectId: string): MessageContext {
     for (const e of g.entries) {
       if (open.length >= MAX_OPEN) return { focused, open }
       const ref = refOf(e.desc)
+      if (!ref) continue
       const key = `${ref.kind}:${ref.id}`
       if (seen.has(key)) continue
       seen.add(key)

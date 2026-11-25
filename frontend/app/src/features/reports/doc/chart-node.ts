@@ -12,6 +12,8 @@ import { ChartNodeView } from "../ChartNodeView"
 export interface ChartDirectiveOptions {
   /** The project the chart renders against; the node view reads it. */
   projectId?: string
+  /** Reads the report's current title; set only on the editable mount, which is where "Add to map" shows. */
+  getReportName?: () => string | undefined
 }
 
 export const CHART_NAME = "chartDirective"

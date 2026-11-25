@@ -15,6 +15,8 @@ const fake = vi.hoisted(() => {
     jumps: [] as { center: [number, number]; zoom: number }[],
     flights: [] as unknown[],
     overlayProps: {} as Record<string, unknown>,
+    multiPickCalls: [] as unknown[],
+    multiPickResult: [] as unknown[],
     webgl2: true,
     styleLayers: [] as { id: string; type: string }[],
     emit(event: string) {
@@ -98,13 +100,23 @@ vi.mock("@deck.gl/mapbox", () => {
     setProps(props: Record<string, unknown>) {
       fake.overlayProps = props
     }
+    pickMultipleObjects(opts: unknown) {
+      fake.multiPickCalls.push(opts)
+      return fake.multiPickResult
+    }
   }
   return { MapboxOverlay: FakeMapboxOverlay }
 })
 
 vi.mock("./webgl", () => ({ webgl2Available: () => fake.webgl2 }))
 
-const EMPTY: Scene = { points: [], lines: [], rasters: [], shapes: [], hidden: new Set() }
+const EMPTY: Scene = {
+  points: [],
+  lines: [],
+  rasters: [],
+  shapes: [],
+  hidden: new Set(),
+}
 const POINT: ScenePoint = {
   id: "p",
   position: [1, 2],
@@ -116,12 +128,20 @@ const POINT: ScenePoint = {
 }
 const FIT = { west: 0, south: 0, east: 10, north: 5 }
 const WORLD = { west: -180, south: -90, east: 180, north: 90 }
-const URLS = { light: "https://tiles.test/light.json", dark: "https://tiles.test/dark.json" }
+const URLS = {
+  light: "https://tiles.test/light.json",
+  dark: "https://tiles.test/dark.json",
+}
 
 type Props = Parameters<typeof MapCanvas>[0]
 
 function canvas(overrides: Partial<Props> = {}) {
-  const handlers = { onPick: vi.fn(), onHover: vi.fn(), onLasso: vi.fn(), onViewport: vi.fn() }
+  const handlers = {
+    onPick: vi.fn(),
+    onHover: vi.fn(),
+    onLasso: vi.fn(),
+    onViewport: vi.fn(),
+  }
   const props: Props = {
     scene: EMPTY,
     viewport: null,
@@ -167,6 +187,8 @@ beforeEach(() => {
   fake.jumps.length = 0
   fake.flights.length = 0
   fake.overlayProps = {}
+  fake.multiPickCalls.length = 0
+  fake.multiPickResult = []
   fake.webgl2 = true
   fake.styleLayers = []
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 400)
@@ -194,7 +216,9 @@ describe("MapCanvas viewport", () => {
   it("ignores a viewport prop equal to the reported one and jumps to any other", () => {
     const { onViewport, rerender } = canvas()
     const reported = onViewport.mock.calls[0][0] as Viewport
-    rerender({ viewport: { center: [...reported.center], zoom: reported.zoom } })
+    rerender({
+      viewport: { center: [...reported.center], zoom: reported.zoom },
+    })
     expect(fake.jumps).toEqual([])
     rerender({ viewport: { center: [1, 1], zoom: 3 } })
     expect(fake.jumps).toEqual([{ center: [1, 1], zoom: 3 }])
@@ -275,13 +299,24 @@ describe("MapCanvas picks", () => {
     )
     expect(onHover).toHaveBeenLastCalledWith({
       pick: { kind: "cell", id: "r1", column: 2, row: 3 },
+      picks: [{ kind: "cell", id: "r1", column: 2, row: 3 }],
       x: 5,
       y: 6,
     })
     act(() =>
-      onHoverProp({ object: { properties: { id: "7" } }, layer: { id: "shapes" }, x: 1, y: 2 }),
+      onHoverProp({
+        object: { properties: { id: "7" } },
+        layer: { id: "shapes" },
+        x: 1,
+        y: 2,
+      }),
     )
-    expect(onHover).toHaveBeenLastCalledWith({ pick: { kind: "shape", id: "7" }, x: 1, y: 2 })
+    expect(onHover).toHaveBeenLastCalledWith({
+      pick: { kind: "shape", id: "7" },
+      picks: [{ kind: "shape", id: "7" }],
+      x: 1,
+      y: 2,
+    })
     act(() => onHoverProp({ object: null, layer: { id: "raster:r1" }, x: 1, y: 2 }))
     expect(onHover).toHaveBeenLastCalledWith(null)
   })
@@ -289,8 +324,20 @@ describe("MapCanvas picks", () => {
   it("reports a hover with its surface offset and null when the pointer leaves", () => {
     const { onHover } = canvas()
     const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
-    act(() => onHoverProp({ object: { id: "l1" }, layer: { id: "flows" }, x: 11, y: 22 }))
-    expect(onHover).toHaveBeenLastCalledWith({ pick: { kind: "line", id: "l1" }, x: 11, y: 22 })
+    act(() =>
+      onHoverProp({
+        object: { id: "l1" },
+        layer: { id: "flows" },
+        x: 11,
+        y: 22,
+      }),
+    )
+    expect(onHover).toHaveBeenLastCalledWith({
+      pick: { kind: "line", id: "l1" },
+      picks: [{ kind: "line", id: "l1" }],
+      x: 11,
+      y: 22,
+    })
     act(() => onHoverProp({ object: null, layer: null, x: 0, y: 0 }))
     expect(onHover).toHaveBeenLastCalledWith(null)
   })
@@ -301,7 +348,9 @@ describe("MapCanvas interleaving", () => {
     fake.styleLayers = [{ id: "place", type: "symbol" }]
     canvas({ interleaved: true, scene: { ...EMPTY, points: [POINT] } })
     act(() => fake.emit("style.load"))
-    const layers = fake.overlayProps.layers as { props: { beforeId?: string } }[]
+    const layers = fake.overlayProps.layers as {
+      props: { beforeId?: string }
+    }[]
     expect(layers.length).toBeGreaterThan(0)
     for (const l of layers) expect(l.props.beforeId).toBe("place")
   })
@@ -309,8 +358,57 @@ describe("MapCanvas interleaving", () => {
   it("leaves layers untouched when not interleaved", () => {
     canvas({ scene: { ...EMPTY, points: [POINT] } })
     act(() => fake.emit("style.load"))
-    const layers = fake.overlayProps.layers as { props: { beforeId?: string } }[]
+    const layers = fake.overlayProps.layers as {
+      props: { beforeId?: string }
+    }[]
     for (const l of layers) expect(l.props.beforeId).toBeUndefined()
+  })
+})
+
+describe("MapCanvas multiPick", () => {
+  const RASTER = {
+    layer: { id: "raster:r1" },
+    bitmap: { pixel: [2, 3] },
+    object: null,
+  }
+  const SHAPE = {
+    layer: { id: "shapes" },
+    object: { properties: { id: "7" } },
+  }
+
+  it("reports every pick under the cursor, topmost first", () => {
+    const { onHover } = canvas({ multiPick: true })
+    fake.multiPickResult = [RASTER, SHAPE, { layer: null }]
+    const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
+    act(() => onHoverProp({ ...SHAPE, x: 5, y: 6 }))
+    expect(fake.multiPickCalls).toEqual([{ x: 5, y: 6, radius: 2 }])
+    const picks = [
+      { kind: "cell", id: "r1", column: 2, row: 3 },
+      { kind: "shape", id: "7" },
+    ]
+    expect(onHover).toHaveBeenLastCalledWith({
+      pick: picks[0],
+      picks,
+      x: 5,
+      y: 6,
+    })
+    fake.multiPickResult = []
+    act(() => onHoverProp({ ...SHAPE, x: 5, y: 6 }))
+    expect(onHover).toHaveBeenLastCalledWith(null)
+  })
+
+  it("keeps single pick when off and still fills picks", () => {
+    const { onHover } = canvas()
+    const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
+    act(() => onHoverProp({ ...SHAPE, x: 1, y: 2 }))
+    expect(fake.multiPickCalls).toEqual([])
+    const pick = { kind: "shape", id: "7" }
+    expect(onHover).toHaveBeenLastCalledWith({
+      pick,
+      picks: [pick],
+      x: 1,
+      y: 2,
+    })
   })
 })
 
@@ -322,7 +420,12 @@ describe("MapCanvas lasso", () => {
     fireEvent.pointerMove(svg, { pointerId: 1, clientX: 30, clientY: 20 })
     fireEvent.pointerMove(svg, { pointerId: 1, clientX: 30, clientY: 40 })
     expect(container.querySelector("polyline")?.getAttribute("points")).toBe("10,20 30,20 30,40")
-    fireEvent.pointerUp(svg, { pointerId: 1, clientX: 30, clientY: 40, shiftKey: true })
+    fireEvent.pointerUp(svg, {
+      pointerId: 1,
+      clientX: 30,
+      clientY: 40,
+      shiftKey: true,
+    })
     expect(onLasso).toHaveBeenCalledWith(
       [
         [1, 2],

@@ -9,6 +9,7 @@ const ORIGIN_LABEL: Record<Figure["origin"], string> = {
   catalogue: "From the catalogue",
   asked: "Asked for in chat",
   adjusted: "Adjusted in chat",
+  added: "Added to the map",
 }
 
 export function BoardFigure({
@@ -18,6 +19,7 @@ export function BoardFigure({
   ringed,
   adjust,
   extra,
+  mapToggle,
   onRemove,
 }: {
   projectId: string
@@ -28,6 +30,8 @@ export function BoardFigure({
   adjust?: ReactNode
   /** Fills the pill's extra slot once the chart has rendered. */
   extra?: (payload: ChartRenderResponse) => ReactNode
+  /** Fills the pill's map-toggle slot once the chart has rendered. */
+  mapToggle?: (payload: ChartRenderResponse) => ReactNode
   /** Absent for a viewer: the pill then has no Delete. */
   onRemove?: () => void
 }) {
@@ -60,6 +64,7 @@ export function BoardFigure({
             payload,
             title: figure.title,
             extra: payload && extra ? extra(payload) : null,
+            mapToggle: payload && mapToggle ? mapToggle(payload) : null,
             edit: onRemove && { onDelete: onRemove },
           }}
           className={CHART_PILL_HOVER_REVEAL_CLASSES}

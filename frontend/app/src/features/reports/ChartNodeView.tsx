@@ -7,9 +7,11 @@ import {
   ChartPill,
   ChartView,
   definitionFromAttrs,
+  isInputPayload,
   WIDTH_CLASSES,
   type WidthClass,
 } from "@/features/charts"
+import { AddToMap } from "@/features/layers"
 import type { ChartRenderResponse } from "@/lib/api/types"
 import {
   chartAttrsFromLine,
@@ -32,7 +34,7 @@ export function ChartNodeView({
   selected,
 }: ReactNodeViewProps) {
   const attrs = node.attrs as ChartAttrs
-  const projectId = (extension.options as ChartDirectiveOptions).projectId
+  const { projectId, getReportName } = extension.options as ChartDirectiveOptions
   const {
     source,
     form,
@@ -120,6 +122,14 @@ export function ChartNodeView({
               chart,
               payload,
               title: frame.title ?? payload?.title ?? "chart",
+              mapToggle: projectId && getReportName && payload && isInputPayload(payload) && (
+                <AddToMap
+                  projectId={projectId}
+                  payload={payload}
+                  title={frame.title ?? payload.title ?? "chart"}
+                  caption={`Report ${getReportName() ?? ""}`}
+                />
+              ),
               edit: { onDelete: deleteNode, directive, onEditDirective: editDirective },
             }}
           />

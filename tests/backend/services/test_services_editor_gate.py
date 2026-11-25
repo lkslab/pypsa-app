@@ -46,7 +46,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import AgentSessionCreate
-from pypsa_app.backend.schemas.boards import PlaceDefinition
+from pypsa_app.backend.schemas.boards import AddEntry, PlaceDefinition
 from pypsa_app.backend.schemas.project import ProjectUpdate
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
@@ -402,6 +402,20 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
         lambda s, a: boards_service.place_charts(
             s.db, a, "network", "n.record", [_place_item()], None
         ),
+        EDITOR,
+    ),
+    "service.add_entry": (
+        lambda s, a: boards_service.add_entry(
+            s.db,
+            a,
+            "network",
+            "n.record",
+            AddEntry(definition=_place_item().definition, title="Capacity"),
+        ),
+        EDITOR,
+    ),
+    "service.reorder": (
+        lambda s, a: boards_service.reorder(s.db, a, "network", "n.record", []),
         EDITOR,
     ),
     "service.remove_entry": (

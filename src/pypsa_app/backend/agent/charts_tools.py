@@ -211,11 +211,13 @@ async def place_charts(
     items: list[PlaceItem],
     network: str | None = None,
     run: str | None = None,
+    map: bool = False,  # noqa: A002, FBT001, FBT002
     compare: str | None = None,
 ) -> dict[str, Any]:
     """Put figures on a board, where the user finds them again.
 
-    The board is a network's, a run's or a run's Compare board.
+    The board is a network's, a run's, a run's Compare board or the
+    project's map board.
 
     Give exactly one target. `network` is the record path from list_networks.
     `run` is a run's uuid: its Inputs board takes file-bound definitions only
@@ -223,6 +225,8 @@ async def place_charts(
     `compare` is a run's uuid too: its Compare board takes compare-source
     definitions only. Its entries are the `entry_id`s `get_run_status` lists
     under `compare`.
+    `map=True` is the project's shared stack of file-bound grid and geometry
+    layers, shown on the Map tab; it takes those definitions only.
     Each item is a definition or an entry. A definition item carries a
     `definition` (as for create_chart), an optional `caption`, and an optional
     `replace`: the entry id of a figure on the board to swap this one in for
@@ -243,15 +247,17 @@ async def place_charts(
         db: "Session", access: "Access"
     ) -> tuple[ScopeKind, str, list[PlacedEntry]]:
         kind: ScopeKind
-        match (network, run, compare):
-            case (str(), None, None):
+        match (network, run, compare, map):
+            case (str(), None, None, False):
                 kind, scope_id = "network", network
-            case (None, str(), None):
+            case (None, str(), None, False):
                 kind, scope_id = "run", str(calls.uuid_arg(run, "run"))
-            case (None, None, str()):
+            case (None, None, str(), False):
                 kind, scope_id = "compare", str(calls.uuid_arg(compare, "compare"))
+            case (None, None, None, True):
+                kind, scope_id = "map", str(ctx.deps.project.project_id)
             case _:
-                msg = "give exactly one of network, run and compare"
+                msg = "give exactly one of network, run, compare and map"
                 raise UnprocessableError(msg)
         placed = boards.place_charts(
             db, access, kind, scope_id, items, ctx.deps.message_id

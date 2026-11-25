@@ -271,6 +271,17 @@ export const EMPTY_CONTENTS: components["schemas"]["ProjectContentsResponse"] = 
   sessions: [],
 }
 
+/** A project's map board with no layers, the read behind the explorer's Map row. */
+export const emptyMapBoard = (projectId: string): components["schemas"]["Board"] => ({
+  scope_kind: "map",
+  scope_id: projectId,
+  name: "Map",
+  version: "v1",
+  figures: [],
+  hidden: [],
+  skipped: [],
+})
+
 export interface RecordedRequest {
   method: string
   path: string
@@ -393,7 +404,7 @@ export function routeAuth(
   else stub.route("/api/v1/auth/me", me)
 }
 
-/** Routes a project's detail, network listing and contents. */
+/** Routes a project's detail, network listing, contents and map board. */
 export function routeProject(
   stub: FetchStub,
   project: ProjectResponse,
@@ -403,6 +414,7 @@ export function routeProject(
   stub.route(base, project, 200)
   stub.route(`${base}/networks`, { data: opts.networks ?? [] }, 200)
   stub.route(`${base}/contents`, opts.contents ?? EMPTY_CONTENTS, 200)
+  stub.route(`${base}/boards/map`, emptyMapBoard(project.id), 200)
 }
 
 /**

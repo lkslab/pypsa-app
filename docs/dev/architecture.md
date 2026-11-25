@@ -277,7 +277,7 @@ Queries, commits and refusals belong to a service; a route returns what one serv
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
-- `boards.py`: A project's boards, of a network or a run: read, hide a figure, restore a slot.
+- `boards.py`: A project's boards: read, add a figure, reorder, hide a figure, restore a slot.
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency; the owner gate sits in each service.
@@ -885,6 +885,7 @@ Import from `recordstats`, not from its submodules. Names load on first use, so 
 - `boards`: The boards feature: a scope's figures as a view, and the door that focuses one of them.
 - `charts`: The chart feature: `ChartView` posts a definition to the stateless render route and compiles the typed payload into an ECharts option; `ChartPill` and `ChartFrame` wrap it for a report node or chat part.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
+- `layers`: The Map tab's kind is reached through the workspace's `KINDS`; this barrel has nothing else to share yet.
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (shell/AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through shell/AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).

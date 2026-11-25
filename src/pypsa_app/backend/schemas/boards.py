@@ -10,8 +10,10 @@ from pypsa_app.backend.schemas.catalogue import CatalogueEntry  # noqa: TC001
 from pypsa_app.backend.schemas.charts import ChartDefinition  # noqa: TC001
 
 __all__ = [
+    "AddEntry",
     "Board",
     "BoardFigure",
+    "BoardOrder",
     "FigureOrigin",
     "HiddenFigure",
     "PlaceDefinition",
@@ -21,8 +23,8 @@ __all__ = [
     "ScopeKind",
 ]
 
-type ScopeKind = Literal["network", "run", "compare"]
-type FigureOrigin = Literal["catalogue", "asked", "adjusted"]
+type ScopeKind = Literal["network", "run", "compare", "map"]
+type FigureOrigin = Literal["catalogue", "asked", "adjusted", "added"]
 
 
 class BoardFigure(BaseModel):
@@ -53,6 +55,24 @@ class Board(BaseModel):
     figures: list[BoardFigure]
     hidden: list[HiddenFigure]
     skipped: list[CatalogueEntry]
+
+
+class AddEntry(BaseModel):
+    """A figure the user adds to a board by hand, with the title they gave it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    definition: ChartDefinition
+    title: str = Field(min_length=1)
+    caption: str | None = None
+
+
+class BoardOrder(BaseModel):
+    """The appended entry ids of a board, in the order to store them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entry_ids: list[str]
 
 
 class PlaceDefinition(BaseModel):

@@ -13,6 +13,7 @@ import { ensureBasemap } from "./basemaps"
 import { ChartNotes } from "./ChartNotes"
 import { compileChart, type Compiled } from "./compilers"
 import { useSlotWidth } from "./slot-size"
+import { fileStateText } from "./fileState"
 import { chartStyle } from "./style"
 
 /** The slot's height while nothing has been compiled yet. */
@@ -21,7 +22,10 @@ const PENDING_HEIGHT = 360
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** Registers the basemap a geo payload names before its chart mounts; `ready` at once for a payload naming none. */
-function useBasemap(id: string | null): { ready: boolean; error: string | null } {
+function useBasemap(id: string | null): {
+  ready: boolean
+  error: string | null
+} {
   const [registered, setRegistered] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -42,7 +46,10 @@ function useBasemap(id: string | null): { ready: boolean; error: string | null }
 }
 
 /** Registers a compiled option's payload feature maps before its chart mounts, `ready` at once when it names none. */
-function useMaps(maps: Compiled["maps"]): { ready: boolean; error: string | null } {
+function useMaps(maps: Compiled["maps"]): {
+  ready: boolean
+  error: string | null
+} {
   const [registered, setRegistered] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Keyed on the names, not the array, since every recompile builds a new array for the same maps.
@@ -70,21 +77,13 @@ function useMaps(maps: Compiled["maps"]): { ready: boolean; error: string | null
 
 /** What a file's door state says in the frame, with a progress bar while filling. */
 function FileState({ state, height }: { state: DoorErrorBody; height: number }) {
-  const path = state.path ?? "the file"
-  const message: Record<string, string> = {
-    filling: `Fetching ${path} to the hub`,
-    remote: `${path} is on the compute backend; ask the assistant to fetch it`,
-    live: `A run is live; ${path} is not settled`,
-    too_large: `${path} is too large to bring to the hub`,
-    missing: `${path} not found`,
-  }
   return (
     <div
       role="status"
       className="flex flex-col items-center justify-center gap-2 rounded-md border bg-muted/40 p-4 text-center text-sm text-muted-foreground"
       style={{ height: Math.min(height, 240) }}
     >
-      <span>{message[state.state] ?? state.detail}</span>
+      <span>{fileStateText(state)}</span>
       {state.state === "filling" && (
         <FillProgress done={state.bytes_done} total={state.bytes_total ?? state.size} />
       )}
@@ -126,7 +125,11 @@ export function ChartView({
     if (!data || width === undefined) return { compiled: null, compileError: null }
     try {
       return {
-        compiled: compileChart(data, { width, isDark, style: chartStyle(data, isDark) }),
+        compiled: compileChart(data, {
+          width,
+          isDark,
+          style: chartStyle(data, isDark),
+        }),
         compileError: null,
       }
     } catch (err) {

@@ -22,7 +22,7 @@ import { valueScale, visibleUnit, type Scale } from "../compilers/maps"
 import { INK } from "../compilers/theme"
 import { formatLonLat } from "../compilers/tooltip"
 import type { ChartPayload, PayloadOf } from "../compilers/types"
-import type { ChartStyle } from "../style"
+import { chartStyle, type ChartStyle } from "../style"
 
 export type InputPayload = PayloadOf<"grid"> | PayloadOf<"geometry">
 
@@ -62,7 +62,12 @@ export type LayerHover =
       value: HoverValue | null
       category: LegendItem | null
     }
-  | { kind: "feature"; name: string; category: LegendItem | null; value: HoverValue | null }
+  | {
+      kind: "feature"
+      name: string
+      category: LegendItem | null
+      value: HoverValue | null
+    }
 
 export interface InputLayer {
   /** One raster (grid) or the shapes (geometry); points, lines and hidden are empty. */
@@ -247,7 +252,12 @@ function geometryLayer(payload: PayloadOf<"geometry">, style: ChartStyle): Input
       })
     } else {
       const ink = parseColor(style.theme.ink)
-      shapeOf = () => ({ fill: null, stroke: ink, widthPx: INK.mark, radiusPx: 0 })
+      shapeOf = () => ({
+        fill: null,
+        stroke: ink,
+        widthPx: INK.mark,
+        radiusPx: 0,
+      })
     }
   } else if (data.geometry === "point") {
     const largest = values.reduce<number>((m, v) => Math.max(m, Math.abs(v ?? 0)), 0)
@@ -271,7 +281,12 @@ function geometryLayer(payload: PayloadOf<"geometry">, style: ChartStyle): Input
     const width = lineWidths(values)
     const stroke = parseColor(style.colorFor(TOTAL, TOTAL))
     if (data.value) hint = "width by value"
-    shapeOf = (_, value) => ({ fill: null, stroke, widthPx: width(value), radiusPx: 0 })
+    shapeOf = (_, value) => ({
+      fill: null,
+      stroke,
+      widthPx: width(value),
+      radiusPx: 0,
+    })
   }
 
   const shapes: SceneShape[] = features.flatMap((feature, i) =>
@@ -322,3 +337,7 @@ export function withOpacity(scene: Scene, alpha: number): Scene {
     shapes: scene.shapes.map((shape) => ({ ...shape, alpha })),
   }
 }
+
+/** An input payload as a layer, styled as the chart renders it. */
+export const mapLayer = (payload: InputPayload, isDark: boolean): InputLayer =>
+  inputLayer(payload, chartStyle(payload, isDark))

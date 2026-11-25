@@ -237,5 +237,21 @@ describe("ChartPill", () => {
       await userEvent.click(screen.getByRole("button", { name: "Open on map" }))
       expect(await screen.findByRole("dialog", { name: "Capacity" })).toBeInTheDocument()
     })
+
+    describe("map toggle slot", () => {
+      const toggle = <button type="button">Add to map</button>
+      it.each(["grid.cells", "geometry.choropleth"])("renders mapToggle for %s", (name) => {
+        pill(actions({ payload: fixture(name), mapToggle: toggle }))
+        expect(screen.getByRole("button", { name: "Add to map" })).toBeInTheDocument()
+      })
+
+      it("renders no mapToggle for a statistics payload or none", () => {
+        const { unmount } = pill(actions({ payload: fixture("statistics.bar"), mapToggle: toggle }))
+        expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
+        unmount()
+        pill(actions({ payload: null, mapToggle: toggle }))
+        expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
+      })
+    })
   })
 })

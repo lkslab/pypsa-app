@@ -5,24 +5,26 @@ import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useVersion } from "@/lib/api/queries"
 import { useIsDark } from "@/lib/theme"
-import { chartStyle } from "../style"
 import { HoverCard } from "./HoverCard"
 import { LegendCard } from "./LegendCard"
 import { MapPalette } from "./MapPalette"
-import { inputLayer, withOpacity, type InputPayload } from "./scene"
+import { mapLayer, withOpacity, type InputPayload } from "./scene"
 
 const noop = () => {}
 
 function MapBody({ payload }: { payload: InputPayload }) {
   const isDark = useIsDark()
   const { data: version } = useVersion({ throwOnError: false })
-  const layer = useMemo(() => inputLayer(payload, chartStyle(payload, isDark)), [payload, isDark])
+  const layer = useMemo(() => mapLayer(payload, isDark), [payload, isDark])
   const [opacity, setOpacity] = useState(layer.defaultOpacity)
   const [hover, setHover] = useState<SceneHover | null>(null)
   const handle = useRef<MapCanvasHandle>(null)
   const frame = useRef<HTMLDivElement>(null)
   const styleUrls = useMemo(
-    () => ({ light: version?.map_style_url || null, dark: version?.map_style_url_dark || null }),
+    () => ({
+      light: version?.map_style_url || null,
+      dark: version?.map_style_url_dark || null,
+    }),
     [version?.map_style_url, version?.map_style_url_dark],
   )
   const scene = useMemo(() => withOpacity(layer.scene, opacity), [layer, opacity])

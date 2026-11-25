@@ -15,6 +15,37 @@
     "title": "ActiveVersionRequest",
     "type": "object"
    },
+   "AddEntry": {
+    "additionalProperties": false,
+    "description": "A figure the user adds to a board by hand, with the title they gave it.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "definition": {
+      "$ref": "#/components/schemas/ChartDefinition"
+     },
+     "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "definition",
+     "title"
+    ],
+    "title": "AddEntry",
+    "type": "object"
+   },
    "AdminProjectListResponse": {
     "properties": {
      "data": {
@@ -1403,6 +1434,24 @@
      "origin"
     ],
     "title": "BoardFigure",
+    "type": "object"
+   },
+   "BoardOrder": {
+    "additionalProperties": false,
+    "description": "The appended entry ids of a board, in the order to store them.",
+    "properties": {
+     "entry_ids": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Entry Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "entry_ids"
+    ],
+    "title": "BoardOrder",
     "type": "object"
    },
    "Body_upload_network_api_v1_projects__project_id__networks_upload_post": {
@@ -3390,7 +3439,8 @@
     "enum": [
      "catalogue",
      "asked",
-     "adjusted"
+     "adjusted",
+     "added"
     ],
     "type": "string"
    },
@@ -8583,7 +8633,8 @@
     "enum": [
      "network",
      "run",
-     "compare"
+     "compare",
+     "map"
     ],
     "type": "string"
    },
@@ -13408,7 +13459,8 @@
        "enum": [
         "network",
         "run",
-        "compare"
+        "compare",
+        "map"
        ],
        "title": "Scope Kind",
        "type": "string"
@@ -13464,6 +13516,86 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/boards/{scope_kind}/entries": {
+   "post": {
+    "description": "Add a figure by hand; one the board already draws leaves it unchanged.",
+    "operationId": "add_board_entry_api_v1_projects__project_id__boards__scope_kind__entries_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "scope_kind",
+      "required": true,
+      "schema": {
+       "enum": [
+        "network",
+        "run",
+        "compare",
+        "map"
+       ],
+       "title": "Scope Kind",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope_id",
+      "required": true,
+      "schema": {
+       "title": "Scope Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AddEntry"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Board"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Board Entry",
+    "tags": [
+     "boards"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/boards/{scope_kind}/entries/{entry_id}": {
    "delete": {
     "description": "Hide a network catalogue slot or delete an appended entry, on a run too.",
@@ -13477,7 +13609,8 @@
        "enum": [
         "network",
         "run",
-        "compare"
+        "compare",
+        "map"
        ],
        "title": "Scope Kind",
        "type": "string"
@@ -13542,6 +13675,86 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/boards/{scope_kind}/order": {
+   "put": {
+    "description": "Store the appended entries in the given order, bottom layer first.",
+    "operationId": "reorder_board_api_v1_projects__project_id__boards__scope_kind__order_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "scope_kind",
+      "required": true,
+      "schema": {
+       "enum": [
+        "network",
+        "run",
+        "compare",
+        "map"
+       ],
+       "title": "Scope Kind",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope_id",
+      "required": true,
+      "schema": {
+       "title": "Scope Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BoardOrder"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Board"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reorder Board",
+    "tags": [
+     "boards"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/boards/{scope_kind}/restore": {
    "post": {
     "description": "Bring a hidden catalogue slot back; a run has none, so it answers 404.",
@@ -13555,7 +13768,8 @@
        "enum": [
         "network",
         "run",
-        "compare"
+        "compare",
+        "map"
        ],
        "title": "Scope Kind",
        "type": "string"

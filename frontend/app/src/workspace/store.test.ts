@@ -16,6 +16,7 @@ const entry = (desc: TabEntry["desc"], fields: TabEntry["state"]["fields"] = {})
 describe("history semantics", () => {
   const store = () => useTabStore.getState()
   const DESCS: Record<TabKindId, TabDescriptor> = {
+    map: { kind: "map", projectId: "p1" },
     network: { kind: "network", path: "n0", projectId: "p1" },
     report: { kind: "report", reportId: "r0", projectId: "p1" },
     run: { kind: "run", runId: "r0", projectId: "p1" },

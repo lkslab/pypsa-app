@@ -24,6 +24,7 @@ from tests.support.users import (
     admin_user,
     authenticate_as,
 )
+from tests.support.workdir import put_file
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, FastAPI
@@ -185,6 +186,81 @@ def test_restore_on_a_run_is_a_404(app: FastAPI, db: Session) -> None:
     )
 
     assert res.status_code == 404
+
+
+GRID = {"source": "grid", "query": {}, "files": ["data/a.csv"]}
+
+
+def test_add_then_reorder_then_read_a_map_board(app: FastAPI, db: Session) -> None:
+    project_id, _ = run_board(db)
+    project = db.get(Project, project_id)
+    put_file(project, "data/a.csv")
+    put_file(project, "data/b.csv")
+    client = TestClient(app)
+    base = f"/projects/{project_id}/boards/map"
+    params = {"scope_id": str(project_id)}
+
+    first = client.post(
+        f"{base}/entries",
+        params=params,
+        json={"definition": GRID, "title": "A"},
+    )
+    second = client.post(
+        f"{base}/entries",
+        params=params,
+        json={
+            "definition": {**GRID, "files": ["data/b.csv"]},
+            "title": "B",
+            "caption": "second",
+        },
+    )
+
+    assert first.status_code == 200, first.text
+    ids = [f["entry_id"] for f in second.json()["figures"]]
+    assert [f["title"] for f in second.json()["figures"]] == ["A", "B"]
+    reordered = client.put(
+        f"{base}/order", params=params, json={"entry_ids": ids[::-1]}
+    )
+    assert [f["title"] for f in reordered.json()["figures"]] == ["B", "A"]
+    read = client.get(base, params=params)
+    assert read.status_code == 200
+    assert read.json()["name"] == "Map"
+    assert [f["origin"] for f in read.json()["figures"]] == ["added", "added"]
+
+
+def test_the_map_routes_refuse_bad_bodies(app: FastAPI, db: Session) -> None:
+    project_id, _ = run_board(db)
+    client = TestClient(app)
+    base = f"/projects/{project_id}/boards/map"
+    params = {"scope_id": str(project_id)}
+
+    empty_title = client.post(
+        f"{base}/entries", params=params, json={"definition": GRID, "title": ""}
+    )
+    partial = client.put(f"{base}/order", params=params, json={"entry_ids": ["x"]})
+    foreign = client.get(base, params={"scope_id": str(uuid.uuid4())})
+
+    assert empty_title.status_code == 422
+    assert partial.status_code == 422
+    assert foreign.status_code == 404
+
+
+def test_a_viewer_cannot_add_or_reorder_on_the_map(app: FastAPI, db: Session) -> None:
+    project_id, _ = run_board(db)
+    viewer = add_user(db)
+    add_member(db, db.get(Project, project_id), viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+    client = TestClient(app)
+    base = f"/projects/{project_id}/boards/map"
+    params = {"scope_id": str(project_id)}
+
+    added = client.post(
+        f"{base}/entries", params=params, json={"definition": GRID, "title": "A"}
+    )
+    ordered = client.put(f"{base}/order", params=params, json={"entry_ids": []})
+
+    assert added.status_code == 403
+    assert ordered.status_code == 403
 
 
 def compare_run(db: Session, count: int = 3) -> tuple[str, str]:

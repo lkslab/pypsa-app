@@ -10,9 +10,15 @@ import { useContext, useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import type { ECharts } from "@/components/chart"
-import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, ChartView } from "@/features/charts"
+import {
+  CHART_PILL_HOVER_REVEAL_CLASSES,
+  ChartPill,
+  ChartView,
+  isInputPayload,
+} from "@/features/charts"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
+import { AddToMap } from "@/features/layers"
 import { AddToReportMenu } from "./AddToReportMenu"
 import { ChatProjectContext } from "./chat-project"
 
@@ -42,6 +48,14 @@ export function ChatChart({ part }: { part: ChartPart }) {
           chart,
           payload,
           title: part.title || "chart",
+          mapToggle: payload && isInputPayload(payload) && (
+            <AddToMap
+              projectId={part.project_id}
+              payload={payload}
+              title={part.title || "chart"}
+              caption="Chat"
+            />
+          ),
           extra: (
             <>
               <IconButton

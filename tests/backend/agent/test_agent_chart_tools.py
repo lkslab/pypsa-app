@@ -3,6 +3,7 @@ prose rendered from the chart catalog.
 """
 
 import string
+from typing import Any
 
 import pytest
 
@@ -605,6 +606,8 @@ async def test_place_charts_refuses_a_statistics_definition_on_compare(
     [
         {},
         {"network": "n", "run": "11111111-2222-3333-4444-555555555555"},
+        {"map": True, "run": "11111111-2222-3333-4444-555555555555"},
+        {"map": True, "network": "n"},
         {
             "run": "11111111-2222-3333-4444-555555555555",
             "compare": "11111111-2222-3333-4444-555555555555",
@@ -612,7 +615,7 @@ async def test_place_charts_refuses_a_statistics_definition_on_compare(
     ],
 )
 async def test_place_charts_needs_exactly_one_target(
-    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, targets: dict[str, str]
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch, targets: dict[str, Any]
 ) -> None:
     from pypsa_app.backend.schemas.boards import PlaceDefinition
     from pypsa_app.backend.services import boards
@@ -625,6 +628,53 @@ async def test_place_charts_needs_exactly_one_target(
 
     assert "error" in result
     assert stub.calls == []
+
+
+async def test_place_charts_on_the_map_carries_the_map_scope(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.boards import PlaceDefinition, PlacedEntry
+    from pypsa_app.backend.services import boards
+
+    placed = [
+        PlacedEntry(entry_id="e0", title="T", gist=None, origin="asked", existing=False)
+    ]
+    stub = stub_service(monkeypatch, boards, "place_charts", returns=placed)
+    items = [PlaceDefinition(definition=_definition())]
+    project_id = str(deps.project.project_id)
+
+    result = await charts_tools.place_charts(run_context(deps), items, map=True)
+
+    assert stub.args[2:5] == ("map", project_id, items)
+    assert stub.args[5] == deps.message_id
+    assert result["placed"][0]["origin"] == "asked"
+    assert result["placed"][0]["scope_kind"] == "map"
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    (part,) = ref_parts(declared, result)
+    assert part.part.scope_kind == "map"  # type: ignore[union-attr]
+    assert part.part.scope_id == project_id  # type: ignore[union-attr]
+
+
+async def test_place_charts_on_the_map_refuses_a_table_chart(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.boards import PlaceDefinition
+    from pypsa_app.backend.services import boards
+
+    stub_service(
+        monkeypatch,
+        boards,
+        "place_charts",
+        raises=UnprocessableError("the map takes file-bound grid and geometry"),
+    )
+
+    result = await charts_tools.place_charts(
+        run_context(deps), [PlaceDefinition(definition=_definition())], map=True
+    )
+
+    assert "error" in result
+    declared = effects.of(charts_tools.toolset.tools["place_charts"].tool_def)
+    assert ref_parts(declared, result) == []
 
 
 _FILE_DEFINITION = {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}
