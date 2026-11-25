@@ -59,7 +59,7 @@ while it is empty, so it is ready without an admin opening the settings page.
 ## The knowledge base
 
 The knowledge base holds topic cards, carriers, methods, per-country data quality and the
-policy registry. It is a private git submodule, shipped inside the wheel and the image. Only
+policy registry. It is a private git repository pinned to one commit, shipped inside the wheel and the image. Only
 the worker reads it; the api never opens it.
 
 ## Configuration

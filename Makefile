@@ -53,7 +53,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev knowledge check check-compose compose-config migration down logs guest-image slurm-fixture chart-gallery bench
+.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev deps knowledge check check-compose compose-config migration down logs guest-image slurm-fixture chart-gallery bench
 
 .NOTPARALLEL:
 
@@ -64,11 +64,15 @@ WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 &
 migration:
 	uv run --no-sync python tools/regenerate_migration.py
 
-# The assistant's knowledge base ships inside the image from the submodule, and
-# the Dockerfile refuses to build without it. Needs read access to
-# lkslab/zygon-knowledge; a no-op once initialised.
+# uv supplies a Python with tomllib, which the host python3 may lack.
+FETCH_PINS = uv run --quiet --no-project python scripts/fetch_pins.py
+
+deps:
+	$(FETCH_PINS)
+
+# Only the tree the image needs, so `dev` skips the multi-GB fork.
 knowledge:
-	git submodule update --init src/pypsa_app/knowledge
+	$(FETCH_PINS) --only src/pypsa_app/knowledge
 
 # One command: start the stack (backend --reload) and a frontend watcher. --wait
 # blocks until every healthcheck passes, so this returns only once the app is up.

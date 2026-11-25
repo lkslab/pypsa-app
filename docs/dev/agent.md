@@ -118,9 +118,9 @@ turn's model. Boot checks every name and id against the model catalogue and refu
 
 ## Knowledge base
 
-The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),
-read in place at `settings.knowledge_path` by the worker alone; the api never opens it. Bump the
-gitlink to ship new content. `KNOWLEDGE_DIR` overrides the root; in containers it must be visible
+The knowledge base is the `src/pypsa_app/knowledge` tree (private `lkslab/zygon-knowledge`),
+pinned in `pins.toml` and fetched by `make deps`, read in place at `settings.knowledge_path` by
+the worker alone; the api never opens it. Bump its `sha` in `pins.toml` to ship new content. `KNOWLEDGE_DIR` overrides the root; in containers it must be visible
 at the same path in `api` and `worker`.
 
 `src/knowledge/` is the standalone reader. `Knowledge.open(root, model)` and `Policy.open(root)`

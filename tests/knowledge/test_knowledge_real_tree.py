@@ -1,7 +1,7 @@
-"""The reader against the pinned zygon-knowledge submodule.
+"""The reader against the zygon-knowledge tree pinned in pins.toml.
 
 A pin bump that adds a field the models reject, or drops one they need, fails
-here before it ships. Skipped when the submodule is not fetched, a failure
+here before it ships. Skipped when the tree is not fetched (`make deps`), a failure
 under REQUIRE_KNOWLEDGE_TESTS=1.
 """
 

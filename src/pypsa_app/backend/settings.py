@@ -13,8 +13,9 @@ from pypsa_app.backend.workflows.profile import get_profile
 
 logger = logging.getLogger(__name__)
 
-# The assistant's knowledge base, the zygon-knowledge submodule shipped as
-# package data. Tests point at a fixture tree by monkeypatching this constant.
+# The assistant's knowledge base, the zygon-knowledge tree pinned in pins.toml
+# and shipped as package data. Tests point at a fixture tree by monkeypatching
+# this constant.
 KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "knowledge"
 
 API_V1_PREFIX = "/api/v1"

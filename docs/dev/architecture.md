@@ -179,6 +179,7 @@ Each line is the first paragraph of a `tests/structure` module's docstring.
 - `tests/structure/test_check_compose.py`: The compose shape check over rendered-compose JSON fixtures.
 - `tests/structure/test_conftests.py`: The root conftest stays import-light, so suites without the app never load it.
 - `tests/structure/test_docs_drift.py`: Prose docs name only what exists; operator docs name no source path.
+- `tests/structure/test_fetch_pins.py`: `scripts/fetch_pins.py` against local bare repos standing in for the remotes.
 - `tests/structure/test_layering.py`: Structural layering rules the `[tool.importlinter]` contract syntax cannot express, pinned so they cannot drift back.
 - `tests/structure/test_microvm_import_isolation.py`: The app and the worker never import the microVM stack.
 - `tests/structure/test_mode_reads.py`: Backend code reads the deployment mode in the assembly modules only.

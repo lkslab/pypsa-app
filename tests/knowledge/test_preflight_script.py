@@ -24,7 +24,6 @@ from tests.support.scripts import load_script
 REPO_ROOT = Path(__file__).resolve().parents[2]
 preflight = load_script(REPO_ROOT / "scripts" / "preflight.py")
 BLOCK = preflight.BLOCK
-GITLINK_SOURCE = preflight.GITLINK_SOURCE
 OK = preflight.OK
 RUNNING_ROW = preflight.RUNNING_ROW
 RUNNING_SCOPE = preflight.RUNNING_SCOPE
@@ -37,6 +36,7 @@ backends_default_status = preflight.backends_default_status
 bundle_is_fresh = preflight.bundle_is_fresh
 check_backends = preflight.check_backends
 check_knowledge_anchor = preflight.check_knowledge_anchor
+check_knowledge_tree = preflight.check_knowledge_tree
 check_locks = preflight.check_locks
 check_running = preflight.check_running
 compare_revision = preflight.compare_revision
@@ -264,8 +264,8 @@ def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
 
 
-def _repo(root: Path, *, pin: str = EUR, link: str = EUR) -> Path:
-    """A superproject: the pypsa-eur profile at `pin`, the fork gitlink at `link`."""
+def _repo(root: Path, *, pin: str = EUR, kb_sha: str | None = None) -> Path:
+    """A superproject: the pypsa-eur profile at `pin`, the knowledge pin at `kb_sha`."""
     repo = root / "repo"
     profiles = repo / "src/pypsa_app/backend/workflows/profiles"
     profiles.mkdir(parents=True)
@@ -274,17 +274,15 @@ def _repo(root: Path, *, pin: str = EUR, link: str = EUR) -> Path:
     (profiles / "pypsa-eur.yaml").write_text(
         text.replace(current, f"pinned_ref: {pin}")
     )
+    if kb_sha:
+        (repo / "pins.toml").write_text(
+            f'[[pin]]\npath = "src/pypsa_app/knowledge"\n'
+            f'url = "https://example.org/kb.git"\nsha = "{kb_sha}"\n'
+        )
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "t@example.org")
     _git(repo, "config", "user.name", "t")
     _git(repo, "add", ".")
-    _git(
-        repo,
-        "update-index",
-        "--add",
-        "--cacheinfo",
-        f"160000,{link},workflows/pypsa-eur",
-    )
     _git(repo, "commit", "-q", "-m", "init")
     return repo
 
@@ -318,8 +316,8 @@ def test_pin_trio_agrees_when_all_sources_match(tmp_path: Path) -> None:
     assert trio.pinned_ref == EUR
     assert trio.agree
     assert trio.disagreeing == ()
-    assert [s.name for s in trio.sources][2:] == sorted(
-        s.name for s in trio.sources[2:]
+    assert [s.name for s in trio.sources][1:] == sorted(
+        s.name for s in trio.sources[1:]
     )
     assert f"{_eur_cards(kb)} cards at 29489d3b" in trio.describe()
 
@@ -338,13 +336,6 @@ def test_pin_trio_names_a_method_card_that_differs(tmp_path: Path) -> None:
     trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, **{"methods/flat": STALE}))
 
     assert [s.name for s in trio.disagreeing] == ["methods/flat"]
-
-
-def test_pin_trio_flags_a_differing_gitlink(tmp_path: Path) -> None:
-    trio = pin_trio(_repo(tmp_path, link=STALE), _knowledge(tmp_path))
-
-    assert [s.name for s in trio.disagreeing] == [GITLINK_SOURCE]
-    assert trio.source(GITLINK_SOURCE).sha == STALE
 
 
 def test_pin_trio_ignores_earth_sections(tmp_path: Path) -> None:
@@ -374,6 +365,56 @@ def test_pin_trio_disagrees_on_a_malformed_card(tmp_path: Path) -> None:
     assert trio.sources[-1].sha is None
 
 
+def _kb_checkout(tmp_path: Path) -> tuple[Path, str]:
+    """A git checkout of the knowledge fixture and its HEAD."""
+    kb = _knowledge(tmp_path)
+    _git(kb, "init", "-q", "-b", "main")
+    _git(kb, "config", "user.email", "t@example.org")
+    _git(kb, "config", "user.name", "t")
+    _git(kb, "add", ".")
+    _git(kb, "commit", "-q", "-m", "kb")
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=kb, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(kb, "checkout", "-q", "--detach")
+    return kb, head
+
+
+def test_check_knowledge_tree_is_ok_at_the_pins_toml_sha(tmp_path: Path) -> None:
+    kb, head = _kb_checkout(tmp_path)
+    ctx = _ctx(tmp_path)
+    ctx.repo, ctx.knowledge = _repo(tmp_path, kb_sha=head), kb
+
+    check_knowledge_tree(ctx)
+
+    row = next(c for c in ctx.checks if c.name == "knowledge tree")
+    assert row.status == OK
+    assert f"pin {head[:8]}" in row.actual
+
+
+def test_check_knowledge_tree_warns_off_the_pins_toml_sha(tmp_path: Path) -> None:
+    kb, _head = _kb_checkout(tmp_path)
+    ctx = _ctx(tmp_path)
+    ctx.repo, ctx.knowledge = _repo(tmp_path, kb_sha=STALE), kb
+
+    check_knowledge_tree(ctx)
+
+    row = next(c for c in ctx.checks if c.name == "knowledge tree")
+    assert row.status == WARN
+    assert f"pin {STALE[:8]}" in row.actual
+    assert "bumping `sha` in pins.toml" in row.fix
+
+
+def test_check_knowledge_tree_raises_on_a_malformed_pins_toml(tmp_path: Path) -> None:
+    kb, _head = _kb_checkout(tmp_path)
+    ctx = _ctx(tmp_path)
+    ctx.repo, ctx.knowledge = _repo(tmp_path), kb
+    (ctx.repo / "pins.toml").write_text("[[pin]\n")
+
+    with pytest.raises(ValueError, match="array declaration"):
+        check_knowledge_tree(ctx)
+
+
 def _stale_ctx(tmp_path: Path, kb: Path) -> Ctx:
     ctx = _ctx(tmp_path)
     ctx.repo, ctx.knowledge = _repo(tmp_path), kb
@@ -393,9 +434,7 @@ def test_check_knowledge_anchor_caps_the_cards_it_names(tmp_path: Path) -> None:
 
     row = next(c for c in ctx.checks if c.name == "knowledge anchor")
     assert row.status == BLOCK
-    assert row.actual.startswith(
-        f"29489d3b  profile pinned_ref; 29489d3b  {GITLINK_SOURCE}"
-    )
+    assert row.actual.startswith("29489d3b  profile pinned_ref; ")
     assert row.actual.count("topics/stale-") == 6
     assert row.actual.endswith(f" …; {_eur_cards(kb) - 8} cards at 29489d3b")
 

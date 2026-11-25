@@ -93,9 +93,9 @@ def test_a_missing_plotting_section_raises(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(
     not (PYPSA_EUR / "config" / "plotting.default.yaml").exists(),
-    reason="workflows/pypsa-eur submodule not checked out",
+    reason="workflows/pypsa-eur not fetched (make deps)",
 )
-class TestSubmodule:
+class TestFetchedFork:
     def test_geothermal_industry_heat_present(self) -> None:
         assert "geothermal industry heat" in build_carriers(PYPSA_EUR)
 

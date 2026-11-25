@@ -2,13 +2,27 @@
 
 Recipes: packaging, migrations, configuration, the frontend gates.
 
-## Submodules and packaging
+## Pinned trees and packaging
 
-Submodules are initialised non-recursively (`git submodule update --init`): `workflows/pypsa-eur`
-is the `LukasFrankenQ/pypsa-eur` soft fork (future forks land as `workflows/<model>`),
-and `src/pypsa_app/knowledge` is `lkslab/zygon-knowledge`.
-The knowledge base ships as package data, so its gitlink is its only pin. The image and the wheel
-build carry only the knowledge submodule. The submodule repos' `main` is caught up by hand.
+Two trees are fetched into the checkout rather than committed, and both are gitignored:
+`workflows/pypsa-eur` is the `LukasFrankenQ/pypsa-eur` soft fork (future forks land as
+`workflows/<model>`), and `src/pypsa_app/knowledge` is `lkslab/zygon-knowledge`. `pins.toml`
+lists them. The knowledge entry carries its own `url` and `sha`. The fork entry names the
+pypsa-eur workflow profile, whose `repo_url` and `pinned_ref` stay the fork's only pin.
+
+`make deps` (`scripts/fetch_pins.py`) fetches each pin shallowly over https and checks it out
+detached at its sha. A path already at its sha is left alone, and a path with local changes is
+refused. `--only <path>` limits the run to one tree (`make knowledge` is the knowledge-only
+alias `make dev` uses), and `--reference <path>=<dir>` borrows the objects of a local clone that
+already has the sha, so nothing goes over the network. `GH_TOKEN`, when set, authenticates the
+private knowledge repo.
+
+A change to the fork is its own PR on the fork, followed by a `pinned_ref` bump here. Before a
+knowledge `sha` bump, the new tree passes its own validator (from `src/pypsa_app/knowledge`,
+`uv run --no-project --python 3.13 --with pyyaml --with pydantic python tools/validate.py`)
+and the `knowledge`-marked tests here (`REQUIRE_KNOWLEDGE_TESTS=1 uv run pytest -m knowledge`),
+the gate CI enforces. The image and
+the wheel carry only the knowledge tree.
 
 ## Migrations
 
@@ -40,19 +54,19 @@ Run `uv run python scripts/preflight.py` before a usage test. It only reads, nev
 prints one table of `ok`, `warn` and `block` rows with the fix next to each failing one. It exits
 1 when anything blocks; `--json` prints the same rows for a harness.
 
-- `repo`, always: the fork pin and checkout, the knowledge tree and its anchors, the Python env and
+- `repo`, always: the fork checkout, the knowledge tree and its anchors, the Python env and
   frontend bundle, the working tree and `.env`.
 - `instance`, with `--data-dir <dir>` or `--launch <name>` (an entry of the gitignored
   `.claude/launch.json`): the Alembic revision, the LLM provider, `backends.yaml`, leftover
   snakemake locks, and a local-mode instance already on the port.
 
-The fork pin and knowledge anchor rows apply the pin-trio rule that
-`tests/knowledge/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref`, the
-`workflows/pypsa-eur` gitlink and every pypsa-eur topic, carrier and method card's
-`version_anchor.ref` (read through `Knowledge.anchors()`) name one commit. A fork bump therefore
-ships with the knowledge re-anchor (the recipe in the knowledge tree's `CLAUDE.md`). The test reads the bundled submodule while the
-preflight honours `KNOWLEDGE_DIR`. Both read the gitlink from `HEAD`, so commit a fork bump
-before trusting the row.
+The knowledge anchor row applies the pin rule that
+`tests/knowledge/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref` and
+every pypsa-eur topic, carrier and method card's `version_anchor.ref` (read through
+`Knowledge.anchors()`) name one commit. A fork bump therefore ships with the knowledge re-anchor
+(the recipe in the knowledge tree's `CLAUDE.md`). The test reads the fetched knowledge tree while
+the preflight honours `KNOWLEDGE_DIR`. The fork checkout row compares `workflows/pypsa-eur` with
+`pinned_ref`, and the knowledge tree row compares the tree with its `pins.toml` sha.
 
 ## Frontend gates
 
