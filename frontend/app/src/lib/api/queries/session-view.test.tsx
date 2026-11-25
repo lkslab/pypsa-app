@@ -21,6 +21,7 @@ import {
   type FetchStub,
 } from "@/test/query-harness"
 import { ScriptedEventSource, settledFrame } from "@/test/scripted-event-source"
+import { RECONNECT_BASE_MS } from "../stream"
 import { FLUSH_MS, useSessionView } from "./agent"
 import { adminKeys } from "./admin"
 import { agentKeys } from "./agent"
@@ -136,6 +137,40 @@ async function mounted(
     expect(hook.result.current.data).toBeDefined()
   })
   return hook
+}
+
+/**
+ * Holds the stream's reconnect timer until `fire()` and runs every other timer for real,
+ * as fake timers a timed-out test switched on leak into the next test.
+ */
+function holdReconnects() {
+  const realSetTimeout = globalThis.setTimeout
+  const realClearTimeout = globalThis.clearTimeout
+  const held = new Map<unknown, () => void>()
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+    fn: (...args: unknown[]) => void,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
+    if (ms !== RECONNECT_BASE_MS) return realSetTimeout(fn, ms, ...args)
+    const handle = realSetTimeout(() => {}, 0)
+    held.set(handle, () => fn(...args))
+    return handle
+  }) as typeof setTimeout)
+  vi.spyOn(globalThis, "clearTimeout").mockImplementation((handle) => {
+    held.delete(handle)
+    realClearTimeout(handle)
+  })
+  return {
+    get pending() {
+      return held.size
+    },
+    fire() {
+      const due = [...held.values()]
+      held.clear()
+      for (const run of due) run()
+    },
+  }
 }
 
 beforeEach(() => {
@@ -255,6 +290,7 @@ describe("useSessionView", () => {
   })
 
   it("keeps buffering over a rejected open snapshot, closes the source and fetches afresh on the reopen", async () => {
+    const reconnects = holdReconnects()
     const { result } = await mounted()
     act(() => source().emit(delta("live"), "5-0"))
     await waitFor(() => expect(textOf(result.current.data)).toBe("live"))
@@ -269,35 +305,32 @@ describe("useSessionView", () => {
       VIEW_PATH,
       view({ name: "after reopen", seq: "8-0", messages: [row("m1", { parts_seq: "8-0" })] }),
     )
-    vi.useFakeTimers()
 
     answers[0]({ detail: "boom" })
-    await act(() => vi.waitFor(() => expect(source().closed).toBe(true)))
+    await waitFor(() => expect(source().closed).toBe(true))
     // The buffer stays held: the pre-disconnect view is not moved past the gap.
     expect(client.getQueryData<AgentSessionView>(agentKeys.session(SESSION))?.seq).toBe("5-0")
     expect(ScriptedEventSource.instances).toHaveLength(1)
 
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => reconnects.fire())
     expect(ScriptedEventSource.instances).toHaveLength(2)
-    vi.useRealTimers()
     await waitFor(() => expect(result.current.data?.name).toBe("after reopen"))
     expect(textOf(result.current.data)).toBe(" more")
     expect(result.current.data?.seq).toBe("9-0")
   })
 
   it("holds a frame on the reconnected source until that open's snapshot lands", async () => {
+    const reconnects = holdReconnects()
     const { result } = await mounted()
     const answers: ((body: unknown) => void)[] = []
     http.route(VIEW_PATH, () => new Promise<unknown>((resolve) => answers.push(resolve)), 500)
     act(() => source().open())
     await waitFor(() => expect(viewGets()).toBe(3))
     http.route(VIEW_PATH, () => new Promise<unknown>((resolve) => answers.push(resolve)))
-    vi.useFakeTimers()
     answers[0]({ detail: "boom" })
-    await act(() => vi.waitFor(() => expect(source().closed).toBe(true)))
-    act(() => vi.advanceTimersByTime(1000))
+    await waitFor(() => expect(source().closed).toBe(true))
+    act(() => reconnects.fire())
     expect(ScriptedEventSource.instances).toHaveLength(2)
-    vi.useRealTimers()
 
     act(() => source().open())
     await waitFor(() => expect(viewGets()).toBe(4))
@@ -305,7 +338,8 @@ describe("useSessionView", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, FLUSH_MS * 3))
     })
-    expect(textOf(result.current.data)).toBe("")
+    // Reads the cache, since a late observer notification would let a written frame pass.
+    expect(textOf(client.getQueryData<AgentSessionView>(agentKeys.session(SESSION)))).toBe("")
 
     answers[1](view({ seq: "8-0", messages: [row("m1", { parts_seq: "8-0" })] }))
     await waitFor(() => expect(textOf(result.current.data)).toBe("gap"))
@@ -316,21 +350,19 @@ describe("useSessionView", () => {
     http.route(VIEW_PATH, () => new Promise<unknown>((resolve) => answers.push(resolve)), 500)
     // Unobserved after the unmount, the query would otherwise be collected before its error is readable.
     client.setQueryDefaults(agentKeys.session(SESSION), { gcTime: Infinity })
+    const reconnects = holdReconnects()
     const { unmount } = mount(SESSION)
     await waitFor(() => expect(viewGets()).toBe(2))
-    vi.useFakeTimers()
 
     unmount()
     // The unmount aborts the open's fetch, so the late rejection lands on a query nobody reads.
-    await act(() =>
-      vi.waitFor(() =>
-        expect(client.getQueryState(agentKeys.session(SESSION))?.fetchStatus).toBe("idle"),
-      ),
+    await waitFor(() =>
+      expect(client.getQueryState(agentKeys.session(SESSION))?.fetchStatus).toBe("idle"),
     )
     answers[1]({ detail: "boom" })
     await act(async () => {})
     expect(client.getQueryState(agentKeys.session(SESSION))?.status).toBe("pending")
-    act(() => vi.advanceTimersByTime(1000))
+    expect(reconnects.pending).toBe(0)
     expect(ScriptedEventSource.instances).toHaveLength(1)
   })
 

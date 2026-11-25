@@ -298,7 +298,7 @@ describe("scratch persistence", () => {
     expect(load({ tables: { buses: { offset: "3" } } })).toEqual({})
   })
 
-  it("drops a logs slot with a non-boolean wrap", () => {
+  it("drops a jobs slot with a non-boolean dimCached", () => {
     const runDesc = { kind: "run", runId: "r1", projectId: "p1" }
     const slice = {
       groups: [
@@ -308,7 +308,7 @@ describe("scratch persistence", () => {
             {
               key: "run:r1",
               desc: runDesc,
-              state: { fields: {}, scratch: { logs: { wrap: "yes" } } },
+              state: { fields: {}, scratch: { jobs: { dimCached: "yes" } } },
             },
           ],
           activeKey: "run:r1",
@@ -331,7 +331,7 @@ describe("registry", () => {
 
   it("picks the run section from its status", () => {
     expect(KINDS.run.defaultSection(run("COMPLETED"))).toBe("overview")
-    expect(KINDS.run.defaultSection(run("RUNNING"))).toBe("logs")
+    expect(KINDS.run.defaultSection(run("RUNNING"))).toBe("execution")
   })
 
   it("pushes history on the map fields only", () => {
@@ -410,7 +410,7 @@ describe("registry", () => {
   it("classifies locations", () => {
     expect(resolveLocation("/projects/p", "", "p")).toEqual({ status: "root" })
     expect(resolveLocation("/projects/p/", "", "p")).toEqual({ status: "root" })
-    expect(resolveLocation("/projects/p/runs/r1", "section=logs", "p")).toMatchObject({
+    expect(resolveLocation("/projects/p/runs/r1", "section=execution", "p")).toMatchObject({
       status: "tab",
       tab: { desc: { kind: "run", runId: "r1", projectId: "p" } },
     })

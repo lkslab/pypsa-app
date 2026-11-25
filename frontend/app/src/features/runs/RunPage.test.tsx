@@ -252,14 +252,62 @@ describe("RunPage", () => {
     expect(tabState()).toMatchObject({ section: "jobs", job: "3" })
   })
 
-  it("lands on Logs from the failure banner's Open logs", async () => {
+  it("lands on Execution from the failure banner's View logs", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runOverrides: { status: "FAILED", error: "workflow could not be parsed" } })
     await loaded()
     await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
 
-    expect(screen.getByRole("tab", { name: /logs/i })).toHaveAttribute("aria-selected", "true")
-    expect(tabState()).toMatchObject({ section: "logs" })
+    expect(screen.getByRole("tab", { name: /execution/i })).toHaveAttribute("aria-selected", "true")
+    expect(tabState()).toMatchObject({ section: "execution" })
+  })
+
+  it("opens the failed job's log from the banner's View logs", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({
+      runOverrides: {
+        status: "FAILED",
+        failed_job: {
+          snakemake_job_id: 3,
+          rule: "write_output",
+          error_message: "fixture workflow: failing on purpose",
+          traceback: "Traceback (most recent call last):\n  ...\nRuntimeError: failing on purpose",
+          log_path: "logs/write_output.log",
+        },
+      },
+    })
+    // The fixture's failed job has no start time, so it draws no bar; give it one.
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, {
+      ...RUN_JOBS,
+      jobs: RUN_JOBS.jobs.map((j) =>
+        j.snakemake_job_id === 3 ? { ...j, started_at: "2026-01-01T00:00:02Z" } : j,
+      ),
+    })
+    http.route(`/api/v1/runs/${RUN_ID}/logs`, "line one\nline two")
+    await loaded()
+    await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
+
+    expect(await screen.findByRole("button", { name: "Close log" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /^write_output.*\(job 3\)/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
+  })
+
+  it("opens the whole-run console from View logs when no job failed", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { status: "FAILED", error: "workflow could not be parsed" } })
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    http.route(`/api/v1/runs/${RUN_ID}/logs`, "line one\nline two")
+    await loaded()
+    await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
+
+    expect(await screen.findByRole("button", { name: "Close log" })).toBeInTheDocument()
+    expect(screen.getByText("Console")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^per_sample.*\(job 1\)/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    )
   })
 
   it("reopens the dispatching chat on the session that owns it, without navigating away", async () => {
@@ -303,9 +351,9 @@ describe("RunPage", () => {
   )
 
   it("shows no status badge or role line outside Overview", async () => {
-    setup() // a live run, defaulting to Logs
+    setup() // a live run, defaulting to Execution
     await loaded()
-    expect(screen.getByRole("tab", { name: /logs/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: /execution/i })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByText("Running")).not.toBeInTheDocument()
     expect(screen.queryByText(/^Editor via /)).not.toBeInTheDocument()
   })

@@ -4,7 +4,7 @@
  */
 import { vi } from "vitest"
 
-// The logs tab opens an EventSource, which jsdom does not implement.
+// The Execution tab opens an EventSource, which jsdom does not implement.
 vi.stubGlobal(
   "EventSource",
   class {

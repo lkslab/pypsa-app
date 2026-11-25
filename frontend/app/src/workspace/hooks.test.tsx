@@ -131,35 +131,36 @@ describe("field urls", () => {
 
 describe("useScratch", () => {
   it("yields the section's initial value for an empty slot and merges typed patches", () => {
-    const { result } = renderHook(() => useScratch("logs"), { wrapper: inTab(RUN.key) })
-    expect(result.current[0]).toEqual({ query: "", wrap: true })
-    act(() => result.current[1]({ wrap: false }))
-    expect(result.current[0]).toEqual({ query: "", wrap: false })
-    expect(stored(RUN.key).state.scratch).toEqual({ logs: { wrap: false } })
+    const { result } = renderHook(() => useScratch("jobs"), { wrapper: inTab(RUN.key) })
+    expect(result.current[0]).toEqual({ query: "", dimCached: false })
+    act(() => result.current[1]({ dimCached: true }))
+    expect(result.current[0]).toEqual({ query: "", dimCached: true })
+    expect(stored(RUN.key).state.scratch).toEqual({ jobs: { dimCached: true } })
   })
 
   it("keeps slots apart", () => {
-    const { result } = renderHook(() => ({ logs: useScratch("logs"), jobs: useScratch("jobs") }), {
-      wrapper: inTab(RUN.key),
-    })
-    act(() => result.current.logs[1]({ query: "x" }))
-    expect(result.current.logs[0].query).toBe("x")
-    expect(result.current.jobs[0]).toEqual({ query: "", dimCached: false })
+    const { result } = renderHook(
+      () => ({ jobs: useScratch("jobs"), config: useScratch("config") }),
+      { wrapper: inTab(RUN.key) },
+    )
+    act(() => result.current.jobs[1]({ query: "x" }))
+    expect(result.current.jobs[0].query).toBe("x")
+    expect(result.current.config[0]).toEqual({ lens: "deviations", compareId: "" })
   })
 
   it("lands two patches made in one event, through a stable setter", () => {
-    const { result } = renderHook(() => useScratch("logs"), { wrapper: inTab(RUN.key) })
+    const { result } = renderHook(() => useScratch("jobs"), { wrapper: inTab(RUN.key) })
     const setter = result.current[1]
     act(() => {
       setter({ query: "a" })
-      setter({ wrap: false })
+      setter({ dimCached: true })
     })
-    expect(result.current[0]).toEqual({ query: "a", wrap: false })
+    expect(result.current[0]).toEqual({ query: "a", dimCached: true })
     expect(result.current[1]).toBe(setter)
   })
 
   it("hands an updater the current slot", () => {
-    const { result } = renderHook(() => useScratch("logs"), { wrapper: inTab(RUN.key) })
+    const { result } = renderHook(() => useScratch("jobs"), { wrapper: inTab(RUN.key) })
     act(() => {
       result.current[1]({ query: "ab" })
       result.current[1]((cur) => ({ query: `${cur.query}c` }))
@@ -182,15 +183,17 @@ describe("useScratch", () => {
       groups: [
         {
           id: "g1",
-          entries: [{ ...RUN, state: { fields: {}, scratch: { logs: { query: 3, wrap: "no" } } } }],
+          entries: [
+            { ...RUN, state: { fields: {}, scratch: { jobs: { query: 3, dimCached: "no" } } } },
+          ],
           activeKey: RUN.key,
         },
       ],
       focusedGroupId: "g1",
     }
     useTabStore.setState({ projects: { p1: parseProjectTabs(blob, "p1") }, activeProjectId: "p1" })
-    const { result } = renderHook(() => useScratch("logs"), { wrapper: inTab(RUN.key) })
-    expect(result.current[0]).toEqual({ query: "", wrap: true })
+    const { result } = renderHook(() => useScratch("jobs"), { wrapper: inTab(RUN.key) })
+    expect(result.current[0]).toEqual({ query: "", dimCached: false })
   })
 
   it("rejects a section that carries no scratch at the type level", () => {
@@ -231,8 +234,8 @@ describe("useSetFields", () => {
   it("patches this tab inside a provider, not the focused one", () => {
     seed([NET, RUN], NET.key)
     const { result } = renderHook(() => useSetFields(), { wrapper: inTab(RUN.key) })
-    act(() => result.current({ section: "logs" }))
-    expect(stored(RUN.key).state.fields).toEqual({ section: "logs" })
+    act(() => result.current({ section: "jobs" }))
+    expect(stored(RUN.key).state.fields).toEqual({ section: "jobs" })
     expect(stored(NET.key).state.fields).toEqual({})
   })
 

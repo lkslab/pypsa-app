@@ -10,7 +10,7 @@ import { showDialog } from "@/stores/dialogs"
 import type { RowMenuItem, TabKind } from "@/workspace"
 import { JOB_FIELDS, RUN_FIELDS } from "./fields"
 import { RunStatusGlyph } from "./RunStatusGlyph"
-import { CONFIG_SCRATCH, JOBS_SCRATCH, LOGS_SCRATCH } from "./scratch"
+import { CONFIG_SCRATCH, JOBS_SCRATCH, EXECUTION_SCRATCH } from "./scratch"
 
 type RunListItem = RunListResponse["data"][number]
 
@@ -61,11 +61,11 @@ export const RUN_KIND = {
       component: lazy(() => import("./sections").then((m) => ({ default: m.JobsSection }))),
     },
     {
-      id: "logs",
-      label: "Logs",
+      id: "execution",
+      label: "Execution",
       fields: [],
-      scratch: LOGS_SCRATCH,
-      component: lazy(() => import("./sections").then((m) => ({ default: m.LogsSection }))),
+      scratch: EXECUTION_SCRATCH,
+      component: lazy(() => import("./sections").then((m) => ({ default: m.ExecutionSection }))),
     },
     {
       id: "outputs",
@@ -81,7 +81,7 @@ export const RUN_KIND = {
       component: lazy(() => import("./sections").then((m) => ({ default: m.ConfigSection }))),
     },
   ],
-  defaultSection: (run) => (isTerminalRun(run.status) ? "overview" : "logs"),
+  defaultSection: (run) => (isTerminalRun(run.status) ? "overview" : "execution"),
   content: lazy(() => import("./RunPage")),
   Watch: lazy(() => import("./BoardWatch")),
   Icon: Play,

@@ -147,6 +147,7 @@ class RunJobResponse(BaseModel):
     scheduler_job_id: str | None = None
     cause_class: RunJobCauseClass | None = None
     cause: str | None = None
+    upstream: list[int] = Field(default_factory=list)
 
 
 class RuleAggregate(BaseModel):

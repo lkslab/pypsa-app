@@ -241,6 +241,8 @@ def _records_for(tmp_path: Path) -> dict[str, tuple[list[logging.LogRecord], obj
                 resources={"mem_mb": 1000},
                 threads=2,
                 shellcmd="echo hi",
+                input=["a.txt"],
+                output=["b.txt"],
                 log=["log.txt"],
                 benchmark=None,
                 reason="Missing output files",

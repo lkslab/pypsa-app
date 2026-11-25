@@ -14,7 +14,14 @@ import {
   stubFetch,
   type FetchStub,
 } from "@/test/query-harness"
-import { useCancelRun, useDeleteRun, useRun, useRunConfigDeviations, useRunJobs } from "./runs"
+import {
+  useCancelRun,
+  useDeleteRun,
+  useRun,
+  useRunConfigDeviations,
+  useRunJobs,
+  useRunLogText,
+} from "./runs"
 
 let http: FetchStub
 
@@ -139,5 +146,22 @@ describe("useCancelRun", () => {
     })
     // A cancelled run changes status in the admin list as much as in the owner's.
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`, `["run","r1"]`])
+  })
+})
+
+describe("useRunLogText", () => {
+  it("loads the whole log as text once, with no line cap", async () => {
+    const text = Array.from({ length: 6000 }, (_, i) => `line ${i}`).join("\n")
+    http.route("/api/v1/runs/r1/logs", text)
+    const { result } = renderAppHook(() => useRunLogText("r1", true), { stub: http })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toBe(text)
+    expect(apiRequests(http).at(-1)?.url).toContain("format=text")
+  })
+
+  it("does not fetch while disabled", () => {
+    renderAppHook(() => useRunLogText("r1", false), { stub: http })
+    expect(apiRequests(http)).toHaveLength(0)
   })
 })

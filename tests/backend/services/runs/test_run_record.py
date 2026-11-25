@@ -38,6 +38,7 @@ from pypsa_app.backend.services.runs.record import (
     failed_jobs_of,
     job_rows,
     rule_aggregates,
+    upstream_ids,
 )
 from pypsa_app.backend.services.study.settle import settle_study_run
 from runner.events import (
@@ -62,6 +63,7 @@ from tests.support.events import (
     job_info,
     job_started,
     progress,
+    workflow_started,
 )
 from tests.support.study import failed_run_with_job
 from tests.support.waiting import fs_clock_past
@@ -126,6 +128,8 @@ class TestApplyEventsHappyPath:
                 threads=4,
                 shellcmd="echo hi",
                 log=["logs/1.log"],
+                input=["a.txt"],
+                output=["b.txt", "c.txt"],
             ),
             job_started(1),
             job_finished(1, ts=T5),
@@ -145,6 +149,8 @@ class TestApplyEventsHappyPath:
         assert job.threads == 4
         assert job.shellcmd == "echo hi"
         assert job.log_path == "logs/1.log"
+        assert job.inputs == ["a.txt"]
+        assert job.outputs == ["b.txt", "c.txt"]
         assert job.status == RunJobStatus.COMPLETED
         assert job.started_at.isoformat() == "2025-01-01T10:00:00"
         assert job.finished_at.isoformat() == "2025-01-01T10:05:00"
@@ -214,7 +220,7 @@ class TestSchemaHeader:
         applied = apply_events(
             db,
             run,
-            [WorkflowStarted(ts=TS, schema_version=1), progress(1, 2)],
+            [workflow_started(), progress(1, 2)],
         )
         db.commit()
 
@@ -230,14 +236,14 @@ class TestSchemaHeader:
             run,
             [
                 progress(1, 2),
-                WorkflowStarted(ts=TS, schema_version=2),
+                workflow_started(1),
                 progress(2, 2),
                 job_info(1),
             ],
         )
         db.commit()
 
-        assert applied.schema_mismatch == 2
+        assert applied.schema_mismatch == 1
         run = _reload(db, run)
         assert run.jobs_finished == 1
         assert run.jobs == []
@@ -927,6 +933,38 @@ class TestRuleAggregates:
         jobs = job_rows(db, run.id)
         (aggregate,) = rule_aggregates(jobs)
         assert aggregate.cached == 1
+
+
+def _edge_job(
+    jobid: int, inputs: list[str] | None = None, outputs: list[str] | None = None
+) -> RunJob:
+    return RunJob(
+        snakemake_job_id=jobid,
+        rule="r",
+        status=RunJobStatus.COMPLETED,
+        inputs=inputs,
+        outputs=outputs,
+    )
+
+
+class TestUpstreamIds:
+    def test_shared_path_gives_the_producer(self) -> None:
+        jobs = [_edge_job(1, outputs=["a"]), _edge_job(2, inputs=["a"])]
+        assert upstream_ids(jobs) == {1: [], 2: [1]}
+
+    def test_unproduced_input_adds_nothing(self) -> None:
+        assert upstream_ids([_edge_job(1, inputs=["raw"])]) == {1: []}
+
+    def test_fan_in_is_sorted_deduplicated_and_skips_self(self) -> None:
+        jobs = [
+            _edge_job(5, inputs=["b", "a", "b", "own"], outputs=["own"]),
+            _edge_job(3, outputs=["b", "a"]),
+            _edge_job(1, outputs=["a"]),
+        ]
+        assert upstream_ids(jobs)[5] == [1, 3]
+
+    def test_row_without_lists_has_no_edges(self) -> None:
+        assert upstream_ids([_edge_job(1)]) == {1: []}
 
 
 class TestFailedJobOf:

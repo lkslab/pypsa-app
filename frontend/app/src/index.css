@@ -906,3 +906,9 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
     display: block;
   }
 }
+
+/* A thin, arrowless scrollbar for the log panel. */
+@utility scrollbar-slim {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}

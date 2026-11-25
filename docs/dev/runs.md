@@ -161,5 +161,33 @@ Every status change of an existing run row goes through `transition()` in
 completion callback; a row settled by anyone else is a command the run job obeys by stopping its job.
 Only the QUEUED insert in `dispatch.py` writes a status elsewhere.
 
+## Execution tab
+
+The run view's Execution tab replaces the old Logs tab. It is a Gantt-like chart of the run's jobs
+above a log panel. The chart draws from `GET /runs/{id}/jobs` and the pure row model in
+`features/runs/detail/timeline-model.ts`.
+
+Each job gets a depth: 0 when nothing upstream of it is a job of the run, else one more than the
+deepest job it depends on. One row holds the jobs of one depth, so a row is a stage of the
+workflow and its jobs run side by side. A viewer picks a job (one bar) or a row (all jobs of that
+depth), or opens the whole console. Clicking the picked one again closes the panel.
+
+The panel shows the run's console stream, tagged client-side: `use-run-console.ts` reads the
+Snakemake job id out of each line's prefix and tags the line with it, so a job or row scope is a
+filter over the one stream, with no per-job endpoint. The picked job or row and the panel's state
+(`auto`, `closed`, `console`, `job`, `row`) live in the section's tab scratch (`EXECUTION_SCRATCH`),
+which survives a switch to another section and back and is never a URL field. `auto` opens the
+console for a live run and keeps it closed for a finished one.
+
+The dependency edges come from the logger plugin. Its `job_info` event carries `input` and
+`output` path lists, and `SCHEMA_VERSION` is 2. The `RunJob` row keeps them in the JSON columns
+`inputs` and `outputs`. `upstream_ids()` in `services/runs/record.py` derives
+`RunJobResponse.upstream` from them by exact path match: a job's upstream is every job whose
+`outputs` contains one of its `inputs`. Only the ids go to the client, so paths never reach it.
+
+An event file written under version 1 has no `input`/`output` and is reported as a schema
+mismatch, not read as a run without edges. The squashed migration was regenerated for the new
+columns, so an existing database must be recreated.
+
 Compute backends themselves (`compose/backends.yaml`, `slurm-ssh`) are covered in
 [backends.md](../backends.md).

@@ -27,7 +27,10 @@ export interface StreamHandle {
   readonly status: StreamStatus
 }
 
-const retryDelay = (attempts: number) => Math.min(1000 * 2 ** attempts, 10000)
+/** The first reconnect delay, doubling per attempt. */
+export const RECONNECT_BASE_MS = 1000
+
+const retryDelay = (attempts: number) => Math.min(RECONNECT_BASE_MS * 2 ** attempts, 10000)
 
 export function openStream(url: string, handlers: StreamHandlers): StreamHandle {
   let source: EventSource | null = null

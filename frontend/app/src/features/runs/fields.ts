@@ -7,7 +7,7 @@ export const RUN_FIELDS = [
     name: "section",
     default: "",
     history: "replace",
-    codec: oneOf(["", "overview", "inputs", "compare", "jobs", "logs", "outputs", "config"]),
+    codec: oneOf(["", "overview", "inputs", "compare", "jobs", "execution", "outputs", "config"]),
   },
 ] as const satisfies readonly FieldDef[]
 

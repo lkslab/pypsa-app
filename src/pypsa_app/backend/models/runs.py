@@ -161,6 +161,8 @@ class RunJob(Base):
     wildcards: Mapped[Any | None] = mapped_column(JSON)
     resources: Mapped[Any | None] = mapped_column(JSON)
     threads: Mapped[int | None] = mapped_column(Integer)
+    inputs: Mapped[list[str] | None] = mapped_column(JSON)
+    outputs: Mapped[list[str] | None] = mapped_column(JSON)
     status: Mapped[RunJobStatus] = mapped_column(
         str_enum(RunJobStatus),
         default=RunJobStatus.QUEUED,

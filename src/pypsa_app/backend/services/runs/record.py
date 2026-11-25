@@ -160,6 +160,8 @@ class _EventProjector:
         row.resources = event.resources
         row.threads = event.threads
         row.shellcmd = event.shellcmd
+        row.inputs = event.input
+        row.outputs = event.output
         row.log_path = event.log[0] if event.log else None
         row.benchmark_path = event.benchmark
         row.reason = event.reason
@@ -372,11 +374,36 @@ def rule_aggregates(jobs: Sequence[RunJob]) -> list[RuleAggregate]:
     return aggregates
 
 
+def upstream_ids(jobs: Sequence[RunJob]) -> dict[int, list[int]]:
+    """Per job id, the ascending ids of the jobs producing its inputs."""
+    producers: dict[str, set[int]] = {}
+    for job in jobs:
+        for path in job.outputs or []:
+            producers.setdefault(path, set()).add(job.snakemake_job_id)
+    return {
+        job.snakemake_job_id: sorted(
+            {
+                producer
+                for path in job.inputs or []
+                for producer in producers.get(path, ())
+            }
+            - {job.snakemake_job_id}
+        )
+        for job in jobs
+    }
+
+
 def jobs_response(db: Session, run: Run) -> RunJobsResponse:
     """The `GET /runs/{run_id}/jobs` payload: rows, per-rule aggregates, DAG."""
     jobs = job_rows(db, run.id)
+    upstream = upstream_ids(jobs)
     return RunJobsResponse(
-        jobs=[RunJobResponse.model_validate(job) for job in jobs],
+        jobs=[
+            RunJobResponse.model_validate(job).model_copy(
+                update={"upstream": upstream[job.snakemake_job_id]}
+            )
+            for job in jobs
+        ],
         rules=rule_aggregates(jobs),
         rulegraph=run.rulegraph,
     )
@@ -391,4 +418,5 @@ __all__ = [
     "job_rows",
     "jobs_response",
     "rule_aggregates",
+    "upstream_ids",
 ]

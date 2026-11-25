@@ -73,7 +73,7 @@ describe("RunPage config tab", () => {
     expect(within(toggle).getByRole("button", { name: "Raw" })).not.toHaveAttribute("data-pressed")
   })
 
-  it("switches to the raw snapshot on the Raw lens, and the choice survives leaving for Logs and back", async () => {
+  it("switches to the raw snapshot on the Raw lens, and the choice survives leaving for Execution and back", async () => {
     setup({
       runOverrides: { status: "COMPLETED" },
       config: "run:\n  co2limit: 0",
@@ -89,7 +89,7 @@ describe("RunPage config tab", () => {
     await userEvent.click(screen.getByRole("button", { name: /raw/i }))
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
 
-    await userEvent.click(screen.getByRole("tab", { name: /logs/i }))
+    await userEvent.click(screen.getByRole("tab", { name: /execution/i }))
     await userEvent.click(screen.getByRole("tab", { name: /config/i }))
 
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")

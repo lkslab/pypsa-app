@@ -517,7 +517,7 @@ describe("AppRoutes run page", () => {
       "true",
     )
     // The section tabs wait on the run query, so they land after the strip tab.
-    expect(await screen.findByRole("tab", { name: "Logs" })).toHaveAttribute(
+    expect(await screen.findByRole("tab", { name: "Execution" })).toHaveAttribute(
       "aria-selected",
       "true",
     )
