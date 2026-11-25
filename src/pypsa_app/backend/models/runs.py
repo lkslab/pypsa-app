@@ -237,7 +237,7 @@ class Run(Base):
     snakemake_args: Mapped[Any | None] = mapped_column(JSON)
     # rsync filters, workdir-relative. None pulls all. Only pulling backends use it.
     pull: Mapped[Any | None] = mapped_column(JSON)
-    # The `keep` patterns of the workflow's pypsa-app.yaml, workdir-relative.
+    # The `keep` patterns of the workflow's workdir-layout.yaml, workdir-relative.
     keep: Mapped[Any | None] = mapped_column(JSON)
     # Deferred so list queries skip the text, paired with a SQL-computed presence flag.
     config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)

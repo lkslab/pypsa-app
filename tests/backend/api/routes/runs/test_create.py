@@ -292,7 +292,7 @@ def _layout_project(
     owner = add_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
     if layout is not None:
-        (project_dir(project) / "pypsa-app.yaml").write_text(layout)
+        (project_dir(project) / "workdir-layout.yaml").write_text(layout)
     add_local_backend(app, db)
     editor = add_user(db)
     add_member(db, project, editor, ProjectRole.EDITOR)
@@ -373,7 +373,7 @@ def test_malformed_layout_is_422_and_leaves_no_run_behind(
     res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
 
     assert res.status_code == 422, res.text
-    assert res.json()["detail"].startswith("pypsa-app.yaml")
+    assert res.json()["detail"].startswith("workdir-layout.yaml")
     assert fragment in res.json()["detail"]
     assert str(tmp_path) not in res.json()["detail"]
     db.expire_all()

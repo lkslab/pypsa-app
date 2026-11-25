@@ -1,8 +1,8 @@
 {
   "provenance": {
     "source": "pypsa-eur config/plotting.default.yaml (tech_colors, nice_names) at the pypsa-eur profile's pinned_ref",
-    "commit": "429cfff32c2b438c676a92afcc7ebcb69ab75d6e",
-    "date": "2026-11-18"
+    "commit": "ee7c6d86e475ee17a6af6d49ebf5ba8118b16723",
+    "date": "2026-11-24"
   },
   "carriers": {
     "AC": {
@@ -27,7 +27,7 @@
     },
     "BOF": {
       "niceName": "BOF",
-      "color": "#0a0908"
+      "color": "#3d4f5c"
     },
     "BioSNG": {
       "niceName": "BioSNG",
@@ -49,6 +49,10 @@
       "niceName": "Combined-Cycle Gas",
       "color": "#a85522"
     },
+    "CCGT CC": {
+      "niceName": "Combined-Cycle Gas CC",
+      "color": "#c9805a"
+    },
     "CCGT marginal": {
       "niceName": "CCGT marginal",
       "color": "#a85522"
@@ -64,10 +68,6 @@
     "CCS": {
       "niceName": "CCS",
       "color": "#f29dae"
-    },
-    "CH4 liquefaction": {
-      "niceName": "CH4 liquefaction",
-      "color": "#c7521a"
     },
     "CHP": {
       "niceName": "CHP",
@@ -147,7 +147,7 @@
     },
     "H2 DRI": {
       "niceName": "H2 DRI",
-      "color": "#618ab0"
+      "color": "#a2117f"
     },
     "H2 Electrolysis": {
       "niceName": "H2 Electrolysis",
@@ -177,10 +177,6 @@
       "niceName": "H2 for industry",
       "color": "#f073da"
     },
-    "H2 for shipping": {
-      "niceName": "H2 for shipping",
-      "color": "#ebaee0"
-    },
     "H2 fuel cell": {
       "niceName": "H2 fuel cell",
       "color": "#c251ae"
@@ -205,6 +201,10 @@
       "niceName": "H2 turbine",
       "color": "#991f83"
     },
+    "HVC to air": {
+      "niceName": "HVC to air",
+      "color": "#000000"
+    },
     "HVDC links": {
       "niceName": "HVDC links",
       "color": "#8a1caf"
@@ -216,10 +216,6 @@
     "Heat load": {
       "niceName": "Heat load",
       "color": "#cc1f1f"
-    },
-    "LNG": {
-      "niceName": "LNG",
-      "color": "#f08a4b"
     },
     "Lignite": {
       "niceName": "Lignite",
@@ -292,6 +288,10 @@
     "V2G": {
       "niceName": "V2G",
       "color": "#e5ffa8"
+    },
+    "afforestation": {
+      "niceName": "Afforestation",
+      "color": "#22cc22"
     },
     "agriculture electricity": {
       "niceName": "Agriculture electricity",
@@ -377,6 +377,10 @@
       "niceName": "Battery storage",
       "color": "#ace37f"
     },
+    "biochar": {
+      "niceName": "Biochar",
+      "color": "#005000"
+    },
     "biogas": {
       "niceName": "Biogas",
       "color": "#e3d37d"
@@ -435,11 +439,7 @@
     },
     "cement emission CC": {
       "niceName": "Cement emission CC",
-      "color": "#0c7489"
-    },
-    "cement finishing": {
-      "niceName": "Cement finishing",
-      "color": "#820263"
+      "color": "#064653"
     },
     "cement heat": {
       "niceName": "Cement heat",
@@ -447,19 +447,19 @@
     },
     "cement heat biomass": {
       "niceName": "Cement heat biomass",
-      "color": "#6a994e"
+      "color": "#7a6d26"
     },
     "cement heat gas": {
       "niceName": "Cement heat gas",
-      "color": "#e9c46a"
+      "color": "#853403"
     },
     "cement heat waste": {
       "niceName": "Cement heat waste",
-      "color": "#9b5de5"
+      "color": "#e3d37d"
     },
     "cement kiln": {
       "niceName": "Cement kiln",
-      "color": "#d90368"
+      "color": "#9c8f84"
     },
     "central air-sourced heat pump": {
       "niceName": "Air heat pump (district)",
@@ -472,10 +472,6 @@
     "central water tank storage": {
       "niceName": "Water tank (district heat)",
       "color": "#e69487"
-    },
-    "clinker": {
-      "niceName": "Clinker",
-      "color": "#f5fdc6"
     },
     "co2": {
       "niceName": "Co2",
@@ -508,6 +504,10 @@
     "coal": {
       "niceName": "Coal",
       "color": "#545454"
+    },
+    "coal CC": {
+      "niceName": "Coal CC",
+      "color": "#6e6e6e"
     },
     "coal for industry": {
       "niceName": "Coal for industry",
@@ -615,7 +615,7 @@
     },
     "gas DRI": {
       "niceName": "Gas DRI",
-      "color": "#baaf68"
+      "color": "#b3470a"
     },
     "gas boiler": {
       "niceName": "Gas boiler",
@@ -729,8 +729,8 @@
       "niceName": "Heat100-200 industry",
       "color": "#8f2828"
     },
-    "heat100-200 industry electric boiler steam": {
-      "niceName": "Heat100-200 industry electric boiler steam",
+    "heat100-200 industry electric boiler": {
+      "niceName": "Heat100-200 industry electric boiler",
       "color": "#2d2a66"
     },
     "heat100-200 industry gas": {
@@ -741,13 +741,13 @@
       "niceName": "Heat100-200 industry gas CC",
       "color": "#692e0a"
     },
+    "heat100-200 industry heat pump": {
+      "niceName": "Heat100-200 industry heat pump",
+      "color": "#2fb537"
+    },
     "heat100-200 industry hydrogen": {
       "niceName": "Heat100-200 industry hydrogen",
       "color": "#991f83"
-    },
-    "heat100-200 industry industrial heat pump high temperature": {
-      "niceName": "Heat100-200 industry industrial heat pump high temperature",
-      "color": "#2fb537"
     },
     "heat100-200 industry solid biomass": {
       "niceName": "Heat100-200 industry solid biomass",
@@ -761,6 +761,10 @@
       "niceName": "Heat200-500 industry",
       "color": "#c72020"
     },
+    "heat200-500 industry electric boiler": {
+      "niceName": "Heat200-500 industry electric boiler",
+      "color": "#2d2a66"
+    },
     "heat200-500 industry gas": {
       "niceName": "Heat200-500 industry gas",
       "color": "#853403"
@@ -768,6 +772,10 @@
     "heat200-500 industry gas CC": {
       "niceName": "Heat200-500 industry gas CC",
       "color": "#692e0a"
+    },
+    "heat200-500 industry heat pump": {
+      "niceName": "Heat200-500 industry heat pump",
+      "color": "#2fb537"
     },
     "heat200-500 industry hydrogen": {
       "niceName": "Heat200-500 industry hydrogen",
@@ -785,6 +793,10 @@
       "niceName": "Heat500+ industry",
       "color": "#ff0000"
     },
+    "heat500+ industry electric boiler": {
+      "niceName": "Heat500+ industry electric boiler",
+      "color": "#2d2a66"
+    },
     "heat500+ industry gas": {
       "niceName": "Heat500+ industry gas",
       "color": "#853403"
@@ -793,9 +805,21 @@
       "niceName": "Heat500+ industry gas CC",
       "color": "#692e0a"
     },
+    "heat500+ industry heat pump": {
+      "niceName": "Heat500+ industry heat pump",
+      "color": "#2fb537"
+    },
     "heat500+ industry hydrogen": {
       "niceName": "Heat500+ industry hydrogen",
       "color": "#991f83"
+    },
+    "heat500+ industry solid biomass": {
+      "niceName": "Heat500+ industry solid biomass",
+      "color": "#7a6d26"
+    },
+    "heat500+ industry solid biomass CC": {
+      "niceName": "Heat500+ industry solid biomass CC",
+      "color": "#47411c"
     },
     "home battery": {
       "niceName": "Home battery",
@@ -1007,7 +1031,7 @@
     },
     "low-temperature heat for industry": {
       "niceName": "Low-temperature heat for industry",
-      "color": "#8f2626"
+      "color": "#8f2727"
     },
     "methanation": {
       "niceName": "Methanation",
@@ -1144,6 +1168,10 @@
     "pair discharger": {
       "niceName": "Pair discharger",
       "color": "#003366"
+    },
+    "perennials": {
+      "niceName": "Perennials",
+      "color": "#008ffc"
     },
     "power-to-H2": {
       "niceName": "Power-to-H2",
@@ -1293,6 +1321,10 @@
       "niceName": "River_water heat pump",
       "color": "#4bb9f2"
     },
+    "rock weathering": {
+      "niceName": "Rock weathering",
+      "color": "#ab6ae9"
+    },
     "ror": {
       "niceName": "Run of River",
       "color": "#3dbfb0"
@@ -1408,6 +1440,10 @@
     "shipping LNG": {
       "niceName": "Shipping LNG",
       "color": "#a3471c"
+    },
+    "shipping hydrogen": {
+      "niceName": "Shipping hydrogen",
+      "color": "#ebaee0"
     },
     "shipping methanol": {
       "niceName": "Shipping methanol",
@@ -1628,10 +1664,6 @@
     "waste CHP CC": {
       "niceName": "Waste CHP CC",
       "color": "#e3d3ff"
-    },
-    "waste to air": {
-      "niceName": "Waste to air",
-      "color": "#000000"
     },
     "waste transport": {
       "niceName": "Waste transport",

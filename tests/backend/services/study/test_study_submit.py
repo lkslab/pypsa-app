@@ -348,7 +348,7 @@ async def test_pull_is_the_layout_files_pull_plus_anchored_verify_paths(
     db: Session, tmp_path: Path, pixi: None
 ) -> None:
     repo = local_git_repo(tmp_path)
-    (repo / "pypsa-app.yaml").write_text("pull: [logs/**]\nkeep: [/resources/]\n")
+    (repo / "workdir-layout.yaml").write_text("pull: [logs/**]\nkeep: [/resources/]\n")
     user, project, session, _ = _study(db, tmp_path, repo=repo)
 
     submitted = await submit_bundle(

@@ -1,4 +1,4 @@
-"""parse_layout: the workflow's declared pypsa-app.yaml, as pure text parsing."""
+"""parse_layout: the workflow's declared workdir-layout.yaml, as pure text parsing."""
 
 import uuid
 from pathlib import Path
@@ -41,11 +41,11 @@ def test_pull_and_keep_are_read() -> None:
 @pytest.mark.parametrize(
     ("text", "detail"),
     [
-        ("pull: [unclosed", "pypsa-app.yaml is not valid YAML"),
-        ("- a\n- b\n", "pypsa-app.yaml must be a mapping"),
-        ("pul: [a]\n", "pypsa-app.yaml: unknown key 'pul'"),
-        ("pull: results\n", "pypsa-app.yaml: 'pull' must be a list of strings"),
-        ("keep: [a, 3]\n", "pypsa-app.yaml: 'keep' must be a list of strings"),
+        ("pull: [unclosed", "workdir-layout.yaml is not valid YAML"),
+        ("- a\n- b\n", "workdir-layout.yaml must be a mapping"),
+        ("pul: [a]\n", "workdir-layout.yaml: unknown key 'pul'"),
+        ("pull: results\n", "workdir-layout.yaml: 'pull' must be a list of strings"),
+        ("keep: [a, 3]\n", "workdir-layout.yaml: 'keep' must be a list of strings"),
     ],
 )
 def test_malformed_file_is_a_422_naming_the_file_and_key(
@@ -96,7 +96,7 @@ def test_non_utf8_layout_file_is_a_422(workdir: tuple[Project, Path]) -> None:
         read_workflow_layout(project)
 
     assert exc.value.status_code == 422
-    assert exc.value.detail == "pypsa-app.yaml is not valid UTF-8"
+    assert exc.value.detail == "workdir-layout.yaml is not valid UTF-8"
 
 
 def test_layout_file_as_a_directory_is_a_422(workdir: tuple[Project, Path]) -> None:
@@ -107,7 +107,7 @@ def test_layout_file_as_a_directory_is_a_422(workdir: tuple[Project, Path]) -> N
         read_workflow_layout(project)
 
     assert exc.value.status_code == 422
-    assert exc.value.detail == "pypsa-app.yaml cannot be read"
+    assert exc.value.detail == "workdir-layout.yaml cannot be read"
 
 
 def test_layout_symlink_escaping_the_workdir_is_a_422_and_not_read(
