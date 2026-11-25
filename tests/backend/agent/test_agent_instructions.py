@@ -94,7 +94,7 @@ async def test_rendered_prompt_matches_the_snapshot() -> None:
 
 async def test_rendered_prompt_stays_under_the_line_budget() -> None:
     text = await instructions_text(maximal_deps())
-    assert len(text.splitlines()) < 480
+    assert len(text.splitlines()) < 486
 
 
 def test_every_fragment_is_rendered_exactly_once_in_the_package() -> None:

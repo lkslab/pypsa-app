@@ -1,6 +1,7 @@
 /** The house-style invariants of a compiled option, the gallery's proof that every compiler used the helpers. */
 import type { EChartsOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
+import { parseColor } from "@/lib/registry/colour"
 import { CHART_FONT, FONT, INK } from "../compilers/theme"
 
 type Node = Record<string, unknown>
@@ -167,6 +168,63 @@ function categoryViolations(option: Node, out: string[]): void {
   })
 }
 
+const NO_COLOUR = new Set(["transparent", "none", "inherit", "auto"])
+
+/** The `r,g,b` of a colour string, undefined when it is not a solid colour. */
+const rgbOf = (color: string): string | undefined => parseColor(color)?.join(",")
+
+/** Every theme token that is a colour. */
+function themeColours(theme: ChartTheme): string[] {
+  return [
+    theme.ink,
+    theme.muted,
+    theme.land,
+    theme.landBorder,
+    theme.surface,
+    theme.steel,
+    theme.steelLight,
+    theme.pale,
+    ...theme.categorical,
+    ...theme.sequential,
+    ...theme.diverging,
+    ...Object.values(theme.sectors),
+  ]
+}
+
+/** The colour strings under a key ending in `color` whose RGB is outside the theme tokens and `allowed`. */
+export function colourViolations(
+  value: unknown,
+  theme: ChartTheme,
+  allowed: Iterable<string> = [],
+  path = "option",
+): string[] {
+  const known = new Set([...themeColours(theme), ...allowed].map(rgbOf))
+  const out: string[] = []
+  const check = (color: unknown, at: string): void => {
+    if (typeof color !== "string" || NO_COLOUR.has(color.toLowerCase())) return
+    if (!known.has(rgbOf(color))) out.push(`${at}: colour ${color} is not a theme colour`)
+  }
+  const visit = (node: unknown, at: string): void => {
+    if (Array.isArray(node)) {
+      node.forEach((item, i) => visit(item, `${at}[${i}]`))
+    } else if (isNode(node)) {
+      for (const [key, child] of Object.entries(node)) {
+        if (/colou?r$/i.test(key)) {
+          if (Array.isArray(child)) child.forEach((c, i) => check(c, `${at}.${key}[${i}]`))
+          else check(child, `${at}.${key}`)
+        } else visit(child, `${at}.${key}`)
+      }
+    }
+  }
+  visit(value, path)
+  return out
+}
+
+/** A zoom slider is styled from the theme alone, so its colours may carry alpha but not leave the tokens. */
+function zoomViolations(option: Node, theme: ChartTheme, out: string[]): void {
+  out.push(...colourViolations(option.dataZoom, theme, [], "dataZoom"))
+}
+
 /** The house rules the compiled `option` breaks, one line each; empty when it keeps them all. */
 export function houseViolations(option: EChartsOption, theme: ChartTheme): string[] {
   const root = option as Node
@@ -179,5 +237,6 @@ export function houseViolations(option: EChartsOption, theme: ChartTheme): strin
   axisViolations(root, out)
   tooltipViolations(root, theme, out)
   categoryViolations(root, out)
+  zoomViolations(root, theme, out)
   return out
 }

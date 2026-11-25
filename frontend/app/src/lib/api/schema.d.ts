@@ -2670,7 +2670,7 @@ export interface components {
             /** Role */
             role: string;
             /** Skipped */
-            skipped?: ("UNSOLVED" | "NO_ELECTRICITY" | "NO_LOAD" | "NO_WEEK" | "NO_EMISSIONS" | "NO_STORAGE" | "NO_GENERATOR" | "ONE_TOTAL" | "TOO_MANY_PERIODS" | "NO_TIME_AXIS" | "FEW_MEMBERS" | "TOO_MANY_MEMBERS" | "STOCHASTIC") | null;
+            skipped?: ("UNSOLVED" | "NO_ELECTRICITY" | "NO_LOAD" | "NO_WEEK" | "NO_EMISSIONS" | "NO_STORAGE" | "NO_GENERATOR" | "ONE_TOTAL" | "TOO_MANY_PERIODS" | "NO_TIME_AXIS" | "NOT_FLAT" | "TOO_MANY_SNAPSHOTS" | "FEW_MEMBERS" | "TOO_MANY_MEMBERS" | "STOCHASTIC") | null;
             /** Slug */
             slug: string;
             /** Title */
@@ -2707,8 +2707,8 @@ export interface components {
             /** Status */
             status: string;
         };
-        ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"] | components["schemas"]["GridData"] | components["schemas"]["GeometryData"];
-        ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["CompareChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"] | components["schemas"]["GridChart"] | components["schemas"]["GeometryChart"] | components["schemas"]["TableChart"];
+        ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"] | components["schemas"]["GridData"] | components["schemas"]["GeometryData"] | components["schemas"]["DispatchData"];
+        ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["CompareChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["DispatchChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"] | components["schemas"]["GridChart"] | components["schemas"]["GeometryChart"] | components["schemas"]["TableChart"];
         /**
          * ChartLint
          * @description What a generic chart would draw, so the agent can check before citing it.
@@ -3185,6 +3185,104 @@ export interface components {
             parent?: string | null;
             /** Path */
             path: string;
+        };
+        /**
+         * DispatchChart
+         * @description The dispatch of one carrier's storage or generators over time.
+         */
+        DispatchChart: {
+            /**
+             * Form
+             * @default storage
+             * @enum {string}
+             */
+            form: "storage" | "generator";
+            /** Networks */
+            networks: string[];
+            query: components["schemas"]["DispatchQuery"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "dispatch";
+        };
+        /**
+         * DispatchData
+         * @description Dispatch of one carrier in columns as long as `snapshots`, non-finite values
+         *     `null`; the other form's columns are `[]`.
+         */
+        DispatchData: {
+            /** Carrier */
+            carrier: string;
+            /**
+             * Charge
+             * @description Storage: withdrawal per snapshot, <= 0.
+             */
+            charge: (number | null)[];
+            /**
+             * Discharge
+             * @description Storage: supply per snapshot, >= 0.
+             */
+            discharge: (number | null)[];
+            /**
+             * Energy Capacity
+             * @description MWh; storage only.
+             */
+            energy_capacity?: number | null;
+            /** Energy Unit */
+            energy_unit?: string | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "storage" | "generator";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "dispatch";
+            /**
+             * Layout
+             * @enum {string}
+             */
+            layout: "stacked" | "single";
+            /**
+             * Output
+             * @description Generator: supply per snapshot.
+             */
+            output: (number | null)[];
+            /**
+             * Power Capacity
+             * @description MW; storage, StorageUnit only.
+             */
+            power_capacity?: number | null;
+            /** Power Unit */
+            power_unit: string;
+            /**
+             * Snapshots
+             * @description ISO timestamps.
+             */
+            snapshots: string[];
+            /** State Of Charge */
+            state_of_charge?: (number | null)[] | null;
+        };
+        /**
+         * DispatchQuery
+         * @description Which carrier's dispatch to draw, over which snapshots.
+         */
+        DispatchQuery: {
+            /**
+             * Carrier
+             * @description The carrier to draw; the source picks one if unset.
+             */
+            carrier?: string | null;
+            /**
+             * Layout
+             * @description Storage form only: power and state of charge in two stacked panels (the default) or in one.
+             */
+            layout?: ("stacked" | "single") | null;
+            /** @description The snapshot range to ship; the whole horizon when unset. */
+            window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /**
          * DurationMarks

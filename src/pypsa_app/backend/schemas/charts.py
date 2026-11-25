@@ -46,6 +46,9 @@ __all__ = [
     "ConversionGraphQuery",
     "CostTreemapChart",
     "CostTreemapQuery",
+    "DispatchChart",
+    "DispatchData",
+    "DispatchQuery",
     "Encoding",
     "FormRule",
     "GeoData",
@@ -92,6 +95,25 @@ class AttributeQuery(BaseModel):
     )
     limit: int = Field(
         default=30, ge=1, le=200, description="Top members kept, by absolute value."
+    )
+
+
+class DispatchQuery(BaseModel):
+    """Which carrier's dispatch to draw, over which snapshots."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    carrier: str | None = Field(
+        default=None, description="The carrier to draw; the source picks one if unset."
+    )
+    window: SnapshotWindow | None = Field(
+        default=None,
+        description="The snapshot range to ship; the whole horizon when unset.",
+    )
+    layout: Literal["stacked", "single"] | None = Field(
+        default=None,
+        description="Storage form only: power and state of charge in two stacked "
+        "panels (the default) or in one.",
     )
 
 
@@ -155,6 +177,7 @@ class FormRule(BaseModel, frozen=True):
     needs_time: bool = False
     facets: bool = False
     marks: bool = False
+    layout: bool = False
 
 
 _TIME_NEEDED = 'Needs a time-resolved metric with groupby_time="none" or a step.'
@@ -384,6 +407,34 @@ class AttributeChart(BaseModel):
     networks: list[str] = Field(min_length=1, max_length=1)
 
 
+class DispatchChart(BaseModel):
+    """The dispatch of one carrier's storage or generators over time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    DESCRIPTION: ClassVar[str] = (
+        "Dispatch time series of one carrier in one network: storage charge, "
+        "discharge and state of charge, or generator output. Needs a time axis "
+        "and exactly one network."
+    )
+    FORMS: ClassVar[dict[str, FormRule]] = {
+        "storage": FormRule(
+            description="Discharge and charge per snapshot with the state of "
+            "charge; `layout` picks stacked panels or one.",
+            needs_time=True,
+            layout=True,
+        ),
+        "generator": FormRule(
+            description="Generator output per snapshot.", needs_time=True
+        ),
+    }
+
+    source: Literal["dispatch"]
+    form: Literal["storage", "generator"] = "storage"
+    query: DispatchQuery
+    networks: list[str] = Field(min_length=1, max_length=1)
+
+
 class SankeyChart(BaseModel):
     """The energy balance of one network as a sankey."""
 
@@ -570,6 +621,7 @@ type ChartDefinition = Annotated[
     StatisticsChart
     | CompareChart
     | AttributeChart
+    | DispatchChart
     | SankeyChart
     | CostTreemapChart
     | CapacityMapChart
@@ -585,6 +637,7 @@ type ChartVariant = type[
     StatisticsChart
     | CompareChart
     | AttributeChart
+    | DispatchChart
     | SankeyChart
     | CostTreemapChart
     | CapacityMapChart
@@ -598,6 +651,7 @@ CHART_VARIANTS: tuple[ChartVariant, ...] = (
     StatisticsChart,
     CompareChart,
     AttributeChart,
+    DispatchChart,
     SankeyChart,
     CostTreemapChart,
     CapacityMapChart,
@@ -746,6 +800,34 @@ class GeoPie(BaseModel):
     slices: list[PieSlice]
 
 
+class DispatchData(BaseModel):
+    """Dispatch of one carrier in columns as long as `snapshots`, non-finite values
+    `null`; the other form's columns are `[]`.
+    """
+
+    kind: Literal["dispatch"] = "dispatch"
+    form: Literal["storage", "generator"]
+    layout: Literal["stacked", "single"]
+    carrier: str
+    snapshots: list[str] = Field(description="ISO timestamps.")
+    discharge: list[float | None] = Field(
+        description="Storage: supply per snapshot, >= 0."
+    )
+    charge: list[float | None] = Field(
+        description="Storage: withdrawal per snapshot, <= 0."
+    )
+    output: list[float | None] = Field(description="Generator: supply per snapshot.")
+    state_of_charge: list[float | None] | None = None
+    power_capacity: float | None = Field(
+        default=None, description="MW; storage, StorageUnit only."
+    )
+    energy_capacity: float | None = Field(
+        default=None, description="MWh; storage only."
+    )
+    power_unit: str
+    energy_unit: str | None = None
+
+
 class GeoData(BaseModel):
     """Pies on a map; `basemap` names the client-side outline to draw under them."""
 
@@ -755,7 +837,14 @@ class GeoData(BaseModel):
 
 
 type ChartData = Annotated[
-    TableData | SankeyData | TreeData | GraphData | GeoData | GridData | GeometryData,
+    TableData
+    | SankeyData
+    | TreeData
+    | GraphData
+    | GeoData
+    | GridData
+    | GeometryData
+    | DispatchData,
     Discriminator("kind"),
 ]
 

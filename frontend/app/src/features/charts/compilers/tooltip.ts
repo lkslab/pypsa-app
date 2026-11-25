@@ -49,17 +49,21 @@ export interface AxisTooltipSpec {
   header: (first: TooltipParams) => string
   /** The display name of a point's series; empty to show the value alone. */
   series: (p: TooltipParams) => string
-  unit: string | null | undefined
+  /** The unit of every value, or of one point's value. */
+  unit: string | null | undefined | ((p: TooltipParams) => string | null | undefined)
   /** Where the number sits in a point's value when it is a pair or triple. */
   valueIndex: number
   /** An extra line of HTML after a point's value, empty for none. */
   extra?: (p: TooltipParams) => string
+  /** Keeps the points that get a row; the header comes from the first one kept. */
+  keep?: (p: TooltipParams) => boolean
 }
 
 export function axisTooltip(spec: AxisTooltipSpec): TooltipComponentOption {
+  const unitOf = (p: TooltipParams) => (typeof spec.unit === "function" ? spec.unit(p) : spec.unit)
   const text = (p: TooltipParams) => {
     const name = escapeHtml(spec.series(p))
-    const line = `${marker(p)}${name ? `${name} ` : ""}${formatValue(numberAt(p, spec.valueIndex), spec.unit)}`
+    const line = `${marker(p)}${name ? `${name} ` : ""}${formatValue(numberAt(p, spec.valueIndex), unitOf(p))}`
     const extra = spec.extra?.(p)
     return extra ? `${line} ${extra}` : line
   }
@@ -72,8 +76,9 @@ export function axisTooltip(spec: AxisTooltipSpec): TooltipComponentOption {
       spec.pointer === "cross" ? { type: "cross", animation: false } : { type: "shadow" },
     formatter: (params: TooltipComponentFormatterCallbackParams) => {
       if (!Array.isArray(params)) return text(params)
-      if (params.length === 0) return ""
-      return escapeHtml(spec.header(params[0])) + params.map(row).join("")
+      const kept = spec.keep ? params.filter(spec.keep) : params
+      if (kept.length === 0) return ""
+      return escapeHtml(spec.header(kept[0])) + kept.map(row).join("")
     },
   }
 }

@@ -31,8 +31,9 @@ def drawn(entries: list[CatalogueEntry]) -> list[str]:
     return [e.slug for e in entries if e.definition is not None]
 
 
-def test_solved_hourly_year_draws_the_eight() -> None:
-    entries = by_slug(catalogue(make(), "n"))
+def test_solved_hourly_year_draws_the_ten() -> None:
+    profile = make(storage_carriers=["battery"], generator_carriers=["gas"])
+    entries = by_slug(catalogue(profile, "n"))
     assert [s for s, e in entries.items() if e.definition] == [
         "energy-flows",
         "emissions",
@@ -41,6 +42,8 @@ def test_solved_hourly_year_draws_the_eight() -> None:
         "cost-treemap",
         "commodity-prices",
         "price-duration",
+        "storage-dispatch",
+        "generator-dispatch",
         "capacity-map",
     ]
     week = entries["balance-week"].definition
@@ -226,3 +229,71 @@ def test_every_drawn_definition_renders(
             continue
         definition = parse_definition(entry.definition.model_dump(mode="json"))
         render_definition(definition, [member.record], [member.id])
+
+
+def test_dispatch_slugs_sit_before_the_capacity_map() -> None:
+    slugs = [e.slug for e in ENTRIES]
+    assert slugs.index("storage-dispatch") == 7
+    assert slugs.index("generator-dispatch") == 8
+    assert slugs[9] == "capacity-map"
+
+
+def test_dispatch_entries_build_one_network_chart() -> None:
+    entries = by_slug(
+        catalogue(make(storage_carriers=["battery"], generator_carriers=["gas"]), "n")
+    )
+    for slug, form in (
+        ("storage-dispatch", "storage"),
+        ("generator-dispatch", "generator"),
+    ):
+        chart = entries[slug].definition
+        assert (chart.source, chart.form, chart.networks) == ("dispatch", form, ["n"])
+        assert chart.query.carrier is None
+
+
+@pytest.mark.parametrize(
+    ("over", "reason"),
+    [
+        ({"solved": False}, "UNSOLVED"),
+        ({"snapshot_start": None}, "NO_TIME_AXIS"),
+        ({"multi_period": True, "periods": [2030, 2040]}, "NOT_FLAT"),
+        ({"stochastic": True}, "NOT_FLAT"),
+        ({"snapshot_count": 50_001}, "TOO_MANY_SNAPSHOTS"),
+    ],
+)
+def test_storage_dispatch_skip_reasons(over: dict, reason: str) -> None:
+    profile = make(storage_carriers=["battery"], generator_carriers=["gas"], **over)
+    assert by_slug(catalogue(profile, "n"))["storage-dispatch"].skipped == reason
+
+
+def test_no_storage_and_no_generator() -> None:
+    entries = by_slug(catalogue(make(generator_carriers=["gas"]), "n"))
+    assert entries["storage-dispatch"].skipped == "NO_STORAGE"
+    assert entries["generator-dispatch"].definition is not None
+    entries = by_slug(catalogue(make(storage_carriers=["battery"]), "n"))
+    assert entries["generator-dispatch"].skipped == "NO_GENERATOR"
+    assert entries["storage-dispatch"].definition is not None
+
+
+def test_generator_dispatch_row_cap_counts_one_series() -> None:
+    profile = make(
+        storage_carriers=["battery"], generator_carriers=["gas"], snapshot_count=100_000
+    )
+    entries = by_slug(catalogue(profile, "n"))
+    assert entries["storage-dispatch"].skipped == "TOO_MANY_SNAPSHOTS"
+    assert entries["generator-dispatch"].definition is not None
+    over = make(generator_carriers=["gas"], snapshot_count=100_001)
+    assert by_slug(catalogue(over, "n"))["generator-dispatch"].skipped == (
+        "TOO_MANY_SNAPSHOTS"
+    )
+
+
+def test_skip_order_puts_time_axis_before_not_flat() -> None:
+    profile = make(snapshot_start=None, stochastic=True)
+    assert (
+        by_slug(catalogue(profile, "n"))["storage-dispatch"].skipped == "NO_TIME_AXIS"
+    )
+
+
+def test_max_rows_matches_the_render_limit() -> None:
+    assert catalogue_module.MAX_ROWS == limits.MAX_ROWS

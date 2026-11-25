@@ -347,6 +347,8 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         },
         files=("costs.csv",),
     ),
+    GalleryCase("dispatch.storage", "dispatch", "storage", "storage_hvdc", {}),
+    GalleryCase("dispatch.generator", "dispatch", "generator", "ac_dc_meshed", {}),
 )
 
 

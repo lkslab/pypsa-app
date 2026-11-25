@@ -28,6 +28,8 @@ SkipReason = Literal[
     "ONE_TOTAL",
     "TOO_MANY_PERIODS",
     "NO_TIME_AXIS",
+    "NOT_FLAT",
+    "TOO_MANY_SNAPSHOTS",
     "FEW_MEMBERS",
     "TOO_MANY_MEMBERS",
     "STOCHASTIC",

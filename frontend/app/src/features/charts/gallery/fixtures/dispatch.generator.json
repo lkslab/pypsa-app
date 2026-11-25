@@ -1,0 +1,86 @@
+{
+ "carriers": {
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "credit": null,
+ "data": {
+  "carrier": "wind",
+  "charge": [],
+  "discharge": [],
+  "energy_capacity": null,
+  "energy_unit": null,
+  "form": "generator",
+  "kind": "dispatch",
+  "layout": "stacked",
+  "output": [
+   3166.980309,
+   3980.854818,
+   1688.819344,
+   3340.069809,
+   2689.439194,
+   3361.550533,
+   3238.845375,
+   2840.016435,
+   3788.242463,
+   2987.535416
+  ],
+  "power_capacity": 7292.134056,
+  "power_unit": "MW",
+  "snapshots": [
+   "2015-01-01T00:00:00",
+   "2015-01-01T01:00:00",
+   "2015-01-01T02:00:00",
+   "2015-01-01T03:00:00",
+   "2015-01-01T04:00:00",
+   "2015-01-01T05:00:00",
+   "2015-01-01T06:00:00",
+   "2015-01-01T07:00:00",
+   "2015-01-01T08:00:00",
+   "2015-01-01T09:00:00"
+  ],
+  "state_of_charge": null
+ },
+ "definition": {
+  "form": "generator",
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "carrier": null,
+   "layout": null,
+   "window": null
+  },
+  "source": "dispatch"
+ },
+ "directive": "::chart{source=\"dispatch\" form=\"generator\" networks='[\"network-a\"]'}",
+ "lint": {
+  "facet": null,
+  "notes": [
+   "carrier: wind, the one of 2 that supplies the most; set carrier to draw another",
+   "wind ran at 42.6% of its 7.29 GW over 0.417 days"
+  ],
+  "panels": 1,
+  "points": 10,
+  "series": "output",
+  "series_count": 1,
+  "unit": "MW",
+  "x": null
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [
+  "carrier: wind, the one of 2 that supplies the most; set carrier to draw another",
+  "wind ran at 42.6% of its 7.29 GW over 0.417 days"
+ ],
+ "ordinal": false,
+ "reference": null,
+ "title": "Dispatch",
+ "unit": "MW"
+}

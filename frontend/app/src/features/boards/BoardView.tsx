@@ -37,6 +37,8 @@ const SKIP_TEXT: Record<NonNullable<Board["skipped"][number]["skipped"]>, string
   ONE_TOTAL: "Every value is a single total.",
   TOO_MANY_PERIODS: "It has too many investment periods.",
   NO_TIME_AXIS: "It has no time axis.",
+  NOT_FLAT: "It is multi-period or stochastic.",
+  TOO_MANY_SNAPSHOTS: "It has too many snapshots; set a window.",
   FEW_MEMBERS: "The run has fewer than two solved scenarios or horizons.",
   TOO_MANY_MEMBERS: "The run has more than twelve solved networks.",
   STOCHASTIC: "A member is a stochastic network.",
