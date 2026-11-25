@@ -42,8 +42,8 @@ from runner.pixi import (
     PIXI_RELEASE_BASE,
     PIXI_VERSION,
     REASON_NO_LOCKFILE,
-    env_files,
-    lock_hash,
+    EnvSnapshot,
+    read_env,
 )
 from runner.transport import CommandResult, Transport
 from runner.transports.cache_dedup import dedup_command, parse_report
@@ -406,12 +406,18 @@ def install_srun_args(resources: ProfileResources) -> list[str]:
     return args
 
 
-def _env_tar(source: Path) -> bytes:
-    """The workflow's env files as one uncompressed tar, paths workdir-relative."""
+def _env_tar(snap: EnvSnapshot) -> bytes:
+    """The snapshot's files as one uncompressed tar, paths workdir-relative."""
     buffer = io.BytesIO()
+    now = int(time.time())
     with tarfile.open(fileobj=buffer, mode="w") as tar:
-        for name in env_files(source):
-            tar.add(source / name, arcname=name, recursive=False)
+        for file in snap.files:
+            info = tarfile.TarInfo(file.name)
+            info.size = len(file.data)
+            info.mode = file.mode
+            info.mtime = now
+            info.type = tarfile.REGTYPE
+            tar.addfile(info, io.BytesIO(file.data))
     return buffer.getvalue()
 
 
@@ -1161,18 +1167,17 @@ class SlurmSshTransport(Transport):
 
     async def ensure_env(self, workdir: str) -> EnvRef:
         """The environment for `workdir`'s lock files, installed once per hash."""
-        source = Path(workdir)
-        digest = await asyncio.to_thread(lock_hash, source)
-        if digest is None:
+        snap = await asyncio.to_thread(read_env, Path(workdir))
+        if snap is None:
             raise NoLockfileError(REASON_NO_LOCKFILE)
+        digest = snap.digest
         resources = await self.resolve_profile()
         await self._bootstrap_pixi()
         envs = f"{await self.remote_root()}/envs"
         env_dir = f"{envs}/{digest}"
         ready = f"{env_dir}/{ENV_READY_FILE}"
         lock = f"{envs}/{digest}.lock"
-        manifest = "pixi.toml" if (source / "pixi.toml").is_file() else "pyproject.toml"
-        ref = EnvRef(hash=digest, manifest_path=f"{env_dir}/{manifest}")
+        ref = EnvRef(hash=digest, manifest_path=f"{env_dir}/{snap.manifest}")
 
         if await self._session.file_size(ready) is not None:
             return ref
@@ -1185,7 +1190,7 @@ class SlurmSshTransport(Transport):
                 try:
                     if await self._session.file_size(ready) is None:
                         await self._install(
-                            source, env_dir, ready, digest, resources, (lock, token)
+                            snap, env_dir, ready, resources, (lock, token)
                         )
                 finally:
                     await self._session.run(
@@ -1229,15 +1234,14 @@ class SlurmSshTransport(Transport):
 
     async def _install(
         self,
-        source: Path,
+        snap: EnvSnapshot,
         env_dir: str,
         ready: str,
-        digest: str,
         resources: ProfileResources,
         owner: tuple[str, str],
     ) -> None:
         try:
-            await self._run_install(source, env_dir, ready, digest, resources, owner)
+            await self._run_install(snap, env_dir, ready, resources, owner)
         except BaseException:
             # Only while the lock is still ours: after a reclaim the directory
             # belongs to the new owner's install.
@@ -1250,10 +1254,9 @@ class SlurmSshTransport(Transport):
 
     async def _run_install(
         self,
-        source: Path,
+        snap: EnvSnapshot,
         env_dir: str,
         ready: str,
-        digest: str,
         resources: ProfileResources,
         owner: tuple[str, str],
     ) -> None:
@@ -1264,7 +1267,7 @@ class SlurmSshTransport(Transport):
         else:
             cache = self._pixi_cache_dir
         q_env = shlex.quote(env_dir)
-        archive = await asyncio.to_thread(_env_tar, source)
+        archive = await asyncio.to_thread(_env_tar, snap)
         await self._session.run(
             f"rm -rf {q_env} && mkdir -p {q_env} {shlex.quote(cache)}"
             f" && tar -xf - -C {q_env}",
@@ -1293,7 +1296,7 @@ class SlurmSshTransport(Transport):
             logger.warning(
                 "pixi install failed: %s",
                 tail,
-                extra={"workdir": str(source), "env_hash": digest},
+                extra={"workdir": str(snap.workdir), "env_hash": snap.digest},
             )
             msg = (
                 "pixi install --locked failed for the workflow environment "
@@ -1303,7 +1306,7 @@ class SlurmSshTransport(Transport):
         marked = await self._session.run(
             f"{_owns(*owner)} && cat > {shlex.quote(ready)}",
             check=False,
-            stdin=digest.encode(),
+            stdin=snap.digest.encode(),
         )
         if marked.exit_status != 0:
             msg = "the environment install lock was reclaimed by another install"

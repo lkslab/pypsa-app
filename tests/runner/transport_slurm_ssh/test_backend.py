@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import shutil
 import subprocess
+import tarfile
 import time
 from typing import TYPE_CHECKING
 
@@ -21,7 +23,8 @@ from runner.errors import (
     WorkdirBusyError,
 )
 from runner.models import JobCreate
-from runner.pixi import PIXI_VERSION, lock_hash
+from runner.pixi import PIXI_VERSION, lock_hash, read_env
+from runner.transports import slurm_ssh
 from runner.transports.slurm_ssh import (
     REASON_PIXI_BOOTSTRAP_FAILED,
     ProfileError,
@@ -214,6 +217,27 @@ async def test_ensure_env_waits_for_another_writers_ready(
     assert ref.hash == rig.hash
     assert rig.sruns == []
     assert lock.is_dir()
+
+
+async def test_ensure_env_ships_the_bytes_it_hashed_when_the_lock_changes(
+    make_transport: Callable[..., SlurmSshTransport], rig: EnvRig
+) -> None:
+    rig.place_pixi()
+    original = (rig.workdir / "pixi.lock").read_bytes()
+    transport = make_transport()
+    take_lock = transport._take_lock
+
+    async def rewriting(lock_path: str, token: str) -> bool:
+        (rig.workdir / "pixi.lock").write_text("version: 99\n")
+        return await take_lock(lock_path, token)
+
+    transport._take_lock = rewriting  # type: ignore[method-assign]
+
+    ref = await transport.ensure_env(str(rig.workdir))
+
+    assert ref.hash == rig.hash
+    assert (rig.remote_root / "envs" / ref.hash / "pixi.lock").read_bytes() == original
+    assert (rig.env_dir / "ready").read_text() == ref.hash
 
 
 async def test_ensure_env_reclaims_a_lock_older_than_the_deadline(
@@ -536,6 +560,36 @@ async def test_ensure_env_sends_lock_files_byte_for_byte(
     await make_transport().ensure_env(str(rig.workdir))
 
     assert (rig.env_dir / "pixi.lock").read_bytes() == data
+
+
+def test_env_tar_lists_lock_files_then_sorted_dependencies(rig: EnvRig) -> None:
+    (rig.workdir / "pixi.toml").write_text(
+        '[pypi-dependencies]\nx = { path = "vendor/x" }\n'
+        'y = { path = "vendor/y.whl" }\n'
+    )
+    (rig.workdir / "vendor" / "x" / "src").mkdir(parents=True)
+    (rig.workdir / "vendor" / "x" / "src" / "x.py").write_bytes(b"a = 1\n")
+    (rig.workdir / "vendor" / "x" / "b.txt").write_bytes(b"b\xff\n")
+    (rig.workdir / "vendor" / "y.whl").write_bytes(b"\x00wheel\r\n")
+    snap = read_env(rig.workdir)
+    assert snap is not None
+
+    archive = slurm_ssh._env_tar(snap)
+
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        members = tar.getmembers()
+        names = [m.name for m in members]
+        assert names == [
+            "pixi.lock",
+            "pixi.toml",
+            "vendor/x/b.txt",
+            "vendor/x/src/x.py",
+            "vendor/y.whl",
+        ]
+        for member in members:
+            extracted = tar.extractfile(member)
+            assert extracted is not None
+            assert extracted.read() == (rig.workdir / member.name).read_bytes()
 
 
 async def test_ensure_env_extracts_the_path_dependency_tree(

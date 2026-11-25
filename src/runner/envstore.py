@@ -17,9 +17,9 @@ from runner.errors import EnvBusyError, EnvInstallError, ExecutorError, NoLockfi
 from runner.pixi import (
     ENV_READY_FILE,
     REASON_NO_LOCKFILE,
+    EnvSnapshot,
     PixiLayout,
-    env_files,
-    lock_hash,
+    read_env,
 )
 
 logger = logging.getLogger(__name__)
@@ -77,22 +77,19 @@ class EnvStore:
         self._install_timeout = install_timeout
 
     async def ensure_env(self, workdir: str) -> EnvRef:
-        source = Path(workdir)
         # Refuses a planted symlink, whose target would land in the shared store.
-        digest = await asyncio.to_thread(lock_hash, source)
-        if digest is None:
+        snap = await asyncio.to_thread(read_env, Path(workdir))
+        if snap is None:
             raise NoLockfileError(REASON_NO_LOCKFILE)
+        digest = snap.digest
         envs = Path(self._layout.envs_dir)
         env_dir = envs / digest
         ready = env_dir / ENV_READY_FILE
         lock = envs / f"{digest}.lock"
 
         async def finish() -> EnvRef:
-            await asyncio.to_thread(discard_project_env, source)
-            manifest = env_dir / "pixi.toml"
-            if not await asyncio.to_thread(manifest.is_file):
-                manifest = env_dir / "pyproject.toml"
-            return EnvRef(hash=digest, manifest_path=str(manifest))
+            await asyncio.to_thread(discard_project_env, snap.workdir)
+            return EnvRef(hash=digest, manifest_path=str(env_dir / snap.manifest))
 
         if await asyncio.to_thread(ready.exists):
             return await finish()
@@ -108,7 +105,7 @@ class EnvStore:
             try:
                 # A previous holder may have finished already.
                 if not await asyncio.to_thread(ready.exists):
-                    await self._install(source, env_dir, ready, digest)
+                    await self._install(snap, env_dir, ready)
             finally:
                 await asyncio.to_thread(self._unlock, fd)
             return await finish()
@@ -138,18 +135,16 @@ class EnvStore:
         finally:
             handle.close()
 
-    async def _install(
-        self, source: Path, env_dir: Path, ready: Path, digest: str
-    ) -> None:
+    async def _install(self, snap: EnvSnapshot, env_dir: Path, ready: Path) -> None:
         try:
-            await self._run_install(source, env_dir)
-            await asyncio.to_thread(ready.write_text, digest)
+            await self._run_install(snap, env_dir)
+            await asyncio.to_thread(ready.write_text, snap.digest)
         except BaseException:
             await asyncio.to_thread(_rmtree, env_dir)
             raise
 
-    async def _run_install(self, source: Path, env_dir: Path) -> None:
-        await asyncio.to_thread(self._prepare, source, env_dir)
+    async def _run_install(self, snap: EnvSnapshot, env_dir: Path) -> None:
+        await asyncio.to_thread(self._prepare, snap, env_dir)
         result = await collect(
             self._executor,
             Call(
@@ -176,15 +171,17 @@ class EnvStore:
             logger.warning(
                 "pixi install failed: %s",
                 tail,
-                extra={"workdir": str(source), "env_hash": env_dir.name},
+                extra={"workdir": str(snap.workdir), "env_hash": env_dir.name},
             )
             msg = f"pixi install --locked failed for the workflow environment ({how})"
             raise EnvInstallError(msg)
 
     @staticmethod
-    def _prepare(source: Path, env_dir: Path) -> None:
+    def _prepare(snap: EnvSnapshot, env_dir: Path) -> None:
         _rmtree(env_dir)
         env_dir.mkdir(parents=True)
-        for name in env_files(source):
-            (env_dir / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source / name, env_dir / name)
+        for f in snap.files:
+            target = env_dir / f.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(f.data)
+            target.chmod(f.mode)
