@@ -2,6 +2,7 @@
 
 import os
 import stat
+import threading
 import uuid
 from pathlib import Path
 
@@ -212,6 +213,37 @@ def test_resolve_returns_the_resolved_cache_target_not_the_link(store_env) -> No
     assert resolved == cache_file.resolve()
     assert resolved != link
     assert not resolved.is_symlink()
+
+
+def test_resolve_survives_a_store_link_landing_mid_resolution(store_env) -> None:
+    """A store link a concurrent fill swaps in mid-resolution is not an escape."""
+    _db, _user, project = store_env
+    blob = store_dir() / "objects" / "ab" / "abc123"
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"new")
+    leaf = put_file(project, "results/a.nc", b"new")
+    plain, linked = leaf.with_name(".plain"), leaf.with_name(".linked")
+    stop = threading.Event()
+
+    def flip() -> None:
+        while not stop.is_set():
+            linked.symlink_to(blob)
+            linked.replace(leaf)
+            plain.write_bytes(b"new")
+            plain.replace(leaf)
+
+    flipper = threading.Thread(target=flip)
+    flipper.start()
+    try:
+        resolved = {
+            resolve_visible(project, "results/a.nc", must_exist=False)
+            for _ in range(2000)
+        }
+    finally:
+        stop.set()
+        flipper.join()
+
+    assert resolved <= {blob.resolve(), leaf}
 
 
 def test_resolve_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
