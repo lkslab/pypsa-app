@@ -186,10 +186,10 @@ def _dep_files(workdir: Path, root: Path, dep: str) -> list[str]:
     found: list[str] = []
     for current, dirs, names in os.walk(base):
         here = Path(current)
+        dirs[:] = [d for d in dirs if d not in _SKIPPED_DIRS and not d.startswith(".")]
         for name in dirs:
             if (here / name).is_symlink():
                 _regular(here / name, root)
-        dirs[:] = [d for d in dirs if d not in _SKIPPED_DIRS and not d.startswith(".")]
         found.extend(_regular(here / n, root) for n in names)
     return found
 

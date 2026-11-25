@@ -137,6 +137,41 @@ def test_read_env_refuses_a_symlink_in_a_path_dependency(tmp_path: Path):
         read_env(tmp_path)
 
 
+def test_read_env_refuses_a_symlinked_directory_in_a_path_dependency(tmp_path: Path):
+    plugin = _vendored(tmp_path)
+    plugin.mkdir(parents=True)
+    (plugin / "m.py").write_text("x = 1\n")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "secret").write_text("key")
+    (plugin / "lib").symlink_to(elsewhere)
+
+    with pytest.raises(
+        EnvInstallError,
+        match=r"vendor/x/lib in the workflow is a symlink; refusing to install from it",
+    ):
+        read_env(tmp_path)
+
+
+@pytest.mark.parametrize("name", [".venv", ".pixi", "__pycache__"])
+def test_read_env_ignores_a_symlinked_skipped_directory(tmp_path: Path, name: str):
+    plugin = _vendored(tmp_path)
+    (plugin / "src").mkdir(parents=True)
+    (plugin / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    (plugin / "src" / "m.py").write_text("x = 1\n")
+    baseline = read_env(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "f").write_text("outside")
+    (plugin / name).symlink_to(elsewhere)
+    (plugin / "src" / name).symlink_to(elsewhere)
+
+    snapshot = read_env(tmp_path)
+
+    assert [f.name for f in snapshot.files] == [f.name for f in baseline.files]
+    assert snapshot.digest == baseline.digest
+
+
 def test_read_env_ships_nothing_more_for_the_workdir_itself(tmp_path: Path):
     _vendored(tmp_path, ".")
     (tmp_path / "results").mkdir()
