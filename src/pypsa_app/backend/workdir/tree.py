@@ -163,21 +163,26 @@ def resolve_visible(project: Project, rel_path: str, *, must_exist: bool) -> Pat
         raise NotFoundError(msg)
 
     leaf = candidate.parent.resolve() / candidate.name
-    if leaf.is_symlink():
-        target = leaf.resolve()
+    target = leaf.resolve()
+    if target != leaf:
         if _is_link_root(target):
             if must_exist and not target.exists():
                 msg = f"File not found: {leaf.name}"
                 raise NotFoundError(msg)
             return target
+        path = validate_path(target, base_dir=root, must_exist=must_exist)
     else:
         raw_target = guest_symlink_target(leaf)
         if raw_target is not None:
             return _resolve_pseudo_symlink(
                 root, leaf, raw_target, must_exist=must_exist
             )
+        # No second resolve, it would follow a store link a concurrent fill placed.
+        path = leaf
+        if must_exist and not path.exists():
+            msg = f"File not found: {path.name}"
+            raise NotFoundError(msg)
 
-    path = validate_path(candidate, base_dir=root, must_exist=must_exist)
     hidden = path.relative_to(root.resolve()).parts
     if any(part.startswith(".") for part in hidden):
         msg = f"File not found: {path.name}"

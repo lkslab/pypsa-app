@@ -432,6 +432,30 @@ async def test_a_bundle_run_awaiting_its_verdict_does_not_expire_at_the_deadline
     assert monitor.state == MonitorState.ARMED
 
 
+async def test_a_study_run_row_without_a_verdict_stays_armed_past_the_deadline(
+    db: Session,
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(
+        db,
+        project=project,
+        status=RunStatus.FAILED,
+        study_id=study_for(db, session).id,
+    )
+    add_study_run(db, session, run, verdict=None)
+    monitor = arm_run(db, session, run)
+    monitor.deadline = utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    await evaluate_monitors(MemorySessionLog())
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+    assert monitor.outcome is None
+
+
 # --- early wake on the first failed job ------------------------------------
 
 
@@ -484,6 +508,27 @@ async def test_a_second_tick_stamps_nothing_more(db: Session) -> None:
     assert monitor.early_fired_at == first
     assert _monitor_rows(db, run) == [monitor]
     assert db.scalar(select(func.count()).select_from(Job)) == 1
+
+
+async def test_a_failed_job_past_the_deadline_stamps_and_expires_in_one_tick(
+    db: Session,
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    monitor = arm_run(db, session, run)
+    monitor.deadline = utcnow() - timedelta(seconds=1)
+    db.commit()
+    fail_job(db, run)
+
+    await evaluate_monitors(MemorySessionLog())
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.EXPIRED
+    assert monitor.outcome == {"expired": True, "status": "RUNNING"}
+    assert monitor.early_fired_at is not None
+    assert monitor.settled_at is not None
 
 
 async def test_the_terminal_status_fires_the_row_after_the_early_wake(

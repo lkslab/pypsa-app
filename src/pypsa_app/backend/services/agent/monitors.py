@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
@@ -267,18 +268,25 @@ def json_safe(outcome: dict[str, Any]) -> dict[str, Any]:
     return cast("dict[str, Any]", json.loads(json.dumps(outcome, default=str)))
 
 
+def _settle(
+    monitor: AgentMonitor,
+    state: MonitorState,
+    outcome: dict[str, Any],
+    now: datetime,
+) -> None:
+    monitor.state = state
+    monitor.outcome = json_safe(outcome)
+    monitor.settled_at = now
+
+
 def clear_monitor(
     monitor: AgentMonitor, outcome: dict[str, Any], now: datetime
 ) -> None:
-    monitor.state = MonitorState.CLEARED
-    monitor.outcome = json_safe(outcome)
-    monitor.settled_at = now
+    _settle(monitor, MonitorState.CLEARED, outcome, now)
 
 
 def _fire(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None:
-    monitor.state = MonitorState.FIRED
-    monitor.outcome = json_safe(outcome)
-    monitor.settled_at = now
+    _settle(monitor, MonitorState.FIRED, outcome, now)
 
 
 def _maybe_expire(
@@ -288,9 +296,7 @@ def _maybe_expire(
     outcome text.
     """
     if monitor.deadline is not None and monitor.deadline <= now:
-        monitor.state = MonitorState.EXPIRED
-        monitor.outcome = json_safe({"expired": True, **current})
-        monitor.settled_at = now
+        _settle(monitor, MonitorState.EXPIRED, {"expired": True, **current}, now)
 
 
 def _stamp_early(db: Session, monitor: AgentMonitor, now: datetime) -> None:
@@ -363,6 +369,63 @@ def _delivery_holds(
     return now < study_run.settled_at + DELIVERY_WAIT
 
 
+@dataclass(frozen=True)
+class RunDecision:
+    """What one evaluate pass writes to a run monitor, None ``state`` staying armed."""
+
+    state: MonitorState | None
+    outcome: dict[str, Any] = field(default_factory=dict)
+    stamp_early: bool = False
+
+
+_STAY = RunDecision(None)
+
+
+def decide_run(  # noqa: PLR0911 one return per transition rule
+    run: Run | None,
+    study_run: StudyRun | None,
+    monitor: AgentMonitor,
+    now: datetime,
+    records: Callable[[], list[dict[str, Any]]],
+    failed_job: Callable[[], bool],
+) -> RunDecision:
+    """The transition of an armed run monitor, without writing anything.
+
+    ``records`` is read only for a passing study run with verify paths, and
+    ``failed_job`` only while the early wake is unstamped, each at most once.
+    """
+    if run is None:
+        return RunDecision(MonitorState.CLEARED, {"status": "deleted"})
+    if run.status is RunStatus.CANCELLED:
+        return RunDecision(MonitorState.CLEARED, {"status": "CANCELLED"})
+    if run.status in RUN_FIRE_STATUSES:
+        # The settle job writes a verdict or a give-up row at its cap, so never expire.
+        if run.study_id is not None and (
+            study_run is None or study_run.verdict is None
+        ):
+            return _STAY
+        outcome: dict[str, Any] = {
+            "status": run.status.value,
+            "exit_code": run.exit_code,
+            "status_reason": run.status_reason,
+        }
+        if study_run is not None and study_run.verdict == "pass" and study_run.verify:
+            # A pass holds for its verify records to convert.
+            read = records()
+            if _delivery_holds(monitor, study_run, read, now):
+                return _STAY
+            outcome["records"] = read
+        return RunDecision(MonitorState.FIRED, outcome)
+    stamp = monitor.early_fired_at is None and failed_job()
+    if monitor.deadline is not None and monitor.deadline <= now:
+        return RunDecision(
+            MonitorState.EXPIRED,
+            {"expired": True, "status": run.status.value},
+            stamp_early=stamp,
+        )
+    return RunDecision(None, stamp_early=stamp)
+
+
 def _apply_run_decision(
     db: Session,
     monitor: AgentMonitor,
@@ -371,49 +434,37 @@ def _apply_run_decision(
     listing: Listing,
 ) -> None:
     run = db.get(Run, monitor.subject_id)
-    if run is None:
-        clear_monitor(monitor, {"status": "deleted"}, now)
-        return
-    if run.status is RunStatus.CANCELLED:
-        clear_monitor(monitor, {"status": "CANCELLED"}, now)
-        return
-    if run.status in RUN_FIRE_STATUSES:
-        # A study run's verdict is written by its settle job, so wait for it.
-        study_run = None if run.study_id is None else db.get(StudyRun, run.id)
-        if run.study_id is None or (
-            study_run is not None and study_run.verdict is not None
-        ):
-            outcome: dict[str, Any] = {
-                "status": run.status.value,
-                "exit_code": run.exit_code,
-                "status_reason": run.status_reason,
-            }
-            if (
-                study_run is not None
-                and study_run.verdict == "pass"
-                and study_run.verify
-            ):
-                # A pass holds for its verify records to convert.
-                records = _delivery_records(db, run, study_run, listings, listing)
-                if _delivery_holds(monitor, study_run, records, now):
-                    return
-                outcome["records"] = records
-            _fire(monitor, outcome, now)
-            return
-        # Only the verdict row is missing, and the settle job's attempts cap
-        # writes a give-up row, so stay armed rather than expire.
-        return
-    if monitor.early_fired_at is None:
-        failed = db.scalar(
-            select(
-                exists().where(
-                    RunJob.run_id == run.id, RunJob.status == RunJobStatus.FAILED
+    study_run = (
+        db.get(StudyRun, run.id)
+        if run is not None and run.study_id is not None
+        else None
+    )
+
+    def records() -> list[dict[str, Any]]:
+        # Only called on a fire-status study run, so both rows exist.
+        return _delivery_records(
+            db, cast("Run", run), cast("StudyRun", study_run), listings, listing
+        )
+
+    def failed_job() -> bool:
+        live = cast("Run", run)
+        return bool(
+            db.scalar(
+                select(
+                    exists().where(
+                        RunJob.run_id == live.id, RunJob.status == RunJobStatus.FAILED
+                    )
                 )
             )
         )
-        if failed:
-            _stamp_early(db, monitor, now)
-    _maybe_expire(monitor, {"status": run.status.value}, now)
+
+    decision = decide_run(run, study_run, monitor, now, records, failed_job)
+    if decision.stamp_early:
+        _stamp_early(db, monitor, now)
+    if decision.state is MonitorState.CLEARED:
+        clear_monitor(monitor, decision.outcome, now)
+    elif decision.state is not None:
+        _settle(monitor, decision.state, decision.outcome, now)
 
 
 def _apply_clone_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
