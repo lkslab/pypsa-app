@@ -106,6 +106,9 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 ## Tests
 
 - Plain `pytest` skips the `integration`, `eval`, `scale` and `benchmark` markers; `-m` re-selects one.
+- `tools/testbench` (simulated-user evals plus an OTLP trace console) is its own uv project
+  that drives the app over HTTP only and never imports `pypsa_app`. Run its gates from inside
+  it (README there). A route or schema change updates its client in the same PR.
 - Parametrize ids are deterministic (no `uuid4()`); tests sharing an external resource carry the
   same `pytest.mark.xdist_group`.
 - `BOOTSTRAP_USER` (`tests/integration/conftest.py`) and `E2E_USER` (`e2e/helpers/api.ts`) hold

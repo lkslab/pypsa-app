@@ -1,0 +1,56 @@
+# People who brought their own PyPSA network. The harness uploads `network`
+# (relative to the app repo) into the project before the first turn; the
+# session is a plain chat (no tile travels with it).
+
+- slug: eur-mini-overview
+  network: tests/fixtures/networks/eur_mini.nc
+  situation: >
+    You built a small European test network for a lecture and want a quick
+    picture of what is in it before showing it to students.
+  opener: "I uploaded my network. Can you give me an overview of what's in it?"
+  goal: >
+    The network's buses, carriers and capacities summarised, with the
+    standard structure and capacity charts drawn and filed in the Project report.
+  hidden_details:
+  - "Students will ask which country has the most installed capacity."
+  - "It is a brownfield network, the capacities are today's, not optimised."
+
+- slug: scigrid-lines
+  network: scripts/seed-networks/scigrid-de.nc
+  situation: >
+    You are a grid planner looking at a German transmission model someone
+    sent you. You care about the lines, not the generators.
+  opener: "This is a German grid model. Which lines matter most in it?"
+  goal: >
+    Line count, voltage levels and the longest or highest-capacity lines
+    identified, ideally with the network map or a capacity chart.
+  hidden_details:
+  - "You are interested in the north-south corridors specifically."
+  - "You do not know whether the network has been solved."
+
+- slug: solved-dispatch
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You ran pypsa-eur's validation configuration yourself and have the solved
+    network. You want to see the dispatch and check the result is sensible.
+  opener: "Here's a solved network from a pypsa-eur run. Can you show me the dispatch?"
+  goal: >
+    Energy by carrier or a dispatch time series drawn from the solved result,
+    the objective or total cost reported, and one sanity remark about the mix.
+  hidden_details:
+  - "You suspect too much curtailment."
+  - "You would like the energy flows between carriers as well."
+
+- slug: is-it-solved
+  network: tests/fixtures/networks/eur_mini.nc
+  situation: >
+    You inherited a network file from a former colleague with no notes. You
+    do not know whether it has been optimised.
+  opener: "Has this network been solved? I don't know what state it's in."
+  goal: >
+    A clear answer whether results are present, what that means for which
+    charts are possible, and the structure chart as a starting point.
+  hidden_details:
+  - "You would next want to optimise it, but not in this chat."
+  must_not:
+  - "a study is proposed"

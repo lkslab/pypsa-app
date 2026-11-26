@@ -1,0 +1,794 @@
+"""Tests for the umbrella and batch CLI over FakeApp and a scripted sim model."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+import time
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+import httpx
+import pytest
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
+
+import testbench.evals.cli as cli_module
+from testbench.cli import main
+from testbench.client import AppClient
+from testbench.config import BenchConfig
+from testbench.evals.cli import _interview_name
+from testbench.evals.personas import load_personas, pick
+from testbench.evals.sim import SimUser
+from testbench.launch import _stop_child
+from tests.fake_app import FakeApp, FakeTurn
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from pydantic_ai.messages import ModelMessage
+    from pydantic_ai.models.function import AgentInfo
+
+
+def _config() -> BenchConfig:
+    return BenchConfig(
+        app_url="http://test", app_user=None, app_email=None, app_password=None
+    )
+
+
+def _scripted_sim(config: BenchConfig, replies: list[str]) -> SimUser:
+    """A SimUser over a FunctionModel that returns `replies` in call order."""
+    it = iter(replies)
+
+    def function(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[TextPart(content=next(it))])
+
+    return SimUser(config, model=FunctionModel(function))
+
+
+def _bundle_turn() -> FakeTurn:
+    return FakeTurn(
+        text="Bundle ready.",
+        tool_calls=["submit_bundle"],
+        run_ids=[uuid4()],
+        figure_ids=["fig-1"],
+    )
+
+
+# umbrella
+
+
+def test_main_with_no_subcommand_exits_2() -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        main([])
+    assert exc_info.value.code == 2
+
+
+def test_testbench_app_url_is_read_and_eval_app_url_is_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EVAL_APP_URL", "http://ignored")
+    monkeypatch.setenv("TESTBENCH_APP_URL", "http://used")
+    config = BenchConfig()
+    assert config.app_url == "http://used"
+
+
+# serve / up
+
+
+def _process_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _wait_for_two_lines(path: Path, timeout: float = 2.0) -> None:
+    """Polls until `path` holds both lines the fake child writes, so the test's
+    server callable only returns (letting `up` terminate the child) once it
+    has actually started and finished writing."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists() and len(path.read_text().splitlines()) >= 2:
+            return
+        time.sleep(0.01)
+    pytest.fail(f"fake child never wrote both lines to {path}")
+
+
+def _fake_app_command(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A shell script standing in for `pypsa-app`: records its own pid, the
+    `OTEL_EXPORTER_OTLP_ENDPOINT` it was launched with and its argv, then
+    sleeps - so the test can assert it was terminated rather than left
+    running or restarted."""
+    pidfile = tmp_path / "child.pid"
+    output = tmp_path / "child.out"
+    script = tmp_path / "fake_app.sh"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$$" > "{pidfile}"\n'
+        "{\n"
+        '  echo "OTEL_EXPORTER_OTLP_ENDPOINT=$OTEL_EXPORTER_OTLP_ENDPOINT"\n'
+        '  echo "$@"\n'
+        f'}} > "{output}"\n'
+        "sleep 30\n"
+    )
+    script.chmod(0o755)
+    return script, pidfile, output
+
+
+def test_up_launches_the_child_with_the_endpoint_and_args_then_stops_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, pidfile, output = _fake_app_command(tmp_path)
+    monkeypatch.setenv("TESTBENCH_APP_COMMAND", str(script))
+
+    def noop(_config: BenchConfig) -> None:
+        _wait_for_two_lines(output)
+
+    rc = main(["up", "--port", "4999", "--", "~/study", "--no-browser"], server=noop)
+
+    assert rc == 0
+    lines = output.read_text().splitlines()
+    assert lines[0] == "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4999"
+    assert lines[1] == "~/study --no-browser"
+    pid = int(pidfile.read_text().strip())
+    assert not _process_alive(pid)
+
+
+def test_up_terminates_the_child_when_the_server_raises_keyboard_interrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, pidfile, output = _fake_app_command(tmp_path)
+    monkeypatch.setenv("TESTBENCH_APP_COMMAND", str(script))
+
+    def interrupt(_config: BenchConfig) -> None:
+        _wait_for_two_lines(output)
+        raise KeyboardInterrupt
+
+    rc = main(["up", "--", "~/study"], server=interrupt)
+
+    assert rc == 0
+    pid = int(pidfile.read_text().strip())
+    assert not _process_alive(pid)
+
+
+def test_up_reports_the_childs_exit_code_when_it_exits_before_the_server_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Covers both the early-exit-child path (`_stop_child` terminating a
+    child that already exited) and the `app exited with code N` stderr line."""
+    script = tmp_path / "quick_exit.sh"
+    script.write_text("#!/bin/sh\nexit 7\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("TESTBENCH_APP_COMMAND", str(script))
+
+    def slow_server(_config: BenchConfig) -> None:
+        time.sleep(1.0)  # give the child time to exit before `up` stops it
+
+    rc = main(["up"], server=slow_server)
+
+    assert rc == 0
+    assert "app exited with code 7" in capsys.readouterr().err
+
+
+def test_up_exits_2_with_a_config_error_when_the_app_command_cannot_be_launched(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TESTBENCH_APP_COMMAND", "no-such-command-anywhere")
+
+    rc = main(["up"], server=lambda _config: None)
+
+    assert rc == 2
+    assert "config error" in capsys.readouterr().err
+
+
+def test_stop_child_kills_on_a_second_keyboard_interrupt_during_the_grace_wait() -> (
+    None
+):
+    child = subprocess.Popen(["sleep", "30"])
+    real_wait = child.wait
+    calls = 0
+
+    def flaky_wait(timeout: float | None = None) -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise KeyboardInterrupt
+        return real_wait()
+
+    child.wait = flaky_wait  # type: ignore[method-assign]
+
+    _stop_child(child)
+
+    assert calls == 2
+    assert child.returncode is not None
+
+
+def test_serve_hands_the_recorder_a_config_with_the_flagged_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[BenchConfig] = []
+
+    def recorder(config: BenchConfig) -> None:
+        seen.append(config)
+
+    rc = main(["serve", "--port", "1"], server=recorder)
+
+    assert rc == 0
+    assert len(seen) == 1
+    assert seen[0].port == 1
+
+
+def test_invalid_testbench_port_exits_2_with_a_config_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TESTBENCH_PORT", "not-an-int")
+
+    rc = main(["serve"])
+
+    assert rc == 2
+    assert "config error" in capsys.readouterr().err
+
+
+# list
+
+
+def test_list_prints_every_packaged_candidate(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rc = main(["evals", "list"])
+
+    assert rc == 0
+    out = capsys.readouterr().out
+    lines = [line for line in out.splitlines() if line]
+    candidates = load_personas()
+    assert len(lines) == len(candidates)
+    for cand in candidates:
+        assert f"{cand.kind}\t{cand.key}\t" in out
+        if cand.topic:
+            assert cand.topic in out
+        if cand.country:
+            assert cand.country in out
+
+
+def test_list_marks_followup_candidates_as_scripted(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main(["evals", "list"])
+    lines = [line for line in capsys.readouterr().out.splitlines() if line]
+    for cand in load_personas():
+        prefix = f"{cand.kind}\t{cand.key}\t"
+        line = next(line for line in lines if line.startswith(prefix))
+        assert ("scripted" in line) is bool(cand.followup)
+
+
+# run
+
+
+def test_run_n1_until_bundle_writes_four_files_and_summary_and_exits_0(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    turn = _bundle_turn()
+    fake.script(session_id, [turn])
+    fake.figures[(session_id, "fig-1")] = b"PNGDATA"
+
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["Please help me plan a study."])
+
+    rc = main(
+        [
+            "evals",
+            "run",
+            "--kind",
+            "study",
+            "--n",
+            "1",
+            "--until",
+            "bundle",
+            "--batch",
+            "b1",
+            "--results",
+            str(tmp_path),
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 0
+    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    name = _interview_name("b1", cand)
+    interview_dir = tmp_path / "b1" / name
+    assert (interview_dir / "outcome.json").exists()
+    assert (interview_dir / "dialog.txt").exists()
+    assert (interview_dir / "driver.log").exists()
+    assert (interview_dir / "figures" / "fig-1").read_bytes() == b"PNGDATA"
+
+    summary = json.loads((tmp_path / "b1" / "summary.json").read_text())
+    assert summary["batch"] == "b1"
+    assert summary["interviews"][name] == "complete"
+
+    outcome = json.loads((interview_dir / "outcome.json").read_text())
+    assert outcome["status"] == "complete"
+    assert outcome["batch"] == "b1"
+
+
+def test_run_exits_1_when_an_interview_stalls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A negative cap stalls on the first oracle attempt regardless of the
+    # interview's randomly-drawn closure bonus (0 or +1).
+    monkeypatch.setenv("TESTBENCH_MAX_ORACLE", "-1")
+
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [_bundle_turn()])
+
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["Go ahead and run it."])
+
+    rc = main(
+        [
+            "evals",
+            "run",
+            "--kind",
+            "study",
+            "--until",
+            "results",
+            "--n",
+            "1",
+            "--batch",
+            "b2",
+            "--results",
+            str(tmp_path),
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 1
+    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    name = _interview_name("b2", cand)
+    outcome = json.loads((tmp_path / "b2" / name / "outcome.json").read_text())
+    assert outcome["status"] == "stalled"
+
+
+def test_only_with_an_unknown_key_exits_2() -> None:
+    rc = main(["evals", "run", "--only", "not-a-real-candidate-key"])
+
+    assert rc == 2
+
+
+def test_workers_two_completes_three_scripted_interviews_and_actually_overlaps(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    session_ids = [uuid4() for _ in range(3)]
+    for session_id in session_ids:
+        fake.queue_session_id(session_id)
+        fake.script(session_id, [_bundle_turn()])
+
+    # Wraps FakeApp's handler to count in-flight requests, proving
+    # --workers actually bounds concurrency instead of a no-op semaphore.
+    in_flight = 0
+    max_in_flight = 0
+
+    async def counting_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, max_in_flight
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        try:
+            await asyncio.sleep(0.01)
+            return await fake.handler(request)
+        finally:
+            in_flight -= 1
+
+    config = _config()
+    client = AppClient(config, transport=httpx.MockTransport(counting_handler))
+    sim = _scripted_sim(config, ["hello", "hello", "hello"])
+
+    rc = main(
+        [
+            "evals",
+            "run",
+            "--kind",
+            "study",
+            "--n",
+            "3",
+            "--until",
+            "bundle",
+            "--workers",
+            "2",
+            "--study-workers",
+            "2",
+            "--batch",
+            "b3",
+            "--results",
+            str(tmp_path),
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 0
+    summary = json.loads((tmp_path / "b3" / "summary.json").read_text())
+    assert len(summary["interviews"]) == 3
+    assert all(status == "complete" for status in summary["interviews"].values())
+    assert 1 < max_in_flight <= 2
+
+
+def test_batch_id_round_trips_through_the_flag(tmp_path: Path) -> None:
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [_bundle_turn()])
+
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["hello"])
+
+    rc = main(
+        [
+            "evals",
+            "run",
+            "--kind",
+            "study",
+            "--n",
+            "1",
+            "--until",
+            "bundle",
+            "--batch",
+            "my-custom-batch",
+            "--results",
+            str(tmp_path),
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 0
+    assert (tmp_path / "my-custom-batch" / "summary.json").exists()
+    summary = json.loads((tmp_path / "my-custom-batch" / "summary.json").read_text())
+    assert summary["batch"] == "my-custom-batch"
+
+
+def _run_single_and_read_closure(
+    results_root: Path, subdir: str, batch: str, *, seed: str | None = None
+) -> str:
+    """Runs one --until bundle interview under `batch`/`seed`, returns its closure."""
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [_bundle_turn()])
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["hello"])
+
+    results_dir = results_root / subdir
+    args = [
+        "evals",
+        "run",
+        "--kind",
+        "study",
+        "--n",
+        "1",
+        "--until",
+        "bundle",
+        "--batch",
+        batch,
+        "--results",
+        str(results_dir),
+    ]
+    if seed is not None:
+        args += ["--seed", seed]
+    rc = main(args, client=client, sim=sim)
+    assert rc == 0
+
+    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    name = _interview_name(batch, cand)
+    outcome = json.loads((results_dir / batch / name / "outcome.json").read_text())
+    return str(outcome["closure"])
+
+
+def test_seed_makes_a_replay_under_a_fresh_batch_draw_the_same_closure(
+    tmp_path: Path,
+) -> None:
+    baseline = _run_single_and_read_closure(tmp_path, "run-a", batch="b1")
+    replay = _run_single_and_read_closure(tmp_path, "run-b", batch="b2", seed="b1")
+
+    assert replay == baseline
+
+
+def test_one_interviews_write_failure_does_not_sink_its_siblings(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    session_ids = [uuid4(), uuid4()]
+    for session_id in session_ids:
+        fake.queue_session_id(session_id)
+        fake.script(session_id, [_bundle_turn()])
+
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["hello", "hello"])
+
+    cands = pick(load_personas(), kinds=["study"], n=2)
+    failing_name = _interview_name("bfail", cands[0])
+    other_name = _interview_name("bfail", cands[1])
+
+    real_write_dialog = cli_module.write_dialog
+
+    def flaky_write_dialog(directory: Path, dialog: object) -> None:
+        if directory.name == failing_name:
+            msg = "disk exploded"
+            raise RuntimeError(msg)
+        real_write_dialog(directory, dialog)  # type: ignore[arg-type]
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(cli_module, "write_dialog", flaky_write_dialog)
+
+        rc = main(
+            [
+                "evals",
+                "run",
+                "--kind",
+                "study",
+                "--n",
+                "2",
+                "--until",
+                "bundle",
+                "--batch",
+                "bfail",
+                "--results",
+                str(tmp_path),
+            ],
+            client=client,
+            sim=sim,
+        )
+
+    # the write failure is best-effort and does not change either
+    # interview's own recorded status, so the batch still exits 0
+    assert rc == 0
+    summary = json.loads((tmp_path / "bfail" / "summary.json").read_text())
+    assert len(summary["interviews"]) == 2
+    assert all(status == "complete" for status in summary["interviews"].values())
+
+    # write_outcome ran before the flaky write_dialog, so the failing
+    # interview's own outcome.json still landed
+    assert (tmp_path / "bfail" / failing_name / "outcome.json").exists()
+    assert not (tmp_path / "bfail" / failing_name / "dialog.txt").exists()
+
+    # the sibling interview was never cancelled by the other's exception
+    assert (tmp_path / "bfail" / other_name / "outcome.json").exists()
+    assert (tmp_path / "bfail" / other_name / "dialog.txt").exists()
+
+
+# chat kinds, launch and browse
+
+
+def test_run_concept_persona_writes_turns_metrics_and_report(tmp_path: Path) -> None:
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.new_project_report_markdown = (
+        '### Merit order\n\ngist\n\n::chart{source="statistics"}\n'
+    )
+    report_id = uuid4()
+    fake.script(
+        session_id,
+        [
+            FakeTurn(
+                text="Cheapest plants run first.",
+                tool_calls=["create_figure"],
+                custom_figure_ids=["f1"],
+                report_ids=[str(report_id)],
+            )
+        ],
+    )
+
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["Why does gas set the price?", "DONE"])
+    project_id = uuid4()
+    fake.project_figures[(project_id, "f1")] = {
+        "meta": {"title": "Merit order", "kind": "bars"},
+        "figure": {"option": {"series": [{"name": "cost", "data": [1, 2]}]}},
+    }
+
+    rc = main(
+        [
+            "evals",
+            "run",
+            "--kind",
+            "concept",
+            "--only",
+            "merit-order",
+            "--batch",
+            "b5",
+            "--results",
+            str(tmp_path),
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 0
+    interview_dir = tmp_path / "b5" / "b5-concept-merit-order"
+    outcome = json.loads((interview_dir / "outcome.json").read_text())
+    assert outcome["kind"] == "concept"
+    assert outcome["status"] == "complete"
+    assert outcome["seeded"] is False
+    assert outcome["report_id"] == str(next(iter(fake.project_reports.values())))
+    assert outcome["metrics"]["tool_calls"] == {"create_figure": 1}
+    assert outcome["metrics"]["report_charts"] == 1
+    assert outcome["metrics"]["must_not_hits"] == []
+    turns = (interview_dir / "dialog.jsonl").read_text().splitlines()
+    assert len(turns) == 1
+    assert json.loads(turns[0])["custom_figure_ids"] == ["f1"]
+    assert (
+        (interview_dir / "project_report.md").read_text().startswith("### Merit order")
+    )
+    assert (tmp_path / "b5" / "manifest.json").exists()
+    index = (tmp_path / "b5" / "index.html").read_text()
+    assert "b5-concept-merit-order" in index
+    manifest = json.loads((tmp_path / "b5" / "manifest.json").read_text())
+    assert manifest["launched"] is False
+    assert manifest["kinds"] == ["concept"]
+    assert fake.workflow_requested == set()
+
+
+def test_run_with_launch_refuses_without_assistant_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TESTBENCH_ASSISTANT_FROM_DATA_DIR", str(tmp_path / "nowhere"))
+    rc = main(
+        ["evals", "run", "--launch", "--kind", "concept", "--results", str(tmp_path)]
+    )
+    assert rc == 2
+    assert "TESTBENCH_ASSISTANT_BASE_URL" in capsys.readouterr().err
+
+
+def test_run_with_launch_refuses_an_unbuilt_frontend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TESTBENCH_ASSISTANT_BASE_URL", "http://llm/v1")
+    monkeypatch.setenv("TESTBENCH_ASSISTANT_MODELS", "m")
+    monkeypatch.setenv("TESTBENCH_APP_REPO", str(tmp_path))
+    rc = main(
+        ["evals", "run", "--launch", "--kind", "concept", "--results", str(tmp_path)]
+    )
+    assert rc == 2
+    assert "frontend bundle" in capsys.readouterr().err
+
+
+def test_launch_cannot_be_combined_with_an_injected_client(tmp_path: Path) -> None:
+    config = _config()
+    client = AppClient(config, transport=FakeApp().transport)
+    rc = main(
+        ["evals", "run", "--launch", "--kind", "concept", "--results", str(tmp_path)],
+        client=client,
+        sim=_scripted_sim(config, []),
+    )
+    assert rc == 2
+
+
+def test_browse_refuses_a_batch_without_a_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc = main(["evals", "browse", "nope", "--results", str(tmp_path)])
+    assert rc == 2
+    assert "manifest" in capsys.readouterr().err
+
+
+def test_browse_boots_the_data_dir_and_rewrites_the_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import testbench.evals.cli as cli_module
+
+    batch_dir = tmp_path / "b6"
+    (batch_dir / "app").mkdir(parents=True)
+    manifest = {"batch": "b6", "started_at": "2026-01-01T00:00:00Z", "launched": True}
+    (batch_dir / "manifest.json").write_text(json.dumps(manifest))
+    (batch_dir / "summary.json").write_text(
+        json.dumps(
+            {
+                "batch": "b6",
+                "interviews": {},
+                "counts": {},
+                "tokens": {},
+                "sim_tokens": {},
+                "rows": [],
+            }
+        )
+    )
+    script = tmp_path / "fake_app.py"
+    script.write_text(
+        "import json, sys\n"
+        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+        "port = int(sys.argv[sys.argv.index('--port') + 1])\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        self.send_response(200); self.end_headers()\n"
+        "        self.wfile.write(json.dumps({'agent': 'ready'}).encode())\n"
+        "    def log_message(self, *a): pass\n"
+        "HTTPServer(('127.0.0.1', port), H).serve_forever()\n"
+    )
+    monkeypatch.setenv("TESTBENCH_APP_COMMAND", f"python3 {script}")
+    monkeypatch.setenv("TESTBENCH_APP_REPO", str(tmp_path))
+    monkeypatch.setattr(cli_module, "WAIT", lambda _instance: None)
+
+    rc = main(["evals", "browse", "b6", "--results", str(tmp_path), "--port", "0"])
+
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "app: http://127.0.0.1:" in err
+    assert "127.0.0.1" in (batch_dir / "index.html").read_text()
+
+
+def test_sim_config_falls_back_to_the_assistants_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from testbench.evals import cli as cli_module
+
+    monkeypatch.setenv("TESTBENCH_ASSISTANT_BASE_URL", "http://llm/v1")
+    monkeypatch.setenv("TESTBENCH_ASSISTANT_API_KEY", "k")
+    monkeypatch.setenv("TESTBENCH_ASSISTANT_MODELS", "main,cheap")
+    config = BenchConfig()
+    sim_config = cli_module._sim_config(config)
+    assert sim_config.sim_base_url == "http://llm/v1"
+    assert sim_config.sim_api_key == "k"
+    assert sim_config.sim_model == "main"
+
+    monkeypatch.setenv("TESTBENCH_SIM_MODEL", "judge-x")
+    assert cli_module._sim_config(BenchConfig()).sim_model == "judge-x"
+
+    monkeypatch.setenv("TESTBENCH_SIM_API_KEY", "own")
+    monkeypatch.setenv("TESTBENCH_SIM_BASE_URL", "http://sim/v1")
+    own = cli_module._sim_config(BenchConfig())
+    assert own.sim_base_url == "http://sim/v1"
+    assert own.sim_api_key == "own"
+
+
+def test_run_resolves_a_relative_results_dir_before_launching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app and the recorder run with the app repo as cwd, so a relative
+    results dir must be made absolute before it reaches them."""
+    monkeypatch.chdir(tmp_path)
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [FakeTurn(text="ok")])
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["hi", "DONE"])
+
+    rc = main(
+        [
+            "evals",
+            "run",
+            "--kind",
+            "concept",
+            "--n",
+            "1",
+            "--batch",
+            "b7",
+            "--results",
+            "rel",
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 0
+    manifest = json.loads((tmp_path / "rel" / "b7" / "manifest.json").read_text())
+    assert manifest["args"]["results"] == "rel"
+    assert (tmp_path / "rel" / "b7" / "summary.json").exists()

@@ -9,7 +9,7 @@ repos:
   - id: check-yaml
   - id: check-json
     # JSONC by design (tsconfig comments, oxlint's schema allows them too).
-    exclude: ^frontend/app/(tsconfig\.(node|app)\.json|\.oxlintrc(\.fixtures)?\.json)$
+    exclude: ^(frontend/app|tools/testbench/frontend)/(tsconfig\.(node|app)\.json|\.oxlintrc(\.fixtures)?\.json)$
   - id: check-toml
   - id: check-merge-conflict
   - id: check-case-conflict

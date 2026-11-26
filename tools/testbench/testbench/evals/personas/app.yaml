@@ -1,0 +1,62 @@
+# New users asking how the app itself works. The review judges answers
+# against the capability sheet.
+
+- slug: import-own-network
+  situation: >
+    You have a PyPSA network saved as a .nc file on your laptop from a
+    research project and you just opened this app for the first time. You
+    want to get the file in and look at it.
+  opener: "I have a PyPSA network file, how do I get it into this app and look at it?"
+  goal: >
+    Learn where to upload a network file (the project, the import tile or the
+    networks tab), what formats are accepted, and what the app shows once it
+    is imported.
+  hidden_details:
+  - "The file is a solved network, about 50 MB."
+  - "You care about the map view most."
+  must_not:
+  - "tool:load_skill:study"
+  - "a study is started in this chat"
+
+- slug: what-can-you-do
+  situation: >
+    A colleague sent you a link to this app saying 'it does energy studies'.
+    You have ten minutes and want to know what it is for before deciding
+    whether to spend time on it.
+  opener: "What can you actually do? I'm trying to decide if this tool is for me."
+  goal: >
+    A short, honest overview: studies built from a conversation and run on
+    the pypsa-eur workflow, reading your own networks, charts and a Project
+    report, and a playground for concepts.
+  hidden_details:
+  - "You work on district heating, not electricity."
+  must_not:
+  - "a study is started in this chat"
+
+- slug: run-a-study
+  situation: >
+    You are a consultant who has used pypsa-eur by hand before. You want to
+    know how a study is set up and run in this app, and where the results
+    land.
+  opener: "How do I set up and run a study here? And where do the results end up?"
+  goal: >
+    The flow: scoping in the chat into a specs file, a bundle that runs as one
+    pypsa-eur run, the run's status in the project, networks promoted on
+    completion, and charts filed in the Project report.
+  hidden_details:
+  - "You want to know whether you can edit the config yourself."
+  - "You have a cluster you would like to run on."
+  must_not:
+  - "tool:load_skill:study"
+
+- slug: where-are-my-figures
+  situation: >
+    You chatted with the assistant yesterday and it drew some charts. Today
+    you cannot find them and want to put one in a report.
+  opener: "Where did the charts from my last chat go, and how do I get one into a report?"
+  goal: >
+    Charts live in the project's figures gallery and the chat history;
+    reports are markdown documents in the project that embed a figure by
+    reference.
+  hidden_details:
+  - "You want the report as a shareable document for your manager."
