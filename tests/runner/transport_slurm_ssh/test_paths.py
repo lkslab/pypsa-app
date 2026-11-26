@@ -15,6 +15,7 @@ from runner import control
 from runner.errors import (
     TransportError,
 )
+from runner.transports.slurm_envs import RemoteEnvStore
 from tests.runner.transport_slurm_ssh.helpers import JOB_ID, _rctl
 
 if TYPE_CHECKING:
@@ -55,7 +56,7 @@ async def test_tilde_root_resolves_home_once(
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     transport = make_transport(remote_root="~/remote")
 
-    pixi = await transport.pixi_path()
+    pixi = await RemoteEnvStore(transport).pixi_path()
     mirror = await transport.mirror("/hub/project")
 
     assert pixi == f"{tmp_path}/home/remote/.pixi/bin/pixi"

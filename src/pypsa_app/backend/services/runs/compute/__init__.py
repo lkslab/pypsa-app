@@ -249,7 +249,6 @@ def slurm_transport(spec: SlurmSshBackendSpec) -> SlurmSshTransport:
         SshSession(target, control_root),
         remote_root=spec.remote_root,
         profile=spec.profile,
-        pixi_cache_dir=spec.pixi_cache_dir,
         rules=mirror_rules,
         roots=retrieved_roots,
         links=store_link_patterns,

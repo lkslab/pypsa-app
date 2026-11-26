@@ -24,6 +24,8 @@ from tests.runner.transport_slurm_ssh.helpers import JOB_ID, EnvRig, _rctl
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from runner.transports.slurm_envs import RemoteEnvStore
+
 pytestmark = pytest.mark.skipif(
     shutil.which("rsync") is None, reason="rsync is not installed"
 )
@@ -33,7 +35,7 @@ pytestmark = pytest.mark.skipif(
 
 
 async def test_tilde_pixi_cache_dir_resolves_against_the_login_nodes_home(
-    make_transport: Callable[..., SlurmSshTransport],
+    make_envs: Callable[..., RemoteEnvStore],
     rig: EnvRig,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -44,7 +46,7 @@ async def test_tilde_pixi_cache_dir_resolves_against_the_login_nodes_home(
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.chdir(tmp_path)
 
-    await make_transport(pixi_cache_dir="~/pixi-cache").ensure_env(str(rig.workdir))
+    await make_envs(pixi_cache_dir="~/pixi-cache").ensure_env(str(rig.workdir))
 
     (call,) = rig.sruns
     assert f"PIXI_CACHE_DIR={home}/pixi-cache" in call
@@ -53,7 +55,7 @@ async def test_tilde_pixi_cache_dir_resolves_against_the_login_nodes_home(
 
 
 async def test_ensure_env_ready_check_ignores_a_pypsa_app_segment_in_the_root(
-    make_transport: Callable[..., SlurmSshTransport],
+    make_envs: Callable[..., RemoteEnvStore],
     rig: EnvRig,
     tmp_path: Path,
 ) -> None:
@@ -61,10 +63,10 @@ async def test_ensure_env_ready_check_ignores_a_pypsa_app_segment_in_the_root(
     root.mkdir(parents=True)
     rig.remote_root = root
     rig.place_pixi()
-    transport = make_transport(remote_root=str(root))
+    envs = make_envs(remote_root=str(root))
 
-    first = await transport.ensure_env(str(rig.workdir))
-    second = await transport.ensure_env(str(rig.workdir))
+    first = await envs.ensure_env(str(rig.workdir))
+    second = await envs.ensure_env(str(rig.workdir))
 
     assert first == second
     assert len(rig.sruns) == 1

@@ -11,6 +11,7 @@ import pytest
 
 from runner import control
 from runner.models import JobCreate
+from runner.transports.slurm_envs import RemoteEnvStore
 from runner.transports.slurm_ssh import (
     SlurmSshTransport,
 )
@@ -67,6 +68,22 @@ def make_transport(
         }
         kwargs.update(overrides)
         return SlurmSshTransport(session, **kwargs)  # type: ignore[arg-type]
+
+    return _make
+
+
+_STORE_KNOBS = ("pixi_cache_dir", "install_timeout", "pixi_version", "release_base")
+
+
+@pytest.fixture
+def make_envs(
+    make_transport: Callable[..., SlurmSshTransport],
+) -> Callable[..., RemoteEnvStore]:
+    """A `RemoteEnvStore` over `make_transport`, the store's knobs split off."""
+
+    def _make(**overrides: object) -> RemoteEnvStore:
+        knobs = {k: overrides.pop(k) for k in _STORE_KNOBS if k in overrides}
+        return RemoteEnvStore(make_transport(**overrides), **knobs)
 
     return _make
 

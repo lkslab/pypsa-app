@@ -49,6 +49,7 @@ from runner.errors import JobNotFoundError as RunnerJobNotFoundError
 from runner.exechost.client import ExecHostClient
 from runner.models import HealthResponse
 from runner.pixi import PixiLayout
+from runner.transports.slurm_envs import RemoteEnvStore
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -109,7 +110,8 @@ def slurm_backend(
     transport: SlurmSshTransport, spec: SlurmSshBackendSpec
 ) -> ComputeBackend:
     """The `ComputeBackend` for a `slurm-ssh` spec, the transport also its `Mirror`."""
-    shell = ShellBackend(transport, slurm_runner_config(spec), envs=transport)
+    envs = RemoteEnvStore(transport, pixi_cache_dir=spec.pixi_cache_dir)
+    shell = ShellBackend(transport, slurm_runner_config(spec), envs=envs)
     return ComputeAdapter(shell, mirror=transport)
 
 
