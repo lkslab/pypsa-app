@@ -16,8 +16,12 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import RunJobCauseClass
 from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.services.runs.cause import VERDICT_HEADER, cause_line
-from pypsa_app.backend.services.runs.record import TAIL_HEADER, failed_jobs_of
+from pypsa_app.backend.services.runs.cause import cause_line
+from pypsa_app.backend.services.runs.evidence import (
+    starts_with_evidence,
+    starts_with_tail,
+)
+from pypsa_app.backend.services.runs.record import failed_jobs_of
 from pypsa_app.backend.workdir.tree import resolve_workdir_file
 
 if TYPE_CHECKING:
@@ -82,7 +86,7 @@ def failure_line(job: RunJob) -> str | None:
     traceback = job.traceback
     if traceback is None:
         return None
-    if traceback.startswith(TAIL_HEADER):
+    if starts_with_tail(traceback):
         return cause_line(traceback)
     return _exception_line(traceback)
 
@@ -118,7 +122,7 @@ def _last_lines(text: str) -> str | None:
 def _unexplained_entry(project: Project, job: RunJob) -> str:
     text = f"{_job_label(job)}: no exception captured"
     traceback = job.traceback or ""
-    if traceback.startswith((TAIL_HEADER, VERDICT_HEADER)):
+    if starts_with_evidence(traceback):
         stored = _last_lines(traceback)
         if stored is not None:
             rows = "\n".join(f"    {row}" for row in stored.splitlines())

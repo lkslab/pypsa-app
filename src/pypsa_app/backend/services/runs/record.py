@@ -19,10 +19,12 @@ from sqlalchemy import select
 
 from pypsa_app.backend.models import Run, RunJob, RunJobCache, RunJobStatus
 from pypsa_app.backend.schemas.run import RuleAggregate, RunJobResponse, RunJobsResponse
-from pypsa_app.backend.services.runs.cause import (
-    VERDICT_HEADER,
-    SchedulerVerdict,
-    classify,
+from pypsa_app.backend.services.runs.cause import SchedulerVerdict, classify
+from pypsa_app.backend.services.runs.evidence import (
+    join_evidence,
+    render_tail,
+    render_verdict,
+    starts_with_tail,
 )
 from runner.events import (
     SCHEMA_VERSION,
@@ -49,9 +51,6 @@ if TYPE_CHECKING:
 # `finished_at` yet (should not happen for a FAILED job, but never raise
 # over it).
 _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
-
-# Opens every section of a traceback built from rule log tails (`job_logs`).
-TAIL_HEADER = "== tail of "
 
 # A failed attempt writes these fields; a Snakemake retry clears them.
 _ATTEMPT_FIELDS = (
@@ -213,7 +212,7 @@ class _EventProjector:
         if event.traceback or event.sections or event.sacct is not None:
             self._apply_evidence(row, event)
             return
-        if (row.traceback or "").startswith(TAIL_HEADER):
+        if starts_with_tail(row.traceback):
             # A replayed drain: the row already carries its log-tail enrichment.
             self._failed.pop(event.jobid, None)
             return
@@ -251,24 +250,19 @@ class _EventProjector:
         parts: list[str] = []
         if event.traceback:
             parts.append(event.traceback)
-        for section in event.sections:
-            scheduler = (
-                f"scheduler job {event.external_jobid}, "
-                if section.kind == "scheduler-log"
-                else ""
+        parts.extend(
+            render_tail(
+                section.path,
+                section.tail,
+                budget=len(section.tail.encode()),
+                size=section.size,
+                scheduler_log=section.kind == "scheduler-log",
+                scheduler_job_id=event.external_jobid,
             )
-            parts.append(
-                f"{TAIL_HEADER}{section.path} ({scheduler}last "
-                f"{len(section.tail.encode())} of {section.size} bytes) ==\n"
-                f"{section.tail}"
-            )
+            for section in event.sections
+        )
         if verdict is not None:
-            parts.append(
-                f"{VERDICT_HEADER}(sacct job {verdict.job_id}) ==\n"
-                f"State: {verdict.state}\n"
-                f"ExitCode: {verdict.exit_code}\n"
-                f"Reason: {verdict.reason}"
-            )
+            parts.append(render_verdict(verdict))
         result = classify(
             exception=event.exception,
             traceback=event.traceback,
@@ -276,7 +270,7 @@ class _EventProjector:
             verdict=verdict,
         )
         head = event.exception or result.cause
-        row.traceback = "\n".join(parts) if parts else None
+        row.traceback = join_evidence(parts)
         row.cause = result.cause
         row.cause_class = result.cause_class
         row.error_message = f"{head}\n{event.message}" if head else event.message

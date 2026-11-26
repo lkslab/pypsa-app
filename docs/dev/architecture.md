@@ -605,6 +605,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run.
 - `dispatch.py`: Dispatching a new run: a QUEUED row and its job, local or HPC alike.
+- `evidence.py`: Renders and recognises a failed job's stored evidence (`RunJob.traceback`).
 - `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
