@@ -1,0 +1,401 @@
+# testbench
+
+An OTLP trace console for [pypsa-app](https://github.com/PyPSA/pypsa-app), plus its headless
+evals harness. A standalone `uv` project, no dependency on pypsa-app itself: the evals harness
+talks to a running pypsa-app instance over its public HTTP API, and the console receives the
+app's OTLP/HTTP spans into its own SQLite file.
+
+The `testbench.evals` package (exposed as `testbench evals`) drives the assistant through simulated
+users: personas of four kinds (someone who wants a concept explained, someone asking how the
+app works, someone who brought their own network, someone who wants a study run) play an
+interview each against a real session, in parallel, and every interview's dialog, figures,
+Project report and metrics are recorded. A batch can launch its own app instance on its own
+data dir, so every session is afterwards browsable in the app itself (`testbench evals browse`).
+
+## Setup
+
+```bash
+uv sync --extra dev
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy testbench
+```
+
+Python >=3.13, pinned in `.python-version`.
+
+## Configuration
+
+All settings are environment variables with the `TESTBENCH_` prefix, loaded by `testbench.config.BenchConfig`.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `TESTBENCH_APP_URL` | `http://localhost:8000` | Base URL of the pypsa-app instance under test |
+| `TESTBENCH_APP_USER` | unset | Server-mode login only; set all three of user/email/password or none |
+| `TESTBENCH_APP_EMAIL` | unset | |
+| `TESTBENCH_APP_PASSWORD` | unset | |
+| `TESTBENCH_WORKFLOW_URL` | `https://github.com/PyPSA/pypsa-eur` | Workflow repo the harness provisions per project |
+| `TESTBENCH_WORKFLOW_REF` | unset | Optional ref/branch/tag of the workflow repo |
+| `TESTBENCH_ASSISTANT_MODEL` | unset | Session model override; unset uses the instance default |
+| `TESTBENCH_ASSISTANT_BASE_URL` | unset | `--launch`: the OpenAI-compatible endpoint the launched app's assistant is pointed at |
+| `TESTBENCH_ASSISTANT_API_KEY` | unset | `--launch`: its key |
+| `TESTBENCH_ASSISTANT_MODELS` | unset | `--launch`: comma-separated model ids to enable, the first the default |
+| `TESTBENCH_ASSISTANT_FROM_DATA_DIR` | `~/.local/share/pypsa-app` | `--launch` without the three above: the app data dir whose assistant connection is copied (what `pypsa-app` serves by default) |
+| `TESTBENCH_SIM_MODEL` | `claude-sonnet-4-5` | Model driving the simulated user |
+| `TESTBENCH_SIM_BASE_URL` | `https://api.anthropic.com/v1/` | OpenAI-compatible endpoint for the sim model |
+| `TESTBENCH_SIM_API_KEY` | unset | API key for the sim endpoint; unset, a launched batch drives the sim (and the judge) from the assistant's own provider and default model |
+| `TESTBENCH_JUDGE_MODEL` | unset | The review's judge model on the sim endpoint; unset, the sim model |
+| `TESTBENCH_RESULTS_DIR` | `<testbench project>/results` | Where batch outcomes are written (`tools/testbench/results`, whatever the cwd) - gitignored, never committed |
+| `TESTBENCH_TURN_TIMEOUT` | `900` | Seconds to wait for one assistant turn |
+| `TESTBENCH_RUN_TIMEOUT` | `14400` | Seconds to wait for a submitted run to finish |
+| `TESTBENCH_SIM_TIMEOUT` | `240` | Seconds to wait for one sim-user reply |
+| `TESTBENCH_WORKFLOW_TIMEOUT` | `600` | Seconds to wait for project workflow clone |
+| `TESTBENCH_POLL_INTERVAL` | `5` | Seconds between polls (workflow, run, resume) |
+| `TESTBENCH_MAX_TURNS` | `16` | Cap on interview turns before the harness gives up |
+| `TESTBENCH_MAX_ORACLE` | `2` | Cap on oracle/run cycles per interview |
+| `TESTBENCH_TOKEN_CAP` | `4000000` | Cap on consultant input+output tokens per interview |
+| `TESTBENCH_DATA_DIR` | `~/.testbench` | Where the console keeps its SQLite file |
+| `TESTBENCH_HOST` | `127.0.0.1` | Host the receiver/console binds to |
+| `TESTBENCH_PORT` | `4318` | Port the receiver/console binds to |
+| `TESTBENCH_APP_COMMAND` | `uv run pypsa-app` | Command `testbench up`, `testbench evals run --launch` and `testbench evals browse` start the app with, run from `TESTBENCH_APP_REPO` (split with shlex) |
+| `TESTBENCH_APP_REPO` | the repo root | The pypsa-app checkout the app is started from (its `.env` and static bundle) |
+| `TESTBENCH_SCENARIO_RECORD_COMMAND` | `uv run python -m pypsa_app.scenarios` | The app's scenario recorder, run from `TESTBENCH_APP_REPO` against a launched batch's data dir |
+| `TESTBENCH_APP_BOOT_TIMEOUT` | `180` | Seconds to wait for a launched app to answer `/api/v1/version/` |
+
+Auth (`app_user`/`app_email`/`app_password`) is all-or-nothing: a partial set raises at load.
+
+## What the target instance needs
+
+- An assistant model configured (server mode: env-level model config; local mode: instance default).
+- The assistant's knowledge base reachable (fetched in place on first tool use).
+- `pixi` available in the snakedispatch/local-run container, so a run can execute `--until results`.
+- Auth on (server mode) or off (local mode) - the harness works against either, unchanged.
+
+The harness never touches the target's filesystem or database: HTTP only, cookie login in
+server mode, no auth header in local mode. Sessions and projects it creates are evidence and
+are never deleted by the harness.
+
+## CLI
+
+```bash
+uv run testbench evals list [--kind K,...]             # one line per packaged persona
+uv run testbench evals run [--kind K,...] [--only KEY,...] [--n N] [--until bundle|results]
+                        [--workers 4] [--study-workers 1] [--launch | --base-url URL]
+                        [--port P] [--run-concurrency 1] [--keep-up] [--review]
+                        [--no-console] [--console-port P] [--project-id UUID]
+                        [--seed SEED] [--batch ID] [--results DIR]
+uv run testbench evals review BATCH [--only NAME,...] [--judge-model M] [--force] [--base-url URL] [--results DIR]
+uv run testbench evals browse BATCH [--port P] [--mode auto|datadir|scenario] [--open]
+                        [--no-console] [--console-port P] [--results DIR]
+uv run testbench serve [--host HOST] [--port PORT]      # run the console alone
+uv run testbench up [--host HOST] [--port PORT] [-- APP_ARGS...]  # console + a launched app
+```
+
+### Console
+
+`testbench serve` starts the console alone: an OTLP/HTTP receiver plus its read API, listening on
+`TESTBENCH_HOST`/`TESTBENCH_PORT` (default `127.0.0.1:4318`). Point an already-running app at it with
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (or the flagged host/port).
+
+`testbench up [-- APP_ARGS...]` starts the console and, alongside it, launches `TESTBENCH_APP_COMMAND`
+(default `pypsa-app`) with `APP_ARGS` passed through verbatim and
+`OTEL_EXPORTER_OTLP_ENDPOINT` set to the console's own endpoint - e.g.
+`testbench up ~/my-study --no-browser` runs `pypsa-app ~/my-study --no-browser` with its traces
+pointed at the console. `--host`/`--port` override `TESTBENCH_HOST`/`TESTBENCH_PORT` for this
+invocation, for both the console and the endpoint the app is launched with. The app is started
+first, then `up` blocks running the console; on a clean stop or `KeyboardInterrupt` it
+terminates the app (killing it if it hasn't exited within 10s) and reports the app's own exit
+code on stderr. The app is never restarted if it exits early. Exit code: `0` after a clean
+shutdown, `2` on a config error (e.g. an invalid `TESTBENCH_PORT`).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `TESTBENCH_DATA_DIR` | `~/.testbench` | Where the console keeps its SQLite file |
+| `TESTBENCH_HOST` | `127.0.0.1` | Host the receiver/console binds to |
+| `TESTBENCH_PORT` | `4318` | Port the receiver/console binds to |
+| `TESTBENCH_APP_COMMAND` | `uv run pypsa-app` | Command `testbench up` launches to run pypsa-app alongside the console, from `TESTBENCH_APP_REPO` |
+
+### API routes
+
+This phase's routes, all under the console's own base URL:
+
+- `POST /v1/traces` - the OTLP/HTTP trace export endpoint apps send spans to.
+- `GET /api/sessions` - the merged session list (`?batch=`, `?status=` filters).
+- `GET /api/sessions/{session_id}/turns` - a session's turns.
+- `GET /api/sessions/{session_id}/turns/{message_id}/spans` - a turn's span tree.
+- `GET /api/sessions/{session_id}/turns/{message_id}/prompt` - a turn's `PromptDocument`.
+- `GET /api/spans/{span_id}` - one span's detail.
+- `GET /api/prompt-diff?a=&b=` - the diff between two `<session_id>/<message_id>` refs' prompts.
+- `GET /api/sessions/{session_id}/live` - an SSE stream of a session's spans as they arrive.
+
+### Evals
+
+`testbench evals list` prints the packaged persona pool, one line per persona: `kind`, `key`,
+`topic`, `country` (`-` when a kind has none), and `scripted` (a followup-authored late stage)
+or `-`. `--kind` narrows it.
+
+#### Personas
+
+One YAML file per kind under `testbench/evals/personas/`, read in kind order:
+
+| Kind | Who | Setup | Tile | Turn cap |
+|---|---|---|---|---|
+| `concept` | wants an energy-system idea explained | a fresh project | `playground` | 6 |
+| `app` | a new user asking how the app works | a fresh project | none | 6 |
+| `network` | brought a PyPSA network (`network:`, a path under the app repo), wants it read | the file uploaded before the first turn | `import-network` | 10 |
+| `study` | wants a study built and run (the original interview candidates) | the workflow cloned | the topic | `TESTBENCH_MAX_TURNS` |
+
+Every persona has a `situation`, an `opener`, `hidden_details` it reveals only when asked and
+a `goal` the review scores against; `must_not` lists what the assistant should not do, and an
+entry of the form `tool:<name>[:<args substring>]` is also checked mechanically by the metrics
+(`tool:load_skill:study` flags a concept chat that loaded the study skill). `seeded: true`
+makes the opener quote the landing tile's sentence (what a user who clicked the tile sends; a
+study template draws it per variant), `max_turns` sets the cap. A study persona keeps its `topic`,
+`country` and optional `followup`; the others need a `slug`. The sim's instructions come from
+one template per kind (`testbench/evals/sim.py`); every kind ends its interview with the single
+word DONE, a study also says CONFIRMED to the plan.
+
+#### `testbench evals run`
+
+Drives a batch of simulated interviews, chat kinds and studies alike:
+
+- `--kind` restricts to a comma-separated list of kinds; `--only` to persona keys, names
+  (`concept-merit-order`) or topics; an unknown entry is a config error (exit 2). `--n` caps
+  the count, in file order.
+- `--until bundle` (the default) stops each study once its bundle is submitted, without
+  waiting for a run verdict; `--until results` runs it through to the verdict and the open
+  stage (a pypsa-eur run per study, ~45 minutes each on a laptop).
+- `--workers` bounds the concurrent chat interviews, `--study-workers` the concurrent
+  studies; every interview shares one `AppClient` and one `SimUser`.
+- `--launch` boots a fresh local-mode app for the batch (`TESTBENCH_APP_COMMAND` from
+  `TESTBENCH_APP_REPO`, on `--port` or a free one, data dir `results/<batch>/app`, output in
+  `results/<batch>/app.log`, `RUN_CONCURRENCY` from `--run-concurrency`), points its
+  assistant at `TESTBENCH_ASSISTANT_*` (or the connection the app's own data dir holds), switches
+  its SQLite file to WAL and drives the batch against it. The data dir is the batch's
+  evidence: `testbench evals browse` boots the app on it again. `--keep-up` leaves the app
+  serving after the batch until Ctrl-C. `--base-url` instead drives a running app (local or
+  server mode; the default target is `TESTBENCH_APP_URL`), whose own assistant settings are left
+  alone.
+- `--project-id` points every interview at one existing project, skipping per-interview
+  project and workflow creation (used for a workflow cloned out of band).
+- `--batch` names the batch (and its results directory); default `%Y%m%d-%H%M%S` (UTC).
+- `--seed` overrides the batch id in the per-interview seed string only - the results
+  directory still uses `--batch` (or the timestamp), so a replay under a fresh batch id can
+  still draw the same study closures as an earlier one. Default: the batch id itself,
+  matching zygon's convention (see "Porting notes" below).
+- `--review` judges each interview as it finishes (see `testbench evals review`) and posts the
+  review into the app as a report beside the project's Project report; a launched batch
+  also writes `capability.md` first, the judge's ground truth for an `app` persona.
+- A launched batch also runs the console beside the app (`--no-console` to skip it): the
+  app's turn spans are pointed at it, so every turn's trace, prompt and token counts show
+  in the console's Session page while the batch runs, and its span store lives under
+  `results/<batch>/console`, which `browse` serves again. The console listens on
+  `TESTBENCH_PORT` when that is free, else a free port (`--console-port` pins one), and proxies
+  the batch's app. Its Chat tab renders text and tool pills; the app's charts it names and
+  links into the app's figure gallery, since drawing them is the app frontend's job.
+- `--results` overrides `TESTBENCH_RESULTS_DIR` for this invocation.
+
+Exit code: `0` when every interview's status is `complete`, `1` otherwise, `2` on a config
+error (bad `--only` entry, invalid `BenchConfig` env, `--launch` without assistant settings
+or without a built frontend bundle).
+
+#### `testbench evals review BATCH`
+
+An offline pass over a finished batch's evidence files, so an old batch can be re-judged
+with a new rubric or model without an app. For every interview the judge (`TESTBENCH_JUDGE_MODEL`
+on the sim endpoint, temperature 0) reads the persona (situation, goal, hidden details,
+must-nots), the capability sheet, `dialog.jsonl` with every tool call, `project_report.md` with each
+chart's digest (series, points, ranges, empty or not - never the data), the artifacts and
+referee verdicts, and the metrics, then scores one rubric per kind (`testbench/evals/review.py`,
+criteria on anchored 1-5 scales) and writes `review.json` and `review.md`: goal met or not,
+the scores, issues anchored to a turn and a quote, how the hidden details were handled, and a
+short narrative. `--base-url` posts (or, on a re-judge, replaces) each review as a project
+report `Review: <interview>` in that running app. `--only` narrows, `--force` re-judges,
+`--judge-model` overrides the model. `summary.json` and `index.html` gain the goal-met verdict
+and the mean score per interview.
+
+#### `testbench evals browse BATCH`
+
+Boots the app on a finished batch so every session can be opened in the app's own UI: the
+chat with its live charts at `/projects/<id>`, the Project report under the project's
+reports, the figure gallery, the Context tab. The batch's `manifest.json` pins the build that
+produced the data dir; a data dir refuses to boot on a build whose alembic revision differs,
+so `--mode auto` boots the data dir on a matching build and otherwise restores the recorded
+scenarios (`<interview>/scenario/`, written by the app's own recorder at every interview's
+end; runs are not part of a scenario) into `results/<batch>/browse-<sha>/`, saying so.
+`index.html` is rewritten with the live port; `--open` opens it. The console comes up
+beside the app as for a run (`--no-console` to skip it), serving the batch's recorded spans.
+Blocks until Ctrl-C.
+
+### Results layout
+
+```
+results/<batch>/
+├── manifest.json     # the batch: args, kinds, the app build (sha, alembic revision,
+│                     # knowledge pin), assistant and sim models, the port it ran on
+├── app/              # the launched app's data dir (--launch): the browsable evidence
+├── app.log           # its output
+├── console/          # the console's span store for this batch (spans.sqlite)
+├── console.log       # the console's output
+├── index.html        # one row per interview, links into the app
+├── capability.md     # what the app can do, from app_facts.md plus a live instance's tiles,
+│                     # tools and nested agents (--launch with --review)
+├── summary.json      # the batch roll-up, see below
+└── <name>/
+    ├── outcome.json  # this interview's Outcome, metrics included, see below
+    ├── dialog.txt    # the full user/consultant dialog, plain text
+    ├── dialog.jsonl  # one TurnRecord per assistant turn: user text, reply, tool calls
+    │                 # (with agent and parent), figures, tokens, seconds
+    ├── driver.log    # timestamped driver log lines for this interview
+    ├── project_report.md  # the project's Project report, when it holds anything
+    ├── artifacts/    # specs.yaml, bundle.yaml - whichever exist (study)
+    ├── figures/      # session figures by id; project figure bundles as
+    │                 # <id>/{figure,meta,digest}.json
+    ├── persona.json  # the persona as it ran
+    ├── review.json   # the review, with review.md beside it (--review, `evals review`)
+    └── scenario/     # the project recorded as a scenario (--launch)
+```
+
+`<name>` is `<batch>-<persona name>`: `<kind>-<key>` for a chat kind,
+`<key>-<country, lowercase>` for a study - the same name the interview's session and its
+`eval-<name>` project are created under, so the app's project list reads as the batch index.
+
+### Outcome schema (`outcome.json`)
+
+One `testbench.evals.outcome.Outcome` per interview:
+
+| Field | Meaning |
+|---|---|
+| `name`, `batch`, `kind`, `key`, `topic`, `country`, `tile` | Identity - `key` is the persona's slug (a study's topic when it has none), `tile` the landing tile the session opened from |
+| `assistant_model` | The session's model, if the instance reports a non-default one |
+| `session_id`, `project_id`, `report_id` | The session, project and Project report this interview ran in |
+| `status` | See "Status vocabulary" below |
+| `error` | The exception repr when `status` is `infra`, else `null` |
+| `turns_used` | User turns sent (a resume's own reply is not a turn) |
+| `bundle_produced` | Study: whether a `submit_bundle` tool call ever dispatched a run |
+| `runs` | Study: one `RunRecord` per oracle run: id, terminal run status, parsed verdict, wall time |
+| `figures`, `custom_figures` | Session figure ids and project figure bundle ids produced over the interview |
+| `checks` | Study: one `CheckRecord` (or `null`) per stage - `scoping`, `pre-bundle`, `post-oracle` |
+| `closure` | Study: the late-stage persona drawn: `satisfied`, `explore`, `rerun-replace`, `rerun-compare`, `scripted`; `satisfied` for every other kind |
+| `post_result_turns` | Study: user turns sent after a pass verdict's results were presented |
+| `wall_seconds` | Wall-clock time for the whole interview |
+| `tokens`, `sim_tokens` | Consultant and sim token totals |
+| `metrics` | `Metrics`: turns to DONE, whether the cap was hit, tool calls by name and by agent, tool errors, errored turns, figures, chart lines in the Project report, `must_not` tool-rule hits, reply length, tokens - everything countable without a model |
+| `review_report_id` | The project report the review was posted as, when it was |
+
+### Summary schema (`summary.json`)
+
+One `testbench.evals.outcome.Summary` per batch:
+
+| Field | Meaning |
+|---|---|
+| `batch` | The batch id |
+| `interviews` | `name -> status` for every interview in the batch |
+| `counts` | `status -> count` |
+| `tokens`, `sim_tokens` | Consultant and sim token totals, summed over the batch |
+| `rows` | One `InterviewRow` per interview: kind, status, turns, wall, tokens, project/session/report ids, figure counts, must-not hits, and from the review the goal-met verdict and mean score - what `index.html` renders |
+
+### Status vocabulary
+
+| Status | Meaning |
+|---|---|
+| `complete` | The interview reached its terminal sentinel: the sim said DONE (a study: after results were presented, or at `--until bundle` once a bundle was submitted) |
+| `stalled` | Study: the oracle attempt cap was exceeded, or a post-oracle gate never resolved |
+| `budget` | The consultant+sim token cap (`TESTBENCH_TOKEN_CAP`) was exceeded |
+| `max-turns` | The kind's turn cap (`TESTBENCH_MAX_TURNS` for a study) was reached with no terminal sentinel seen |
+| `infra` | An unexpected error - a turn errored twice, a timeout, an upload that failed, or any other exception; see `error` |
+
+### Porting notes
+
+Ported from zygon's `evals/interviews/run.py` (the loop, closure assignment, outcome
+shape) and `user_sim.py` (persona template, closure blocks). What changed:
+
+- **The oracle is the runs pipeline**, not a shelled `bin/harness oracle` subprocess - the
+  settle event that resumes the chat after a `submit_bundle` dispatch carries the `run-ref`
+  part naming the run (the dispatching turn itself carries none), and the run's terminal
+  status and verdict are read back over the API instead of parsed from a JSON blob on disk.
+- **No gate or nudge loop.** zygon's driver ran the report/tracker contract checkers itself
+  and fed FAIL lines back into the conversation as nudges; this harness measures only - it
+  calls the same `artifacts/check` endpoint but records the verdict in `checks`, never
+  coaches the consultant with it.
+- **The sim opens the conversation.** zygon's consultant backend owned the first turn (a
+  slash command's opening prompt); here the sim sends the first message, since the app has
+  no such backend-owned opener.
+- **`DONE` replaces `SESSION COMPLETE`.** The sim's own sentinel for "I have what I need",
+  since there is no consultant-side sentinel parser to match against.
+- **The verdict comes from the resume message**, not a driver-parsed `ORACLE RESULT:` line -
+  the app's `event`-role message text is matched against `Bundle verdict: <verdict>`
+  directly, since the driver never shells the oracle itself.
+
+Not ported at all: `backends.py` CLI transports, `SESSION ABANDONED` (no consultant
+sentinel exists to abandon), cost caps and the `OraclePane` TTY (nothing here shells a
+metered subprocess), and `user_data` candidates (no chat-file hand-off exists).
+
+## Frontend
+
+A Vite + React + TypeScript console, in `frontend/`, that builds to `testbench/static/` and is
+served by `testbench serve` (the app's static mount picks it up once `index.html` exists there).
+Ported conventions and dependency majors from pypsa-app's own frontend - React 19, Vite 8,
+Tailwind 4, `@base-ui/react`, TanStack Query 5, react-router 8, openapi-fetch, oxlint - but a
+separate `npm` project, no dependency on pypsa-app's frontend package.
+
+```bash
+cd frontend
+npm install                 # or `npm ci` from the committed lockfile
+npm run dev                 # dev server at :5173, proxying /api and /v1 to the console at :4318
+npm run build                # tsc -b && vitest run && vite build, output to ../testbench/static
+npm run lint                  # oxlint --deny-warnings
+npm run test                  # vitest only
+```
+
+Run `testbench serve` (or `testbench up`) pointed at the built `testbench/static/` to see the console at
+its own root.
+
+### Console walkthrough
+
+- **Sessions** (`/`) - the merged session list (`GET /api/sessions`), with a batch filter and a
+  "New session" dialog. The dialog picks a project and model, then an opener: type text
+  directly, or pick a packaged persona whose `opener` line seeds the conversation.
+- **Session** (`/sessions/{id}`) - the header (live chip, model, batch), the turn timeline down
+  the left rail, and a tab strip: **Trace** (the turn's span tree and one span's full detail -
+  system instructions, tool definitions, messages), **Prompt** (the reconstructed first model
+  request, diffable against another turn's), **Chat** (the conversation as the app's own
+  frontend would render it), **Artifacts** (specs/bundle content plus the three
+  referee stage verdicts), and **Runs & figures** (anything a turn kicked off). The live chip
+  goes green once the session's SSE span stream (`GET /api/sessions/{id}/live`) is open, and the
+  timeline/trace tab re-fetch without a refresh as spans arrive.
+- **Composer** - pinned under the tab strip: a textarea plus "Send as user" posts free text to
+  `POST /api/sessions/{id}/compose`; "Let the sim answer" (beside a persona picker) posts to
+  `POST /api/sessions/{id}/sim-reply`, which drafts the next user line from the conversation so
+  far and sends it the same way. Both are SSE responses the composer reads by hand (`readSse` in
+  `lib/sse.ts` - `EventSource` can't POST): the composer disables for the stream's duration, a
+  sim reply's drafted text appears in the (disabled) textarea while its turn streams, and the
+  turn/messages/artifacts/runs/figures queries are invalidated once the stream ends.
+
+**The opener flow**: "New session" never sends the opener to `POST /api/sessions` - it rides
+along as router state on the navigation to `/sessions/{id}` (`{ kind: "text", text }` or
+`{ kind: "persona", key }`). The session page hands that state to the composer, which
+auto-sends it exactly once on mount (typed text composes, a persona hands off to the sim) and
+then clears the router state, so refreshing the session page never resends it.
+
+A sim hand-off (both the composer's "Let the sim answer" and a persona opener) needs
+`TESTBENCH_SIM_API_KEY` set on the console process; without it, `sim-reply` answers 409 naming the
+variable.
+
+### Regenerating the API types
+
+`frontend/src/lib/api/schema.d.ts` is generated from testbench's OpenAPI schema and committed.
+Regenerate it after any route or schema change in `testbench/api.py` / `testbench/schemas.py`:
+
+```bash
+uv run python scripts/dump_openapi.py   # writes repo-root openapi.json
+
+# openapi-typescript needs the classic TypeScript compiler API, which the
+# published typescript@7 (frontend's own pin, the native compiler) does not
+# have - run it with an isolated toolchain instead of frontend's own
+# node_modules, from any directory:
+npx -y -p typescript@5.9 -p openapi-typescript@7 \
+  openapi-typescript openapi.json -o frontend/src/lib/api/schema.d.ts
+```
+
+Commit both `openapi.json` and the regenerated `schema.d.ts` together.

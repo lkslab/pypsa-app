@@ -13,7 +13,7 @@ tracer provider is never touched; pydantic-ai and the turn span receive this
 provider explicitly. The SDK's own atexit hook flushes the batch on process
 exit, so a local-mode CLI run loses nothing.
 
-`TURN_SPAN_NAME` and the two attribute keys are the contract scada phase 2
+`TURN_SPAN_NAME` and the two attribute keys are the contract tools/testbench
 ingests against: the turn span is the one named `turn`, its session and message
 id denormalized onto it.
 """

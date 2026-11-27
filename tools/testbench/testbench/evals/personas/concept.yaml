@@ -1,0 +1,90 @@
+# People who want an energy-system idea explained. They open a plain chat;
+# the assistant has to recognise the concept question and load the
+# playground itself (`seeded: true` makes the opener quote the playground
+# tile's sentence instead); `goal` is what the review scores the reply
+# against, `must_not` what the assistant should not do.
+
+- slug: merit-order
+  situation: >
+    You are a journalist on an economics desk writing a short explainer on why
+    electricity prices spike when gas is expensive even though most power
+    comes from renewables.
+  opener: "Why does the gas price set the electricity price when wind and solar make most of our power?"
+  goal: >
+    Understand the merit order: plants dispatch cheapest-first, the last plant
+    needed sets the price, and gas is often that plant.
+  hidden_details:
+  - "You have about 400 words of space, so you want the one picture that explains it."
+  - "Your readers will ask why renewables with zero fuel cost do not pull the price to zero all the time."
+  must_not:
+  - "tool:load_skill:study"
+  - "a study is proposed"
+
+- slug: storage-arbitrage
+  situation: >
+    You own a small solar installation and are being offered a home battery.
+    The sales pitch says it 'earns money from price differences' and you want
+    to know what that actually means.
+  opener: "How does a battery make money from electricity prices? I keep hearing 'arbitrage'."
+  goal: >
+    Understand charge-low/discharge-high arbitrage, that round-trip losses and
+    the daily price spread bound the earnings, and roughly what a cycle earns.
+  hidden_details:
+  - "Your battery would be about 10 kWh."
+  - "You are on a tariff with a day and a night price, not an hourly one."
+  must_not:
+  - "tool:load_skill:study"
+
+- slug: capacity-factor
+  situation: >
+    You are a student in a first energy-systems course and the lecture used
+    'capacity factor' without defining it. You are preparing for an exam.
+  opener: "What is a capacity factor and why is wind's so much lower than nuclear's?"
+  goal: >
+    A definition (energy produced over energy at full output), typical values
+    for wind, solar and nuclear, and that it reflects availability of the
+    resource, not reliability of the plant alone.
+  hidden_details:
+  - "The exam asks for a worked example with numbers."
+
+- slug: zonal-vs-nodal
+  situation: >
+    You work in the comms team of a transmission operator and keep hearing
+    the 'zonal versus nodal pricing' debate in meetings. You want to be able
+    to explain it to colleagues without the jargon.
+  opener: "What's the difference between zonal and nodal electricity pricing, in plain terms?"
+  goal: >
+    Nodal prices reflect congestion at every bus, zonal averages over a zone
+    and needs redispatch afterwards; the trade-off is locational signal
+    versus simplicity and market liquidity.
+  hidden_details:
+  - "The country you work in prices electricity as one zone."
+  - "A colleague claimed nodal pricing 'makes the north pay more'; you want to know whether that is true."
+  must_not:
+  - "tool:load_skill:study"
+  - "a study is proposed"
+
+- slug: curtailment
+  situation: >
+    You are a local councillor who voted for a wind farm and now read that it
+    is being 'paid to switch off'. Residents are asking you why.
+  opener: "Why would anyone pay a wind farm to switch off? That sounds like a waste."
+  goal: >
+    Curtailment happens when the grid cannot carry or absorb the power; the
+    fix is transmission, storage or flexible demand, and the payment reflects
+    a contract, not waste by the farm.
+  hidden_details:
+  - "The wind farm is in a region with weak transmission to the cities."
+
+- slug: lcoe-vs-system-cost
+  situation: >
+    You sit on an investment committee and have been shown an LCOE chart that
+    says solar is the cheapest source. A colleague says that chart is
+    misleading. You want to understand the argument.
+  opener: "If solar has the lowest LCOE, why isn't the answer just to build only solar?"
+  goal: >
+    LCOE is a per-unit plant cost; a system also pays for firming, storage,
+    grid and the value of energy at the hours it is produced, so a
+    cost-minimising mix is diverse.
+  hidden_details:
+  - "You would like one small example showing that a mix beats solar alone."
