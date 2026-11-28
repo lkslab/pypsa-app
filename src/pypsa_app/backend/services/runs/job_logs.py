@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.runs.cause import classify
-from pypsa_app.backend.services.runs.record import TAIL_HEADER
+from pypsa_app.backend.services.runs.evidence import join_evidence, render_tail
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -74,9 +74,7 @@ async def enrich_failed_jobs(
                 tail = await backend.read_workdir_tail(workdir, path, TAIL_BYTES)
                 if tail is None:
                     continue
-                sections.append(
-                    f"{TAIL_HEADER}{path} (last {TAIL_BYTES} bytes) ==\n{tail}"
-                )
+                sections.append(render_tail(path, tail, budget=TAIL_BYTES))
                 tails.append(tail)
         except (DomainError, OSError):
             logger.warning(
@@ -85,7 +83,7 @@ async def enrich_failed_jobs(
             )
             return
         if sections:
-            job.traceback = "\n".join(sections)
+            job.traceback = join_evidence(sections)
             result = classify(exception=None, traceback=None, tails=tails, verdict=None)
             job.cause = result.cause
             job.cause_class = result.cause_class

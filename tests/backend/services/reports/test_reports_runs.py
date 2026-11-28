@@ -462,8 +462,10 @@ async def test_stop_mid_run_flags_the_job_and_the_worker_settles_it_stopped(
     stop = await api.post(f"{REPORTS}/{report_id}/run/stop")
 
     assert stop.status_code == 200, stop.text
-    assert stop.json()["run"]["state"] == "running"
-    assert stop.json()["run"]["cancelling"] is True
+    # The worker can settle the row between the stop's commit and its reload.
+    run = stop.json()["run"]
+    assert run["state"] in {"running", "stopped"}
+    assert run["cancelling"] or run["state"] == "stopped"
     final = await _terminal_outputs(api, report_id)
     assert final["run"]["state"] == "stopped"
     assert _statuses(report_id) == [ReportRunStatus.STOPPED]

@@ -27,10 +27,9 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
-from pypsa_app.backend.services.runs.cause import VERDICT_HEADER
+from pypsa_app.backend.services.runs.evidence import TAIL_HEADER, VERDICT_HEADER
 from pypsa_app.backend.services.runs.failures import failed_jobs_block
 from pypsa_app.backend.services.runs.record import (
-    TAIL_HEADER,
     FailedJobLogs,
     _EventProjector,
     apply_events,

@@ -16,9 +16,6 @@ from pypsa_app.backend.models import RunJobCauseClass
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# Opens the `sacct` section of `RunJob.traceback`.
-VERDICT_HEADER = "== scheduler verdict "
-
 DATA_HOSTS: tuple[str, ...] = (
     "zenodo.org",
     "github.com",
