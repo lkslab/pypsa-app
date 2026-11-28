@@ -78,7 +78,9 @@ def _failure(*paths: str, traceback: str | None = None) -> FailedJobLogs:
         error_message=GENERIC,
         traceback=traceback,
     )
-    return FailedJobLogs(job=job, log_paths=list(paths))
+    return FailedJobLogs(
+        job=job, log_paths=list(paths), exception=None, message=GENERIC
+    )
 
 
 async def test_sections_land_in_traceback_with_relative_headers() -> None:

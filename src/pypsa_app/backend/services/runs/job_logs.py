@@ -1,8 +1,7 @@
 """Enrich failed job rows with the tail of the logs their rule wrote.
 
-Reads the tails through the compute backend, stores them in `RunJob.traceback`,
-prefixes the cause line onto `error_message`, and sets `cause` and `cause_class`
-from the evidence.
+Reads the tails through the compute backend and writes the job's failure fields
+from them and the exception its event carried, through `write_failure`.
 """
 
 from __future__ import annotations
@@ -12,8 +11,11 @@ import time
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.runs.cause import classify
-from pypsa_app.backend.services.runs.evidence import join_evidence, render_tail
+from pypsa_app.backend.services.runs.evidence import (
+    decide_failure,
+    render_tail,
+    write_failure,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -38,7 +40,7 @@ def _capped(paths: list[str]) -> list[str]:
 async def enrich_failed_jobs(
     backend: ComputeBackend, workdir: str, failures: Sequence[FailedJobLogs]
 ) -> None:
-    """Fill `traceback` and prefix `error_message` per failed job, best-effort.
+    """Write each failed job's fields from its log tails, best-effort.
 
     Stops once `ENRICH_BUDGET_SECONDS` have passed, so a slow cluster cannot
     stall the monitor tick; the skipped jobs keep their plain rows.
@@ -83,11 +85,16 @@ async def enrich_failed_jobs(
             )
             return
         if sections:
-            job.traceback = join_evidence(sections)
-            result = classify(exception=None, traceback=None, tails=tails, verdict=None)
-            job.cause = result.cause
-            job.cause_class = result.cause_class
-            if result.cause:
-                job.error_message = f"{result.cause}\n{job.error_message}"
+            write_failure(
+                job,
+                decide_failure(
+                    exception=failure.exception,
+                    message=failure.message,
+                    parts=sections,
+                    traceback=None,
+                    tails=tails,
+                    verdict=None,
+                ),
+            )
         if out_of_time:
             return
