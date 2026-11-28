@@ -23,7 +23,7 @@ import pytest
 from microsandbox import Sandbox
 
 from runner import control
-from runner.backend import HEARTBEAT_STALE, ShellBackend
+from runner.backend import ShellBackend
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.config import RunnerConfig
@@ -32,6 +32,7 @@ from runner.errors import JobNotFoundError, LaunchError, RunnerBusyError
 from runner.exechost.settings import VmSettings
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
+from runner.runstate import HEARTBEAT_STALE
 from runner.vm import MicroVMTransport, VmCap, VmHost
 from runner.vm.host import LABEL_KIND
 from runner.vm.transport import vm_name
