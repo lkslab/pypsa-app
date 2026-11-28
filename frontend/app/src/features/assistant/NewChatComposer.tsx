@@ -20,7 +20,7 @@ import {
 import { viewContext } from "@/workspace"
 import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
-import { useActiveSessions } from "./sessions"
+import { useActiveSessions, useRequestedMessage } from "./sessions"
 import { TopicTiles } from "./TopicTiles"
 
 /**
@@ -78,7 +78,13 @@ export function NewChatComposer({
   const qc = useQueryClient()
   const setActiveSession = useActiveSessions((s) => s.setActiveSession)
 
-  const submit = async (message: Omit<OutgoingMessage, "context">) => {
+  /** Creates the session, sends, and opens it; a rejected post is toasted and left
+   * as the new session's draft. True once the session exists. */
+  const start = async (
+    message: Omit<OutgoingMessage, "context">,
+    model: string | null,
+    topic: string | null,
+  ): Promise<boolean> => {
     setSending(true)
     let resolvedProjectId = projectId ?? createdProjectId.current ?? undefined
     try {
@@ -86,8 +92,7 @@ export function NewChatComposer({
         resolvedProjectId = (await createProject.mutateAsync({})).id
         createdProjectId.current = resolvedProjectId
       }
-      const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
-      const session = await createAgentSession(qc, resolvedProjectId, model, picked)
+      const session = await createAgentSession(qc, resolvedProjectId, model, topic)
       try {
         await sendAgentMessage(session.id, {
           ...message,
@@ -98,10 +103,8 @@ export function NewChatComposer({
         stashChatDraft(sessionDraftKey(session.id), message.content)
       }
       setActiveSession(resolvedProjectId, session.id)
-      setInput("")
-      setPicked(null)
-      if (draftKey) clearChatDraft(draftKey)
       onStarted?.(resolvedProjectId)
+      return true
     } catch (error) {
       // A failed project create is already reported by that mutation's own
       // onError. resolvedProjectId only lands once that step has succeeded (or
@@ -109,8 +112,26 @@ export function NewChatComposer({
       // the session create is what failed.
       if (resolvedProjectId) showApiError(error)
       setSending(false)
+      return false
     }
   }
+
+  const submit = async (message: Omit<OutgoingMessage, "context">) => {
+    const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
+    if (!(await start(message, model, picked))) return
+    setInput("")
+    setPicked(null)
+    if (draftKey) clearChatDraft(draftKey)
+  }
+
+  // A requested message (`requestChatMessage`) goes out with the default model
+  // and no topic, leaving the typed input, pick and draft alone. The landing has
+  // no project to key a request under, so it never takes one.
+  useRequestedMessage(
+    projectId ?? "",
+    Boolean(projectId) && !sending && !noWorkingModel,
+    (text) => void start({ content: text }, null, null),
+  )
 
   return (
     <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col">

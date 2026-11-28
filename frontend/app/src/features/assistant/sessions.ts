@@ -1,4 +1,5 @@
 /** Which chat session each project shows: an id, null for the new-chat composer, absent for the latest. */
+import { useEffect, useRef } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { projectFilterQ, useAgentSessions } from "@/lib/api/queries"
@@ -10,7 +11,7 @@ import { showChat } from "@/workspace/actions"
 export interface ActiveSessionsState {
   /** Per project id, the chosen session; null is the new-chat composer, absent the latest session. */
   activeSessions: Record<string, string | null>
-  /** Per project id, a message waiting for the assistant panel to send it; never persisted. */
+  /** Per project id, a message waiting for the mounted chat surface to send it; never persisted. */
   pendingMessage: Record<string, string>
   setActiveSession: (projectId: string, sessionId: string) => void
   startNewChat: (projectId: string) => void
@@ -70,6 +71,29 @@ export function requestNewChat(projectId: string): void {
 export function requestChatMessage(projectId: string, text: string): void {
   useActiveSessions.getState().setPendingMessage(projectId, text)
   showChat()
+}
+
+/**
+ * Hands a project's requested message (`requestChatMessage`) to `take` once `ready`,
+ * clearing it first. The only reader of `pendingMessage`. The entry is read when
+ * the effect runs, not at render, so a re-run never takes the same message twice.
+ */
+export function useRequestedMessage(
+  projectId: string,
+  ready: boolean,
+  take: (text: string) => void,
+): void {
+  const takeRef = useRef(take)
+  takeRef.current = take
+  const pending = useActiveSessions((s) => s.pendingMessage[projectId])
+  useEffect(() => {
+    if (!ready || pending === undefined) return
+    const { pendingMessage, setPendingMessage } = useActiveSessions.getState()
+    const text = pendingMessage[projectId]
+    if (text === undefined) return
+    setPendingMessage(projectId, null)
+    takeRef.current(text)
+  }, [projectId, ready, pending])
 }
 
 /**
