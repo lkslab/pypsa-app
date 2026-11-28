@@ -130,6 +130,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   - `pypsa_app.backend.services.runs.compute.adapter -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.adapter -> runner.config`
   - `pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_ssh`
+  - `pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_envs`
 
 ### agent-above-services
 
@@ -827,6 +828,7 @@ The microVM transport lives in `runner.vm`, outside this package, so importing t
 - `cache_dedup.py`: The cluster dedup pass over Snakemake's output cache, one shell run per collect.
 - `local_files.py`: Host-side files, commands and the launch window shared by local transports.
 - `process.py`: Transport that runs commands and touches files on the local machine.
+- `slurm_envs.py`: `RemoteEnvStore`: the cluster pixi envs, installed over a `SlurmSshTransport`.
 - `slurm_ssh.py`: `SlurmSshTransport`: a slurm-ssh login node as a runner `Transport`.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh login node.
 

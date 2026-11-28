@@ -441,6 +441,7 @@ ignore_imports = [
     "pypsa_app.backend.services.runs.compute.adapter -> runner.backend",
     "pypsa_app.backend.services.runs.compute.adapter -> runner.config",
     "pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_ssh",
+    "pypsa_app.backend.services.runs.compute.adapter -> runner.transports.slurm_envs",
 ]
 
 

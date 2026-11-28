@@ -30,12 +30,14 @@ from runner import control
 from runner.backend import ShellBackend
 from runner.errors import TransportError
 from runner.models import JobCreate
+from runner.transports.slurm_envs import RemoteEnvStore
 from runner.transports.slurm_ssh import (
     REASON_PROFILE_MISSING,
     SlurmSshTransport,
 )
 from tests.support.git import git
 from tests.support.pixi import write_fake_pixi
+from tests.support.runner import build_slurm_transport
 from tests.support.slurm_shim import write_slurm_profile, write_slurm_shims
 
 if TYPE_CHECKING:
@@ -168,12 +170,34 @@ def test_the_spec_reaches_the_ssh_target_and_the_transport(tmp_path: Path) -> No
     spec = _spec(tmp_path, pixi_cache_dir="/scratch/pixi-cache")
 
     transport = slurm_transport(spec)
+    backend = slurm_backend(transport, spec)
 
     target = transport._session.target
     assert target.user == "u"
     assert target.key_path == str(tmp_path / "id_ed25519")
     assert target.known_hosts == str(tmp_path / "known_hosts")
-    assert transport._pixi_cache_dir == "/scratch/pixi-cache"
+    assert backend._shell._envs._pixi_cache_dir == "/scratch/pixi-cache"
+
+
+async def test_the_slurm_backend_installs_with_the_specs_cache_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, built = build_slurm_transport(tmp_path, monkeypatch)
+    cache = tmp_path / "pixi-cache"
+    spec = built.model_copy(update={"pixi_cache_dir": str(cache)})
+    backend = slurm_backend(slurm_transport(spec), spec)
+    pixi_dir = tmp_path / "remote" / ".pixi" / "bin"
+    pixi_dir.mkdir(parents=True)
+    write_fake_pixi(pixi_dir)
+    workdir = tmp_path / "workdir"
+    _init_git_repo(workdir)
+
+    await backend.ensure_env(str(workdir))
+
+    assert isinstance(backend._shell._envs, RemoteEnvStore)
+    calls = (tmp_path / "shims" / "calls.log").read_text().splitlines()
+    (srun,) = [line for line in calls if line.startswith("srun ")]
+    assert f"PIXI_CACHE_DIR={cache}" in srun
 
 
 def test_the_transport_never_syncs_converted_records(tmp_path: Path) -> None:
