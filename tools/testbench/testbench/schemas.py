@@ -19,6 +19,9 @@ class SessionRow(BaseModel):
     created_at: datetime | None
     updated_at: datetime | None
     known_to_app: bool
+    # Hashed owner and project from the latest turn span, None without one.
+    owner_hash: str | None = None
+    project_hash: str | None = None
     turns: int
     input_tokens: int
     output_tokens: int

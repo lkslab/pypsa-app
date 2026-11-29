@@ -88,16 +88,14 @@ def _process_alive(pid: int) -> bool:
     return True
 
 
-def _wait_for_two_lines(path: Path, timeout: float = 2.0) -> None:
-    """Polls until `path` holds both lines the fake child writes, so the test's
-    server callable only returns (letting `up` terminate the child) once it
-    has actually started and finished writing."""
+def _wait_for_lines(path: Path, timeout: float = 2.0) -> None:
+    """Poll until `path` holds every line the fake child writes."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if path.exists() and len(path.read_text().splitlines()) >= 2:
+        if path.exists() and len(path.read_text().splitlines()) >= 5:
             return
         time.sleep(0.01)
-    pytest.fail(f"fake child never wrote both lines to {path}")
+    pytest.fail(f"fake child never wrote all expected lines to {path}")
 
 
 def _fake_app_command(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -114,6 +112,9 @@ def _fake_app_command(tmp_path: Path) -> tuple[Path, Path, Path]:
         "{\n"
         '  echo "OTEL_EXPORTER_OTLP_ENDPOINT=$OTEL_EXPORTER_OTLP_ENDPOINT"\n'
         '  echo "$@"\n'
+        '  echo "TELEMETRY_LEVEL=$TELEMETRY_LEVEL"\n'
+        '  echo "TELEMETRY_SALT=$TELEMETRY_SALT"\n'
+        '  echo "OTEL_EXPORTER_OTLP_HEADERS=$OTEL_EXPORTER_OTLP_HEADERS"\n'
         f'}} > "{output}"\n'
         "sleep 30\n"
     )
@@ -126,9 +127,10 @@ def test_up_launches_the_child_with_the_endpoint_and_args_then_stops_it(
 ) -> None:
     script, pidfile, output = _fake_app_command(tmp_path)
     monkeypatch.setenv("TESTBENCH_APP_COMMAND", str(script))
+    monkeypatch.setenv("TESTBENCH_RECEIVER_TOKEN", "tok")
 
     def noop(_config: BenchConfig) -> None:
-        _wait_for_two_lines(output)
+        _wait_for_lines(output)
 
     rc = main(["up", "--port", "4999", "--", "~/study", "--no-browser"], server=noop)
 
@@ -136,6 +138,11 @@ def test_up_launches_the_child_with_the_endpoint_and_args_then_stops_it(
     lines = output.read_text().splitlines()
     assert lines[0] == "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4999"
     assert lines[1] == "~/study --no-browser"
+    assert lines[2:] == [
+        "TELEMETRY_LEVEL=content",
+        "TELEMETRY_SALT=testbench-local",
+        "OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20tok",
+    ]
     pid = int(pidfile.read_text().strip())
     assert not _process_alive(pid)
 
@@ -147,7 +154,7 @@ def test_up_terminates_the_child_when_the_server_raises_keyboard_interrupt(
     monkeypatch.setenv("TESTBENCH_APP_COMMAND", str(script))
 
     def interrupt(_config: BenchConfig) -> None:
-        _wait_for_two_lines(output)
+        _wait_for_lines(output)
         raise KeyboardInterrupt
 
     rc = main(["up", "--", "~/study"], server=interrupt)

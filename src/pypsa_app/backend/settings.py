@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
-from pydantic import Field, PrivateAttr, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pypsa_app.backend.workflows.profile import get_profile
@@ -244,6 +244,37 @@ class Settings(BaseSettings):
         description="Sentry environment tag.",
         json_schema_extra={"server_only": True, "category": "Observability"},
     )
+
+    telemetry_level: Literal["off", "metadata", "content"] = Field(
+        default="off",
+        description=(
+            "What assistant tracing exports. off exports nothing, whatever the "
+            "OTEL endpoint says. metadata exports span names, timings, token "
+            "counts, tool names and salted user and project hashes, no prompt, "
+            "tool argument, tool result or message content. content also exports "
+            "that content, for an instance whose users have been told. "
+            "Any level other than off needs TELEMETRY_SALT."
+        ),
+        json_schema_extra={"category": "Observability"},
+    )
+    telemetry_salt: SecretStr | None = Field(
+        default=None,
+        description=(
+            "Per-instance secret that keys the user and project id hashes in "
+            "exported traces. Required when TELEMETRY_LEVEL is not off."
+        ),
+        json_schema_extra={"category": "Observability"},
+    )
+
+    @model_validator(mode="after")
+    def check_telemetry_salt(self) -> Self:
+        salt = self.telemetry_salt
+        if self.telemetry_level != "off" and (
+            salt is None or not salt.get_secret_value()
+        ):
+            msg = "TELEMETRY_LEVEL other than off requires TELEMETRY_SALT to be set"
+            raise ValueError(msg)
+        return self
 
     @property
     def resolved_log_format(self) -> Literal["text", "json"]:

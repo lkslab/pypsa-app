@@ -38,6 +38,7 @@ _FIGURE = re.compile(
 )
 _RUN = re.compile(r"^/api/v1/runs/(?P<rid>[0-9a-fA-F-]{36})$")
 _RUN_CONFIG = re.compile(r"^/api/v1/runs/(?P<rid>[0-9a-fA-F-]{36})/config$")
+_ADMIN_SESSIONS = re.compile(r"^/api/v1/admin/sessions$")
 _SESSION = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})$")
 _CALL = re.compile(
     r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/calls/(?P<cid>[^/]+)$"
@@ -227,6 +228,12 @@ class FakeApp:
         self._workflow_polls_seen: dict[UUID, int] = {}
         self.sessions: set[UUID] = set()
         self.session_records: dict[UUID, dict[str, Any]] = {}
+        # Whether the account may list every user's sessions (else a 403).
+        self.admin = True
+        # Sessions owned by another user: in the admin list only, the
+        # account's own routes answer 404 for them.
+        self.foreign_sessions: dict[UUID, dict[str, Any]] = {}
+        self.admin_status_override: int | None = None
         self._queued_session_ids: list[UUID] = []
         self.messages: dict[UUID, list[dict[str, Any]]] = {}
         self.unreachable = False
@@ -343,6 +350,8 @@ class FakeApp:
                 return self._create_workflow(project_id, request)
             if method == "GET":
                 return self._get_workflow(project_id)
+        if method == "GET" and _ADMIN_SESSIONS.match(path):
+            return self._admin_sessions(request)
         if _SESSIONS.match(path):
             if method == "POST":
                 return self._create_session(request)
@@ -514,6 +523,48 @@ class FakeApp:
     def _list_sessions(self) -> httpx.Response:
         return httpx.Response(200, json=list(self.session_records.values()))
 
+    def add_foreign_session(
+        self, name: str = "someone else's", project_id: UUID | None = None
+    ) -> UUID:
+        """A session another user owns, visible only through the admin list."""
+        session_id = uuid4()
+        self.foreign_sessions[session_id] = {
+            "id": str(session_id),
+            "name": name,
+            "model": "gpt-test",
+            "project_id": str(project_id or uuid4()),
+            "updated_at": "2024-02-01T00:00:00.000000",
+            "created_at": "2024-02-01T00:00:00.000000",
+            "user_id": str(uuid4()),
+        }
+        return session_id
+
+    def _admin_sessions(self, request: httpx.Request) -> httpx.Response:
+        """The real route's `{data, meta}` page over every user's sessions."""
+        if self.admin_status_override is not None:
+            return httpx.Response(self.admin_status_override, json={"detail": "no"})
+        if not self.admin:
+            return httpx.Response(403, json={"detail": "Admin access required"})
+        rows = [
+            {**record, "user_id": str(uuid4())}
+            for record in self.session_records.values()
+        ] + list(self.foreign_sessions.values())
+        offset = int(request.url.params.get("offset", 0))
+        limit = int(request.url.params.get("limit", 100))
+        page = rows[offset : offset + limit]
+        return httpx.Response(
+            200,
+            json={
+                "data": page,
+                "meta": {
+                    "total": len(rows),
+                    "offset": offset,
+                    "limit": limit,
+                    "count": len(page),
+                },
+            },
+        )
+
     def _post_message(self, session_id: UUID, request: httpx.Request) -> httpx.Response:
         if self._live_message_id(session_id) is not None:
             # The real app's partial unique index: one streaming row per session.
@@ -557,6 +608,8 @@ class FakeApp:
 
     def _list_messages(self, session_id: UUID) -> httpx.Response:
         """List messages, first materializing any resume scripted since last call."""
+        if session_id in self.foreign_sessions:
+            return httpx.Response(404, json={"detail": "Session not found"})
         pending = self._pending_resumes.pop(session_id, [])
         for turn in pending:
             assert turn.event is not None, "only an event-turn belongs here"

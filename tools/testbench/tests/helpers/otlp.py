@@ -54,6 +54,7 @@ async def _run_turn(
     tool_name: str,
     prompt: str,
     reply: str,
+    extra_attributes: dict[str, str] | None = None,
 ) -> list[ReadableSpan]:
     """Run one instrumented agent turn, returning its finished spans in export order."""
     provider = TracerProvider()
@@ -75,7 +76,11 @@ async def _run_turn(
         tracer = provider.get_tracer(_TRACER_NAME)
         with tracer.start_as_current_span(
             TURN_SPAN_NAME,
-            attributes={ATTR_SESSION_ID: session_id, ATTR_MESSAGE_ID: message_id},
+            attributes={
+                ATTR_SESSION_ID: session_id,
+                ATTR_MESSAGE_ID: message_id,
+                **(extra_attributes or {}),
+            },
         ):
             await agent.run(prompt)
     finally:
@@ -92,6 +97,7 @@ async def turn_payload(
     tool_name: str = "add",
     prompt: str = "add 1 and 2",
     reply: str = "three",
+    extra_attributes: dict[str, str] | None = None,
 ) -> bytes:
     """One turn's spans, encoded as a single OTLP/HTTP protobuf export body."""
     spans = await _run_turn(
@@ -101,6 +107,7 @@ async def turn_payload(
         tool_name=tool_name,
         prompt=prompt,
         reply=reply,
+        extra_attributes=extra_attributes,
     )
     return encode_spans(spans).SerializeToString()
 

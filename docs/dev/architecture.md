@@ -255,7 +255,7 @@ The worker is trusted like the api, and the agent's own Python tools are trusted
 - `skills_tools.py`: The skills family: `load_skill`, which adds a skill to the turn's loaded set.
 - `study_tools.py`: The study family: thin wrappers over `services/study`, refusals as errors.
 - `subagents.py`: The subagents family: definitions, the registry, `delegate` and the boot check.
-- `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
+- `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the telemetry level.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tree.py`: Loader for the instruction tree, the markdown source of every instruction.
 - `turn_job.py`: The domain of the worker's `turn` job: claim the message row, run the turn.

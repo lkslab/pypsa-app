@@ -14,6 +14,7 @@ import { useSessions } from "@/lib/api/queries"
 import { NewSessionDialog } from "./NewSessionDialog"
 
 const ALL = "__all__"
+const OWNER_PREFIX_LENGTH = 8
 
 /** "1500" -> "1.5k", "2500000" -> "2.5M". Below 1000 renders as-is. */
 function compact(n: number): string {
@@ -132,6 +133,7 @@ export function SessionsPage() {
               <tr className="border-b border-border">
                 <th className="px-3 py-2 text-left font-medium">Session</th>
                 <th className="px-3 py-2 text-left font-medium">Status</th>
+                <th className="px-3 py-2 text-left font-medium">Owner</th>
                 <th className="px-3 py-2 text-left font-medium">Model</th>
                 <th className="px-3 py-2 text-right font-medium">Turns</th>
                 <th className="px-3 py-2 text-right font-medium">Tokens in/out</th>
@@ -151,6 +153,9 @@ export function SessionsPage() {
                   </td>
                   <td className="px-3 py-2">
                     {session.status ?? <span className="text-muted-foreground">ad hoc</span>}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs" title={session.owner_hash ?? undefined}>
+                    {session.owner_hash ? session.owner_hash.slice(0, OWNER_PREFIX_LENGTH) : "–"}
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">{session.model ?? "–"}</td>
                   <td className="px-3 py-2 text-right">{session.turns}</td>

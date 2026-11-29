@@ -31,6 +31,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `LOG_FORMAT` | Log line format. Defaults to json in server mode, text in local mode. | - | both |
 | `SENTRY_DSN` | Sentry DSN. Unset disables error tracking entirely. | - | server |
 | `SENTRY_ENVIRONMENT` | Sentry environment tag. | `production` | server |
+| `TELEMETRY_LEVEL` | What assistant tracing exports. off exports nothing, whatever the OTEL endpoint says. metadata exports span names, timings, token counts, tool names and salted user and project hashes, no prompt, tool argument, tool result or message content. content also exports that content, for an instance whose users have been told. Any level other than off needs TELEMETRY_SALT. | `off` | both |
+| `TELEMETRY_SALT` | Per-instance secret that keys the user and project id hashes in exported traces. Required when TELEMETRY_LEVEL is not off. | - | both |
 
 ## Database
 

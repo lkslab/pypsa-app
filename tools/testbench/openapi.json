@@ -1227,6 +1227,28 @@
             "type": "boolean",
             "title": "Known To App"
           },
+          "owner_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Hash"
+          },
+          "project_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Hash"
+          },
           "turns": {
             "type": "integer",
             "title": "Turns"

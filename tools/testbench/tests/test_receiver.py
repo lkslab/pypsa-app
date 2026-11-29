@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from testbench.otlp import OtlpDecodeError, decode_traces
 from testbench.store import SpanStore
@@ -197,3 +198,63 @@ async def test_turn_spans_lists_turns_across_sessions_ordered_by_start() -> None
     assert len(scoped) == 1
     assert scoped[0].session_id == "s6"
     store.close()
+
+
+# receiver token
+
+
+async def test_token_set_without_header_returns_401_and_stores_nothing(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, http_client, _fake = testbench_app
+    app.state.config.receiver_token = SecretStr("s3cret")
+
+    response = await _post(http_client, await turn_payload("s1", "m1"))
+
+    assert response.status_code == httpx.codes.UNAUTHORIZED
+    assert app.state.store.spans_for_message("s1", "m1") == []
+
+
+async def test_token_set_rejects_before_reading_the_body(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    _app, http_client, _fake = testbench_app
+    _app.state.config.receiver_token = SecretStr("s3cret")
+
+    response = await _post(http_client, b"not protobuf", content_type="text/plain")
+
+    assert response.status_code == httpx.codes.UNAUTHORIZED
+
+
+@pytest.mark.parametrize(
+    "header", ["Bearer wrong", "s3cret", "Basic s3cret", "Bearer "]
+)
+async def test_token_set_with_wrong_header_returns_401(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp], header: str
+) -> None:
+    _app, http_client, _fake = testbench_app
+    _app.state.config.receiver_token = SecretStr("s3cret")
+
+    response = await http_client.post(
+        "/v1/traces",
+        content=await turn_payload("s1", "m1"),
+        headers={"content-type": _PROTOBUF, "authorization": header},
+    )
+
+    assert response.status_code == httpx.codes.UNAUTHORIZED
+
+
+async def test_token_set_with_right_header_stores_rows(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, http_client, _fake = testbench_app
+    app.state.config.receiver_token = SecretStr("s3cret")
+
+    response = await http_client.post(
+        "/v1/traces",
+        content=await turn_payload("s1", "m1"),
+        headers={"content-type": _PROTOBUF, "authorization": "Bearer s3cret"},
+    )
+
+    assert response.status_code == httpx.codes.OK
+    assert app.state.store.spans_for_message("s1", "m1")

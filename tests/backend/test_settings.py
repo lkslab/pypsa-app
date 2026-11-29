@@ -251,3 +251,21 @@ def test_worker_kinds_accept_the_in_loop_kinds() -> None:
 def test_resolved_callback_domains(raw: str, expected: list[str]) -> None:
     s = Settings(**_auth_kwargs(callback_url_allowed_domains=raw))
     assert s.resolved_callback_domains == expected
+
+
+def test_telemetry_level_defaults_to_off_and_needs_no_salt() -> None:
+    assert Settings().telemetry_level == "off"
+
+
+@pytest.mark.parametrize("level", ["metadata", "content"])
+@pytest.mark.parametrize("salt", [None, ""])
+def test_a_telemetry_level_without_a_salt_is_rejected(
+    level: str, salt: str | None
+) -> None:
+    with pytest.raises(ValidationError, match="TELEMETRY_SALT"):
+        Settings(telemetry_level=level, telemetry_salt=salt)
+
+
+def test_a_telemetry_level_with_a_salt_is_accepted() -> None:
+    s = Settings(telemetry_level="metadata", telemetry_salt="x")
+    assert s.telemetry_salt.get_secret_value() == "x"

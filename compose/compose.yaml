@@ -73,7 +73,11 @@ services:
       # Assistant turns this worker runs at once.
       WORKER_TURNS: "20"
       # Only the worker runs the turn loop, so only it exports assistant traces.
+      # Nothing is exported unless TELEMETRY_LEVEL is metadata or content.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      TELEMETRY_LEVEL: ${TELEMETRY_LEVEL:-off}
+      TELEMETRY_SALT: ${TELEMETRY_SALT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
     command: ["python", "-m", "pypsa_app.worker"]
     volumes:
     - data:/data

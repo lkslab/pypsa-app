@@ -72,6 +72,19 @@ describe("SessionsPage", () => {
     expect(screen.getByText("eval-2026-09-01")).toBeInTheDocument()
   })
 
+  it("shows a short owner hash prefix with the full hash in a title", async () => {
+    http.route("/api/sessions", [
+      { ...SESSION_ROW, owner_hash: "0123456789abcdef0123456789abcdef" },
+      { ...SESSION_ROW, id: "s2", name: "no owner" },
+    ])
+
+    renderPage()
+
+    const owner = await screen.findByText("01234567")
+    expect(owner).toHaveAttribute("title", "0123456789abcdef0123456789abcdef")
+    expect(screen.getByRole("columnheader", { name: "Owner" })).toBeInTheDocument()
+  })
+
   it("re-requests with ?batch= when the batch filter is set", async () => {
     const user = userEvent.setup()
     http.route("/api/sessions", [

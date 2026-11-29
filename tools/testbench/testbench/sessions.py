@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 _INPUT_TOKENS_ATTR = "gen_ai.usage.input_tokens"
 _OUTPUT_TOKENS_ATTR = "gen_ai.usage.output_tokens"
+_USER_HASH_ATTR = "pypsa_app.user_hash"
+_PROJECT_HASH_ATTR = "pypsa_app.project_hash"
 
 
 def _ns_to_datetime(nanoseconds: int) -> datetime:
@@ -77,14 +79,33 @@ def _span_stats(
     return len(turn_rows), input_tokens, output_tokens, last_span_at
 
 
+def _latest_hashes(store: SpanStore, session_id: str) -> tuple[str | None, str | None]:
+    """The owner and project hashes of the session's latest turn span."""
+    turn_rows = store.turn_spans(session_id)
+    if not turn_rows:
+        return None, None
+    attributes = turn_rows[-1].attributes
+    owner = attributes.get(_USER_HASH_ATTR)
+    project = attributes.get(_PROJECT_HASH_ATTR)
+    return (
+        str(owner) if owner is not None else None,
+        str(project) if project is not None else None,
+    )
+
+
 async def _app_sessions(client: AppClient) -> dict[str, dict[str, Any]]:
     """The app's sessions keyed by id, or empty when the app can't be reached.
+
+    The admin list is used when the account may read it, else the account's
+    own.
 
     An unreachable or erroring app degrades the whole list to span-derived
     rows rather than failing the request.
     """
     try:
-        rows = await client.list_sessions()
+        rows = await client.admin_sessions()
+        if rows is None:
+            rows = await client.list_sessions()
     except (httpx.HTTPError, AppError):
         logger.warning(
             "could not list app sessions, degrading to span-derived rows",
@@ -135,6 +156,7 @@ async def list_sessions(
         turns, input_tokens, output_tokens, last_span_at = _span_stats(
             store, session_id
         )
+        owner_hash, project_hash = _latest_hashes(store, session_id)
         updated_at = parse_app_datetime(app_row["updated_at"]) if app_row else None
 
         rows.append(
@@ -148,6 +170,8 @@ async def list_sessions(
                 else None,
                 updated_at=updated_at,
                 known_to_app=app_row is not None,
+                owner_hash=owner_hash,
+                project_hash=project_hash,
                 turns=turns,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
@@ -164,7 +188,10 @@ async def list_sessions(
 
 
 async def get_session(
-    store: SpanStore, client: AppClient, batches: BatchStore, session_id: str
+    store: SpanStore,
+    client: AppClient,
+    batches: BatchStore,
+    session_id: str,
 ) -> SessionRow | None:
     """One `SessionRow` for `session_id`, or `None` when neither the store's
     spans nor the app know it."""

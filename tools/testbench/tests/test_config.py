@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 import testbench
+from testbench import launch
 from testbench.config import BenchConfig
 
 
@@ -61,3 +62,23 @@ def test_results_dir_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TESTBENCH_RESULTS_DIR", "/tmp/eval-results")
     config = BenchConfig()
     assert config.results_dir == Path("/tmp/eval-results")
+
+
+def test_serve_binds_the_configured_host_and_trusts_forwarded_ips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(launch.uvicorn, "run", lambda _app, **kw: calls.append(kw))
+    monkeypatch.setenv("TESTBENCH_HOST", "0.0.0.0")
+    monkeypatch.setenv("TESTBENCH_FORWARDED_ALLOW_IPS", "10.0.0.1,10.0.0.2")
+
+    launch.serve(BenchConfig())
+
+    assert calls == [
+        {
+            "host": "0.0.0.0",
+            "port": 4318,
+            "proxy_headers": True,
+            "forwarded_allow_ips": "10.0.0.1,10.0.0.2",
+        }
+    ]
