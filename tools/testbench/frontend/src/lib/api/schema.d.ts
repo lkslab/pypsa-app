@@ -480,6 +480,10 @@ export interface components {
             updated_at: string | null;
             /** Known To App */
             known_to_app: boolean;
+            /** Owner Hash */
+            owner_hash?: string | null;
+            /** Project Hash */
+            project_hash?: string | null;
             /** Turns */
             turns: number;
             /** Input Tokens */

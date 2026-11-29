@@ -249,6 +249,81 @@ async def test_unreachable_app_degrades_to_span_derived_rows(
     assert row["name"] is None
 
 
+async def test_admin_list_adds_a_foreign_session_with_hashes_from_spans(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    _app, http_client, fake = testbench_app
+    foreign = fake.add_foreign_session(name="theirs")
+    await _post(
+        http_client,
+        await turn_payload(
+            str(foreign),
+            "m1",
+            extra_attributes={
+                "pypsa_app.user_hash": "u" * 16,
+                "pypsa_app.project_hash": "p" * 16,
+            },
+        ),
+    )
+
+    response = await http_client.get("/api/sessions")
+
+    row = _row(response.json(), str(foreign))
+    assert row["known_to_app"] is True
+    assert row["name"] == "theirs"
+    assert row["project_id"] == fake.foreign_sessions[foreign]["project_id"]
+    assert row["turns"] == 1
+    assert row["owner_hash"] == "u" * 16
+    assert row["project_hash"] == "p" * 16
+    raw_user_id = fake.foreign_sessions[foreign]["user_id"]
+    assert raw_user_id not in response.text
+
+
+async def test_non_admin_account_falls_back_to_its_own_sessions(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, http_client, fake = testbench_app
+    foreign = fake.add_foreign_session()
+    own = UUID((await app.state.client.create_session(uuid4(), "mine"))["id"])
+    fake.admin = False
+
+    response = await http_client.get("/api/sessions")
+
+    ids = {row["id"] for row in response.json()}
+    assert str(own) in ids
+    assert str(foreign) not in ids
+    assert _row(response.json(), str(own))["owner_hash"] is None
+
+
+async def test_admin_list_pages_until_meta_total(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, _http_client, fake = testbench_app
+    for _ in range(3):
+        fake.add_foreign_session()
+
+    rows = await app.state.client.admin_sessions(page_size=2)
+
+    assert rows is not None
+    assert len(rows) == 3
+
+
+async def test_foreign_session_turns_come_from_spans_when_app_404s(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    _app, http_client, fake = testbench_app
+    foreign = fake.add_foreign_session()
+    await _post(http_client, await turn_payload(str(foreign), "m1"))
+
+    turns = await http_client.get(f"/api/sessions/{foreign}/turns")
+    messages = await http_client.get(f"/api/sessions/{foreign}/messages")
+
+    assert turns.status_code == httpx.codes.OK
+    assert [turn["message_id"] for turn in turns.json()] == ["m1"]
+    assert messages.status_code == httpx.codes.OK
+    assert messages.json() == []
+
+
 async def test_sessions_sorted_by_last_activity_descending_none_last(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
@@ -276,6 +351,9 @@ async def test_none_last_activity_sorts_after_every_dated_row() -> None:
         store.ingest(decode_traces(await turn_payload("dated", "m1")))
 
         class _StubClient:
+            async def admin_sessions(self) -> None:
+                return None
+
             async def list_sessions(self) -> list[dict[str, Any]]:
                 return [
                     {

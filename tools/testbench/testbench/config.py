@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -64,6 +64,20 @@ class BenchConfig(BaseSettings):
     instance_data_dir: Path | None = None
     host: str = "127.0.0.1"
     port: int = 4318
+    # Set, `POST /v1/traces` requires `Authorization: Bearer <token>`; unset, the
+    # receiver is open (the localhost default).
+    receiver_token: SecretStr | None = None
+    # Salt for the user and project hashes of instances the console launches.
+    instance_salt: str = "testbench-local"
+    # Spans older than this many days are deleted by the sweep; unset keeps all.
+    retention_days: int | None = None
+    # Seconds between sweeps (the first runs at startup).
+    sweep_interval_s: float = 3600
+    # The app's OTEL `service.name`. Set, the sweep deletes sessions of that
+    # service that the admin list no longer holds; unset, it never does.
+    app_service_name: str | None = None
+    # Proxy addresses uvicorn trusts `X-Forwarded-*` headers from (comma-separated).
+    forwarded_allow_ips: str = "127.0.0.1"
     # How the app is started (`testbench up`, `testbench evals run --launch`,
     # `testbench evals browse`), run from `app_repo` so the checkout's `.env`
     # and static bundle are found. Split with shlex.
@@ -106,3 +120,15 @@ class BenchConfig(BaseSettings):
     def endpoint(self) -> str:
         """The receiver's own base URL (host:port), for the app to export to."""
         return f"http://{self.host}:{self.port}"
+
+    def instance_telemetry_env(self) -> dict[str, str]:
+        """Env that makes a launched app export full-content traces to this console."""
+        env = {
+            "OTEL_EXPORTER_OTLP_ENDPOINT": self.endpoint,
+            "TELEMETRY_LEVEL": "content",
+            "TELEMETRY_SALT": self.instance_salt,
+        }
+        if self.receiver_token is not None:
+            token = self.receiver_token.get_secret_value()
+            env["OTEL_EXPORTER_OTLP_HEADERS"] = f"Authorization=Bearer%20{token}"
+        return env

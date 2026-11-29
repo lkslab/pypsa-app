@@ -6,7 +6,6 @@ import logging
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from opentelemetry.trace import StatusCode
 from pydantic_ai import AgentRun
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
@@ -157,7 +156,9 @@ async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
 async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSignal]:
     """Run one turn, yielding sink signals."""
     telemetry.configure()
-    with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
+    with telemetry.turn_span(
+        str(turn.session_id), str(turn.message_id), turn.user_id, turn.project_id
+    ) as span:
         try:
             built = model.build_model(turn.model)
             history = to_history(turn.history)
@@ -222,8 +223,7 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSig
         except _StreamClosed:
             return
         except Exception as e:  # noqa: BLE001 failure_message logs it, the turn reports it
-            span.record_exception(e)
-            span.set_status(StatusCode.ERROR)
+            telemetry.record_error(span, e)
             yield Failed(
                 MessageFailure(
                     kind="provider",

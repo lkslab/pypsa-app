@@ -221,6 +221,7 @@ class AppInstance:
         env["DATA_DIR"] = str(data_dir)
         env["RUN_CONCURRENCY"] = str(run_concurrency)
         if otel_endpoint is not None:
+            env.update(config.instance_telemetry_env())
             env["OTEL_EXPORTER_OTLP_ENDPOINT"] = otel_endpoint
         data_dir.mkdir(parents=True, exist_ok=True)
         log_path.parent.mkdir(parents=True, exist_ok=True)

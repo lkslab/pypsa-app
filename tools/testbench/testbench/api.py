@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import hmac
 import logging
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceResponse,
@@ -52,6 +56,7 @@ from testbench.schemas import (
 )
 from testbench.sessions import get_session, list_sessions, parse_app_datetime
 from testbench.store import SpanStore
+from testbench.sweep import sweep_forever
 from testbench.turns import build_tree, build_turns, span_detail
 
 if TYPE_CHECKING:
@@ -126,6 +131,23 @@ def _get_prompt_document(
         raise HTTPException(
             status_code=_CONFLICT, detail=_NO_MODEL_REQUEST_DETAIL
         ) from exc
+
+
+def _require_receiver_token(request: Request) -> None:
+    """401 unless the bearer token matches `receiver_token`; a no-op when unset."""
+    token = request.app.state.config.receiver_token
+    if token is None:
+        return
+    scheme, _, supplied = request.headers.get("authorization", "").partition(" ")
+    expected = token.get_secret_value().encode()
+    if scheme.lower() != "bearer" or not hmac.compare_digest(
+        supplied.encode(), expected
+    ):
+        raise HTTPException(
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+            detail="unauthorized",
+        )
 
 
 def _decode_or_error(body: bytes) -> list[SpanRecord] | Response:
@@ -347,9 +369,16 @@ def _add_proxy_routes(app: FastAPI, config: BenchConfig) -> None:
         session_id: UUID, request: Request
     ) -> list[dict[str, Any]]:
         async with _proxy_errors():
-            rows: list[dict[str, Any]] = await request.app.state.client.messages(
-                session_id
-            )
+            try:
+                rows: list[dict[str, Any]] = await request.app.state.client.messages(
+                    session_id
+                )
+            except AppError as exc:
+                # Another user's session: the app has no messages for this
+                # account, so they come only from spans.
+                if exc.status == _NOT_FOUND:
+                    return []
+                raise
             return rows
 
     @app.get("/api/sessions/{session_id}/artifacts")
@@ -475,9 +504,15 @@ def create_app(  # noqa: PLR0915 - one route per resource
             app.state.batches = BatchStore(config.db_path)
         if owns_client:
             app.state.client = AppClient(config)
+        sweep = asyncio.create_task(
+            sweep_forever(app.state.store, app.state.client, config)
+        )
         try:
             yield
         finally:
+            sweep.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweep
             if owns_client:
                 await app.state.client.__aexit__(None, None, None)
             if owns_batches:
@@ -490,7 +525,16 @@ def create_app(  # noqa: PLR0915 - one route per resource
     app.state.broker = SpanBroker()
     _seed_owned_state(app, store, client, sim, batches)
 
-    @app.post("/v1/traces")
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz(request: Request) -> Response:
+        try:
+            await asyncio.to_thread(request.app.state.store.ping)
+        except sqlite3.Error:
+            logger.exception("health check: store unavailable")
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return JSONResponse({"status": "ok"})
+
+    @app.post("/v1/traces", dependencies=[Depends(_require_receiver_token)])
     async def receive_traces(request: Request) -> Response:
         content_type = request.headers.get("content-type", "")
         if not content_type.startswith(_PROTOBUF_CONTENT_TYPE):

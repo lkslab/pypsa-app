@@ -25,6 +25,8 @@ ATTR_SESSION_ID = "pypsa_app.session_id"
 ATTR_MESSAGE_ID = "pypsa_app.message_id"
 
 _MEMORY_PATH = ":memory:"
+# Ids per DELETE, under sqlite's bound-parameter limit (two uses per id).
+_DELETE_BATCH = 400
 
 _COLUMNS = (
     "span_id, trace_id, parent_span_id, name, kind, status_code, status_message, "
@@ -104,6 +106,11 @@ class SpanStore:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def ping(self) -> None:
+        """Run `SELECT 1`; raises `sqlite3.Error` when the store is unusable."""
+        with self._lock:
+            self._conn.execute("SELECT 1").fetchone()
 
     def ingest(self, spans: list[SpanRecord]) -> list[SpanRecord]:
         """Insert `spans`, denormalize session/message ids, return attributed rows.
@@ -257,3 +264,41 @@ class SpanStore:
             ).fetchone()
         latest: int | None = row["latest"]
         return latest
+
+    def session_ids_for_service(self, service_name: str) -> list[str]:
+        """Sessions with a span whose resource `service.name` is `service_name`."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT session_id FROM spans WHERE session_id IS NOT NULL "
+                "AND json_extract(resource, '$.\"service.name\"') = ?",
+                (service_name,),
+            ).fetchall()
+        return [row["session_id"] for row in rows]
+
+    def delete_older_than(self, cutoff_ns: int) -> list[str]:
+        """Delete spans with `end_ns < cutoff_ns`; return the sessions they were in."""
+        with self._lock:
+            rows = self._conn.execute(
+                "DELETE FROM spans WHERE end_ns < ? RETURNING session_id", (cutoff_ns,)
+            ).fetchall()
+            self._conn.commit()
+        return sorted({row["session_id"] for row in rows if row["session_id"]})
+
+    def delete_sessions(self, session_ids: list[str]) -> None:
+        """Delete every span of `session_ids`, unattributed children included."""
+        with self._lock:
+            try:
+                for start in range(0, len(session_ids), _DELETE_BATCH):
+                    batch = session_ids[start : start + _DELETE_BATCH]
+                    # One `?` per id; the ids stay bound as parameters.
+                    marks = ",".join("?" for _ in batch)
+                    self._conn.execute(
+                        "DELETE FROM spans WHERE session_id IN "  # noqa: S608
+                        f"({marks}) OR trace_id IN (SELECT trace_id FROM spans "
+                        f"WHERE session_id IN ({marks}))",
+                        (*batch, *batch),
+                    )
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise

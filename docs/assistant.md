@@ -80,7 +80,23 @@ settings page is local mode only.
 
 ### Tracing
 
-Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` env var makes the assistant export
-OpenTelemetry traces — one `turn` span per assistant reply, tagged with the session and message
-id, with pydantic-ai's model request and tool spans beneath it and prompt content included — over
-OTLP/HTTP to that endpoint. Unset, nothing is configured and nothing is exported.
+The assistant can export OpenTelemetry traces: one `turn` span per assistant reply, tagged with the
+session and message id, with pydantic-ai's model request and tool spans beneath it, over OTLP/HTTP.
+Export needs both a `TELEMETRY_LEVEL` other than `off` and an OTLP endpoint
+(`OTEL_EXPORTER_OTLP_ENDPOINT`). The endpoint alone sends nothing, and `off` (the default) exports
+nothing whatever the endpoint says.
+
+| Level | Sends |
+| --- | --- |
+| `off` | Nothing. |
+| `metadata` | Span names, timings, token counts, tool names, the keyed user and project hashes (`pypsa_app.user_hash`, `pypsa_app.project_hash`) and exception types only. No prompts, tool arguments, tool results, message content or exception messages. |
+| `content` | Everything in `metadata`, plus prompts, tool arguments and results, message content and full exception text. |
+
+The user and project hashes are keyed with `TELEMETRY_SALT`, which is required for `metadata` and
+`content`; use a distinct secret value per instance. The raw ids are never exported.
+
+`content` suits only an instance whose users know their conversations are exported.
+
+To send traces to a receiver that requires a bearer token (the testbench console's
+`TESTBENCH_RECEIVER_TOKEN`), set the standard
+`OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<token>`.

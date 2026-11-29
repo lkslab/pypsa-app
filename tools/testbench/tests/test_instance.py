@@ -260,3 +260,41 @@ def test_app_launch_passes_the_otel_endpoint_through(tmp_path: Path) -> None:
     instance.process.wait(timeout=10)
     assert out.read_text().strip() == "http://127.0.0.1:4318"
     assert json.dumps({"ok": True})  # keeps the import used
+
+
+def _launch_env(tmp_path: Path, config: BenchConfig) -> dict[str, str]:
+    script = tmp_path / "dump_env.sh"
+    out = tmp_path / "dump.out"
+    script.write_text(f'#!/bin/sh\nenv > "{out}"\n')
+    script.chmod(0o755)
+    config = config.model_copy(
+        update={"app_command": str(script), "app_repo": tmp_path}
+    )
+    instance = AppInstance.launch(
+        config,
+        data_dir=tmp_path / "d",
+        port=free_port(),
+        log_path=tmp_path / "app.log",
+        otel_endpoint="http://127.0.0.1:4318",
+    )
+    instance.process.wait(timeout=10)
+    return dict(
+        line.split("=", 1) for line in out.read_text().splitlines() if "=" in line
+    )
+
+
+def test_app_launch_sets_telemetry_level_salt_and_token_header(tmp_path: Path) -> None:
+    env = _launch_env(
+        tmp_path, BenchConfig(instance_salt="my-salt", receiver_token="s3cret")
+    )
+    assert env["TELEMETRY_LEVEL"] == "content"
+    assert env["TELEMETRY_SALT"] == "my-salt"
+    assert env["OTEL_EXPORTER_OTLP_HEADERS"] == "Authorization=Bearer%20s3cret"
+
+
+def test_app_launch_defaults_salt_and_omits_headers_without_token(
+    tmp_path: Path,
+) -> None:
+    env = _launch_env(tmp_path, BenchConfig())
+    assert env["TELEMETRY_SALT"] == "testbench-local"
+    assert "OTEL_EXPORTER_OTLP_HEADERS" not in env

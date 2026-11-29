@@ -20,7 +20,13 @@ _TERMINATE_TIMEOUT_S = 10.0
 
 def serve(config: BenchConfig) -> None:
     """Run the receiver in the foreground; blocks until the process stops."""
-    uvicorn.run(create_app(config), host=config.host, port=config.port)
+    uvicorn.run(
+        create_app(config),
+        host=config.host,
+        port=config.port,
+        proxy_headers=True,
+        forwarded_allow_ips=config.forwarded_allow_ips,
+    )
 
 
 def _stop_child(child: subprocess.Popen[bytes]) -> None:
@@ -45,7 +51,7 @@ def up(config: BenchConfig, app_args: list[str], *, server: Server = serve) -> i
     can't even be launched - a mistyped `TESTBENCH_APP_COMMAND`, say.
     """
     env = os.environ.copy()
-    env["OTEL_EXPORTER_OTLP_ENDPOINT"] = config.endpoint
+    env.update(config.instance_telemetry_env())
     try:
         child = subprocess.Popen(  # noqa: S603 - launching the configured app command by design
             [config.app_command, *app_args], env=env

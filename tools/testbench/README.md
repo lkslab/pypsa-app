@@ -57,11 +57,57 @@ All settings are environment variables with the `TESTBENCH_` prefix, loaded by `
 | `TESTBENCH_DATA_DIR` | `~/.testbench` | Where the console keeps its SQLite file |
 | `TESTBENCH_HOST` | `127.0.0.1` | Host the receiver/console binds to |
 | `TESTBENCH_PORT` | `4318` | Port the receiver/console binds to |
+| `TESTBENCH_RECEIVER_TOKEN` | unset | Set, `POST /v1/traces` requires `Authorization: Bearer <token>`; unset, the receiver is open (the localhost default) |
+| `TESTBENCH_INSTANCE_SALT` | `testbench-local` | `TELEMETRY_SALT` for instances the console launches (`testbench up`, `--launch`); they run at `TELEMETRY_LEVEL=content` |
+| `TESTBENCH_FORWARDED_ALLOW_IPS` | `127.0.0.1` | Comma-separated proxy addresses uvicorn trusts `X-Forwarded-*` headers from |
+| `TESTBENCH_RETENTION_DAYS` | unset | The sweep deletes spans older than this many days; unset keeps everything |
+| `TESTBENCH_SWEEP_INTERVAL_S` | `3600` | Seconds between sweeps (the first runs at startup) |
+| `TESTBENCH_APP_SERVICE_NAME` | unset | The app's OTEL `service.name`; set, the sweep deletes that service's sessions the admin list no longer holds |
 | `TESTBENCH_APP_COMMAND` | `uv run pypsa-app` | Command `testbench up`, `testbench evals run --launch` and `testbench evals browse` start the app with, run from `TESTBENCH_APP_REPO` (split with shlex) |
 | `TESTBENCH_APP_REPO` | the repo root | The pypsa-app checkout the app is started from (its `.env` and static bundle) |
 | `TESTBENCH_APP_BOOT_TIMEOUT` | `180` | Seconds to wait for a launched app to answer `/api/v1/version/` |
 
 Auth (`app_user`/`app_email`/`app_password`) is all-or-nothing: a partial set raises at load.
+
+## Deployment
+
+`testbench serve` can run as a shared console (for example testbench.pypsa.org) next to a
+pypsa-app instance.
+
+**Environment.** Set `TESTBENCH_HOST`/`TESTBENCH_PORT` to the address the proxy reaches,
+`TESTBENCH_APP_URL` to the app, `TESTBENCH_DATA_DIR` to persistent storage, and
+`TESTBENCH_RECEIVER_TOKEN` (below). The settings table lists the rest.
+
+**Reverse proxy.** The console has no login of its own. Put a reverse proxy with SSO in front of
+`/` and `/api/*`. Exempt `/v1/traces` from SSO: the app's exporter cannot sign in, so the receiver
+is gated by the bearer token instead. Point the proxy's health check at `/healthz`, which answers
+200 while the span store works and 503 otherwise. Add the proxy's address to
+`TESTBENCH_FORWARDED_ALLOW_IPS` so `X-Forwarded-*` headers are trusted.
+
+**Receiver token.** Set `TESTBENCH_RECEIVER_TOKEN` to a long random value and give the app the
+same value through the standard OTLP header (see the app-side settings below). Without a token the
+receiver accepts any POST.
+
+**App account.** Set `TESTBENCH_APP_USER`, `TESTBENCH_APP_EMAIL` and `TESTBENCH_APP_PASSWORD` to an
+admin service account. The session list then merges the app's admin list (every user's sessions)
+with span-derived rows, so a real user's session shows with its hashed owner and project while its
+messages stay only in spans. Without admin rights the console falls back to the account's own
+sessions.
+
+**Retention and the deletion sweep.** A sweep runs at startup and every `TESTBENCH_SWEEP_INTERVAL_S`.
+With `TESTBENCH_RETENTION_DAYS` set it deletes spans older than that many days. Batch and interview
+evidence is kept, as eval data. With `TESTBENCH_APP_SERVICE_NAME` set it also deletes the sessions
+of that OTEL `service.name` that are no longer in the app's admin list, so a session deleted in the
+app disappears from the console on the next sweep. It never touches sessions from other service
+names, and deletes nothing when the admin list is unavailable (no admin rights, or the app is
+down). Unset, no session is deleted for being gone from the app.
+
+**App-side settings.** On the app instance set `TELEMETRY_LEVEL` (`off` by default; `metadata` or
+`content`), `TELEMETRY_SALT` (required for either, a distinct secret per instance),
+`OTEL_EXPORTER_OTLP_ENDPOINT` to the console's address and
+`OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<token>`. Set `OTEL_SERVICE_NAME` to the value
+of `TESTBENCH_APP_SERVICE_NAME`. `content` is for an instance whose users have been told; what each
+level sends is in `docs/assistant.md`.
 
 ## What the target instance needs
 

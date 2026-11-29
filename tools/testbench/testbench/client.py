@@ -145,6 +145,10 @@ def _detail_of(response: httpx.Response) -> str:
     return response.text
 
 
+_ADMIN_PAGE_SIZE = 500
+_NO_ADMIN_STATUSES = frozenset({401, 403, 404})
+
+
 def _raise_for_status(response: httpx.Response) -> None:
     if not response.is_success:
         raise AppError(response.status_code, _detail_of(response))
@@ -490,6 +494,34 @@ class AppClient:
         _raise_for_status(response)
         rows: list[dict[str, Any]] = response.json()
         return rows
+
+    async def admin_sessions(
+        self, page_size: int = _ADMIN_PAGE_SIZE
+    ) -> list[dict[str, Any]] | None:
+        """Every user's sessions, or `None` when the account has no admin rights.
+
+        Pages `GET /api/v1/admin/sessions` until `meta.total` rows are in. A
+        401, 403 or 404 (an older app without the route) means no admin
+        rights; any other error raises. The raw `user_id` is dropped here, so
+        the console never holds it.
+        """
+        rows: list[dict[str, Any]] = []
+        while True:
+            response = await self._client.get(
+                "/api/v1/admin/sessions",
+                params={"offset": len(rows), "limit": page_size},
+            )
+            if response.status_code in _NO_ADMIN_STATUSES:
+                return None
+            _raise_for_status(response)
+            body = response.json()
+            page: list[dict[str, Any]] = body["data"]
+            rows.extend(
+                {key: value for key, value in row.items() if key != "user_id"}
+                for row in page
+            )
+            if not page or len(rows) >= body["meta"]["total"]:
+                return rows
 
     async def messages(self, session_id: UUID) -> list[dict[str, Any]]:
         response = await self._client.get(
