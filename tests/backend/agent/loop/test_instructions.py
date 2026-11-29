@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from pypsa_app.backend.agent.knowledge_tools import card_index
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
@@ -36,6 +37,28 @@ async def test_retrieval_discipline_reaches_the_model_request(
 
     assert received
     assert "Retrieval discipline" in received[0][-1].instructions
+
+
+async def test_card_index_is_byte_stable_across_turns_of_a_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The index closes the cached prefix, so a second turn must not move it."""
+    seen: list[str] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        seen.append(messages[-1].instructions)
+        yield "ok"
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    for prompt in ("list my networks", "and the topics?"):
+        await collect_events(replace(_request(prompt), knowledge=fixture_knowledge()))
+
+    assert len(seen) == 2
+    first, second = seen
+    block = card_index(fixture_knowledge())
+    end = first.index(block) + len(block)
+    assert second.index(block) + len(block) == end
+    assert first[:end] == second[:end]
 
 
 async def test_root_instructions_reach_every_request(

@@ -304,3 +304,83 @@ async def test_get_input_figures_returns_the_models_files(
             "query": {"variable": "s_nom"},
         }
     ]
+
+
+# --- card index -------------------------------------------------------------
+
+
+def test_card_index_lists_each_card_under_its_kind_in_id_order() -> None:
+    text = knowledge_tools.card_index(fixture_knowledge())
+
+    lines = [line for line in text.splitlines() if line.startswith("- ")]
+    assert lines == [
+        (
+            "- alpha: Onshore wind expansion — How much onshore wind does the model "
+            "build and where?"
+        ),
+        (
+            "- electricity-load [demand]: Electricity load — Hourly electricity demand "
+            "per node and how it is scaled."
+        ),
+        (
+            "- hydro [generation_conversion]: Hydro reservoirs and pumped storage — "
+            "Hydro capacity and inflow, with its own take for every model."
+        ),
+        (
+            "- wind [generation_conversion]: Onshore and offshore wind generators — "
+            "Where wind generators come from, which config keys size them, and how "
+            "to read their capacity factors."
+        ),
+        (
+            "- dir: Curtailment share by carrier (diagnostic) — Divides curtailed "
+            "energy by available energy per carrier over the full horizon."
+        ),
+        (
+            "- flat: Compare optimal capacity across scenarios (comparison) — Reads "
+            "optimal capacity per carrier from two solved networks and reports the "
+            "difference."
+        ),
+    ]
+    assert text.index("Topics:") < text.index("Carriers:") < text.index("Methods:")
+    assert "pypsa-eur" in text
+
+
+def test_card_index_leaves_out_cards_the_model_does_not_cover() -> None:
+    text = knowledge_tools.card_index(fixture_knowledge("pypsa-earth"))
+
+    ids = [line[2:].split(":")[0] for line in text.splitlines() if line[:2] == "- "]
+    assert ids == ["alpha", "beta", "wind [generation_conversion]", "flat"]
+
+
+def test_trigger_cuts_at_the_first_sentence_end() -> None:
+    assert knowledge_tools._trigger("First one.  Second\n one.") == "First one."
+
+
+def test_trigger_keeps_an_abbreviation_inside_the_sentence() -> None:
+    text = "Scales demand, e.g. the heat load. Then more."
+    assert knowledge_tools._trigger(text) == "Scales demand, e.g. the heat load."
+
+
+def test_trigger_caps_an_overlong_sentence_at_a_word_boundary() -> None:
+    text = " ".join(["word"] * 60) + "."
+
+    trigger = knowledge_tools._trigger(text, cap=40)
+
+    assert len(trigger) <= 40
+    assert trigger.endswith("word…")
+
+
+def test_index_instructions_absent_without_a_handle() -> None:
+    assert knowledge_tools.index_instructions(run_context(bare_deps())) is None
+
+
+async def test_index_drops_with_a_warning_on_a_malformed_card(
+    deps: TurnDeps, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = tmp_path / "knowledge"
+    shutil.copytree(FIXTURE_TREE, root)
+    (root / "topics" / "broken.yaml").write_text("id: broken\n")
+    deps.knowledge = Knowledge.open(root, "pypsa-eur")
+
+    assert knowledge_tools.index_instructions(run_context(deps)) is None
+    assert "card index" in caplog.text

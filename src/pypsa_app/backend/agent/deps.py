@@ -47,6 +47,8 @@ class TurnDeps:
     skills: set[str] = field(default_factory=set)
     knowledge: Knowledge | None = None
     policy: Policy | None = None
+    # The rendered card index, built on the turn's first request; "" when empty.
+    knowledge_index: str | None = None
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
     local_mode: bool = False

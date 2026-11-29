@@ -94,7 +94,7 @@ async def test_rendered_prompt_matches_the_snapshot() -> None:
 
 async def test_rendered_prompt_stays_under_the_line_budget() -> None:
     text = await instructions_text(maximal_deps())
-    assert len(text.splitlines()) < 486
+    assert len(text.splitlines()) < 500
 
 
 def test_every_fragment_is_rendered_exactly_once_in_the_package() -> None:
@@ -153,3 +153,18 @@ async def test_halt_line_comes_last() -> None:
     assert tail
     assert "\n\n" not in tail
     assert "x" in tail
+
+
+async def test_card_index_absent_without_a_knowledge_handle() -> None:
+    assert "Card index for" not in await instructions_text(bare_deps())
+
+
+async def test_card_index_sits_between_the_family_texts_and_the_skills() -> None:
+    text = await instructions_text(
+        bare_deps(knowledge=fixture_knowledge(), skills={"study"})
+    )
+
+    index = text.index("Card index for pypsa-eur")
+    assert text.index(TREE.family("knowledge")) < index
+    assert "- alpha: Onshore wind expansion" in text[index:]
+    assert index < text.index(TREE.skill("study").body.rstrip("\n"))
