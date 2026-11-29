@@ -19,12 +19,13 @@ from sqlalchemy import select
 
 from pypsa_app.backend.models import Run, RunJob, RunJobCache, RunJobStatus
 from pypsa_app.backend.schemas.run import RuleAggregate, RunJobResponse, RunJobsResponse
-from pypsa_app.backend.services.runs.cause import SchedulerVerdict, classify
+from pypsa_app.backend.services.runs.cause import SchedulerVerdict
 from pypsa_app.backend.services.runs.evidence import (
-    join_evidence,
+    decide_failure,
     render_tail,
     render_verdict,
     starts_with_tail,
+    write_failure,
 )
 from runner.events import (
     SCHEMA_VERSION,
@@ -74,10 +75,12 @@ def _naive(ts: datetime) -> datetime:
 @dataclass(frozen=True)
 class FailedJobLogs:
     """A failed job with no traceback or plugin evidence and the log paths its
-    event named."""
+    event named, with the event's exception and bare message."""
 
     job: RunJob
     log_paths: list[str]
+    exception: str | None
+    message: str
 
 
 @dataclass(frozen=True)
@@ -216,21 +219,26 @@ class _EventProjector:
             # A replayed drain: the row already carries its log-tail enrichment.
             self._failed.pop(event.jobid, None)
             return
-        row.error_message = (
-            f"{event.exception}\n{event.message}" if event.exception else event.message
+        write_failure(
+            row,
+            decide_failure(
+                exception=event.exception,
+                message=event.message,
+                parts=[],
+                traceback=None,
+                tails=[],
+                verdict=None,
+            ),
         )
-        row.traceback = None
-        if event.exception:
-            # Kept when log enrichment later finds nothing to classify.
-            result = classify(
-                exception=event.exception, traceback=None, tails=[], verdict=None
-            )
-            row.cause = result.cause
-            row.cause_class = result.cause_class
         paths = list(dict.fromkeys(event.log))
         if not paths and row.log_path:
             paths = [row.log_path]
-        self._failed[event.jobid] = FailedJobLogs(job=row, log_paths=paths)
+        self._failed[event.jobid] = FailedJobLogs(
+            job=row,
+            log_paths=paths,
+            exception=event.exception,
+            message=event.message,
+        )
 
     def _apply_evidence(self, row: RunJob, event: JobError) -> None:
         """Project a failed job's traceback, log tails and scheduler verdict.
@@ -263,17 +271,17 @@ class _EventProjector:
         )
         if verdict is not None:
             parts.append(render_verdict(verdict))
-        result = classify(
-            exception=event.exception,
-            traceback=event.traceback,
-            tails=[section.tail for section in event.sections],
-            verdict=verdict,
+        write_failure(
+            row,
+            decide_failure(
+                exception=event.exception,
+                message=event.message,
+                parts=parts,
+                traceback=event.traceback,
+                tails=[section.tail for section in event.sections],
+                verdict=verdict,
+            ),
         )
-        head = event.exception or result.cause
-        row.traceback = join_evidence(parts)
-        row.cause = result.cause
-        row.cause_class = result.cause_class
-        row.error_message = f"{head}\n{event.message}" if head else event.message
         self._failed.pop(row.snakemake_job_id, None)
 
     def _apply_benchmark(self, event: Benchmark) -> None:
