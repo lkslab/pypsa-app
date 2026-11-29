@@ -51,6 +51,7 @@ for f; do
         fi
         o=W
     fi
+    # mirror_hashes.parse_pointers is the one reader of this index/<rel> format.
     t=$tmp/$$.$n.ptr
     if ! { printf '%s %s\n' "$h" "$s" > "$t" &&
         mkdir -p "${ptr%/*}" && mv -f "$t" "$ptr"; }; then

@@ -829,6 +829,7 @@ The microVM transport lives in `runner.vm`, outside this package, so importing t
 
 - `cache_dedup.py`: The cluster dedup pass over Snakemake's output cache, one shell run per collect.
 - `local_files.py`: Host-side files, commands and the launch window shared by local transports.
+- `mirror_hashes.py`: Which tier serves a mirror file's hash: blob, pointer, memo, then `sha256sum`.
 - `process.py`: Transport that runs commands and touches files on the local machine.
 - `slurm_envs.py`: `RemoteEnvStore`: the cluster pixi envs, installed over a `SlurmSshTransport`.
 - `slurm_ssh.py`: `SlurmSshTransport`: a slurm-ssh login node as a runner `Transport`.

@@ -26,11 +26,17 @@ import yaml
 from pydantic import BaseModel
 
 from runner import control
-from runner.contentstore import DIGEST_PATTERN, is_digest
+from runner.contentstore import DIGEST_PATTERN
 from runner.errors import TransportError
 from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
 from runner.transport import CommandResult, Transport
 from runner.transports.cache_dedup import dedup_command, parse_report
+from runner.transports.mirror_hashes import (
+    HashResolution,
+    Listed,
+    parse_memo,
+    parse_pointers,
+)
 from runner.transports.ssh import DEFAULT_RUN_TIMEOUT, PROBE_TIMEOUT
 
 if TYPE_CHECKING:
@@ -245,116 +251,26 @@ def _find_script(excludes: Sequence[str]) -> str:
     return f"{everything}; printf -- '{_SECTION_END}\\0'; {links}"
 
 
-@dataclass(frozen=True)
-class _Memo:
-    """One memoised hash with the size and mtime it was taken at."""
-
-    size: str
-    mtime: str
-    digest: str
-
-
-def _parse_memo(text: str) -> dict[str, _Memo]:
-    memo: dict[str, _Memo] = {}
-    for line in text.splitlines():
-        parts = line.split("\t")
-        if len(parts) == 4 and is_digest(parts[3]):  # noqa: PLR2004 path, size, mtime, hash
-            memo[parts[0]] = _Memo(parts[1], parts[2], parts[3])
-    return memo
-
-
-def _render_memo(memo: dict[str, _Memo]) -> str:
-    return "".join(
-        f"{key}\t{m.size}\t{m.mtime}\t{m.digest}\n"
-        for key, m in sorted(memo.items())
-        if "\t" not in key and "\n" not in key
-    )
-
-
-@dataclass
-class _Listed:
-    """One `find` record before it becomes a `MirrorEntry`."""
-
-    path: str
-    kind: str
-    size: str
-    mtime: str
-    link_target: str | None = None
-
-
-def _parse_listing(stdout: str) -> list[_Listed]:
+def _parse_listing(stdout: str) -> list[Listed]:
     """The `find` output as records, dangling links and special files dropped."""
     fields = stdout.split("\0")
-    records: list[_Listed] = []
+    records: list[Listed] = []
     i = 0
     while i + 3 < len(fields) and fields[i] != _SECTION_END:
         kind, size, mtime, path = fields[i : i + 4]
-        records.append(_Listed(path.removeprefix("./"), kind, size, mtime))
+        records.append(Listed(path.removeprefix("./"), kind, size, mtime))
         i += 4
     targets: dict[str, str] = {}
     i += 1
     while i + 1 < len(fields):
         targets[fields[i + 1].removeprefix("./")] = fields[i]
         i += 2
-    listed: list[_Listed] = []
+    listed: list[Listed] = []
     for rec in records:
         rec.link_target = targets.get(rec.path)
         if rec.kind in {"f", "d"}:
             listed.append(rec)
     return listed
-
-
-def _cache_rel(
-    rec: _Listed, mirror: str, cache_root: str, dir_links: dict[str, str]
-) -> str | None:
-    """`rec`'s path inside the output cache, or None when it resolves elsewhere.
-
-    A link resolves by its own target, any other file by its nearest symlinked
-    ancestor directory in the listing.
-    """
-    if rec.link_target is not None:
-        base, target, rest = rec.path, rec.link_target, ""
-    else:
-        base = posixpath.dirname(rec.path)
-        while base and base not in dir_links:
-            base = posixpath.dirname(base)
-        if not base:
-            return None
-        target, rest = dir_links[base], rec.path[len(base) + 1 :]
-    resolved = posixpath.normpath(
-        posixpath.join(mirror, posixpath.dirname(base), target, rest)
-    )
-    return (
-        resolved.removeprefix(cache_root) if resolved.startswith(cache_root) else None
-    )
-
-
-def _blob_digest(rec: _Listed, mirror: str, objects_root: str) -> str | None:
-    """The hash `rec` links to as `<objects_root>/<aa>/<hash>`, else None.
-
-    The listed size is the blob's own, so the link's name is its content hash.
-    """
-    if rec.link_target is None or not rec.size.isdigit():
-        return None
-    resolved = posixpath.normpath(
-        posixpath.join(mirror, posixpath.dirname(rec.path), rec.link_target)
-    )
-    shard_dir, digest = posixpath.split(resolved)
-    parent, shard = posixpath.split(shard_dir)
-    if parent != objects_root or not is_digest(digest) or shard != digest[:2]:
-        return None
-    return digest
-
-
-def _parse_pointers(stdout: str) -> dict[str, tuple[str, int]]:
-    """Hash and size by cache path from `path\\0content\\0` pairs, bad ones dropped."""
-    fields = stdout.split("\0")
-    pointers: dict[str, tuple[str, int]] = {}
-    for path, content in zip(fields[0:-1:2], fields[1::2], strict=False):
-        digest, _, size = content.strip().partition(" ")
-        if is_digest(digest) and size.isdigit():
-            pointers[path.removeprefix("./")] = (digest, int(size))
-    return pointers
 
 
 def _safe_relative(path: str) -> bool:
@@ -752,7 +668,7 @@ class SlurmSshTransport(Transport):
             logger.info("output cache dedup pass: %s", report)
 
     async def _hashes(
-        self, workdir: str, mirror: str, listed: list[_Listed], hash_budget: float
+        self, workdir: str, mirror: str, listed: list[Listed], hash_budget: float
     ) -> dict[str, str]:
         """Hash by path for every file of `listed`, from the memos and `sha256sum`.
 
@@ -778,7 +694,7 @@ class SlurmSshTransport(Transport):
         self,
         workdir: str,
         mirror: str,
-        files: list[_Listed],
+        files: list[Listed],
         dir_links: dict[str, str],
         hash_budget: float,
     ) -> dict[str, str]:
@@ -793,60 +709,24 @@ class SlurmSshTransport(Transport):
             check=False,
         )
         own_text, _, cache_text = read.stdout.partition("\0")
-        own, cache = _parse_memo(own_text), _parse_memo(cache_text)
-        objects_root = f"{root}/{_CACHE_OBJECTS}"
-        found = {
-            rec.path: digest
-            for rec in files
-            if (digest := _blob_digest(rec, mirror, objects_root)) is not None
-        }
-        files = [rec for rec in files if rec.path not in found]
-        cache_rels: dict[str, str] = {}
-        for rec in files:
-            rel = _cache_rel(rec, mirror, cache_root, dir_links)
-            if rel is not None:
-                cache_rels[rec.path] = rel
-        pointers = await self._read_pointers(set(cache_rels.values()))
-
-        def key_of(rec: _Listed) -> tuple[str, bool]:
-            """The memo key of `rec`, and whether it is a cache-key one."""
-            rel = cache_rels.get(rec.path)
-            return (rec.path, False) if rel is None else (rel, True)
-
-        for rec in files:
-            pointer = pointers.get(cache_rels.get(rec.path, ""))
-            if pointer is not None and str(pointer[1]) == rec.size:
-                found[rec.path] = pointer[0]
-        rest = [rec for rec in files if rec.path not in found]
-        todo: dict[tuple[str, bool], _Listed] = {}
-        for rec in rest:
-            key, cached = key_of(rec)
-            hit = (cache if cached else own).get(key)
-            if hit is not None and (hit.size, hit.mtime) == (rec.size, rec.mtime):
-                found[rec.path] = hit.digest
-            else:
-                todo.setdefault((key, cached), rec)
-        if todo and hash_budget > 0:
-            done = await self._sha256sum(
-                workdir, mirror, list(todo.values()), hash_budget
-            )
-            for (key, cached), rec in todo.items():
-                digest = done.get(rec.path)
-                if digest is not None:
-                    (cache if cached else own)[key] = _Memo(rec.size, rec.mtime, digest)
-        for rec in rest:
-            key, cached = key_of(rec)
-            memo = (cache if cached else own).get(key)
-            if memo is not None and (memo.size, memo.mtime) == (rec.size, rec.mtime):
-                found[rec.path] = memo.digest
-        current = {rec.path for rec in files}
-        await self._write_memo(
-            memo_path,
-            own_text,
-            _render_memo({k: m for k, m in own.items() if k in current}),
+        resolution = HashResolution(
+            files,
+            dir_links,
+            mirror=mirror,
+            cache_root=cache_root,
+            objects_root=f"{root}/{_CACHE_OBJECTS}",
+            own=parse_memo(own_text),
+            cache=parse_memo(cache_text),
         )
-        await self._write_memo(cache_memo_path, cache_text, _render_memo(cache))
-        return found
+        pointers = await self._read_pointers(resolution.pointers_wanted())
+        todo = resolution.to_hash(pointers)
+        digests: dict[str, str] = {}
+        if todo and hash_budget > 0:
+            digests = await self._sha256sum(workdir, mirror, todo, hash_budget)
+        settled = resolution.settle(digests)
+        await self._write_memo(memo_path, own_text, settled.own_memo)
+        await self._write_memo(cache_memo_path, cache_text, settled.cache_memo)
+        return settled.hashes
 
     async def _read_pointers(self, rels: set[str]) -> dict[str, tuple[str, int]]:
         """The dedup pass's pointers for the cache paths `rels` that have one."""
@@ -863,7 +743,7 @@ class SlurmSshTransport(Transport):
             stdin="".join(f"./{rel}\0" for rel in sorted(rels)).encode(),
             check=False,
         )
-        return _parse_pointers(result.stdout)
+        return parse_pointers(result.stdout)
 
     async def _write_memo(self, path: str, old: str, text: str) -> None:
         """Replace the memo at `path` with `text` atomically, when it changed."""
@@ -878,7 +758,7 @@ class SlurmSshTransport(Transport):
         )
 
     async def _sha256sum(
-        self, workdir: str, mirror: str, recs: list[_Listed], hash_budget: float
+        self, workdir: str, mirror: str, recs: list[Listed], hash_budget: float
     ) -> dict[str, str]:
         """Hashes by path for what finishes within `hash_budget` seconds."""
         todo_path = f"{workdir}/{control.APP_DIR}/{_TODO_FILE}"
