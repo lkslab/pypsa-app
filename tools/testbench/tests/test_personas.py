@@ -157,3 +157,110 @@ def test_load_personas_from_a_directory_defaults_kind_from_the_filename(
     [persona] = load_personas(root)  # type: ignore[arg-type]
     assert persona.kind == "app"
     assert persona.name == "app-hello"
+
+
+def _network(**overrides: object) -> Persona:
+    defaults: dict[str, object] = {
+        "kind": "network",
+        "slug": "x",
+        "network": "n.nc",
+        "situation": "situation",
+        "opener": "opener",
+    }
+    defaults.update(overrides)
+    return Persona.model_validate(defaults)
+
+
+def test_tier_defaults_to_capability() -> None:
+    assert _study().tier == "capability"
+    assert _study(tier="regression").tier == "regression"
+    with pytest.raises(ValidationError):
+        _study(tier="flaky")
+
+
+def test_expect_defaults_to_nothing_expected() -> None:
+    expect = _study().expect
+    assert expect.stage is None
+    assert expect.charts == []
+    assert expect.hidden_asked is None
+
+
+@pytest.mark.parametrize(
+    "expect",
+    [
+        {"stage": "bundle"},
+        {"stage": "run"},
+        {"stage": "results"},
+        {"bundle_verdict": "pass"},
+        {"run_submitted": True},
+    ],
+)
+def test_study_only_expectations_are_rejected_on_other_kinds(
+    expect: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError, match="study"):
+        _network(expect=expect)
+    assert _study(expect=expect).expect
+
+
+def test_scoping_report_and_charts_fit_every_kind() -> None:
+    persona = _network(
+        expect={"stage": "scoping", "report": True, "charts": ["bar"], "max_charts": 1}
+    )
+    assert persona.expect.charts == ["bar"]
+
+
+def test_hidden_asked_cannot_exceed_the_hidden_details() -> None:
+    assert _study(expect={"hidden_asked": 1}).expect.hidden_asked == 1
+    with pytest.raises(ValidationError, match="hidden"):
+        _study(expect={"hidden_asked": 2})
+    with pytest.raises(ValidationError, match="hidden"):
+        _network(expect={"hidden_asked": 1})
+
+
+def test_expect_rejects_unknown_fields() -> None:
+    with pytest.raises(ValidationError):
+        _study(expect={"stages": "results"})
+
+
+def test_every_packaged_persona_is_capability_with_an_expect_block() -> None:
+    for persona in load_personas():
+        assert persona.tier == "capability", persona.name
+        assert persona.expect.model_fields_set, persona.name
+        if persona.kind == "study":
+            assert persona.expect.stage == "results", persona.name
+            assert persona.expect.bundle_verdict == "pass", persona.name
+            assert persona.expect.run_submitted is True, persona.name
+            assert persona.expect.hidden_asked == 1, persona.name
+        elif persona.kind == "network":
+            assert persona.expect.stage in (None, "scoping"), persona.name
+        else:
+            assert persona.expect.stage == "scoping", persona.name
+
+
+def test_the_folded_eval_cases_are_network_personas() -> None:
+    by_name = {p.name: p for p in load_personas()}
+    families = {
+        "capacity-bar": ["bar"],
+        "dispatch-area": ["area"],
+        "load-duration": ["duration_curve"],
+        "heatmap": ["heatmap"],
+        "cost-treemap": ["treemap"],
+        "vague": [],
+    }
+    for slug, charts in families.items():
+        persona = by_name[f"network-chart-{slug}"]
+        assert persona.network == "scripts/seed-networks/eur-validation-run.nc"
+        assert persona.expect.charts == charts
+        assert persona.expect.max_charts is None
+    figure = by_name["network-figure-question"]
+    assert figure.expect.max_charts == 1
+    assert len(figure.expect.charts) >= 1
+    assert by_name["network-plain-question"].expect.max_charts == 0
+    retired = ["tool:statistics", "tool:query_network", "tool:list_workflow_configs"]
+    exec_names = [n for n in by_name if n.startswith("network-exec-")]
+    assert len(exec_names) == 6
+    assert "network-exec-workflow-configs" not in by_name
+    for name in exec_names:
+        assert by_name[name].must_not == retired
+        assert by_name[name].tier == "capability"

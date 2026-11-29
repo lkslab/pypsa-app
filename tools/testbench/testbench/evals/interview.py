@@ -108,9 +108,17 @@ class Interview(BaseInterview):
         project_id: UUID | None = None,
         log: Callable[[str], None] = print,
         budget: Budget | None = None,
+        suffix: str = "",
     ) -> None:
         super().__init__(
-            cand, client, sim, config, batch=batch, project_id=project_id, log=log
+            cand,
+            client,
+            sim,
+            config,
+            batch=batch,
+            project_id=project_id,
+            log=log,
+            suffix=suffix,
         )
         self.cand = cand
         self.until = until
@@ -345,6 +353,7 @@ class Interview(BaseInterview):
             turns_used=turns_used,
             bundle_produced=bundle_produced,
             runs=runs,
+            run_dispatched=self._last_run_id is not None,
             checks=checks,
             closure=self.closure,
             post_result_turns=post_result_turns,

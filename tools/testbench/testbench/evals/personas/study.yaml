@@ -11,6 +11,12 @@
 #                    set when two candidates share a topic+country pair
 
 - topic: locational-electricity-markets
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: GB
   situation: >
     You are an analyst in a UK government unit advising on the electricity
@@ -26,6 +32,12 @@
   - "A recent representative year is fine; you think in pounds per year and GW constrained."
 
 - topic: capacity-expansion
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: FR
   situation: >
     You are in the long-term planning team of a French utility. The licensed
@@ -45,6 +57,12 @@
     the later period.
 
 - topic: asset-cost-benefit
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   slug: asset-cba-plant
   country: GB
   situation: >
@@ -60,6 +78,12 @@
   - "You know this is TYNDP-style put-IN-one-at-a-time assessment and expect it framed that way."
 
 - topic: asset-cost-benefit
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   slug: asset-cba-steel
   country: FR
   situation: >
@@ -81,6 +105,12 @@
     first run.
 
 - topic: marginal-price-prediction
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: DE
   situation: >
     You run the power-hedging desk of a German industrial energy buyer.
@@ -101,6 +131,12 @@
     hours sit — you think in terms of a season-by-daytime picture.
 
 - topic: capacity-expansion
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   slug: cluster-capacity
   country: ES
   situation: >
@@ -132,6 +168,12 @@
 # Pushes change assumptions, never the spatial or temporal size, so the cost
 # stays with the sizing; an "extra case" push asks for the cost first.
 - topic: hydrogen-grid
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: DE
   variants:
     country: [DE, NL, DK]
@@ -177,6 +219,12 @@
   - "You know a model's corridors follow its clusters, not your pipeline register; you want that said, not hidden."
 
 - topic: municipal-heat
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: DK
   variants:
     country: [DE, NL, AT, DK, HU]
@@ -227,6 +275,12 @@
   - "You know the model sees clusters, not your town; you want the answer framed at that scale honestly rather than dressed up as a local result."
 
 - topic: industrial-decarbonisation
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: NL
   variants:
     country: [NL, DE, BE]
@@ -271,6 +325,12 @@
   - "Net zero in {year} for the modelled scope as the target."
 
 - topic: e-fuels
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: DE
   variants:
     country: [DE, NL, DK]
@@ -315,6 +375,12 @@
   - "You know ammonia ships are not in the model's shipping split at this point; methanol versus oil is the comparison you need."
 
 - topic: carbon-management
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: "NO"
   variants:
     country: ["NO", NL, DE]
@@ -358,6 +424,12 @@
   - "You accept a cost per tonne as a system-cost difference or a dual, not a technology's levelised cost."
 
 - topic: transport-electrification
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: FR
   variants:
     country: [FR, DE, NL]
@@ -403,6 +475,12 @@
   - "You know the model has one aggregate fleet per region and no charger siting; you want that stated, not a siting answer invented."
 
 - topic: security-of-supply
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   country: GB
   variants:
     country: [GB, FR, DE]
@@ -449,6 +527,12 @@
   - "You know the model is deterministic with no forced outages and no N-1; you want unserved energy and its hours reported as a lower bound, with that caveat."
 
 - topic: capacity-expansion
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   slug: geothermal-power
   country: DE
   variants:
@@ -496,6 +580,12 @@
   - "You know a model's potentials are technical estimates, not reserves proven by drilling; you want the cost per region read as the information, and that said."
 
 - topic: industrial-decarbonisation
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   slug: industry-steam-chempark
   country: DE
   variants:
@@ -544,6 +634,12 @@
   - "Net zero in {year} for the modelled scope as the target."
 
 - topic: industrial-decarbonisation
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   slug: industry-lowtemp-heatpumps
   country: IT
   variants:
@@ -589,6 +685,12 @@
   - "The 2013 weather year is fine."
 
 - topic: industrial-decarbonisation
+  tier: capability
+  expect:
+    stage: results
+    bundle_verdict: pass
+    run_submitted: true
+    hidden_asked: 1
   slug: industry-steel-eaf
   country: AT
   variants:

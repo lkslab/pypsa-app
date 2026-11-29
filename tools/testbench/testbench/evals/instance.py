@@ -119,8 +119,7 @@ class AssistantSettings(BaseModel):
     models: list[str]
 
 
-# The app's own runtime-setting keys and model table, read the way its
-# scenario restore carries them (`pypsa_app.scenarios.restore.carry_llm_settings`).
+# The app's own runtime-setting keys and model table.
 _KEY_BASE_URL = "agent_llm_base_url"
 _KEY_API_KEY = "agent_llm_api_key"
 _KEY_LEGACY_MODELS = "agent_llm_models"
@@ -204,12 +203,10 @@ class AppInstance:
         port: int,
         log_path: Path,
         run_concurrency: int = 1,
-        scenarios: list[Path] | None = None,
         otel_endpoint: str | None = None,
     ) -> Self:
         """Start the app from `config.app_repo_path` on `port` with `data_dir`,
-        its output appended to `log_path`. `scenarios` restores those scenario
-        directories into the data dir first (`--scenario` per path);
+        its output appended to `log_path`.
         `otel_endpoint` points the app's turn spans at a console."""
         app_repo = config.app_repo_path
         argv = [
@@ -220,8 +217,6 @@ class AppInstance:
             str(data_dir),
             "--no-browser",
         ]
-        for scenario in scenarios or []:
-            argv.extend(["--scenario", str(scenario)])
         env = os.environ.copy()
         env["DATA_DIR"] = str(data_dir)
         env["RUN_CONCURRENCY"] = str(run_concurrency)
@@ -290,8 +285,8 @@ class AppInstance:
 class ConsoleInstance:
     """One launched testbench console (`testbench serve`) beside a batch's app.
 
-    Its span store lives under the batch (`results/<batch>/console`), so the
-    traces a batch produced are served again by `browse`; its proxy reads
+    Its span store is the testbench data dir's, so the traces a batch
+    produced are served again by `browse`; its proxy reads
     point at the batch's app, and the sim settings it is handed make the
     composer's "Let the sim answer" work.
     """

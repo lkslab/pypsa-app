@@ -59,7 +59,6 @@ All settings are environment variables with the `TESTBENCH_` prefix, loaded by `
 | `TESTBENCH_PORT` | `4318` | Port the receiver/console binds to |
 | `TESTBENCH_APP_COMMAND` | `uv run pypsa-app` | Command `testbench up`, `testbench evals run --launch` and `testbench evals browse` start the app with, run from `TESTBENCH_APP_REPO` (split with shlex) |
 | `TESTBENCH_APP_REPO` | the repo root | The pypsa-app checkout the app is started from (its `.env` and static bundle) |
-| `TESTBENCH_SCENARIO_RECORD_COMMAND` | `uv run python -m pypsa_app.scenarios` | The app's scenario recorder, run from `TESTBENCH_APP_REPO` against a launched batch's data dir |
 | `TESTBENCH_APP_BOOT_TIMEOUT` | `180` | Seconds to wait for a launched app to answer `/api/v1/version/` |
 
 Auth (`app_user`/`app_email`/`app_password`) is all-or-nothing: a partial set raises at load.
@@ -85,7 +84,7 @@ uv run testbench evals run [--kind K,...] [--only KEY,...] [--n N] [--until bund
                         [--no-console] [--console-port P] [--project-id UUID]
                         [--seed SEED] [--batch ID] [--results DIR]
 uv run testbench evals review BATCH [--only NAME,...] [--judge-model M] [--force] [--base-url URL] [--results DIR]
-uv run testbench evals browse BATCH [--port P] [--mode auto|datadir|scenario] [--open]
+uv run testbench evals browse BATCH [--port P] [--open]
                         [--no-console] [--console-port P] [--results DIR]
 uv run testbench serve [--host HOST] [--port PORT]      # run the console alone
 uv run testbench up [--host HOST] [--port PORT] [-- APP_ARGS...]  # console + a launched app
@@ -155,6 +154,13 @@ study template draws it per variant), `max_turns` sets the cap. A study persona 
 one template per kind (`testbench/evals/sim.py`); every kind ends its interview with the single
 word DONE, a study also says CONFIRMED to the plan.
 
+A persona also carries `tier: regression | capability` (default `capability`; promoting a case
+is a one-line edit) and an `expect` block of outcomes read back through the app's API after the
+interview: `stage` (`scoping`, `bundle`, `run`, `results`), `report`, `charts`, `max_charts`,
+`bundle_verdict`, `run_submitted` and `hidden_asked`, plus the `must_not` rules above. A case
+passes when every expectation holds; an expectation `--until bundle` makes unreachable is
+`skipped`, and `hidden_asked` without fidelity data is `unknown`, which fails the case.
+
 #### `testbench evals run`
 
 Drives a batch of simulated interviews, chat kinds and studies alike:
@@ -183,19 +189,25 @@ Drives a batch of simulated interviews, chat kinds and studies alike:
   directory still uses `--batch` (or the timestamp), so a replay under a fresh batch id can
   still draw the same study closures as an earlier one. Default: the batch id itself,
   matching zygon's convention (see "Porting notes" below).
+- `--trials N` runs each persona N times; the trial index is part of the trial key, so repeats
+  stay separate trials and give pass^k.
+- `--reuse` skips a trial already recorded under the same key (persona, pins, trial
+  index) within `--reuse-days` (default `TESTBENCH_REUSE_WINDOW_DAYS`, 7), unless it was
+  `infra`; the interview is recorded as reused.
 - `--review` judges each interview as it finishes (see `testbench evals review`) and posts the
   review into the app as a report beside the project's Project report; a launched batch
   also writes `capability.md` first, the judge's ground truth for an `app` persona.
 - A launched batch also runs the console beside the app (`--no-console` to skip it): the
   app's turn spans are pointed at it, so every turn's trace, prompt and token counts show
-  in the console's Session page while the batch runs, and its span store lives under
-  `results/<batch>/console`, which `browse` serves again. The console listens on
+  in the console's Session page while the batch runs, and its span store and the batch tables
+  live in one SQLite file under `TESTBENCH_DATA_DIR`, shared by every batch. The console listens on
   `TESTBENCH_PORT` when that is free, else a free port (`--console-port` pins one), and proxies
   the batch's app. Its Chat tab renders text and tool pills; the app's charts it names and
   links into the app's figure gallery, since drawing them is the app frontend's job.
 - `--results` overrides `TESTBENCH_RESULTS_DIR` for this invocation.
 
-Exit code: `0` when every interview's status is `complete`, `1` otherwise, `2` on a config
+Exit code: `0` when no regression-tier trial failed its expectations (`passed is False`; so
+`0` until a persona is promoted), `1` otherwise, `2` on a config
 error (bad `--only` entry, invalid `BenchConfig` env, `--launch` without assistant settings
 or without a built frontend bundle).
 
@@ -218,16 +230,16 @@ and the mean score per interview.
 
 Boots the app on a finished batch so every session can be opened in the app's own UI: the
 chat with its live charts at `/projects/<id>`, the Project report under the project's
-reports, the figure gallery, the Context tab. The batch's `manifest.json` pins the build that
-produced the data dir; a data dir refuses to boot on a build whose alembic revision differs,
-so `--mode auto` boots the data dir on a matching build and otherwise restores the recorded
-scenarios (`<interview>/scenario/`, written by the app's own recorder at every interview's
-end; runs are not part of a scenario) into `results/<batch>/browse-<sha>/`, saying so.
+reports, the figure gallery, the Context tab. It boots the batch's own data dir, which
+refuses to start on a build whose alembic revision differs from the one that wrote it.
 `index.html` is rewritten with the live port; `--open` opens it. The console comes up
-beside the app as for a run (`--no-console` to skip it), serving the batch's recorded spans.
+beside the app as for a run (`--no-console` to skip it), serving the testbench data dir's recorded spans.
 Blocks until Ctrl-C.
 
 ### Results layout
+
+The directory holds evidence files only. Which interviews belong to a batch, and their
+status, expectation results and judge verdicts, live in the SQLite store (`config.db_path`).
 
 ```
 results/<batch>/
@@ -235,12 +247,13 @@ results/<batch>/
 │                     # knowledge pin), assistant and sim models, the port it ran on
 ├── app/              # the launched app's data dir (--launch): the browsable evidence
 ├── app.log           # its output
-├── console/          # the console's span store for this batch (spans.sqlite)
 ├── console.log       # the console's output
 ├── index.html        # one row per interview, links into the app
 ├── capability.md     # what the app can do, from app_facts.md plus a live instance's tiles,
 │                     # tools and nested agents (--launch with --review)
 ├── summary.json      # the batch roll-up, see below
+├── digest.md         # per-tier pass rates (90% bootstrap interval), pass^k, sim-error and
+│                     # infra counts, cost per pass, a per-case table, under a character budget
 └── <name>/
     ├── outcome.json  # this interview's Outcome, metrics included, see below
     ├── dialog.txt    # the full user/consultant dialog, plain text
@@ -253,7 +266,6 @@ results/<batch>/
     │                 # <id>/{figure,meta,digest}.json
     ├── persona.json  # the persona as it ran
     ├── review.json   # the review, with review.md beside it (--review, `evals review`)
-    └── scenario/     # the project recorded as a scenario (--launch)
 ```
 
 `<name>` is `<batch>-<persona name>`: `<kind>-<key>` for a chat kind,
@@ -293,7 +305,8 @@ One `testbench.evals.outcome.Summary` per batch:
 | `interviews` | `name -> status` for every interview in the batch |
 | `counts` | `status -> count` |
 | `tokens`, `sim_tokens` | Consultant and sim token totals, summed over the batch |
-| `rows` | One `InterviewRow` per interview: kind, status, turns, wall, tokens, project/session/report ids, figure counts, must-not hits, and from the review the goal-met verdict and mean score - what `index.html` renders |
+| `tiers` | `tier -> {passed, failed, sim_error, infra}`; `sim-error` and `infra` stay out of passed and failed |
+| `rows` | One `InterviewRow` per interview: kind, tier, pass and reuse, status, turns, wall, tokens, project/session/report ids, figure counts, must-not hits, and from the review the goal-met verdict and mean score - what `index.html` renders |
 
 ### Status vocabulary
 

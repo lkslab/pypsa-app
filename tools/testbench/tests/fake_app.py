@@ -219,6 +219,9 @@ class FakeApp:
         self.project_records: dict[UUID, dict[str, Any]] = {}
         self.agent_state = "ready"
         self.agent_models: list[str] = ["gpt-test"]
+        self.app_version: str | None = None
+        # When set, every session reports this model whatever was asked.
+        self.session_model: str | None = None
         self.workflow_requested: set[UUID] = set()
         self.workflow_polls_needed: dict[UUID, int] = {}
         self._workflow_polls_seen: dict[UUID, int] = {}
@@ -442,7 +445,12 @@ class FakeApp:
 
     def _version(self) -> httpx.Response:
         return httpx.Response(
-            200, json={"agent": self.agent_state, "agent_models": self.agent_models}
+            200,
+            json={
+                "agent": self.agent_state,
+                "agent_models": self.agent_models,
+                **({"version": self.app_version} if self.app_version else {}),
+            },
         )
 
     def _create_workflow(
@@ -490,7 +498,7 @@ class FakeApp:
         record = {
             "id": str(session_id),
             "name": body.get("name", _DEFAULT_SESSION_NAME),
-            "model": body.get("model"),
+            "model": self.session_model or body.get("model"),
             "project_id": body.get("project_id"),
             "instructions": body.get("instructions"),
             # The app still accepts the field; the harness never sends it.

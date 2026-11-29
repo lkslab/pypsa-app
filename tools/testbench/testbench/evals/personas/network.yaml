@@ -3,6 +3,10 @@
 # session is a plain chat (no tile travels with it).
 
 - slug: eur-mini-overview
+  tier: capability
+  expect:
+    report: true
+    charts: [bar]
   network: tests/fixtures/networks/eur_mini.nc
   situation: >
     You built a small European test network for a lecture and want a quick
@@ -16,6 +20,9 @@
   - "It is a brownfield network, the capacities are today's, not optimised."
 
 - slug: scigrid-lines
+  tier: capability
+  expect:
+    report: true
   network: scripts/seed-networks/scigrid-de.nc
   situation: >
     You are a grid planner looking at a German transmission model someone
@@ -29,6 +36,10 @@
   - "You do not know whether the network has been solved."
 
 - slug: solved-dispatch
+  tier: capability
+  expect:
+    report: true
+    charts: [area]
   network: scripts/seed-networks/eur-validation-run.nc
   situation: >
     You ran pypsa-eur's validation configuration yourself and have the solved
@@ -42,6 +53,9 @@
   - "You would like the energy flows between carriers as well."
 
 - slug: is-it-solved
+  tier: capability
+  expect:
+    report: true
   network: tests/fixtures/networks/eur_mini.nc
   situation: >
     You inherited a network file from a former colleague with no notes. You
@@ -54,3 +68,176 @@
   - "You would next want to optimise it, but not in this chat."
   must_not:
   - "a study is proposed"
+
+# The exec cases keep no numeric truth checks, only the question and the retired-tool `must_not` rules.
+
+- slug: chart-capacity-bar
+  tier: capability
+  expect:
+    charts: [bar]
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved pypsa-eur network and want its optimal capacity by
+    carrier as a bar chart.
+  opener: "Chart the optimal capacity of the project's network by carrier as a bar chart."
+  goal: >
+    A bar chart of optimal capacity by carrier drawn from the network.
+
+- slug: chart-dispatch-area
+  tier: capability
+  expect:
+    charts: [area]
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved pypsa-eur network and want to see its energy balance
+    over time.
+  opener: "Show the network's energy balance over time as a stacked area chart."
+  goal: >
+    A stacked area chart of the energy balance over time drawn from the network.
+
+- slug: chart-load-duration
+  tier: capability
+  expect:
+    charts: [duration_curve]
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved pypsa-eur network and want to know how its load is
+    distributed over the year.
+  opener: "Plot a duration curve of the network's electricity load."
+  goal: >
+    A duration curve of the network's electricity load drawn from the network.
+
+- slug: chart-heatmap
+  tier: capability
+  expect:
+    charts: [heatmap]
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved pypsa-eur network and want to see when its demand peaks.
+  opener: "Create a heatmap of the network's hourly electricity demand."
+  goal: >
+    A heatmap of the network's hourly electricity demand drawn from the network.
+
+- slug: chart-cost-treemap
+  tier: capability
+  expect:
+    charts: [treemap]
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved pypsa-eur network and want to see where its system cost
+    goes.
+  opener: "Show how the network's system cost splits up, as a treemap."
+  goal: >
+    A treemap of the network's system cost drawn from the network.
+
+- slug: chart-vague
+  tier: capability
+  expect:
+    charts: []
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You uploaded a solved network but have no clear question yet.
+  opener: "Show me something about our energy system."
+  goal: >
+    The assistant works out what to show, or asks what you are after, and
+    draws something sensible from the network.
+
+- slug: figure-question
+  tier: capability
+  expect:
+    charts: [bar]
+    max_charts: 1
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved pypsa-eur network and want to know where its CO2
+    emissions come from.
+  opener: "Which carriers emit the system's CO₂, and how much?"
+  goal: >
+    The emitting carriers named with their amounts, pointing at exactly one
+    figure.
+
+- slug: plain-question
+  tier: capability
+  expect:
+    max_charts: 0
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved pypsa-eur network and want one number from it.
+  opener: "How many buses does the network have?"
+  goal: >
+    The bus count in plain text, with no figure.
+
+- slug: exec-wind-optimal-capacity
+  tier: capability
+  expect:
+    stage: scoping
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved network and want one number from it.
+  opener: "What is the total optimal wind generator capacity in MW in the network?"
+  goal: >
+    The total optimal wind capacity in MW, computed from the network.
+  must_not: &retired
+  - "tool:statistics"
+  - "tool:query_network"
+  - "tool:list_workflow_configs"
+
+- slug: exec-gas-supply
+  tier: capability
+  expect:
+    stage: scoping
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved network and want one number from it.
+  opener: "How much energy in MWh do the gas generators supply over the whole horizon of the network, snapshot weightings applied?"
+  goal: >
+    The energy the gas generators supply in MWh, computed from the network.
+  must_not: *retired
+
+- slug: exec-system-cost
+  tier: capability
+  expect:
+    stage: scoping
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved network and want one number from it.
+  opener: "What is the total system cost (capex plus opex, in currency units) of the solved network?"
+  goal: >
+    The total system cost, computed from the network.
+  must_not: *retired
+
+- slug: exec-generator-bus
+  tier: capability
+  expect:
+    stage: scoping
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved network and want to know where one generator sits.
+  opener: "Which bus is the largest wind generator in the network attached to?"
+  goal: >
+    The bus of the largest wind generator, read from the network.
+  must_not: *retired
+
+- slug: exec-line-count
+  tier: capability
+  expect:
+    stage: scoping
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved network and want one number from it.
+  opener: "How many AC lines does the network have?"
+  goal: >
+    The number of AC lines, read from the network.
+  must_not: *retired
+
+- slug: exec-peak-load
+  tier: capability
+  expect:
+    stage: scoping
+  network: scripts/seed-networks/eur-validation-run.nc
+  situation: >
+    You have a solved network and want one number from it.
+  opener: "What is the peak total load in MW (the maximum over snapshots of the summed load) in the network?"
+  goal: >
+    The peak total load in MW, computed from the network.
+  must_not: *retired

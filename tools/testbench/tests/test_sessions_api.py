@@ -9,9 +9,9 @@ from uuid import UUID, uuid4
 
 import httpx
 
-from testbench.batches import batch_index
+from testbench.batches import BatchStore
 from testbench.client import TokenTotals
-from testbench.evals.outcome import CheckRecord, Outcome, RunRecord, write_outcome
+from testbench.evals.outcome import CheckRecord, Outcome, RunRecord
 from testbench.otlp import decode_traces
 from testbench.sessions import list_sessions, parse_app_datetime
 from testbench.store import SpanStore
@@ -60,18 +60,18 @@ def _outcome(**overrides: Any) -> Outcome:
 
 
 def _write_membership(
-    results_dir: Path,
+    batches: BatchStore,
     *,
     batch: str,
     interview: str,
     session_id: Any,
     status: str = "complete",
 ) -> None:
-    interview_dir = results_dir / batch / interview
-    interview_dir.mkdir(parents=True, exist_ok=True)
-    write_outcome(
-        interview_dir,
+    batches.record(
+        batch,
         _outcome(batch=batch, name=interview, session_id=session_id, status=status),
+        None,
+        0,
     )
 
 
@@ -169,15 +169,14 @@ async def test_span_only_session_is_known_to_app_false(
     assert row["turns"] == 1
 
 
-async def test_membership_fields_filled_from_outcome_json(
+async def test_membership_fields_filled_from_the_store(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
     app, http_client, _fake = testbench_app
-    config = app.state.config
     member_session = str(uuid4())
     await _post(http_client, await turn_payload(member_session, "m1"))
     _write_membership(
-        config.results_dir,
+        app.state.batches,
         batch="batch-a",
         interview="batch-a-topic-fr",
         session_id=member_session,
@@ -196,13 +195,12 @@ async def test_batch_filter_is_exact_and_excludes_unlabeled_rows(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
     app, http_client, _fake = testbench_app
-    config = app.state.config
     in_batch = str(uuid4())
     no_batch = str(uuid4())
     await _post(http_client, await turn_payload(in_batch, "m1"))
     await _post(http_client, await turn_payload(no_batch, "m1"))
     _write_membership(
-        config.results_dir,
+        app.state.batches,
         batch="batch-a",
         interview="batch-a-topic-fr",
         session_id=in_batch,
@@ -218,13 +216,12 @@ async def test_status_filter_is_exact_and_excludes_unlabeled_rows(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
     app, http_client, _fake = testbench_app
-    config = app.state.config
     stalled_session = str(uuid4())
     no_status_session = str(uuid4())
     await _post(http_client, await turn_payload(stalled_session, "m1"))
     await _post(http_client, await turn_payload(no_status_session, "m1"))
     _write_membership(
-        config.results_dir,
+        app.state.batches,
         batch="batch-a",
         interview="batch-a-topic-fr",
         session_id=stalled_session,
@@ -235,21 +232,6 @@ async def test_status_filter_is_exact_and_excludes_unlabeled_rows(
 
     ids = {row["id"] for row in response.json()}
     assert ids == {stalled_session}
-
-
-def test_nonexistent_results_directory_yields_no_membership(tmp_path: Path) -> None:
-    index = batch_index(tmp_path / "does-not-exist")
-    assert index == {}
-
-
-def test_unparsable_outcome_file_is_skipped(tmp_path: Path) -> None:
-    interview_dir = tmp_path / "batch" / "interview"
-    interview_dir.mkdir(parents=True)
-    (interview_dir / "outcome.json").write_text("not json")
-
-    index = batch_index(tmp_path)
-
-    assert index == {}
 
 
 async def test_unreachable_app_degrades_to_span_derived_rows(
@@ -283,12 +265,13 @@ async def test_sessions_sorted_by_last_activity_descending_none_last(
     assert str(no_spans_id) in ids
 
 
-async def test_none_last_activity_sorts_after_every_dated_row(tmp_path: Path) -> None:
+async def test_none_last_activity_sorts_after_every_dated_row() -> None:
     """`list_sessions` directly, against a stub client, for the `None`-last
     sort rule an app session with no timestamps at all can trigger - real
     FakeApp sessions always carry a fixed `updated_at`, so this drives the
     seam below the ASGI app instead."""
     store = SpanStore(Path(":memory:"))
+    batches = BatchStore(Path(":memory:"))
     try:
         store.ingest(decode_traces(await turn_payload("dated", "m1")))
 
@@ -305,9 +288,10 @@ async def test_none_last_activity_sorts_after_every_dated_row(tmp_path: Path) ->
                     }
                 ]
 
-        rows = await list_sessions(store, _StubClient(), tmp_path)
+        rows = await list_sessions(store, _StubClient(), batches)
     finally:
         store.close()
+        batches.close()
 
     ids = [row.id for row in rows]
     assert ids == ["dated", "undated"]

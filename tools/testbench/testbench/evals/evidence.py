@@ -1,5 +1,4 @@
-"""Evidence helpers: figure digests for the review, scenario records of a
-finished interview.
+"""Evidence helpers: figure digests for the review.
 
 A figure bundle's `figure.json` is an ECharts option (plus datasets); the
 review never reads the option itself, only the digest: how many series,
@@ -9,18 +8,9 @@ chart is empty.
 
 from __future__ import annotations
 
-import os
-import shlex
-import subprocess
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel
-
-if TYPE_CHECKING:
-    from pathlib import Path
-    from uuid import UUID
-
-    from testbench.config import BenchConfig
 
 
 class SeriesDigest(BaseModel):
@@ -161,57 +151,3 @@ def figure_digest(figure: dict[str, Any]) -> FigureDigest:
         x_axis=_axis_name(option.get("xAxis")),
         y_axis=_axis_name(option.get("yAxis")),
     )
-
-
-class ScenarioRecordError(Exception):
-    """`python -m pypsa_app.scenarios record` failed; carries its output."""
-
-
-def record_scenario(  # noqa: PLR0913 - each argument is one recorder flag
-    config: BenchConfig,
-    *,
-    data_dir: Path,
-    project_id: UUID,
-    name: str,
-    dest: Path,
-    title: str,
-    open_path: str = "/projects/{project}",
-    timeout: float = 600,
-) -> str:
-    """Freeze the interview's project as a scenario under `dest`, through the
-    app's own recorder run against the batch's data dir (the server may keep
-    running). Returns the recorder's output."""
-    argv = [
-        *shlex.split(config.scenario_record_command),
-        "record",
-        str(project_id),
-        name,
-        "--dest",
-        str(dest),
-        "--title",
-        title,
-        "--open",
-        open_path,
-        "--force",
-    ]
-    env = os.environ.copy()
-    env["DATA_DIR"] = str(data_dir)
-    try:
-        completed = subprocess.run(  # noqa: S603 - the configured recorder command, by design
-            argv,
-            cwd=config.app_repo_path,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        msg = f"scenario record did not run: {exc}"
-        raise ScenarioRecordError(msg) from exc
-    if completed.returncode != 0:
-        msg = (
-            f"scenario record exited {completed.returncode}: {completed.stderr.strip()}"
-        )
-        raise ScenarioRecordError(msg)
-    return completed.stdout.strip()

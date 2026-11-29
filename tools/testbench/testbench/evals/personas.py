@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -147,10 +147,37 @@ def _fill(text: str, slots: _Slots) -> str:
     return string.Formatter().vformat(text, (), slots)
 
 
+Tier = Literal["regression", "capability"]
+
+
+class Expect(BaseModel):
+    """The checkable outcomes of one interview, read back through the app's API.
+
+    A case passes when every expectation set here holds; an unset field
+    expects nothing. `stage` is the lowest stage the interview must reach.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    stage: Literal["scoping", "bundle", "run", "results"] | None = None
+    # A Project report exists.
+    report: bool | None = None
+    # Chart kinds that must appear.
+    charts: list[str] = Field(default_factory=list)
+    max_charts: int | None = Field(default=None, ge=0)
+    bundle_verdict: Literal["pass", "fail"] | None = None
+    run_submitted: bool | None = None
+    # At least this many hidden details surfaced through an assistant question.
+    hidden_asked: int | None = Field(default=None, ge=0)
+
+
 class Persona(BaseModel):
     """One simulated user: who they are, what they want, what they hold back."""
 
     kind: Kind
+    # Whether the case gates the exit code (`regression`) or only reports.
+    tier: Tier = "capability"
+    expect: Expect = Field(default_factory=Expect)
     # The session-name identifier: required for every kind but `study`,
     # which falls back to its topic (two study personas sharing a topic and
     # country set one, as before).
@@ -188,6 +215,32 @@ class Persona(BaseModel):
     # What a draw picked (country, year, nodes, resolution, lever, voice,
     # seed), set by `draw_variant`; None on a fixed or undrawn persona.
     variant: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _expect_fits_kind(self) -> Persona:
+        expect = self.expect
+        if self.kind != "study":
+            study_only = [
+                name
+                for name, set_ in (
+                    ("stage", expect.stage in ("bundle", "run", "results")),
+                    ("bundle_verdict", expect.bundle_verdict is not None),
+                    ("run_submitted", expect.run_submitted is not None),
+                )
+                if set_
+            ]
+            if study_only:
+                msg = f"expect {', '.join(study_only)} apply to a study persona only"
+                raise ValueError(msg)
+        if expect.hidden_asked is not None and expect.hidden_asked > len(
+            self.hidden_details
+        ):
+            msg = (
+                f"expect.hidden_asked is {expect.hidden_asked} but the persona "
+                f"has {len(self.hidden_details)} hidden details"
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _shape_fits_kind(self) -> Persona:
