@@ -30,7 +30,7 @@ CI runs in tiers:
 - `tests/structure`: the structural rules (layering, boundaries, architecture docs, the [Rules](#rules) below), all built on the one AST walker in `tests/structure/walker.py`.
 - `tests/support`: builders (`users`, `networks`, `study`, `waiting`, `jobs`, `settings`, ...) and the world fixtures (`worlds.py` for the app worlds, `vm.py` for the `kvm` world). `tests/support/fakes`: one fake per src protocol (`FakeComputeBackend`, `FakeTransport`, `fake_sdk`, `RecordingExecutor`, `FakeRedis`, `FakeSessionStore`, `FakeEnvs`, `fakellm`). A fake with a real implementation carries a fidelity test beside it (`test_transport.py`, `test_redis.py`, `test_session_store.py`, `test_fakellm.py`). Fakes stay out of `src`.
 - `tests/fixtures`: shared data.
-- `tests/integration`, `tests/evals`, `tests/benchmarks`, `tests/conformance`, `e2e/`: separate roots, each with its own marker or stack.
+- `tests/integration`, `tests/benchmarks`, `tests/conformance`, `e2e/`: separate roots, each with its own marker or stack.
 - A split file becomes a package named after it (for example `tests/backend/api/routes/runs`, `tests/backend/agent/loop`) holding its pieces, a `conftest.py` and a `helpers.py`. Every directory carries an `__init__.py`.
 
 ## Worlds
@@ -55,14 +55,13 @@ fixtures, is `slow`.
 
 ## Markers
 
-`pyproject.toml` sets `addopts = "--strict-markers -m 'not integration and not eval and not scale and not
-benchmark and not slow'"`, so a plain `uv run pytest` skips those five and an unregistered marker fails collection. The eight below are the whole vocabulary. A command-line `-m` replaces the default and re-selects one
-(`pytest tests/integration -m integration`, `pytest tests/evals -m eval`).
+`pyproject.toml` sets `addopts = "--strict-markers -m 'not integration and not scale and not
+benchmark and not slow'"`, so a plain `uv run pytest` skips those four and an unregistered marker fails collection. The seven below are the whole vocabulary. A command-line `-m` replaces the default and re-selects one
+(`pytest tests/integration -m integration`).
 
 | Marker | Meaning | Needs |
 |---|---|---|
 | `integration` | talks to the running compose stack | `make test-stack-up`; excluded by default |
-| `eval` | runs a real model | `EVAL_MODEL_URL`; excluded by default |
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
 | `knowledge` | reads the real zygon-knowledge tree | the tree fetched with `make deps` |
 | `slurm` | needs the Slurm fixture container | a stack booted with `STACK=slurm` |
@@ -75,14 +74,6 @@ benchmark and not slow'"`, so a plain `uv run pytest` skips those five and an un
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
 imports, no DB access.
-
-**Exec composition evals.** `tests/evals/test_exec_prompts.py` measures whether the model answers data
-questions with an exec read. One mode: every tool is visible, the first data read must be `run_python` or
-`run_shell`, no retired tool may be called, and
-the graded `ANSWER:` line must match within three exec calls. Set `EVAL_REPEATS=n` to sample each case n
-times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n>
-tools=<ordered names>`. `tests/support/test_eval_exec_cases.py` runs each case's reference script against its truth
-in the default suite, with no model.
 
 **Jobs.** `tests/support/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
 worker loop; tests that enqueue a clone or run call it instead of spawning a child. The jobs

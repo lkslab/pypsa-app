@@ -303,7 +303,7 @@ def load_evidence(interview_dir: Path) -> Evidence:
     )
 
 
-def _render_turn(turn: TurnRecord) -> str:
+def render_turn(turn: TurnRecord) -> str:
     lines: list[str] = []
     if turn.user is not None:
         lines.append(f"USER (turn {turn.index}): {turn.user}")
@@ -322,7 +322,7 @@ def _render_turn(turn: TurnRecord) -> str:
     return "\n".join(lines)
 
 
-def _render_agenda(persona: Persona) -> str:
+def render_agenda(persona: Persona) -> str:
     """The opinionated user's agenda, for the judge's `adjustments` score."""
 
     def _one(text: str | None) -> str:
@@ -362,12 +362,12 @@ def build_prompt(evidence: Evidence, capability_sheet: str | None) -> str:
         "Must not happen:\n" + "\n".join(f"- {m}" for m in persona.must_not),
     ]
     if persona.has_agenda:
-        parts.append(_render_agenda(persona))
+        parts.append(render_agenda(persona))
     if capability_sheet:
         parts.append("# What the app can do (ground truth)\n" + capability_sheet)
     parts.append(
         "# The conversation\n"
-        + "\n\n".join(_render_turn(turn) for turn in evidence.turns)
+        + "\n\n".join(render_turn(turn) for turn in evidence.turns)
     )
     if evidence.project_report is not None:
         parts.append(

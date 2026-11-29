@@ -16,6 +16,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 import testbench.evals.cli as cli_module
+from testbench.batches import BatchStore
 from testbench.cli import main
 from testbench.client import AppClient
 from testbench.config import BenchConfig
@@ -23,6 +24,7 @@ from testbench.evals.cli import _interview_name
 from testbench.evals.personas import load_personas, pick
 from testbench.evals.sim import SimUser
 from testbench.launch import _stop_child
+from tests.conftest import fidelity_model
 from tests.fake_app import FakeApp, FakeTurn
 
 if TYPE_CHECKING:
@@ -319,7 +321,73 @@ def test_run_n1_until_bundle_writes_four_files_and_summary_and_exits_0(
     assert outcome["batch"] == "b1"
 
 
-def test_run_exits_1_when_an_interview_stalls(
+def test_a_fidelity_hit_lands_as_sim_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        cli_module, "FIDELITY_MODEL", fidelity_model(("quit_early", "contradicted"))
+    )
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [_bundle_turn()])
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["Please help me plan a study."])
+
+    rc = main(
+        [
+            *("evals", "run", "--kind", "study", "--n", "1", "--until", "bundle"),
+            *("--batch", "b1", "--results", str(tmp_path)),
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 0  # capability tier does not gate
+    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    interview_dir = tmp_path / "b1" / _interview_name("b1", cand)
+    outcome = json.loads((interview_dir / "outcome.json").read_text())
+    assert outcome["status"] == "sim-error"
+    assert outcome["error"] == "sim fidelity: quit_early, contradicted"
+    fidelity = json.loads((interview_dir / "fidelity.json").read_text())
+    assert fidelity["quit_early"]["verdict"] == "yes"
+    summary = json.loads((tmp_path / "b1" / "summary.json").read_text())
+    assert summary["counts"] == {"sim-error": 1}
+    assert summary["tiers"]["capability"]["sim_error"] == 1
+
+
+def test_a_budget_skipped_interview_is_not_fidelity_judged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judged: list[object] = []
+
+    async def record(*args: object, **_kwargs: object) -> None:
+        judged.append(args)
+
+    monkeypatch.setattr(cli_module, "_judge_fidelity", record)
+    monkeypatch.setattr(cli_module.Budget, "exhausted", lambda _self: True)
+    config = _config()
+    client = AppClient(config, transport=FakeApp().transport)
+
+    main(
+        [
+            *("evals", "run", "--kind", "study", "--n", "1", "--budget-eur", "1"),
+            *("--batch", "b1", "--results", str(tmp_path)),
+        ],
+        client=client,
+        sim=_scripted_sim(config, []),
+    )
+
+    cand = pick(load_personas(), kinds=["study"], n=1)[0]
+    interview_dir = tmp_path / "b1" / _interview_name("b1", cand)
+    outcome = json.loads((interview_dir / "outcome.json").read_text())
+    assert outcome["status"] == "budget"
+    assert judged == []
+    assert not (interview_dir / "fidelity.json").exists()
+
+
+def test_run_exits_0_for_a_stalled_capability_interview_and_writes_the_digest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A negative cap stalls on the first oracle attempt regardless of the
@@ -354,11 +422,55 @@ def test_run_exits_1_when_an_interview_stalls(
         sim=sim,
     )
 
-    assert rc == 1
+    assert rc == 0
     cand = pick(load_personas(), kinds=["study"], n=1)[0]
     name = _interview_name("b2", cand)
     outcome = json.loads((tmp_path / "b2" / name / "outcome.json").read_text())
     assert outcome["status"] == "stalled"
+    summary = json.loads((tmp_path / "b2" / "summary.json").read_text())
+    assert summary["tiers"]["capability"] == {
+        "passed": 0,
+        "failed": 1,
+        "sim_error": 0,
+        "infra": 0,
+    }
+    assert summary["rows"][0]["tier"] == "capability"
+    assert summary["rows"][0]["passed"] is False
+    digest = (tmp_path / "b2" / "digest.md").read_text()
+    assert "## capability" in digest
+    assert "pass rate: 0%" in digest
+
+
+def test_run_exits_1_when_a_regression_trial_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTBENCH_MAX_ORACLE", "-1")
+    real = load_personas
+    monkeypatch.setattr(
+        cli_module,
+        "load_personas",
+        lambda: [p.model_copy(update={"tier": "regression"}) for p in real()],
+    )
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [_bundle_turn()])
+    config = _config()
+    client = AppClient(config, transport=fake.transport)
+    sim = _scripted_sim(config, ["Go ahead and run it."])
+
+    rc = main(
+        [
+            *("evals", "run", "--kind", "study", "--until", "results", "--n", "1"),
+            *("--batch", "b4", "--results", str(tmp_path)),
+        ],
+        client=client,
+        sim=sim,
+    )
+
+    assert rc == 1
+    summary = json.loads((tmp_path / "b4" / "summary.json").read_text())
+    assert summary["tiers"]["regression"]["failed"] == 1
 
 
 def test_only_with_an_unknown_key_exits_2() -> None:
@@ -792,3 +904,130 @@ def test_run_resolves_a_relative_results_dir_before_launching(
     manifest = json.loads((tmp_path / "rel" / "b7" / "manifest.json").read_text())
     assert manifest["args"]["results"] == "rel"
     assert (tmp_path / "rel" / "b7" / "summary.json").exists()
+
+
+def test_browse_no_longer_takes_a_mode(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["evals", "browse", "b6", "--mode", "scenario"])
+    assert "--mode" in capsys.readouterr().err
+
+
+def _run_chat(
+    tmp_path: Path,
+    fake: FakeApp,
+    extra: list[str],
+    replies: list[str],
+    trials: int = 1,
+) -> int:
+    config = _config()
+    for _ in range(trials):
+        session_id = uuid4()
+        fake.queue_session_id(session_id)
+        fake.script(session_id, [FakeTurn(text="Cheapest plants run first.")])
+    client = AppClient(config, transport=fake.transport)
+    return main(
+        [
+            *("evals", "run", "--kind", "concept", "--n", "1", "--batch", "pin"),
+            *("--results", str(tmp_path), *extra),
+        ],
+        client=client,
+        sim=_scripted_sim(config, replies),
+    )
+
+
+def test_manifest_is_pinned_from_the_version_endpoint(tmp_path: Path) -> None:
+    fake = FakeApp()
+    fake.app_version = "1.0.dev3+g1a2b3c4"
+    _run_chat(tmp_path, fake, [], ["hello", "DONE"])
+
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert manifest["app_commit"] == "1a2b3c4"
+    assert manifest["assistant_model"] == "gpt-test"
+    assert manifest["sim_model"]
+    assert manifest["judge_model"] == manifest["sim_model"]
+    assert manifest["testbench_version"]
+
+
+def test_flags_override_the_pinned_app_commit_and_model(tmp_path: Path) -> None:
+    fake = FakeApp()
+    fake.app_version = "1.0+gdead"
+    _run_chat(
+        tmp_path,
+        fake,
+        ["--app-commit", "cafe", "--assistant-model", "other"],
+        ["hello", "DONE"],
+    )
+
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert manifest["app_commit"] == "cafe"
+    assert manifest["assistant_model"] == "other"
+
+
+def test_a_session_on_another_model_is_recorded_infra(tmp_path: Path) -> None:
+    fake = FakeApp()
+    fake.session_model = "drifted"
+    _run_chat(tmp_path, fake, [], ["hello", "DONE"])
+
+    [interview_dir] = [p for p in (tmp_path / "pin").iterdir() if p.is_dir()]
+    outcome = json.loads((interview_dir / "outcome.json").read_text())
+    assert outcome["status"] == "infra"
+    assert outcome["error"] == (
+        "assistant model drifted differs from the manifest's gpt-test"
+    )
+    assert outcome["passed"] is None
+    assert outcome["trial_key"]
+
+
+def test_trials_run_each_persona_n_times_under_distinct_keys(tmp_path: Path) -> None:
+    fake = FakeApp()
+    _run_chat(tmp_path, fake, ["--trials", "2"], ["hello", "DONE"] * 2, 2)
+
+    dirs = sorted(p for p in (tmp_path / "pin").iterdir() if p.is_dir())
+    assert [p.name.rsplit("-", 1)[1] for p in dirs] == ["t0", "t1"]
+    outcomes = [json.loads((p / "outcome.json").read_text()) for p in dirs]
+    assert [o["trial_index"] for o in outcomes] == [0, 1]
+    assert outcomes[0]["trial_key"] != outcomes[1]["trial_key"]
+
+
+def test_reuse_runs_no_interview_for_a_recorded_trial(tmp_path: Path) -> None:
+    fake = FakeApp()
+    _run_chat(tmp_path, fake, [], ["hello", "DONE"])
+    sessions_before = len(fake.session_records)
+
+    code = _run_chat(
+        tmp_path,
+        fake,
+        ["--batch", "again", "--reuse"],
+        [],
+        trials=0,
+    )
+
+    assert code == 0
+    assert len(fake.session_records) == sessions_before
+    assert not [p for p in (tmp_path / "again").iterdir() if p.is_dir()]
+    store = BatchStore(BenchConfig().db_path)
+    try:
+        [row] = store.rows("again")
+        [origin] = store.rows("pin")
+    finally:
+        store.close()
+    assert row.reused is True
+    assert row.trial_id == origin.trial_id
+    assert row.status == origin.status
+    assert row.interview != origin.interview
+
+
+def test_a_run_records_its_interview_in_the_store(tmp_path: Path) -> None:
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+
+    store = BatchStore(BenchConfig().db_path)
+    try:
+        [row] = store.rows("pin")
+        membership = store.membership()
+    finally:
+        store.close()
+    assert row.reused is False
+    assert row.status == "complete"
+    assert row.trial_key
+    assert row.judges["fidelity"]
+    assert membership[row.session_id].interview == row.interview

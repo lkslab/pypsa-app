@@ -28,7 +28,7 @@ class BenchConfig(BaseSettings):
     assistant_api_key: str | None = None
     assistant_models: str = ""
     # Unset, `--launch` copies the connection the app's own data dir holds
-    # (the one `pypsa-app` serves by default), like `--scenario` does.
+    # (the one `pypsa-app` serves by default).
     assistant_from_data_dir: Path = Path.home() / ".local/share/pypsa-app"
     sim_model: str = "claude-sonnet-4-5"
     sim_base_url: str = "https://api.anthropic.com/v1/"
@@ -44,6 +44,8 @@ class BenchConfig(BaseSettings):
     # Under the testbench project itself (`tools/testbench/results`), whatever the
     # cwd, so a batch run and a browse from the repo root find the same files.
     results_dir: Path = Path(__file__).resolve().parents[1] / "results"
+    # `evals run --reuse` skips a trial recorded within this many days.
+    reuse_window_days: int = 7
     turn_timeout: float = 900
     run_timeout: float = 14400
     sim_timeout: float = 240
@@ -68,7 +70,6 @@ class BenchConfig(BaseSettings):
     app_command: str = "uv run pypsa-app"
     # The pypsa-app checkout; default: the repo this project lives in.
     app_repo: Path | None = None
-    scenario_record_command: str = "uv run python -m pypsa_app.scenarios"
     app_boot_timeout: float = 180
 
     @model_validator(mode="after")

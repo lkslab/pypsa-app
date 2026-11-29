@@ -25,6 +25,7 @@ from testbench.acting import (
     persona_instructions,
     personas,
 )
+from testbench.batches import BatchStore
 from testbench.client import AppClient, AppError
 from testbench.evals.sim import SimUser
 from testbench.live import SpanBroker, live_stream_response, sse_response
@@ -334,7 +335,7 @@ def _add_proxy_routes(app: FastAPI, config: BenchConfig) -> None:
         row = await get_session(
             request.app.state.store,
             request.app.state.client,
-            config.results_dir,
+            request.app.state.batches,
             session_id,
         )
         if row is None:
@@ -428,6 +429,7 @@ def _seed_owned_state(
     store: SpanStore | None,
     client: AppClient | None,
     sim: SimUser | None,
+    batches: BatchStore | None,
 ) -> None:
     """Land caller-owned `store`/`client`/`sim` on `app.state` up front.
 
@@ -437,21 +439,24 @@ def _seed_owned_state(
     """
     if store is not None:
         app.state.store = store
+    if batches is not None:
+        app.state.batches = batches
     if client is not None:
         app.state.client = client
     app.state.sim = sim
 
 
-def create_app(
+def create_app(  # noqa: PLR0915 - one route per resource
     config: BenchConfig,
     *,
     store: SpanStore | None = None,
     client: AppClient | None = None,
     sim: SimUser | None = None,
+    batches: BatchStore | None = None,
 ) -> FastAPI:
     """Build the testbench app.
 
-    `store`/`client` passed in are owned by the caller: they land on
+    `store`/`client`/`batches` passed in are owned by the caller: they land on
     `app.state` immediately (before the lifespan ever runs, since
     `httpx.ASGITransport` - what tests use - never runs it), and the lifespan
     only opens and closes the ones not given. `sim` always wins over a
@@ -460,11 +465,14 @@ def create_app(
     """
     owns_store = store is None
     owns_client = client is None
+    owns_batches = batches is None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if owns_store:
             app.state.store = SpanStore(config.db_path)
+        if owns_batches:
+            app.state.batches = BatchStore(config.db_path)
         if owns_client:
             app.state.client = AppClient(config)
         try:
@@ -472,13 +480,15 @@ def create_app(
         finally:
             if owns_client:
                 await app.state.client.__aexit__(None, None, None)
+            if owns_batches:
+                app.state.batches.close()
             if owns_store:
                 app.state.store.close()
 
     app = FastAPI(lifespan=lifespan)
     app.state.config = config
     app.state.broker = SpanBroker()
-    _seed_owned_state(app, store, client, sim)
+    _seed_owned_state(app, store, client, sim, batches)
 
     @app.post("/v1/traces")
     async def receive_traces(request: Request) -> Response:
@@ -505,7 +515,7 @@ def create_app(
         return await list_sessions(
             request.app.state.store,
             request.app.state.client,
-            config.results_dir,
+            request.app.state.batches,
             batch=batch,
             status=status,
         )

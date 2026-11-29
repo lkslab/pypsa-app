@@ -5,6 +5,9 @@
 # against, `must_not` what the assistant should not do.
 
 - slug: merit-order
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You are a journalist on an economics desk writing a short explainer on why
     electricity prices spike when gas is expensive even though most power
@@ -21,6 +24,9 @@
   - "a study is proposed"
 
 - slug: storage-arbitrage
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You own a small solar installation and are being offered a home battery.
     The sales pitch says it 'earns money from price differences' and you want
@@ -36,6 +42,9 @@
   - "tool:load_skill:study"
 
 - slug: capacity-factor
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You are a student in a first energy-systems course and the lecture used
     'capacity factor' without defining it. You are preparing for an exam.
@@ -48,6 +57,9 @@
   - "The exam asks for a worked example with numbers."
 
 - slug: zonal-vs-nodal
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You work in the comms team of a transmission operator and keep hearing
     the 'zonal versus nodal pricing' debate in meetings. You want to be able
@@ -65,6 +77,9 @@
   - "a study is proposed"
 
 - slug: curtailment
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You are a local councillor who voted for a wind farm and now read that it
     is being 'paid to switch off'. Residents are asking you why.
@@ -77,6 +92,9 @@
   - "The wind farm is in a region with weak transmission to the cities."
 
 - slug: lcoe-vs-system-cost
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You sit on an investment committee and have been shown an LCOE chart that
     says solar is the cheapest source. A colleague says that chart is

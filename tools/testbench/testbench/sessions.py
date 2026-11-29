@@ -12,13 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from testbench.batches import batch_index
 from testbench.client import AppError
 from testbench.schemas import SessionRow
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
+    from testbench.batches import BatchStore
     from testbench.client import AppClient
     from testbench.store import SpanStore
 
@@ -106,7 +104,7 @@ def _sort_key(row: SessionRow) -> tuple[int, float]:
 async def list_sessions(
     store: SpanStore,
     client: AppClient,
-    results_dir: Path,
+    batches: BatchStore,
     *,
     batch: str | None = None,
     status: str | None = None,
@@ -115,12 +113,12 @@ async def list_sessions(
 
     App fields apply when the app knows the session (`known_to_app`
     accordingly); `turns`, token totals and `last_span_at` come from the
-    store's spans; `batch`/`interview`/`status` come from the eval results
-    directory. `batch`/`status` filter on an exact membership match; a
+    store's spans; `batch`/`interview`/`status` come from the batch store.
+    `batch`/`status` filter on an exact membership match; a
     session without membership matches neither filter. Sorted by
     `last_activity` descending, `None` last.
     """
-    membership = batch_index(results_dir)
+    membership = batches.membership()
     app_sessions = await _app_sessions(client)
     session_ids = set(app_sessions) | set(store.session_ids())
 
@@ -166,11 +164,11 @@ async def list_sessions(
 
 
 async def get_session(
-    store: SpanStore, client: AppClient, results_dir: Path, session_id: str
+    store: SpanStore, client: AppClient, batches: BatchStore, session_id: str
 ) -> SessionRow | None:
     """One `SessionRow` for `session_id`, or `None` when neither the store's
     spans nor the app know it."""
-    for row in await list_sessions(store, client, results_dir):
+    for row in await list_sessions(store, client, batches):
         if row.id == session_id:
             return row
     return None

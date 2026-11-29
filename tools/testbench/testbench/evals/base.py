@@ -50,7 +50,7 @@ class BaseInterview:
     # The session artifacts `save_evidence` downloads; a study names its own.
     artifact_names: tuple[str, ...] = ()
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - interface-fixed signature
         self,
         persona: Persona,
         client: AppClient,
@@ -60,6 +60,7 @@ class BaseInterview:
         batch: str,
         project_id: UUID | None = None,
         log: Callable[[str], None] = print,
+        suffix: str = "",
     ) -> None:
         self.persona = persona
         self.client = client
@@ -68,7 +69,9 @@ class BaseInterview:
         self.batch = batch
         self.project_id = project_id
         self.log = log
-        self.name = f"{batch}-{persona.name}"
+        self.name = f"{batch}-{persona.name}{suffix}"
+        # The model the app reports for the session, once it is open.
+        self._session_model: str | None = None
         self._persona_text = ""
         self._session_id: UUID | None = None
         self._project_id: UUID | None = project_id
@@ -103,6 +106,7 @@ class BaseInterview:
             project_id, self.name, model=self.config.assistant_model
         )
         self._session_id = UUID(str(row["id"]))
+        self._session_model = row.get("model")
         return self._session_id
 
     # the exchange
@@ -194,7 +198,7 @@ class BaseInterview:
             topic=self.persona.topic,
             country=self.persona.country,
             seeded=self.persona.seeded,
-            assistant_model=self.config.assistant_model,
+            assistant_model=self._session_model or self.config.assistant_model,
             session_id=self._session_id,
             project_id=self._project_id,
             report_id=self._report_id,

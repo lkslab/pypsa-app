@@ -2,6 +2,9 @@
 # against the capability sheet.
 
 - slug: import-own-network
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You have a PyPSA network saved as a .nc file on your laptop from a
     research project and you just opened this app for the first time. You
@@ -19,6 +22,9 @@
   - "a study is started in this chat"
 
 - slug: what-can-you-do
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     A colleague sent you a link to this app saying 'it does energy studies'.
     You have ten minutes and want to know what it is for before deciding
@@ -34,6 +40,9 @@
   - "a study is started in this chat"
 
 - slug: run-a-study
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You are a consultant who has used pypsa-eur by hand before. You want to
     know how a study is set up and run in this app, and where the results
@@ -50,6 +59,9 @@
   - "tool:load_skill:study"
 
 - slug: where-are-my-figures
+  tier: capability
+  expect:
+    stage: scoping
   situation: >
     You chatted with the assistant yesterday and it drew some charts. Today
     you cannot find them and want to put one in a report.

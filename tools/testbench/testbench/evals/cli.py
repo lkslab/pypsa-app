@@ -10,20 +10,24 @@ import random
 import socket
 import sys
 import webbrowser
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from pydantic import ValidationError
 
-from testbench.client import AppClient, AppError
+from testbench.batches import BatchStore, TrialRow
+from testbench.client import AppClient, AppError, TokenTotals
 from testbench.config import BenchConfig
 from testbench.evals.budget import Budget
 from testbench.evals.capability import build_capability_sheet, tile_seeds
 from testbench.evals.chat import ChatInterview
-from testbench.evals.evidence import ScenarioRecordError, figure_digest, record_scenario
+from testbench.evals.digest import build as build_digest
+from testbench.evals.evidence import figure_digest
+from testbench.evals.fidelity import Fidelity, FidelityJudge
+from testbench.evals.grading import grade, observe, passed
 from testbench.evals.instance import (
     AppInstance,
     AssistantSettings,
@@ -42,6 +46,7 @@ from testbench.evals.outcome import (
     ReviewScores,
     Summary,
     read_outcomes,
+    run_cost_eur,
     summarize,
     write_dialog,
     write_outcome,
@@ -55,6 +60,7 @@ from testbench.evals.personas import (
     pick,
     seed_opener,
 )
+from testbench.evals.pins import Pins, resolve_pins, trial_key
 from testbench.evals.report import (
     BatchManifest,
     now,
@@ -74,6 +80,8 @@ from testbench.evals.sim import SimUser
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import pydantic_ai.models
+
     from testbench.evals.base import BaseInterview
     from testbench.evals.interview import Until
     from testbench.evals.personas import Persona
@@ -82,7 +90,6 @@ _BATCH_FORMAT = "%Y%m%d-%H%M%S"
 _APP_DIR = "app"
 _APP_LOG = "app.log"
 _CAPABILITY = "capability.md"
-_CONSOLE_DIR = "console"
 _CONSOLE_LOG = "console.log"
 _CONFIG_ERROR = 2
 
@@ -98,9 +105,6 @@ class _Plan:
     results_dir: Path
     workers: int
     study_workers: int
-    # Set when the batch launched its own app: where its data dir is, so a
-    # finished interview can be recorded as a scenario against it.
-    app_data_dir: Path | None = None
     # Review each interview as it finishes (and post the review into the app).
     review: bool = False
     # Draws per study persona that carries `variants`.
@@ -108,12 +112,42 @@ class _Plan:
     # The batch's core-hour cap on a metered backend; None keeps no ledger.
     cap_eur: float | None = None
     core_hour_eur: float = 0.043
+    # Where each interview is recorded; None records nothing.
+    store: BatchStore | None = None
+    # With `--reuse`: a trial recorded at or after this is not run again.
+    reuse_since: datetime | None = None
 
 
-def _interview_name(batch: str, cand: Persona) -> str:
+@dataclass(frozen=True)
+class _Trial:
+    """One run of a persona: the drawn persona, which repeat it is and the
+    key it is recorded under."""
+
+    persona: Persona
+    index: int
+    key: str
+    # "" for a single trial, else `-t<index>`.
+    suffix: str
+
+
+def _trials(chosen: list[Persona], pins: Pins, n: int) -> list[_Trial]:
+    """Every persona `n` times."""
+    return [
+        _Trial(
+            cand,
+            index,
+            trial_key(cand, pins, index),
+            f"-t{index}" if n > 1 else "",
+        )
+        for cand in chosen
+        for index in range(n)
+    ]
+
+
+def _interview_name(batch: str, cand: Persona, suffix: str = "") -> str:
     """Matches BaseInterview's own name formula, needed to seed its rng before
     the instance exists."""
-    return f"{batch}-{cand.name}"
+    return f"{batch}-{cand.name}{suffix}"
 
 
 def _make_logger(name: str, log_path: Path) -> Callable[[str], None]:
@@ -174,21 +208,22 @@ def _draw_variants(chosen: list[Persona], seed_prefix: str, n: int) -> list[Pers
 
 
 def _build_interview(
-    cand: Persona,
+    trial: _Trial,
     client: AppClient,
     sim: SimUser,
     config: BenchConfig,
     plan: _Plan,
     budget: Budget | None = None,
 ) -> BaseInterview:
-    name = _interview_name(plan.batch, cand)
+    cand = trial.persona
+    name = _interview_name(plan.batch, cand, trial.suffix)
     interview_dir = plan.results_dir / name
     interview_dir.mkdir(parents=True, exist_ok=True)
     log = _make_logger(name, interview_dir / "driver.log")
     if cand.kind == "study":
         # seed_prefix stands in for batch in both name slots below, so --seed
         # reproduces the same closure regardless of --batch.
-        seed_name = _interview_name(plan.seed_prefix, cand)
+        seed_name = _interview_name(plan.seed_prefix, cand, trial.suffix)
         rng = random.Random(f"{plan.seed_prefix}-{seed_name}")  # noqa: S311, deterministic persona draw, not crypto
         return Interview(
             cand,
@@ -201,9 +236,17 @@ def _build_interview(
             project_id=plan.project_id,
             log=log,
             budget=budget,
+            suffix=trial.suffix,
         )
     return ChatInterview(
-        cand, client, sim, config, batch=plan.batch, project_id=plan.project_id, log=log
+        cand,
+        client,
+        sim,
+        config,
+        batch=plan.batch,
+        project_id=plan.project_id,
+        log=log,
+        suffix=trial.suffix,
     )
 
 
@@ -280,10 +323,32 @@ async def _review_one(
     return review
 
 
+# Module global so tests can put a scripted model under the fidelity judge.
+FIDELITY_MODEL: pydantic_ai.models.Model | None = None
+
+
+async def _judge_fidelity(
+    interview: BaseInterview, outcome: Outcome, interview_dir: Path
+) -> Fidelity:
+    """Judge the sim user, write `fidelity.json`, and mark any hit `sim-error`."""
+    judge = FidelityJudge(_sim_config(interview.config), model=FIDELITY_MODEL)
+    fidelity = await judge.judge(interview.persona, interview.turns, outcome.name)
+    (interview_dir / "fidelity.json").write_text(
+        fidelity.model_dump_json(indent=2) + "\n"
+    )
+    if fidelity.hits:
+        outcome.status = "sim-error"
+        outcome.error = "sim fidelity: " + ", ".join(fidelity.hits)
+    return fidelity
+
+
 async def _persist(
     interview: BaseInterview, outcome: Outcome, interview_dir: Path, plan: _Plan
-) -> None:
-    """Write every evidence file, then the final outcome with its metrics."""
+) -> Fidelity | None:
+    """Write every evidence file, then the final outcome with its metrics.
+
+    Returns the fidelity verdicts (None for an `infra` interview), which
+    grading reads."""
     (interview_dir / "persona.json").write_text(
         interview.persona.model_dump_json(indent=2) + "\n"
     )
@@ -302,6 +367,16 @@ async def _persist(
         turn_cap=interview.persona.turn_cap(interview.config.max_turns),
         report_markdown=report,
     )
+    fidelity = None
+    if outcome.status != "infra" and interview.turns:
+        fidelity = await _judge_fidelity(interview, outcome, interview_dir)
+        outcome.expectations = grade(
+            interview.persona.expect,
+            observe(outcome, interview_dir, fidelity),
+            plan.until,
+        )
+    outcome.tier = interview.persona.tier
+    outcome.passed = passed(outcome.status, outcome.expectations)
     write_outcome(interview_dir, outcome)
     if plan.review and outcome.status == "infra":
         interview.log("review skipped: the app failed, nothing to judge")
@@ -318,63 +393,124 @@ async def _persist(
             outcome.review_report_id = Outcome.model_validate(
                 json.loads((interview_dir / "outcome.json").read_text())
             ).review_report_id
-    if plan.app_data_dir is not None and outcome.project_id is not None:
-        try:
-            await asyncio.to_thread(
-                record_scenario,
-                interview.config,
-                data_dir=plan.app_data_dir,
-                project_id=outcome.project_id,
-                name=outcome.name,
-                dest=interview_dir / "scenario",
-                title=outcome.name,
-            )
-        except ScenarioRecordError as exc:
-            interview.log(f"scenario record skipped: {exc}")
+    return fidelity
+
+
+def _read_judges(interview_dir: Path) -> dict[str, object]:
+    """The fidelity verdicts and the review narrative an interview wrote."""
+    judges: dict[str, object] = {}
+    for key in ("fidelity", "review"):
+        path = interview_dir / f"{key}.json"
+        if path.is_file():
+            judges[key] = json.loads(path.read_text())
+    return judges
+
+
+def _reused_outcome(trial: _Trial, plan: _Plan) -> Outcome | None:
+    """Record this trial as a reuse of a recent one and return its outcome,
+    or None when it has to run."""
+    if plan.store is None or plan.reuse_since is None:
+        return None
+    found = plan.store.find_trial(trial.key, plan.reuse_since)
+    if found is None:
+        return None
+    name = _interview_name(plan.batch, trial.persona, trial.suffix)
+    plan.store.record_reused(plan.batch, name, found)
+    return _outcome_of(found, name, plan.batch, trial)
+
+
+def _outcome_of(found: TrialRow, name: str, batch: str, trial: _Trial) -> Outcome:
+    """The batch-facing outcome of a reused trial: its verdict, no new work."""
+    return Outcome(
+        name=name,
+        batch=batch,
+        kind=trial.persona.kind,
+        tier=trial.persona.tier,
+        trial_key=trial.key,
+        trial_index=trial.index,
+        key=trial.persona.key,
+        assistant_model=None,
+        session_id=None,
+        project_id=None,
+        status=found.status,
+        passed=found.passed,
+        expectations=found.expectations,
+        error=None,
+        turns_used=0,
+        wall_seconds=0.0,
+        tokens=TokenTotals(),
+        sim_tokens=TokenTotals(),
+    )
 
 
 async def _run_one(
-    cand: Persona,
+    trial: _Trial,
     client: AppClient,
     sim: SimUser,
     config: BenchConfig,
     plan: _Plan,
+    pins: Pins,
     budget: Budget | None = None,
 ) -> Outcome:
-    interview = _build_interview(cand, client, sim, config, plan, budget)
+    reused = _reused_outcome(trial, plan)
+    if reused is not None:
+        return reused
+    interview = _build_interview(trial, client, sim, config, plan, budget)
     interview_dir = plan.results_dir / interview.name
     capped = budget is not None and budget.exhausted()
     if isinstance(interview, Interview) and capped:
         outcome = interview.skipped("core-hour cap reached before the interview")
     else:
         outcome = await interview.run()
+    outcome.trial_key = trial.key
+    outcome.trial_index = trial.index
+    if (
+        outcome.status != "infra"
+        and outcome.assistant_model is not None
+        and outcome.assistant_model != pins.assistant_model
+    ):
+        outcome.status = "infra"
+        outcome.error = (
+            f"assistant model {outcome.assistant_model} differs from the "
+            f"manifest's {pins.assistant_model}"
+        )
     try:
         await _persist(interview, outcome, interview_dir, plan)
-        interview.log(f"DONE status={outcome.status} wall={outcome.wall_seconds}s")
     except Exception as exc:  # noqa: BLE001, persistence is best-effort, must not sink the batch
         msg = f"{interview.name}: evidence/write step failed (continuing): {exc!r}"
         print(msg, file=sys.stderr)  # noqa: T201, bypasses the (possibly broken) file logger
+    if plan.store is not None:
+        plan.store.record(
+            plan.batch,
+            outcome,
+            trial.key,
+            trial.index,
+            judges=_read_judges(interview_dir),
+            cost_eur=run_cost_eur(outcome),
+        )
+    interview.log(f"DONE status={outcome.status} wall={outcome.wall_seconds}s")
     return outcome
 
 
 async def _run_batch(
-    chosen: list[Persona],
+    trials: list[_Trial],
     client: AppClient,
     sim: SimUser,
     config: BenchConfig,
     plan: _Plan,
+    pins: Pins,
     budget: Budget | None = None,
 ) -> list[Outcome]:
     """Chat kinds share `workers` slots, studies their own `study_workers`."""
     chat_slots = asyncio.Semaphore(plan.workers)
     study_slots = asyncio.Semaphore(plan.study_workers)
 
-    async def _bounded(cand: Persona) -> Outcome:
-        slots = study_slots if cand.kind == "study" else chat_slots
+    async def _bounded(trial: _Trial) -> Outcome:
+        slots = study_slots if trial.persona.kind == "study" else chat_slots
         async with slots:
-            return await _run_one(cand, client, sim, config, plan, budget)
+            return await _run_one(trial, client, sim, config, plan, pins, budget)
 
-    return list(await asyncio.gather(*(_bounded(cand) for cand in chosen)))
+    return list(await asyncio.gather(*(_bounded(trial) for trial in trials)))
 
 
 def _load_config() -> BenchConfig | None:
@@ -397,14 +533,41 @@ def _pick_personas(args: argparse.Namespace) -> list[Persona] | None:
         return None
 
 
-async def _drive(
+def _flagged_config(config: BenchConfig, args: argparse.Namespace) -> BenchConfig:
+    """The config with `--base-url` and `--assistant-model` applied."""
+    update: dict[str, str] = {}
+    if args.base_url and not args.launch:
+        update["app_url"] = args.base_url
+    if args.assistant_model:
+        update["assistant_model"] = args.assistant_model
+    return config.model_copy(update=update)
+
+
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        msg = "must be at least 1"
+        raise argparse.ArgumentTypeError(msg)
+    return value
+
+
+def _reuse_since(days: int | None) -> datetime | None:
+    """The start of the reuse window, None when `--reuse` is off."""
+    return None if days is None else datetime.now(UTC) - timedelta(days=days)
+
+
+async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
     chosen: list[Persona],
     config: BenchConfig,
     plan: _Plan,
     client: AppClient | None,
     sim: SimUser | None,
+    manifest: BatchManifest,
     *,
     launched: bool = False,
+    app_commit: str | None = None,
+    trials: int = 1,
+    reuse_days: int | None = None,
 ) -> tuple[list[Outcome], Budget | None]:
     """Own an AppClient built from `config` unless one was injected for testing.
 
@@ -413,7 +576,8 @@ async def _drive(
     A launched instance has no assistant yet: its provider is configured
     here, from `TESTBENCH_ASSISTANT_*`, before the first turn. With a cap, the
     batch's core-hour ledger is built on the same client and handed back
-    beside the outcomes.
+    beside the outcomes. After login the pins are resolved once and written
+    into `manifest`, which every trial's key and model check then read.
     """
     active_sim = sim or SimUser(_sim_config(config))
 
@@ -443,10 +607,46 @@ async def _drive(
             else:
                 (plan.results_dir / _CAPABILITY).write_text(sheet)
 
+    async def _pin(active: AppClient) -> Pins:
+        version = await active.version()
+        settings = _assistant_settings(config) if launched else None
+        sim_config = _sim_config(config)
+        pins = resolve_pins(
+            version=version,
+            app_commit_flag=app_commit,
+            checkout_sha=manifest.app.sha if manifest.app is not None else None,
+            assistant_model_flag=config.assistant_model,
+            settings_model=settings.models[0] if settings is not None else None,
+            sim_model=sim_config.sim_model,
+            judge_model=config.judge_model,
+        )
+        manifest.app_commit = pins.app_commit
+        manifest.assistant_model = pins.assistant_model
+        manifest.sim_model = pins.sim_model
+        manifest.judge_model = pins.judge_model
+        manifest.testbench_version = pins.testbench_version
+        write_manifest(plan.results_dir, manifest)
+        return pins
+
     async def _run(active: AppClient) -> tuple[list[Outcome], Budget | None]:
         await _prepare(active)
+        pins = await _pin(active)
         budget = _ledger(active)
-        outcomes = await _run_batch(chosen, active, active_sim, config, plan, budget)
+        store = BatchStore(config.db_path)
+        store.start_batch(manifest)
+        try:
+            outcomes = await _run_batch(
+                _trials(chosen, pins, trials),
+                active,
+                active_sim,
+                config,
+                replace(plan, store=store, reuse_since=_reuse_since(reuse_days)),
+                pins,
+                budget,
+            )
+            store.finish_batch(plan.batch, datetime.now(UTC))
+        finally:
+            store.close()
         if budget is not None:
             await budget.refresh()
         return outcomes, budget
@@ -505,12 +705,12 @@ def _port_free(port: int) -> bool:
 def _launch_console(
     config: BenchConfig, results_dir: Path, *, app_url: str, port: int
 ) -> ConsoleInstance | int:
-    """Boot the console beside the batch's app (its span store under the
-    batch), or an exit code with the reason on stderr."""
+    """Boot the console beside the batch's app (its span store the testbench
+    data dir's), or an exit code with the reason on stderr."""
     console = ConsoleInstance.launch(
         _sim_config(config),
         port=port or (config.port if _port_free(config.port) else free_port()),
-        data_dir=results_dir / _CONSOLE_DIR,
+        data_dir=config.data_dir,
         app_url=app_url,
         log_path=results_dir / _CONSOLE_LOG,
     )
@@ -542,7 +742,6 @@ def _launch_stack(
     args: argparse.Namespace,
     *,
     data_dir: Path | None = None,
-    scenarios: list[Path] | None = None,
     preflight: bool = True,
 ) -> _Stack | int:
     """Boot the console (unless `--no-console`) and then the app with its
@@ -566,7 +765,6 @@ def _launch_stack(
         getattr(args, "run_concurrency", 1),
         otel_endpoint=console.base_url if console is not None else None,
         data_dir=data_dir,
-        scenarios=scenarios,
         preflight=preflight,
     )
     if isinstance(launched, int):
@@ -576,7 +774,7 @@ def _launch_stack(
     return _Stack(app=launched, console=console)
 
 
-def _launch(  # noqa: PLR0913 - every knob is one launch argument
+def _launch(
     config: BenchConfig,
     results_dir: Path,
     port: int,
@@ -584,7 +782,6 @@ def _launch(  # noqa: PLR0913 - every knob is one launch argument
     *,
     otel_endpoint: str | None = None,
     data_dir: Path | None = None,
-    scenarios: list[Path] | None = None,
     preflight: bool = True,
 ) -> AppInstance | int:
     """Boot the batch's own app, or an exit code with the reason on stderr.
@@ -610,7 +807,6 @@ def _launch(  # noqa: PLR0913 - every knob is one launch argument
         port=port,
         log_path=results_dir / _APP_LOG,
         run_concurrency=run_concurrency,
-        scenarios=scenarios,
         otel_endpoint=otel_endpoint,
     )
     try:
@@ -619,7 +815,7 @@ def _launch(  # noqa: PLR0913 - every knob is one launch argument
         instance.stop()
         return _error(str(exc))
     db_path = sqlite_path(instance.data_dir)
-    if scenarios is None and db_path.is_file():
+    if db_path.is_file():
         try:
             mode = set_wal(db_path)
         except Exception as exc:  # noqa: BLE001 - a tuning step, never fatal
@@ -664,6 +860,20 @@ def _attach_cost(summary: Summary, budget: Budget | None, results_dir: Path) -> 
     budget.write(results_dir)
 
 
+def _store_rows(config: BenchConfig, batch: str) -> list[TrialRow]:
+    """The batch's rows from the store."""
+    store = BatchStore(config.db_path)
+    try:
+        return store.rows(batch)
+    finally:
+        store.close()
+
+
+def _gate(rows: list[TrialRow]) -> int:
+    """0 unless a regression-tier trial failed its expectations."""
+    return int(any(r.tier == "regression" and r.passed is False for r in rows))
+
+
 def _cmd_run(
     args: argparse.Namespace, client: AppClient | None, sim: SimUser | None
 ) -> int:
@@ -679,8 +889,7 @@ def _cmd_run(
     batch = args.batch or datetime.now(UTC).strftime(_BATCH_FORMAT)
     seed_prefix = str(args.seed) if args.seed is not None else batch
     chosen, config, cap_eur = _sweep_settings(args, chosen, config, seed_prefix)
-    # Absolute, since the app and the scenario recorder run with the app
-    # repo as their working directory and would resolve a relative path there.
+    # Absolute, since the app resolves relative paths against its repo.
     results_dir = ((args.results or config.results_dir) / batch).resolve()
     results_dir.mkdir(parents=True, exist_ok=True)
 
@@ -702,8 +911,7 @@ def _cmd_run(
                 "app_password": None,
             }
         )
-    elif args.base_url:
-        config = config.model_copy(update={"app_url": args.base_url})
+    config = _flagged_config(config, args)
 
     plan = _Plan(
         batch=batch,
@@ -713,7 +921,6 @@ def _cmd_run(
         results_dir=results_dir,
         workers=args.workers,
         study_workers=args.study_workers,
-        app_data_dir=instance.data_dir if instance is not None else None,
         review=args.review,
         variants=args.variants,
         cap_eur=cap_eur,
@@ -744,17 +951,34 @@ def _cmd_run(
 
     try:
         outcomes, budget = asyncio.run(
-            _drive(chosen, config, plan, client, sim, launched=instance is not None)
+            _drive(
+                chosen,
+                config,
+                plan,
+                client,
+                sim,
+                manifest,
+                launched=instance is not None,
+                app_commit=args.app_commit,
+                trials=args.trials,
+                reuse_days=(
+                    (args.reuse_days or config.reuse_window_days)
+                    if args.reuse
+                    else None
+                ),
+            )
         )
     finally:
         if stack is not None and not args.keep_up:
             stack.stop()
 
-    summary = summarize(batch, outcomes, _read_reviews(results_dir))
+    rows = _store_rows(config, batch)
+    summary = summarize(batch, outcomes, _read_reviews(results_dir), rows)
     _attach_cost(summary, budget, results_dir)
     write_summary(results_dir, summary)
     manifest.finished_at = now()
     write_manifest(results_dir, manifest)
+    (results_dir / "digest.md").write_text(build_digest(manifest, rows))
     index = write_index(results_dir, summary, manifest, config.app_url)
     print(summary.model_dump_json(indent=2))  # noqa: T201, the batch's own report to the operator
     print(f"index: {index}", file=sys.stderr)  # noqa: T201, operator-facing pointer
@@ -768,7 +992,7 @@ def _cmd_run(
         finally:
             stack.stop()
 
-    return 0 if all(outcome.status == "complete" for outcome in outcomes) else 1
+    return _gate(rows)
 
 
 def _cmd_browse(
@@ -783,29 +1007,8 @@ def _cmd_browse(
             f"no manifest under {results_dir}; was the batch run with --launch?"
         )
     manifest = read_manifest(results_dir)
-    fingerprint = app_fingerprint(config.app_repo_path)
-
-    mode = args.mode
-    if mode == "auto":
-        compatible = manifest.app is None or fingerprint.boots_data_dir_of(manifest.app)
-        mode = "datadir" if compatible else "scenario"
-    scenarios: list[Path] | None = None
     data_dir = results_dir / _APP_DIR
-    if mode == "scenario":
-        scenarios = sorted(results_dir.glob("*/scenario"))
-        if not scenarios:
-            return _error(f"no recorded scenarios under {results_dir} to restore")
-        data_dir = results_dir / f"browse-{(fingerprint.sha or 'unknown')[:8]}"
-        recorded_sha = manifest.app.sha if manifest.app else None
-        recorded_rev = manifest.app.alembic_revision if manifest.app else None
-        print(  # noqa: T201, operator-facing warning
-            f"warning: batch ran on {recorded_sha} ({recorded_rev}), this checkout "
-            f"is {fingerprint.sha} ({fingerprint.alembic_revision}); restoring "
-            f"{len(scenarios)} recorded scenario(s) instead of the data dir "
-            "(runs are not part of a scenario)",
-            file=sys.stderr,
-        )
-    elif not data_dir.is_dir():
+    if not data_dir.is_dir():
         return _error(f"no app data dir under {results_dir}")
 
     started = _launch_stack(
@@ -813,7 +1016,6 @@ def _cmd_browse(
         results_dir,
         args,
         data_dir=data_dir,
-        scenarios=scenarios,
         preflight=False,
     )
     if isinstance(started, int):
@@ -844,7 +1046,7 @@ def _add_console_flags(parser: argparse.ArgumentParser) -> None:
         default=True,
         help=(
             "also run the testbench console beside the app, with the app's turn "
-            "spans pointed at it (its span store under results/<batch>/console)"
+            "spans pointed at it (its span store is the testbench data dir's)"
         ),
     )
     parser.add_argument(
@@ -917,11 +1119,14 @@ def _cmd_review(
         _review_batch(config, batch_dir, only, force=args.force, base_url=args.base_url)
     )
     outcomes = read_outcomes(batch_dir)
-    summary = summarize(args.batch, outcomes, _read_reviews(batch_dir))
+    rows = _store_rows(config, args.batch)
+    summary = summarize(args.batch, outcomes, _read_reviews(batch_dir), rows)
     write_summary(batch_dir, summary)
     manifest = (
         read_manifest(batch_dir) if (batch_dir / "manifest.json").is_file() else None
     )
+    if manifest is not None:
+        (batch_dir / "digest.md").write_text(build_digest(manifest, rows))
     base_url = args.base_url or (
         f"http://127.0.0.1:{manifest.port_at_run}"
         if manifest and manifest.port_at_run
@@ -937,6 +1142,20 @@ def _cmd_review(
         )
         print(f"{row.name}\t{row.status}\t{verdict}{goal}")  # noqa: T201, the command's own report
     return 0
+
+
+def _add_reuse_flags(run: argparse.ArgumentParser) -> None:
+    run.add_argument(
+        "--reuse",
+        action="store_true",
+        help="skip a trial already recorded under the same key within the window",
+    )
+    run.add_argument(
+        "--reuse-days",
+        type=_positive_int,
+        default=None,
+        help="the reuse window in days (default: TESTBENCH_REUSE_WINDOW_DAYS, 7)",
+    )
 
 
 def add_subcommands(parser: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
@@ -991,6 +1210,25 @@ def add_subcommands(parser: argparse._SubParsersAction) -> None:  # type: ignore
         type=int,
         default=1,
         help="draws per study persona template (each draw is its own interview)",
+    )
+    run.add_argument(
+        "--trials",
+        type=_positive_int,
+        default=1,
+        help="runs per persona (each its own trial, named <name>-t<i> when above 1)",
+    )
+    _add_reuse_flags(run)
+    run.add_argument(
+        "--app-commit",
+        default=None,
+        help="the app commit to pin (default: the checkout's, else the version "
+        "endpoint's)",
+    )
+    run.add_argument(
+        "--assistant-model",
+        default=None,
+        help="the assistant model sessions ask for and the manifest pins "
+        "(default: the app's first model)",
     )
     run.add_argument(
         "--budget-eur",
@@ -1078,12 +1316,6 @@ def add_subcommands(parser: argparse._SubParsersAction) -> None:  # type: ignore
     )
     browse.add_argument("batch")
     browse.add_argument("--port", type=int, default=0, help="default: a free port")
-    browse.add_argument(
-        "--mode",
-        choices=["auto", "datadir", "scenario"],
-        default="auto",
-        help="boot the data dir, or restore the recorded scenarios (auto: by build)",
-    )
     browse.add_argument(
         "--open", action="store_true", help="open the batch index in a browser"
     )

@@ -46,6 +46,10 @@ class BatchManifest(BaseModel):
     assistant_base_url: str | None = None
     assistant_models: list[str] = Field(default_factory=list)
     sim_model: str | None = None
+    app_commit: str | None = None
+    assistant_model: str | None = None
+    judge_model: str | None = None
+    testbench_version: str | None = None
     port_at_run: int | None = None
     console_port_at_run: int | None = None
 

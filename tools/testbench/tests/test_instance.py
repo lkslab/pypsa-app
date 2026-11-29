@@ -148,7 +148,6 @@ async def test_launch_waits_for_the_version_route_and_stops_the_child(
     config = BenchConfig(app_command=f"python3 {script}", app_repo=tmp_path)
     port = free_port()
     data_dir = tmp_path / "batch" / "app"
-    scenario = tmp_path / "scenario-a"
 
     instance = AppInstance.launch(
         config,
@@ -156,7 +155,6 @@ async def test_launch_waits_for_the_version_route_and_stops_the_child(
         port=port,
         log_path=tmp_path / "batch" / "app.log",
         run_concurrency=2,
-        scenarios=[scenario],
     )
     try:
         body = await instance.wait_ready(10.0, interval=0.05)
@@ -175,8 +173,6 @@ async def test_launch_waits_for_the_version_route_and_stops_the_child(
         "--data-dir",
         str(data_dir),
         "--no-browser",
-        "--scenario",
-        str(scenario),
     ]
     assert launch["data_dir"] == str(data_dir)
     assert launch["run_concurrency"] == "2"
@@ -216,7 +212,7 @@ async def test_wait_ready_times_out_when_nothing_listens(tmp_path: Path) -> None
     assert instance.alive is False
 
 
-async def test_console_launch_serves_beside_the_app_with_its_store_under_the_batch(
+async def test_console_launch_serves_beside_the_app_with_the_shared_store(
     tmp_path: Path,
 ) -> None:
     from testbench.evals.instance import ConsoleInstance
@@ -226,7 +222,7 @@ async def test_console_launch_serves_beside_the_app_with_its_store_under_the_bat
     console = ConsoleInstance.launch(
         config,
         port=port,
-        data_dir=tmp_path / "b" / "console",
+        data_dir=tmp_path / "data",
         app_url="http://127.0.0.1:1",
         log_path=tmp_path / "b" / "console.log",
     )
@@ -241,7 +237,7 @@ async def test_console_launch_serves_beside_the_app_with_its_store_under_the_bat
 
     assert response.status_code == 200
     assert console.port == port
-    assert (tmp_path / "b" / "console" / "spans.sqlite").exists()
+    assert (tmp_path / "data" / "spans.sqlite").exists()
     assert code is not None
     assert console.alive is False
 

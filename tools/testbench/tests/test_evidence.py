@@ -1,17 +1,8 @@
-"""Tests for figure digests and the scenario recorder wrapper."""
+"""Tests for figure digests."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-from uuid import uuid4
-
-import pytest
-
-from testbench.config import BenchConfig
-from testbench.evals.evidence import ScenarioRecordError, figure_digest, record_scenario
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from testbench.evals.evidence import figure_digest
 
 
 def test_figure_digest_reads_series_points_ranges_and_axes() -> None:
@@ -92,78 +83,3 @@ def test_figure_digest_reads_an_echarts_source_list_with_a_header_row() -> None:
     assert digest.empty is False
     assert digest.series[0].points == 2
     assert digest.series[0].max == 4
-
-
-def _recorder_script(tmp_path: Path, *, exit_code: int = 0) -> Path:
-    script = tmp_path / "recorder.sh"
-    script.write_text(
-        "#!/bin/sh\n"
-        f'echo "DATA_DIR=$DATA_DIR" > "{tmp_path}/recorder.out"\n'
-        f'echo "$@" >> "{tmp_path}/recorder.out"\n'
-        "echo Recorded\n"
-        f"exit {exit_code}\n"
-    )
-    script.chmod(0o755)
-    return script
-
-
-def test_record_scenario_runs_the_recorder_against_the_batch_data_dir(
-    tmp_path: Path,
-) -> None:
-    script = _recorder_script(tmp_path)
-    config = BenchConfig(scenario_record_command=str(script), app_repo=tmp_path)
-    project_id = uuid4()
-
-    output = record_scenario(
-        config,
-        data_dir=tmp_path / "app",
-        project_id=project_id,
-        name="b-concept-merit",
-        dest=tmp_path / "scenario",
-        title="b-concept-merit",
-    )
-
-    assert output == "Recorded"
-    lines = (tmp_path / "recorder.out").read_text().splitlines()
-    assert lines[0] == f"DATA_DIR={tmp_path / 'app'}"
-    assert lines[1].split() == [
-        "record",
-        str(project_id),
-        "b-concept-merit",
-        "--dest",
-        str(tmp_path / "scenario"),
-        "--title",
-        "b-concept-merit",
-        "--open",
-        "/projects/{project}",
-        "--force",
-    ]
-
-
-def test_record_scenario_raises_with_the_exit_code_on_failure(tmp_path: Path) -> None:
-    script = _recorder_script(tmp_path, exit_code=3)
-    config = BenchConfig(scenario_record_command=str(script), app_repo=tmp_path)
-    with pytest.raises(ScenarioRecordError, match="exited 3"):
-        record_scenario(
-            config,
-            data_dir=tmp_path,
-            project_id=uuid4(),
-            name="n",
-            dest=tmp_path / "s",
-            title="n",
-        )
-
-
-def test_record_scenario_raises_when_the_command_is_missing(tmp_path: Path) -> None:
-    config = BenchConfig(
-        scenario_record_command=str(tmp_path / "nope"), app_repo=tmp_path
-    )
-    with pytest.raises(ScenarioRecordError, match="did not run"):
-        record_scenario(
-            config,
-            data_dir=tmp_path,
-            project_id=uuid4(),
-            name="n",
-            dest=tmp_path,
-            title="n",
-        )

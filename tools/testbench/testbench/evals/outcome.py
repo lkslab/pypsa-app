@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from testbench.client import TokenTotals, ToolCall
 from testbench.evals.personas import (
     Kind,  # noqa: TC001 - pydantic needs it for the field below
+    Tier,  # noqa: TC001 - pydantic needs it for the field below
 )
 from testbench.evals.sim import (
     Closure,  # noqa: TC001 - pydantic needs it for the field below
@@ -19,13 +20,24 @@ from testbench.evals.sim import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from testbench.batches import TrialRow
     from testbench.evals.sim import Dialog
 
-Status = Literal["complete", "stalled", "budget", "max-turns", "infra"]
+Status = Literal["complete", "stalled", "budget", "max-turns", "infra", "sim-error"]
 Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
 _ROLE_LABEL = {"user": "USER", "consultant": "CONSULTANT"}
 _DIALOG_SEPARATOR = "\n\n" + "-" * 70 + "\n\n"
+
+
+class ExpectationResult(BaseModel):
+    """One graded expectation. `name` is stable (`stage`, `report`, `charts`,
+    `max_charts`, `bundle_verdict`, `run_submitted`, `hidden_asked`, `must_not`)."""
+
+    name: str
+    expected: str
+    observed: str
+    result: Literal["pass", "fail", "skipped", "unknown"]
 
 
 class RunRecord(BaseModel):
@@ -100,6 +112,10 @@ class Outcome(BaseModel):
     name: str
     batch: str
     kind: Kind
+    tier: Tier = "capability"
+    # The trial this interview was: its key (see `pins.trial_key`) and index.
+    trial_key: str | None = None
+    trial_index: int = 0
     key: str
     topic: str | None = None
     country: str | None = None
@@ -110,10 +126,15 @@ class Outcome(BaseModel):
     project_id: UUID | None
     report_id: UUID | None = None
     status: Status
+    # None for `infra` and `sim-error`; else True when no expectation failed.
+    passed: bool | None = None
+    expectations: list[ExpectationResult] = Field(default_factory=list)
     error: str | None
     turns_used: int
     bundle_produced: bool = False
     runs: list[RunRecord] = Field(default_factory=list)
+    # A run was dispatched to the app; `runs` stays empty under `--until bundle`.
+    run_dispatched: bool = False
     # Session figures (uploads dropped into chat) and project figure bundles
     # (app-drawn or scripted charts), by id.
     figures: list[str] = Field(default_factory=list)
@@ -135,6 +156,9 @@ class InterviewRow(BaseModel):
     name: str
     kind: Kind
     status: Status
+    tier: Tier = "capability"
+    passed: bool | None = None
+    reused: bool = False
     turns_used: int
     wall_seconds: float
     tokens: TokenTotals
@@ -151,6 +175,16 @@ class InterviewRow(BaseModel):
     review_report_id: UUID | None = None
 
 
+class TierCounts(BaseModel):
+    """One tier's trials by result; `sim-error` and `infra` stay out of
+    `passed` and `failed`."""
+
+    passed: int = 0
+    failed: int = 0
+    sim_error: int = 0
+    infra: int = 0
+
+
 class Summary(BaseModel):
     """One batch's roll-up (per-interview status, counts, token totals)."""
 
@@ -160,13 +194,27 @@ class Summary(BaseModel):
     tokens: TokenTotals
     sim_tokens: TokenTotals
     rows: list[InterviewRow] = Field(default_factory=list)
+    tiers: dict[Tier, TierCounts] = Field(default_factory=dict)
     # Set when the batch kept a core-hour ledger.
     cost: CostTotals | None = None
 
 
-def _row(outcome: Outcome, review: ReviewScores | None = None) -> InterviewRow:
+def run_cost_eur(outcome: Outcome) -> float | None:
+    """What the interview's runs cost, or None when no run was priced."""
+    costs = [run.eur for run in outcome.runs if run.eur is not None]
+    return sum(costs) if costs else None
+
+
+def _row(
+    outcome: Outcome,
+    review: ReviewScores | None = None,
+    trial: TrialRow | None = None,
+) -> InterviewRow:
     metrics = outcome.metrics
     return InterviewRow(
+        tier=trial.tier if trial else outcome.tier,
+        passed=trial.passed if trial else None,
+        reused=trial.reused if trial else False,
         goal_met=review.goal_met if review else None,
         score=review.mean if review else None,
         review_report_id=outcome.review_report_id,
@@ -197,9 +245,23 @@ def summarize(
     batch: str,
     outcomes: list[Outcome],
     reviews: dict[str, ReviewScores] | None = None,
+    trials: list[TrialRow] | None = None,
 ) -> Summary:
     """Count statuses and sum tokens across a batch's outcomes; `reviews`,
-    keyed by interview name, fills each row's review columns."""
+    keyed by interview name, fills each row's review columns, and `trials`
+    (the store's rows) each row's tier, pass and reuse and the per-tier counts."""
+    by_name = {trial.interview: trial for trial in trials or []}
+    tiers: dict[Tier, TierCounts] = {}
+    for trial in trials or []:
+        counts_of = tiers.setdefault(trial.tier, TierCounts())  # type: ignore[arg-type]
+        if trial.status == "sim-error":
+            counts_of.sim_error += 1
+        elif trial.status == "infra":
+            counts_of.infra += 1
+        elif trial.passed:
+            counts_of.passed += 1
+        elif trial.passed is False:
+            counts_of.failed += 1
     interviews = {outcome.name: outcome.status for outcome in outcomes}
     counts: dict[Status, int] = {}
     tokens = TokenTotals()
@@ -214,7 +276,11 @@ def summarize(
         counts=counts,
         tokens=tokens,
         sim_tokens=sim_tokens,
-        rows=[_row(outcome, (reviews or {}).get(outcome.name)) for outcome in outcomes],
+        tiers=tiers,
+        rows=[
+            _row(outcome, (reviews or {}).get(outcome.name), by_name.get(outcome.name))
+            for outcome in outcomes
+        ],
     )
 
 

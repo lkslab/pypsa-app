@@ -11,6 +11,7 @@ from testbench.evals.outcome import (
     Outcome,
     RunRecord,
     Status,
+    run_cost_eur,
     write_dialog,
     write_outcome,
     write_summary,
@@ -146,3 +147,22 @@ def test_status_literal_covers_all_five_values() -> None:
     values: tuple[Status, ...] = ("complete", "stalled", "budget", "max-turns", "infra")
     for value in values:
         _outcome(status=value)
+
+
+# ── run_cost_eur ──────────────────────────────────────────────────────────────
+
+
+def _priced(eur: float | None) -> RunRecord:
+    return RunRecord(
+        run_id=uuid4(), status="complete", verdict="pass", wall_seconds=1.0, eur=eur
+    )
+
+
+def test_run_cost_eur_sums_the_priced_runs() -> None:
+    outcome = _outcome(runs=[_priced(1.5), _priced(None), _priced(2.0)])
+    assert run_cost_eur(outcome) == 3.5
+
+
+def test_run_cost_eur_is_none_without_a_priced_run() -> None:
+    assert run_cost_eur(_outcome(runs=[_priced(None)])) is None
+    assert run_cost_eur(_outcome(runs=[])) is None

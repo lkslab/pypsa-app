@@ -43,9 +43,17 @@ class ChatInterview(BaseInterview):
         project_id: UUID | None = None,
         log: Callable[[str], None] = print,
         network_root: Path | None = None,
+        suffix: str = "",
     ) -> None:
         super().__init__(
-            persona, client, sim, config, batch=batch, project_id=project_id, log=log
+            persona,
+            client,
+            sim,
+            config,
+            batch=batch,
+            project_id=project_id,
+            log=log,
+            suffix=suffix,
         )
         self._persona_text = build_persona(persona, "satisfied", 0)
         self.network_root = network_root or config.app_repo_path
