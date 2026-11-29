@@ -434,7 +434,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `announce.py`: Session frames published from a fresh read, for writers outside the sink.
-- `asks.py`: Scoping-question batches: the rules a batch must meet, and its placement.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `files.py`: The agent's file door: implicit small reads and explicit fetches.
@@ -451,7 +450,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `status.py`: The one writer moving an agent message off an open status.
 - `titles.py`: The chat record's titling: the plan a turn carries, the derived and generated titles and their guards.
-- `topics.py`: The study topics a project's model covers, as the new-chat hero tiles.
 - `turn_actions.py`: What a turn's tools do to the session's project, as services over its ``Access``.
 - `turn_begin.py`: The worker's claim of a turn: validate the row, resolve access, build the input.
 - `turn_input.py`: The turn's input, assembled from its assistant message row alone.
@@ -640,6 +638,7 @@ The shared content store: pointers into the bucket and upload negotiation.
 
 The study: pure checks over its specs and bundle, and the services that call them.
 
+- `asks.py`: Scoping-question batches: the rules a batch must meet, and its placement.
 - `bundle.py`: The bundle gate's pure merge: cross-field, config-static and citation checks.
 - `edit.py`: Writes to the open study: settling specs, the bundle draft, and the checks.
 - `gate.py`: The one gate behind `write_bundle`, `check_study` and `submit_bundle`.
@@ -650,6 +649,7 @@ The study: pure checks over its specs and bundle, and the services that call the
 - `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
 - `stage.py`: Where a study stands, read off its row.
 - `submit.py`: Turning a gated bundle into a normal app run.
+- `topics.py`: The study topics a project's model covers, as the new-chat hero tiles.
 - `view.py`: The open study as the chat pane reads it.
 
 ### src/pypsa_app/backend/services/study/checks

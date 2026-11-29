@@ -55,7 +55,6 @@ from pypsa_app.backend.services.agent.session_view import (
     session_summaries,
     session_view,
 )
-from pypsa_app.backend.services.agent.topics import topic_tiles
 from pypsa_app.backend.services.agent.turn_open import (
     start_interactive_turn,
     start_regenerate_turn,
@@ -63,6 +62,7 @@ from pypsa_app.backend.services.agent.turn_open import (
 from pypsa_app.backend.services.agent.versions import (
     set_active_version,
 )
+from pypsa_app.backend.services.study.topics import topic_tiles
 from pypsa_app.backend.services.study.view import session_study
 
 logger = logging.getLogger(__name__)
