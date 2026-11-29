@@ -29,6 +29,7 @@ from pypsa_app.backend.agent.instructions import (
     skill_instructions,
     study_instructions,
 )
+from pypsa_app.backend.agent.knowledge_tools import card_index
 from pypsa_app.backend.agent.primary import FAMILIES
 from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
 from pypsa_app.backend.agent.tree import TREE
@@ -274,6 +275,7 @@ async def test_a_real_turn_orders_the_parts_stable_first(
         TREE.family("study"),
         TREE.family("skills"),
         TREE.family("subagents"),
+        card_index(fixture_knowledge()),
         TREE.skill("study").body.strip(),
         "This session works in",
         TREE.render("study-stage", stage="post-oracle"),
@@ -291,7 +293,8 @@ async def test_a_real_turn_orders_the_parts_stable_first(
         (TREE.primary, TREE.family("exec")),
         (TREE.family("exec"), TREE.family("runs")),
         (CHARTS_TEXT, TREE.family("networks")),
-        (TREE.family("subagents"), TREE.skill("study").body.strip()),
+        (TREE.family("subagents"), card_index(fixture_knowledge())),
+        (card_index(fixture_knowledge()), TREE.skill("study").body.strip()),
     ]:
         assert f"{earlier}\n\n{later}" in text
 

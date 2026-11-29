@@ -244,7 +244,7 @@ The worker is trusted like the api, and the agent's own Python tools are trusted
 - `exec_tools.py`: The exec family: code and file tools in the project directory, plus `dry_run`.
 - `family.py`: The shared builder of a family's `instructions` callable.
 - `instructions.py`: The assistant's instruction composers; `primary.INSTRUCTIONS` fixes their order.
-- `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base, one card per call.
+- `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base, one card per call, and the card index that closes the stable instruction prefix.
 - `loop.py`: Translate one PydanticAI run into sink signals.
 - `model.py`: Build a PydanticAI model from the per-turn config, over the OpenAI chat completions protocol.
 - `networks_tools.py`: The networks family: listing the project's networks and their conversion state.

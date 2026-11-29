@@ -30,6 +30,10 @@ Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
 
 _ISO2_LENGTH = 2
 
+# libyaml parses a card about ten times faster than the pure-Python loader,
+# which matters once the card index reads every card on a turn's first request.
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 
 class _Card(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
@@ -441,7 +445,7 @@ def _within(base: Path, path: Path) -> bool:
 def _read(path: Path, kind: str, slug: str) -> dict[str, Any]:
     """Parse a card file into a mapping, or raise a malformed-card error."""
     try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)  # noqa: S506
     except (OSError, yaml.YAMLError) as exc:
         msg = f"The knowledge card '{kind}/{slug}' is malformed and cannot be read"
         raise KnowledgeError(msg) from exc

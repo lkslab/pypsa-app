@@ -97,11 +97,13 @@ _check_tool_names_are_unique()
 _check_family_texts()
 verify_registry(TREE, REGISTRY, DELEGATING_TOOL_NAMES)
 
-# Stable parts first so the prompt prefix caches: the primary text and each
-# family's text, then what varies by session and turn.
+# Stable parts first so the prompt prefix caches: the primary text, each
+# family's text and the knowledge card index, fixed for the session's model,
+# then what varies by session and turn.
 INSTRUCTIONS: list[Callable[[RunContext[TurnDeps]], str | None]] = [
     primary_instructions,
     *(f.instructions for f in FAMILIES),
+    knowledge_tools.index_instructions,
     skill_instructions,
     project_instructions,
     study_instructions,

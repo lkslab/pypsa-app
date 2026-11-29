@@ -1,20 +1,30 @@
-"""Retrieval tools over the assistant's knowledge base, one card per call.
+"""Retrieval tools over the assistant's knowledge base, one card per call,
+and the card index that closes the stable instruction prefix.
 
 Each tool reads the turn's bound `Knowledge` handle, so it returns only the
 session model's section of a card, and a topic leads with its limitations.
 """
 
+import logging
+import re
 from typing import Any
 
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from knowledge import CARRIER_BOOKS, CarrierBook, Knowledge
+from knowledge import CARRIER_BOOKS, CarrierBook, Knowledge, KnowledgeError
 from pypsa_app.backend.agent import effects, family
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.services.charts.presets import PRESETS
 
+logger = logging.getLogger(__name__)
+
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="knowledge")
+
+# A sentence ends at . ! or ? followed by a capital, a digit or a bracket, so
+# "e.g. the" stays one sentence.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(])")
 
 
 def available(deps: TurnDeps) -> bool:
@@ -23,6 +33,64 @@ def available(deps: TurnDeps) -> bool:
 
 
 instructions = family.instructions(toolset, available)
+
+
+def _trigger(text: str, cap: int = 160) -> str:
+    """The first sentence of `text`, cut at a word boundary past `cap` characters."""
+    sentence = _SENTENCE_END.split(" ".join(text.split()), maxsplit=1)[0]
+    if len(sentence) <= cap:
+        return sentence
+    cut = sentence[: cap - 1]
+    if " " in cut:
+        cut = cut[: cut.rindex(" ")]
+    return cut.rstrip(" ,;:.") + "…"
+
+
+def card_index(knowledge: Knowledge) -> str:
+    """One line per topic, carrier and method the handle's model covers.
+
+    Empty when the model covers no card.
+    """
+    groups = {
+        "Topics": [
+            f"- {t.id}: {t.title} — {_trigger(t.question)}" for t in knowledge.topics()
+        ],
+        "Carriers": [
+            f"- {c.id} [{c.book}]: {c.title} — {_trigger(c.summary)}"
+            for c in knowledge.carriers()
+        ],
+        "Methods": [
+            f"- {m.id}: {m.title}{f' ({m.family})' if m.family else ''}"
+            f" — {_trigger(m.what)}"
+            for m in knowledge.methods()
+        ],
+    }
+    blocks = [
+        "\n".join([f"{name}:", *lines]) for name, lines in groups.items() if lines
+    ]
+    if not blocks:
+        return ""
+    return TREE.render(
+        "knowledge-index", model=knowledge.model, cards="\n\n".join(blocks)
+    )
+
+
+def index_instructions(ctx: RunContext[TurnDeps]) -> str | None:
+    """The card index, built once per turn since every model request asks again.
+
+    A card that fails to parse drops the index with a warning; the tools still
+    surface the error when the model opens that card.
+    """
+    deps = ctx.deps
+    if not available(deps):
+        return None
+    if deps.knowledge_index is None:
+        try:
+            deps.knowledge_index = card_index(_handle(deps))
+        except KnowledgeError:
+            logger.warning("knowledge card index not built", exc_info=True)
+            deps.knowledge_index = ""
+    return deps.knowledge_index or None
 
 
 def _handle(deps: TurnDeps) -> Knowledge:
