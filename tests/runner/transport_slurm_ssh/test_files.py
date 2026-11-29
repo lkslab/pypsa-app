@@ -15,7 +15,8 @@ import pytest
 from runner.contentstore import DirectoryStore
 from runner.errors import TransportError
 from runner.mirrorfiles import FetchRequest
-from runner.transports.slurm_ssh import _SHA_LINE, SlurmSshTransport, _parse_memo
+from runner.transports.mirror_hashes import parse_memo
+from runner.transports.slurm_ssh import _SHA_LINE, SlurmSshTransport
 from tests.runner.transport_slurm_ssh.helpers import needs_gnu_rsync
 
 if TYPE_CHECKING:
@@ -444,10 +445,58 @@ async def test_an_unchanged_index_does_not_rewrite_the_memos(
     assert written == []
 
 
+async def test_the_workdir_memo_drops_a_file_no_longer_listed(
+    rig: tuple[SlurmSshTransport, Path], workdir: Path
+) -> None:
+    transport, mirror = rig
+    (mirror / "a.txt").write_bytes(b"alpha")
+    (mirror / "b.txt").write_bytes(b"beta")
+    await transport.index(str(workdir), hash_budget=BUDGET)
+    (mirror / "b.txt").unlink()
+
+    await transport.index(str(workdir), hash_budget=BUDGET)
+
+    memo = (mirror / ".pypsa-app" / "index-memo.tsv").read_text()
+    assert [line.split("\t")[0] for line in memo.splitlines()] == ["a.txt"]
+
+
+async def test_the_workdir_memo_drops_a_file_a_blob_link_now_serves(
+    rig: tuple[SlurmSshTransport, Path], workdir: Path, remote_root: Path
+) -> None:
+    transport, mirror = rig
+    (mirror / "one.nc").write_bytes(b"plain bytes")
+    await transport.index(str(workdir), hash_budget=BUDGET)
+    memo_path = mirror / ".pypsa-app" / "index-memo.tsv"
+    assert memo_path.read_text().startswith("one.nc\t")
+    (mirror / "one.nc").unlink()
+    (mirror / "one.nc").symlink_to(_blob(remote_root, b"blob bytes"))
+
+    entries = _by_path(await transport.index(str(workdir), hash_budget=BUDGET))
+
+    assert entries["one.nc"].hash == _sha(b"blob bytes")
+    assert "one.nc\t" not in memo_path.read_text()
+
+
+async def test_the_shared_memo_keeps_its_entries_across_indexes(
+    rig: tuple[SlurmSshTransport, Path], workdir: Path, remote_root: Path
+) -> None:
+    transport, mirror = rig
+    (mirror / "a.txt").write_bytes(b"alpha")
+    (mirror / "one.nc").symlink_to(_entry(remote_root, "key1", b"cached bytes"))
+    await transport.index(str(workdir), hash_budget=BUDGET)
+    (mirror / "one.nc").unlink()
+
+    await transport.index(str(workdir), hash_budget=BUDGET)
+
+    memo = (remote_root / ".cache" / "pypsa-app-hashes.tsv").read_text()
+    assert memo.startswith("key1\t12\t")
+    assert memo.rstrip("\n").endswith(_sha(b"cached bytes"))
+
+
 def test_partial_memo_and_hash_lines_are_ignored() -> None:
     digest = _sha(b"x")
-    assert _parse_memo(f"a\t1\t2\t{digest[:40]}\n") == {}
-    assert set(_parse_memo(f"a\t1\t2\t{digest}\n")) == {"a"}
+    assert parse_memo(f"a\t1\t2\t{digest[:40]}\n") == {}
+    assert set(parse_memo(f"a\t1\t2\t{digest}\n")) == {"a"}
     text = f"{digest}  ./ok\n{digest}  ./cut"
     assert [m["path"] for m in _SHA_LINE.finditer(text)] == ["./ok"]
 
