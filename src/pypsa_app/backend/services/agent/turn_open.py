@@ -27,10 +27,10 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import TurnStartedResponse
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.agent.asks import answer_parts, open_batch
 from pypsa_app.backend.services.agent.titles import derive_title
 from pypsa_app.backend.services.agent.versions import last_prompt, last_reply
 from pypsa_app.backend.services.llm import agent_capability
+from pypsa_app.backend.services.study.asks import answer_parts, open_batch
 from pypsa_app.backend.services.study.lifecycle import open_study_of
 
 if TYPE_CHECKING:
@@ -129,7 +129,7 @@ def open_interactive_turn(
     if answers and any(m.status in OPEN_STATUSES for m in session.messages):
         msg = "A turn is already running in this session"
         raise ConflictError(msg)
-    batch = open_batch(session)
+    batch = open_batch(session, last_reply(session))
     if answers and batch is None:
         msg = "There are no open questions to answer"
         raise UnprocessableError(msg)

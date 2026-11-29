@@ -19,7 +19,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from pypsa_app.backend.schemas.questions import QuestionDraft
-from pypsa_app.backend.services.agent.asks import place_batch
+from pypsa_app.backend.services.study.asks import place_batch
 from tests.support.fakes.fakellm import (
     MODEL_ID,
     _Handler,

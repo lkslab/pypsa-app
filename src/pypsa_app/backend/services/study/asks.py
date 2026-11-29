@@ -21,11 +21,10 @@ from pypsa_app.backend.schemas.questions import (
     TextDraft,
     TextQuestion,
 )
-from pypsa_app.backend.services.agent.versions import last_reply
 from pypsa_app.backend.services.study.specs import required_keys
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import AgentSession
+    from pypsa_app.backend.models import AgentMessage, AgentSession
     from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 MAX_QUESTIONS = 5
@@ -96,9 +95,8 @@ def place_batch(
     return AskPart(type="ask", questions=placed)
 
 
-def open_batch(session: AgentSession) -> AskPart | None:
-    """The batch the last reply asked, while it waits for answers."""
-    reply = last_reply(session)
+def open_batch(session: AgentSession, reply: AgentMessage | None) -> AskPart | None:
+    """The batch `reply`, the session's last reply, asked while it waits for answers."""
     if reply is None or reply.status != MessageStatus.COMPLETE:
         return None
     if any(m.status in OPEN_STATUSES for m in session.messages):

@@ -38,9 +38,9 @@ from pypsa_app.backend.schemas.study import SpecsEntry
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.access.resolve import resolve_access
 from pypsa_app.backend.services.agent.status import settle_message
-from pypsa_app.backend.services.agent.topics import topic_tiles
 from pypsa_app.backend.services.llm import validated_model
 from pypsa_app.backend.services.study.lifecycle import open_study
+from pypsa_app.backend.services.study.topics import topic_tiles
 from pypsa_app.backend.workdir.paths import create_session_dir
 
 if TYPE_CHECKING:

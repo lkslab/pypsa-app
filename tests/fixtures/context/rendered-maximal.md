@@ -406,7 +406,7 @@ agreed value under the assumptions key.
 
 ## Pre-bundle
 
-Validation stage. Put the validation figures into the study's report, each as a
+First, the validation figures. Put them into the study's report, each as a
 finding: `create_chart`'s own `::chart{...}` line, its caption in the
 directive's own caption="..." attribute rather than a separate line. Ask
 once whether the user wants anything else charted, then take every bundle
@@ -458,7 +458,7 @@ its trigger to name the failed run (kind refinement, prior_run_id the transient
 run), then make one `submit_bundle` call, which counts against no attempt;
 never diagnose the outage or edit the bundle's changes.
 
-Open stage. After a result, the user decides what happens next: more
+After a closed result, the user decides what happens next: more
 figures, more conversation, or a changed study. A changed study is a new
 bundle written with `write_bundle`, its trigger naming the prior run
 (prior_run_id) with kind refinement or sensitivity, required from the second
