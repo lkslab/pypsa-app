@@ -243,49 +243,55 @@ export const answerMessage = (
     ...overrides,
   })
 
-export const threeCardBatch: Question[] = [
-  {
-    id: "q1",
-    key: "scope",
-    position: 1,
-    total: 3,
-    kind: "choice",
-    question: "Which scope?",
-    hint: null,
-    multiple: false,
-    options: [
-      {
-        value: "eu",
-        label: "Europe",
-        detail: "All EU countries",
-        default: true,
-      },
-      { value: "de", label: "Germany", detail: null, default: false },
-    ],
-  },
-  {
-    id: "q2",
-    key: "horizons",
-    position: 2,
-    total: 3,
-    kind: "number",
-    question: "Which horizons?",
-    hint: null,
-    unit: "MW",
-    presets: [],
-    fields: [
-      { name: "y2030", label: "2030", default: null },
-      { name: "y2040", label: "2040", default: null },
-    ],
-  },
-  {
-    id: "q3",
-    key: "extras",
-    position: 3,
-    total: 3,
-    kind: "text",
-    question: "Anything else?",
-    hint: null,
-    readings: ["Keep it simple", "Add storage"],
-  },
-]
+type ChoiceQuestion = Extract<Question, { kind: "choice" }>
+type NumberQuestion = Extract<Question, { kind: "number" }>
+type TextQuestion = Extract<Question, { kind: "text" }>
+
+export const choiceCard: ChoiceQuestion = {
+  id: "q1",
+  key: "scope",
+  position: 1,
+  total: 3,
+  kind: "choice",
+  question: "Which scope?",
+  hint: null,
+  multiple: false,
+  options: [
+    {
+      value: "eu",
+      label: "Europe",
+      detail: "All EU countries",
+      default: true,
+    },
+    { value: "de", label: "Germany", detail: null, default: false },
+  ],
+}
+
+export const numberCard: NumberQuestion = {
+  id: "q2",
+  key: "horizons",
+  position: 2,
+  total: 3,
+  kind: "number",
+  question: "Which horizons?",
+  hint: null,
+  unit: "MW",
+  presets: [],
+  fields: [
+    { name: "y2030", label: "2030", default: null },
+    { name: "y2040", label: "2040", default: null },
+  ],
+}
+
+export const textCard: TextQuestion = {
+  id: "q3",
+  key: "extras",
+  position: 3,
+  total: 3,
+  kind: "text",
+  question: "Anything else?",
+  hint: null,
+  readings: ["Keep it simple", "Add storage"],
+}
+
+export const threeCardBatch: Question[] = [choiceCard, numberCard, textCard]
