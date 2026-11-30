@@ -7,7 +7,7 @@ model, no Python.
 The rule scans every `.py` file under `src/` for a workflow name (`pypsa-eur`,
 `pypsa-earth`, `pypsa-usa` or an underscore spelling, any case), in code,
 strings, docstrings and comments alike. The knowledge tree
-(`src/pypsa_app/knowledge`) and the profiles directory are those homes and
+(`src/knowledge/base`) and the profiles directory are those homes and
 are skipped; the files in `EXEMPT` must name a workflow, each for the reason
 given.
 """
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 WORKFLOW_NAME = re.compile(r"pypsa[-_](?:eur|earth|usa)", re.IGNORECASE)
 
 # Paths relative to `src/` holding workflow knowledge by design.
-HOMES = ("pypsa_app/knowledge", "pypsa_app/backend/workflows/profiles")
+HOMES = ("knowledge/base", "pypsa_app/backend/workflows/profiles")
 
 # Path relative to `src/` -> why it must name a workflow.
 EXEMPT: dict[str, str] = {
@@ -69,8 +69,8 @@ def test_planted_workflow_name_is_reported(tmp_path: Path) -> None:
     profiles = tmp_path / "pypsa_app" / "backend" / "workflows" / "profiles"
     profiles.mkdir(parents=True)
     (profiles / "b.py").write_text('X = "pypsa-eur"\n')
-    knowledge = tmp_path / "pypsa_app" / "knowledge"
-    knowledge.mkdir()
+    knowledge = tmp_path / "knowledge" / "base"
+    knowledge.mkdir(parents=True)
     (knowledge / "c.py").write_text('X = "pypsa-eur"\n')
 
     assert workflow_names(tmp_path) == [

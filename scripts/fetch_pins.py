@@ -6,7 +6,7 @@ profile stays the one pin. Every path ends up a shallow git checkout, detached
 at its sha:
 
     python3 scripts/fetch_pins.py                                 # every pin
-    python3 scripts/fetch_pins.py --only src/pypsa_app/knowledge
+    python3 scripts/fetch_pins.py --only workflows/pypsa-eur
     python3 scripts/fetch_pins.py --reference workflows/pypsa-eur=~/src/pypsa-eur
 
 A path already at its sha is left alone. A path with local changes, or a

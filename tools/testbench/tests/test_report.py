@@ -75,7 +75,6 @@ def test_manifest_round_trips(tmp_path: Path) -> None:
             sha="abc",
             dirty=False,
             alembic_revision="0035",
-            knowledge_sha=None,
             static_built=True,
         ),
         assistant_models=["m"],

@@ -16,7 +16,7 @@ from knowledge import Policy
 from pypsa_app.backend.agent import policy_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from tests.support.agent import bare_deps, run_context, tool_names
-from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
+from tests.support.knowledge import FIXTURE_POLICY, fixture_knowledge, fixture_policy
 
 POLICY_TOOLS = {"get_policy_coverage", "query_policy"}
 
@@ -137,8 +137,8 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     root = tmp_path / "knowledge"
-    shutil.copytree(FIXTURE_TREE, root)
-    table_dir = root / "policy"
+    shutil.copytree(FIXTURE_POLICY, root)
+    table_dir = root
     header = (
         "record_id,country,technology,model_carrier,asset_name,operator,"
         "capacity_value,capacity_unit,status,year,retire_year,lat,lon,source,"
@@ -169,7 +169,7 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     root = tmp_path / "knowledge"
-    (root / "policy").mkdir(parents=True)
+    root.mkdir(parents=True)
     deps.policy = Policy.open(root)
 
     with pytest.raises(ModelRetry) as exc_info:
@@ -191,8 +191,8 @@ async def test_query_missing_taxonomy_raises_model_retry_without_a_path(
 ) -> None:
     """resolve_technology's KnowledgeError surfaces as a ModelRetry like query's."""
     root = tmp_path / "knowledge"
-    shutil.copytree(FIXTURE_TREE, root)
-    (root / "policy" / "technology_taxonomy.csv").unlink()
+    shutil.copytree(FIXTURE_POLICY, root)
+    (root / "technology_taxonomy.csv").unlink()
     deps.policy = Policy.open(root)
 
     with pytest.raises(ModelRetry) as exc_info:

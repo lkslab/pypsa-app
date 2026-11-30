@@ -4,12 +4,14 @@ Covers the model and role blocks, the project, exec, backend and
 knowledge fields, and the skills a session carries.
 """
 
+import sys
 import uuid
 
 import pypsa
 import pytest
 from sqlalchemy.orm import Session
 
+from knowledge import Policy, registry_root
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentModel,
@@ -38,7 +40,10 @@ from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.support.agent import networks_payload, seed_turn
 from tests.support.agent_llm import seed_agent_models
-from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
+from tests.support.knowledge import (
+    FIXTURE_TREE,
+    fixture_knowledge,
+)
 from tests.support.networks import add_network
 from tests.support.settings import settings_override
 from tests.support.study import GOOD_SPECS, settle_all, study_for
@@ -346,7 +351,20 @@ def test_build_turn_input_knowledge_root(db: Session) -> None:
     settings_override(knowledge_dir=str(FIXTURE_TREE))
     request = _build(db, seed_turn(db))
     assert request.knowledge == fixture_knowledge()
-    assert request.policy == fixture_policy()
+
+
+def test_build_turn_input_policy_is_the_registry_root(db: Session) -> None:
+    pytest.importorskip("policy_registry")
+    _ready_model(db)
+    assert _build(db, seed_turn(db)).policy == Policy.open(registry_root())
+
+
+def test_build_turn_input_without_the_registry_has_no_policy(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ready_model(db)
+    monkeypatch.setitem(sys.modules, "policy_registry", None)
+    assert _build(db, seed_turn(db)).policy is None
 
 
 def test_build_turn_input_monitors_default_is_empty(db: Session) -> None:

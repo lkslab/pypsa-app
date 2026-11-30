@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 RUNNER = SRC / "runner"
 AGENT = SRC / "pypsa_app" / "backend" / "agent"
-SKIPPED_PARTS = ("knowledge", "pypsa_app.egg-info", "__pycache__")
+SKIPPED_PARTS = ("pypsa_app.egg-info", "__pycache__")
 
 SEAM_FILES = (
     *sorted((RUNNER / "calls").rglob("*.py")),

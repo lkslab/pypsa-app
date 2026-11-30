@@ -53,7 +53,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev deps knowledge check check-compose compose-config migration down logs guest-image slurm-fixture chart-gallery bench
+.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev deps check check-compose compose-config migration down logs guest-image slurm-fixture chart-gallery bench
 
 .NOTPARALLEL:
 
@@ -70,10 +70,6 @@ FETCH_PINS = uv run --quiet --no-project python scripts/fetch_pins.py
 deps:
 	$(FETCH_PINS)
 
-# Only the tree the image needs, so `dev` skips the multi-GB fork.
-knowledge:
-	$(FETCH_PINS) --only src/pypsa_app/knowledge
-
 # One command: start the stack (backend --reload) and a frontend watcher. --wait
 # blocks until every healthcheck passes, so this returns only once the app is up.
 # Edits to either are then live (hard-refresh the browser for frontend). Fast build
@@ -82,7 +78,7 @@ knowledge:
 # into the image build, so the container never needs .git.
 SCM_VERSION = uv run --quiet --with setuptools-scm --no-project python -c 'from setuptools_scm import get_version; print(get_version())'
 
-dev: knowledge $(GUEST_IMAGE_DEP)
+dev: $(GUEST_IMAGE_DEP)
 	mkdir -p data/projects data-exec/guest-image data-exec/runner
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
@@ -93,7 +89,7 @@ dev: knowledge $(GUEST_IMAGE_DEP)
 PYTEST_ARGS ?=
 
 sync:
-	uv sync --locked --extra dev --extra server
+	uv sync --locked --extra dev --extra server --extra policy
 
 lint:
 	cd frontend/app && { [ -d node_modules ] || npm ci; }
@@ -166,7 +162,7 @@ logs:
 	@tail -f .compose.log
 
 # A second stack beside a running one: set COMPOSE_PROJECT_NAME, APP_PORT and DEX_PORT.
-test-stack-up: knowledge $(GUEST_IMAGE_DEP) $(STACK_DEP)
+test-stack-up: $(GUEST_IMAGE_DEP) $(STACK_DEP)
 	mkdir -p data/projects data-exec/guest-image data-exec/runner
 	scripts/build_fixture_repo.sh
 	cd frontend/app && { [ -d node_modules ] || npm ci; }

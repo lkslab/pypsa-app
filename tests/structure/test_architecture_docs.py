@@ -77,15 +77,14 @@ def test_feature_barrel_without_leading_comment_raises(tmp_path: Path) -> None:
     assert "frontend/app/src/features/widgets/index.ts" in str(exc_info.value)
 
 
-def test_knowledge_and_alembic_dirs_absent_from_output() -> None:
+def test_alembic_dir_absent_from_output() -> None:
     doc = generate_architecture_docs(root=REPO_ROOT)
-    assert "src/pypsa_app/knowledge" not in doc
     assert "src/pypsa_app/backend/alembic" not in doc
 
 
 def test_every_non_init_module_appears_exactly_once() -> None:
     doc = generate_architecture_docs(root=REPO_ROOT)
-    skip_prefixes = ("src/pypsa_app/knowledge", "src/pypsa_app/backend/alembic")
+    skip_prefixes = ("src/pypsa_app/backend/alembic",)
     expected: list[str] = []
     for py_root in PY_ROOTS:
         for path in sorted((REPO_ROOT / py_root).rglob("*.py")):

@@ -1,0 +1,192 @@
+country: FR
+name: France
+fleet_evidence:
+  plants: 3051
+  capacity_mw: 155669.0
+  fueltypes:
+  - Battery
+  - Biogas
+  - Geothermal
+  - Hard Coal
+  - Heat Storage
+  - Hydro
+  - Hydrogen Storage
+  - Lignite
+  - Natural Gas
+  - Nuclear
+  - Oil
+  - Solar
+  - Solid Biomass
+  - Waste
+  - Wind
+families:
+  demand-balances:
+    grade: B
+    detail:
+      jrc-idees: A
+      eurostat-balances: A
+      swiss-energy-balances: B
+      jrc-energy-atlas: A
+  electricity-load:
+    grade: B
+    detail:
+      electricity-demand-historic: A
+      gb-national-demand: B
+      synthetic-demand: B
+  power-fleet:
+    grade: A
+    detail:
+      powerplantmatching-fleet: A
+      eia-hydro-annual: A
+      hydro-capacities: A
+  grid:
+    grade: B
+    detail:
+      osm-grid: B
+      tyndp-transmission-projects: A
+  gas-h2-co2:
+    grade: D
+    detail:
+      scigrid-gas-network: A
+      gas-input-locations: B
+      h2-salt-caverns: A
+      co2stop-sequestration: D
+  renewables-land:
+    grade: B
+    detail:
+      era5-sarah-cutout: B
+      corine-landcover: B
+      natura-and-offshore-exclusions: A
+      eez: A
+  industry:
+    grade: B
+    detail:
+      hotmaps-industrial-sites: A
+      gem-steel-cement-trackers: B
+      ammonia-production-usgs: A
+  biomass:
+    grade: A
+    detail:
+      enspreso-biomass: A
+  heat-buildings:
+    grade: C
+    detail:
+      district-heating-potentials: B
+      retro-building-stock: A
+      heat-profile-bdew: C
+  spatial-population:
+    grade: A
+    detail:
+      nuts3-population-gdp: A
+      worldbank-urban-population: A
+  transport:
+    grade: C
+    detail:
+      transport-data-emobility: C
+  parameters:
+    grade: C
+    detail:
+      unit-commitment-parameters: B
+      technology-costs: C
+datasets:
+  jrc-idees:
+    grade: A
+    detail: per-country JRC-IDEES 2023 workbook directory
+  eurostat-balances:
+    grade: A
+    detail: national energy-balance rows (nrg_bal_c)
+  swiss-energy-balances:
+    grade: B
+    detail: "not applicable \u2014 Eurostat covers this country"
+  electricity-demand-historic:
+    grade: A
+    detail: ENTSO-E transparency + OPSD historical load columns
+  gb-national-demand:
+    grade: B
+    detail: "not applicable \u2014 ENTSO-E/OPSD cover this country"
+  synthetic-demand:
+    grade: B
+    detail: synthetic profile column available as gap-fill layer
+  powerplantmatching-fleet:
+    grade: A
+    detail: 3051 plants, 155669.0 MW (Battery, Biogas, Geothermal, Hard Coal, Heat
+      Storage, Hydro)
+  osm-grid:
+    grade: B
+    detail: Europe-wide OSM prebuilt grid; completeness is volunteer-dependent (thinner
+      in the Balkans)
+  tyndp-transmission-projects:
+    grade: A
+    detail: TYNDP 2020 project endpoint(s) in country
+  scigrid-gas-network:
+    grade: A
+    detail: IGGIELGN pipe segments present
+  gas-input-locations:
+    grade: B
+    detail: GEM Europe Gas Tracker + IGGIELGN border/LNG/storage points
+  enspreso-biomass:
+    grade: A
+    detail: ENSPRESO NUTS2 biomass potential rows
+  hotmaps-industrial-sites:
+    grade: A
+    detail: 465 industrial sites
+  gem-steel-cement-trackers:
+    grade: B
+    detail: global GEM trackers (probe unavailable)
+  ammonia-production-usgs:
+    grade: A
+    detail: ammonia plant rows
+  h2-salt-caverns:
+    grade: A
+    detail: salt-cavern potential polygons (on/near-shore)
+  eia-hydro-annual:
+    grade: A
+    detail: EIA annual hydro generation rows (inflow normalization)
+  hydro-capacities:
+    grade: A
+    detail: hydro capacity row
+  era5-sarah-cutout:
+    grade: B
+    detail: gridded ERA5 + SARAH3 cutout covers the full domain (single weather year
+      2013 on disk)
+  corine-landcover:
+    grade: B
+    detail: EEA39 CORINE raster covers the full default scope
+  natura-and-offshore-exclusions:
+    grade: A
+    detail: Natura 2000 protected-area raster (EU member)
+  eez:
+    grade: A
+    detail: EEZ polygons for offshore regions
+  nuts3-population-gdp:
+    grade: A
+    detail: JRC ARDECO NUTS3 GDP + population rows
+  worldbank-urban-population:
+    grade: A
+    detail: World Bank urban-population share row (XKX included)
+  jrc-energy-atlas:
+    grade: A
+    detail: JRC Energy Atlas spatial electricity-demand raster
+  district-heating-potentials:
+    grade: B
+    detail: "Fraunhofer DH areas, which also site and demand-cap the geology geothermal\
+      \ doublets, + ISI geothermal potentials (source: manz only; runtime-fetched, EU-scoped)"
+  retro-building-stock:
+    grade: A
+    detail: building stock rows (EU Building Stock Observatory)
+  co2stop-sequestration:
+    grade: D
+    detail: "no storage unit for this country in the fork's conservative offshore CO2Stop table (resources/co2_sequestration_potentials.geojson, 2026-10-12): every \"co2 sequestered\" store is capped at 0 in a one-country run, so a net-zero cap needs the export allowance (co2-budget note (j))"
+  transport-data-emobility:
+    grade: C
+    detail: German BASt kfz/pkw weekly profiles applied as proxy
+  unit-commitment-parameters:
+    grade: B
+    detail: per-carrier global UC parameters (no oil column)
+  technology-costs:
+    grade: C
+    detail: "uniform European cost table \u2014 no country-specific capital costs\
+      \ or WACC"
+  heat-profile-bdew:
+    grade: C
+    detail: German BDEW intraday heat profile applied as proxy

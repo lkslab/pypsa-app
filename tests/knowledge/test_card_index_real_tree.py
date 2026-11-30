@@ -1,19 +1,17 @@
 """The card index against the real knowledge tree: its token budget and coverage.
 
 The index sits in every request's instructions, so a tree that grows past the
-budget fails here with the lines to trim. Skipped when the tree is not fetched
-(`make deps`), a failure under REQUIRE_KNOWLEDGE_TESTS=1.
+budget fails here with the lines to trim.
 """
 
 import math
 
 import pytest
 
-from knowledge import MODELS, Knowledge, Model
+from knowledge import Knowledge, Model, default_root
 from pypsa_app.backend.agent.knowledge_tools import card_index
-from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 
-pytestmark = pytest.mark.knowledge
+MODELS: tuple[Model, ...] = ("pypsa-eur",)
 
 # The repo has no tokenizer; about four characters per token holds for English
 # prose under the common BPE tokenizers.
@@ -22,7 +20,7 @@ INDEX_TOKEN_BUDGET = 20_000
 
 
 def _open(model: Model) -> Knowledge:
-    handle = Knowledge.open(KNOWLEDGE_ROOT, model)
+    handle = Knowledge.open(default_root(), model)
     assert handle is not None
     return handle
 

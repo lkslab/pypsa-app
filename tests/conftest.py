@@ -39,28 +39,13 @@ def _kvm_skip_reason() -> str | None:
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    """Gate `kvm`- and `knowledge`-marked tests on what they need to run.
+    """Gate `kvm`-marked tests on what they need to run.
 
-    `kvm` needs a usable /dev/kvm and a guest image, `knowledge` the
-    zygon-knowledge tree fetched by `make deps`. Both skip by default (a macOS
-    host or a checkout without the private tree has neither), and the CI job that
-    owns them sets REQUIRE_KVM_TESTS=1 or REQUIRE_KNOWLEDGE_TESTS=1 so a
-    missing prerequisite fails loudly there instead of silently skipping.
+    Skips without /dev/kvm and a guest image, unless REQUIRE_KVM_TESTS=1, which
+    makes a missing prerequisite fail.
     """
     if item.get_closest_marker("kvm") is not None:
         _skip_or_fail(_kvm_skip_reason(), "REQUIRE_KVM_TESTS")
-    if item.get_closest_marker("knowledge") is not None:
-        _skip_or_fail(_knowledge_skip_reason(), "REQUIRE_KNOWLEDGE_TESTS")
-
-
-def _knowledge_skip_reason() -> str | None:
-    """Why a `knowledge`-marked test can't run here, or None when it can."""
-    from knowledge import Knowledge
-    from pypsa_app.backend.settings import KNOWLEDGE_ROOT
-
-    if Knowledge.open(KNOWLEDGE_ROOT, "pypsa-eur") is None:
-        return "the knowledge tree is not fetched (make deps)"
-    return None
 
 
 def _skip_or_fail(reason: str | None, require_env: str) -> None:

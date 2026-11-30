@@ -67,14 +67,10 @@ ALLOWED: dict[str, dict[str, str]] = {
         "lkslab/pypsa-app": "repository slug",
         "lkstrp/pypsa-app": "repository slug",
         "design/banned-classes": "oxlint rule id",
-    },
-    "docs/dev/agent.md": {
-        "lkslab/zygon-knowledge": "repository slug",
+        "src/pypsa_app/knowledge": "stale until the overlay pass (#747)",
     },
     "docs/dev/development.md": {
         "LukasFrankenQ/pypsa-eur": "repository slug",
-        "lkslab/zygon-knowledge": "repository slug",
-        "CLAUDE.md": "in the fetched knowledge tree",
         "design/banned-classes": "oxlint rule id",
     },
     "docs/backends.md": {

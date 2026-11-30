@@ -9,14 +9,10 @@ from platformdirs import user_data_dir
 from pydantic import Field, PrivateAttr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from knowledge import default_root
 from pypsa_app.backend.workflows.profile import get_profile
 
 logger = logging.getLogger(__name__)
-
-# The assistant's knowledge base, the zygon-knowledge tree pinned in pins.toml
-# and shipped as package data. Tests point at a fixture tree by monkeypatching
-# this constant.
-KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "knowledge"
 
 API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
@@ -177,8 +173,8 @@ class Settings(BaseSettings):
         default=None,
         description=(
             "Directory to read the assistant's knowledge base from instead of the "
-            "bundled tree, e.g. a local zygon-knowledge checkout. Read in place, "
-            "cards are re-read on every call."
+            "bundled tree, e.g. a local checkout of the knowledge base. Read in "
+            "place, cards are re-read on every call."
         ),
         json_schema_extra={"category": "Application"},
     )
@@ -214,7 +210,7 @@ class Settings(BaseSettings):
         """Root of the knowledge base: `knowledge_dir` if set, else the bundled tree."""
         if self.knowledge_dir:
             return Path(self.knowledge_dir).expanduser().resolve()
-        return KNOWLEDGE_ROOT
+        return default_root()
 
     @property
     def runs_path(self) -> Path:

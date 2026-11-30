@@ -99,6 +99,10 @@ server = [
     "boto3>=1.35,<2",
 ]
 
+# The policy registry tables, a git dependency (not on PyPI yet). `exclude-newer`
+# does not cover it, so bump it by editing the tag by hand.
+policy = ["policy-registry @ git+https://github.com/lkstrp/policy-registry@v0.1.0"]
+
 dev = [
     "snakemake-interface-storage-plugins>=4.4,<5",
     # The one ruff pin, shared by `make check` and the pre-commit hooks.
@@ -138,17 +142,10 @@ include-package-data = false
 
 [tool.setuptools.packages.find]
 where = ["src"]
-exclude = ["pypsa_app.knowledge*"]
 
 [tool.setuptools.package-data]
+"knowledge" = ["base/**/*", "schemas/*.json"]
 "pypsa_app" = [
-  "knowledge/topics/*.yaml",
-  "knowledge/carriers/*/*.yaml",
-  "knowledge/methods/*.yaml",
-  "knowledge/inputs/*.yaml",
-  "knowledge/methods/*/spec.yaml",
-  "knowledge/data_quality/*/countries/*.yaml",
-  "knowledge/policy/*.csv",
   "backend/workflows/profiles/*.yaml",
   "backend/services/charts/carrier_names.json",
 ]
@@ -199,7 +196,6 @@ files = [
     "src/runner",
     "src/recordstats",
 ]
-exclude = ["src/pypsa_app/knowledge/"]
 strict = true
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
@@ -216,11 +212,11 @@ asyncio_mode = "auto"
 markers = [
     "integration: needs the running compose stack",
     "kvm: boots microVMs, needs /dev/kvm and a guest image",
-    "knowledge: reads the real zygon-knowledge tree, needs make deps",
     "slurm: needs the Slurm fixture container in the test stack",
     "scale: statistics over a full-year hourly record, run by the nightly workflow",
     "benchmark: timed read-path cases with budgets, run by the nightly workflow",
     "slow: a correctness test too heavy for the PR gate, excluded by default",
+    "fork: reads workflows/pypsa-eur at the profile's pinned_ref, needs make deps",
 ]
 # tests/integration talks to a live stack, so it stays out of a plain run.
 # `pytest tests/integration -m integration` re-selects it, because a
@@ -239,12 +235,7 @@ exclude_also = [
 
 [tool.importlinter]
 # The import-direction rules AGENTS.md states in prose, made mechanical.
-# Run via the local `lint-imports` pre-commit hook. grimp (the graph builder
-# behind this) parses every .py under these three packages, including the
-# knowledge tree's standalone scripts (fetched by `make deps`) under
-# src/pypsa_app/knowledge/{policy/tools,tools}/**. None of them
-# import fastapi, pypsa_app.backend.api or runner, so no contract below
-# needs to carve them out.
+# Run via the local `lint-imports` pre-commit hook.
 root_packages = ["pypsa_app", "knowledge", "runner", "recordstats"]
 include_external_packages = true
 
@@ -485,8 +476,8 @@ ignore_imports = [
 ]
 
 [tool.ruff]
-# pinned trees (pins.toml): the fork and the knowledge base lint themselves
-extend-exclude = ["workflows", "src/pypsa_app/knowledge"]
+# the pinned workflow fork lints itself
+extend-exclude = ["workflows"]
 
 [tool.ruff.per-file-target-version]
 # The plugin deploys into the workflow's own environment (pypsa-eur: Python >= 3.12).

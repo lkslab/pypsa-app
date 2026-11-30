@@ -43,6 +43,7 @@ repos:
     # frontend and the exec-host tests use, not a typo of unparsable.
     args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics,bloc,blocs,unparseable"]
     types_or: [python, rst, markdown]
+    exclude: ^src/knowledge/base/
 
     # Do YAML formatting
 - repo: https://github.com/macisamuele/language-formatters-pre-commit-hooks
@@ -50,6 +51,14 @@ repos:
   hooks:
   - id: pretty-format-yaml
     args: [--autofix, --indent, "2", --preserve-quotes]
+    exclude: ^src/knowledge/base/
+
+    # Lint the shipped knowledge cards; per-directory .markdownlint.jsonc pins their headings
+- repo: https://github.com/DavidAnson/markdownlint-cli2
+  rev: v0.24.2
+  hooks:
+  - id: markdownlint-cli2
+    files: ^src/knowledge/base/.*\.md$
 
     # Detect secrets
 - repo: https://github.com/gitleaks/gitleaks

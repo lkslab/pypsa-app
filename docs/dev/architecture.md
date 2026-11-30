@@ -742,7 +742,8 @@ The knowledge reader: cards and policy tables as a pure function of a root.
 
 - `cards.py`: Typed reader for the assistant's knowledge cards.
 - `errors.py`: The knowledge package's one error.
-- `policy.py`: Query the assistant's policy registry, the knowledge tree's `policy/*.csv` tables.
+- `policy.py`: Query the assistant's policy registry, the installed `policy-registry` tables.
+- `schema.py`: JSON Schemas of the card frontmatter, for editors.
 
 ## src/runner
 

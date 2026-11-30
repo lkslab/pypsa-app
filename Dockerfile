@@ -44,13 +44,13 @@ COPY pyproject.toml uv.lock README.md ./
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
 RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
     && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --no-dev --no-install-project
+    && uv sync --frozen --extra server --extra policy --no-dev --no-install-project
 
 COPY src/ src/
 COPY MANIFEST.in ./
 
 RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --no-dev
+    && uv sync --frozen --extra server --extra policy --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
 FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS backend
@@ -92,11 +92,10 @@ RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
 
 COPY --chown=appuser:appuser alembic.ini ./
 
-# The image must never ship without the SPA or the assistant's knowledge base
-# (src/pypsa_app/knowledge, fetched by `make deps`; the image carries only the read
-# set of the tree, see .dockerignore); fail the build if either is missing.
+# The image must never ship without the SPA or the packaged knowledge base and
+# policy registry; fail the build if any is missing.
 RUN test -f /app/src/pypsa_app/backend/static/app/index.html \
-    && test -d /app/src/pypsa_app/knowledge/topics
+    && /app/.venv/bin/python -c "import knowledge; assert (knowledge.default_root() / 'topics').is_dir(); assert knowledge.registry_root() is not None"
 
 USER appuser
 

@@ -1,19 +1,18 @@
-"""The chart presets against the pinned zygon-knowledge topics' `plots` ids."""
+"""The chart presets against the shipped topics' `plots` ids."""
 
 import pytest
 
-from knowledge import MODELS, Knowledge
+from knowledge import Knowledge, Model, default_root
 from pypsa_app.backend.services.charts.presets import PRESETS
-from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 
-pytestmark = pytest.mark.knowledge
+MODELS: tuple[Model, ...] = ("pypsa-eur",)
 
 
 def cited_ids() -> set[str]:
     return {
         plot.id
         for model in MODELS
-        if (handle := Knowledge.open(KNOWLEDGE_ROOT, model))
+        if (handle := Knowledge.open(default_root(), model))
         for topic in handle.topics()
         for section in topic.models
         for plot in section.plots

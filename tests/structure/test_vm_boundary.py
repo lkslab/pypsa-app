@@ -28,7 +28,7 @@ SDK_TYPE_MODULES = frozenset(
 )
 FAKE_CLASS = re.compile(r"^_?Fake(Sandbox|Image|ExecHandle|ExecEvent|GuestFs)")
 FAKE_SDK = TESTS / "support" / "fakes" / "sdk.py"
-SKIPPED_PARTS = ("knowledge", "pypsa_app.egg-info")
+SKIPPED_PARTS = ("pypsa_app.egg-info",)
 OLD_PATHS = (
     "runner/vmguest.py",
     "runner/vmhost.py",

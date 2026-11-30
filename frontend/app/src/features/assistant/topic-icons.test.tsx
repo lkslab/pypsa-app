@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { topicIcon } from "./topic-icon"
 import { GenericTopicIcon } from "./topic-icons"
 
-// The bundled topic cards live in the knowledge checkout, which CI does not
-// have, so their slugs are pinned here.
+// Mirrors the slugs under `src/knowledge/base/topics`, pinned here so the
+// test does not read the cards.
 const slugs = [
   "asset-cost-benefit",
   "capacity-expansion",

@@ -3,17 +3,22 @@
 The one module that knows the knowledge tree's layout and turns a slug into a
 typed card, through a `Knowledge` handle bound to a root and a model:
 
-    topics/<slug>.yaml                          Topic
-    carriers/<book>/<slug>.yaml                 Carrier
-    methods/<slug>.yaml | <slug>/spec.yaml     Method
+    topics/<slug>.md                            Topic
+    carriers/<book>/<slug>.md                   Carrier
+    methods/<slug>.md                           Method
     inputs/<slug>.yaml                          InputFigures
     data_quality/<model>/countries/<ISO2>.yaml  DataQuality
     policy/                                     CSV tables, read by `knowledge.policy`
 
-Cards are re-read on every call, with no cache.
+Topics, carriers and methods are markdown, a `---` YAML frontmatter block, then
+one `## <model id>` heading per `models[]` entry, each holding the card kind's
+`###` sections in order (`TOPIC_SECTIONS`, `CARRIER_SECTIONS`,
+`METHOD_SECTIONS`). Headings inside code fences are text. Cards are re-read on
+every call, with no cache.
 """
 
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Self, get_args
 
@@ -28,7 +33,12 @@ CarrierBook = Literal["generation_conversion", "demand"]
 CARRIER_BOOKS: tuple[CarrierBook, ...] = get_args(CarrierBook)
 Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
 
+TOPIC_SECTIONS = ("Approach", "Trade-offs", "Limitations")
+CARRIER_SECTIONS = ("Approach", "Mechanism", "Not covered")
+METHOD_SECTIONS = ("What", "Notes")
+
 _ISO2_LENGTH = 2
+_FENCES = ("```", "~~~")
 
 # libyaml parses a card about ten times faster than the pure-Python loader,
 # which matters once the card index reads every card on a turn's first request.
@@ -79,22 +89,25 @@ class _Sectioned(_Card):
         )
         raise KnowledgeError(msg)
 
+    def prose(self, model: Model) -> dict[str, str]:
+        """The model's markdown sections by heading, or the carry-over error."""
+        self.section(model)
+        body: dict[Model, dict[str, str]] = getattr(self, "body", {})
+        return body[model]
+
 
 class TopicSection(_Card):
     """A topic as it applies to one model."""
 
     model: Model
-    approach: str
-    trade_offs: list[str]
-    limitations: list[str]
     methods: list[MethodRef] = []
     defaults: list[dict[str, Any]] = []
     plots: list[PlotRef] = []
     version_anchor: VersionAnchor | None = None
 
 
-class Topic(_Sectioned):
-    """A study question and how each model answers it."""
+class TopicFrontmatter(_Sectioned):
+    """The YAML header of a topic card."""
 
     kind: ClassVar[str] = "topics"
 
@@ -107,6 +120,13 @@ class Topic(_Sectioned):
         """The section for one model."""
         section: TopicSection = super().section(model)
         return section
+
+
+class Topic(TopicFrontmatter):
+    """A study question and how each model answers it."""
+
+    body: dict[Model, dict[str, str]]
+    text: str
 
 
 class Lever(_Card):
@@ -126,12 +146,18 @@ class BoundaryRung(_Card):
     note: str = ""
 
 
+class OutOfBox(_Card):
+    """Where a carrier's out-of-the-box wiring comes from."""
+
+    provenance: str = ""
+
+
 class CarrierSection(_Card):
     """A carrier as it applies to one model."""
 
     model: Model
     version_anchor: VersionAnchor
-    out_of_box: dict[str, Any]
+    out_of_box: OutOfBox = OutOfBox()
     levers: list[Lever]
     boundary: list[BoundaryRung]
     where: list[dict[str, Any]] = []
@@ -139,8 +165,8 @@ class CarrierSection(_Card):
     demand_dimensions: dict[str, Any] | None = None
 
 
-class Carrier(_Sectioned):
-    """A technology or demand the model can carry, with its levers and ladder."""
+class CarrierFrontmatter(_Sectioned):
+    """The YAML header of a carrier card."""
 
     kind: ClassVar[str] = "carriers"
 
@@ -156,6 +182,13 @@ class Carrier(_Sectioned):
         return section
 
 
+class Carrier(CarrierFrontmatter):
+    """A technology or demand the model can carry, with its levers and ladder."""
+
+    body: dict[Model, dict[str, str]]
+    text: str
+
+
 class MethodSection(_Card):
     """A method as it applies to one model."""
 
@@ -167,22 +200,27 @@ class MethodSection(_Card):
     success_metric: list[dict[str, Any]] = []
 
 
-class Method(_Sectioned):
-    """An analysis the assistant can run on a network."""
+class MethodFrontmatter(_Sectioned):
+    """The YAML header of a method card."""
 
     kind: ClassVar[str] = "methods"
 
     title: str
     family: str = ""
-    what: str
     when_to_use: list[str]
-    notes: str = ""
     models: list[MethodSection]
 
     def section(self, model: Model) -> MethodSection:
         """The section for one model."""
         section: MethodSection = super().section(model)
         return section
+
+
+class Method(MethodFrontmatter):
+    """An analysis the assistant can run on a network."""
+
+    body: dict[Model, dict[str, str]]
+    text: str
 
 
 class InputFile(_Card):
@@ -246,8 +284,8 @@ class Knowledge:
     def topics(self) -> list[Topic]:
         """Every topic card the model covers, sorted by id."""
         topics = [
-            _parse(Topic, _read(path, "topics", path.stem), "topics", path.stem)
-            for path in sorted((self.root / "topics").glob("*.yaml"))
+            _card(Topic, path, "topics", path.stem, TOPIC_SECTIONS)
+            for path in sorted((self.root / "topics").glob("*.md"))
         ]
         return sorted(
             (t for t in topics if self._covers(t)), key=lambda topic: topic.id
@@ -256,19 +294,19 @@ class Knowledge:
     def topic(self, slug: str) -> tuple[Topic, TopicSection]:
         """One topic card and the model's section of it."""
         base = self.root / "topics"
-        doc = _first(base, "topics", slug, base / f"{slug}.yaml")
-        if doc is None:
+        path = _first(base, base / f"{slug}.md")
+        if path is None:
             msg = f"No topic '{slug}'; call list_topics"
             raise KnowledgeError(msg)
-        topic = _parse(Topic, doc, "topics", slug)
+        topic = _card(Topic, path, "topics", slug, TOPIC_SECTIONS)
         return topic, topic.section(self.model)
 
     def carriers(self) -> list[Carrier]:
         """Every carrier card the model covers, sorted by (book, id)."""
         carriers = [
-            _carrier(_read(path, "carriers", path.stem), book, path.stem)
+            _carrier(path, book, path.stem)
             for book in CARRIER_BOOKS
-            for path in sorted((self.root / "carriers" / book).glob("*.yaml"))
+            for path in sorted((self.root / "carriers" / book).glob("*.md"))
         ]
         return sorted(
             (c for c in carriers if self._covers(c)),
@@ -286,9 +324,9 @@ class Knowledge:
             else tuple(b for b in CARRIER_BOOKS if b == book)
         )
         for candidate in books:
-            doc = _first(base, "carriers", slug, base / candidate / f"{slug}.yaml")
-            if doc is not None:
-                carrier = _carrier(doc, candidate, slug)
+            path = _first(base, base / candidate / f"{slug}.md")
+            if path is not None:
+                carrier = _carrier(path, candidate, slug)
                 return carrier, carrier.section(self.model)
         where = f" in {book}" if book is not None else ""
         msg = f"No carrier '{slug}'{where}; call list_carriers"
@@ -296,16 +334,9 @@ class Knowledge:
 
     def methods(self) -> list[Method]:
         """Every method spec the model covers, sorted by id."""
-        base = self.root / "methods"
-        paths = [*base.glob("*.yaml"), *base.glob("*/spec.yaml")]
         methods = [
-            _parse(
-                Method,
-                _read(path, "methods", _method_slug(path)),
-                "methods",
-                _method_slug(path),
-            )
-            for path in paths
+            _card(Method, path, "methods", path.stem, METHOD_SECTIONS)
+            for path in (self.root / "methods").glob("*.md")
         ]
         return sorted(
             (m for m in methods if self._covers(m)), key=lambda method: method.id
@@ -314,15 +345,13 @@ class Knowledge:
     def method(self, slug: str) -> tuple[Method, MethodSection]:
         """One method spec and the model's section."""
         base = self.root / "methods"
-        doc = _first(
-            base, "methods", slug, base / f"{slug}.yaml", base / slug / "spec.yaml"
-        )
-        if doc is None:
+        path = _first(base, base / f"{slug}.md")
+        if path is None:
             msg = (
                 f"No method '{slug}'; call get_topic_card for the methods a topic names"
             )
             raise KnowledgeError(msg)
-        method = _parse(Method, doc, "methods", slug)
+        method = _card(Method, path, "methods", slug, METHOD_SECTIONS)
         return method, method.section(self.model)
 
     def input_files(self) -> list[InputFile]:
@@ -357,11 +386,13 @@ class Knowledge:
             raise KnowledgeError(msg)
         code = code.upper()
         countries = self._countries()
-        doc = _first(countries, "data_quality", code, countries / f"{code}.yaml")
-        if doc is None:
+        path = _first(countries, countries / f"{code}.yaml")
+        if path is None:
             msg = f"No data quality card for {code} in {self.model}"
             raise KnowledgeError(msg)
-        return _parse(DataQuality, doc, "data_quality", code)
+        return _parse(
+            DataQuality, _read(path, "data_quality", code), "data_quality", code
+        )
 
     def anchors(self) -> dict[str, str]:
         """The `version_anchor.ref` of the model's section per card id."""
@@ -396,13 +427,142 @@ def _anchor(out: dict[str, str], key: str, section: Any) -> None:
         out[key] = section.version_anchor.ref
 
 
-def _carrier(doc: dict[str, Any], book: CarrierBook, slug: str) -> Carrier:
+def default_root() -> Path:
+    """The knowledge tree shipped with the package."""
+    return Path(str(resources.files("knowledge") / "base"))
+
+
+def _carrier(path: Path, book: CarrierBook, slug: str) -> Carrier:
     """A carrier card, whose book is the directory it sits in, not a field."""
-    return _parse(Carrier, {**doc, "book": book}, "carriers", slug)
+    return _card(Carrier, path, "carriers", slug, CARRIER_SECTIONS, {"book": book})
 
 
-def _method_slug(path: Path) -> str:
-    return path.parent.name if path.name == "spec.yaml" else path.stem
+def _card[C: Topic | Carrier | Method](
+    cls: type[C],
+    path: Path,
+    kind: str,
+    slug: str,
+    sections: tuple[str, ...],
+    extra: dict[str, Any] | None = None,
+) -> C:
+    """A markdown card: validated frontmatter, its body split by model, its text."""
+    label = f"{kind}/{slug}"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        msg = f"The knowledge card '{label}' is malformed and cannot be read"
+        raise KnowledgeError(msg) from exc
+    head, body_lines = _split(text, label)
+    frontmatter: type[_Sectioned] = cls.__bases__[0]  # the `*Frontmatter` model
+    header = _parse(frontmatter, {**head, **(extra or {})}, kind, slug)
+    if header.id != slug:
+        msg = f"The knowledge card '{label}' has id '{header.id}', not '{slug}'"
+        raise KnowledgeError(msg)
+    covered = [entry.model for entry in header.models]
+    for model in dict.fromkeys(covered):
+        if covered.count(model) > 1:
+            msg = f"The knowledge card '{label}' has two sections for {model}"
+            raise KnowledgeError(msg)
+    body = _body(body_lines, label, sections, covered)
+    return _parse(
+        cls, {**head, **(extra or {}), "body": body, "text": text}, kind, slug
+    )
+
+
+def _split(text: str, label: str) -> tuple[dict[str, Any], list[str]]:
+    """The frontmatter mapping and the lines after it."""
+    lines = text.splitlines()
+    if not lines or lines[0].rstrip() != "---":
+        msg = f"The knowledge card '{label}' has no frontmatter, it must start with ---"
+        raise KnowledgeError(msg)
+    end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), 0)
+    if not end:
+        msg = f"The knowledge card '{label}' has frontmatter that is not closed by ---"
+        raise KnowledgeError(msg)
+    try:
+        head = yaml.load("\n".join(lines[1:end]), Loader=_Loader)  # noqa: S506
+    except yaml.YAMLError as exc:
+        msg = f"The knowledge card '{label}' is malformed and cannot be read"
+        raise KnowledgeError(msg) from exc
+    if not isinstance(head, dict):
+        msg = f"The knowledge card '{label}' is malformed"
+        raise KnowledgeError(msg)
+    return head, lines[end + 1 :]
+
+
+def _body(
+    lines: list[str], label: str, required: tuple[str, ...], covered: list[Model]
+) -> dict[str, dict[str, str]]:
+    """Model -> heading -> markdown, with every format rule checked."""
+    parsed = _headings(lines, label)
+    for name in parsed:
+        if name not in covered:
+            msg = (
+                f"The knowledge card '{label}' has a '## {name}' section "
+                "without a frontmatter entry"
+            )
+            raise KnowledgeError(msg)
+    for name in covered:
+        if name not in parsed:
+            msg = f"The knowledge card '{label}' has no '## {name}' section"
+            raise KnowledgeError(msg)
+    for name, sections in parsed.items():
+        _check_sections(label, name, [h for h, _ in sections], required)
+    return {
+        name: {h: "\n".join(text).strip() for h, text in sections}
+        for name, sections in parsed.items()
+    }
+
+
+def _headings(lines: list[str], label: str) -> dict[str, list[tuple[str, list[str]]]]:
+    """Model -> [(heading, lines)] in file order, ignoring headings in fences."""
+    parsed: dict[str, list[tuple[str, list[str]]]] = {}
+    fenced = False
+    model: str | None = None
+    for line in lines:
+        if line.lstrip().startswith(_FENCES):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            model = line[3:].strip()
+            if model in parsed:
+                msg = f"The knowledge card '{label}' has two sections for {model}"
+                raise KnowledgeError(msg)
+            parsed[model] = []
+            continue
+        elif not fenced and line.startswith("### "):
+            if model is None:
+                msg = f"The knowledge card '{label}' has a section before any model"
+                raise KnowledgeError(msg)
+            parsed[model].append((line[4:].strip(), []))
+            continue
+        if line.strip() and (model is None or not parsed[model]):
+            where = "before the first model heading" if model is None else model
+            msg = f"The knowledge card '{label}' has text outside a section, {where}"
+            raise KnowledgeError(msg)
+        if model is not None and parsed[model]:
+            parsed[model][-1][1].append(line)
+    return parsed
+
+
+def _check_sections(
+    label: str, model: str, got: list[str], required: tuple[str, ...]
+) -> None:
+    if tuple(got) == required:
+        return
+    want = ", ".join(required)
+    missing = [h for h in required if h not in got]
+    extra = [h for h in got if h not in required or got.count(h) > 1]
+    if missing:
+        what = f"is missing section '{missing[0]}'"
+    elif extra:
+        what = f"has the extra section '{extra[0]}'"
+    else:
+        what = "has its sections out of order"
+    msg = (
+        f"The knowledge card '{label}' {what} under {model}; "
+        f"it needs exactly {want}, in that order, and has {', '.join(got) or 'none'}"
+    )
+    raise KnowledgeError(msg)
 
 
 def _parse[C: _Card](cls: type[C], doc: dict[str, Any], kind: str, slug: str) -> C:
@@ -419,16 +579,14 @@ def _parse[C: _Card](cls: type[C], doc: dict[str, Any], kind: str, slug: str) ->
         raise KnowledgeError(msg) from exc
 
 
-def _first(base: Path, kind: str, slug: str, *paths: Path) -> dict[str, Any] | None:
+def _first(base: Path, *paths: Path) -> Path | None:
     """The first path under `base` that exists as a card, else None.
 
     Slugs are model-chosen, so a path outside `base` is a miss, not a read.
     """
     for path in paths:
-        if not _within(base, path):
-            continue
-        if path.is_file():
-            return _read(path, kind, slug)
+        if _within(base, path) and path.is_file():
+            return path
     return None
 
 

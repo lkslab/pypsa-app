@@ -26,8 +26,6 @@ jobs:
         fetch-depth: 0   # Needed for setuptools_scm
 
     - uses: ./.github/actions/setup
-      with:
-        knowledge-token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - run: make sync
 

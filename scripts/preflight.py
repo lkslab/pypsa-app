@@ -9,11 +9,10 @@ expected against actual, and the fix. It never writes a file, moves a
 database, fetches a pinned tree or costs a model token; `--ssh` is the one
 network probe.
 
-Two groups: `repo` (the pins, the knowledge tree, the
-dependencies, the working tree) and `instance` (the data dir a test will boot:
-revision, provider, backends, snakemake locks, a running process). The
-instance group needs `--data-dir` or `--launch <name>` (an entry of
-`.claude/launch.json`).
+Two groups: `repo` (the pins, the dependencies, the working tree) and
+`instance` (the data dir a test will boot: revision, provider, backends,
+snakemake locks, a running process). The instance group needs `--data-dir` or
+`--launch <name>` (an entry of `.claude/launch.json`).
 
 Run directly (the tests import its comparators, nothing else does):
     uv run python scripts/preflight.py                         # repo group only
@@ -27,7 +26,6 @@ Exit 0 when nothing blocks, 1 otherwise. `warn` rows never fail the run.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import re
@@ -44,7 +42,7 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
 FORK_REL = "workflows/pypsa-eur"
-KNOWLEDGE_REL = "src/pypsa_app/knowledge"
+KNOWLEDGE_REL = "src/knowledge/base"
 VERSIONS_DIR = REPO / "src/pypsa_app/backend/alembic/versions"
 STATIC_INDEX = REPO / "src/pypsa_app/backend/static/app/index.html"
 FRONTEND_SRC = REPO / "frontend/app/src"
@@ -192,20 +190,6 @@ def git(args: list[str], cwd: Path, *, strip: bool = True) -> str | None:
     if proc.returncode != 0:
         return None
     return proc.stdout.strip() if strip else proc.stdout
-
-
-def pinned_sha(repo: Path, rel: str) -> str | None:
-    """The sha `pins.toml` in `repo` pins `rel` to, None when `rel` is unpinned."""
-    path = Path(__file__).resolve().parent / "fetch_pins.py"
-    spec = importlib.util.spec_from_file_location("fetch_pins", path)
-    if spec is None or spec.loader is None:
-        msg = f"cannot load {path}"
-        raise ImportError(msg)
-    fetch_pins = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = fetch_pins  # dataclasses look the module up
-    spec.loader.exec_module(fetch_pins)
-    pins = fetch_pins.read_pins(repo)
-    return next((p.sha for p in pins if p.path == rel), None)
 
 
 def short(sha: str | None) -> str:
@@ -509,47 +493,6 @@ def check_fork(ctx: Ctx) -> None:
         "fork checkout",
         status,
         "checkout == profiles/pypsa-eur.yaml pinned_ref, clean, pushed",
-        ", ".join(pieces),
-        fix,
-    )
-
-
-def check_knowledge_tree(ctx: Ctx) -> None:
-    link = pinned_sha(ctx.repo, KNOWLEDGE_REL)
-    root = ctx.knowledge
-    bundled = root == (ctx.repo / KNOWLEDGE_REL)
-    head = git(["rev-parse", "HEAD"], root)
-    branch = git(["rev-parse", "--abbrev-ref", "HEAD"], root)
-    where = "the fetched tree" if bundled else f"KNOWLEDGE_DIR {root}"
-    pieces = [f"{where} at {short(head)} ({branch})", f"pin {short(link)}"]
-    status = OK
-    fix = ""
-    if head and link and head != link:
-        status = WARN
-        behind = git(["rev-list", "--count", f"{link}..HEAD"], root)
-        pieces.append(f"{behind or '?'} commits ahead of the pin")
-        fix = (
-            f"the app reads {where}; ship it by bumping `sha` in pins.toml"
-            f" to {head}, or `make deps` to go back to the pin"
-        )
-    dirty = git(["status", "--porcelain"], root)
-    if dirty:
-        status = WARN
-        pieces.append(f"{len(dirty.splitlines())} dirty paths")
-    if branch and branch != "HEAD":
-        unpushed = git(["rev-list", "--count", f"origin/{branch}..HEAD"], root)
-        if unpushed and unpushed != "0":
-            status = WARN
-            pieces.append(f"{unpushed} unpushed vs origin/{branch}")
-            fix = (fix + "; " if fix else "") + f"git -C {root} push origin {branch}"
-        bot_behind = git(["rev-list", "--count", "origin/dev..HEAD"], root)
-        if bot_behind and bot_behind != "0":
-            pieces.append(f"bot origin/dev {bot_behind} behind")
-    ctx.add(
-        "repo",
-        "knowledge tree",
-        status,
-        "pins.toml sha == the tree the app reads, clean, pushed",
         ", ".join(pieces),
         fix,
     )
@@ -911,7 +854,6 @@ def build_ctx(*, ssh: bool) -> tuple[Ctx, dict[str, str]]:
 def run(args: argparse.Namespace) -> list[Check]:
     ctx, dotenv = build_ctx(ssh=args.ssh)
     check_fork(ctx)
-    check_knowledge_tree(ctx)
     check_knowledge_anchor(ctx)
     check_dependencies(ctx)
     check_tree(ctx)

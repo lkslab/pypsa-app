@@ -1,7 +1,7 @@
 """Generate docs/dev/architecture.md from module docstrings and feature-barrel comments.
 
 Walks the `PY_ROOTS` (`src/pypsa_app`, `src/knowledge`, `src/runner`,
-`src/recordstats`), skipping `src/pypsa_app/knowledge`,
+`src/recordstats`), skipping
 `src/pypsa_app/backend/alembic` and any `__pycache__`, and renders one
 section per package directory: the package's `__init__` docstring in full,
 every paragraph, then each module's first docstring paragraph. It then
@@ -39,7 +39,7 @@ PY_ROOTS = [
     "src/runner",
     "src/recordstats",
 ]
-SKIP_DIR_PREFIXES = ("src/pypsa_app/knowledge", "src/pypsa_app/backend/alembic")
+SKIP_DIR_PREFIXES = ("src/pypsa_app/backend/alembic",)
 FEATURES_ROOT = "frontend/app/src/features"
 STRUCTURE_ROOT = "tests/structure"
 STRUCTURE_HELPERS = ("__init__.py", "walker.py")

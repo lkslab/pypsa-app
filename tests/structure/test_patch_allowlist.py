@@ -32,7 +32,6 @@ BOUNDARY: frozenset[tuple[str, str]] = frozenset(
         ("pypsa_app.backend.boot", "pixi_store_dir"),
         ("pypsa_app.backend.boot", "check_server_infrastructure"),
         ("pypsa_app.backend.observability.bootstrap", "configure_logging"),
-        ("pypsa_app.backend.settings", "KNOWLEDGE_ROOT"),
         # The `.env` read, which the suite turns off and the CLI tests turn back on.
         ("pypsa_app.backend.settings.Settings", "model_config"),
         ("pypsa_app.backend.spa", "SPA_DIR"),
