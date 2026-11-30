@@ -160,6 +160,29 @@ def create_project(
     return project
 
 
+def add_fork_project(db: Session, source: Project, owner: User) -> Project:
+    """A provisioned copy of ``source``'s own fields owned by ``owner``, flushed.
+
+    The working directory and the copied rows are the fork service's to add.
+    """
+    project = Project(
+        name=f"{source.name[:248]} (fork)",
+        name_is_default=False,
+        description=source.description,
+        workflow_url=source.workflow_url,
+        workflow_ref=source.workflow_ref,
+        workflow_sha=source.workflow_sha,
+        workflow_error=source.workflow_error,
+        forked_from_id=source.id,
+        path=None,
+        instance_visible=False,
+    )
+    ensure_owner(project, owner.id)
+    db.add(project)
+    db.flush()
+    return project
+
+
 def update_project(db: Session, access: Access, body: ProjectUpdate) -> Project:
     """Apply a project's editable fields, auditing a visibility flip.
 

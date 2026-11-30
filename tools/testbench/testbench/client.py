@@ -407,6 +407,22 @@ class AppClient:
         _raise_for_status(response)
         return UUID(str(response.json()["message_id"]))
 
+    async def fork_session(self, session_id: UUID, message_id: UUID) -> dict[str, Any]:
+        """Branch a session at a message onto a copied project.
+
+        Returns `{session, project, message_id}`, `message_id` set only for a
+        fork at a user message. Raises `TurnInProgress` on 409.
+        """
+        response = await self._client.post(
+            f"/api/v1/agent/sessions/{session_id}/fork",
+            json={"message_id": str(message_id)},
+        )
+        if response.status_code == _CONFLICT:
+            raise TurnInProgress(response.status_code, _detail_of(response))
+        _raise_for_status(response)
+        body: dict[str, Any] = response.json()
+        return body
+
     async def session(self, session_id: UUID) -> dict[str, Any]:
         """The session row: `live_message_id`, `monitors`, ..."""
         response = await self._client.get(f"/api/v1/agent/sessions/{session_id}")

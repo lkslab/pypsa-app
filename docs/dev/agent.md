@@ -153,6 +153,14 @@ reaper interrupts a turn when its 30 s `turn` job lease lapsed, or when its open
 `agent_turn_timeout` plus 120 s, which covers a live worker whose turn is stuck in a thread past its
 `asyncio.timeout`.
 
+Forks. `POST /agent/sessions/{id}/fork` branches a session at a user message or a completed assistant
+message into a new session on a copy of its project (`services/agent/fork.py`, with
+`services/projects/fork.py` for the project). The branch keeps each earlier prompt with its active
+reply plus the target, and ids embedded in the copied JSON are remapped to the new rows. A fork at an
+assistant message leaves the answering user row out, so an ask card stays open. A fork at a user
+message queues the reply turn, since nothing else could answer that prompt. Runs are not copied: the
+branch reads its ancestors' runs through `Project.forked_from_id` but can only cancel its own.
+
 The session stream is typed. `schemas/session_events.py` defines the seven frames, keyed by `event`:
 `message` (a full row upsert on creation, on moving to streaming and at settle), `text-delta`,
 `part`, `tool-result`, `session`, `project` and `monitors`, and `WireFrame`, their discriminated

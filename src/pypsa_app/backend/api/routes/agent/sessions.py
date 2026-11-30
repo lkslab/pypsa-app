@@ -31,12 +31,17 @@ from pypsa_app.backend.schemas.agent import (
     TopicTile,
     TurnStartedResponse,
 )
+from pypsa_app.backend.schemas.agent_fork import (
+    AgentSessionForkCreate,
+    AgentSessionForkResponse,
+)
 from pypsa_app.backend.schemas.session_events import WireFrame
 from pypsa_app.backend.services.agent.announce import (
     announce_messages,
     announce_session,
     announce_turn_opened,
 )
+from pypsa_app.backend.services.agent.fork import fork_response, fork_session
 from pypsa_app.backend.services.agent.session import (
     create_session as create_session_row,
 )
@@ -184,6 +189,26 @@ async def post_message(
     )
     await announce_turn_opened(log, started.message_id)
     return started
+
+
+@router.post("/sessions/{session_id}/fork", status_code=201)
+async def fork(
+    body: AgentSessionForkCreate,
+    db: Annotated[Session, Depends(get_db)],
+    auth: Annotated[Authorized[AgentSession], Depends(require_editable_session)],
+    log: Annotated[SessionLog, Depends(get_session_log)],
+) -> AgentSessionForkResponse:
+    """Branch the session at ``body.message_id`` into a new session on a copy of
+    its project, VIEWER or above on it.
+
+    Forking at a user message queues the reply turn, ``message_id`` names it.
+    """
+    result = await run_in_threadpool(
+        fork_session, db, auth.access, auth.user, auth.model, body.message_id
+    )
+    if result.message_id is not None:
+        await announce_turn_opened(log, result.message_id)
+    return await fork_response(log, db, auth.user, result)
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")

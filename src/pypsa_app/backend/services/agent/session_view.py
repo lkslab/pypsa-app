@@ -35,6 +35,8 @@ def _view_fields(db: Session, user: User, session: AgentSession) -> dict[str, An
     return {
         "id": session.id,
         "project_id": session.project_id,
+        "parent_session_id": session.parent_session_id,
+        "parent_message_id": session.parent_message_id,
         "name": session.name,
         "model": session.model,
         "skills": session.skills,

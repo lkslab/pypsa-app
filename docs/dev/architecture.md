@@ -370,6 +370,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 Pydantic schemas for API request/response models.
 
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
+- `agent_fork.py`: Request and response of the session fork route.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `boards.py`: Board wire types: the figures a record's board shows and how one is placed.
@@ -437,6 +438,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `files.py`: The agent's file door: implicit small reads and explicit fetches.
+- `fork.py`: Branch a session at an earlier message into a new session on a copied project.
 - `history.py`: Turn a session's message log into the model's history entries.
 - `monitors.py`: The monitor state machine (arm, evaluate, fire, expire, clear, early wake).
 - `outcomes.py`: Model-facing prose for a settled monitor, read from the database only.
@@ -569,6 +571,7 @@ Project lifecycle: listing, creation, deletion, membership, workflow and the loc
 - `file_state.py`: Where one path stands at the door.
 - `files.py`: The door to a project's files that may live only on a compute backend.
 - `fill.py`: The one fetch engine and its background driver, the fill.
+- `fork.py`: Copy a project for a session fork: database rows, then the working directory.
 - `listing.py`: Project listing: the member page and the admin page.
 - `local.py`: The local-mode doors: adopt a directory or open one network file as a project.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.

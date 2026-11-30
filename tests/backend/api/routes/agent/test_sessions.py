@@ -18,6 +18,9 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentModel,
     AgentSession,
+    BoardEntry,
+    EntryOrigin,
+    MessageStatus,
     MonitorKind,
     Project,
     ProjectMember,
@@ -28,8 +31,9 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
-from pypsa_app.backend.services.agent.versions import BLANK_TOPIC_PROMPT
+from pypsa_app.backend.services.agent.versions import BLANK_TOPIC_PROMPT, last_reply
 from pypsa_app.backend.services.reports.document import create_report, edit_report
+from pypsa_app.backend.services.study.asks import open_batch
 from pypsa_app.backend.workdir.paths import (
     session_dir,
 )
@@ -695,6 +699,47 @@ def test_session_list_filters_by_project(agent_client, db: Session) -> None:
     assert [s["id"] for s in in_project.json()] == [inside]
 
 
+def test_new_session_has_null_parent_fields(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+
+    view = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+    listed = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()[0]
+
+    for body in (view, listed):
+        assert body["parent_session_id"] is None
+        assert body["parent_message_id"] is None
+
+
+def test_session_list_filters_by_parent(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    parent_id = _create_session(agent_client, str(project.id))
+    _create_session(agent_client, str(project.id))
+    parent = db.get(AgentSession, uuid.UUID(parent_id))
+    message = AgentMessage(session_id=parent.id, role="user", parts=[])
+    db.add(message)
+    db.flush()
+    child = AgentSession(
+        user_id=parent.user_id,
+        project_id=project.id,
+        parent_session_id=parent.id,
+        parent_message_id=message.id,
+    )
+    db.add(child)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/",
+        params={
+            "filter_q": f'{{"type":"in","field":"parent","values":["{parent_id}"]}}'
+        },
+    )
+
+    assert [s["id"] for s in r.json()] == [str(child.id)]
+    assert r.json()[0]["parent_session_id"] == parent_id
+    assert r.json()[0]["parent_message_id"] == str(message.id)
+
+
 def _post_with_context(
     agent_client: TestClient, session_id: str, context: dict | None
 ) -> uuid.UUID:
@@ -1130,3 +1175,228 @@ def test_the_next_prompt_reads_the_answers_as_text(agent_client, db: Session) ->
         "Answer to the solver question: highs\n"
         "The horizon question, in their own words: about ten years"
     )
+
+
+def _ask_reply(
+    db: Session, session_id: str, prompt_id: uuid.UUID, *, seconds: int
+) -> AgentMessage:
+    reply = _seed_reply(
+        db, session_id, "assistant", "which one?", prompt_id=prompt_id, seconds=seconds
+    )
+    reply.parts = {
+        "version": 1,
+        "parts": [
+            {"type": "text", "text": "which one?"},
+            {
+                "type": "ask",
+                "questions": [
+                    {"kind": "text", "key": "k", "question": "q?", "id": "q1"}
+                ],
+            },
+        ],
+    }
+    db.commit()
+    return reply
+
+
+def _fork(agent_client, session_id: str, message_id: uuid.UUID):
+    return agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/fork",
+        json={"message_id": str(message_id)},
+    )
+
+
+def _forked_rows(db: Session, body: dict) -> list[AgentMessage]:
+    db.expire_all()
+    return list(
+        db.scalars(
+            select(AgentMessage)
+            .where(AgentMessage.session_id == uuid.UUID(body["session"]["id"]))
+            .order_by(AgentMessage.created_at)
+        )
+    )
+
+
+def test_fork_at_a_complete_reply_copies_the_thread_up_to_it(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    sid = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, sid, "user", "one", seconds=0)
+    old = _seed_reply(
+        db, sid, "assistant", "old", prompt_id=first.id, active=False, seconds=1
+    )
+    reply = _seed_reply(
+        db, sid, "assistant", f"in {project.id}", prompt_id=first.id, seconds=2
+    )
+    second = _seed_reply(db, sid, "user", "two", seconds=3)
+    _seed_reply(db, sid, "assistant", "later", prompt_id=second.id, seconds=4)
+
+    r = _fork(agent_client, sid, reply.id)
+
+    assert r.status_code == 201
+    body = r.json()
+    assert set(body) == {"session", "project", "message_id"}
+    assert body["message_id"] is None
+    assert body["project"]["id"] != str(project.id)
+    assert body["session"]["parent_session_id"] == sid
+    assert body["session"]["parent_message_id"] == str(reply.id)
+    assert body["session"]["project_id"] == body["project"]["id"]
+    rows = _forked_rows(db, body)
+    assert [m.role for m in rows] == ["user", "assistant"]
+    assert old.id not in {m.id for m in rows}
+    assert rows[1].prompt_id == rows[0].id
+    assert rows[1].active
+    assert rows[1].parts["parts"][0]["text"] == f"in {body['project']['id']}"
+    forked = db.get(Project, uuid.UUID(body["project"]["id"]))
+    assert forked.forked_from_id == project.id
+    listed = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/",
+        params={"filter_q": f'{{"type":"in","field":"parent","values":["{sid}"]}}'},
+    )
+    assert [s["id"] for s in listed.json()] == [body["session"]["id"]]
+
+
+def test_fork_at_an_ask_card_leaves_the_batch_open(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    sid = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, sid, "user", "one", seconds=0)
+    ask = _ask_reply(db, sid, first.id, seconds=1)
+    answer = _seed_reply(db, sid, "user", "my answer", seconds=2)
+    _seed_reply(db, sid, "assistant", "done", prompt_id=answer.id, seconds=3)
+
+    r = _fork(agent_client, sid, ask.id)
+
+    assert r.status_code == 201
+    rows = _forked_rows(db, r.json())
+    assert [m.role for m in rows] == ["user", "assistant"]
+    branch = db.get(AgentSession, uuid.UUID(r.json()["session"]["id"]))
+    assert open_batch(branch, last_reply(branch)) is not None
+
+
+def test_fork_at_a_user_message_queues_a_reply(agent_client, db: Session) -> None:
+    project = _add_project(db, _caller(db))
+    sid = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, sid, "user", "one", seconds=0)
+    _seed_reply(db, sid, "assistant", "a", prompt_id=first.id, seconds=1)
+    second = _seed_reply(db, sid, "user", "two", seconds=2)
+    _seed_reply(db, sid, "assistant", "b", prompt_id=second.id, seconds=3)
+
+    r = _fork(agent_client, sid, second.id)
+
+    assert r.status_code == 201
+    body = r.json()
+    rows = _forked_rows(db, body)
+    assert [(m.role, m.status) for m in rows] == [
+        ("user", MessageStatus.COMPLETE),
+        ("assistant", MessageStatus.COMPLETE),
+        ("user", MessageStatus.COMPLETE),
+        ("assistant", MessageStatus.QUEUED),
+    ]
+    assert body["message_id"] == str(rows[3].id)
+    assert rows[3].prompt_id == rows[2].id
+
+
+def test_fork_refusals(agent_client, db: Session, other_user_client) -> None:
+    project = _add_project(db, _caller(db))
+    sid = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, sid, "user", "one", seconds=0)
+    done = _seed_reply(db, sid, "assistant", "a", prompt_id=first.id, seconds=1)
+    event = _seed_reply(db, sid, "event", "ev", seconds=2)
+    second = _seed_reply(db, sid, "user", "two", seconds=3)
+    streaming = _seed_reply(
+        db, sid, "assistant", "b", prompt_id=second.id, status="streaming", seconds=4
+    )
+
+    assert _fork(agent_client, sid, event.id).status_code == 422
+    assert _fork(agent_client, sid, streaming.id).status_code == 422
+    assert _fork(agent_client, sid, uuid.uuid4()).status_code == 404
+    open_turn = _fork(agent_client, sid, done.id)
+    assert open_turn.status_code == 409
+    assert open_turn.json()["detail"] == "A turn is already running in this session"
+    assert _fork(other_user_client, sid, done.id).status_code == 404
+
+
+def test_a_chart_written_in_the_branch_is_absent_from_the_parent(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    sid = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, sid, "user", "one", seconds=0)
+    reply = _seed_reply(db, sid, "assistant", "a", prompt_id=first.id, seconds=1)
+    db.add(
+        BoardEntry(
+            project_id=project.id,
+            scope_kind="network",
+            scope_id="n",
+            position=0,
+            origin=EntryOrigin.ADDED,
+        )
+    )
+    db.commit()
+
+    body = _fork(agent_client, sid, reply.id).json()
+    branch_id = uuid.UUID(body["project"]["id"])
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(BoardEntry)
+            .where(BoardEntry.project_id == branch_id)
+        )
+        == 1
+    )
+    db.add(
+        BoardEntry(
+            project_id=branch_id,
+            scope_kind="network",
+            scope_id="n",
+            position=1,
+            origin=EntryOrigin.ADDED,
+        )
+    )
+    db.commit()
+
+    counts = {
+        pid: db.scalar(
+            select(func.count())
+            .select_from(BoardEntry)
+            .where(BoardEntry.project_id == pid)
+        )
+        for pid in (project.id, branch_id)
+    }
+    assert counts == {project.id: 1, branch_id: 2}
+
+
+def test_fork_relinks_board_entries_to_the_copied_messages(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    sid = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, sid, "user", "one", seconds=0)
+    reply = _seed_reply(db, sid, "assistant", "a", prompt_id=first.id, seconds=1)
+    second = _seed_reply(db, sid, "user", "two", seconds=2)
+    later = _seed_reply(db, sid, "assistant", "b", prompt_id=second.id, seconds=3)
+    for position, message in enumerate((reply, later)):
+        db.add(
+            BoardEntry(
+                project_id=project.id,
+                scope_kind="network",
+                scope_id="n",
+                position=position,
+                origin=EntryOrigin.ADDED,
+                message_id=message.id,
+            )
+        )
+    db.commit()
+
+    r = _fork(agent_client, sid, reply.id)
+
+    assert r.status_code == 201
+    body = r.json()
+    kept_reply = _forked_rows(db, body)[1]
+    entries = db.scalars(
+        select(BoardEntry)
+        .where(BoardEntry.project_id == uuid.UUID(body["project"]["id"]))
+        .order_by(BoardEntry.position)
+    ).all()
+    assert [e.message_id for e in entries] == [kept_reply.id, None]

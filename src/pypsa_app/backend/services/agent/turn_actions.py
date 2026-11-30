@@ -248,7 +248,7 @@ def session_run_view(
 
     Never calls the backend. A run on another project is a 404, as a missing one is.
     """
-    run = get_project_run(db, access.project, run_id)
+    run = get_project_run(db, access.project, run_id, ancestors=True)
     return build_run_view(run, session_id=session.id, log_lines=log_lines)
 
 

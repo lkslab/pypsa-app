@@ -411,6 +411,31 @@ async def test_post_message_raises_turn_in_progress_on_409() -> None:
         assert (await client.session(session_id))["live_message_id"] is not None
 
 
+async def test_fork_session_registers_the_branch_and_returns_the_view() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        project_id = uuid4()
+        session_id = UUID((await client.create_session(project_id, "s"))["id"])
+        message_id = uuid4()
+        forked = await client.fork_session(session_id, message_id)
+        new_id = UUID(forked["session"]["id"])
+        assert new_id != session_id
+        assert forked["project"]["id"] != str(project_id)
+        assert forked["message_id"] is None
+        assert (await client.session(new_id))["id"] == str(new_id)
+
+
+async def test_fork_session_raises_turn_in_progress_on_409() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        fake.hang_next_events(session_id)
+        with pytest.raises(TurnTimeout):
+            await client.send(session_id, "hi")
+        with pytest.raises(TurnInProgress):
+            await client.fork_session(session_id, uuid4())
+
+
 async def test_wait_for_turn_resolves_a_turn_started_elsewhere() -> None:
     fake = FakeApp()
     async with AppClient(_config(), transport=fake.transport) as client:

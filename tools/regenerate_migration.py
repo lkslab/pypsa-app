@@ -24,9 +24,10 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine
+from sqlalchemy import ForeignKeyConstraint, create_engine
 
 from pypsa_app.backend.migrations import verify_schema
+from pypsa_app.backend.models import Base
 from pypsa_app.backend.settings import current, install_overrides
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -65,6 +66,42 @@ def _strip_autogen_markers(path: Path) -> None:
     lines = path.read_text().splitlines(keepends=True)
     kept = [line for line in lines if line.strip() not in _AUTOGEN_MARKERS]
     path.write_text("".join(kept))
+
+
+def _add_alter_foreign_keys(path: Path) -> None:
+    """Append `op.create_foreign_key` for every `use_alter` constraint.
+
+    Autogenerate puts a `use_alter` foreign key inline in `op.create_table`, and
+    the DDL compiler drops it there on dialects that support ALTER (Postgres), so
+    the constraint would never be created. SQLite cannot ALTER, keeps it inline,
+    and is skipped.
+    """
+    lines = []
+    for table in Base.metadata.sorted_tables:
+        for fk in table.constraints:
+            if not isinstance(fk, ForeignKeyConstraint) or not fk.use_alter:
+                continue
+            elem = fk.elements[0]
+            ondelete = f", ondelete={fk.ondelete!r}" if fk.ondelete else ""
+            lines.append(
+                f'    if op.get_bind().dialect.name != "sqlite":\n'
+                f"        op.create_foreign_key(\n"
+                f"            {fk.name!r},\n"
+                f"            {table.name!r},\n"
+                f"            {elem.column.table.name!r},\n"
+                f"            {[c.name for c in fk.columns]!r},\n"
+                f"            {[e.column.name for e in fk.elements]!r}{ondelete},\n"
+                f"        )\n"
+            )
+    if not lines:
+        return
+    text = path.read_text()
+    marker = "\n\ndef downgrade()"
+    head, sep, tail = text.partition(marker)
+    if not sep:
+        msg = f"No downgrade() found in {path}"
+        raise RuntimeError(msg)
+    path.write_text(head.rstrip("\n") + "\n\n" + "\n".join(lines) + sep + tail)
 
 
 def _regenerate(versions_dir: Path) -> Path:
@@ -118,6 +155,7 @@ def _generate_and_check(versions_dir: Path, next_id: str) -> Path:
             raise RuntimeError(msg)
         revision_file = generated[0]
         _strip_autogen_markers(revision_file)
+        _add_alter_foreign_keys(revision_file)
 
         # Self-check: apply the fresh revision to a second empty database and
         # verify it reproduces the models exactly.

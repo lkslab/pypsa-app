@@ -49,6 +49,11 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
 
+    # The project this one was copied from, null once that is deleted.
+    forked_from_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), index=True, default=None
+    )
+
     # Null means provisioned under projects_path/{id}. Unique per directory.
     path: Mapped[str | None] = mapped_column(Text, unique=True)
 

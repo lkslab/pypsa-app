@@ -454,6 +454,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fork
+         * @description Branch the session at ``body.message_id`` into a new session on a copy of
+         *     its project, VIEWER or above on it.
+         *
+         *     Forking at a user message queues the reply turn, ``message_id`` names it.
+         */
+        post: operations["fork_api_v1_agent_sessions__session_id__fork_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/messages": {
         parameters: {
             query?: never;
@@ -2239,6 +2262,10 @@ export interface components {
             model: string | null;
             /** Name */
             name: string;
+            /** Parent Message Id */
+            parent_message_id?: string | null;
+            /** Parent Session Id */
+            parent_session_id?: string | null;
             /**
              * Project Id
              * Format: uuid
@@ -2275,6 +2302,24 @@ export interface components {
             /** Topic */
             topic?: string | null;
         };
+        /** AgentSessionForkCreate */
+        AgentSessionForkCreate: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+        };
+        /**
+         * AgentSessionForkResponse
+         * @description The branch, its project, and the queued reply when the fork opened one.
+         */
+        AgentSessionForkResponse: {
+            /** Message Id */
+            message_id?: string | null;
+            project: components["schemas"]["ProjectResponse"];
+            session: components["schemas"]["AgentSessionView"];
+        };
         /** AgentSessionListResponse */
         AgentSessionListResponse: {
             /** Data */
@@ -2295,6 +2340,10 @@ export interface components {
             model: string | null;
             /** Name */
             name: string;
+            /** Parent Message Id */
+            parent_message_id?: string | null;
+            /** Parent Session Id */
+            parent_session_id?: string | null;
             /**
              * Project Id
              * Format: uuid
@@ -2342,6 +2391,10 @@ export interface components {
             monitors?: components["schemas"]["MonitorResponse"][];
             /** Name */
             name: string;
+            /** Parent Message Id */
+            parent_message_id?: string | null;
+            /** Parent Session Id */
+            parent_session_id?: string | null;
             /**
              * Project Id
              * Format: uuid
@@ -7105,6 +7158,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentCancelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fork_api_v1_agent_sessions__session_id__fork_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentSessionForkCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionForkResponse"];
                 };
             };
             /** @description Validation Error */
