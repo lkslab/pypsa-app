@@ -1,0 +1,222 @@
+{
+  "$defs": {
+    "BoundaryRung": {
+      "description": "A variant of a carrier and the rung of the ladder it sits on.",
+      "properties": {
+        "variant": {
+          "title": "Variant",
+          "type": "string"
+        },
+        "rung": {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4",
+            "L5"
+          ],
+          "title": "Rung",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variant",
+        "rung"
+      ],
+      "title": "BoundaryRung",
+      "type": "object"
+    },
+    "CarrierSection": {
+      "description": "A carrier as it applies to one model.",
+      "properties": {
+        "model": {
+          "enum": [
+            "pypsa-eur",
+            "pypsa-earth"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "version_anchor": {
+          "$ref": "#/$defs/VersionAnchor"
+        },
+        "out_of_box": {
+          "$ref": "#/$defs/OutOfBox",
+          "default": {
+            "provenance": ""
+          }
+        },
+        "levers": {
+          "items": {
+            "$ref": "#/$defs/Lever"
+          },
+          "title": "Levers",
+          "type": "array"
+        },
+        "boundary": {
+          "items": {
+            "$ref": "#/$defs/BoundaryRung"
+          },
+          "title": "Boundary",
+          "type": "array"
+        },
+        "where": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Where",
+          "type": "array"
+        },
+        "data_dependencies": {
+          "default": [],
+          "items": {},
+          "title": "Data Dependencies",
+          "type": "array"
+        },
+        "demand_dimensions": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Demand Dimensions"
+        }
+      },
+      "required": [
+        "model",
+        "version_anchor",
+        "levers",
+        "boundary"
+      ],
+      "title": "CarrierSection",
+      "type": "object"
+    },
+    "Lever": {
+      "description": "One config key that moves a carrier.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "effect": {
+          "default": "",
+          "title": "Effect",
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "provenance": {
+          "default": "",
+          "title": "Provenance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "Lever",
+      "type": "object"
+    },
+    "OutOfBox": {
+      "description": "Where a carrier's out-of-the-box wiring comes from.",
+      "properties": {
+        "provenance": {
+          "default": "",
+          "title": "Provenance",
+          "type": "string"
+        }
+      },
+      "title": "OutOfBox",
+      "type": "object"
+    },
+    "VersionAnchor": {
+      "description": "The workflow commit a card was written against.",
+      "properties": {
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "date"
+      ],
+      "title": "VersionAnchor",
+      "type": "object"
+    }
+  },
+  "description": "The YAML header of a carrier card.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "models": {
+      "items": {
+        "$ref": "#/$defs/CarrierSection"
+      },
+      "title": "Models",
+      "type": "array"
+    },
+    "book": {
+      "enum": [
+        "generation_conversion",
+        "demand"
+      ],
+      "title": "Book",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "when_to_use": {
+      "items": {
+        "type": "string"
+      },
+      "title": "When To Use",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "models",
+    "book",
+    "title",
+    "summary",
+    "when_to_use"
+  ],
+  "title": "CarrierFrontmatter",
+  "type": "object"
+}

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from knowledge import KnowledgeError, Policy
-from tests.support.knowledge import FIXTURE_TREE, fixture_policy
+from tests.support.knowledge import FIXTURE_POLICY, fixture_policy
 
 POLICY = fixture_policy()
 
@@ -103,7 +103,7 @@ def test_coverage_rejects_a_non_two_letter_country() -> None:
 
 def test_query_missing_table_file_raises_without_a_path(tmp_path: Path) -> None:
     root = tmp_path / "knowledge"
-    (root / "policy").mkdir(parents=True)
+    root.mkdir(parents=True)
 
     with pytest.raises(KnowledgeError, match="targets") as exc:
         Policy(root).query("DE", "targets")
@@ -113,7 +113,7 @@ def test_query_missing_table_file_raises_without_a_path(tmp_path: Path) -> None:
 
 def test_query_targets_brackets_pick_one_row_when_years_tie(tmp_path: Path) -> None:
     """Two rows sharing a bracket-side year must not crash the sort."""
-    tables_dir = tmp_path / "knowledge" / "policy"
+    tables_dir = tmp_path / "knowledge"
     tables_dir.mkdir(parents=True)
     header = "record_id,country,technology,metric,unit,basis,year,scenario\n"
     rows = (
@@ -132,18 +132,18 @@ def test_query_targets_brackets_pick_one_row_when_years_tie(tmp_path: Path) -> N
     assert rows_out[0]["_flag"] == "nearest"
 
 
-def test_open_needs_a_policy_directory(tmp_path: Path) -> None:
-    assert Policy.open(FIXTURE_TREE) == Policy(FIXTURE_TREE)
-    assert Policy.open(tmp_path) is None
+def test_open_needs_a_root_directory(tmp_path: Path) -> None:
+    assert Policy.open(FIXTURE_POLICY) == Policy(FIXTURE_POLICY)
+    assert Policy.open(tmp_path / "absent") is None
     assert Policy.open(None) is None
 
 
 def test_a_rewritten_table_is_reread(tmp_path: Path) -> None:
     root = tmp_path / "knowledge"
-    shutil.copytree(FIXTURE_TREE / "policy", root / "policy")
+    shutil.copytree(FIXTURE_POLICY, root)
     policy = Policy(root)
     before = policy.query("DE", "targets", technology="wind_offshore", year=2030)
-    path = root / "policy" / "targets.csv"
+    path = root / "targets.csv"
     path.write_text(path.read_text().replace("legislated", "wem"))
     os.utime(path, (path.stat().st_atime, path.stat().st_mtime + 10))
 

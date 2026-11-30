@@ -42,8 +42,8 @@ def test_topics_skip_cards_the_model_lacks():
 
 
 def test_topics_are_sorted_by_id(tree: Path):
-    (tree / "topics" / "aaa.yaml").write_text(
-        (tree / "topics" / "alpha.yaml").read_text().replace("id: alpha", "id: aaa")
+    (tree / "topics" / "aaa.md").write_text(
+        (tree / "topics" / "alpha.md").read_text().replace("id: alpha", "id: aaa")
     )
 
     assert [t.id for t in eur(tree).topics()] == ["aaa", "alpha"]
@@ -88,44 +88,17 @@ def test_topic_rejects_path_traversal():
 
 
 def test_topic_rejects_absolute_slug(tmp_path: Path):
-    (tmp_path / "evil.yaml").write_text("id: evil\n")
+    (tmp_path / "evil.md").write_text("---\nid: evil\n---\n")
 
     with pytest.raises(KnowledgeError, match="No topic"):
         fixture_knowledge().topic(str(tmp_path / "evil"))
 
 
-def test_topic_missing_approach_names_the_card_and_no_path(tree: Path):
-    path = tree / "topics" / "beta.yaml"
-    path.write_text(path.read_text().replace("  approach:", "  approx:"))
-
-    with pytest.raises(KnowledgeError) as exc:
-        Knowledge(tree, "pypsa-earth").topic("beta")
-
-    message = str(exc.value)
-    assert "'topics/beta'" in message
-    assert "approach" in message
-    assert str(tree) not in message
-
-
 def test_listing_raises_on_the_first_bad_card(tree: Path):
-    (tree / "topics" / "zzz.yaml").write_text("id: zzz\n")
+    (tree / "topics" / "zzz.md").write_text("---\nid: zzz\n---\n")
 
     with pytest.raises(KnowledgeError, match="'topics/zzz'"):
         eur(tree).topics()
-
-
-def test_a_card_that_is_not_a_mapping_is_malformed(tree: Path):
-    (tree / "topics" / "alpha.yaml").write_text("- just\n- a list\n")
-
-    with pytest.raises(KnowledgeError, match="'topics/alpha' is malformed"):
-        eur(tree).topic("alpha")
-
-
-def test_unparseable_yaml_is_malformed(tree: Path):
-    (tree / "topics" / "alpha.yaml").write_text("id: [unclosed\n")
-
-    with pytest.raises(KnowledgeError, match="'topics/alpha' is malformed"):
-        eur(tree).topic("alpha")
 
 
 def test_carriers_are_sorted_by_book_then_id():
@@ -188,7 +161,7 @@ def test_carrier_rejects_traversal_in_slug_and_book():
 
 
 def test_carrier_missing_boundary_names_the_card(tree: Path):
-    path = tree / "carriers" / "demand" / "electricity-load.yaml"
+    path = tree / "carriers" / "demand" / "electricity-load.md"
     path.write_text(path.read_text().replace("  boundary:", "  ladder:"))
 
     with pytest.raises(KnowledgeError) as exc:
@@ -199,18 +172,19 @@ def test_carrier_missing_boundary_names_the_card(tree: Path):
     assert str(tree) not in str(exc.value)
 
 
-def test_methods_cover_flat_and_directory_specs():
+def test_methods_cover_every_file():
     assert [m.id for m in fixture_knowledge().methods()] == ["dir", "flat"]
 
 
-def test_method_resolves_flat_file():
+def test_method_resolves_a_file():
     method, section = fixture_knowledge().method("flat")
 
     assert method.family == "comparison"
     assert section.success_metric[0]["name"] == "capacity-differs"
+    assert method.prose("pypsa-eur")["Notes"].startswith("Needs both networks")
 
 
-def test_method_resolves_directory_spec():
+def test_method_resolves_the_flattened_spec():
     method, section = fixture_knowledge().method("dir")
 
     assert method.title == "Curtailment share by carrier"
@@ -223,17 +197,16 @@ def test_method_unknown_slug_raises():
 
 
 def test_method_rejects_absolute_slug(tmp_path: Path):
-    """An absolute slug must not turn `<slug>/spec.yaml` into an arbitrary read."""
-    (tmp_path / "evil").mkdir()
-    (tmp_path / "evil" / "spec.yaml").write_text("id: evil\n")
+    """An absolute slug must not turn `<slug>.md` into an arbitrary read."""
+    (tmp_path / "evil.md").write_text("---\nid: evil\n---\n")
 
     with pytest.raises(KnowledgeError, match="No method"):
         fixture_knowledge().method(str(tmp_path / "evil"))
 
 
 def test_method_of_a_card_without_models_says_so(tree: Path):
-    path = tree / "methods" / "flat.yaml"
-    path.write_text(path.read_text().split("models:")[0] + "models: []\n")
+    path = tree / "methods" / "flat.md"
+    path.write_text(path.read_text().split("models:")[0] + "models: []\n---\n")
 
     with pytest.raises(
         KnowledgeError,
@@ -287,7 +260,7 @@ def test_anchors_skip_sections_without_one():
 def test_cards_are_reread_on_every_call(tree: Path):
     handle = eur(tree)
     assert handle.topic("alpha")[0].title == "Onshore wind expansion"
-    path = tree / "topics" / "alpha.yaml"
+    path = tree / "topics" / "alpha.md"
     path.write_text(path.read_text().replace("Onshore wind expansion", "Changed"))
 
     assert handle.topic("alpha")[0].title == "Changed"
@@ -389,3 +362,136 @@ def test_an_input_section_without_an_anchor_raises(tree: Path):
 
     with pytest.raises(KnowledgeError, match="inputs/grids"):
         eur(tree).input_files()
+
+
+# --- the markdown card format -------------------------------------------------
+
+
+def edit(tree: Path, rel: str, old: str, new: str) -> None:
+    path = tree / rel
+    text = path.read_text()
+    assert old in text, old
+    path.write_text(text.replace(old, new, 1))
+
+
+def test_every_fixture_card_parses_with_its_body_split():
+    handle = fixture_knowledge("pypsa-earth")
+    eur_handle = fixture_knowledge()
+
+    topic = eur_handle.topic("alpha")[0]
+    assert set(topic.body) == {"pypsa-eur", "pypsa-earth"}
+    assert tuple(topic.body["pypsa-eur"]) == knowledge.TOPIC_SECTIONS
+    assert topic.body["pypsa-eur"]["Trade-offs"].startswith("- coarser clustering")
+    assert topic.text == (FIXTURE_TREE / "topics" / "alpha.md").read_text()
+    for carrier in [*eur_handle.carriers(), *handle.carriers()]:
+        for sections in carrier.body.values():
+            assert tuple(sections) == knowledge.CARRIER_SECTIONS
+    for method in [*eur_handle.methods(), *handle.methods()]:
+        for sections in method.body.values():
+            assert tuple(sections) == knowledge.METHOD_SECTIONS
+
+
+def test_prose_is_the_models_headings_and_refuses_a_carry_over():
+    topic, _ = fixture_knowledge().topic("alpha")
+
+    assert topic.prose("pypsa-earth")["Limitations"] == "- no offshore split"
+    carrier, _ = fixture_knowledge().carrier("hydro")
+    with pytest.raises(KnowledgeError, match="carriers/hydro has no pypsa-earth"):
+        carrier.prose("pypsa-earth")
+
+
+def test_headings_inside_code_fences_are_text(tree: Path):
+    edit(
+        tree,
+        "topics/alpha.md",
+        "- no offshore split",
+        "```\n## pypsa-eur\n### Approach\n```\n\n- no offshore split",
+    )
+
+    topic, _ = Knowledge(tree, "pypsa-earth").topic("alpha")
+
+    assert "## pypsa-eur" in topic.prose("pypsa-earth")["Limitations"]
+    assert list(topic.body) == ["pypsa-eur", "pypsa-earth"]
+
+
+@pytest.mark.parametrize(
+    ("rel", "old", "new", "needle"),
+    [
+        ("topics/alpha.md", "---\nid: alpha", "id: alpha", "no frontmatter"),
+        ("topics/alpha.md", "\n---\n\n## pypsa-eur", "\n\n## pypsa-eur", "not closed"),
+        ("topics/alpha.md", "id: alpha", "id: other", "'other'"),
+        (
+            "topics/alpha.md",
+            "- model: pypsa-earth\n---",
+            "- model: pypsa-earth\n- model: pypsa-earth\n---",
+            "pypsa-earth",
+        ),
+        (
+            "topics/alpha.md",
+            "## pypsa-earth\n",
+            "## pypsa-eur\n",
+            "pypsa-eur",
+        ),
+        ("topics/alpha.md", "## pypsa-earth\n", "## pypsa-mars\n", "pypsa-mars"),
+        ("topics/alpha.md", "- model: pypsa-earth\n---", "---", "pypsa-earth"),
+        (
+            "topics/alpha.md",
+            "### Limitations\n\n- land",
+            "### Other\n\n- land",
+            "Limitations",
+        ),
+        (
+            "topics/alpha.md",
+            "### Limitations\n\n- land",
+            "### Other\n\n- land",
+            "Other",
+        ),
+        (
+            "topics/alpha.md",
+            "### Limitations\n\n- land eligibility is computed once per cutout,",
+            "### Limitations\n\n- x\n\n### Extra\n\ny\n\n- (",
+            "Extra",
+        ),
+        (
+            "topics/alpha.md",
+            "---\n\n## pypsa-eur",
+            "---\n\nstray\n\n## pypsa-eur",
+            "before",
+        ),
+        ("methods/flat.md", "### Notes", "### Why", "methods/flat"),
+    ],
+)
+def test_a_card_that_breaks_a_format_rule_names_the_card_and_the_section(
+    tree: Path, rel: str, old: str, new: str, needle: str
+):
+    edit(tree, rel, old, new)
+    slug = Path(rel).stem
+    kind = Path(rel).parent.name
+
+    with pytest.raises(KnowledgeError) as exc:
+        Knowledge(tree, "pypsa-earth").topics() if kind == "topics" else Knowledge(
+            tree, "pypsa-eur"
+        ).methods()
+
+    message = str(exc.value)
+    assert f"'{kind}/{slug}'" in message
+    assert needle in message
+    assert str(tree) not in message
+
+
+def test_sections_out_of_order_are_named(tree: Path):
+    edit(
+        tree,
+        "carriers/demand/electricity-load.md",
+        "### Mechanism",
+        "### Not covered\n\nx\n\n### Mechanism",
+    )
+
+    with pytest.raises(
+        KnowledgeError, match=r"'carriers/electricity-load'.*Not covered"
+    ):
+        eur(tree).carrier("electricity-load")
+
+
+def test_default_root_is_an_existing_directory():
+    assert knowledge.default_root().is_dir()

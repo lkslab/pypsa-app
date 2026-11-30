@@ -134,5 +134,4 @@ scorecard.png
 /external/
 
 # Pinned trees, fetched by `make deps` (pins.toml)
-/src/pypsa_app/knowledge/
 /workflows/pypsa-eur/

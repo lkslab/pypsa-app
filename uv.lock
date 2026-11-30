@@ -2425,6 +2425,11 @@ wheels = [
 ]
 
 [[package]]
+name = "policy-registry"
+version = "0.1.0"
+source = { git = "https://github.com/lkstrp/policy-registry?rev=v0.1.0#783649bafd62e1f1bedb11692ae51d591735e359" }
+
+[[package]]
 name = "pre-commit"
 version = "4.6.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2955,6 +2960,9 @@ dev = [
     { name = "snakemake-interface-storage-plugins" },
     { name = "types-pyyaml" },
 ]
+policy = [
+    { name = "policy-registry" },
+]
 server = [
     { name = "authlib" },
     { name = "boto3" },
@@ -2990,6 +2998,7 @@ requires-dist = [
     { name = "opentelemetry-sdk", specifier = ">=1.44,<2" },
     { name = "pandas", specifier = ">=3.0,<4" },
     { name = "platformdirs", specifier = ">=4.10.0,<5" },
+    { name = "policy-registry", marker = "extra == 'policy'", git = "https://github.com/lkstrp/policy-registry?rev=v0.1.0" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.6.0" },
     { name = "psycopg2-binary", marker = "extra == 'server'", specifier = ">=2.9,<3" },
     { name = "pyarrow", specifier = ">=21,<26" },
@@ -3019,7 +3028,7 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.49.0,<0.53" },
     { name = "xarray", specifier = ">=2026.2,<2027" },
 ]
-provides-extras = ["server", "dev"]
+provides-extras = ["server", "policy", "dev"]
 
 [[package]]
 name = "pyreadline3"

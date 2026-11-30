@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Knowledge cards name workflow config keys (`key: ...`), which the generic rule mistakes for secrets."
+targetRules = ["generic-api-key"]
+paths = ['''^src/knowledge/base/''']

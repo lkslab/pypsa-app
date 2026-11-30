@@ -2,12 +2,10 @@
 
 from pathlib import Path
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import ProjectRole
 from tests.backend.api.routes.agent.helpers import (
     AGENT_PREFIX,
@@ -74,11 +72,11 @@ def test_no_project_lists_the_default_models_topics(agent_client: TestClient) ->
     assert _ids(agent_client.get(URL)) == ["alpha"]
 
 
-def test_no_checkout_answers_empty(
-    agent_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_tree_with_no_topics_answers_empty(
+    agent_client: TestClient, tmp_path: Path
 ) -> None:
-    settings_override(knowledge_dir=None)
-    monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", tmp_path / "absent")
+    (tmp_path / "topics").mkdir()
+    settings_override(knowledge_dir=str(tmp_path))
 
     assert agent_client.get(URL).json() == []
 

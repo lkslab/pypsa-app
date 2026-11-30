@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from pydantic import TypeAdapter
 from sqlalchemy import select
 
-from knowledge import Knowledge, Policy
+from knowledge import Knowledge, Policy, registry_root
 from pypsa_app.backend.errors import NotFoundError, UnavailableError
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project, Report
 from pypsa_app.backend.schemas.agent import (
@@ -227,7 +227,7 @@ def build_turn_input(
             }
         ),
         knowledge=Knowledge.open(settings.knowledge_path, knowledge_model),
-        policy=Policy.open(settings.knowledge_path),
+        policy=Policy.open(registry_root()),
         backends=[
             BackendInfo.model_validate(b) for b in backends_payload(db, session.user_id)
         ],

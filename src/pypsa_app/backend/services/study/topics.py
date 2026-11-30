@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 
 def topic_tiles(project: Project | None) -> list[TopicTile]:
-    """The cards covering the project's model, empty without a knowledge checkout."""
+    """The cards covering the project's model, empty with no topic cards."""
     profile = (
         effective_profile(project)
         if project is not None

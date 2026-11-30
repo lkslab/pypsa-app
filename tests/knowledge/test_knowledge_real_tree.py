@@ -1,26 +1,20 @@
-"""The reader against the zygon-knowledge tree pinned in pins.toml.
+"""The reader against the pypsa-eur cards shipped as package data.
 
-A pin bump that adds a field the models reject, or drops one they need, fails
-here before it ships. Skipped when the tree is not fetched (`make deps`), a failure
-under REQUIRE_KNOWLEDGE_TESTS=1.
+A card edit that adds a field the models reject, or drops one they need, fails
+here before it ships.
 """
-
-from pathlib import Path
 
 import pytest
 
-from knowledge import CARRIER_BOOKS, MODELS, TABLES, Knowledge, Model, Policy
+from knowledge import CARRIER_BOOKS, Knowledge, Model, default_root
 from pypsa_app.backend.schemas.chart_inputs import GeometryQuery, GridQuery, TableQuery
-from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 from pypsa_app.backend.workflows.profile import PROFILES
 
-pytestmark = pytest.mark.knowledge
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+MODELS: tuple[Model, ...] = ("pypsa-eur",)
 
 
 def _open(model: Model) -> Knowledge:
-    handle = Knowledge.open(KNOWLEDGE_ROOT, model)
+    handle = Knowledge.open(default_root(), model)
     assert handle is not None
     return handle
 
@@ -47,36 +41,6 @@ def test_the_model_has_one_anchor(model: Model):
     pinned = {p.pinned_ref for p in PROFILES.values() if p.knowledge_model == model}
     if pinned:
         assert refs == pinned
-
-
-def test_policy_registry_reads_from_the_policy_tree():
-    policy = Policy.open(KNOWLEDGE_ROOT)
-
-    assert policy is not None
-    assert set(policy.coverage("DE")) == set(TABLES)
-
-
-def test_dockerignore_reincludes_every_read_set_directory():
-    """Docker only walks a `**`-excluded directory some `!` line names literally."""
-    lines = (REPO_ROOT / ".dockerignore").read_text().splitlines()
-    prefix = "!src/pypsa_app/knowledge/"
-    reincluded = [
-        line.removeprefix(prefix) for line in lines if line.startswith(prefix)
-    ]
-    checkout_tree = REPO_ROOT / "src" / "pypsa_app" / "knowledge"
-    directories = {
-        path.parent.relative_to(checkout_tree).as_posix()
-        for pattern in (
-            "carriers/*/*.yaml",
-            "data_quality/*/countries/*.yaml",
-            "methods/*/spec.yaml",
-        )
-        for path in checkout_tree.glob(pattern)
-    }
-
-    assert directories
-    for directory in sorted(directories):
-        assert any(line.startswith(f"{directory}/") for line in reincluded), directory
 
 
 def test_pypsa_eur_input_files_sit_under_the_run_resources():

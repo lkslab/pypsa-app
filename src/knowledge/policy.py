@@ -1,4 +1,4 @@
-"""Query the assistant's policy registry, the knowledge tree's `policy/*.csv` tables.
+"""Query the assistant's policy registry, the installed `policy-registry` tables.
 
 A `Policy` handle bound to a root resolves a technology alias, brackets a
 milestone year, ranks scenarios and unions bloc rows into a member state's
@@ -8,6 +8,7 @@ query.
 import csv
 from dataclasses import dataclass
 from functools import cache
+from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self, cast
 
@@ -42,6 +43,15 @@ _SCEN_RANK = {
 
 _TARGET_GROUP_KEYS = ("country", "technology", "metric", "unit", "basis")
 _COUNTRY_CODE_LEN = 2
+
+
+def registry_root() -> Path | None:
+    """The installed `policy-registry` data directory, or None without the extra."""
+    try:
+        import policy_registry  # noqa: PLC0415
+    except ImportError:
+        return None
+    return Path(str(files(policy_registry)))
 
 
 def _resolve_technology(root: Path, token: str) -> str | None:
@@ -232,7 +242,7 @@ def _active_in_year(
 
 
 def _load(root: Path, name: str) -> tuple[dict[str, str], ...]:
-    path = root / "policy" / f"{name}.csv"
+    path = root / f"{name}.csv"
     try:
         mtime = path.stat().st_mtime
     except OSError as exc:
@@ -260,8 +270,8 @@ class Policy:
 
     @classmethod
     def open(cls, root: Path | None) -> Self | None:
-        """A handle, or None without a `policy/` directory under `root`."""
-        if root is None or not (root / "policy").is_dir():
+        """A handle, or None without a `root` directory holding the CSVs."""
+        if root is None or not root.is_dir():
             return None
         return cls(root)
 

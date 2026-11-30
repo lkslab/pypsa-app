@@ -50,11 +50,7 @@ def check(path: Path) -> list[str]:
 
 
 def test_mode_is_resolved_in_settings_only() -> None:
-    violations = [
-        v
-        for p in py_files(SRC_ROOT / "pypsa_app", exclude=("knowledge",))
-        for v in check(p)
-    ]
+    violations = [v for p in py_files(SRC_ROOT / "pypsa_app") for v in check(p)]
     assert violations == []
 
 

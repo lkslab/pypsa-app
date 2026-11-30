@@ -118,28 +118,39 @@ turn's model. Boot checks every name and id against the model catalogue and refu
 
 ## Knowledge base
 
-The knowledge base is the `src/pypsa_app/knowledge` tree (private `lkslab/zygon-knowledge`),
-pinned in `pins.toml` and fetched by `make deps`, read in place at `settings.knowledge_path` by
-the worker alone; the api never opens it. Bump its `sha` in `pins.toml` to ship new content. `KNOWLEDGE_DIR` overrides the root; in containers it must be visible
-at the same path in `api` and `worker`.
+The knowledge base ships in the wheel as package data under `src/knowledge/base`, read in place at
+`settings.knowledge_path` by the worker alone; the api never opens it. `KNOWLEDGE_DIR` overrides the
+root, and a checkout's `src/knowledge/base` is the value to point it at; in containers it must be
+visible at the same path in `api` and `worker`. The policy tables are not part of it: they come
+from the `policy` extra (`policy-registry`, pinned to a git tag in `pyproject.toml`), and a bump
+is a hand edit of that tag, since `exclude-newer` does not cover a git pin.
 
-`src/knowledge/` is the standalone reader. `Knowledge.open(root, model)` and `Policy.open(root)`
+`src/knowledge/` is the reader. `Knowledge.open(root, model)` and `Policy.open(root)`
 are its only doors, and each returns nothing when the tree is absent. A session binds one model:
 the worker's `build_turn_input` opens the handle from the profile's `knowledge_model` and puts it
 on the turn (`TurnDeps.knowledge`, with `TurnDeps.policy` beside it), and the study gate opens its
 own the same way. The `knowledge` tools show only when the turn carries a handle, the `policy`
 tools when the tree is present.
 
-The wheel and the Docker image carry the tree's read set and nothing else: `topics/*.yaml`,
-`carriers/*/*.yaml`, `methods/*.yaml`, `methods/*/spec.yaml`, `data_quality/*/countries/*.yaml`
-and `policy/*.csv`. Shipping the private tree's read set in the public image is intended, since
-the curated corpus is the product. Both builds refuse to run without the tree (`make knowledge`
-initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret).
+Topics, carriers and methods are markdown cards: a YAML frontmatter block, then one
+`## <model id>` heading per `models[]` entry, each holding the kind's required `###` sections in
+order: a topic has Approach, Trade-offs and Limitations, a carrier Approach, Mechanism and Not
+covered, a method What and Notes. A section may be empty but its heading is required. Input
+figures and per-country data quality stay YAML. The frontmatter schemas live in
+`src/knowledge/schemas/`; `python -m knowledge.schema` regenerates them, and the markdown lint
+hook checks the card headings against them.
+
+A card and the code that needs it ship in one PR. Cards cite code and config of the fork by
+path and symbol, and a test resolves every citation against a `workflows/pypsa-eur` checkout.
 
 `Knowledge.anchors()` is the pin rule. Every card of a model names one workflow commit, the
-profile's `pinned_ref`, and preflight and `tests/knowledge/test_knowledge_real_tree.py` both check the
-tree against it through `anchors()`. Unit tests never need the real tree: they point at
+profile's `pinned_ref`, and preflight and `tests/knowledge/test_card_index_real_tree.py` both check the
+cards against it through `anchors()`. A fork bump is one PR that bumps `pinned_ref` and re-anchors
+the cards. Unit tests never need the shipped cards: they point at
 `tests/fixtures/knowledge` through the `knowledge_dir` setting.
+
+Card ids are in-repo ids: a card slug, a carrier id or a method id names a file under
+`src/knowledge/base`, and a rename is a change in the same PR as its references.
 
 ## Turns
 

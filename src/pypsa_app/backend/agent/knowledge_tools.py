@@ -1,8 +1,11 @@
 """Retrieval tools over the assistant's knowledge base, one card per call,
 and the card index that closes the stable instruction prefix.
 
-Each tool reads the turn's bound `Knowledge` handle, so it returns only the
-session model's section of a card, and a topic leads with its limitations.
+Each tool reads the turn's bound `Knowledge` handle, which only decides which
+cards are reachable. The card tools return the whole card file as written, with
+the `##` section of every model it covers. Each section holds `###` parts:
+Approach, Trade-offs and Limitations for a topic, Approach, Mechanism and Not
+covered for a carrier, and What and Notes for a method.
 """
 
 import logging
@@ -61,7 +64,7 @@ def card_index(knowledge: Knowledge) -> str:
         ],
         "Methods": [
             f"- {m.id}: {m.title}{f' ({m.family})' if m.family else ''}"
-            f" — {_trigger(m.what)}"
+            f" — {_trigger(m.prose(knowledge.model)['What'])}"
             for m in knowledge.methods()
         ],
     }
@@ -118,7 +121,6 @@ async def get_topic_card_impl(deps: TurnDeps, topic_id: str) -> dict[str, Any]:
     """The body of `get_topic_card`, shared with the bundle reviewer."""
     with family.model_facing():
         topic, section = _handle(deps).topic(topic_id)
-    dump = section.model_dump(mode="json")
     presets = [
         {
             "id": plot.id,
@@ -131,28 +133,17 @@ async def get_topic_card_impl(deps: TurnDeps, topic_id: str) -> dict[str, Any]:
         for plot in section.plots
         if (preset := PRESETS.get(plot.id))
     ]
-    return {
-        "approach": dump["approach"],
-        "trade_offs": dump["trade_offs"],
-        "limitations": dump["limitations"],
-        "id": topic.id,
-        "title": topic.title,
-        "question": topic.question,
-        "when_to_use": topic.when_to_use,
-        "methods": dump["methods"],
-        "defaults": dump["defaults"],
-        "presets": presets,
-        "version_anchor": dump["version_anchor"],
-    }
+    return {"card": topic.text, "presets": presets}
 
 
 @effects.tool(toolset, touches=frozenset())
 async def get_topic_card(ctx: RunContext[TurnDeps], topic_id: str) -> dict[str, Any]:
     """Open one topic card, how the model answers it, then its methods.
 
-    Read `approach`, `trade_offs` and `limitations` before anything else and
-    tell the user what the model cannot do. A topic with no section for the
-    model is not covered there, do not carry it over.
+    `card` is the card file. Under the `##` heading of the session's model, read
+    Approach, Trade-offs and Limitations first and tell the user what the model
+    cannot do. `presets` are the plots the card names that have a preset. A topic
+    with no section for the model is not covered there, do not carry it over.
 
     Args:
         topic_id: The topic's id from `list_topics`.
@@ -182,15 +173,8 @@ async def get_carrier_impl(
 ) -> dict[str, Any]:
     """The body of `get_carrier`, shared with the bundle reviewer."""
     with family.model_facing():
-        carrier, section = _handle(deps).carrier(carrier_id, book)
-    return {
-        "id": carrier.id,
-        "book": carrier.book,
-        "title": carrier.title,
-        "summary": carrier.summary,
-        "when_to_use": carrier.when_to_use,
-        "section": section.model_dump(mode="json", exclude={"model"}),
-    }
+        carrier, _ = _handle(deps).carrier(carrier_id, book)
+    return {"card": carrier.text}
 
 
 @effects.tool(toolset, touches=frozenset())
@@ -201,9 +185,10 @@ async def get_carrier(
 ) -> dict[str, Any]:
     """Fetch one carrier, as it applies to this session's model.
 
-    `section` holds the out-of-the-box wiring, the config levers and the
-    boundary ladder for the session's model only. Never apply a carrier to a
-    model it has no section for.
+    `card` is the card file. Under the `##` heading of the session's model, read
+    Approach, Mechanism and Not covered, then the frontmatter's levers and
+    boundary ladder for that model. Never apply a carrier to a model it has no
+    section for.
 
     Args:
         carrier_id: The carrier's id from `list_carriers`.
@@ -215,24 +200,17 @@ async def get_carrier(
 async def get_method_impl(deps: TurnDeps, method_id: str) -> dict[str, Any]:
     """The body of `get_method`, shared with the bundle reviewer."""
     with family.model_facing():
-        method, section = _handle(deps).method(method_id)
-    return {
-        "id": method.id,
-        "title": method.title,
-        "family": method.family,
-        "what": method.what,
-        "when_to_use": method.when_to_use,
-        "notes": method.notes,
-        "section": section.model_dump(mode="json", exclude={"model"}),
-    }
+        method, _ = _handle(deps).method(method_id)
+    return {"card": method.text}
 
 
 @effects.tool(toolset, touches=frozenset())
 async def get_method(ctx: RunContext[TurnDeps], method_id: str) -> dict[str, Any]:
     """Fetch one analysis method's spec, as it applies to this session's model.
 
-    `section` holds what to execute, what it invalidates and how to judge the
-    result for the session's model only.
+    `card` is the card file. Under the `##` heading of the session's model, read
+    What and Notes, then the frontmatter's execution, invalidates and success
+    metric for that model.
 
     Args:
         method_id: The method's id from the topic card.

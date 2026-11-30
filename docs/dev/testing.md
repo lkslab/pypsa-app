@@ -25,7 +25,7 @@ CI runs in tiers:
 
 - `tests/backend/<pkg>`: mirrors `src/pypsa_app/backend/<pkg>` (`api/routes`, `services/<area>`, `agent`, `models`, ...).
 - `tests/worker`: the job worker, tick and reaper; `tests/worker/jobs/run` is the run job.
-- `tests/knowledge`: `src/knowledge`, the card and policy loaders and the real-tree gates.
+- `tests/knowledge`: `src/knowledge`, the card and policy loaders and the gates over the shipped cards.
 - `tests/runner`: `src/runner`; `tests/recordstats`: `src/recordstats`, the statistics suite.
 - `tests/structure`: the structural rules (layering, boundaries, architecture docs, the [Rules](#rules) below), all built on the one AST walker in `tests/structure/walker.py`.
 - `tests/support`: builders (`users`, `networks`, `study`, `waiting`, `jobs`, `settings`, ...) and the world fixtures (`worlds.py` for the app worlds, `vm.py` for the `kvm` world). `tests/support/fakes`: one fake per src protocol (`FakeComputeBackend`, `FakeTransport`, `fake_sdk`, `RecordingExecutor`, `FakeRedis`, `FakeSessionStore`, `FakeEnvs`, `fakellm`). A fake with a real implementation carries a fidelity test beside it (`test_transport.py`, `test_redis.py`, `test_session_store.py`, `test_fakellm.py`). Fakes stay out of `src`.
@@ -63,7 +63,7 @@ benchmark and not slow'"`, so a plain `uv run pytest` skips those four and an un
 |---|---|---|
 | `integration` | talks to the running compose stack | `make test-stack-up`; excluded by default |
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
-| `knowledge` | reads the real zygon-knowledge tree | the tree fetched with `make deps` |
+| `fork` | reads `workflows/pypsa-eur` at the profile's `pinned_ref` | the fork fetched with `make deps`; `REQUIRE_FORK_TESTS=1` fails instead of skipping |
 | `slurm` | needs the Slurm fixture container | a stack booted with `STACK=slurm` |
 | `scale` | statistics over a full-year hourly record | nightly workflow (`make test-scale`); excluded by default |
 | `benchmark` | timed read-path cases with budgets | nightly workflow (`make bench`), serial; excluded by default |

@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 _TERMINATE_TIMEOUT_S = 15.0
 _ALEMBIC_VERSIONS = "src/pypsa_app/backend/alembic/versions"
 _STATIC_INDEX = "src/pypsa_app/backend/static/app/index.html"
-_KNOWLEDGE_DIR = "src/pypsa_app/knowledge"
 _DB_FILE = "pypsa-app.db"
 
 
@@ -41,7 +40,6 @@ class AppFingerprint(BaseModel):
     sha: str | None
     dirty: bool
     alembic_revision: str | None
-    knowledge_sha: str | None
     static_built: bool
 
     def boots_data_dir_of(self, other: AppFingerprint) -> bool:
@@ -67,7 +65,7 @@ def _git(repo: Path, *args: str) -> str | None:
 
 
 def app_fingerprint(app_repo: Path) -> AppFingerprint:
-    """Read the checkout's sha, dirtiness, alembic revision, knowledge pin
+    """Read the checkout's sha, dirtiness, alembic revision
     and whether the frontend bundle is built."""
     sha = _git(app_repo, "rev-parse", "HEAD")
     porcelain = _git(app_repo, "status", "--porcelain", "--untracked-files=no")
@@ -76,12 +74,10 @@ def app_fingerprint(app_repo: Path) -> AppFingerprint:
     if versions.is_dir():
         files = sorted(p.stem for p in versions.glob("*.py") if p.stem != "__init__")
         revision = files[-1] if files else None
-    knowledge_sha = _git(app_repo / _KNOWLEDGE_DIR, "rev-parse", "HEAD")
     return AppFingerprint(
         sha=sha,
         dirty=bool(porcelain),
         alembic_revision=revision,
-        knowledge_sha=knowledge_sha,
         static_built=(app_repo / _STATIC_INDEX).is_file(),
     )
 

@@ -1,0 +1,12 @@
+{
+  // Each card is a frontmatter block, then "## pypsa-eur" with the kind's sections.
+  "MD043": { "headings": ["## pypsa-eur", "### Approach", "### Trade-offs", "### Limitations"] },
+  "MD013": false,
+  "MD041": false,
+  "MD011": false,
+  "MD033": false,
+  "MD037": false,
+  "MD049": false,
+  "MD052": false,
+  "MD024": { "siblings_only": true }
+}

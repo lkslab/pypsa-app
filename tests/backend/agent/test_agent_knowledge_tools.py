@@ -86,40 +86,26 @@ async def test_list_topics_leaves_out_topics_without_a_section_for_the_model(
     assert [row["id"] for row in rows] == ["alpha", "beta"]
 
 
-async def test_topic_card_leads_with_the_honest_parts(deps: TurnDeps) -> None:
+async def test_topic_card_is_the_file_text_and_its_presets(deps: TurnDeps) -> None:
     card = await knowledge_tools.get_topic_card(run_context(deps), "alpha")
 
-    assert list(card) == [
-        "approach",
-        "trade_offs",
-        "limitations",
-        "id",
-        "title",
-        "question",
-        "when_to_use",
-        "methods",
-        "defaults",
-        "presets",
-        "version_anchor",
-    ]
-    assert card["methods"][0]["id"] == "flat"
-    assert card["version_anchor"] == {"ref": "308c7397", "date": "2026-09-01"}
-    for gone in ("coverage", "rank", "schema_version", "usable", "note", "plots"):
-        assert gone not in card
+    assert list(card) == ["card", "presets"]
+    assert card["card"] == (FIXTURE_TREE / "topics" / "alpha.md").read_text()
+    assert "### Limitations" in card["card"]
 
 
-async def test_topic_card_is_the_session_models_section(deps: TurnDeps) -> None:
+async def test_topic_card_keeps_every_model_section_of_the_file(
+    deps: TurnDeps,
+) -> None:
     card = await knowledge_tools.get_topic_card(run_context(earth(deps)), "alpha")
 
-    assert card["approach"].startswith("Onshore wind is built from")
-    assert card["version_anchor"] is None
+    assert card["card"] == (FIXTURE_TREE / "topics" / "alpha.md").read_text()
 
 
 async def test_topic_card_carries_the_presets_its_plots_name(deps: TurnDeps) -> None:
     card = await knowledge_tools.get_topic_card(run_context(deps), "alpha")
 
     preset = PRESETS["capacity_mix"]
-    assert "plots" not in card
     assert card["presets"] == [
         {
             "id": "capacity_mix",
@@ -169,24 +155,11 @@ async def test_list_carriers_skips_carriers_the_model_lacks(deps: TurnDeps) -> N
     assert rows["demand"] == []
 
 
-async def test_carrier_returns_only_the_session_model_section(deps: TurnDeps) -> None:
+async def test_carrier_returns_the_file_text(deps: TurnDeps) -> None:
     carrier = await knowledge_tools.get_carrier(run_context(deps), "wind")
 
-    assert list(carrier) == [
-        "id",
-        "book",
-        "title",
-        "summary",
-        "when_to_use",
-        "section",
-    ]
-    assert carrier["book"] == "generation_conversion"
-    assert "model" not in carrier["section"]
-    assert (
-        carrier["section"]["levers"][0]["key"] == "renewable.onwind.capacity_per_sqkm"
-    )
-    assert carrier["section"]["boundary"][0]["rung"] == "L1"
-    assert "models" not in carrier
+    path = FIXTURE_TREE / "carriers" / "generation_conversion" / "wind.md"
+    assert carrier == {"card": path.read_text()}
 
 
 async def test_carrier_without_a_section_names_the_models_it_has(
@@ -214,30 +187,16 @@ async def test_carrier_in_the_wrong_book_is_a_miss(deps: TurnDeps) -> None:
 # --- methods ----------------------------------------------------------------
 
 
-async def test_method_carries_no_status_or_note(deps: TurnDeps) -> None:
+async def test_method_returns_the_file_text(deps: TurnDeps) -> None:
     method = await knowledge_tools.get_method(run_context(deps), "flat")
 
-    assert list(method) == [
-        "id",
-        "title",
-        "family",
-        "what",
-        "when_to_use",
-        "notes",
-        "section",
-    ]
-    assert method["family"] == "comparison"
-    assert method["notes"] == "Needs both networks solved with the same carriers."
-    assert method["section"]["success_metric"][0]["name"] == "capacity-differs"
-    assert "model" not in method["section"]
-    assert "status" not in method
-    assert "note" not in method
+    assert method == {"card": (FIXTURE_TREE / "methods" / "flat.md").read_text()}
 
 
-async def test_method_reads_a_directory_spec(deps: TurnDeps) -> None:
+async def test_method_reads_a_flattened_spec(deps: TurnDeps) -> None:
     method = await knowledge_tools.get_method(run_context(deps), "dir")
 
-    assert method["section"]["invalidates"] == ["solve_network"]
+    assert method["card"].startswith("---\nid: dir\n")
 
 
 async def test_unknown_method_points_at_the_topic_card(deps: TurnDeps) -> None:
@@ -379,7 +338,7 @@ async def test_index_drops_with_a_warning_on_a_malformed_card(
 ) -> None:
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_TREE, root)
-    (root / "topics" / "broken.yaml").write_text("id: broken\n")
+    (root / "topics" / "broken.md").write_text("---\nid: broken\n---\n")
     deps.knowledge = Knowledge.open(root, "pypsa-eur")
 
     assert knowledge_tools.index_instructions(run_context(deps)) is None

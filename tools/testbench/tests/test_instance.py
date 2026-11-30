@@ -51,13 +51,12 @@ def _git_repo(path: Path) -> str:
     ).stdout.strip()
 
 
-def test_fingerprint_reads_sha_revision_knowledge_and_static(tmp_path: Path) -> None:
+def test_fingerprint_reads_sha_revision_and_static(tmp_path: Path) -> None:
     sha = _git_repo(tmp_path)
     versions = tmp_path / "src/pypsa_app/backend/alembic/versions"
     versions.mkdir(parents=True)
     (versions / "__init__.py").write_text("")
     (versions / "0035_initial_schema.py").write_text("# rev\n")
-    knowledge_sha = _git_repo(tmp_path / "src/pypsa_app/knowledge")
     static = tmp_path / "src/pypsa_app/backend/static/app"
     static.mkdir(parents=True)
     (static / "index.html").write_text("<html></html>")
@@ -67,7 +66,6 @@ def test_fingerprint_reads_sha_revision_knowledge_and_static(tmp_path: Path) -> 
     assert fingerprint.sha == sha
     assert fingerprint.dirty is False
     assert fingerprint.alembic_revision == "0035_initial_schema"
-    assert fingerprint.knowledge_sha == knowledge_sha
     assert fingerprint.static_built is True
 
 
@@ -75,7 +73,6 @@ def test_fingerprint_of_a_bare_directory_is_all_unknown(tmp_path: Path) -> None:
     fingerprint = app_fingerprint(tmp_path)
     assert fingerprint.sha is None
     assert fingerprint.alembic_revision is None
-    assert fingerprint.knowledge_sha is None
     assert fingerprint.static_built is False
 
 
@@ -84,7 +81,6 @@ def test_boots_data_dir_of_compares_alembic_revisions_only() -> None:
         sha="a",
         dirty=False,
         alembic_revision="0035",
-        knowledge_sha=None,
         static_built=True,
     )
     same = old.model_copy(update={"sha": "b", "dirty": True})

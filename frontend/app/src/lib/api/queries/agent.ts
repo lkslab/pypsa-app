@@ -119,7 +119,7 @@ export function useAgentSessions(filterQ?: string, opts?: ReadOptions) {
   return useQuery({ ...query, ...gated(query, opts) })
 }
 
-/** The study topics offered on the new-chat hero. Empty without a knowledge checkout. */
+/** The study topics offered on the new-chat hero. Empty when the model has no topic cards. */
 export function useAgentTopics(projectId?: string) {
   return useQuery({
     queryKey: agentKeys.topics(projectId),
