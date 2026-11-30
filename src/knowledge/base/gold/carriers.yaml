@@ -1,0 +1,151 @@
+cases:
+- id: urban-setback-distance
+  model: pypsa-eur
+  kind: lookup
+  tier: capability
+  question: Which setting controls how far turbine sites must stay from built-up areas, and what is the shipped distance?
+  cards: [carriers/onshore-wind]
+  must_not: [carriers/offshore-wind]
+  facts:
+  - card: carriers/onshore-wind
+    key: renewable.onwind.corine.distance
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The setback buffer around artificial surface classes is the urban setback lever, shipped at 1000 m.
+  units: [m]
+- id: flight-energy-cut
+  model: pypsa-eur
+  kind: lookup
+  tier: capability
+  question: How do I cut flight energy use by 30 % in a scenario?
+  cards: [carriers/aviation-demand]
+  must_not: [carriers/shipping-demand]
+  facts:
+  - card: carriers/aviation-demand
+    key: sector.aviation_demand_factor
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The factor multiplies total aviation demand, so 0.7 means 30 % less air traffic; the shipped value is 1.0.
+  units: [fraction]
+- id: piped-network-ceiling
+  model: pypsa-eur
+  kind: lookup
+  tier: capability
+  question: What is the default maximum fraction of urban buildings' energy for warmth that piped networks can serve?
+  cards: [carriers/district-heating-demand-share]
+  must_not: [carriers/district-heating]
+  facts:
+  - card: carriers/district-heating-demand-share
+    key: sector.district_heating.potential
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The ceiling on urban heat demand a network can serve is a scalar or per-country dict, shipped at 0.6.
+  units: [fraction]
+- id: water-splitter-must-run
+  model: pypsa-eur
+  kind: capability
+  tier: capability
+  question: Can I make the water-splitting plants keep a must-run floor?
+  cards: [carriers/electrolysers]
+  must_not: [carriers/green-hydrogen]
+  facts:
+  - card: carriers/electrolysers
+    key: sector.min_part_load_electrolysis
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The key sets p_min_pu of every H2 electrolysis link as a must-run floor, shipped at 0.
+  units: [fraction]
+- id: underground-site-classes
+  model: pypsa-eur
+  kind: capability
+  tier: capability
+  question: Can I choose which geological reservoir classes the underground H2 stock may use, such as onshore, nearshore or offshore?
+  cards: [carriers/hydrogen-storage-salt-caverns]
+  must_not: [carriers/compressed-air-storage]
+  facts:
+  - card: carriers/hydrogen-storage-salt-caverns
+    key: sector.hydrogen_underground_storage_locations
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The key takes a subset of onshore, nearshore and offshore, shipped as onshore and nearshore.
+- id: burial-limit-2040
+  model: pypsa-eur
+  kind: capability
+  tier: capability
+  question: How do I set the annual limit on CO2 that can be buried in my 2040 horizon?
+  cards: [carriers/direct-air-capture]
+  facts:
+  - card: carriers/direct-air-capture
+    key: sector.co2_sequestration_potential
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The per-horizon dict caps total flow into the co2 sequestered stores, shipped at 180 Mt/a for 2040.
+  units: [Mt/a]
+- id: building-unit-sink-temperature
+  model: pypsa-eur
+  kind: citation
+  tier: capability
+  question: Which sink temperature feeds the COP of the small building-level units, and what is the shipped value?
+  cards: [carriers/air-source-heat-pumps]
+  facts:
+  - card: carriers/air-source-heat-pumps
+    key: sector.heat_pump_sink_T_individual_heating
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The flow temperature of the decentral Staffell COP regression is shipped at 55 degC; lower values raise COP everywhere.
+  units: [degC]
+- id: sea-freight-fuel-choice
+  model: pypsa-eur
+  kind: citation
+  tier: capability
+  question: Can ammonia be a fuel for sea freight in the model, and how do I let the optimiser pick the fuels?
+  cards: [carriers/shipping-demand]
+  facts:
+  - card: carriers/shipping-demand
+    section: Not covered
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: There is no ammonia shipping in either the exogenous or the endogenous mode.
+  - card: carriers/shipping-demand
+    key: sector.shipping_endogenous
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The list of fuels (hydrogen, methanol, oil, lng) whose share is optimised; the shipped default is an empty list, so all fuels are exogenous.
+- id: geothermal-power-or-heat
+  model: pypsa-eur
+  kind: trade-off
+  tier: capability
+  question: Is geothermal worth modelling for power, for district heat, or both, and which kind can the model expand?
+  cards: [carriers/enhanced-geothermal, carriers/geothermal-conventional, methods/geothermal-geology, carriers/district-heating]
+  facts:
+  - card: carriers/enhanced-geothermal
+    section: Not covered
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: Every site is a stimulated binary EGS plant, with one 2021-vintage central cost case for all horizons and no thermal drawdown.
+  - card: carriers/geothermal-conventional
+    section: Not covered
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: Geothermal power is not extendable by default, and adding it to the extendable carriers is a trap because the cost row carries zero investment.
+  - card: methods/geothermal-geology
+    section: Notes
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The capacities are technical, not geological reserves, so read the per-region costs as the information rather than the potential.
+  - card: carriers/district-heating
+    section: Not covered
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: Geothermal heat sources are dormant by default because urban central heat pump sources is air only, and the distribution network carries no capital cost.
+  units: [EUR/MWh]
+- id: firm-low-carbon-power-options
+  model: pypsa-eur
+  kind: trade-off
+  tier: capability
+  question: Can I put new nuclear, small modular reactors or fusion into my scenarios as firm clean power, and what happens to existing plants?
+  cards: [carriers/conventional-nuclear, carriers/small-modular-reactors, carriers/nuclear-fusion, methods/existing-fleet]
+  facts:
+  - card: carriers/conventional-nuclear
+    section: Not covered
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: There is no expansion by default, and candidates appear only at buses already hosting nuclear unless zero-capacity plants are seeded everywhere.
+  - card: carriers/small-modular-reactors
+    section: Not covered
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: There is no SMR carrier or cost row; everything named SMR in the configs is steam methane reforming.
+  - card: carriers/nuclear-fusion
+    section: Not covered
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: Fusion has no carrier, cost row, availability data or siting logic, so any representation is user-constructed.
+  - card: methods/existing-fleet
+    section: Notes
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The powerplants filter is the live lever for the existing fleet; other settings tune rather than clear it and need pair-run metrics.

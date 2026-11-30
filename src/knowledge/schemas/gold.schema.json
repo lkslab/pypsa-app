@@ -1,0 +1,239 @@
+{
+  "$defs": {
+    "GoldCase": {
+      "additionalProperties": false,
+      "description": "A question and what a correct, grounded answer to it contains.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "model": {
+          "enum": [
+            "pypsa-eur",
+            "pypsa-earth"
+          ],
+          "title": "Model",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "lookup",
+            "capability",
+            "trade-off",
+            "registry-filter",
+            "registry-aggregate",
+            "citation",
+            "input-figure",
+            "data-quality"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "tier": {
+          "default": "capability",
+          "enum": [
+            "regression",
+            "capability"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "cards": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cards",
+          "type": "array"
+        },
+        "must_not": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Not",
+          "type": "array"
+        },
+        "facts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GoldFact"
+          },
+          "title": "Facts",
+          "type": "array"
+        },
+        "units": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Units",
+          "type": "array"
+        },
+        "queries": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/RegistryQuery"
+          },
+          "title": "Queries",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "model",
+        "kind",
+        "question"
+      ],
+      "title": "GoldCase",
+      "type": "object"
+    },
+    "GoldFact": {
+      "additionalProperties": false,
+      "description": "One fact an answer must state, anchored to a card section or key.",
+      "properties": {
+        "card": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Card"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "anchor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Anchor"
+        },
+        "claim": {
+          "title": "Claim",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim"
+      ],
+      "title": "GoldFact",
+      "type": "object"
+    },
+    "RegistryQuery": {
+      "additionalProperties": false,
+      "description": "One policy registry lookup a registry case expects.",
+      "properties": {
+        "table": {
+          "enum": [
+            "targets",
+            "assets",
+            "subsidies",
+            "regulation"
+          ],
+          "title": "Table",
+          "type": "string"
+        },
+        "country": {
+          "title": "Country",
+          "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        },
+        "technology": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Technology"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario"
+        }
+      },
+      "required": [
+        "table",
+        "country"
+      ],
+      "title": "RegistryQuery",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One `gold/<card kind>.yaml` file.",
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/GoldCase"
+      },
+      "title": "Cases",
+      "type": "array"
+    }
+  },
+  "required": [
+    "cases"
+  ],
+  "title": "GoldFile",
+  "type": "object"
+}

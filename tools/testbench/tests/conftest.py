@@ -63,6 +63,18 @@ def fidelity_model(hits: tuple[str, ...] = ()) -> FunctionModel:
     return FunctionModel(function)
 
 
+def answer_model(verdict: str = "pass", reason: str = "scripted") -> FunctionModel:
+    """A scripted answer judge returning one verdict and reason."""
+
+    def function(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        args = {"verdict": verdict, "reason": reason}
+        return ModelResponse(
+            parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=args)]
+        )
+
+    return FunctionModel(function)
+
+
 @pytest.fixture(autouse=True)
 def _clean_fidelity_judge(monkeypatch: pytest.MonkeyPatch) -> None:
     """Interviews never reach a real model for the fidelity judge."""

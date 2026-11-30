@@ -52,6 +52,8 @@ class BatchManifest(BaseModel):
     testbench_version: str | None = None
     port_at_run: int | None = None
     console_port_at_run: int | None = None
+    gold_digest: str | None = None
+    gold_model: str | None = None
 
 
 def now() -> datetime:

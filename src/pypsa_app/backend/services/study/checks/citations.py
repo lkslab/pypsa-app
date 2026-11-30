@@ -16,6 +16,7 @@ from knowledge import (
     CarrierSection,
     KnowledgeError,
     Lever,
+    anchor_matches,
 )
 from pypsa_app.backend.schemas.study import ConfigChange, Verdict
 from pypsa_app.backend.services.study.specs import KEYS
@@ -82,7 +83,7 @@ def _check_carrier_citation(
 
     sha = workflow_sha
     ref = section.version_anchor.ref
-    if sha and not (ref.startswith(sha) or sha.startswith(ref)):
+    if sha and not anchor_matches(ref, sha):
         verdict.warn(
             "anchor-mismatch",
             f"{addr}: carrier '{jb.card}' is anchored at {ref[:8]} but the "

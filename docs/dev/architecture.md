@@ -743,8 +743,10 @@ The knowledge reader: cards and policy tables as a pure function of a root.
 
 - `cards.py`: Typed reader for the assistant's knowledge cards.
 - `errors.py`: The knowledge package's one error.
+- `gold.py`: Gold cases: questions with the cards, facts and queries a good answer rests on.
+- `gold_set.py`: Gold case validation and the JSON export the retrieval bench reads.
 - `policy.py`: Query the assistant's policy registry, the installed `policy-registry` tables.
-- `schema.py`: JSON Schemas of the card frontmatter, for editors.
+- `schema.py`: JSON Schemas of the card frontmatter and gold files, for editors.
 
 ## src/runner
 

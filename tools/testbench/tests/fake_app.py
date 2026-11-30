@@ -80,6 +80,8 @@ class FakeTurn:
     # scripted turns want that); set an entry here (e.g. an `{"error": ...}`
     # body) to script a rejected call instead.
     tool_summaries: dict[str, str] = field(default_factory=dict)
+    # Replaces the parts built from `text` and `tool_calls`.
+    parts: list[dict[str, Any]] | None = None
 
 
 def chart_part(
@@ -141,6 +143,8 @@ def _tool_summary(turn: FakeTurn, name: str) -> str:
 
 def _turn_parts(turn: FakeTurn, text: str) -> list[dict[str, Any]]:
     """The stored parts a real turn's accumulator would have built."""
+    if turn.parts is not None:
+        return list(turn.parts)
     parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
     parts.extend(
         {

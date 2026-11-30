@@ -282,6 +282,68 @@ refuses to start on a build whose alembic revision differs from the one that wro
 beside the app as for a run (`--no-console` to skip it), serving the testbench data dir's recorded spans.
 Blocks until Ctrl-C.
 
+### Retrieval evals
+
+`testbench evals retrieval` measures how well the assistant finds and cites knowledge
+cards. Gold cases live beside the cards in the app repo (package data of the `knowledge`
+package); the testbench never imports the app. It runs `python -m knowledge.gold_set`
+against `TESTBENCH_APP_REPO` and scores against the exported card anchors. A registry
+query's technology matches through the exported taxonomy aliases, as `query_policy`
+resolves it.
+
+**Case format.** One case has an `id`, a `model` (the gold set's model, `--model`, default
+`pypsa-eur`), a `kind` (for example `lookup`; kinds starting `registry` score `query_policy`
+calls instead of card opens), a `tier` (`regression` or `capability`), a `question`, the
+gold `cards` (`kind/id`), `must_not` cards, `facts` (a claim tied to a card), `units` and
+registry `queries`. The `knowledge` package owns the format and its validation.
+
+**Scoring layers.** Each case runs single-turn over HTTP.
+
+1. Cards: recall (gold cards opened), precision (opened cards that are gold), no must-not
+   card opened, no enumeration. Opening more than 12 distinct cards counts as enumerating
+   the cards (`ENUMERATION_LIMIT`) and fails the case.
+2. Citations: answers cite cards as `[kind/id@anchor]`; ghost citations (cards never
+   opened or unknown anchors) and uncited fact cards fail the citation expectation.
+3. Answer judge (diagnostic, `--no-judge` to skip): pass, fail or unknown. It does not
+   gate the trial.
+
+Layers 1 and 2 are `ExpectationResult`s (`cards`, `citations`), so `digest.md` and the
+regression gate work unchanged.
+
+**CLI.**
+
+```
+testbench evals retrieval [--launch | --base-url URL] [--tier regression|capability|all]
+    [--case-kind K,..] [--only ID,..] [--trials N] [--workers N] [--no-judge] [--batch NAME]
+testbench evals compare BASELINE CANDIDATE [--aa BATCH] [--results DIR]
+```
+
+**Compare.** `evals compare` takes retrieval rows on the case ids present in both batches
+and lists cases found in one only. It prints one table per tier and per case kind (pass
+rate, recall, precision, citation pass rate, judge pass rate, tokens, tool calls, cards
+opened, wall seconds) with delta, noise floor and whether the delta clears it, and writes
+`results/<candidate>/compare-<baseline>.md`. The header warns when the gold digests or
+assistant models differ. The floor comes from `--aa` (a repeat batch of the baseline), else
+from the baseline when it has at least two trials of a case. For rates it is
+pass@1 minus pass^k in points; for continuous metrics it is the half-width of the 90%
+bootstrap interval. Without repeats the floor is `n/a` and nothing clears.
+
+**Decision rule.** The last line is `adopt: yes|no`. Adopt when recall mean or citation
+pass rate rises by at least 0.05 on any tier and clears its floor while no accuracy
+metric (pass, recall, precision, citation) falls beyond its floor. Also adopt when mean
+tokens fall by at least 30% and no accuracy metric falls beyond its floor.
+
+**Baseline runbook.**
+
+1. Set `TESTBENCH_ASSISTANT_*` and `TESTBENCH_JUDGE_MODEL`.
+2. For each of three assistant model tiers, run
+   `testbench evals retrieval --launch --tier all --trials 3 --batch baseline-<tier>`.
+3. Read each batch's `digest.md`.
+4. Promote about 20 stable cases to `tier: regression` in one PR.
+5. Post the batch ids to the epic.
+6. An arm is a commit: run the same command at the candidate commit, then
+   `testbench evals compare baseline-<tier> <candidate-batch>`.
+
 ### Results layout
 
 The directory holds evidence files only. Which interviews belong to a batch, and their
