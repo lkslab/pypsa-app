@@ -11,7 +11,7 @@ import httpx
 
 from testbench.batches import BatchStore
 from testbench.client import TokenTotals
-from testbench.evals.outcome import CheckRecord, Outcome, RunRecord
+from testbench.evals.outcome import Outcome, RunRecord, StudySnapshot
 from testbench.otlp import decode_traces
 from testbench.sessions import list_sessions, parse_app_datetime
 from testbench.store import SpanStore
@@ -45,7 +45,7 @@ def _outcome(**overrides: Any) -> Outcome:
         ],
         "figures": [],
         "checks": {
-            "scoping": CheckRecord(passed=True, specs=[]),
+            "scoping": StudySnapshot(stage="x"),
             "pre-bundle": None,
             "post-oracle": None,
         },

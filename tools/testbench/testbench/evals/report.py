@@ -74,8 +74,10 @@ def _links(row: InterviewRow, base_url: str) -> str:
         f'<a href="{project}">chat</a>',
         f'<a href="{project}/figures">figures</a>',
     ]
-    if row.report_id is not None:
-        parts.append(f'<a href="{project}/reports/{row.report_id}">project report</a>')
+    parts.extend(
+        f'<a href="{project}/reports/{report_id}">project report</a>'
+        for report_id in row.report_ids
+    )
     if row.review_report_id is not None:
         parts.append(f'<a href="{project}/reports/{row.review_report_id}">review</a>')
     if row.session_id is not None:
@@ -106,7 +108,7 @@ def _row_html(row: InterviewRow, base_url: str) -> str:
         f'<td><span class="status {row.status}">{row.status}</span> {flags}</td>'
         f"<td>{_review_cell(row)}</td>"
         f"<td class=num>{row.turns_used}</td>"
-        f"<td class=num>{row.custom_figures + row.figures}</td>"
+        f"<td class=num>{row.charts}</td>"
         f"<td class=num>{tokens:,}</td>"
         f"<td class=num>{row.wall_seconds / 60:.1f} min</td>"
         f"<td>{_links(row, base_url)}</td>"

@@ -8,6 +8,8 @@ from uuid import UUID  # noqa: TC003 - pydantic needs it for the field below
 
 from pydantic import BaseModel, Field
 
+from testbench.evals.outcome import StudySnapshot  # noqa: TC001 - pydantic needs it
+
 
 class SessionRow(BaseModel):
     """One row of the merged session list: app, span and eval-batch fields."""
@@ -111,28 +113,14 @@ class SessionRun(BaseModel):
 
 
 class SessionFigure(BaseModel):
-    """One figure a turn stored, as referenced from its message part."""
+    """One chart a turn placed, as referenced from its message part."""
 
-    figure_id: str
-    name: str
-    caption: str
-    media_type: str
-    interactive_id: str
+    kind: Literal["chart", "chart-ref"]  # inline definition or board figure
+    title: str
+    # A chart's source discriminator, or a chart-ref's board path
+    # `<scope_kind>/<scope_id>/<entry_id>`.
+    source: str
     message_id: str
-    # A project figure bundle (an app-drawn chart): where the app shows it,
-    # since the console cannot draw it. Null for a session figure, which the
-    # console serves itself.
-    href: str | None = None
-
-
-class StageCheck(BaseModel):
-    """One artifacts/check verdict, or why it could not run."""
-
-    stage: str  # `scoping` | `pre-bundle` | `post-oracle`
-    passed: bool | None  # None when the check could not run
-    detail: str | None  # the app's refusal detail in that case
-    specs: dict[str, Any] | None  # the specs Verdict JSON verbatim
-    run_prefixes: list[str] = []
 
 
 class SessionArtifact(BaseModel):
@@ -143,10 +131,10 @@ class SessionArtifact(BaseModel):
 
 
 class ArtifactsView(BaseModel):
-    """The session's artifacts plus the three stage checks, in a fixed order."""
+    """The session's study specs and bundle, plus its snapshot at each stage."""
 
     artifacts: list[SessionArtifact]  # specs.yaml, bundle.yaml in order
-    checks: list[StageCheck]  # scoping, pre-bundle, post-oracle in order
+    snapshots: list[StudySnapshot]  # scoping, pre-bundle, post-oracle in order
 
 
 class ModelsResponse(BaseModel):

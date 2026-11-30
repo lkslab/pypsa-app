@@ -193,6 +193,7 @@ Each line is the first paragraph of a `tests/structure` module's docstring.
 - `tests/structure/test_recordstats_standalone.py`: The recordstats suite runs without the app, so the package stays extractable.
 - `tests/structure/test_route_thinness.py`: Routes hold no ORM or session work, checked by the rules `sqlalchemy-import`, `session-call`, `schema-call` and `response-model`.
 - `tests/structure/test_test_imports.py`: No test module imports another test module or a conftest.
+- `tests/structure/test_testbench_routes.py`: Every app route `tools/testbench` calls is served by the app.
 - `tests/structure/test_vm_boundary.py`: The microVM package rule, checked with `ast` over the source tree.
 - `tests/structure/test_walker.py`: The shared AST walker, exercised over files written to `tmp_path`.
 - `tests/structure/test_wire_layer.py`: The wire schemas sit below the services: no heavy imports, plain helpers.

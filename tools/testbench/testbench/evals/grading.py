@@ -90,7 +90,8 @@ def observe(
         stage=_stage(outcome),
         report=bool(report.strip()),
         chart_kinds=_kinds(interview_dir, report),
-        charts=len(_CHART_DIRECTIVE.findall(report)) + len(set(outcome.custom_figures)),
+        charts=len(_CHART_DIRECTIVE.findall(report))
+        + len(list(interview_dir.glob("figures/*/meta.json"))),
         bundle_verdict=outcome.runs[-1].verdict if outcome.runs else None,
         run_submitted=bool(outcome.runs) or outcome.run_dispatched,
         hidden_asked=(None if fidelity is None else fidelity.hidden.count("asked")),

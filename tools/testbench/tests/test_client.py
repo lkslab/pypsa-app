@@ -16,9 +16,10 @@ from testbench.client import (
     TokenTotals,
     TurnInProgress,
     TurnTimeout,
+    _find_resume,
 )
 from testbench.config import BenchConfig
-from tests.fake_app import FakeApp, FakeCheck, FakeTurn
+from tests.fake_app import FakeApp, FakeTurn, chart_part, chart_ref_part
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -63,7 +64,7 @@ async def test_login_performs_setup_then_login_on_409_with_cookie_retained() -> 
     assert "pypsa_session" in fake.cookie_headers[-1]
 
 
-async def test_send_folds_text_tools_figures_and_tokens() -> None:
+async def test_send_folds_text_tools_and_tokens() -> None:
     fake = FakeApp()
     tokens = TokenTotals(input=10, output=20, cache_read=1, cache_write=2)
     async with AppClient(_config(), transport=fake.transport) as client:
@@ -74,7 +75,6 @@ async def test_send_folds_text_tools_figures_and_tokens() -> None:
                 FakeTurn(
                     text="hello world",
                     tool_calls=["snakemake"],
-                    figure_ids=["fig-1"],
                     tokens=tokens,
                 )
             ],
@@ -84,38 +84,10 @@ async def test_send_folds_text_tools_figures_and_tokens() -> None:
     assert result.status == "complete"
     assert result.text == "hello world"
     assert result.tool_calls == ["snakemake"]
-    assert result.figure_ids == ["fig-1"]
     assert result.tokens == tokens
 
 
-async def test_send_still_returns_once_stream_closes_after_change_card() -> None:
-    fake = FakeApp()
-    async with AppClient(_config(), transport=fake.transport) as client:
-        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
-        fake.script(session_id, [FakeTurn(text="done")])
-        result = await client.send(session_id, "hi")
-
-    # Client must keep reading past the trailing change-card frame instead of
-    # stopping at done.
-    frames = fake._frames[result.message_id]
-    assert frames[-1][0] == "change-card"
-    assert result.text == "done"
-
-
-async def test_send_reopens_a_stream_the_connection_drops() -> None:
-    """A ReadError mid-turn reopens the events stream; the turn ran on."""
-    fake = FakeApp()
-    async with AppClient(_config(), transport=fake.transport) as client:
-        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
-        fake.script(session_id, [FakeTurn(text="done")])
-        fake.fail_mid_stream(session_id)
-        result = await client.send(session_id, "hi")
-
-    assert result.status == "complete"
-    assert result.text == "done"
-
-
-async def test_send_raises_turn_timeout_when_the_stream_never_closes() -> None:
+async def test_send_raises_turn_timeout_when_the_turn_never_settles() -> None:
     fake = FakeApp()
     config = _config(turn_timeout=0.05)
     async with AppClient(config, transport=fake.transport) as client:
@@ -164,17 +136,6 @@ async def test_wait_for_resume_ignores_known_ids_and_returns_new_one() -> None:
     assert run_ids == [new_run]
 
 
-async def test_send_raises_app_error_when_events_stream_answers_non_2xx() -> None:
-    fake = FakeApp()
-    async with AppClient(_config(), transport=fake.transport) as client:
-        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
-        # Unregistered id 404s, mirroring the real events route.
-        with pytest.raises(AppError) as exc_info:
-            await client._stream_turn(session_id, uuid4())
-
-    assert exc_info.value.status == 404
-
-
 async def test_wait_for_resume_raises_resume_timeout_when_nothing_arrives() -> None:
     fake = FakeApp()
     config = _config(poll_interval=0.01, run_timeout=0.05)
@@ -184,35 +145,15 @@ async def test_wait_for_resume_raises_resume_timeout_when_nothing_arrives() -> N
             await client.wait_for_resume(session_id, set())
 
 
-async def test_artifact_returns_none_on_404_and_content_on_200() -> None:
+async def test_study_is_none_before_a_study_and_the_view_after() -> None:
     fake = FakeApp()
     async with AppClient(_config(), transport=fake.transport) as client:
         session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
-        fake.artifacts[(session_id, "specs.yaml")] = "topic: x\n"
-
-        assert await client.artifact(session_id, "bundle.yaml") is None
-        assert await client.artifact(session_id, "specs.yaml") == "topic: x\n"
-
-
-async def test_check_returns_passed_and_fail_lines() -> None:
-    fake = FakeApp()
-    async with AppClient(_config(), transport=fake.transport) as client:
-        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
-        fake.checks["scoping"] = FakeCheck(
-            passed=False,
-            specs_findings=[
-                ("fail", "R1", "missing topic"),
-                ("warn", "T1", "low detail"),
-                ("fail", "T2", "no owner"),
-            ],
-            run_prefixes=["base"],
-        )
-        result = await client.check(session_id, "scoping")
-
-    assert result.stage == "scoping"
-    assert result.passed is False
-    assert result.specs == ["R1: missing topic", "T2: no owner"]
-    assert result.run_prefixes == ["base"]
+        assert await client.study(session_id) is None
+        fake.studies[session_id] = {"stage": "pre-bundle", "specs": {"topic": "x"}}
+        study = await client.study(session_id)
+    assert study is not None
+    assert study["specs"] == {"topic": "x"}
 
 
 async def test_ensure_workflow_polls_to_ready_and_treats_409_as_fine() -> None:
@@ -252,9 +193,6 @@ async def test_list_sessions_lists_every_created_session() -> None:
     assert set(by_id) == {str(first), str(second)}
     assert by_id[str(first)]["name"] == "first"
     assert by_id[str(first)]["project_id"] == str(project_id)
-    assert by_id[str(first)]["monitors"] == []
-    assert "instructions" in by_id[str(first)]
-    assert "created_at" in by_id[str(first)]
     assert "updated_at" in by_id[str(first)]
 
 
@@ -282,7 +220,7 @@ async def test_create_session_returns_the_full_row() -> None:
     assert row["name"] == "s"
     assert row["model"] == "claude"
     assert row["project_id"] == str(project_id)
-    assert row["instructions"] == "be terse"
+    assert json.loads(fake.last_request_body)["instructions"] == "be terse"
     assert "created_at" in row
     assert "updated_at" in row
 
@@ -349,24 +287,10 @@ async def test_post_message_returns_the_message_id() -> None:
     assert isinstance(message_id, UUID)
 
 
-async def test_stream_events_yields_every_frame_including_change_card() -> None:
-    fake = FakeApp()
-    async with AppClient(_config(), transport=fake.transport) as client:
-        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
-        fake.script(session_id, [FakeTurn(text="hello")])
-        message_id = await client.post_message(session_id, "hi")
-
-        frames = [frame async for frame in client.stream_events(session_id, message_id)]
-
-    events = [event for event, _data in frames]
-    assert events[-1] == "change-card"
-    assert ("text-delta", {"delta": "hello"}) in frames
-
-
 # phase-0 additions: the routes a persona driver and the evidence writer use
 
 
-async def test_send_folds_custom_figures_calls_and_report_refs() -> None:
+async def test_send_folds_charts_calls_and_report_refs() -> None:
     fake = FakeApp()
     async with AppClient(_config(), transport=fake.transport) as client:
         session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
@@ -376,25 +300,20 @@ async def test_send_folds_custom_figures_calls_and_report_refs() -> None:
                 FakeTurn(
                     text="drawn",
                     tool_calls=["plot_network"],
-                    custom_figure_ids=["abc123"],
+                    charts=[chart_part(title="a"), chart_ref_part("e1", title="b")],
                     report_ids=["11111111-1111-1111-1111-111111111111"],
                 )
             ],
         )
         turn = await client.send(session_id, "chart it")
 
-    assert turn.custom_figure_ids == ["abc123"]
+    assert [(c["type"], c["title"]) for c in turn.charts] == [
+        ("chart", "a"),
+        ("chart-ref", "b"),
+    ]
     assert turn.report_ids == ["11111111-1111-1111-1111-111111111111"]
     assert [call.name for call in turn.calls] == ["plot_network"]
     assert turn.calls[0].id
-
-
-async def test_create_session_sends_no_landing_tile() -> None:
-    fake = FakeApp()
-    async with AppClient(_config(), transport=fake.transport) as client:
-        row = await client.create_session(uuid4(), "t")
-        assert row["study_type"] is None
-    assert "study_type" not in json.loads(fake.last_request_body)
 
 
 async def test_post_message_raises_turn_in_progress_on_409() -> None:
@@ -408,7 +327,7 @@ async def test_post_message_raises_turn_in_progress_on_409() -> None:
             await client.send(session_id, "hi")
         with pytest.raises(TurnInProgress):
             await client.post_message(session_id, "again")
-        assert (await client.session(session_id))["live_message_id"] is not None
+        assert await client.live_message_id(session_id) is not None
 
 
 async def test_fork_session_registers_the_branch_and_returns_the_view() -> None:
@@ -422,7 +341,7 @@ async def test_fork_session_registers_the_branch_and_returns_the_view() -> None:
         assert new_id != session_id
         assert forked["project"]["id"] != str(project_id)
         assert forked["message_id"] is None
-        assert (await client.session(new_id))["id"] == str(new_id)
+        assert (await client.session_view(new_id))["id"] == str(new_id)
 
 
 async def test_fork_session_raises_turn_in_progress_on_409() -> None:
@@ -471,22 +390,67 @@ async def test_configure_assistant_rejects_an_empty_model_list() -> None:
             await client.configure_assistant("http://llm.test/v1", "k", [])
 
 
-async def test_upload_network_posts_multipart_and_wait_task_polls_to_success(
+async def test_upload_network_posts_multipart_and_returns_the_converting_entry(
     tmp_path: Path,
 ) -> None:
     fake = FakeApp()
-    fake.task_polls_needed = 2
+    network = tmp_path / "net.nc"
+    network.write_bytes(b"\x89HDF-fake")
+    async with AppClient(_config(), transport=fake.transport) as client:
+        project_id = uuid4()
+        entry = await client.upload_network(project_id, network)
+
+    assert fake.uploads[0][0] == project_id
+    assert fake.uploads[0][1] == "net.nc"
+    assert entry["state"] == "converting"
+    assert entry["name"] == "net"
+    assert entry["origin"] == "upload"
+
+
+async def test_wait_network_polls_the_listing_until_the_entry_is_ready(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    fake.network_polls_needed = 2
     network = tmp_path / "net.nc"
     network.write_bytes(b"\x89HDF-fake")
     config = _config(poll_interval=0.01, workflow_timeout=1.0)
     async with AppClient(config, transport=fake.transport) as client:
         project_id = uuid4()
-        task_id = await client.upload_network(project_id, network)
-        body = await client.wait_task(task_id)
+        entry = await client.upload_network(project_id, network)
+        ready = await client.wait_network(project_id, entry["name"])
 
-    assert fake.uploads[0][0] == project_id
-    assert fake.uploads[0][1] == "net.nc"
-    assert body["state"] == "SUCCESS"
+    assert ready["state"] == "ready"
+    assert ready["name"] == "net"
+
+
+async def test_wait_network_raises_task_failed_with_the_entry_error(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    fake.failing_networks["net"] = "boom"
+    network = tmp_path / "net.nc"
+    network.write_bytes(b"x")
+    async with AppClient(_config(), transport=fake.transport) as client:
+        project_id = uuid4()
+        await client.upload_network(project_id, network)
+        with pytest.raises(TaskFailed, match="boom"):
+            await client.wait_network(project_id, "net")
+
+
+async def test_wait_network_times_out_while_the_entry_stays_converting(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    fake.network_polls_needed = 10_000
+    network = tmp_path / "net.nc"
+    network.write_bytes(b"x")
+    config = _config(poll_interval=0.01, workflow_timeout=0.05)
+    async with AppClient(config, transport=fake.transport) as client:
+        project_id = uuid4()
+        await client.upload_network(project_id, network)
+        with pytest.raises(AppError, match="408"):
+            await client.wait_network(project_id, "net")
 
 
 async def test_upload_network_retries_the_task_backends_boot_503(
@@ -498,9 +462,9 @@ async def test_upload_network_retries_the_task_backends_boot_503(
     network.write_bytes(b"\x89HDF-fake")
     config = _config(poll_interval=0.01, app_boot_timeout=2.0)
     async with AppClient(config, transport=fake.transport) as client:
-        task_id = await client.upload_network(uuid4(), network)
+        entry = await client.upload_network(uuid4(), network)
 
-    assert task_id.startswith("task-")
+    assert entry["state"] == "converting"
     assert len(fake.uploads) == 1
     assert fake.uploads_starting == 0
 
@@ -518,14 +482,14 @@ async def test_upload_network_gives_up_on_a_503_past_the_boot_timeout(
             await client.upload_network(uuid4(), network)
 
 
-async def test_wait_task_raises_task_failed_on_failure() -> None:
+async def test_topics_lists_the_tiles_of_a_project() -> None:
     fake = FakeApp()
-    fake.failing_tasks.add("task-x")
-    async with AppClient(
-        _config(poll_interval=0.01), transport=fake.transport
-    ) as client:
-        with pytest.raises(TaskFailed):
-            await client.wait_task("task-x")
+    fake.topics = [{"id": "t1", "title": "Dispatch", "question": "Why?"}]
+    async with AppClient(_config(), transport=fake.transport) as client:
+        project_id = uuid4()
+        tiles = await client.topics(project_id)
+    assert tiles == fake.topics
+    assert fake.last_request_params == {"project_id": str(project_id)}
 
 
 async def test_report_round_trips_through_create_and_get() -> None:
@@ -533,40 +497,19 @@ async def test_report_round_trips_through_create_and_get() -> None:
     async with AppClient(_config(), transport=fake.transport) as client:
         project_id = uuid4()
         created = await client.create_report(project_id, "Review: x", "# hi\n")
-        fetched = await client.report(UUID(created["id"]))
+        fetched = await client.report(created["id"])
     assert fetched["markdown"] == "# hi\n"
     assert fetched["project_id"] == str(project_id)
 
 
-async def test_figure_bundle_reads_meta_and_figure_json() -> None:
+async def test_board_reads_the_figures_of_one_scope() -> None:
     fake = FakeApp()
-    project_id = uuid4()
-    fake.project_figures[(project_id, "f1")] = {
-        "meta": {"title": "Capacity", "kind": "bars"},
-        "figure": {"series": [{"name": "solar", "data": [1, 2]}]},
-    }
+    fake.set_board("network", "n.nc", [("e1", "dispatch", "Dispatch")])
     async with AppClient(_config(), transport=fake.transport) as client:
-        listed = await client.project_figures(project_id)
-        meta = await client.figure_meta(project_id, "f1")
-        figure = await client.figure_json(project_id, "f1")
-    assert listed[0]["id"] == "f1"
-    assert meta["title"] == "Capacity"
-    assert figure["series"][0]["name"] == "solar"
-
-
-async def test_call_tools_subagents_and_knowledge_proxy_the_context_routes() -> None:
-    fake = FakeApp()
-    fake.calls_detail["c1"] = {"id": "c1", "name": "plot_network", "result": {"ok": 1}}
-    fake.tools = [{"name": "plot_network", "description": "Draw a chart."}]
-    fake.subagents = [{"name": "network_analyst"}]
-    fake.knowledge["instructions"] = {"path": "instructions", "text": "You are Bob."}
-    async with AppClient(_config(), transport=fake.transport) as client:
-        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
-        assert (await client.call(session_id, "c1"))["result"] == {"ok": 1}
-        assert (await client.tools(session_id))[0]["name"] == "plot_network"
-        assert (await client.subagents(session_id))[0]["name"] == "network_analyst"
-        doc = await client.knowledge(session_id, "instructions")
-    assert doc["text"] == "You are Bob."
+        board = await client.board(uuid4(), "network", "n.nc")
+    assert board["figures"][0]["entry_id"] == "e1"
+    assert board["figures"][0]["definition"]["source"] == "dispatch"
+    assert fake.last_request_params == {"scope_id": "n.nc"}
 
 
 async def test_update_report_sends_the_concurrency_token_and_new_body() -> None:
@@ -575,7 +518,117 @@ async def test_update_report_sends_the_concurrency_token_and_new_body() -> None:
         created = await client.create_report(uuid4(), "Review: x", "# v1\n")
         updated = await client.update_report(UUID(created["id"]), "Review: x", "# v2\n")
         sent = json.loads(fake.last_request_body)
-        fetched = await client.report(UUID(created["id"]))
+        fetched = await client.report(created["id"])
     assert updated["markdown"] == "# v2\n"
     assert fetched["markdown"] == "# v2\n"
     assert sent["updated_at"] == created["updated_at"]
+
+
+# the session view carries the turns
+
+
+async def test_session_view_is_the_agent_session_view_body() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        fake.script(session_id, [FakeTurn(text="hello")])
+        await client.send(session_id, "hi")
+
+        view = await client.session_view(session_id)
+
+    assert view["id"] == str(session_id)
+    assert view["monitors"] == []
+    assert isinstance(view["seq"], str)
+    assert [row["role"] for row in view["messages"]] == ["user", "assistant"]
+    assert view["messages"][1]["status"] == "complete"
+
+
+async def test_send_waits_out_a_turn_held_queued_for_three_polls() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        fake.script(session_id, [FakeTurn(text="at last", queued_polls=3)])
+        result = await client.send(session_id, "hi")
+
+    assert result.status == "complete"
+    assert result.text == "at last"
+    views = [path for method, path in fake.calls if method == "GET"]
+    assert len(views) >= 4
+
+
+async def test_wait_for_turn_polls_a_queued_turn_to_its_end() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        fake.script(session_id, [FakeTurn(text="later", queued_polls=2)])
+        message_id = await client.post_message(session_id, "hi")
+        turn = await client.wait_for_turn(session_id, message_id)
+
+    assert turn.text == "later"
+
+
+async def test_live_message_id_is_the_last_open_message_and_none_when_settled() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        assert await client.live_message_id(session_id) is None
+        fake.script(session_id, [FakeTurn(text="x", queued_polls=5)])
+        message_id = await client.post_message(session_id, "hi")
+        assert await client.live_message_id(session_id) == message_id
+
+
+async def test_post_message_409_waits_for_the_live_message_then_retries_once() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        fake.script(session_id, [FakeTurn(text="first", queued_polls=2)])
+        live = await client.post_message(session_id, "one")
+        fake.script(session_id, [FakeTurn(text="second")])
+        with pytest.raises(TurnInProgress):
+            await client.post_message(session_id, "two")
+        assert await client.live_message_id(session_id) == live
+        await client.wait_for_turn(session_id, live)
+        turn = await client.send(session_id, "two")
+
+    assert turn.text == "second"
+
+
+async def test_charts_keep_chart_and_chart_ref_parts_in_part_order() -> None:
+    fake = FakeApp()
+    parts = [
+        chart_ref_part("e1", title="first"),
+        chart_part(title="second"),
+        chart_ref_part("e2", title="third"),
+    ]
+    async with AppClient(_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        fake.script(session_id, [FakeTurn(text="x", charts=parts)])
+        turn = await client.send(session_id, "go")
+
+    assert turn.charts == parts
+
+
+async def test_resume_is_found_only_once_its_paired_reply_is_terminal() -> None:
+    event: dict[str, Any] = {
+        "id": str(uuid4()),
+        "role": "event",
+        "status": "complete",
+        "parts": {
+            "version": 1,
+            "parts": [{"type": "text", "text": "Bundle verdict: pass (submission 1)"}],
+        },
+    }
+
+    def reply(status: str) -> dict[str, Any]:
+        return {
+            "id": str(uuid4()),
+            "role": "assistant",
+            "status": status,
+            "parts": {"version": 1, "parts": [{"type": "text", "text": "ok"}]},
+        }
+
+    for status in ("queued", "streaming"):
+        assert _find_resume([event, reply(status)], set()) is None
+    found = _find_resume([event, reply("complete")], set())
+    assert found is not None
+    assert found[2].text == "ok"

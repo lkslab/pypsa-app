@@ -602,53 +602,6 @@
         }
       }
     },
-    "/api/sessions/{session_id}/figures/{figure_id}": {
-      "get": {
-        "summary": "Get Session Figure",
-        "operationId": "get_session_figure_api_sessions__session_id__figures__figure_id__get",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "figure_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Figure Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/projects": {
       "get": {
         "summary": "Get Projects",
@@ -820,21 +773,21 @@
             "type": "array",
             "title": "Artifacts"
           },
-          "checks": {
+          "snapshots": {
             "items": {
-              "$ref": "#/components/schemas/StageCheck"
+              "$ref": "#/components/schemas/StudySnapshot"
             },
             "type": "array",
-            "title": "Checks"
+            "title": "Snapshots"
           }
         },
         "type": "object",
         "required": [
           "artifacts",
-          "checks"
+          "snapshots"
         ],
         "title": "ArtifactsView",
-        "description": "The session's artifacts plus the three stage checks, in a fixed order."
+        "description": "The session's study specs and bundle, plus its snapshot at each stage."
       },
       "ComposeRequest": {
         "properties": {
@@ -1112,53 +1065,36 @@
       },
       "SessionFigure": {
         "properties": {
-          "figure_id": {
+          "kind": {
             "type": "string",
-            "title": "Figure Id"
+            "enum": [
+              "chart",
+              "chart-ref"
+            ],
+            "title": "Kind"
           },
-          "name": {
+          "title": {
             "type": "string",
-            "title": "Name"
+            "title": "Title"
           },
-          "caption": {
+          "source": {
             "type": "string",
-            "title": "Caption"
-          },
-          "media_type": {
-            "type": "string",
-            "title": "Media Type"
-          },
-          "interactive_id": {
-            "type": "string",
-            "title": "Interactive Id"
+            "title": "Source"
           },
           "message_id": {
             "type": "string",
             "title": "Message Id"
-          },
-          "href": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Href"
           }
         },
         "type": "object",
         "required": [
-          "figure_id",
-          "name",
-          "caption",
-          "media_type",
-          "interactive_id",
+          "kind",
+          "title",
+          "source",
           "message_id"
         ],
         "title": "SessionFigure",
-        "description": "One figure a turn stored, as referenced from its message part."
+        "description": "One chart a turn placed, as referenced from its message part."
       },
       "SessionRow": {
         "properties": {
@@ -1719,13 +1655,20 @@
         "title": "SpanNode",
         "description": "One span in a trace's tree, nested by `parent_span_id`."
       },
-      "StageCheck": {
+      "StudySnapshot": {
         "properties": {
           "stage": {
             "type": "string",
             "title": "Stage"
           },
-          "passed": {
+          "review_findings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Review Findings"
+          },
+          "dry_run_ok": {
             "anyOf": [
               {
                 "type": "boolean"
@@ -1734,49 +1677,20 @@
                 "type": "null"
               }
             ],
-            "title": "Passed"
+            "title": "Dry Run Ok"
           },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
-          "specs": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Specs"
-          },
-          "run_prefixes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Run Prefixes",
-            "default": []
+          "review_current": {
+            "type": "boolean",
+            "title": "Review Current",
+            "default": false
           }
         },
         "type": "object",
         "required": [
-          "stage",
-          "passed",
-          "detail",
-          "specs"
+          "stage"
         ],
-        "title": "StageCheck",
-        "description": "One artifacts/check verdict, or why it could not run."
+        "title": "StudySnapshot",
+        "description": "The session's `StudyView` at one stage, boiled down to what a reader needs."
       },
       "Turn": {
         "properties": {

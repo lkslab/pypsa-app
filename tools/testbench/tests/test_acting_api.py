@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,7 +29,9 @@ if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
     from pydantic_ai.models.function import AgentInfo
 
-_TURN_FRAME_EVENTS = ("text-delta", "usage", "done", "change-card")
+# The relayed frames of one plain turn: it queues, starts streaming, writes its
+# text, then settles.
+_TURN_FRAME_EVENTS = ("message", "message", "text-delta", "message")
 
 
 async def _session_id(app: FastAPI, name: str = "s") -> UUID:
@@ -199,6 +202,50 @@ async def test_compose_streams_message_then_relayed_frames_then_end(
     assert rows[1]["id"] == message_id
 
 
+async def test_compose_relays_only_its_own_frames_and_stops_at_the_terminal_one(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, http_client, fake = testbench_app
+    session_id = await _session_id(app)
+    fake.script(session_id, [FakeTurn(text="hello")])
+    other = str(uuid4())
+    fake.frame_noise(
+        session_id,
+        before=[{"event": "text-delta", "message_id": other, "delta": "before"}],
+        after=[{"event": "text-delta", "message_id": other, "delta": "after"}],
+    )
+
+    async with http_client.stream(
+        "POST", f"/api/sessions/{session_id}/compose", json={"content": "hi"}
+    ) as response:
+        frames = [frame async for frame in iter_sse(response)]
+
+    assert [event for event, _data in frames[1:-1]] == list(_TURN_FRAME_EVENTS)
+    assert other not in json.dumps(frames)
+    assert frames[-2][1]["message"]["status"] == "complete"
+    assert frames[-1] == ("end", {})
+
+
+async def test_compose_opens_the_stream_before_it_posts(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, http_client, fake = testbench_app
+    session_id = await _session_id(app)
+    fake.script(session_id, [FakeTurn(text="hello")])
+
+    async with http_client.stream(
+        "POST", f"/api/sessions/{session_id}/compose", json={"content": "hi"}
+    ) as response:
+        frames = [frame async for frame in iter_sse(response)]
+
+    stream_path = f"/api/v1/agent/sessions/{session_id}/stream"
+    post_path = f"/api/v1/agent/sessions/{session_id}/messages"
+    calls = fake.calls
+    assert calls.index(("GET", stream_path)) < calls.index(("POST", post_path))
+    # The turn's very first frame, logged by the post, reached the relay.
+    assert frames[1][1]["message"]["status"] == "queued"
+
+
 async def test_compose_502s_before_any_frame_when_app_unreachable(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
@@ -229,7 +276,7 @@ async def test_compose_yields_error_frame_then_end_on_mid_stream_failure(
         frames = [frame async for frame in iter_sse(response)]
 
     assert frames[0][0] == "message"
-    assert frames[1][0] == "text-delta"
+    assert frames[1][0] == "message"
     assert frames[2][0] == "error"
     assert frames[2][1]["detail"]
     assert frames[-1] == ("end", {})

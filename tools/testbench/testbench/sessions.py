@@ -165,7 +165,7 @@ async def list_sessions(
                 name=app_row["name"] if app_row else None,
                 model=app_row["model"] if app_row else None,
                 project_id=app_row["project_id"] if app_row else None,
-                created_at=parse_app_datetime(app_row["created_at"])
+                created_at=parse_app_datetime(app_row.get("created_at"))
                 if app_row
                 else None,
                 updated_at=updated_at,

@@ -1,7 +1,8 @@
 /**
  * The session page's Chat tab, rendering the conversation from `useMessages`,
  * one bubble per message with its parts rendered as text, a tool-call/run-ref
- * pill, a change-card summary line, or a figure.
+ * pill, a change-card summary line, or a labelled pill for a chart, report,
+ * ask or answer part.
  */
 import { Badge } from "@/components/ui/badge"
 import type { AgentMessage, MessagePart } from "@/lib/api/queries"
@@ -16,7 +17,7 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7)
 }
 
-function PartView({ sessionId, part }: { sessionId: string; part: MessagePart }) {
+function PartView({ part }: { part: MessagePart }) {
   switch (part.type) {
     case "text":
       return part.text ? <p className="text-sm whitespace-pre-wrap">{part.text}</p> : null
@@ -34,28 +35,30 @@ function PartView({ sessionId, part }: { sessionId: string; part: MessagePart })
           {shortSha(part.to_tree)}
         </p>
       )
-    case "custom-figure":
+    case "chart":
+    case "chart-ref":
       return (
         <Badge variant="outline" className="w-fit">
-          chart: {part.title}
+          {part.type}: {part.title}
         </Badge>
       )
-    case "figure":
-      return part.media_type.startsWith("image/") ? (
-        <img
-          src={`/api/sessions/${sessionId}/figures/${part.figure_id}`}
-          alt={part.name}
-          className="max-w-full rounded-md border border-border"
-        />
-      ) : (
-        <a
-          href={`/api/sessions/${sessionId}/figures/${part.figure_id}`}
-          target="_blank"
-          rel="noreferrer"
-          className="w-fit text-sm underline underline-offset-2"
-        >
-          {part.name}
-        </a>
+    case "report-ref":
+      return (
+        <Badge variant="outline" className="w-fit">
+          report: {part.name}
+        </Badge>
+      )
+    case "ask":
+      return (
+        <Badge variant="outline" className="w-fit">
+          ask: {part.questions.length} question{part.questions.length === 1 ? "" : "s"}
+        </Badge>
+      )
+    case "answer":
+      return (
+        <Badge variant="outline" className="w-fit">
+          answer: {part.key} = {part.values.join(", ")}
+        </Badge>
       )
     default:
       return null
@@ -95,7 +98,7 @@ export function ChatTab({ sessionId }: ChatTabProps) {
             >
               {message.role === "event" && <span className="text-xs font-medium">resume</span>}
               {message.parts.map((part, i) => (
-                <PartView key={i} sessionId={sessionId} part={part} />
+                <PartView key={i} part={part} />
               ))}
             </div>
             <StatusChip status={message.status} />

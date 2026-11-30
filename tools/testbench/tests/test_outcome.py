@@ -7,10 +7,10 @@ from uuid import uuid4
 
 from testbench.client import TokenTotals
 from testbench.evals.outcome import (
-    CheckRecord,
     Outcome,
     RunRecord,
     Status,
+    StudySnapshot,
     run_cost_eur,
     write_dialog,
     write_outcome,
@@ -42,11 +42,11 @@ def _outcome(**overrides: Any) -> Outcome:
                 run_id=uuid4(), status="complete", verdict="pass", wall_seconds=1.5
             )
         ],
-        "figures": ["fig-1"],
+        "charts": 1,
         "checks": {
-            "scoping": CheckRecord(passed=True, specs=[]),
-            "pre-bundle": CheckRecord(passed=True, specs=[]),
-            "post-oracle": CheckRecord(passed=True, specs=[]),
+            "scoping": StudySnapshot(stage="x"),
+            "pre-bundle": StudySnapshot(stage="x"),
+            "post-oracle": StudySnapshot(stage="x"),
         },
         "closure": "satisfied",
         "post_result_turns": 1,

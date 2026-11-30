@@ -25,7 +25,7 @@ from testbench.evals.personas import load_personas, pick
 from testbench.evals.sim import SimUser
 from testbench.launch import _stop_child
 from tests.conftest import fidelity_model
-from tests.fake_app import FakeApp, FakeTurn
+from tests.fake_app import FakeApp, FakeTurn, chart_ref_part
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -55,7 +55,6 @@ def _bundle_turn() -> FakeTurn:
         text="Bundle ready.",
         tool_calls=["submit_bundle"],
         run_ids=[uuid4()],
-        figure_ids=["fig-1"],
     )
 
 
@@ -285,7 +284,6 @@ def test_run_n1_until_bundle_writes_four_files_and_summary_and_exits_0(
     fake.queue_session_id(session_id)
     turn = _bundle_turn()
     fake.script(session_id, [turn])
-    fake.figures[(session_id, "fig-1")] = b"PNGDATA"
 
     config = _config()
     client = AppClient(config, transport=fake.transport)
@@ -317,7 +315,6 @@ def test_run_n1_until_bundle_writes_four_files_and_summary_and_exits_0(
     assert (interview_dir / "outcome.json").exists()
     assert (interview_dir / "dialog.txt").exists()
     assert (interview_dir / "driver.log").exists()
-    assert (interview_dir / "figures" / "fig-1").read_bytes() == b"PNGDATA"
 
     summary = json.loads((tmp_path / "b1" / "summary.json").read_text())
     assert summary["batch"] == "b1"
@@ -697,17 +694,19 @@ def test_run_concept_persona_writes_turns_metrics_and_report(tmp_path: Path) -> 
     fake = FakeApp()
     session_id = uuid4()
     fake.queue_session_id(session_id)
-    fake.new_project_report_markdown = (
-        '### Merit order\n\ngist\n\n::chart{source="statistics"}\n'
-    )
     report_id = uuid4()
+    fake.reports[report_id] = {
+        "id": str(report_id),
+        "name": "Merit order",
+        "markdown": 'gist\n\n::chart{source="statistics"}\n',
+    }
     fake.script(
         session_id,
         [
             FakeTurn(
                 text="Cheapest plants run first.",
                 tool_calls=["create_figure"],
-                custom_figure_ids=["f1"],
+                charts=[chart_ref_part("f1")],
                 report_ids=[str(report_id)],
             )
         ],
@@ -716,12 +715,6 @@ def test_run_concept_persona_writes_turns_metrics_and_report(tmp_path: Path) -> 
     config = _config()
     client = AppClient(config, transport=fake.transport)
     sim = _scripted_sim(config, ["Why does gas set the price?", "DONE"])
-    project_id = uuid4()
-    fake.project_figures[(project_id, "f1")] = {
-        "meta": {"title": "Merit order", "kind": "bars"},
-        "figure": {"option": {"series": [{"name": "cost", "data": [1, 2]}]}},
-    }
-
     rc = main(
         [
             "evals",
@@ -745,15 +738,16 @@ def test_run_concept_persona_writes_turns_metrics_and_report(tmp_path: Path) -> 
     assert outcome["kind"] == "concept"
     assert outcome["status"] == "complete"
     assert outcome["seeded"] is False
-    assert outcome["report_id"] == str(next(iter(fake.project_reports.values())))
+    assert outcome["report_ids"] == [str(report_id)]
+    assert outcome["charts"] == 1
     assert outcome["metrics"]["tool_calls"] == {"create_figure": 1}
     assert outcome["metrics"]["report_charts"] == 1
     assert outcome["metrics"]["must_not_hits"] == []
     turns = (interview_dir / "dialog.jsonl").read_text().splitlines()
     assert len(turns) == 1
-    assert json.loads(turns[0])["custom_figure_ids"] == ["f1"]
+    assert json.loads(turns[0])["charts"] == 1
     assert (
-        (interview_dir / "project_report.md").read_text().startswith("### Merit order")
+        (interview_dir / "project_report.md").read_text().startswith("## Merit order")
     )
     assert (tmp_path / "b5" / "manifest.json").exists()
     index = (tmp_path / "b5" / "index.html").read_text()

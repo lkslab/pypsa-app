@@ -25,7 +25,6 @@ from testbench.evals.budget import Budget
 from testbench.evals.capability import build_capability_sheet, tile_seeds
 from testbench.evals.chat import ChatInterview
 from testbench.evals.digest import build as build_digest
-from testbench.evals.evidence import figure_digest
 from testbench.evals.fidelity import Fidelity, FidelityJudge
 from testbench.evals.grading import grade, observe, passed
 from testbench.evals.instance import (
@@ -250,18 +249,6 @@ def _build_interview(
     )
 
 
-def _write_digests(interview_dir: Path) -> None:
-    """One `digest.json` beside every saved figure bundle."""
-    for figure_path in interview_dir.glob("figures/*/figure.json"):
-        try:
-            digest = figure_digest(json.loads(figure_path.read_text()))
-        except (ValueError, TypeError):
-            continue
-        (figure_path.parent / "digest.json").write_text(
-            digest.model_dump_json(indent=2) + "\n"
-        )
-
-
 def _review_scores(review: Review) -> ReviewScores:
     mean = sum(review.scores.values()) / len(review.scores) if review.scores else 0.0
     return ReviewScores(goal_met=review.goal_met, mean=round(mean, 2))
@@ -356,10 +343,8 @@ async def _persist(
     write_dialog(interview_dir, interview.dialog)
     write_turns(interview_dir, interview.turns)
     await interview.save_evidence(interview_dir)
-    _write_digests(interview_dir)
     report_path = interview_dir / "project_report.md"
     report = report_path.read_text() if report_path.is_file() else None
-    outcome.report_id = interview._report_id  # noqa: SLF001 - refreshed by save_evidence
     outcome.metrics = compute_metrics(
         interview.persona,
         interview.turns,
@@ -599,9 +584,7 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
         if plan.review and not (plan.results_dir / _CAPABILITY).is_file():
             try:
                 probe = await active.create_project(f"eval-{plan.batch}-capability")
-                sheet = await build_capability_sheet(
-                    active, probe, config.app_repo_path
-                )
+                sheet = await build_capability_sheet(active, probe)
             except AppError as exc:
                 print(f"capability sheet skipped: {exc}", file=sys.stderr)  # noqa: T201, operator-facing note
             else:

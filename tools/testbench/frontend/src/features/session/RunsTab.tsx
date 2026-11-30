@@ -1,7 +1,7 @@
 /**
  * The session page's Runs & figures tab, showing the turns' run refs as a
  * status table (a run's message link selects that turn, back on the page's
- * shared `selectedTurn` state) and their stored figures as a preview grid.
+ * shared `selectedTurn` state) and the charts they placed as a title-and-source grid.
  */
 import { Badge } from "@/components/ui/badge"
 import type { SessionFigure, SessionRun } from "@/lib/api/client"
@@ -28,23 +28,13 @@ function runStatusLabel(status: string | null): string {
   return RUN_STATUS_LABEL[status] ?? status
 }
 
-function FigureTile({ sessionId, figure }: { sessionId: string; figure: SessionFigure }) {
-  const src = `/api/sessions/${sessionId}/figures/${figure.figure_id}`
+function FigureTile({ figure }: { figure: SessionFigure }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
-      {figure.href ? (
-        <a href={figure.href} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-2">
-          open chart in the app
-        </a>
-      ) : figure.media_type.startsWith("image/") ? (
-        <img src={src} alt={figure.name} className="aspect-video w-full rounded-md object-cover" />
-      ) : (
-        <a href={src} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-2">
-          {figure.name}
-        </a>
-      )}
-      <span className="text-sm font-medium">{figure.name}</span>
-      {figure.caption && <span className="text-xs text-muted-foreground">{figure.caption}</span>}
+      <span className="text-sm font-medium">{figure.title}</span>
+      <span className="font-mono text-xs text-muted-foreground">
+        {figure.kind}: {figure.source}
+      </span>
     </div>
   )
 }
@@ -88,11 +78,11 @@ export function RunsTab({ sessionId, onSelectTurn }: RunsTabProps) {
         </table>
       )}
       {!figures || figures.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No figures yet.</p>
+        <p className="text-sm text-muted-foreground">No charts yet.</p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {figures.map((figure) => (
-            <FigureTile key={figure.figure_id} sessionId={sessionId} figure={figure} />
+          {figures.map((figure, i) => (
+            <FigureTile key={`${figure.message_id}-${figure.kind}-${figure.source}-${i}`} figure={figure} />
           ))}
         </div>
       )}

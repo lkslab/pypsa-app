@@ -1,4 +1,4 @@
-"""In-memory stand-in for pypsa-app's session/turn/SSE protocol.
+"""In-memory stand-in for pypsa-app's session and turn API.
 
 Plugs into httpx.MockTransport via ``FakeApp().transport``.
 """
@@ -9,6 +9,7 @@ import asyncio
 import json
 import re
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -27,44 +28,28 @@ _WORKFLOW = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/workflow$")
 _SESSIONS = re.compile(r"^/api/v1/agent/sessions/$")
 _MESSAGES = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/messages$")
 _FORK = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/fork$")
-_EVENTS = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/events$")
-_ARTIFACT_CHECK = re.compile(
-    r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/artifacts/check$"
-)
-_ARTIFACT = re.compile(
-    r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/artifacts/(?P<name>.+)$"
-)
-_FIGURE = re.compile(
-    r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/figures/(?P<fid>.+)$"
+_STREAM = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/stream$")
+_STUDY = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/study$")
+_BOARD = re.compile(
+    r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/boards/(?P<kind>[^/]+)$"
 )
 _RUN = re.compile(r"^/api/v1/runs/(?P<rid>[0-9a-fA-F-]{36})$")
 _RUN_CONFIG = re.compile(r"^/api/v1/runs/(?P<rid>[0-9a-fA-F-]{36})/config$")
 _ADMIN_SESSIONS = re.compile(r"^/api/v1/admin/sessions$")
 _SESSION = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})$")
-_CALL = re.compile(
-    r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/calls/(?P<cid>[^/]+)$"
-)
-_TOOLS = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/tools$")
-_SUBAGENTS = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/subagents$")
-_KNOWLEDGE = re.compile(
-    r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/knowledge/(?P<path>.+)$"
-)
 _LLM_SETTINGS = re.compile(r"^/api/v1/settings/agent-llm$")
 _MODEL_SETTINGS = re.compile(r"^/api/v1/settings/agent-models$")
 _REPORTS = re.compile(r"^/api/v1/reports/$")
 _REPORT = re.compile(r"^/api/v1/reports/(?P<rid>[0-9a-fA-F-]{36})$")
-_PROJECT_REPORT = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/report$")
-_PROJECT_FIGURES = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/figures$")
-_PROJECT_FIGURE_FILE = re.compile(
-    r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/figures/(?P<fid>[^/]+)/"
-    r"(?P<file>figure\.json|meta\.json)$"
+_NETWORKS_UPLOAD = re.compile(
+    r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/networks/upload$"
 )
-_NETWORKS = re.compile(r"^/api/v1/networks/$")
-_TASK_STATUS = re.compile(r"^/api/v1/tasks/status/(?P<tid>[^/]+)$")
+_NETWORKS = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/networks$")
+_TOPICS = re.compile(r"^/api/v1/agent/topics$")
 
+_OPEN = frozenset({"queued", "streaming"})
 _COOKIE = "pypsa_session=fake-session-id; Path=/"
 _DEFAULT_SESSION_NAME = "New session"
-_DEFAULT_FIGURE_CONTENT_TYPE = "image/png"
 
 
 @dataclass
@@ -73,17 +58,20 @@ class FakeTurn:
 
     An ordinary turn is consumed by the next ``send()``. One with ``event``
     set is injected instead as an event row plus a paired assistant row on
-    the next messages listing, the way tests script a resume.
+    the next session view, the way tests script a resume.
     """
 
     text: str
     tool_calls: list[str] = field(default_factory=list)
     run_ids: list[UUID] = field(default_factory=list)
-    figure_ids: list[str] = field(default_factory=list)
-    # Project figure bundles the turn drew (`custom-figure` parts) and the
-    # reports it wrote to (`report-ref` parts).
-    custom_figure_ids: list[str] = field(default_factory=list)
+    # The `chart` and `chart-ref` parts the turn placed, built with
+    # `chart_part` and `chart_ref_part`, and the reports it wrote to
+    # (`report-ref` parts).
+    charts: list[dict[str, Any]] = field(default_factory=list)
     report_ids: list[str] = field(default_factory=list)
+    # Polls of the session view the reply stays `queued` (empty) for before it
+    # takes this turn's status and parts.
+    queued_polls: int = 0
     status: str = "complete"
     event: str | None = None
     tokens: TokenTotals = field(default_factory=TokenTotals)
@@ -94,13 +82,43 @@ class FakeTurn:
     tool_summaries: dict[str, str] = field(default_factory=dict)
 
 
-@dataclass
-class FakeCheck:
-    """One scripted artifacts/check verdict. Findings are (level, code, msg)."""
+def chart_part(
+    *, title: str = "chart", source: str = "dispatch", project_id: UUID | None = None
+) -> dict[str, Any]:
+    """A `ChartPart` as main stores it: the inline `ChartDefinition`, a dispatch
+    chart by default."""
+    return {
+        "type": "chart",
+        "project_id": str(project_id or UUID(int=0)),
+        "definition": {
+            "source": source,
+            "form": "storage",
+            "networks": ["network.nc"],
+            "query": {},
+        },
+        "title": title,
+        "directive": f'::chart{{source="{source}"}}',
+    }
 
-    passed: bool
-    specs_findings: list[tuple[str, str, str]] = field(default_factory=list)
-    run_prefixes: list[str] = field(default_factory=list)
+
+def chart_ref_part(
+    entry_id: str,
+    *,
+    title: str = "chart",
+    scope_kind: str = "network",
+    scope_id: str = "network.nc",
+    project_id: UUID | None = None,
+) -> dict[str, Any]:
+    """A `ChartRefPart`: a figure placed on a board, resolved through the board."""
+    return {
+        "type": "chart-ref",
+        "project_id": str(project_id or UUID(int=0)),
+        "scope_kind": scope_kind,
+        "scope_id": scope_id,
+        "entry_id": entry_id,
+        "title": title,
+        "gist": None,
+    }
 
 
 _FAKE_SUBMIT_BUNDLE_SUCCESS_SUMMARY = (
@@ -138,27 +156,7 @@ def _turn_parts(turn: FakeTurn, text: str) -> list[dict[str, Any]]:
         {"type": "run-ref", "run_id": str(run_id), "name": "run"}
         for run_id in turn.run_ids
     )
-    parts.extend(
-        {
-            "type": "figure",
-            "figure_id": figure_id,
-            "name": "figure",
-            "caption": "",
-            "media_type": "image/png",
-            "interactive_id": "",
-        }
-        for figure_id in turn.figure_ids
-    )
-    parts.extend(
-        {
-            "type": "custom-figure",
-            "figure_id": figure_id,
-            "project_id": str(UUID(int=0)),
-            "title": "chart",
-            "directive": f'::figure{{id="{figure_id}"}}',
-        }
-        for figure_id in turn.custom_figure_ids
-    )
+    parts.extend(turn.charts)
     parts.extend(
         {"type": "report-ref", "report_id": report_id, "name": "Project report"}
         for report_id in turn.report_ids
@@ -174,38 +172,46 @@ def _message_row(
     return {
         "id": str(uuid4()),
         "role": role,
+        "prompt_id": None,
         "status": turn.status,
+        "failure": None,
+        "parts_seq": "0-0",
+        "active": True,
         "parts": {"version": 1, "parts": _turn_parts(turn, row_text)},
         # Naive, no offset - matches the real app's stripped-tzinfo ORM serialization.
         "created_at": "2024-01-01T00:00:00.000000",
+        "completed_at": None,
         "input_tokens": turn.tokens.input,
         "output_tokens": turn.tokens.output,
         "cache_read_tokens": turn.tokens.cache_read,
         "cache_write_tokens": turn.tokens.cache_write,
+        "rating": None,
+        "version_index": None,
+        "version_count": None,
     }
 
 
-def _sse_frames(turn: FakeTurn) -> list[tuple[str, dict[str, Any]]]:
-    """The wire frames a real turn streams: text, tool calls, usage, done, card."""
-    frames: list[tuple[str, dict[str, Any]]] = [("text-delta", {"delta": turn.text})]
-    frames.extend(
-        ("tool-call", {"id": str(uuid4()), "name": name, "args": {}})
-        for name in turn.tool_calls
-    )
-    frames.append(
-        (
-            "usage",
-            {
-                "input_tokens": turn.tokens.input,
-                "output_tokens": turn.tokens.output,
-                "cache_read_tokens": turn.tokens.cache_read,
-                "cache_write_tokens": turn.tokens.cache_write,
-            },
-        )
-    )
-    frames.append(("done", {}))
-    frames.append(("change-card", {"files": [], "from_tree": "a", "to_tree": "b"}))
-    return frames
+class _FrameStream(httpx.AsyncByteStream):
+    """An open session stream: yields frames as the fake logs them, forever."""
+
+    def __init__(self, fake: FakeApp, session_id: UUID, cursor: int) -> None:
+        self._fake = fake
+        self._session_id = session_id
+        self._cursor = cursor
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        sent = 0
+        while True:
+            log = self._fake._frames.get(self._session_id, [])
+            if self._cursor >= len(log):
+                await asyncio.sleep(0.005)
+                continue
+            if sent and self._session_id in self._fake._fail_stream:
+                raise httpx.ReadError("FakeApp: stream dropped")
+            frame = log[self._cursor]
+            self._cursor += 1
+            sent += 1
+            yield f"event: {frame['event']}\ndata: {json.dumps(frame)}\n\n".encode()
 
 
 class FakeApp:
@@ -238,38 +244,41 @@ class FakeApp:
         self._queued_session_ids: list[UUID] = []
         self.messages: dict[UUID, list[dict[str, Any]]] = {}
         self.unreachable = False
-        self._mid_stream_failures: set[UUID] = set()
-        self._mid_stream_failure_messages: set[UUID] = set()
         self.scripts: dict[UUID, list[FakeTurn]] = {}
         self._pending_resumes: dict[UUID, list[FakeTurn]] = {}
-        self._frames: dict[UUID, list[tuple[str, dict[str, Any]]]] = {}
+        # A reply held queued: message id to (view polls left, its final row).
+        self._held: dict[str, tuple[int, dict[str, Any]]] = {}
         self._hang_next: set[UUID] = set()
         self.hung_messages: set[UUID] = set()
-        self.artifacts: dict[tuple[UUID, str], str] = {}
-        self.checks: dict[str, FakeCheck] = {}
-        self.check_errors: dict[str, tuple[int, str]] = {}
+        # A session's open `StudyView` (stage, specs, bundle, review ...);
+        # absent means no study yet.
+        self.studies: dict[UUID, dict[str, Any]] = {}
+        # The session log: every `WireFrame` a post produced, in order. A
+        # stream starts after the frames present when it opened.
+        self._frames: dict[UUID, list[dict[str, Any]]] = {}
+        # Frames of other messages slipped in around the next turn's own.
+        self._noise: dict[UUID, tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {}
+        self._fail_stream: set[UUID] = set()
         self.runs: dict[UUID, str] = {}
         # A run's config snapshot; a bundle run keeps none, so absent is a 404.
         self.run_configs: dict[UUID, str] = {}
-        self.figures: dict[tuple[UUID, str], bytes] = {}
         # Phase-0 additions: the routes a persona driver and the evidence
         # writer use beyond the turn protocol.
         self.llm_settings: dict[str, Any] = {}
         self.model_patches: list[dict[str, Any]] = []
         self.reports: dict[UUID, dict[str, Any]] = {}
-        # Each project's Project report id, made on its first read with
-        # `new_project_report_markdown` as its content.
-        self.project_reports: dict[UUID, UUID] = {}
-        self.new_project_report_markdown = ""
-        self.project_figures: dict[tuple[UUID, str], dict[str, Any]] = {}
-        self.calls_detail: dict[str, dict[str, Any]] = {}
-        self.tools: list[dict[str, Any]] = []
-        self.subagents: list[dict[str, Any]] = []
-        self.knowledge: dict[str, dict[str, Any]] = {}
+        # Boards by (scope kind, scope id): their `BoardFigure` rows.
+        self.boards: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        # `TopicTile` rows `GET agent/topics` serves.
+        self.topics: list[dict[str, Any]] = []
         self.uploads: list[tuple[UUID, str, int]] = []
-        self.task_polls_needed: int = 0
-        self._task_polls_seen: dict[str, int] = {}
-        self.failing_tasks: set[str] = set()
+        # Each project's `NetworkEntry` rows, by file stem.
+        self.networks: dict[UUID, dict[str, dict[str, Any]]] = {}
+        # Listings an upload stays `converting` for before it is `ready`.
+        self.network_polls_needed: int = 0
+        self._network_polls_seen: dict[tuple[UUID, str], int] = {}
+        # File stem to the error its conversion fails with.
+        self.failing_networks: dict[str, str] = {}
         # Uploads refused with the task backend's boot-time 503 before one
         # is accepted, as a just-launched app does.
         self.uploads_starting = 0
@@ -311,13 +320,23 @@ class FakeApp:
         self.workflow_polls_needed[project_id] = polls
 
     def hang_next_events(self, session_id: UUID) -> None:
-        """Make the next `send()` in this session stream forever."""
+        """Make the next `send()` in this session stay `streaming` forever."""
         self._hang_next.add(session_id)
 
     def fail_mid_stream(self, session_id: UUID) -> None:
-        """Make the next `send()` in this session stream one frame, then break
-        the connection - simulating an app restart mid-turn."""
-        self._mid_stream_failures.add(session_id)
+        """Make the session stream drop its connection after its first frame."""
+        self._fail_stream.add(session_id)
+
+    def frame_noise(
+        self,
+        session_id: UUID,
+        *,
+        before: list[dict[str, Any]] | None = None,
+        after: list[dict[str, Any]] | None = None,
+    ) -> None:
+        """Put frames around the next turn's own in the session log, the way
+        another message's frames share the one session stream."""
+        self._noise[session_id] = (before or [], after or [])
 
     def set_run_status(self, run_id: UUID, status: str) -> None:
         """Make `run_id`'s run detail endpoint report `status`."""
@@ -358,27 +377,17 @@ class FakeApp:
                 return self._create_session(request)
             if method == "GET":
                 return self._list_sessions()
-        if match := _MESSAGES.match(path):
-            session_id = UUID(match.group("sid"))
-            if method == "POST":
-                return self._post_message(session_id, request)
-            if method == "GET":
-                return self._list_messages(session_id)
-        if match := _FORK.match(path):
-            if method == "POST":
-                return self._fork_session(UUID(match.group("sid")))
-        if match := _EVENTS.match(path):
-            session_id = UUID(match.group("sid"))
-            message_id = UUID(request.url.params["message"])
-            return self._events(session_id, message_id)
-        if match := _ARTIFACT_CHECK.match(path):
-            session_id = UUID(match.group("sid"))
-            stage = request.url.params.get("stage", "scoping")
-            return self._check(session_id, stage)
-        if match := _ARTIFACT.match(path):
-            return self._artifact(UUID(match.group("sid")), match.group("name"))
-        if match := _FIGURE.match(path):
-            return self._figure(UUID(match.group("sid")), match.group("fid"))
+        if method == "POST" and (match := _MESSAGES.match(path)):
+            return self._post_message(UUID(match.group("sid")), request)
+        if method == "POST" and (match := _FORK.match(path)):
+            return self._fork_session(UUID(match.group("sid")))
+        if method == "GET" and (match := _STREAM.match(path)):
+            return self._stream(UUID(match.group("sid")))
+        if method == "GET" and (match := _STUDY.match(path)):
+            study = self.studies.get(UUID(match.group("sid")))
+            return httpx.Response(200, json={"study": study})
+        if method == "GET" and (match := _BOARD.match(path)):
+            return self._board(match.group("kind"), request)
         if match := _RUN.match(path):
             return self._run_status(UUID(match.group("rid")))
         if match := _RUN_CONFIG.match(path):
@@ -386,19 +395,10 @@ class FakeApp:
             if config is None:
                 return httpx.Response(404, json={"detail": "No config snapshot"})
             return httpx.Response(200, text=config)
-        if match := _SESSION.match(path):
+        if method == "GET" and (match := _SESSION.match(path)):
             return self._get_session(UUID(match.group("sid")))
-        if match := _CALL.match(path):
-            return self._call(match.group("cid"))
-        if _TOOLS.match(path):
-            return httpx.Response(200, json=self.tools)
-        if _SUBAGENTS.match(path):
-            return httpx.Response(200, json=self.subagents)
-        if match := _KNOWLEDGE.match(path):
-            doc = self.knowledge.get(match.group("path"))
-            if doc is None:
-                return httpx.Response(404, json={"detail": "unknown document"})
-            return httpx.Response(200, json=doc)
+        if method == "GET" and _TOPICS.match(path):
+            return httpx.Response(200, json=self.topics)
         if method == "PUT" and _LLM_SETTINGS.match(path):
             return self._put_llm_settings(request)
         if method == "PATCH" and _MODEL_SETTINGS.match(path):
@@ -412,18 +412,10 @@ class FakeApp:
             if method == "PUT":
                 return self._update_report(UUID(match.group("rid")), request)
             return self._get_report(UUID(match.group("rid")))
-        if method == "GET" and (match := _PROJECT_REPORT.match(path)):
-            return self._get_project_report(UUID(match.group("pid")))
-        if match := _PROJECT_FIGURES.match(path):
-            return self._list_project_figures(UUID(match.group("pid")))
-        if match := _PROJECT_FIGURE_FILE.match(path):
-            return self._project_figure_file(
-                UUID(match.group("pid")), match.group("fid"), match.group("file")
-            )
-        if method == "POST" and _NETWORKS.match(path):
-            return self._upload_network(request)
-        if match := _TASK_STATUS.match(path):
-            return self._task_status(match.group("tid"))
+        if method == "POST" and (match := _NETWORKS_UPLOAD.match(path)):
+            return self._upload_network(UUID(match.group("pid")), request)
+        if method == "GET" and (match := _NETWORKS.match(path)):
+            return self._list_networks(UUID(match.group("pid")))
 
         msg = f"FakeApp: unhandled request {method} {path}"
         raise AssertionError(msg)
@@ -512,17 +504,13 @@ class FakeApp:
             "id": str(session_id),
             "name": body.get("name", _DEFAULT_SESSION_NAME),
             "model": self.session_model or body.get("model"),
+            "skills": [],
             "project_id": body.get("project_id"),
-            "instructions": body.get("instructions"),
-            # The app still accepts the field; the harness never sends it.
-            "study_type": body.get("study_type"),
             "created_at": created_at,
             "updated_at": created_at,
-            "monitors": [],
-            "live_message_id": None,
         }
         self.session_records[session_id] = record
-        return httpx.Response(201, json=record)
+        return httpx.Response(201, json=self._view(session_id))
 
     def _fork_session(self, session_id: UUID) -> httpx.Response:
         source = self.session_records.get(session_id)
@@ -539,20 +527,27 @@ class FakeApp:
         )
         self.sessions.add(new_id)
         self.messages[new_id] = []
-        record = {
+        self.session_records[new_id] = {
             **source,
             "id": str(new_id),
             "project_id": str(project_id),
-            "monitors": [],
-            "live_message_id": None,
         }
-        self.session_records[new_id] = record
         return httpx.Response(
-            201, json={"session": record, "project": project, "message_id": None}
+            201,
+            json={
+                "session": self._view(new_id),
+                "project": project,
+                "message_id": None,
+            },
         )
 
     def _list_sessions(self) -> httpx.Response:
-        return httpx.Response(200, json=list(self.session_records.values()))
+        keys = ("id", "name", "project_id", "model", "updated_at")
+        rows = [
+            {key: record[key] for key in keys}
+            for record in self.session_records.values()
+        ]
+        return httpx.Response(200, json=rows)
 
     def add_foreign_session(
         self, name: str = "someone else's", project_id: UUID | None = None
@@ -577,7 +572,10 @@ class FakeApp:
         if not self.admin:
             return httpx.Response(403, json={"detail": "Admin access required"})
         rows = [
-            {**record, "user_id": str(uuid4())}
+            {
+                **{k: v for k, v in record.items() if k != "skills"},
+                "user_id": str(uuid4()),
+            }
             for record in self.session_records.values()
         ] + list(self.foreign_sessions.values())
         offset = int(request.url.params.get("offset", 0))
@@ -598,7 +596,7 @@ class FakeApp:
 
     def _post_message(self, session_id: UUID, request: httpx.Request) -> httpx.Response:
         if self._live_message_id(session_id) is not None:
-            # The real app's partial unique index: one streaming row per session.
+            # The real app's partial unique index: one open row per session.
             return httpx.Response(409, json={"detail": "A turn is already in progress"})
         body = json.loads(request.content)
         user_turn = FakeTurn(text=str(body["content"]))
@@ -606,22 +604,12 @@ class FakeApp:
 
         if session_id in self._hang_next:
             self._hang_next.discard(session_id)
-            message_id = uuid4()
-            self.hung_messages.add(message_id)
-            self.messages[session_id].append(
-                {
-                    "id": str(message_id),
-                    "role": "assistant",
-                    "status": "streaming",
-                    "parts": {"version": 1, "parts": []},
-                    "created_at": "2024-01-01T00:00:00.000000",
-                    "input_tokens": None,
-                    "output_tokens": None,
-                    "cache_read_tokens": None,
-                    "cache_write_tokens": None,
-                }
-            )
-            return httpx.Response(200, json={"message_id": str(message_id)})
+            hung = _message_row("assistant", FakeTurn(text="", status="streaming"))
+            hung["parts"] = {"version": 1, "parts": []}
+            self.hung_messages.add(UUID(hung["id"]))
+            self.messages[session_id].append(hung)
+            self._log_turn(session_id, hung, hung)
+            return httpx.Response(200, json={"message_id": hung["id"]})
 
         queue = self.scripts.get(session_id, [])
         if not queue:
@@ -629,114 +617,87 @@ class FakeApp:
             raise AssertionError(msg)
         turn = queue.pop(0)
         row = _message_row("assistant", turn)
+        self._log_turn(session_id, row, dict(row))
+        if turn.queued_polls > 0:
+            self._held[row["id"]] = (turn.queued_polls, dict(row))
+            row["status"] = "queued"
+            row["parts"] = {"version": 1, "parts": []}
         self.messages[session_id].append(row)
-        message_id = UUID(row["id"])
-        self._frames[message_id] = _sse_frames(turn)
-        if session_id in self._mid_stream_failures:
-            self._mid_stream_failures.discard(session_id)
-            self._mid_stream_failure_messages.add(message_id)
-        return httpx.Response(200, json={"message_id": str(message_id)})
+        return httpx.Response(200, json={"message_id": row["id"]})
 
-    def _list_messages(self, session_id: UUID) -> httpx.Response:
-        """List messages, first materializing any resume scripted since last call."""
-        if session_id in self.foreign_sessions:
+    def _log_turn(
+        self, session_id: UUID, row: dict[str, Any], final: dict[str, Any]
+    ) -> None:
+        """Append the frames of the turn of assistant row `row`."""
+        message_id = row["id"]
+        before, after = self._noise.pop(session_id, ([], []))
+        log = self._frames.setdefault(session_id, [])
+        log.extend(before)
+        log.append({"event": "message", "message": {**row, "status": "queued"}})
+        log.append({"event": "message", "message": {**row, "status": "streaming"}})
+        if final is not row or row["status"] != "streaming":
+            for index, part in enumerate(final["parts"]["parts"]):
+                if part["type"] == "text":
+                    log.append(
+                        {
+                            "event": "text-delta",
+                            "message_id": message_id,
+                            "delta": part["text"],
+                        }
+                    )
+                    continue
+                log.append(
+                    {
+                        "event": "part",
+                        "message_id": message_id,
+                        "index": index,
+                        "part": part,
+                    }
+                )
+                if part["type"] == "tool-call":
+                    log.append(
+                        {
+                            "event": "tool-result",
+                            "message_id": message_id,
+                            "id": part["id"],
+                            "summary": part["summary"],
+                            "touched": [],
+                        }
+                    )
+            log.append({"event": "message", "message": final})
+        log.extend(after)
+
+    def _stream(self, session_id: UUID) -> httpx.Response:
+        """The session stream, from the frames logged by now onwards."""
+        if session_id not in self.session_records:
             return httpx.Response(404, json={"detail": "Session not found"})
-        pending = self._pending_resumes.pop(session_id, [])
-        for turn in pending:
+        cursor = len(self._frames.get(session_id, []))
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=_FrameStream(self, session_id, cursor),
+        )
+
+    def _release_resumes(self, session_id: UUID) -> None:
+        """Materialize any resume scripted since the last view."""
+        for turn in self._pending_resumes.pop(session_id, []):
             assert turn.event is not None, "only an event-turn belongs here"
             rows = self.messages.setdefault(session_id, [])
             rows.append(_message_row("event", turn, text=turn.event))
             rows.append(_message_row("assistant", turn))
-        return httpx.Response(200, json=self.messages.get(session_id, []))
 
-    def _events(self, session_id: UUID, message_id: UUID) -> httpx.Response:
-        if message_id in self.hung_messages:
-
-            async def _hang() -> AsyncIterator[bytes]:
-                await asyncio.sleep(3600)
-                yield b""  # pragma: no cover (never reached)
-
-            return httpx.Response(200, content=_hang())
-
-        if message_id not in self._frames:
-            if self._settled_row(session_id, message_id):
-                # A finished turn whose buffer is gone: the real route answers
-                # a bare `done` and closes.
-
-                async def _bare_done() -> AsyncIterator[bytes]:
-                    yield b"event: done\ndata: {}\n\n"
-
-                return httpx.Response(200, content=_bare_done())
-
-            # A real, unread stream, not the `json=` shortcut's eagerly-read
-            # bytes, so a client that inspects the body before reading it
-            # sees the same ResponseNotRead a real streamed error would raise.
-            async def _not_found() -> AsyncIterator[bytes]:
-                yield json.dumps({"detail": "Message not found"}).encode()
-
-            return httpx.Response(404, content=_not_found())
-        frames = self._frames[message_id]
-
-        if message_id in self._mid_stream_failure_messages:
-            self._mid_stream_failure_messages.discard(message_id)
-
-            async def _break_mid_stream() -> AsyncIterator[bytes]:
-                first_event, first_data = frames[0]
-                payload = f"event: {first_event}\ndata: {json.dumps(first_data)}\n\n"
-                yield payload.encode()
-                msg = "FakeApp: simulated mid-stream failure"
-                raise httpx.ReadError(msg)
-
-            return httpx.Response(200, content=_break_mid_stream())
-
-        async def _replay() -> AsyncIterator[bytes]:
-            for event, data in frames:
-                yield f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
-
-        return httpx.Response(200, content=_replay())
-
-    def _check(self, session_id: UUID, stage: str) -> httpx.Response:
-        if stage in self.check_errors:
-            status, detail = self.check_errors[stage]
-            return httpx.Response(status, json={"detail": detail})
-        scripted = self.checks.get(stage, FakeCheck(passed=True))
-
-        def verdict(
-            checker: str, findings: list[tuple[str, str, str]]
-        ) -> dict[str, Any]:
-            return {
-                "checker": checker,
-                "findings": [
-                    {"level": level, "code": code, "msg": msg}
-                    for level, code, msg in findings
-                ],
-            }
-
-        return httpx.Response(
-            200,
-            json={
-                "stage": stage,
-                "run_prefixes": scripted.run_prefixes,
-                "specs": verdict("specs", scripted.specs_findings),
-                "passed": scripted.passed,
-            },
-        )
-
-    def _artifact(self, session_id: UUID, name: str) -> httpx.Response:
-        content = self.artifacts.get((session_id, name))
-        if content is None:
-            return httpx.Response(404, json={"detail": f"{name} does not exist yet"})
-        return httpx.Response(200, json={"name": name, "content": content})
-
-    def _figure(self, session_id: UUID, figure_id: str) -> httpx.Response:
-        content = self.figures.get((session_id, figure_id))
-        if content is None:
-            return httpx.Response(404, json={"detail": "Figure not found"})
-        return httpx.Response(
-            200,
-            content=content,
-            headers={"content-type": _DEFAULT_FIGURE_CONTENT_TYPE},
-        )
+    def _age_held(self, session_id: UUID) -> None:
+        """One view poll passed: a held reply moves on once its polls are used."""
+        for row in self.messages.get(session_id, []):
+            held = self._held.get(row["id"])
+            if held is None:
+                continue
+            left, final = held
+            if left > 1:
+                self._held[row["id"]] = (left - 1, final)
+                continue
+            del self._held[row["id"]]
+            row.update(final)
 
     def _run_status(self, run_id: UUID) -> httpx.Response:
         status = self.runs.get(run_id)
@@ -744,15 +705,9 @@ class FakeApp:
             return httpx.Response(404, json={"detail": "Run not found"})
         return httpx.Response(200, json={"id": str(run_id), "status": status})
 
-    def _settled_row(self, session_id: UUID, message_id: UUID) -> bool:
-        return any(
-            row["id"] == str(message_id) and row["status"] != "streaming"
-            for row in self.messages.get(session_id, [])
-        )
-
     def _live_message_id(self, session_id: UUID) -> str | None:
         for row in self.messages.get(session_id, []):
-            if row["role"] == "assistant" and row["status"] == "streaming":
+            if row["role"] == "assistant" and row["status"] in _OPEN:
                 return str(row["id"])
         return None
 
@@ -760,24 +715,29 @@ class FakeApp:
         """Finish a hung streaming row with `turn`'s content, the way a real
         turn ends after the client gave up on its stream."""
         for row in self.messages.get(session_id, []):
-            if row["role"] == "assistant" and row["status"] == "streaming":
+            if row["role"] == "assistant" and row["status"] in _OPEN:
                 row["status"] = turn.status
                 row["parts"] = {"version": 1, "parts": _turn_parts(turn, turn.text)}
                 self.hung_messages.discard(UUID(row["id"]))
                 return
 
-    def _get_session(self, session_id: UUID) -> httpx.Response:
-        record = self.session_records.get(session_id)
-        if record is None:
-            return httpx.Response(404, json={"detail": "Session not found"})
-        record["live_message_id"] = self._live_message_id(session_id)
-        return httpx.Response(200, json=record)
+    def _view(self, session_id: UUID) -> dict[str, Any]:
+        """The `AgentSessionView` body: the session fields, monitors, the active
+        messages and the log head."""
+        return {
+            **self.session_records[session_id],
+            "monitors": [],
+            "messages": [dict(row) for row in self.messages.get(session_id, [])],
+            "seq": "0-0",
+        }
 
-    def _call(self, call_id: str) -> httpx.Response:
-        detail = self.calls_detail.get(call_id)
-        if detail is None:
-            return httpx.Response(404, json={"detail": "Call not found"})
-        return httpx.Response(200, json=detail)
+    def _get_session(self, session_id: UUID) -> httpx.Response:
+        if session_id not in self.session_records:
+            return httpx.Response(404, json={"detail": "Session not found"})
+        self._release_resumes(session_id)
+        view = self._view(session_id)
+        self._age_held(session_id)
+        return httpx.Response(200, json=view)
 
     def _put_llm_settings(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -856,40 +816,55 @@ class FakeApp:
             return httpx.Response(404, json={"detail": "Report not found"})
         return httpx.Response(200, json=record)
 
-    def _get_project_report(self, project_id: UUID) -> httpx.Response:
-        report_id = self.project_reports.get(project_id)
-        if report_id is None:
-            report_id = uuid4()
-            self.project_reports[project_id] = report_id
-            self.reports[report_id] = {
-                "id": str(report_id),
-                "name": "Project report",
-                "project_id": str(project_id),
-                "markdown": self.new_project_report_markdown,
-                "effective_role": "owner",
-                "created_at": "2024-01-01T00:00:00.000000",
-                "updated_at": "2024-01-01T00:00:00.000000",
+    def set_board(
+        self, scope_kind: str, scope_id: str, figures: list[tuple[str, str, str]]
+    ) -> None:
+        """Place (entry id, chart source, title) figures on a board."""
+        self.boards[(scope_kind, scope_id)] = [
+            {
+                "entry_id": entry_id,
+                "slug": None,
+                "definition": {"source": source, "networks": [scope_id], "query": {}},
+                "title": title,
+                "gist": None,
+                "origin": "asked",
             }
-        return httpx.Response(200, json=self.reports[report_id])
-
-    def _list_project_figures(self, project_id: UUID) -> httpx.Response:
-        rows = [
-            {"id": fid, **bundle["meta"]}
-            for (pid, fid), bundle in self.project_figures.items()
-            if pid == project_id
+            for entry_id, source, title in figures
         ]
-        return httpx.Response(200, json=rows)
 
-    def _project_figure_file(
-        self, project_id: UUID, figure_id: str, file: str
+    def _board(self, scope_kind: str, request: httpx.Request) -> httpx.Response:
+        scope_id = request.url.params.get("scope_id", "")
+        return httpx.Response(
+            200,
+            json={
+                "scope_kind": scope_kind,
+                "scope_id": scope_id,
+                "name": scope_id,
+                "version": "1",
+                "figures": self.boards.get((scope_kind, scope_id), []),
+                "hidden": [],
+                "skipped": [],
+            },
+        )
+
+    @staticmethod
+    def _network_entry(name: str, state: str, error: str | None) -> dict[str, Any]:
+        """A `NetworkEntry`: a listing row of a project's networks."""
+        ready = state == "ready"
+        return {
+            "path": f"{name}.nc" if ready else f"uploads/{name}.nc",
+            "state": state,
+            "name": name,
+            "error": error,
+            "run_id": None,
+            "source_path": None,
+            "version": "1" if ready else None,
+            "origin": "upload",
+        }
+
+    def _upload_network(
+        self, project_id: UUID, request: httpx.Request
     ) -> httpx.Response:
-        bundle = self.project_figures.get((project_id, figure_id))
-        if bundle is None:
-            return httpx.Response(404, json={"detail": "Figure not found"})
-        key = "figure" if file == "figure.json" else "meta"
-        return httpx.Response(200, json=bundle[key])
-
-    def _upload_network(self, request: httpx.Request) -> httpx.Response:
         if self.uploads_starting > 0:
             self.uploads_starting -= 1
             return httpx.Response(
@@ -898,47 +873,27 @@ class FakeApp:
         content_type = request.headers.get("content-type", "")
         assert content_type.startswith("multipart/form-data"), content_type
         body = request.content
-        project_match = re.search(rb'name="project_id"\r\n\r\n([0-9a-fA-F-]{36})', body)
         file_match = re.search(rb'name="file"; filename="([^"]+)"', body)
-        assert project_match is not None, body[:200]
         assert file_match is not None, body[:200]
-        task_id = f"task-{uuid4().hex[:8]}"
-        self.uploads.append(
-            (
-                UUID(project_match.group(1).decode()),
-                file_match.group(1).decode(),
-                len(body),
-            )
-        )
-        return httpx.Response(
-            202,
-            json={
-                "task_id": task_id,
-                "status_url": f"/api/v1/tasks/status/{task_id}",
-                "message": "Task queued. Poll status_url for results.",
-            },
-        )
+        filename = file_match.group(1).decode()
+        name = PurePosixPath(filename).stem
+        self.uploads.append((project_id, filename, len(body)))
+        self._network_polls_seen[(project_id, name)] = 0
+        entry = self._network_entry(name, "converting", None)
+        self.networks.setdefault(project_id, {})[name] = entry
+        return httpx.Response(202, json=entry)
 
-    def _task_status(self, task_id: str) -> httpx.Response:
-        seen = self._task_polls_seen.get(task_id, 0)
-        self._task_polls_seen[task_id] = seen + 1
-        if task_id in self.failing_tasks:
-            state, error = "FAILURE", "import failed"
-        elif seen >= self.task_polls_needed:
-            state, error = "SUCCESS", None
-        else:
-            state, error = "PENDING", None
-        return httpx.Response(
-            200,
-            json={
-                "task_id": task_id,
-                "state": state,
-                "message": None,
-                "current": None,
-                "total": None,
-                "result": {"data": {"network_id": str(UUID(int=1))}}
-                if state == "SUCCESS"
-                else None,
-                "error": error,
-            },
-        )
+    def _list_networks(self, project_id: UUID) -> httpx.Response:
+        rows: list[dict[str, Any]] = []
+        for name in self.networks.get(project_id, {}):
+            seen = self._network_polls_seen[(project_id, name)]
+            self._network_polls_seen[(project_id, name)] = seen + 1
+            if name in self.failing_networks:
+                rows.append(
+                    self._network_entry(name, "failed", self.failing_networks[name])
+                )
+            elif seen >= self.network_polls_needed:
+                rows.append(self._network_entry(name, "ready", None))
+            else:
+                rows.append(self._network_entry(name, "converting", None))
+        return httpx.Response(200, json={"data": rows})

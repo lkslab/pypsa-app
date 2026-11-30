@@ -17,7 +17,7 @@ from testbench.evals.metrics import compute_metrics
 from testbench.evals.outcome import read_turns, write_turns
 from testbench.evals.personas import Persona
 from testbench.evals.sim import SimUser
-from tests.fake_app import FakeApp, FakeTurn
+from tests.fake_app import FakeApp, FakeTurn, chart_ref_part
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -96,7 +96,7 @@ async def test_concept_interview_runs_until_done_without_a_workflow() -> None:
             FakeTurn(
                 text="Here is a chart.",
                 tool_calls=["create_figure"],
-                custom_figure_ids=["abc"],
+                charts=[chart_ref_part("abc")],
                 report_ids=["11111111-1111-1111-1111-111111111111"],
             ),
         ],
@@ -110,14 +110,12 @@ async def test_concept_interview_runs_until_done_without_a_workflow() -> None:
     assert outcome.name == "b-concept-merit"
     assert outcome.seeded is False
     assert outcome.turns_used == 2
-    assert outcome.custom_figures == ["abc"]
+    assert outcome.charts == 1
+    assert outcome.report_ids == ["11111111-1111-1111-1111-111111111111"]
     assert outcome.session_id == session_id
     assert fake.workflow_requested == set()
-    session = fake.session_records[session_id]
-    # No tile travels with the session: the opener alone says what the user wants.
-    assert session["study_type"] is None
     assert len(interview.turns) == 2
-    assert interview.turns[1].custom_figure_ids == ["abc"]
+    assert interview.turns[1].charts == 1
     assert interview.dialog[-1] == ("user", "DONE")
 
 
@@ -141,9 +139,57 @@ async def test_network_interview_uploads_the_file_before_the_first_turn(
     assert outcome.seeded is False
     assert len(fake.uploads) == 1
     assert fake.uploads[0][1] == "mini.nc"
-    upload_index = fake.calls.index(("POST", "/api/v1/networks/"))
+    upload_path = next(
+        path
+        for method, path in fake.calls
+        if method == "POST" and path.endswith("/networks/upload")
+    )
+    upload_index = fake.calls.index(("POST", upload_path))
     session_index = fake.calls.index(("POST", "/api/v1/agent/sessions/"))
     assert upload_index < session_index
+
+
+async def test_network_interview_waits_for_the_conversion_before_the_first_turn(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "nets").mkdir()
+    (tmp_path / "nets" / "mini.nc").write_bytes(b"fake")
+    fake = FakeApp()
+    fake.network_polls_needed = 2
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [FakeTurn(text="Your network has 3 buses.")])
+    persona = _persona(kind="network", slug="mini", network="nets/mini.nc")
+    interview = _interview(
+        persona, fake, ["What's in it?", "DONE"], _config(), network_root=tmp_path
+    )
+
+    outcome = await interview.run()
+
+    assert outcome.status == "complete"
+    listings = [c for c in fake.calls if c[1].endswith("/networks") and c[0] == "GET"]
+    assert len(listings) == 3
+    assert fake.calls.index(listings[-1]) < fake.calls.index(
+        ("POST", "/api/v1/agent/sessions/")
+    )
+
+
+async def test_network_interview_ends_infra_naming_a_failed_conversion(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "nets").mkdir()
+    (tmp_path / "nets" / "mini.nc").write_bytes(b"fake")
+    fake = FakeApp()
+    fake.failing_networks["mini"] = "not a PyPSA network"
+    persona = _persona(kind="network", slug="mini", network="nets/mini.nc")
+    interview = _interview(persona, fake, ["hi"], _config(), network_root=tmp_path)
+
+    outcome = await interview.run()
+
+    assert outcome.status == "infra"
+    assert outcome.error is not None
+    assert "not a PyPSA network" in outcome.error
+    assert ("POST", "/api/v1/agent/sessions/") not in fake.calls
 
 
 async def test_network_interview_with_a_missing_file_is_infra(tmp_path: Path) -> None:
@@ -192,14 +238,14 @@ async def test_a_turn_in_progress_is_waited_out_then_the_send_retried() -> None:
     fake.script(session_id, [FakeTurn(text="answer two")])
 
     # Settle the hung row as soon as the 409 path starts waiting on it.
-    original_session = client.session
+    original_live = client.live_message_id
 
-    async def settle_then_read(sid: UUID) -> dict[str, Any]:
-        row = await original_session(sid)
+    async def settle_then_read(sid: UUID) -> UUID | None:
+        live = await original_live(sid)
         fake.settle_hung(sid, FakeTurn(text="answer one, late"))
-        return row
+        return live
 
-    client.session = settle_then_read  # type: ignore[method-assign]
+    client.live_message_id = settle_then_read  # type: ignore[method-assign, assignment]
 
     outcome = await interview.run()
 
@@ -220,14 +266,14 @@ async def test_turn_in_progress_retry_path_sends_again_after_the_live_turn() -> 
     await client.post_message(session_id, "earlier")
     fake.script(session_id, [FakeTurn(text="now answered")])
 
-    original_session = client.session
+    original_live = client.live_message_id
 
-    async def settle_then_read(sid: UUID) -> dict[str, Any]:
-        row = await original_session(sid)
+    async def settle_then_read(sid: UUID) -> UUID | None:
+        live = await original_live(sid)
         fake.settle_hung(sid, FakeTurn(text="late answer"))
-        return row
+        return live
 
-    client.session = settle_then_read  # type: ignore[method-assign]
+    client.live_message_id = settle_then_read  # type: ignore[method-assign, assignment]
     turn = await interview._send_retrying(session_id, "hello")
 
     assert turn.text == "now answered"
@@ -244,11 +290,10 @@ async def test_metrics_count_tools_figures_and_must_not_rule_hits() -> None:
                 text="Loading the study skill.",
                 tool_calls=["load_skill", "plot_network"],
                 tool_summaries={"load_skill": '{"name": "study"}'},
-                custom_figure_ids=["f1"],
+                charts=[chart_ref_part("f1")],
             ),
         ],
     )
-    fake.calls_detail.clear()
     interview = _interview(_persona(), fake, ["go", "DONE"], _config())
     outcome = await interview.run()
     # The fake stores empty args; stamp the study load the way the app would.
@@ -267,7 +312,7 @@ async def test_metrics_count_tools_figures_and_must_not_rule_hits() -> None:
 
     assert metrics.tool_calls == {"load_skill": 1, "plot_network": 1}
     assert metrics.calls_by_agent == {"bob": 2}
-    assert metrics.custom_figures == 1
+    assert metrics.charts == 1
     assert metrics.report_charts == 1
     assert metrics.must_not_hits == ["tool:load_skill:study"]
     assert metrics.done is True
