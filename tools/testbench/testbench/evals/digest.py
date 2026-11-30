@@ -38,12 +38,12 @@ def seed_of(manifest: BatchManifest) -> int:
 
 
 def interval(
-    groups: list[list[bool]],
-    stat: Callable[[list[bool]], float | None],
+    groups: list[list[float]],
+    stat: Callable[[list[float]], float | None],
     seed: int,
 ) -> tuple[float, float] | None:
     """The central `LEVEL` bootstrap interval of `stat` over `groups`, one list
-    of trial outcomes per case. Each resample draws cases with replacement,
+    of trial values per case. Each resample draws cases with replacement,
     then each drawn case's trials with replacement. `None` when fewer than 90%
     of the resamples are defined."""
     if not groups:
@@ -51,7 +51,7 @@ def interval(
     rng = random.Random(seed)  # noqa: S311 - resampling, not security
     values = []
     for _ in range(RESAMPLES):
-        drawn: list[bool] = []
+        drawn: list[float] = []
         for group in (rng.choice(groups) for _ in groups):
             drawn += [rng.choice(group) for _ in group]
         value = stat(drawn)
@@ -65,7 +65,7 @@ def interval(
     return values[int(tail * count)], values[min(count - 1, int((1 - tail) * count))]
 
 
-def _rate(outcomes: list[bool]) -> float | None:
+def _rate(outcomes: list[float]) -> float | None:
     return sum(outcomes) / len(outcomes) if outcomes else None
 
 
@@ -90,7 +90,9 @@ def _tier_section(tier: str, rows: list[TrialRow], seed: int) -> list[str]:
         name: [bool(r.passed) for r in group if _counted(r)]
         for name, group in _by_case(rows).items()
     }
-    groups = [outcomes for outcomes in cases.values() if outcomes]
+    groups: list[list[float]] = [
+        [float(o) for o in outcomes] for outcomes in cases.values() if outcomes
+    ]
     passes = [row for row in counted if row.passed]
     lines = [f"## {tier}", ""]
     if counted:

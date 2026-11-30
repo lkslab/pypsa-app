@@ -13,6 +13,9 @@ from testbench.evals.personas import (
     Kind,  # noqa: TC001 - pydantic needs it for the field below
     Tier,  # noqa: TC001 - pydantic needs it for the field below
 )
+from testbench.evals.retrieval.score import (
+    RetrievalScore,  # noqa: TC001 - pydantic needs it for the field below
+)
 from testbench.evals.sim import (
     Closure,  # noqa: TC001 - pydantic needs it for the field below
 )
@@ -128,7 +131,7 @@ class Outcome(BaseModel):
 
     name: str
     batch: str
-    kind: Kind
+    kind: Kind | Literal["retrieval"]
     tier: Tier = "capability"
     # The trial this interview was: its key (see `pins.trial_key`) and index.
     trial_key: str | None = None
@@ -162,6 +165,7 @@ class Outcome(BaseModel):
     tokens: TokenTotals
     sim_tokens: TokenTotals
     metrics: Metrics | None = None
+    retrieval: RetrievalScore | None = None
     # The project report the review was posted as, when it was.
     review_report_id: UUID | None = None
 
@@ -170,7 +174,7 @@ class InterviewRow(BaseModel):
     """One interview's line in the batch summary, enough for an index."""
 
     name: str
-    kind: Kind
+    kind: Kind | Literal["retrieval"]
     status: Status
     tier: Tier = "capability"
     passed: bool | None = None

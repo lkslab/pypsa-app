@@ -1,4 +1,4 @@
-"""JSON Schemas of the card frontmatter, for editors.
+"""JSON Schemas of the card frontmatter and gold files, for editors.
 
 `python -m knowledge.schema` rewrites the files under `schemas/`.
 """
@@ -8,16 +8,18 @@ from pathlib import Path
 from typing import Any
 
 from knowledge.cards import CarrierFrontmatter, MethodFrontmatter, TopicFrontmatter
+from knowledge.gold import GoldFile
 
 SCHEMA_DIR = Path(__file__).parent / "schemas"
 
 
 def frontmatter_schemas() -> dict[str, dict[str, Any]]:
-    """The frontmatter schema per card kind, keyed `topics`, `carriers`, `methods`."""
+    """The schema per kind: `topics`, `carriers`, `methods` frontmatter and `gold`."""
     return {
         "topics": TopicFrontmatter.model_json_schema(),
         "carriers": CarrierFrontmatter.model_json_schema(),
         "methods": MethodFrontmatter.model_json_schema(),
+        "gold": GoldFile.model_json_schema(),
     }
 
 

@@ -8,6 +8,7 @@ typed card, through a `Knowledge` handle bound to a root and a model:
     methods/<slug>.md                           Method
     inputs/<slug>.yaml                          InputFigures
     data_quality/<model>/countries/<ISO2>.yaml  DataQuality
+    gold/<card kind>.yaml                       GoldCase
     policy/                                     CSV tables, read by `knowledge.policy`
 
 Topics, carriers and methods are markdown, a `---` YAML frontmatter block, then
@@ -20,12 +21,15 @@ every call, with no cache.
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import Any, ClassVar, Literal, Self, get_args
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from knowledge.errors import KnowledgeError
+
+if TYPE_CHECKING:
+    from knowledge.gold import GoldCase
 
 Model = Literal["pypsa-eur", "pypsa-earth"]
 MODELS: tuple[Model, ...] = get_args(Model)
@@ -358,7 +362,7 @@ class Knowledge:
         """The model's input files over every inputs card, sorted by card id."""
         return [
             file
-            for card in self._input_cards()
+            for card in self.input_cards()
             for file in card.section(self.model).files
         ]
 
@@ -394,6 +398,12 @@ class Knowledge:
             DataQuality, _read(path, "data_quality", code), "data_quality", code
         )
 
+    def gold_cases(self) -> "list[GoldCase]":
+        """The gold cases of the model, sorted by id."""
+        from knowledge.gold import read_cases  # noqa: PLC0415
+
+        return [case for _, case in read_cases(self.root, self.model)]
+
     def anchors(self) -> dict[str, str]:
         """The `version_anchor.ref` of the model's section per card id."""
         out: dict[str, str] = {}
@@ -404,11 +414,12 @@ class Knowledge:
             _anchor(out, key, carrier.section(self.model))
         for method in self.methods():
             _anchor(out, f"methods/{method.id}", method.section(self.model))
-        for card in self._input_cards():
+        for card in self.input_cards():
             _anchor(out, f"inputs/{card.id}", card.section(self.model))
         return out
 
-    def _input_cards(self) -> list[InputFigures]:
+    def input_cards(self) -> list[InputFigures]:
+        """Every inputs card the model covers, sorted by id."""
         cards = [
             _parse(InputFigures, _read(path, "inputs", path.stem), "inputs", path.stem)
             for path in (self.root / "inputs").glob("*.yaml")
@@ -425,6 +436,16 @@ class Knowledge:
 def _anchor(out: dict[str, str], key: str, section: Any) -> None:
     if section.version_anchor is not None:
         out[key] = section.version_anchor.ref
+
+
+_MIN_ANCHOR_CITE = 7
+
+
+def anchor_matches(ref: str, cited: str) -> bool:
+    """Whether a cited commit names the anchor `ref`: a prefix either way, 7+ chars."""
+    return len(cited) >= _MIN_ANCHOR_CITE and (
+        ref.startswith(cited) or cited.startswith(ref)
+    )
 
 
 def default_root() -> Path:
@@ -570,13 +591,15 @@ def _parse[C: _Card](cls: type[C], doc: dict[str, Any], kind: str, slug: str) ->
     try:
         return cls.model_validate(doc)
     except ValidationError as exc:
-        locs = ", ".join(
-            dict.fromkeys(
-                ".".join(str(part) for part in e["loc"]) for e in exc.errors()
-            )
-        )
-        msg = f"The knowledge card '{kind}/{slug}' is missing or mistypes {locs}"
+        msg = f"The knowledge card '{kind}/{slug}' is missing or mistypes {_locs(exc)}"
         raise KnowledgeError(msg) from exc
+
+
+def _locs(exc: ValidationError) -> str:
+    """The distinct field paths a validation error names."""
+    return ", ".join(
+        dict.fromkeys(".".join(str(part) for part in e["loc"]) for e in exc.errors())
+    )
 
 
 def _first(base: Path, *paths: Path) -> Path | None:

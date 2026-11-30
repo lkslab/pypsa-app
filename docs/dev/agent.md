@@ -152,6 +152,16 @@ the cards. Unit tests never need the shipped cards: they point at
 Card ids are in-repo ids: a card slug, a carrier id or a method id names a file under
 `src/knowledge/base`, and a rename is a change in the same PR as its references.
 
+Gold cases measure the assistant's card retrieval. They sit beside the cards as package data in
+`src/knowledge/base/gold/<card kind>.yaml` (`registry.yaml` for the registry kinds), a `cases:` list
+per file, and `src/knowledge/gold.py` owns the format. `src/knowledge/gold_set.py` validates them
+(`case_errors`): ids are unique, the file stem is the kind of the case's first card, every card,
+section, lever key or input path resolves for the case's model, and a fact `anchor` equals the
+section's current `version_anchor.ref`. `python -m knowledge.gold_set --model <m>` prints the JSON
+export the testbench reads, or the error lines with exit 1. A card PR adds at least one case citing
+it, and deleting a card moves its cases in the same PR. A fork bump re-anchors the cards and the
+case anchors together, or `tests/knowledge/test_gold_real_tree.py` fails with the stale refs.
+
 ## Turns
 
 The api opens a turn by inserting the assistant row `queued` and a `turn` job in one commit; the

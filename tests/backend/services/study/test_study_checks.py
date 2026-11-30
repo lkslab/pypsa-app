@@ -420,8 +420,8 @@ def test_a_mismatched_anchor_warns_and_a_prefix_is_silent() -> None:
     prefix = check_citations(
         [make_change()],
         settled={},
-        cards=FakeCards(_section(ref="abc123")),
-        workflow_sha="abc",
+        cards=FakeCards(_section(ref="abc1234def")),
+        workflow_sha="abc1234",
     )
     unknown = check_citations(
         [make_change()], settled={}, cards=FakeCards(_section()), workflow_sha=None

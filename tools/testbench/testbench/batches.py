@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from testbench.client import TokenTotals
 from testbench.evals.outcome import ExpectationResult
+from testbench.evals.retrieval.score import RetrievalScore
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,12 +53,18 @@ CREATE TABLE IF NOT EXISTS outcomes (
 _ROW_SQL = """
 SELECT i.batch, i.name, i.session_id, i.project_id, i.reused, t.trial_id,
   t.trial_key, t.case_name, t.kind, t.tier, t.trial_index, t.origin_batch,
-  t.recorded_at, o.status, o.passed, o.expectations, o.judges, o.tokens,
+  t.recorded_at, o.status, o.passed, o.expectations, o.metrics, o.judges, o.tokens,
   o.sim_tokens, o.cost_eur
 FROM interviews i
 JOIN trials t ON t.trial_id = i.trial_id
 JOIN outcomes o ON o.trial_id = i.trial_id
 """
+
+
+def _metrics_json(outcome: Outcome) -> str | None:
+    """The metrics column: the interview's metrics, or a retrieval score."""
+    held = outcome.retrieval or outcome.metrics
+    return held.model_dump_json() if held else None
 
 
 class Membership(BaseModel):
@@ -94,6 +101,7 @@ class TrialRow(BaseModel):
     tokens: TokenTotals = Field(default_factory=TokenTotals)
     sim_tokens: TokenTotals = Field(default_factory=TokenTotals)
     judges: dict[str, Any] = Field(default_factory=dict)
+    retrieval: RetrievalScore | None = None
     session_id: str | None = None
     project_id: str | None = None
 
@@ -108,6 +116,11 @@ def _parse(text: str) -> datetime:
 
 
 def _to_row(raw: sqlite3.Row) -> TrialRow:
+    retrieval = (
+        RetrievalScore.model_validate_json(raw["metrics"])
+        if raw["kind"] == "retrieval" and raw["metrics"]
+        else None
+    )
     return TrialRow(
         batch=raw["batch"],
         interview=raw["name"],
@@ -130,6 +143,7 @@ def _to_row(raw: sqlite3.Row) -> TrialRow:
         tokens=TokenTotals.model_validate_json(raw["tokens"]),
         sim_tokens=TokenTotals.model_validate_json(raw["sim_tokens"]),
         judges=json.loads(raw["judges"]),
+        retrieval=retrieval,
         session_id=raw["session_id"],
         project_id=raw["project_id"],
     )
@@ -170,6 +184,16 @@ class BatchStore:
                     _stamp(manifest.started_at),
                 ),
             )
+
+    def manifest(self, batch: str) -> BatchManifest | None:
+        """The manifest `batch` was started with, or None when it is unknown."""
+        from testbench.evals.report import BatchManifest  # noqa: PLC0415 - import cycle
+
+        with self._lock:
+            raw = self._conn.execute(
+                "SELECT manifest FROM batches WHERE batch = ?", (batch,)
+            ).fetchone()
+        return None if raw is None else BatchManifest.model_validate_json(raw[0])
 
     def finish_batch(self, batch: str, at: datetime) -> None:
         with self._lock, self._conn:
@@ -227,7 +251,7 @@ class BatchStore:
                     outcome.status,
                     None if outcome.passed is None else int(outcome.passed),
                     json.dumps([e.model_dump() for e in outcome.expectations]),
-                    outcome.metrics.model_dump_json() if outcome.metrics else None,
+                    _metrics_json(outcome),
                     json.dumps(judges or {}),
                     outcome.tokens.model_dump_json(),
                     outcome.sim_tokens.model_dump_json(),

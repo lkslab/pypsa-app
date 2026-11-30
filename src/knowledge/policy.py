@@ -301,3 +301,7 @@ class Policy:
     def resolve_technology(self, token: str) -> str | None:
         """The canonical technology token for an alias, or None when unknown."""
         return _resolve_technology(self.root, token)
+
+    def technology_aliases(self) -> dict[str, str]:
+        """Every lowercased alias and canonical token, mapped to its canonical."""
+        return _alias_map(_load(self.root, "technology_taxonomy"))

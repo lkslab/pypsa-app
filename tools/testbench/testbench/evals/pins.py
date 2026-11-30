@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
     from testbench.evals.personas import Persona
+    from testbench.evals.retrieval.gold import GoldCase
 
 UNKNOWN = "unknown"
 _LOCAL_SHA = re.compile(r"\+g([0-9a-f]+)")
@@ -96,6 +97,20 @@ def trial_key(persona: Persona, pins: Pins, index: int) -> str:
     canonical = json.dumps(
         {
             "persona": persona.model_dump(mode="json"),
+            "pins": pins.model_dump(mode="json"),
+            "index": index,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def retrieval_trial_key(case: GoldCase, pins: Pins, index: int) -> str:
+    """sha256 over the gold case, the pin set and the trial index."""
+    canonical = json.dumps(
+        {
+            "case": case.model_dump(mode="json"),
             "pins": pins.model_dump(mode="json"),
             "index": index,
         },

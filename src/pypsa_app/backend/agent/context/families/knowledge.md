@@ -13,8 +13,12 @@ any "yes we can model that". Retrieval discipline:
    topic, as one parallel batch of tool calls; open dependent cards, such as
    a topic and then the methods it cites, in sequence. Never read the whole
    base. Before asking for another batch, say what is still missing.
-3. Every factual claim about the model names the topic, carrier or method
-   card it came from, with its version anchor when you quote a mechanism.
+3. Every factual claim about the model cites the card it came from as
+   `[<kind>/<id>@<anchor>]`. The kind is one of topics, carriers, methods,
+   inputs or data_quality. The anchor is the first 8 or more hex characters
+   of the section's `version_anchor.ref`, for example
+   `[methods/load-shedding@ee7c6d86]`. A data_quality card has no anchor and
+   is cited as `[data_quality/<ISO2>]`.
 4. If the knowledge base has no card for the question, say that plainly and
    name the nearest topic instead of improvising.
 5. `get_input_figures` lists the input files of the model worth drawing, with

@@ -1,0 +1,103 @@
+cases:
+- id: unserved-energy-penalty
+  model: pypsa-eur
+  kind: lookup
+  tier: capability
+  question: What penalty per unserved MWh does the model apply when it cannot meet demand?
+  cards: [methods/load-shedding]
+  must_not: [methods/price-formation]
+  facts:
+  - card: methods/load-shedding
+    section: What
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: A generator at solving.options.load_shedding.default_cost, 100,000 EUR/MWh by default (the value of lost load), sits on every listed bus.
+  units: [EUR/MWh]
+- id: prebuilt-climate-periods
+  model: pypsa-eur
+  kind: lookup
+  tier: capability
+  question: Which calendar periods ship as prebuilt atmospheric reanalysis cutouts I can download?
+  cards: [methods/weather-year]
+  facts:
+  - card: methods/weather-year
+    section: What
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: Archived cutouts exist for 1995, 1996, 2008, 2009, 2010, 2012, 2013, 2019, 2020, 2021, 2023, 2024 and 2025, each about 6 GB; any other year needs a CDS build.
+  units: [GB]
+- id: no-target-uncapped
+  model: pypsa-eur
+  kind: capability
+  tier: capability
+  question: If I specify no emissions target, is my model uncapped?
+  cards: [methods/co2-budget]
+  facts:
+  - card: methods/co2-budget
+    section: Notes
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The shipped default is already a cap, so no explicit target is not an uncapped run, and an electricity-only run with a single 2050 horizon is capped at zero.
+- id: build-timing-answer
+  model: pypsa-eur
+  kind: capability
+  tier: capability
+  question: Can the model tell me when in the 2030s a plant gets built, not just the 2050 mix?
+  cards: [methods/pathway-myopic]
+  must_not: [methods/multi-scenario]
+  facts:
+  - card: methods/pathway-myopic
+    section: What
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: It answers when capacity gets built and what retires, by carrying each horizon's optimised capacities into the next as fixed assets.
+- id: coarse-snapshots-understate-premium
+  model: pypsa-eur
+  kind: citation
+  tier: capability
+  question: Why would a clean-power premium computed on a 3-hourly model understate the real number?
+  cards: [methods/hourly-matching]
+  must_not: [methods/annual-matching]
+  facts:
+  - card: methods/hourly-matching
+    section: Notes
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The snapshot resolution is the strictness, so on the 3h fixture the premium is a lower bound.
+  units: [EUR/MWh]
+- id: calendar-year-ppa-emissions
+  model: pypsa-eur
+  kind: citation
+  tier: capability
+  question: What does a 100 % renewable contract over a calendar year certify about a data centre's grid emissions?
+  cards: [methods/annual-matching]
+  must_not: [methods/hourly-matching]
+  facts:
+  - card: methods/annual-matching
+    section: Notes
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: Annual matching certifies the paperwork, not the electrons, so the consumer's scope-2 number can stay high while the rule is met.
+  - card: methods/annual-matching
+    section: What
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: Storage discharge is not credited under the annual rule.
+- id: duration-curve-ceiling
+  model: pypsa-eur
+  kind: citation
+  tier: capability
+  question: What upper bound sits on the marginal cost series in a model set up for duration-curve studies?
+  cards: [methods/price-formation]
+  must_not: [methods/load-shedding]
+  facts:
+  - card: methods/price-formation
+    section: What
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: The run solves with an explicit price ceiling, load shedding at 2000 EUR/MWh, and all duals written.
+  units: [EUR/MWh]
+- id: starting-stock-source
+  model: pypsa-eur
+  kind: citation
+  tier: capability
+  question: Where do the already-built power stations in a model come from, and what controls which of them are included?
+  cards: [methods/existing-fleet]
+  must_not: [methods/pathway-myopic]
+  facts:
+  - card: methods/existing-fleet
+    section: What
+    anchor: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+    claim: powerplantmatching plants attach non-extendable with build_year and lifetime; the method controls which fleet enters through date filters, custom plant lists and statistical anchoring.

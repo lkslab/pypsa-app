@@ -1294,6 +1294,13 @@ def add_subcommands(parser: argparse._SubParsersAction) -> None:  # type: ignore
     )
     review.set_defaults(func=_cmd_review)
 
+    from testbench.evals.retrieval.cli import add_parser  # noqa: PLC0415 - import cycle
+
+    add_parser(subparsers)
+    _add_browse(subparsers)
+
+
+def _add_browse(subparsers: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
     browse = subparsers.add_parser(
         "browse", help="boot the app on a finished batch's data dir"
     )
