@@ -304,12 +304,13 @@ results/<batch>/
     ├── outcome.json  # this interview's Outcome, metrics included, see below
     ├── dialog.txt    # the full user/consultant dialog, plain text
     ├── dialog.jsonl  # one TurnRecord per assistant turn: user text, reply, tool calls
-    │                 # (with agent and parent), figures, tokens, seconds
+    │                 # (with agent and parent), chart count, tokens, seconds
     ├── driver.log    # timestamped driver log lines for this interview
-    ├── project_report.md  # the project's Project report, when it holds anything
-    ├── artifacts/    # specs.yaml, bundle.yaml - whichever exist (study)
-    ├── figures/      # session figures by id; project figure bundles as
-    │                 # <id>/{figure,meta,digest}.json
+    ├── project_report.md  # every report the session's messages link, one `## <name>`
+    │                      # section each; absent when none was linked
+    ├── artifacts/    # specs.yaml, bundle.yaml - the study's, whichever are set
+    ├── figures/      # one <entry>/{figure,meta}.json per chart part (chart-<n>)
+    │                 # and per resolved chart-ref board figure; meta is {kind, title}
     ├── persona.json  # the persona as it ran
     ├── review.json   # the review, with review.md beside it (--review, `evals review`)
 ```
@@ -326,19 +327,19 @@ One `testbench.evals.outcome.Outcome` per interview:
 |---|---|
 | `name`, `batch`, `kind`, `key`, `topic`, `country`, `tile` | Identity - `key` is the persona's slug (a study's topic when it has none), `tile` the landing tile the session opened from |
 | `assistant_model` | The session's model, if the instance reports a non-default one |
-| `session_id`, `project_id`, `report_id` | The session, project and Project report this interview ran in |
+| `session_id`, `project_id`, `report_ids` | The session and project this interview ran in, and the reports its messages linked |
 | `status` | See "Status vocabulary" below |
 | `error` | The exception repr when `status` is `infra`, else `null` |
 | `turns_used` | User turns sent (a resume's own reply is not a turn) |
 | `bundle_produced` | Study: whether a `submit_bundle` tool call ever dispatched a run |
 | `runs` | Study: one `RunRecord` per oracle run: id, terminal run status, parsed verdict, wall time |
-| `figures`, `custom_figures` | Session figure ids and project figure bundle ids produced over the interview |
-| `checks` | Study: one `CheckRecord` (or `null`) per stage - `scoping`, `pre-bundle`, `post-oracle` |
+| `charts` | `chart` and `chart-ref` parts produced over the interview |
+| `checks` | Study: one `StudySnapshot` (stage, bundle review findings, `dry_run_ok`, `review_current`; or `null`) per stage - `scoping`, `pre-bundle`, `post-oracle` |
 | `closure` | Study: the late-stage persona drawn: `satisfied`, `explore`, `rerun-replace`, `rerun-compare`, `scripted`; `satisfied` for every other kind |
 | `post_result_turns` | Study: user turns sent after a pass verdict's results were presented |
 | `wall_seconds` | Wall-clock time for the whole interview |
 | `tokens`, `sim_tokens` | Consultant and sim token totals |
-| `metrics` | `Metrics`: turns to DONE, whether the cap was hit, tool calls by name and by agent, tool errors, errored turns, figures, chart lines in the Project report, `must_not` tool-rule hits, reply length, tokens - everything countable without a model |
+| `metrics` | `Metrics`: turns to DONE, whether the cap was hit, tool calls by name and by agent, tool errors, errored turns, charts, chart lines in the Project report, `must_not` tool-rule hits, reply length, tokens - everything countable without a model |
 | `review_report_id` | The project report the review was posted as, when it was |
 
 ### Summary schema (`summary.json`)

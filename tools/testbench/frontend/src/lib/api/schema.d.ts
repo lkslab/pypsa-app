@@ -226,23 +226,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/sessions/{session_id}/figures/{figure_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Session Figure */
-        get: operations["get_session_figure_api_sessions__session_id__figures__figure_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -334,13 +317,13 @@ export interface components {
     schemas: {
         /**
          * ArtifactsView
-         * @description The session's artifacts plus the three stage checks, in a fixed order.
+         * @description The session's study specs and bundle, plus its snapshot at each stage.
          */
         ArtifactsView: {
             /** Artifacts */
             artifacts: components["schemas"]["SessionArtifact"][];
-            /** Checks */
-            checks: components["schemas"]["StageCheck"][];
+            /** Snapshots */
+            snapshots: components["schemas"]["StudySnapshot"][];
         };
         /**
          * ComposeRequest
@@ -443,23 +426,20 @@ export interface components {
         };
         /**
          * SessionFigure
-         * @description One figure a turn stored, as referenced from its message part.
+         * @description One chart a turn placed, as referenced from its message part.
          */
         SessionFigure: {
-            /** Figure Id */
-            figure_id: string;
-            /** Name */
-            name: string;
-            /** Caption */
-            caption: string;
-            /** Media Type */
-            media_type: string;
-            /** Interactive Id */
-            interactive_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "chart" | "chart-ref";
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
             /** Message Id */
             message_id: string;
-            /** Href */
-            href?: string | null;
         };
         /**
          * SessionRow
@@ -612,25 +592,21 @@ export interface components {
             children: components["schemas"]["SpanNode"][];
         };
         /**
-         * StageCheck
-         * @description One artifacts/check verdict, or why it could not run.
+         * StudySnapshot
+         * @description The session's `StudyView` at one stage, boiled down to what a reader needs.
          */
-        StageCheck: {
+        StudySnapshot: {
             /** Stage */
             stage: string;
-            /** Passed */
-            passed: boolean | null;
-            /** Detail */
-            detail: string | null;
-            /** Specs */
-            specs: {
-                [key: string]: unknown;
-            } | null;
+            /** Review Findings */
+            review_findings?: string[];
+            /** Dry Run Ok */
+            dry_run_ok?: boolean | null;
             /**
-             * Run Prefixes
-             * @default []
+             * Review Current
+             * @default false
              */
-            run_prefixes: string[];
+            review_current: boolean;
         };
         /**
          * Turn
@@ -1124,38 +1100,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionFigure"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_session_figure_api_sessions__session_id__figures__figure_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                figure_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

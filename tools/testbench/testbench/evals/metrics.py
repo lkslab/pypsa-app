@@ -73,8 +73,7 @@ def compute_metrics(
         calls_by_agent=calls_by_agent,
         tool_errors=tool_errors,
         error_turns=sum(1 for turn in turns if turn.status == "error"),
-        figures=sum(len(turn.figure_ids) for turn in turns),
-        custom_figures=len({fid for turn in turns for fid in turn.custom_figure_ids}),
+        charts=sum(turn.charts for turn in turns),
         report_charts=(
             len(_CHART_LINE.findall(report_markdown))
             if report_markdown is not None

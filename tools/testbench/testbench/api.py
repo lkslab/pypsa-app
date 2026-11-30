@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import httpx
+import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +32,7 @@ from testbench.acting import (
 )
 from testbench.batches import BatchStore
 from testbench.client import AppClient, AppError
+from testbench.evals.outcome import StudySnapshot
 from testbench.evals.sim import SimUser
 from testbench.live import SpanBroker, live_stream_response, sse_response
 from testbench.otlp import OtlpDecodeError, decode_traces
@@ -51,7 +53,6 @@ from testbench.schemas import (
     SimReplyRequest,
     SpanDetail,
     SpanNode,
-    StageCheck,
     Turn,
 )
 from testbench.sessions import get_session, list_sessions, parse_app_datetime
@@ -81,8 +82,7 @@ _NO_MODEL_REQUEST_DETAIL = "turn has no model request yet"
 _REF_PART_COUNT = 2
 _APP_UNREACHABLE_STATUS = 502
 _APP_UNREACHABLE_DETAIL = "app unreachable"
-_ARTIFACT_NAMES = ("specs.yaml", "bundle.yaml")
-_CHECK_STAGES = ("scoping", "pre-bundle", "post-oracle")
+_SNAPSHOT_STAGES = ("scoping", "pre-bundle", "post-oracle")
 _SIM_NOT_CONFIGURED_DETAIL = "sim not configured: set TESTBENCH_SIM_API_KEY"
 
 
@@ -184,37 +184,6 @@ async def _proxy_errors() -> AsyncIterator[None]:
         ) from exc
 
 
-def _has_dotdot_segment(path_value: str) -> bool:
-    """Whether any `/`-separated segment of `path_value` is `..`.
-
-    Guards the figure passthrough: httpx normalizes dot segments against
-    `base_url`, so an unchecked `figure_id` could otherwise be interpolated
-    into an arbitrary app GET endpoint.
-    """
-    return ".." in path_value.split("/")
-
-
-async def _stage_check(client: AppClient, session_id: UUID, stage: str) -> StageCheck:
-    """One stage's check verdict, or a `passed=None` record with the app's
-    refusal detail when the check could not run (e.g. project-less 409,
-    post-oracle without a bundle 422)."""
-    try:
-        body = await client.check_json(session_id, stage)
-    except AppError as exc:
-        return StageCheck(stage=stage, passed=None, detail=exc.detail, specs=None)
-    except httpx.HTTPError:
-        return StageCheck(
-            stage=stage, passed=None, detail=_APP_UNREACHABLE_DETAIL, specs=None
-        )
-    return StageCheck(
-        stage=stage,
-        passed=bool(body["passed"]),
-        detail=None,
-        specs=body["specs"],
-        run_prefixes=[str(p) for p in body.get("run_prefixes", [])],
-    )
-
-
 def _get_prompt_diff(store: SpanStore, a: str, b: str) -> PromptDiff:
     """The `PromptDiff` of the two `<session_id>/<message_id>` refs `a` and `b`."""
     session_a, message_a = _parse_ref(a)
@@ -269,18 +238,34 @@ def _get_sim(request: Request, config: BenchConfig) -> SimUser:
     return sim
 
 
-async def _sim_reply_frames(
-    client: AppClient,
-    session_id: UUID,
-    message_id: UUID,
-    sim_text: str,
-    sim_tokens: dict[str, int],
+async def _primed_turn(
+    client: AppClient, session_id: UUID, content: str
+) -> tuple[tuple[str, dict[str, Any]], AsyncGenerator[tuple[str, dict[str, Any]]]]:
+    """Post `content` and take the turn relay's first frame, the `message` one.
+
+    The post runs inside the relay, so an app failure raises before any SSE.
+    """
+    frames = compose_stream(client, session_id, content)
+    async with _proxy_errors():
+        first = await anext(frames)
+    return first, frames
+
+
+async def _relay(
+    first: tuple[str, dict[str, Any]],
+    frames: AsyncGenerator[tuple[str, dict[str, Any]]],
+    *,
+    lead: tuple[str, dict[str, Any]] | None = None,
 ) -> AsyncGenerator[tuple[str, dict[str, Any]]]:
-    """The `sim` frame first, so the UI can show the reply before the turn
-    streams, then the same message/frames/end sequence `compose_stream` yields."""
-    yield "sim", {"text": sim_text, "tokens": sim_tokens}
-    async for event, data in compose_stream(client, session_id, message_id):
-        yield event, data
+    """`lead` if any, then `first`, then the rest of `frames`; closes `frames`."""
+    try:
+        if lead is not None:
+            yield lead
+        yield first
+        async for frame in frames:
+            yield frame
+    finally:
+        await frames.aclose()
 
 
 def _add_acting_routes(app: FastAPI, config: BenchConfig) -> None:
@@ -310,9 +295,8 @@ def _add_acting_routes(app: FastAPI, config: BenchConfig) -> None:
         session_id: UUID, body: ComposeRequest, request: Request
     ) -> Response:
         client: AppClient = request.app.state.client
-        async with _proxy_errors():
-            message_id = await client.post_message(session_id, body.content)
-        return sse_response(compose_stream(client, session_id, message_id))
+        first, frames = await _primed_turn(client, session_id, body.content)
+        return sse_response(_relay(first, frames))
 
     @app.post("/api/sessions/{session_id}/sim-reply")
     async def sim_reply(
@@ -339,16 +323,12 @@ def _add_acting_routes(app: FastAPI, config: BenchConfig) -> None:
                 status_code=_APP_UNREACHABLE_STATUS, detail=detail
             ) from exc
 
-        async with _proxy_errors():
-            message_id = await client.post_message(session_id, reply.text)
-        return sse_response(
-            _sim_reply_frames(
-                client, session_id, message_id, reply.text, reply.tokens.model_dump()
-            )
-        )
+        first, frames = await _primed_turn(client, session_id, reply.text)
+        sim_frame = ("sim", {"text": reply.text, "tokens": reply.tokens.model_dump()})
+        return sse_response(_relay(first, frames, lead=sim_frame))
 
 
-def _add_proxy_routes(app: FastAPI, config: BenchConfig) -> None:
+def _add_proxy_routes(app: FastAPI) -> None:
     """Register the routes that proxy reads from the app, covering session
     detail and its sub-resources, projects, models."""
 
@@ -386,15 +366,26 @@ def _add_proxy_routes(app: FastAPI, config: BenchConfig) -> None:
         session_id: UUID, request: Request
     ) -> ArtifactsView:
         client: AppClient = request.app.state.client
-        artifacts: list[SessionArtifact] = []
         async with _proxy_errors():
-            for name in _ARTIFACT_NAMES:
-                content = await client.artifact(session_id, name)
-                artifacts.append(SessionArtifact(name=name, content=content))
-        checks = [
-            await _stage_check(client, session_id, stage) for stage in _CHECK_STAGES
-        ]
-        return ArtifactsView(artifacts=artifacts, checks=checks)
+            study = await client.study(session_id)
+        content = {"specs.yaml": None, "bundle.yaml": None}
+        if study is not None:
+            content = {
+                "specs.yaml": study.get("specs"),
+                "bundle.yaml": study.get("bundle"),
+            }
+        return ArtifactsView(
+            artifacts=[
+                SessionArtifact(
+                    name=name,
+                    content=None
+                    if value is None
+                    else yaml.safe_dump(value, sort_keys=False),
+                )
+                for name, value in content.items()
+            ],
+            snapshots=[StudySnapshot.from_study(study, s) for s in _SNAPSHOT_STAGES],
+        )
 
     @app.get("/api/sessions/{session_id}/runs")
     async def get_session_runs(session_id: UUID, request: Request) -> list[SessionRun]:
@@ -421,22 +412,7 @@ def _add_proxy_routes(app: FastAPI, config: BenchConfig) -> None:
     ) -> list[SessionFigure]:
         async with _proxy_errors():
             messages = await request.app.state.client.messages(session_id)
-        return session_figures(messages, app_url=config.app_url)
-
-    @app.get("/api/sessions/{session_id}/figures/{figure_id:path}")
-    async def get_session_figure(
-        session_id: UUID, figure_id: str, request: Request
-    ) -> Response:
-        if _has_dotdot_segment(figure_id):
-            raise HTTPException(status_code=_NOT_FOUND, detail="unknown figure")
-        async with _proxy_errors():
-            figure_response = await request.app.state.client.figure_response(
-                session_id, figure_id
-            )
-        return Response(
-            content=figure_response.content,
-            media_type=figure_response.headers.get("content-type"),
-        )
+        return session_figures(messages)
 
     @app.get("/api/projects")
     async def get_projects(request: Request) -> list[dict[str, Any]]:
@@ -607,7 +583,7 @@ def create_app(  # noqa: PLR0915 - one route per resource
     async def get_prompt_diff(a: str, b: str, request: Request) -> PromptDiff:
         return _get_prompt_diff(request.app.state.store, a, b)
 
-    _add_proxy_routes(app, config)
+    _add_proxy_routes(app)
     _add_acting_routes(app, config)
 
     if (_STATIC_DIR / "index.html").exists():

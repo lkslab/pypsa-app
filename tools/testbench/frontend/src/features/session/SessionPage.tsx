@@ -102,7 +102,7 @@ export function SessionPage() {
           turns={turns ?? []}
           selectedMessageId={selectedTurn?.message_id}
           onSelect={selectTurn}
-          checks={artifacts?.checks}
+          snapshots={artifacts?.snapshots}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Tabs value={tab} onValueChange={(v) => v && setTab(v)} className="flex min-h-0 min-w-0 flex-1 flex-col">

@@ -33,9 +33,8 @@ def _summary() -> Summary:
             tokens=TokenTotals(input=1000, output=200),
             project_id=project_id,
             session_id=session_id,
-            report_id=report_id,
-            figures=0,
-            custom_figures=2,
+            report_ids=[str(report_id)],
+            charts=2,
             must_not_hits=1,
             error=None,
         ),
@@ -48,9 +47,8 @@ def _summary() -> Summary:
             tokens=TokenTotals(),
             project_id=None,
             session_id=None,
-            report_id=None,
-            figures=0,
-            custom_figures=0,
+            report_ids=[],
+            charts=0,
             must_not_hits=0,
             error="ConnectError('refused')",
         ),
@@ -93,7 +91,7 @@ def test_index_links_every_interview_into_the_app(tmp_path: Path) -> None:
     project = f"http://127.0.0.1:8123/projects/{row.project_id}"
     assert f'href="{project}">chat' in page
     assert f'href="{project}/figures">figures' in page
-    assert f'href="{project}/reports/{row.report_id}">project report' in page
+    assert f'href="{project}/reports/{row.report_ids[0]}">project report' in page
     assert f'href="{project}/context/{row.session_id}">context' in page
     assert "must-not x1" in page
     assert "no project" in page

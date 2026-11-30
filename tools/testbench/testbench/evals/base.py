@@ -14,8 +14,10 @@ import time
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+import yaml
+
 from testbench.client import AppError, TokenTotals, TurnInProgress
-from testbench.evals.outcome import Outcome, TurnRecord
+from testbench.evals.outcome import Outcome, StudySnapshot, TurnRecord
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,9 +49,6 @@ def over_budget(tokens: TokenTotals, cap: int) -> bool:
 class BaseInterview:
     """One simulated interview against a live pypsa-app instance."""
 
-    # The session artifacts `save_evidence` downloads; a study names its own.
-    artifact_names: tuple[str, ...] = ()
-
     def __init__(  # noqa: PLR0913 - interface-fixed signature
         self,
         persona: Persona,
@@ -75,9 +74,10 @@ class BaseInterview:
         self._persona_text = ""
         self._session_id: UUID | None = None
         self._project_id: UUID | None = project_id
-        self._report_id: UUID | None = None
-        self._figures: list[str] = []
-        self._custom_figures: list[str] = []
+        # Every `chart` and `chart-ref` part over the interview, in order, and
+        # every report its messages link, first-seen order.
+        self._charts: list[dict[str, Any]] = []
+        self._report_ids: list[str] = []
         self.dialog: Dialog = []
         self.turns: list[TurnRecord] = []
 
@@ -123,16 +123,16 @@ class BaseInterview:
         """Send one user message, resending once on an errored turn.
 
         A 409 means the session is mid-turn (a resume the app started on its
-        own, say): that turn is streamed to its end first, then the send is
+        own, say): that turn is awaited to its end first, then the send is
         retried once.
         """
         try:
             turn = await self.client.send(session_id, content)
         except TurnInProgress:
             self.log("a turn is already in progress, waiting for it")
-            live = (await self.client.session(session_id)).get("live_message_id")
+            live = await self.client.live_message_id(session_id)
             if live is not None:
-                await self.client.wait_for_turn(session_id, UUID(str(live)))
+                await self.client.wait_for_turn(session_id, live)
             turn = await self.client.send(session_id, content)
         if turn.status == "error":
             self.log("turn errored, resending")
@@ -154,8 +154,8 @@ class BaseInterview:
         if event is not None:
             self.dialog.append(("consultant", event))
         self.dialog.append(("consultant", consultant_text(turn)))
-        self._figures.extend(turn.figure_ids)
-        self._custom_figures.extend(turn.custom_figure_ids)
+        self._charts.extend(turn.charts)
+        self._report_ids.extend(turn.report_ids)
         self.turns.append(
             TurnRecord(
                 index=len(self.turns),
@@ -164,29 +164,12 @@ class BaseInterview:
                 text=turn.text,
                 status=turn.status,
                 tool_calls=turn.calls,
-                figure_ids=turn.figure_ids,
-                custom_figure_ids=turn.custom_figure_ids,
+                charts=len(turn.charts),
                 report_ids=turn.report_ids,
                 tokens=turn.tokens,
                 seconds=round(seconds, 3),
             )
         )
-
-    async def _fetch_project_report(self) -> dict[str, Any] | None:
-        """The project's Project report row, best-effort; records its id.
-
-        The app makes the report on the first read, so a project that never
-        filed anything gets an empty one.
-        """
-        if self._project_id is None:
-            return None
-        try:
-            report = await self.client.project_report(self._project_id)
-        except Exception as exc:  # noqa: BLE001 - evidence only, never fails the interview
-            self.log(f"could not read the Project report: {exc!r}")
-            return None
-        self._report_id = UUID(str(report["id"]))
-        return report
 
     def _outcome(self, **fields: Any) -> Outcome:
         """The outcome with every shared identity field filled in."""
@@ -201,70 +184,101 @@ class BaseInterview:
             assistant_model=self._session_model or self.config.assistant_model,
             session_id=self._session_id,
             project_id=self._project_id,
-            report_id=self._report_id,
-            figures=self._figures,
-            custom_figures=self._custom_figures,
+            report_ids=list(dict.fromkeys(self._report_ids)),
+            charts=len(self._charts),
             **fields,
         )
+
+    # study snapshot
+
+    async def _snapshot(self, session_id: UUID, stage: str) -> StudySnapshot:
+        """The session's study as it stands, tagged with the interview's `stage`."""
+        study = await self.client.study(session_id)
+        return StudySnapshot.from_study(study, stage)
 
     # evidence
 
     async def save_evidence(self, dir: Path) -> None:  # noqa: A002 - interface-fixed name
-        """Download the artifacts, the Project report and every figure, best-effort.
-
-        A session figure (an upload dropped into chat) lands as
-        `figures/<id>`; a project figure bundle (an app-drawn or scripted
-        chart) as `figures/<id>/{figure.json,meta.json}`; the project's
-        Project report, when it holds anything, as `project_report.md`.
-        """
+        """Write the interview's reports, figures and study artifacts, best-effort."""
         if self._session_id is None:
             return
-        await self._save_project_report(dir)
-        await self._save_bundles(dir)
-        for name in self.artifact_names:
+        await self._save_reports(dir)
+        await self._save_charts(dir)
+        await self._save_study(dir, self._session_id)
+
+    async def _save_reports(self, dir: Path) -> None:  # noqa: A002 - interface-fixed name
+        sections: list[str] = []
+        for report_id in dict.fromkeys(self._report_ids):
             try:
-                content = await self.client.artifact(self._session_id, name)
+                report = await self.client.report(report_id)
             except AppError as exc:
-                self.log(f"could not fetch artifact {name}: {exc}")
+                self.log(f"could not fetch report {report_id}: {exc}")
                 continue
-            if content is None:
+            sections.append(f"## {report['name']}\n\n{report.get('markdown') or ''}")
+        if not sections:
+            return
+        dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - one small evidence file, like the rest of the writer
+        (dir / "project_report.md").write_text("\n\n".join(sections).rstrip() + "\n")
+
+    async def _save_charts(self, dir: Path) -> None:  # noqa: A002 - interface-fixed name
+        boards: dict[tuple[str, str, str], dict[str, Any] | None] = {}
+        for position, part in enumerate(self._charts):
+            if part.get("type") == "chart":
+                name, definition, title = (
+                    f"chart-{position}",
+                    part["definition"],
+                    part["title"],
+                )
+            else:
+                key = (str(part["project_id"]), part["scope_kind"], part["scope_id"])
+                if key not in boards:
+                    boards[key] = await self._read_board(*key)
+                found = next(
+                    (
+                        figure
+                        for figure in (boards[key] or {}).get("figures", [])
+                        if figure["entry_id"] == part["entry_id"]
+                    ),
+                    None,
+                )
+                if found is None:
+                    self.log(f"could not resolve chart-ref {part['entry_id']}")
+                    continue
+                name, definition, title = (
+                    part["entry_id"],
+                    found["definition"],
+                    found["title"],
+                )
+            dest = dir / "figures" / name
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "figure.json").write_text(json.dumps(definition, indent=2) + "\n")
+            meta = {"kind": definition["source"], "title": title}
+            (dest / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+
+    async def _read_board(
+        self, project_id: str, scope_kind: str, scope_id: str
+    ) -> dict[str, Any] | None:
+        try:
+            return await self.client.board(UUID(project_id), scope_kind, scope_id)
+        except AppError as exc:
+            self.log(f"could not fetch the {scope_kind} board {scope_id}: {exc}")
+            return None
+
+    async def _save_study(self, dir: Path, session_id: UUID) -> None:  # noqa: A002 - interface-fixed name
+        try:
+            study = await self.client.study(session_id)
+        except AppError as exc:
+            self.log(f"could not fetch the study: {exc}")
+            return
+        if study is None:
+            return
+        files = {"specs.yaml": study.get("specs"), "bundle.yaml": study.get("bundle")}
+        for name, content in files.items():
+            if not content:
                 continue
             artifacts_dir = dir / "artifacts"
             artifacts_dir.mkdir(parents=True, exist_ok=True)
-            (artifacts_dir / name).write_text(content)
-        for figure_id in self._figures:
-            try:
-                data = await self.client.figure(self._session_id, figure_id)
-            except AppError as exc:
-                self.log(f"could not fetch figure {figure_id}: {exc}")
-                continue
-            # Figure ids can contain a slash, so their parent dirs may need creating.
-            dest = dir / "figures" / figure_id
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-
-    async def _save_project_report(self, dir: Path) -> None:  # noqa: A002 - interface-fixed name
-        report = await self._fetch_project_report()
-        markdown = str(report.get("markdown") or "") if report else ""
-        if not markdown:
-            return
-        dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - one small evidence file, like the rest of the writer
-        (dir / "project_report.md").write_text(markdown)
-
-    async def _save_bundles(self, dir: Path) -> None:  # noqa: A002 - interface-fixed name
-        if self._project_id is None:
-            return
-        for figure_id in dict.fromkeys(self._custom_figures):
-            try:
-                figure = await self.client.figure_json(self._project_id, figure_id)
-                meta = await self.client.figure_meta(self._project_id, figure_id)
-            except AppError as exc:
-                self.log(f"could not fetch figure bundle {figure_id}: {exc}")
-                continue
-            dest = dir / "figures" / figure_id
-            dest.mkdir(parents=True, exist_ok=True)
-            (dest / "figure.json").write_text(json.dumps(figure, indent=2) + "\n")
-            (dest / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+            (artifacts_dir / name).write_text(yaml.safe_dump(content, sort_keys=False))
 
 
 def elapsed(start: float) -> float:

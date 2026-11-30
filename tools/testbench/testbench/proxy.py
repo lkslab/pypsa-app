@@ -1,4 +1,4 @@
-"""Pure folds from message rows to the runs/figures the console lists.
+"""Pure folds from message rows to the runs/charts the console lists.
 
 No app calls here: `session_runs`/`session_figures` only read the parts an
 `AgentMessageResponse`-shaped row already carries. `status` is left `None` -
@@ -32,44 +32,26 @@ def session_runs(messages: list[dict[str, Any]]) -> list[SessionRun]:
     ]
 
 
-def session_figures(
-    messages: list[dict[str, Any]], *, app_url: str | None = None
-) -> list[SessionFigure]:
-    """Every figure across `messages`, tagged with its message id: a session
-    figure (`figure` part, served through the console's own proxy route) or
-    a project figure bundle (`custom-figure` part, an app-drawn chart the
-    console only names and links into the app's figure gallery)."""
+def session_figures(messages: list[dict[str, Any]]) -> list[SessionFigure]:
+    """Every unresolved `chart` and `chart-ref` part, tagged with its message id."""
     figures: list[SessionFigure] = []
     for row in messages:
         for part in _parts_of(row):
             kind = part.get("type")
-            if kind == "figure":
-                figures.append(
-                    SessionFigure(
-                        figure_id=str(part["figure_id"]),
-                        name=str(part.get("name", "")),
-                        caption=str(part.get("caption", "")),
-                        media_type=str(part.get("media_type", "")),
-                        interactive_id=str(part.get("interactive_id", "")),
-                        message_id=str(row["id"]),
-                    )
+            if kind == "chart":
+                source = str(part.get("definition", {}).get("source", ""))
+            elif kind == "chart-ref":
+                source = "/".join(
+                    str(part[key]) for key in ("scope_kind", "scope_id", "entry_id")
                 )
-            elif kind == "custom-figure":
-                project_id = part.get("project_id")
-                href = (
-                    f"{app_url}/projects/{project_id}/figures"
-                    if app_url and project_id
-                    else None
+            else:
+                continue
+            figures.append(
+                SessionFigure(
+                    kind=kind,
+                    title=str(part.get("title", "")),
+                    source=source,
+                    message_id=str(row["id"]),
                 )
-                figures.append(
-                    SessionFigure(
-                        figure_id=str(part["figure_id"]),
-                        name=str(part.get("title", "")),
-                        caption="",
-                        media_type="application/vnd.pypsa-app.figure+json",
-                        interactive_id="",
-                        message_id=str(row["id"]),
-                        href=href,
-                    )
-                )
+            )
     return figures

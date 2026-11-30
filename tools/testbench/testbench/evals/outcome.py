@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID  # noqa: TC003 - pydantic needs it for the field below
 
 from pydantic import BaseModel, Field
@@ -61,12 +61,30 @@ class CostTotals(BaseModel):
     exhausted: bool = False
 
 
-class CheckRecord(BaseModel):
-    """One artifacts/check snapshot, its specs findings flattened to failure lines."""
+class StudySnapshot(BaseModel):
+    """The session's `StudyView` at one stage, boiled down to what a reader needs."""
 
-    passed: bool
-    specs: list[str]
-    run_prefixes: list[str] = []
+    stage: str
+    # The bundle review's findings as "<target>: <problem>" lines.
+    review_findings: list[str] = Field(default_factory=list)
+    # None while the bundle has no review.
+    dry_run_ok: bool | None = None
+    review_current: bool = False
+
+    @classmethod
+    def from_study(cls, study: dict[str, Any] | None, stage: str) -> StudySnapshot:
+        """The snapshot of a `StudyView` body (None before a study exists)."""
+        study = study or {}
+        review = study.get("review") or {}
+        return cls(
+            stage=stage,
+            review_findings=[
+                f"{finding.get('target')}: {finding.get('problem')}"
+                for finding in review.get("findings", [])
+            ],
+            dry_run_ok=review.get("dry_run_ok"),
+            review_current=bool(study.get("review_current")),
+        )
 
 
 class TurnRecord(BaseModel):
@@ -80,8 +98,8 @@ class TurnRecord(BaseModel):
     text: str
     status: str
     tool_calls: list[ToolCall] = Field(default_factory=list)
-    figure_ids: list[str] = Field(default_factory=list)
-    custom_figure_ids: list[str] = Field(default_factory=list)
+    # The turn's `chart` and `chart-ref` parts, counted.
+    charts: int = 0
     report_ids: list[str] = Field(default_factory=list)
     tokens: TokenTotals = Field(default_factory=TokenTotals)
     seconds: float = 0.0
@@ -97,8 +115,7 @@ class Metrics(BaseModel):
     calls_by_agent: dict[str, int]
     tool_errors: int
     error_turns: int
-    figures: int
-    custom_figures: int
+    charts: int
     # `::chart{...}` lines in the Project report; None when it is empty.
     report_charts: int | None = None
     must_not_hits: list[str]
@@ -124,7 +141,8 @@ class Outcome(BaseModel):
     assistant_model: str | None
     session_id: UUID | None
     project_id: UUID | None
-    report_id: UUID | None = None
+    # Every report the session's messages link, in first-seen order.
+    report_ids: list[str] = Field(default_factory=list)
     status: Status
     # None for `infra` and `sim-error`; else True when no expectation failed.
     passed: bool | None = None
@@ -135,11 +153,9 @@ class Outcome(BaseModel):
     runs: list[RunRecord] = Field(default_factory=list)
     # A run was dispatched to the app; `runs` stays empty under `--until bundle`.
     run_dispatched: bool = False
-    # Session figures (uploads dropped into chat) and project figure bundles
-    # (app-drawn or scripted charts), by id.
-    figures: list[str] = Field(default_factory=list)
-    custom_figures: list[str] = Field(default_factory=list)
-    checks: dict[Stage, CheckRecord | None] = Field(default_factory=dict)
+    # `chart` and `chart-ref` parts over the interview.
+    charts: int = 0
+    checks: dict[Stage, StudySnapshot | None] = Field(default_factory=dict)
     closure: Closure = "satisfied"
     post_result_turns: int = 0
     wall_seconds: float
@@ -164,9 +180,8 @@ class InterviewRow(BaseModel):
     tokens: TokenTotals
     project_id: UUID | None
     session_id: UUID | None
-    report_id: UUID | None
-    figures: int
-    custom_figures: int
+    report_ids: list[str]
+    charts: int
     must_not_hits: int
     error: str | None
     # From the review, when one was written.
@@ -226,9 +241,8 @@ def _row(
         tokens=outcome.tokens,
         project_id=outcome.project_id,
         session_id=outcome.session_id,
-        report_id=outcome.report_id,
-        figures=len(outcome.figures),
-        custom_figures=len(outcome.custom_figures),
+        report_ids=outcome.report_ids,
+        charts=outcome.charts,
         must_not_hits=len(metrics.must_not_hits) if metrics else 0,
         error=outcome.error,
     )

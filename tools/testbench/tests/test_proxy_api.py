@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import httpx
 
-from tests.fake_app import FakeTurn
+from tests.fake_app import FakeTurn, chart_part, chart_ref_part
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -119,72 +119,77 @@ async def test_runs_route_422s_on_non_uuid_session_id(
     assert response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
 
 
-async def test_figures_route_carries_name_caption_and_media_type(
+async def test_figures_route_lists_chart_parts_and_resolves_no_bytes(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
     app, http_client, fake = testbench_app
     session_id = await _session_id(app)
-    fake.script(session_id, [FakeTurn(text="here", figure_ids=["fig-1"])])
+    project_id = uuid4()
+    fake.script(
+        session_id,
+        [
+            FakeTurn(
+                text="here",
+                charts=[
+                    chart_part(title="Dispatch", project_id=project_id),
+                    chart_ref_part("entry-1", title="Prices", project_id=project_id),
+                ],
+            )
+        ],
+    )
     result = await app.state.client.send(session_id, "show me")
 
     response = await http_client.get(f"/api/sessions/{session_id}/figures")
 
     assert response.status_code == httpx.codes.OK
-    figures = response.json()
-    assert len(figures) == 1
-    assert figures[0]["figure_id"] == "fig-1"
-    assert figures[0]["name"] == "figure"
-    assert figures[0]["caption"] == ""
-    assert figures[0]["media_type"] == "image/png"
-    assert figures[0]["message_id"] == str(result.message_id)
+    assert response.json() == [
+        {
+            "kind": "chart",
+            "title": "Dispatch",
+            "source": "dispatch",
+            "message_id": str(result.message_id),
+        },
+        {
+            "kind": "chart-ref",
+            "title": "Prices",
+            "source": "network/network.nc/entry-1",
+            "message_id": str(result.message_id),
+        },
+    ]
 
 
-async def test_figure_bytes_route_forwards_content_type_and_body(
+async def test_figure_bytes_route_is_gone(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
-    app, http_client, fake = testbench_app
+    app, http_client, _fake = testbench_app
     session_id = await _session_id(app)
-    fake.figures[(session_id, "fig-1")] = b"PNGDATA"
 
     response = await http_client.get(f"/api/sessions/{session_id}/figures/fig-1")
-
-    assert response.status_code == httpx.codes.OK
-    assert response.content == b"PNGDATA"
-    assert response.headers["content-type"] == "image/png"
-
-
-async def test_figure_bytes_route_422s_on_non_uuid_session_id(
-    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
-) -> None:
-    _app, http_client, _fake = testbench_app
-
-    response = await http_client.get("/api/sessions/not-a-uuid/figures/fig-1")
-
-    assert response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
-
-
-async def test_figure_bytes_route_rejects_dotdot_segment(
-    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
-) -> None:
-    app, http_client, fake = testbench_app
-    session_id = await _session_id(app)
-    fake.figures[(session_id, "fig-1")] = b"PNGDATA"
-
-    # %2e%2e survives httpx's own dot-segment normalization (a literal `..`
-    # in the call below would be collapsed before the request is even sent),
-    # so this reaches the route with a `..` segment intact.
-    response = await http_client.get(f"/api/sessions/{session_id}/figures/%2e%2e/fig-1")
 
     assert response.status_code == httpx.codes.NOT_FOUND
 
 
-async def test_artifacts_view_reports_content_and_check_verdicts(
+async def test_artifacts_view_returns_specs_bundle_and_study_snapshots(
     testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
 ) -> None:
     app, http_client, fake = testbench_app
     session_id = await _session_id(app)
-    fake.artifacts[(session_id, "specs.yaml")] = "topic: x\n"
-    fake.check_errors["pre-bundle"] = (409, "project has no bundle yet")
+    fake.studies[session_id] = {
+        "id": str(uuid4()),
+        "stage": "bundle",
+        "specs": {"topic": "x"},
+        "bundle": {"name": "b"},
+        "review": {
+            "findings": [
+                {"severity": "error", "target": "snapshot", "problem": "no carriers"}
+            ],
+            "dry_run_ok": False,
+            "dry_run_tail": "",
+            "plain_summary": "s",
+            "outcome": "reviewed",
+        },
+        "review_current": True,
+    }
 
     response = await http_client.get(f"/api/sessions/{session_id}/artifacts")
 
@@ -192,17 +197,29 @@ async def test_artifacts_view_reports_content_and_check_verdicts(
     body = response.json()
     artifacts_by_name = {a["name"]: a["content"] for a in body["artifacts"]}
     assert artifacts_by_name["specs.yaml"] == "topic: x\n"
-    assert artifacts_by_name["bundle.yaml"] is None
+    assert artifacts_by_name["bundle.yaml"] == "name: b\n"
+    assert body["snapshots"] == [
+        {
+            "stage": stage,
+            "review_findings": ["snapshot: no carriers"],
+            "dry_run_ok": False,
+            "review_current": True,
+        }
+        for stage in ("scoping", "pre-bundle", "post-oracle")
+    ]
 
-    checks_by_stage = {c["stage"]: c for c in body["checks"]}
-    failed_check = checks_by_stage["pre-bundle"]
-    assert failed_check["passed"] is None
-    assert failed_check["detail"] == "project has no bundle yet"
 
-    passing_check = checks_by_stage["scoping"]
-    assert passing_check["passed"] is True
-    assert "report" not in passing_check
-    assert passing_check["specs"]["checker"] == "specs"
+async def test_artifacts_view_without_a_study_is_empty(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, http_client, _fake = testbench_app
+    session_id = await _session_id(app)
+
+    response = await http_client.get(f"/api/sessions/{session_id}/artifacts")
+
+    body = response.json()
+    assert [a["content"] for a in body["artifacts"]] == [None, None]
+    assert [snap["review_findings"] for snap in body["snapshots"]] == [[], [], []]
 
 
 async def test_artifacts_route_422s_on_non_uuid_session_id(
@@ -251,37 +268,3 @@ async def test_projects_route_502s_when_app_unreachable(
 
     assert response.status_code == httpx.codes.BAD_GATEWAY
     assert response.json()["detail"] == "app unreachable"
-
-
-def test_session_figures_lists_project_figure_bundles_with_an_app_link() -> None:
-    from testbench.proxy import session_figures
-
-    rows = [
-        {
-            "id": "m1",
-            "parts": {
-                "parts": [
-                    {
-                        "type": "custom-figure",
-                        "figure_id": "abc",
-                        "project_id": "p1",
-                        "title": "Dispatch",
-                        "directive": '::figure{id="abc"}',
-                    },
-                    {
-                        "type": "figure",
-                        "figure_id": "s1",
-                        "name": "shot",
-                        "caption": "",
-                        "media_type": "image/png",
-                    },
-                ]
-            },
-        }
-    ]
-    figures = session_figures(rows, app_url="http://app")
-    assert [f.figure_id for f in figures] == ["abc", "s1"]
-    assert figures[0].name == "Dispatch"
-    assert figures[0].href == "http://app/projects/p1/figures"
-    assert figures[1].href is None
-    assert session_figures(rows)[0].href is None

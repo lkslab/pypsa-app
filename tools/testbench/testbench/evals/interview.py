@@ -19,7 +19,7 @@ import httpx
 from testbench.client import BUNDLE_VERDICT_RE, AppError, TokenTotals
 from testbench.evals.base import BaseInterview, elapsed, over_budget
 from testbench.evals.budget import BudgetExhausted, BudgetWatch
-from testbench.evals.outcome import CheckRecord, RunRecord
+from testbench.evals.outcome import RunRecord, StudySnapshot
 from testbench.evals.sim import assign_closure, build_persona, is_done
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from random import Random
 
-    from testbench.client import AppClient, CheckResult, TurnResult
+    from testbench.client import AppClient, TurnResult
     from testbench.config import BenchConfig
     from testbench.evals.budget import Budget
     from testbench.evals.outcome import Outcome, Stage, Status
@@ -76,12 +76,6 @@ def _dispatched_run_id(turn: TurnResult) -> UUID | None:
     return UUID(match.group(1)) if match else None
 
 
-def _check_record(result: CheckResult) -> CheckRecord:
-    return CheckRecord(
-        passed=result.passed, specs=result.specs, run_prefixes=result.run_prefixes
-    )
-
-
 def _parse_verdict(event_text: str) -> str:
     match = BUNDLE_VERDICT_RE.search(event_text)
     if match is None:
@@ -92,8 +86,6 @@ def _parse_verdict(event_text: str) -> str:
 
 class Interview(BaseInterview):
     """One simulated study interview against a live pypsa-app instance."""
-
-    artifact_names = ("specs.yaml", "bundle.yaml")
 
     def __init__(  # noqa: PLR0913 - interface-fixed signature
         self,
@@ -219,7 +211,7 @@ class Interview(BaseInterview):
         tokens = TokenTotals()
         sim_tokens = TokenTotals()
         runs: list[RunRecord] = []
-        checks: dict[Stage, CheckRecord | None] = {
+        checks: dict[Stage, StudySnapshot | None] = {
             "scoping": None,
             "pre-bundle": None,
             "post-oracle": None,
@@ -259,9 +251,7 @@ class Interview(BaseInterview):
 
                 if not _is_bundle_turn(turn):
                     if not bundle_produced:
-                        checks["scoping"] = _check_record(
-                            await self.client.check(session_id, "scoping")
-                        )
+                        checks["scoping"] = await self._snapshot(session_id, "scoping")
                     continue
 
                 # The bundle stage may repeat if a fail verdict's resume turn
@@ -271,8 +261,8 @@ class Interview(BaseInterview):
                 dispatched = _dispatched_run_id(turn)
                 self._last_run_id = dispatched or self._last_run_id
                 while True:
-                    checks["pre-bundle"] = _check_record(
-                        await self.client.check(session_id, "pre-bundle")
+                    checks["pre-bundle"] = await self._snapshot(
+                        session_id, "pre-bundle"
                     )
                     oracle_attempts += 1
                     if self.until == "bundle":
@@ -317,8 +307,8 @@ class Interview(BaseInterview):
                             )
                         )
                     if verdict == "pass":
-                        checks["post-oracle"] = _check_record(
-                            await self.client.check(session_id, "post-oracle")
+                        checks["post-oracle"] = await self._snapshot(
+                            session_id, "post-oracle"
                         )
                         results_presented = True
 
@@ -346,7 +336,6 @@ class Interview(BaseInterview):
         except Exception as exc:  # noqa: BLE001 - recorded as infra, never raised
             status, error = "infra", repr(exc)
 
-        await self._fetch_project_report()
         return self._outcome(
             status=status,
             error=error,

@@ -162,16 +162,15 @@ function routeSession() {
       { name: "specs.yaml", content: "the specs body" },
       { name: "bundle.yaml", content: null },
     ],
-    checks: [
-      { stage: "scoping", passed: true, detail: null, specs: null, run_prefixes: [] },
+    snapshots: [
+      { stage: "scoping", review_findings: [], dry_run_ok: null, review_current: false },
       {
         stage: "pre-bundle",
-        passed: null,
-        detail: "no project",
-        specs: { findings: [{ level: "fail", code: "specs.missing", msg: "specs.yaml not found" }] },
-        run_prefixes: [],
+        review_findings: ["snapshot: carrier missing"],
+        dry_run_ok: false,
+        review_current: true,
       },
-      { stage: "post-oracle", passed: null, detail: "no bundle", specs: null, run_prefixes: [] },
+      { stage: "post-oracle", review_findings: [], dry_run_ok: true, review_current: true },
     ],
   })
 }
@@ -201,8 +200,8 @@ describe("SessionPage", () => {
     expect(await screen.findByText("hello")).toBeInTheDocument()
     expect(screen.getByText("100/50")).toBeInTheDocument()
 
-    expect(screen.getByTitle(/scoping: passed/i)).toBeInTheDocument()
-    expect(screen.getByTitle(/pre-bundle: unavailable/i)).toBeInTheDocument()
+    expect(screen.getByTitle(/scoping: no review/i)).toBeInTheDocument()
+    expect(screen.getByTitle(/pre-bundle: 1 finding/i)).toBeInTheDocument()
   })
 
   it("shows the trace tree rooted at turn, with the chat span's detail on selection", async () => {
@@ -279,6 +278,52 @@ describe("SessionPage", () => {
     expect(screen.getByText("query_table")).toBeInTheDocument()
   })
 
+  it("labels chart, chart-ref, ask and answer parts as pills", async () => {
+    const user = userEvent.setup()
+    routeSession()
+    http.route("/api/sessions/s1/messages", [
+      {
+        id: "msg-1",
+        role: "assistant",
+        status: "complete",
+        created_at: "2026-01-01T00:00:00Z",
+        parts: {
+          version: 1,
+          parts: [
+            { type: "chart", project_id: "p1", definition: { source: "dispatch" }, title: "Dispatch", directive: "" },
+            {
+              type: "chart-ref",
+              project_id: "p1",
+              scope_kind: "network",
+              scope_id: "n.nc",
+              entry_id: "e1",
+              title: "Prices",
+              gist: null,
+            },
+            { type: "ask", questions: [{ id: "q1", kind: "text", prompt: "Which year?" }] },
+          ],
+        },
+      },
+      {
+        id: "msg-2",
+        role: "user",
+        status: "complete",
+        created_at: "2026-01-01T00:00:09Z",
+        parts: { version: 1, parts: [{ type: "answer", question_id: "q1", key: "year", values: ["2030"] }] },
+      },
+    ])
+
+    renderPage()
+    await screen.findByText("hello")
+
+    await user.click(screen.getByRole("tab", { name: "Chat" }))
+
+    expect(await screen.findByText("chart: Dispatch")).toBeInTheDocument()
+    expect(screen.getByText("chart-ref: Prices")).toBeInTheDocument()
+    expect(screen.getByText("ask: 1 question")).toBeInTheDocument()
+    expect(screen.getByText("answer: year = 2030")).toBeInTheDocument()
+  })
+
   it("renders the selected turn's prompt document text", async () => {
     const user = userEvent.setup()
     routeSession()
@@ -312,7 +357,7 @@ describe("SessionPage", () => {
     expect(await screen.findByText("+new line")).toBeInTheDocument()
   })
 
-  it("shows artifact content and a failing check finding", async () => {
+  it("shows artifact content and the bundle review findings", async () => {
     const user = userEvent.setup()
     routeSession()
 
@@ -322,7 +367,7 @@ describe("SessionPage", () => {
     await user.click(screen.getByRole("tab", { name: "Artifacts" }))
 
     expect(await screen.findByText("the specs body")).toBeInTheDocument()
-    expect(screen.getByText("fail specs.missing: specs.yaml not found")).toBeInTheDocument()
+    expect(screen.getByText("snapshot: carrier missing")).toBeInTheDocument()
   })
 
   it("shows an error notice instead of hanging on Loading artifacts… when the request fails", async () => {

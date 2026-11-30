@@ -84,11 +84,9 @@ async def _wait_until(predicate, *, timeout_s: float = 2.0) -> None:
 
 
 def _check_calls(fake: FakeApp) -> int:
-    """How many artifacts/check requests the fake has seen so far."""
+    """How many study snapshots the fake has seen so far."""
     return sum(
-        1
-        for method, path in fake.calls
-        if method == "GET" and path.endswith("/artifacts/check")
+        1 for method, path in fake.calls if method == "GET" and path.endswith("/study")
     )
 
 
@@ -140,7 +138,7 @@ async def test_happy_path_completes_with_pass_verdict_and_recorded_checks() -> N
     )
     task = asyncio.ensure_future(interview.run())
     # Release only after the bundle turn's own pre-bundle check (the 2nd
-    # artifacts/check call), not an earlier turn's.
+    # study snapshot), not an earlier turn's.
     await _wait_until(lambda: _check_calls(fake) >= 2)
     fake.release_resume(
         session_id,
@@ -244,7 +242,7 @@ async def test_infra_error_verdict_gives_infra() -> None:
     interview = _interview(_cand(), fake, ["Go ahead and run it."], config)
     task = asyncio.ensure_future(interview.run())
     # Turn 1 submits the bundle directly, so its pre-bundle check is the
-    # 1st artifacts/check call.
+    # 1st study snapshot.
     await _wait_until(lambda: _check_calls(fake) >= 1)
     fake.release_resume(
         session_id,
@@ -357,30 +355,6 @@ async def test_project_id_given_skips_project_creation_and_workflow_setup() -> N
     assert fake.workflow_requested == set()
 
 
-async def test_save_evidence_writes_present_artifacts_and_skips_absent(
-    tmp_path: Path,
-) -> None:
-    fake = FakeApp()
-    config = _config(max_turns=1)
-    session_id = uuid4()
-    fake.queue_session_id(session_id)
-    nested = "1-fleet-map/figure.png"  # plot-card ids carry a slash
-    fake.script(session_id, [FakeTurn(text="Hi.", figure_ids=["fig-1", nested])])
-    fake.artifacts[(session_id, "specs.yaml")] = "topic: x\n"
-    fake.figures[(session_id, "fig-1")] = b"PNGDATA"
-    fake.figures[(session_id, nested)] = b"MAPDATA"
-
-    interview = _interview(_cand(), fake, ["hello"], config)
-    await interview.run()
-    await interview.save_evidence(tmp_path)
-
-    assert (tmp_path / "artifacts" / "specs.yaml").read_text() == "topic: x\n"
-    assert not (tmp_path / "artifacts" / "bundle.yaml").exists()
-    assert not (tmp_path / "artifacts" / "bundle.yaml").exists()
-    assert (tmp_path / "figures" / "fig-1").read_bytes() == b"PNGDATA"
-    assert (tmp_path / "figures" / nested).read_bytes() == b"MAPDATA"
-
-
 async def test_save_evidence_adds_the_newest_run_config_from_the_instance_data_dir(
     tmp_path: Path,
 ) -> None:
@@ -483,7 +457,7 @@ async def test_three_fail_verdicts_with_resubmits_give_stalled() -> None:
     interview = _interview(cand, fake, ["Please run the study."], config)
     task = asyncio.ensure_future(interview.run())
 
-    # Each repeat's own pre-bundle check makes the Nth artifacts/check call the
+    # Each repeat's own pre-bundle check makes the Nth study snapshot the
     # exact sync point for the Nth resume. Each resume's event names the run
     # the *previous* dispatch just settled, not the one it resubmits.
     await _wait_until(lambda: _check_calls(fake) >= 1)
@@ -524,3 +498,16 @@ async def test_three_fail_verdicts_with_resubmits_give_stalled() -> None:
     assert len(outcome.runs) == 3
     assert all(run.verdict == "fail" for run in outcome.runs)
     assert outcome.closure == "scripted"
+
+
+async def test_interview_turn_held_queued_resolves_to_its_text() -> None:
+    fake = FakeApp()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    fake.script(session_id, [FakeTurn(text="Worker was slow.", queued_polls=3)])
+
+    interview = _interview(_cand(), fake, ["hello"], _config(max_turns=1))
+    await interview.run()
+
+    assert [turn.text for turn in interview.turns] == ["Worker was slow."]
+    assert interview.turns[0].status == "complete"

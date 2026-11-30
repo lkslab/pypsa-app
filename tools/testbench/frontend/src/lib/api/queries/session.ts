@@ -1,7 +1,7 @@
 /**
  * The Session page's reads, the session row itself, its turns, one turn's
  * span tree, one span's detail, its reconstructed prompt (plus a diff against
- * another turn's), the chat messages, the artifacts/referee view, and the
+ * another turn's), the chat messages, the artifacts/study view, and the
  * runs/figures a turn produced. Each hook mirrors the shape of
  * `queries/sessions.ts` - a thin `useQuery` over `api` and `unwrap`, keyed
  * from `keys.ts`.
@@ -43,13 +43,45 @@ export interface ChangeCardPart {
   to_tree: string
 }
 
-export interface FigurePart {
-  type: "figure"
-  figure_id: string
+/** An inline chart a turn made: the console names it, the app draws it. */
+export interface ChartPart {
+  type: "chart"
+  project_id: string
+  definition: Record<string, unknown>
+  title: string
+  directive: string
+}
+
+/** A board figure a turn placed, resolved through the project's board. */
+export interface ChartRefPart {
+  type: "chart-ref"
+  project_id: string
+  scope_kind: string
+  scope_id: string
+  entry_id: string
+  title: string
+  gist: string | null
+}
+
+/** A report the turn wrote to. */
+export interface ReportRefPart {
+  type: "report-ref"
+  report_id: string
   name: string
-  caption: string
-  media_type: string
-  interactive_id: string
+}
+
+/** A batch of questions the assistant put to the user. */
+export interface AskPart {
+  type: "ask"
+  questions: Record<string, unknown>[]
+}
+
+/** One answered question, on the user's message. */
+export interface AnswerPart {
+  type: "answer"
+  question_id: string
+  key: string
+  values: string[]
 }
 
 /** The app's `MessagePart` discriminated union (`schemas/agent.py`), which the
@@ -59,21 +91,14 @@ export type MessagePart =
   | ToolCallPart
   | RunRefPart
   | ChangeCardPart
-  | FigurePart
-  | CustomFigurePart
-
-/** A project figure bundle a turn drew (an app-rendered chart); the console
- * names it and links into the app, which draws it. */
-export interface CustomFigurePart {
-  type: "custom-figure"
-  figure_id: string
-  project_id: string
-  title: string
-  directive: string
-}
+  | ChartPart
+  | ChartRefPart
+  | ReportRefPart
+  | AskPart
+  | AnswerPart
 
 export type MessageRole = "user" | "assistant" | "event"
-export type MessageStatus = "complete" | "streaming" | "error" | "cancelled" | "interrupted"
+export type MessageStatus = "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted"
 
 /** One chat row, folded from the app's `AgentMessageResponse` shape. */
 export interface AgentMessage {
@@ -141,7 +166,7 @@ export function useSpanDetail(spanId: string | undefined) {
   })
 }
 
-/** The session's three named artifacts plus the three referee stage checks. */
+/** The session's study specs and bundle plus its three stage snapshots. */
 export function useArtifacts(sessionId: string) {
   return useQuery({
     queryKey: keys.artifacts(sessionId),

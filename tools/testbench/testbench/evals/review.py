@@ -392,9 +392,9 @@ def build_prompt(evidence: Evidence, capability_sheet: str | None) -> str:
                     "not run"
                     if record is None
                     else (
-                        "passed"
-                        if record.passed
-                        else "failed: " + "; ".join(record.specs)
+                        "no findings"
+                        if not record.review_findings
+                        else "findings: " + "; ".join(record.review_findings)
                     )
                 )
                 for stage, record in outcome.checks.items()

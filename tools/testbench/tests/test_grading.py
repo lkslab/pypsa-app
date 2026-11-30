@@ -56,8 +56,7 @@ def _metrics(hits: list[str]) -> Metrics:
         calls_by_agent={},
         tool_errors=0,
         error_turns=0,
-        figures=0,
-        custom_figures=0,
+        charts=0,
         must_not_hits=hits,
         assistant_chars=0,
         tokens=TokenTotals(),
@@ -108,7 +107,7 @@ def test_report_and_chart_kinds_from_evidence(tmp_path: Path) -> None:
     observed = _obs(tmp_path)
     assert observed.report is True
     assert observed.chart_kinds == ["area", "bar", "line"]
-    expect = Expect(report=True, charts=["bar", "line"], max_charts=1)
+    expect = Expect(report=True, charts=["bar", "line"], max_charts=2)
     assert _by_name(expect, observed) == {
         "report": "pass",
         "charts": "pass",
@@ -191,6 +190,9 @@ def test_stage_ignores_closure_label_without_post_result_turns(tmp_path: Path) -
     assert obs.stage == "run"
 
 
-def test_charts_count_custom_figures_once(tmp_path: Path) -> None:
-    obs = _obs(tmp_path, custom_figures=["f1", "f1", "f2"])
-    assert obs.charts == 2
+def test_charts_count_figure_files_and_report_directives(tmp_path: Path) -> None:
+    for name in ("chart-0", "e1"):
+        (tmp_path / "figures" / name).mkdir(parents=True)
+        (tmp_path / "figures" / name / "meta.json").write_text("{}")
+    (tmp_path / "project_report.md").write_text("::chart{source=x}\n")
+    assert _obs(tmp_path).charts == 3

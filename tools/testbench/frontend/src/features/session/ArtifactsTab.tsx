@@ -1,33 +1,20 @@
 /**
  * The session page's Artifacts tab, showing the named artifacts (specs.yaml,
- * bundle.yaml) as mono text, and each referee check stage's specs verdict
- * findings underneath.
+ * bundle.yaml) as mono text, and the bundle review findings of each study
+ * snapshot underneath.
  */
 import { ApiError } from "@/lib/api/client"
-import type { StageCheck } from "@/lib/api/client"
+import type { StudySnapshot } from "@/lib/api/client"
 import { useArtifacts } from "@/lib/api/queries"
 
 interface ArtifactsTabProps {
   sessionId: string
 }
 
-interface Finding {
-  level: string
-  code: string
-  msg: string
-}
-
-/** `specs` is the `Verdict` JSON verbatim (or null when the check didn't
- * run), so `findings` is read off loosely rather than parsed. */
-function findingsOf(verdict: Record<string, unknown> | null): Finding[] {
-  const findings = verdict?.findings
-  return Array.isArray(findings) ? (findings as Finding[]) : []
-}
-
-function checkState(check: StageCheck): string {
-  if (check.passed === true) return "passed"
-  if (check.passed === false) return "failed"
-  return "unavailable"
+function snapshotState(snapshot: StudySnapshot): string {
+  if (snapshot.dry_run_ok == null) return "no review"
+  const state = snapshot.dry_run_ok ? "dry run ok" : "dry run failed"
+  return snapshot.review_current ? state : `${state} (stale)`
 }
 
 export function ArtifactsTab({ sessionId }: ArtifactsTabProps) {
@@ -55,23 +42,19 @@ export function ArtifactsTab({ sessionId }: ArtifactsTabProps) {
         ))}
       </div>
       <div className="flex flex-col gap-3">
-        {data.checks.map((check) => {
-          const findings = findingsOf(check.specs)
-          return (
-            <div key={check.stage} className="flex flex-col gap-1 rounded-lg border border-border p-3">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium capitalize">{check.stage}</span>
-                <span className="text-xs text-muted-foreground">{checkState(check)}</span>
-              </div>
-              {check.detail && <p className="text-xs text-muted-foreground">{check.detail}</p>}
-              {findings.map((finding, i) => (
-                <p key={i} className="font-mono text-xs">
-                  {finding.level} {finding.code}: {finding.msg}
-                </p>
-              ))}
+        {data.snapshots.map((snapshot) => (
+          <div key={snapshot.stage} className="flex flex-col gap-1 rounded-lg border border-border p-3">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium capitalize">{snapshot.stage}</span>
+              <span className="text-xs text-muted-foreground">{snapshotState(snapshot)}</span>
             </div>
-          )
-        })}
+            {(snapshot.review_findings ?? []).map((finding, i) => (
+              <p key={i} className="font-mono text-xs">
+                {finding}
+              </p>
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   )

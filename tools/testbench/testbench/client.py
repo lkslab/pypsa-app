@@ -1,8 +1,4 @@
-"""HTTP client for pypsa-app's session/turn/SSE protocol.
-
-Speaks the public API only, no filesystem or database access. Works
-against local mode (auth off) and server mode (cookie login) unchanged.
-"""
+"""HTTP client for pypsa-app's session and turn API."""
 
 from __future__ import annotations
 
@@ -10,12 +6,15 @@ import asyncio
 import json
 import re
 import time
+from contextlib import asynccontextmanager
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID
 
 import httpx
 from pydantic import BaseModel
+
+from testbench.app_routes import route
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -24,16 +23,12 @@ if TYPE_CHECKING:
 
     from testbench.config import BenchConfig
 
-_STREAMING = "streaming"
+_OPEN_STATUSES = frozenset({"queued", "streaming"})
+_TURN_POLL_INTERVAL = 1.0
 # The settle event's first line: `Bundle verdict: <verdict> (submission N)`.
 # A run also wakes the session mid-way (a job failed under --keep-going, a
 # monitor expired); those event rows carry no verdict and are not a resume.
 BUNDLE_VERDICT_RE = re.compile(r"^Bundle verdict:\s*(pass|fail|infra-error)\b", re.M)
-_STREAMING_RETRY_WINDOW = 30.0
-_STREAMING_RETRY_INTERVAL = 1.0
-# How often a dropped events stream is reopened before the turn counts as
-# lost; the turn itself carries on in the app either way.
-_STREAM_REATTACHES = 3
 _ALREADY_SET_UP = 409
 _CONFLICT = 409
 _NOT_FOUND = 404
@@ -88,23 +83,12 @@ class TurnResult(BaseModel):
     # Every call in part order, with its id (for `AppClient.call`), agent and
     # parent, so a nested agent's calls can be shown under their dispatch.
     calls: list[ToolCall] = []
-    # Session figures (`figure` parts: an upload the turn dropped into chat).
-    figure_ids: list[str]
-    # Project figure bundles (`custom-figure` parts: an app-drawn or scripted
-    # chart stored under the project, rendered live from its figure.json).
-    custom_figure_ids: list[str] = []
+    # The turn's `chart` (inline definition) and `chart-ref` (board figure)
+    # parts, verbatim and in part order.
+    charts: list[dict[str, Any]] = []
     # The report(s) the turn wrote to (`report-ref` parts).
     report_ids: list[str] = []
     tokens: TokenTotals
-
-
-class CheckResult(BaseModel):
-    """One artifacts/check call, its specs findings flattened to failure lines."""
-
-    stage: str
-    passed: bool
-    specs: list[str]
-    run_prefixes: list[str] = []
 
 
 class TurnTimeout(Exception):  # noqa: N818, name fixed by the harness interface
@@ -129,7 +113,7 @@ class TurnInProgress(AppError):  # noqa: N818, an AppError subclass by design
 
 
 class TaskFailed(Exception):  # noqa: N818, name fixed by the harness interface
-    """A background task (an upload, a clone) ended in FAILURE."""
+    """A background job (a network conversion) ended in failure."""
 
 
 def _detail_of(response: httpx.Response) -> str:
@@ -182,7 +166,7 @@ def jobs_of(body: Any) -> list[dict[str, Any]]:
 
 
 def _fold(row: dict[str, Any]) -> TurnResult:
-    """An AgentMessageResponse-shaped row into a TurnResult."""
+    """An `AgentMessageResponse` row of the session view into a TurnResult."""
     parts: list[dict[str, Any]] = row.get("parts", {}).get("parts", [])
     tool_call_parts = [p for p in parts if p.get("type") == "tool-call"]
     tool_calls = [str(p.get("name", "")) for p in tool_call_parts]
@@ -200,10 +184,7 @@ def _fold(row: dict[str, Any]) -> TurnResult:
         )
         for p in tool_call_parts
     ]
-    figure_ids = [str(p["figure_id"]) for p in parts if p.get("type") == "figure"]
-    custom_figure_ids = [
-        str(p["figure_id"]) for p in parts if p.get("type") == "custom-figure"
-    ]
+    charts = [p for p in parts if p.get("type") in {"chart", "chart-ref"}]
     report_ids = [str(p["report_id"]) for p in parts if p.get("type") == "report-ref"]
     tokens = TokenTotals(
         input=row.get("input_tokens") or 0,
@@ -218,21 +199,10 @@ def _fold(row: dict[str, Any]) -> TurnResult:
         tool_calls=tool_calls,
         tool_summaries=tool_summaries,
         calls=calls,
-        figure_ids=figure_ids,
-        custom_figure_ids=custom_figure_ids,
+        charts=charts,
         report_ids=report_ids,
         tokens=tokens,
     )
-
-
-def _fail_lines(verdict: dict[str, Any]) -> list[str]:
-    """A Verdict's fail-level findings as "code: msg" lines."""
-    findings: list[dict[str, Any]] = verdict.get("findings", [])
-    return [
-        f"{finding['code']}: {finding['msg']}"
-        for finding in findings
-        if finding.get("level") == "fail"
-    ]
 
 
 def _find_resume(
@@ -255,8 +225,8 @@ def _find_resume(
         if index + 1 >= len(rows):
             return None
         assistant_row = rows[index + 1]
-        still_streaming = assistant_row["status"] == _STREAMING
-        if assistant_row["role"] != "assistant" or still_streaming:
+        still_open = assistant_row["status"] in _OPEN_STATUSES
+        if assistant_row["role"] != "assistant" or still_open:
             return None
         return event_text, _run_ids_of(event_parts), _fold(assistant_row)
     return None
@@ -294,8 +264,7 @@ class AppClient:
             base_url=config.app_url,
             headers={"Accept": "application/json"},
             transport=transport,
-            # Bounds a wedged connection by default. The events stream
-            # overrides this since asyncio.timeout(turn_timeout) governs it.
+            # Bounds a wedged connection; `turn_timeout` bounds a whole turn.
             timeout=30.0,
         )
 
@@ -323,10 +292,10 @@ class AppClient:
             "email": self._config.app_email,
             "password": self._config.app_password,
         }
-        response = await self._client.post("/api/v1/auth/setup", json=body)
+        response = await self._client.post(route("auth_setup"), json=body)
         if response.status_code == _ALREADY_SET_UP:
             login_response = await self._client.post(
-                "/api/v1/auth/login",
+                route("auth_login"),
                 json={
                     "identifier": self._config.app_user,
                     "password": self._config.app_password,
@@ -337,7 +306,7 @@ class AppClient:
         _raise_for_status(response)
 
     async def create_project(self, name: str) -> UUID:
-        response = await self._client.post("/api/v1/projects/", json={"name": name})
+        response = await self._client.post(route("project_create"), json={"name": name})
         _raise_for_status(response)
         return UUID(str(response.json()["id"]))
 
@@ -347,14 +316,16 @@ class AppClient:
         if self._config.workflow_ref is not None:
             body["ref"] = self._config.workflow_ref
         create_response = await self._client.post(
-            f"/api/v1/projects/{project_id}/workflow", json=body
+            route("workflow_set", project_id=str(project_id)), json=body
         )
         if create_response.status_code not in (202, 409):
             _raise_for_status(create_response)
 
         deadline = time.monotonic() + self._config.workflow_timeout
         while True:
-            poll = await self._client.get(f"/api/v1/projects/{project_id}/workflow")
+            poll = await self._client.get(
+                route("workflow_get", project_id=str(project_id))
+            )
             _raise_for_status(poll)
             payload = poll.json()
             status = payload["status"]
@@ -392,7 +363,7 @@ class AppClient:
         }
         if name is not None:
             body["name"] = name
-        response = await self._client.post("/api/v1/agent/sessions/", json=body)
+        response = await self._client.post(route("session_create"), json=body)
         _raise_for_status(response)
         row: dict[str, Any] = response.json()
         return row
@@ -400,7 +371,8 @@ class AppClient:
     async def post_message(self, session_id: UUID, content: str) -> UUID:
         """Start a turn. 409 means a turn is still streaming: `TurnInProgress`."""
         response = await self._client.post(
-            f"/api/v1/agent/sessions/{session_id}/messages", json={"content": content}
+            route("session_message", session_id=str(session_id)),
+            json={"content": content},
         )
         if response.status_code == _CONFLICT:
             raise TurnInProgress(response.status_code, _detail_of(response))
@@ -414,7 +386,7 @@ class AppClient:
         fork at a user message. Raises `TurnInProgress` on 409.
         """
         response = await self._client.post(
-            f"/api/v1/agent/sessions/{session_id}/fork",
+            route("session_fork", session_id=str(session_id)),
             json={"message_id": str(message_id)},
         )
         if response.status_code == _CONFLICT:
@@ -423,90 +395,70 @@ class AppClient:
         body: dict[str, Any] = response.json()
         return body
 
-    async def session(self, session_id: UUID) -> dict[str, Any]:
-        """The session row: `live_message_id`, `monitors`, ..."""
-        response = await self._client.get(f"/api/v1/agent/sessions/{session_id}")
+    async def session_view(self, session_id: UUID) -> dict[str, Any]:
+        """The `AgentSessionView` body: fields, monitors, messages, log head."""
+        response = await self._client.get(
+            route("session_view", session_id=str(session_id))
+        )
         _raise_for_status(response)
-        row: dict[str, Any] = response.json()
-        return row
+        view: dict[str, Any] = response.json()
+        return view
 
-    async def wait_for_turn(self, session_id: UUID, message_id: UUID) -> TurnResult:
-        """Stream an already-started turn (a resume's `live_message_id`, say)
-        to EOF, then fold its stored row."""
-        await self._stream_turn(session_id, message_id)
-        return await self._resolve_turn(session_id, message_id)
+    @asynccontextmanager
+    async def stream_session(
+        self, session_id: UUID
+    ) -> AsyncIterator[AsyncIterator[tuple[str, dict[str, Any]]]]:
+        """The session's `WireFrame` SSE as `(event, data)` frames.
 
-    async def send(self, session_id: UUID, content: str) -> TurnResult:
-        """Post one message, stream its turn to EOF, then fold the stored row."""
-        message_id = await self.post_message(session_id, content)
-        await self._stream_turn(session_id, message_id)
-        return await self._resolve_turn(session_id, message_id)
-
-    async def stream_events(
-        self, session_id: UUID, message_id: UUID
-    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        """The turn's events SSE as (event, data) frames.
-
-        No timeout of its own - idle time between frames can be long, so the
-        caller (`_stream_turn`) bounds the whole call with asyncio.timeout.
+        The stream starts at the log head, so a post right after loses no frames.
         """
-        url = f"/api/v1/agent/sessions/{session_id}/events"
-        async with self._client.stream(
+        request = self._client.build_request(
             "GET",
-            url,
-            params={"message": str(message_id)},
-            timeout=httpx.Timeout(None),
-        ) as response:
+            route("session_stream", session_id=str(session_id)),
+            headers={"Accept": "text/event-stream"},
+        )
+        response = await self._client.send(request, stream=True)
+        try:
             if not response.is_success:
-                # A streaming response is unread by default, so the body
-                # must be read before it can be inspected.
                 await response.aread()
                 _raise_for_status(response)
-            async for event, data in iter_sse(response):
-                yield event, data
+            yield iter_sse(response)
+        finally:
+            await response.aclose()
 
-    async def _stream_turn(self, session_id: UUID, message_id: UUID) -> None:
-        """Read the events stream to EOF. `done` is not the last frame.
+    async def messages(self, session_id: UUID) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = (await self.session_view(session_id))["messages"]
+        return rows
 
-        A stream the connection drops (`httpx.TransportError`, a ReadError
-        mid-turn) is reopened: the turn runs on in the app, and a reopened
-        stream replays it to its end."""
-        try:
-            async with asyncio.timeout(self._config.turn_timeout):
-                for attempt in range(_STREAM_REATTACHES + 1):
-                    try:
-                        async for _event, _data in self.stream_events(
-                            session_id, message_id
-                        ):
-                            pass
-                    except httpx.TransportError:
-                        if attempt == _STREAM_REATTACHES:
-                            raise
-                        await asyncio.sleep(_STREAMING_RETRY_INTERVAL)
-                    else:
-                        return
-        except TimeoutError as exc:
-            msg = f"turn {message_id} exceeded {self._config.turn_timeout}s"
-            raise TurnTimeout(msg) from exc
+    async def live_message_id(self, session_id: UUID) -> UUID | None:
+        """The last message still `queued` or `streaming`, if any."""
+        for row in reversed(await self.messages(session_id)):
+            if row["status"] in _OPEN_STATUSES:
+                return UUID(str(row["id"]))
+        return None
 
-    async def _resolve_turn(self, session_id: UUID, message_id: UUID) -> TurnResult:
-        """Fold the assistant row, re-fetching briefly if it is still streaming.
+    async def wait_for_turn(self, session_id: UUID, message_id: UUID) -> TurnResult:
+        """Poll until the message settles, then fold its row.
 
-        The stream closing does not guarantee the row is settled yet, so a
-        short re-fetch window covers the gap between EOF and persistence.
+        Raises `TurnTimeout` past `turn_timeout`.
         """
-        deadline = time.monotonic() + _STREAMING_RETRY_WINDOW
+        deadline = time.monotonic() + self._config.turn_timeout
         while True:
             row = await self._find_message(session_id, message_id)
-            if row is not None and row["status"] != _STREAMING:
+            if row is not None and row["status"] not in _OPEN_STATUSES:
                 return _fold(row)
             if time.monotonic() >= deadline:
-                msg = f"message {message_id} still streaming after 30s"
-                raise AppError(504, msg)
-            await asyncio.sleep(_STREAMING_RETRY_INTERVAL)
+                msg = f"turn {message_id} exceeded {self._config.turn_timeout}s"
+                raise TurnTimeout(msg)
+            await asyncio.sleep(_TURN_POLL_INTERVAL)
+
+    async def send(self, session_id: UUID, content: str) -> TurnResult:
+        """Post one message, poll its turn to the end, then fold the stored row."""
+        message_id = await self.post_message(session_id, content)
+        return await self.wait_for_turn(session_id, message_id)
 
     async def list_sessions(self) -> list[dict[str, Any]]:
-        response = await self._client.get("/api/v1/agent/sessions/")
+        response = await self._client.get(route("sessions_list"))
         _raise_for_status(response)
         rows: list[dict[str, Any]] = response.json()
         return rows
@@ -516,7 +468,7 @@ class AppClient:
     ) -> list[dict[str, Any]] | None:
         """Every user's sessions, or `None` when the account has no admin rights.
 
-        Pages `GET /api/v1/admin/sessions` until `meta.total` rows are in. A
+        Pages the admin sessions listing until `meta.total` rows are in. A
         401, 403 or 404 (an older app without the route) means no admin
         rights; any other error raises. The raw `user_id` is dropped here, so
         the console never holds it.
@@ -524,7 +476,7 @@ class AppClient:
         rows: list[dict[str, Any]] = []
         while True:
             response = await self._client.get(
-                "/api/v1/admin/sessions",
+                route("admin_sessions"),
                 params={"offset": len(rows), "limit": page_size},
             )
             if response.status_code in _NO_ADMIN_STATUSES:
@@ -538,14 +490,6 @@ class AppClient:
             )
             if not page or len(rows) >= body["meta"]["total"]:
                 return rows
-
-    async def messages(self, session_id: UUID) -> list[dict[str, Any]]:
-        response = await self._client.get(
-            f"/api/v1/agent/sessions/{session_id}/messages"
-        )
-        _raise_for_status(response)
-        rows: list[dict[str, Any]] = response.json()
-        return rows
 
     async def _find_message(
         self, session_id: UUID, message_id: UUID
@@ -586,75 +530,39 @@ class AppClient:
     async def message_ids(self, session_id: UUID) -> set[UUID]:
         return {UUID(str(row["id"])) for row in await self.messages(session_id)}
 
-    async def artifact(self, session_id: UUID, name: str) -> str | None:
+    async def study(self, session_id: UUID) -> dict[str, Any] | None:
+        """The session's open `StudyView`, None before a study exists."""
         response = await self._client.get(
-            f"/api/v1/agent/sessions/{session_id}/artifacts/{name}"
-        )
-        if response.status_code == _NOT_FOUND:
-            return None
-        _raise_for_status(response)
-        return str(response.json()["content"])
-
-    async def check_json(self, session_id: UUID, stage: str) -> dict[str, Any]:
-        response = await self._client.get(
-            f"/api/v1/agent/sessions/{session_id}/artifacts/check",
-            params={"stage": stage},
+            route("session_study", session_id=str(session_id))
         )
         _raise_for_status(response)
-        body: dict[str, Any] = response.json()
-        return body
+        study: dict[str, Any] | None = response.json()["study"]
+        return study
 
-    async def check(self, session_id: UUID, stage: str) -> CheckResult:
-        body = await self.check_json(session_id, stage)
-        return CheckResult(
-            stage=str(body["stage"]),
-            passed=bool(body["passed"]),
-            specs=_fail_lines(body["specs"]),
-            run_prefixes=[str(p) for p in body.get("run_prefixes", [])],
-        )
-
-    async def call(self, session_id: UUID, call_id: str) -> dict[str, Any]:
-        """One tool call with its whole `result` (the list carries a preview)."""
+    async def topics(self, project_id: UUID) -> list[dict[str, Any]]:
+        """The study topic tiles the project's model offers."""
         response = await self._client.get(
-            f"/api/v1/agent/sessions/{session_id}/calls/{call_id}"
-        )
-        _raise_for_status(response)
-        body: dict[str, Any] = response.json()
-        return body
-
-    async def tools(self, session_id: UUID) -> list[dict[str, Any]]:
-        response = await self._client.get(f"/api/v1/agent/sessions/{session_id}/tools")
-        _raise_for_status(response)
-        rows: list[dict[str, Any]] = response.json()
-        return rows
-
-    async def subagents(self, session_id: UUID) -> list[dict[str, Any]]:
-        response = await self._client.get(
-            f"/api/v1/agent/sessions/{session_id}/subagents"
+            route("topics"), params={"project_id": str(project_id)}
         )
         _raise_for_status(response)
         rows: list[dict[str, Any]] = response.json()
         return rows
 
-    async def knowledge(self, session_id: UUID, path: str) -> dict[str, Any]:
-        """A Context-tab document (`instructions`, a card path, ...)."""
-        response = await self._client.get(
-            f"/api/v1/agent/sessions/{session_id}/knowledge/{path}"
-        )
-        _raise_for_status(response)
-        body: dict[str, Any] = response.json()
-        return body
-
-    async def project_report(self, project_id: UUID) -> dict[str, Any]:
-        """The project's Project report row, made on the first read."""
-        response = await self._client.get(f"/api/v1/projects/{project_id}/report")
-        _raise_for_status(response)
-        body: dict[str, Any] = response.json()
-        return body
-
-    async def report(self, report_id: UUID) -> dict[str, Any]:
+    async def report(self, report_id: str) -> dict[str, Any]:
         """A report row with its `markdown`."""
-        response = await self._client.get(f"/api/v1/reports/{report_id}")
+        response = await self._client.get(route("report", report_id=report_id))
+        _raise_for_status(response)
+        body: dict[str, Any] = response.json()
+        return body
+
+    async def board(
+        self, project_id: UUID, scope_kind: str, scope_id: str
+    ) -> dict[str, Any]:
+        """The board of one scope: its `figures` carry each entry's definition."""
+        response = await self._client.get(
+            route("board", project_id=str(project_id), scope_kind=scope_kind),
+            params={"scope_id": scope_id},
+        )
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
         return body
@@ -664,7 +572,7 @@ class AppClient:
     ) -> dict[str, Any]:
         """Create a markdown report in the project (shown in its Reports tab)."""
         response = await self._client.post(
-            "/api/v1/reports/",
+            route("report_create"),
             json={"name": name, "project_id": str(project_id), "markdown": markdown},
         )
         _raise_for_status(response)
@@ -676,9 +584,9 @@ class AppClient:
     ) -> dict[str, Any]:
         """Replace a report's name and body (the app wants the `updated_at`
         the save is based on as its concurrency token)."""
-        current = await self.report(report_id)
+        current = await self.report(str(report_id))
         response = await self._client.put(
-            f"/api/v1/reports/{report_id}",
+            route("report_update", report_id=str(report_id)),
             json={
                 "updated_at": current["updated_at"],
                 "name": name,
@@ -689,32 +597,9 @@ class AppClient:
         body: dict[str, Any] = response.json()
         return body
 
-    async def project_figures(self, project_id: UUID) -> list[dict[str, Any]]:
-        """The project's figure bundles (id plus meta) as the app lists them."""
-        response = await self._client.get(f"/api/v1/projects/{project_id}/figures")
-        _raise_for_status(response)
-        rows: list[dict[str, Any]] = response.json()
-        return rows
-
-    async def figure_json(self, project_id: UUID, figure_id: str) -> dict[str, Any]:
-        response = await self._client.get(
-            f"/api/v1/projects/{project_id}/figures/{figure_id}/figure.json"
-        )
-        _raise_for_status(response)
-        body: dict[str, Any] = response.json()
-        return body
-
-    async def figure_meta(self, project_id: UUID, figure_id: str) -> dict[str, Any]:
-        response = await self._client.get(
-            f"/api/v1/projects/{project_id}/figures/{figure_id}/meta.json"
-        )
-        _raise_for_status(response)
-        body: dict[str, Any] = response.json()
-        return body
-
-    async def upload_network(self, project_id: UUID, path: Path) -> str:
+    async def upload_network(self, project_id: UUID, path: Path) -> dict[str, Any]:
         """Upload a network file (.nc/.h5/.xlsx) into the project; returns the
-        import task id to pass to `wait_task`.
+        202 `NetworkEntry`, still `converting`, to pass to `wait_network`.
 
         A freshly launched app answers `/version` before its task backend is
         up and refuses the upload with a 503 ("starting up, retry shortly")
@@ -724,9 +609,8 @@ class AppClient:
         while True:
             with path.open("rb") as fh:
                 response = await self._client.post(
-                    "/api/v1/networks/",
+                    route("networks_upload", project_id=str(project_id)),
                     files={"file": (path.name, fh)},
-                    data={"project_id": str(project_id)},
                 )
             if (
                 response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
@@ -735,26 +619,33 @@ class AppClient:
                 await asyncio.sleep(self._config.poll_interval)
                 continue
             _raise_for_status(response)
-            return str(response.json()["task_id"])
+            entry: dict[str, Any] = response.json()
+            return entry
 
-    async def wait_task(self, task_id: str) -> dict[str, Any]:
-        """Poll a background task to SUCCESS, raising `TaskFailed` on FAILURE
-        and `AppError(408)` past `workflow_timeout`."""
+    async def wait_network(self, project_id: UUID, name: str) -> dict[str, Any]:
+        """Poll until network `name` is `ready`.
+
+        Raises `TaskFailed` on failure and `AppError(408)` past `workflow_timeout`.
+        """
         deadline = time.monotonic() + self._config.workflow_timeout
+        state = "missing"
         while True:
-            response = await self._client.get(f"/api/v1/tasks/status/{task_id}")
+            response = await self._client.get(
+                route("networks_list", project_id=str(project_id))
+            )
             _raise_for_status(response)
-            body: dict[str, Any] = response.json()
-            state = str(body.get("state", ""))
-            if state == "SUCCESS":
-                return body
-            if state == "FAILURE":
-                reason = body.get("error") or body.get("message")
-                msg = f"task {task_id} failed: {reason}"
-                raise TaskFailed(msg)
+            entries: list[dict[str, Any]] = response.json()["data"]
+            entry = next((e for e in entries if e["name"] == name), None)
+            if entry is not None:
+                state = str(entry["state"])
+                if state == "ready":
+                    return entry
+                if state == "failed":
+                    msg = f"network {name} failed: {entry.get('error')}"
+                    raise TaskFailed(msg)
             if time.monotonic() >= deadline:
                 timeout = self._config.workflow_timeout
-                msg = f"task {task_id} still {state!r} after {timeout}s"
+                msg = f"network {name} still {state!r} after {timeout}s"
                 raise AppError(408, msg)
             await asyncio.sleep(self._config.poll_interval)
 
@@ -772,17 +663,17 @@ class AppClient:
             msg = "configure_assistant needs at least one model id"
             raise ValueError(msg)
         response = await self._client.put(
-            "/api/v1/settings/agent-llm",
+            route("agent_llm_set"),
             json={"base_url": base_url, "api_key": api_key},
         )
         _raise_for_status(response)
         for model in models:
             response = await self._client.patch(
-                "/api/v1/settings/agent-models", json={"id": model, "enabled": True}
+                route("agent_models_patch"), json={"id": model, "enabled": True}
             )
             _raise_for_status(response)
         response = await self._client.patch(
-            "/api/v1/settings/agent-models",
+            route("agent_models_patch"),
             json={"id": models[0], "enabled": True, "default": True},
         )
         _raise_for_status(response)
@@ -800,7 +691,7 @@ class AppClient:
             await asyncio.sleep(self._config.poll_interval)
 
     async def run(self, run_id: str) -> dict[str, Any]:
-        response = await self._client.get(f"/api/v1/runs/{run_id}")
+        response = await self._client.get(route("run_get", run_id=str(run_id)))
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
         return body
@@ -812,14 +703,14 @@ class AppClient:
     async def run_jobs(self, run_id: UUID) -> list[dict[str, Any]]:
         """The run's job rows (`RunJobResponse`), the per-job benchmark the
         budget ledger sums."""
-        response = await self._client.get(f"/api/v1/runs/{run_id}/jobs")
+        response = await self._client.get(route("run_jobs", run_id=str(run_id)))
         _raise_for_status(response)
         return jobs_of(response.json())
 
     async def run_config(self, run_id: UUID) -> str | None:
         """The config snapshot the run launched with, None when the app kept
         none (a bundle run's app-owned configfile is not snapshotted)."""
-        response = await self._client.get(f"/api/v1/runs/{run_id}/config")
+        response = await self._client.get(route("run_config", run_id=str(run_id)))
         if response.status_code == _NOT_FOUND:
             return None
         _raise_for_status(response)
@@ -827,34 +718,23 @@ class AppClient:
 
     async def cancel_run(self, run_id: UUID) -> None:
         """Ask the app to cancel a run; a run already settled is not an error."""
-        response = await self._client.post(f"/api/v1/runs/{run_id}/cancel")
+        response = await self._client.post(route("run_cancel", run_id=str(run_id)))
         if response.status_code == HTTPStatus.CONFLICT:
             return
         _raise_for_status(response)
-
-    async def figure_response(self, session_id: UUID, figure_id: str) -> httpx.Response:
-        response = await self._client.get(
-            f"/api/v1/agent/sessions/{session_id}/figures/{figure_id}"
-        )
-        _raise_for_status(response)
-        return response
-
-    async def figure(self, session_id: UUID, figure_id: str) -> bytes:
-        response = await self.figure_response(session_id, figure_id)
-        return response.content
 
     async def list_projects(self) -> list[dict[str, Any]]:
         # The app's PaginationParams defaults to 100 (max 500) - pass the max
         # so the New session dialog's project Select never silently truncates.
         response = await self._client.get(
-            "/api/v1/projects/", params={"limit": _PROJECTS_PAGE_LIMIT}
+            route("projects_list"), params={"limit": _PROJECTS_PAGE_LIMIT}
         )
         _raise_for_status(response)
         rows: list[dict[str, Any]] = response.json()["data"]
         return rows
 
     async def version(self) -> dict[str, Any]:
-        response = await self._client.get("/api/v1/version/")
+        response = await self._client.get(route("version"))
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
         return body

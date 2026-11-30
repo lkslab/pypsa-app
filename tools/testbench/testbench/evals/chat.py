@@ -83,8 +83,8 @@ class ChatInterview(BaseInterview):
             if self.persona.kind == "network":
                 path = self._network_path()
                 self.log(f"uploading {path.name}")
-                task_id = await self.client.upload_network(project_id, path)
-                await self.client.wait_task(task_id)
+                entry = await self.client.upload_network(project_id, path)
+                await self.client.wait_network(project_id, entry["name"])
             session_id = await self._open_session(project_id)
 
             for _ in range(cap):
@@ -106,7 +106,6 @@ class ChatInterview(BaseInterview):
         except Exception as exc:  # noqa: BLE001 - recorded as infra, never raised
             status, error = "infra", repr(exc)
 
-        await self._fetch_project_report()
         return self._outcome(
             status=status,
             error=error,

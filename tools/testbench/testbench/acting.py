@@ -93,25 +93,42 @@ def dialog_from_messages(rows: list[dict[str, Any]]) -> Dialog:
     return dialog
 
 
-async def compose_stream(
-    client: AppClient, session_id: UUID, message_id: UUID
-) -> AsyncGenerator[tuple[str, dict[str, Any]]]:
-    """Relay one already-posted turn's SSE frames for the console UI.
+_TURN_FRAMES_WITH_MESSAGE_ID = ("part", "text-delta", "tool-result")
+_OPEN_STATUSES = frozenset({"queued", "streaming"})
 
-    The caller posts `message_id` - mapping a stale session id or an
-    unreachable app to 404/502 - before this generator is ever entered, so
-    this only relays what the app's own event stream produces, frame for
-    frame, then closes with an `end` marker the UI can key off to stop
-    reading. A failure mid-relay (the app restarting, a dropped connection)
-    is caught rather than left to abort the SSE body: it yields an `error`
-    frame carrying the detail, then `end` still closes the stream.
+
+def _frame_message_id(event: str, data: dict[str, Any]) -> str | None:
+    """The message a `WireFrame` is about, None for a session-wide frame."""
+    if event == "message":
+        return str(data.get("message", {}).get("id"))
+    if event in _TURN_FRAMES_WITH_MESSAGE_ID:
+        return str(data.get("message_id"))
+    return None
+
+
+async def compose_stream(
+    client: AppClient, session_id: UUID, content: str
+) -> AsyncGenerator[tuple[str, dict[str, Any]]]:
+    """Post one message and relay its turn's frames for the console UI.
+
+    The stream opens before the post so no frame is lost, and a post failure
+    raises before the first yield.
     """
-    yield "message", {"message_id": str(message_id)}
-    try:
-        async for event, data in client.stream_events(session_id, message_id):
-            yield event, data
-    except AppError as exc:
-        yield "error", {"detail": exc.detail}
-    except httpx.HTTPError as exc:
-        yield "error", {"detail": str(exc)}
+    async with client.stream_session(session_id) as frames:
+        message_id = await client.post_message(session_id, content)
+        yield "message", {"message_id": str(message_id)}
+        try:
+            async for event, data in frames:
+                if _frame_message_id(event, data) != str(message_id):
+                    continue
+                yield event, data
+                if (
+                    event == "message"
+                    and data["message"]["status"] not in _OPEN_STATUSES
+                ):
+                    break
+        except AppError as exc:
+            yield "error", {"detail": exc.detail}
+        except httpx.HTTPError as exc:
+            yield "error", {"detail": str(exc)}
     yield "end", {}

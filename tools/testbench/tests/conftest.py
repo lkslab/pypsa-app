@@ -91,3 +91,9 @@ async def testbench_app(
             yield app, http_client, fake
     store.close()
     batches.close()
+
+
+@pytest.fixture(autouse=True)
+def _fast_turn_polls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A turn is polled every second against the real app, every 10 ms here."""
+    monkeypatch.setattr("testbench.client._TURN_POLL_INTERVAL", 0.01)
