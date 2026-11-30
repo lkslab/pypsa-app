@@ -201,6 +201,9 @@ class AgentSessionSummary(BaseModel):
     name: str
     project_id: UUID
     model: str | None
+    # Set on a forked session, null otherwise.
+    parent_session_id: UUID | None = None
+    parent_message_id: UUID | None = None
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -277,6 +280,8 @@ class AgentSessionView(SessionFields):
 
     id: UUID
     project_id: UUID
+    parent_session_id: UUID | None = None
+    parent_message_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
     # Set by the service, not the ORM, so it cannot collide with ``monitor_rows``.

@@ -4,9 +4,10 @@ A walk over ``pypsa_app.backend.services`` collects each public function with an
 ``Access`` parameter and refuses one that is in neither table below: ``GATED``
 (a write, with the least role it needs) or ``READS`` (touches nothing a viewer may
 not). A sqlite write tracer and a workdir snapshot then check the tables against
-behaviour. A viewer's call to a gated service is refused with the role sentence
-before any statement or file write, and the call at the minimum role gets past the
-gate. A viewer's call to a read leaves no trace at all.
+behaviour. A call below a gated service's role (a viewer's, or a non-member's for a
+viewer-gated one) is refused with the role sentence before any statement or file
+write, and the call at the minimum role gets past the gate. A viewer's call to a
+read leaves no trace at all.
 
 The route half asserts the dependencies answer "may see" only (no ``minimum``)
 and that the 403 and 404 a route gives come from the service and the ladder.
@@ -52,6 +53,7 @@ from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.access.policy import Access, effective_role
 from pypsa_app.backend.services.agent import files as agent_files
+from pypsa_app.backend.services.agent import fork as agent_fork
 from pypsa_app.backend.services.agent import monitors, turn_actions, turn_open, versions
 from pypsa_app.backend.services.agent.backends import add_backend
 from pypsa_app.backend.services.agent.session import create_session
@@ -87,7 +89,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
     from sqlalchemy.orm import Session
 
-OWNER, EDITOR = ProjectRole.OWNER, ProjectRole.EDITOR
+OWNER, EDITOR, VIEWER = ProjectRole.OWNER, ProjectRole.EDITOR, ProjectRole.VIEWER
 WRITE_VERBS = {"INSERT", "UPDATE", "DELETE"}
 
 
@@ -122,6 +124,7 @@ class Setup:
         self.viewer = _access(db, self.project, viewer)
         self.editor = _access(db, self.project, editor)
         self.owner = _access(db, self.project, owner)
+        self.outsider = _access(db, self.project, add_user(db))
         self.session = mint_turn(db, owner, self.project)
         report = report_service.load_report(
             db, report_service.create_report(db, self.owner, "R", "").id
@@ -290,6 +293,10 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
             AgentSessionCreate(project_id=s.project.id),
         ),
         EDITOR,
+    ),
+    "fork.fork_session": (
+        lambda s, a: agent_fork.fork_session(s.db, a, a.user, s.session, _id()),
+        VIEWER,
     ),
     "turn_open.start_interactive_turn": (
         lambda s, a: turn_open.start_interactive_turn(s.db, a, s.session, "hi"),
@@ -589,7 +596,11 @@ async def test_a_gated_service_refuses_below_its_role_before_any_write(
 ) -> None:
     call, minimum = GATED[name]
     setup = Setup(db)
-    below = [setup.viewer] if minimum == EDITOR else [setup.viewer, setup.editor]
+    below = {
+        VIEWER: [setup.outsider],
+        EDITOR: [setup.viewer],
+        OWNER: [setup.viewer, setup.editor],
+    }[minimum]
 
     for access in below:
         with WriteTrace(setup.project) as trace, pytest.raises(ForbiddenError) as exc:
@@ -607,7 +618,7 @@ async def test_a_gated_service_lets_its_minimum_role_past_the_gate(
 ) -> None:
     call, minimum = GATED[name]
     setup = Setup(db)
-    access = setup.owner if minimum == OWNER else setup.editor
+    access = {VIEWER: setup.viewer, EDITOR: setup.editor, OWNER: setup.owner}[minimum]
 
     refusal: Exception | None = None
     try:

@@ -26,6 +26,7 @@ _PROJECTS = re.compile(r"^/api/v1/projects/$")
 _WORKFLOW = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/workflow$")
 _SESSIONS = re.compile(r"^/api/v1/agent/sessions/$")
 _MESSAGES = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/messages$")
+_FORK = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/fork$")
 _EVENTS = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/events$")
 _ARTIFACT_CHECK = re.compile(
     r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})/artifacts/check$"
@@ -363,6 +364,9 @@ class FakeApp:
                 return self._post_message(session_id, request)
             if method == "GET":
                 return self._list_messages(session_id)
+        if match := _FORK.match(path):
+            if method == "POST":
+                return self._fork_session(UUID(match.group("sid")))
         if match := _EVENTS.match(path):
             session_id = UUID(match.group("sid"))
             message_id = UUID(request.url.params["message"])
@@ -519,6 +523,33 @@ class FakeApp:
         }
         self.session_records[session_id] = record
         return httpx.Response(201, json=record)
+
+    def _fork_session(self, session_id: UUID) -> httpx.Response:
+        source = self.session_records.get(session_id)
+        if source is None:
+            return httpx.Response(404, json={"detail": "Session not found"})
+        if self._live_message_id(session_id) is not None:
+            return httpx.Response(409, json={"detail": "A turn is already in progress"})
+        project_id = uuid4()
+        self.projects.add(project_id)
+        project = {"id": str(project_id), "name": f"{source['name']} (fork)"}
+        self.project_records[project_id] = project
+        new_id = (
+            self._queued_session_ids.pop(0) if self._queued_session_ids else uuid4()
+        )
+        self.sessions.add(new_id)
+        self.messages[new_id] = []
+        record = {
+            **source,
+            "id": str(new_id),
+            "project_id": str(project_id),
+            "monitors": [],
+            "live_message_id": None,
+        }
+        self.session_records[new_id] = record
+        return httpx.Response(
+            201, json={"session": record, "project": project, "message_id": None}
+        )
 
     def _list_sessions(self) -> httpx.Response:
         return httpx.Response(200, json=list(self.session_records.values()))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -44,8 +45,6 @@ from pypsa_app.backend.services.study.topics import topic_tiles
 from pypsa_app.backend.workdir.paths import create_session_dir
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
@@ -180,7 +179,10 @@ def list_own_sessions(
     query = apply_filter_to_query(
         select(AgentSession).where(AgentSession.user_id == user.id),
         filter_q,
-        {"project": FieldSpec(AgentSession.project_id, project_coercer)},
+        {
+            "project": FieldSpec(AgentSession.project_id, project_coercer),
+            "parent": FieldSpec(AgentSession.parent_session_id, uuid.UUID),
+        },
     )
     return list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
 

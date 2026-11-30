@@ -777,6 +777,30 @@
       "title": "Name",
       "type": "string"
      },
+     "parent_message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Message Id"
+     },
+     "parent_session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Session Id"
+     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
@@ -851,6 +875,49 @@
     "title": "AgentSessionCreate",
     "type": "object"
    },
+   "AgentSessionForkCreate": {
+    "properties": {
+     "message_id": {
+      "format": "uuid",
+      "title": "Message Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "title": "AgentSessionForkCreate",
+    "type": "object"
+   },
+   "AgentSessionForkResponse": {
+    "description": "The branch, its project, and the queued reply when the fork opened one.",
+    "properties": {
+     "message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "project": {
+      "$ref": "#/components/schemas/ProjectResponse"
+     },
+     "session": {
+      "$ref": "#/components/schemas/AgentSessionView"
+     }
+    },
+    "required": [
+     "session",
+     "project"
+    ],
+    "title": "AgentSessionForkResponse",
+    "type": "object"
+   },
    "AgentSessionListResponse": {
     "properties": {
      "data": {
@@ -893,6 +960,30 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "parent_message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Message Id"
+     },
+     "parent_session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Session Id"
      },
      "project_id": {
       "format": "uuid",
@@ -987,6 +1078,30 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "parent_message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Message Id"
+     },
+     "parent_session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Session Id"
      },
      "project_id": {
       "format": "uuid",
@@ -12435,6 +12550,60 @@
      }
     },
     "summary": "Cancel",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/fork": {
+   "post": {
+    "description": "Branch the session at ``body.message_id`` into a new session on a copy of\nits project, VIEWER or above on it.\n\nForking at a user message queues the reply turn, ``message_id`` names it.",
+    "operationId": "fork_api_v1_agent_sessions__session_id__fork_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentSessionForkCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSessionForkResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Fork",
     "tags": [
      "agent"
     ]

@@ -3,17 +3,25 @@ reads them."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.models import Run, RunJob, RunJobStatus, RunStatus
-from pypsa_app.backend.services.agent.run_view import build_run_view
+import pytest
+
+from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.models import Project, Run, RunJob, RunJobStatus, RunStatus
+from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
+from pypsa_app.backend.services.agent.turn_actions import (
+    cancel_session_run_action,
+    session_run_view,
+)
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from tests.support.agent_monitors import add_run, add_session
 from tests.support.settings import settings_override
-from tests.support.users import add_project, add_user
+from tests.support.users import add_project, add_user, editor_access
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,7 +29,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession, Project
+    from pypsa_app.backend.models import AgentSession
 
 
 def _setup(db: Session) -> tuple[AgentSession, Project]:
@@ -254,3 +262,35 @@ def test_a_run_another_session_or_the_ui_started_is_not_dispatched_by_this_one(
 
     assert _view(ui_run, session)["dispatched_by_session"] is False
     assert _view(other_run, session)["dispatched_by_session"] is False
+
+
+def test_a_branch_reads_a_parent_run_and_cannot_cancel_it(engine_db: Session) -> None:
+    session, parent = _setup(engine_db)
+    run = _run(engine_db, session, parent, status=RunStatus.RUNNING)
+    branch = Project(name="branch", forked_from_id=parent.id)
+    engine_db.add(branch)
+    engine_db.commit()
+    child = add_session(engine_db, session.owner, branch)
+    access = editor_access(branch, session.owner)
+
+    viewed = session_run_view(engine_db, access, child, run.id, log_lines=0)
+    assert viewed.run_id == run.id
+    assert viewed.dispatched_by_session is False
+    with pytest.raises(NotFoundError):
+        asyncio.run(cancel_session_run_action(engine_db, access, child, run.id))
+
+
+def test_the_ancestor_walk_stops_on_a_cycle(engine_db: Session) -> None:
+    session, project = _setup(engine_db)
+    other = Project(name="other", forked_from_id=project.id)
+    engine_db.add(other)
+    engine_db.flush()
+    project.forked_from_id = other.id
+    engine_db.commit()
+    stray = Project(name="stray")
+    engine_db.add(stray)
+    engine_db.commit()
+    run = _run(engine_db, session, stray)
+
+    with pytest.raises(NotFoundError):
+        get_project_run(engine_db, project, run.id, ancestors=True)

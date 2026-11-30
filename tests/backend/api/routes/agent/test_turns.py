@@ -271,7 +271,15 @@ def test_the_session_lists_return_summaries_without_monitors(
     listed = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()
 
     row = next(s for s in listed if s["id"] == session_id)
-    assert set(row) == {"id", "name", "project_id", "model", "updated_at"}
+    assert set(row) == {
+        "id",
+        "name",
+        "project_id",
+        "model",
+        "parent_session_id",
+        "parent_message_id",
+        "updated_at",
+    }
 
 
 def _name(agent_client, session_id: str) -> str:

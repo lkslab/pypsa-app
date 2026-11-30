@@ -183,6 +183,53 @@ def open_regenerate_turn(
     return True
 
 
+def open_fork_reply_turn(
+    db: Session, copy: Callable[[], tuple[AgentSession, uuid.UUID]]
+) -> tuple[AgentSession, uuid.UUID]:
+    """Queue the reply a fork at a user message is waiting on.
+
+    Flushes only, the caller commits.
+    """
+    _require_ready(db)
+    branch, prompt_id = copy()
+    message_id = uuid.uuid4()
+    _queue_reply(db, branch, prompt_id, message_id)
+    _flush_pending(db, branch)
+    return branch, message_id
+
+
+def copy_thread_message(
+    old: AgentMessage,
+    *,
+    message_id: uuid.UUID,
+    session_id: uuid.UUID,
+    prompt_id: uuid.UUID | None,
+    remap: Callable[[Any], Any],
+) -> AgentMessage:
+    """``old`` as an active row of a fork's thread, ``remap`` applied to its JSON."""
+    return AgentMessage(
+        id=message_id,
+        session_id=session_id,
+        role=old.role,
+        prompt_id=prompt_id,
+        active=True,
+        parts=remap(old.parts),
+        context=remap(old.context),
+        status=old.status,
+        tree_sha=old.tree_sha,
+        input_tokens=old.input_tokens,
+        output_tokens=old.output_tokens,
+        cache_read_tokens=old.cache_read_tokens,
+        cache_write_tokens=old.cache_write_tokens,
+        model_messages=remap(old.model_messages),
+        compact_summary=old.compact_summary,
+        created_at=old.created_at,
+        completed_at=old.completed_at,
+        parts_seq=old.parts_seq,
+        failure=old.failure,
+    )
+
+
 OpenFn = Callable[[uuid.UUID], bool]
 
 
@@ -232,6 +279,8 @@ def start_regenerate_turn(
 
 
 __all__ = [
+    "copy_thread_message",
+    "open_fork_reply_turn",
     "open_interactive_turn",
     "open_regenerate_turn",
     "open_spec",

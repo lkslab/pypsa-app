@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0075
+Revision ID: 0077
 Revises:
-Create Date: 2026-11-24 10:40:15.388821
+Create Date: 2026-11-29 13:47:07.029036
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0075"
+revision: str = "0077"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -123,6 +123,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("forked_from_id", sa.Uuid(), nullable=True),
         sa.Column("path", sa.Text(), nullable=True),
         sa.Column("workflow_url", sa.Text(), nullable=True),
         sa.Column("workflow_ref", sa.Text(), nullable=True),
@@ -146,8 +147,14 @@ def upgrade() -> None:
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
             nullable=False,
         ),
+        sa.ForeignKeyConstraint(
+            ["forked_from_id"], ["projects.id"], ondelete="SET NULL"
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("path"),
+    )
+    op.create_index(
+        op.f("ix_projects_forked_from_id"), "projects", ["forked_from_id"], unique=False
     )
     op.create_index(
         op.f("ix_projects_instance_visible"),
@@ -221,6 +228,8 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("parent_session_id", sa.Uuid(), nullable=True),
+        sa.Column("parent_message_id", sa.Uuid(), nullable=True),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column(
             "title_source",
@@ -250,9 +259,25 @@ def upgrade() -> None:
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
             nullable=False,
         ),
+        sa.ForeignKeyConstraint(
+            ["parent_message_id"],
+            ["agent_messages.id"],
+            name="fk_agent_sessions_parent_message_id",
+            ondelete="SET NULL",
+            use_alter=True,
+        ),
+        sa.ForeignKeyConstraint(
+            ["parent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
+        ),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_parent_session_id"),
+        "agent_sessions",
+        ["parent_session_id"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_agent_sessions_project_id"),
@@ -944,6 +969,16 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_study_runs_study_id"), "study_runs", ["study_id"], unique=False
     )
+
+    if op.get_bind().dialect.name != "sqlite":
+        op.create_foreign_key(
+            "fk_agent_sessions_parent_message_id",
+            "agent_sessions",
+            "agent_messages",
+            ["parent_message_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
 
 
 def downgrade() -> None:

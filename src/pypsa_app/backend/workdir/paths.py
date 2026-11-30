@@ -181,9 +181,14 @@ def ensure_app_dir(project: Project) -> Path:
     return path
 
 
+def sessions_dir(project: Project) -> Path:
+    """The dir holding every agent session's dir. Pure path math, no I/O."""
+    return app_dir(project) / "sessions"
+
+
 def session_dir(project: Project, session_id: uuid.UUID) -> Path:
     """An agent session's dir under the app-owned tree. Pure path math, no I/O."""
-    return app_dir(project) / "sessions" / str(session_id)
+    return sessions_dir(project) / str(session_id)
 
 
 def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:

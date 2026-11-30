@@ -66,6 +66,23 @@ class AgentSession(Base):
     )
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
+    # Set on a fork: the session and message it branched from. The links
+    # survive the parent's deletion as null.
+    parent_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="SET NULL"), index=True, default=None
+    )
+    parent_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        # use_alter: messages and sessions point at each other, so Postgres
+        # needs this constraint added after both tables exist.
+        ForeignKey(
+            "agent_messages.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_agent_sessions_parent_message_id",
+        ),
+        default=None,
+    )
+
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
     title_source: Mapped[TitleSource] = mapped_column(
         str_enum(TitleSource),
@@ -93,6 +110,7 @@ class AgentSession(Base):
 
     messages: Mapped[list["AgentMessage"]] = relationship(
         back_populates="session",
+        foreign_keys="AgentMessage.session_id",
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="AgentMessage.created_at",
@@ -157,7 +175,9 @@ class AgentMessage(Base):
         ForeignKey("agent_sessions.id", ondelete="CASCADE"),
         index=True,
     )
-    session: Mapped["AgentSession"] = relationship(back_populates="messages")
+    session: Mapped["AgentSession"] = relationship(
+        back_populates="messages", foreign_keys=[session_id]
+    )
 
     role: Mapped[str] = mapped_column(String(16))
     # On an assistant row, the prompt row it answers. Regenerated replies share one.
