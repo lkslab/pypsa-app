@@ -4,14 +4,13 @@ dev-chain: forgejo lkstrp/pypsa-app
 
 Issues/PRs live on `lkslab/pypsa-app`; pass `--repo lkslab/pypsa-app` to `gh`.
 
-## Submodules, greenfield, versioning
+## Pinned trees, greenfield, versioning
 
-- Two submodules, initialised non-recursively (`git submodule update --init`):
-  `workflows/pypsa-eur` (`lkslab/pypsa-eur` soft fork; future forks land as `workflows/<model>`),
-  `src/pypsa_app/knowledge` (`lkslab/zygon-knowledge`, the assistant's knowledge base). Ruff
-  excludes both.
-- Change one by committing inside it, then commit the pointer bump here in the same step. Push the
-  submodule to a branch named like the pypsa-app branch before the PR.
+- `workflows/pypsa-eur` (`LukasFrankenQ/pypsa-eur` soft fork, future forks land as
+  `workflows/<model>`) is fetched by `make deps` from `pins.toml`, gitignored and excluded from
+  ruff. The workflow profile's `pinned_ref` is its only pin. A fork change is a PR on the fork,
+  then one PR here that bumps `pinned_ref` and re-anchors the cards.
+- The knowledge cards live in `src/knowledge/base` and ship as package data.
 - Greenfield while releases carry a prerelease suffix: no backwards compatibility, no data
   migrations, no deprecation paths, no compat shims. Delete, don't preserve. The `/api/v1` prefix
   stays (it carries HTTP API compatibility, not the app version), its contents break freely.
@@ -85,7 +84,7 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 - Import direction is gated by `[tool.importlinter]` in `pyproject.toml` (the `lint-imports`
   hook); [docs/architecture.md](docs/architecture.md)'s "Import contracts" section renders every
   contract. `backend/agent` sits beside `api`, imports services and nothing below them
-  (`agent-above-services`); wire types go in `backend/schemas/`. `src/knowledge` is the standalone reader of the knowledge tree (`Knowledge.open`, `Policy.open`) under `knowledge-standalone`; the tree itself stays at `src/pypsa_app/knowledge` with `KNOWLEDGE_ROOT` in settings.
+  (`agent-above-services`); wire types go in `backend/schemas/`. `src/knowledge` is the standalone reader of the knowledge tree (`Knowledge.open`, `Policy.open`) under `knowledge-standalone`, which reads the cards shipped in `src/knowledge/base`.
 
 ## Invariants
 
