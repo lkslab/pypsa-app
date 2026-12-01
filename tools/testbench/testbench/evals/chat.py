@@ -78,7 +78,6 @@ class ChatInterview(BaseInterview):
         cap = self.persona.turn_cap(self.config.max_turns)
 
         try:
-            await self.client.login()
             project_id = await self._ensure_project(workflow=False)
             if self.persona.kind == "network":
                 path = self._network_path()

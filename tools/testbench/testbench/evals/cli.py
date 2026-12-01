@@ -556,8 +556,9 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
 ) -> tuple[list[Outcome], Budget | None]:
     """Own an AppClient built from `config` unless one was injected for testing.
 
-    Logs in once here, before any interview starts, since concurrent
-    login() calls on a cold stack would race past the 409 setup fallback.
+    Logs in once here, before any interview starts, as a fail-fast check of
+    the credentials: the client logs in again on its own when the app's
+    session expires.
     A launched instance has no assistant yet: its provider is configured
     here, from `TESTBENCH_ASSISTANT_*`, before the first turn. With a cap, the
     batch's core-hour ledger is built on the same client and handed back

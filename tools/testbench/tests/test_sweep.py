@@ -214,3 +214,42 @@ async def test_sweep_keeps_a_session_ingested_while_the_admin_list_loads(
     await run_once(store, client, BenchConfig(app_service_name=_SERVICE))
 
     assert store.session_ids() == ["late-session"]
+
+
+def _auth_config() -> BenchConfig:
+    return BenchConfig(
+        app_service_name=_SERVICE,
+        app_user="alice",
+        app_email="alice@example.com",
+        app_password="secret",
+    )
+
+
+async def test_sweep_recovers_from_an_expired_app_session(store: SpanStore) -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    kept = fake.add_foreign_session()
+    store.ingest([_span("a", str(kept)), _span("b", "gone-session")])
+    config = _auth_config()
+    async with AppClient(config, transport=fake.transport) as client:
+        await client.login()
+        fake.expire_session()
+        await run_once(store, client, config)
+
+    assert store.session_ids() == [str(kept)]
+
+
+async def test_sweep_reads_a_persistent_401_as_a_failed_list_not_no_admin(
+    store: SpanStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    fake.admin_status_override = 401
+    store.ingest([_span("a", "gone-session")])
+    config = _auth_config()
+    async with AppClient(config, transport=fake.transport) as client:
+        await run_once(store, client, config)
+
+    assert store.session_ids() == ["gone-session"]
+    assert "admin session list failed" in caplog.text
+    assert "no admin rights" not in caplog.text

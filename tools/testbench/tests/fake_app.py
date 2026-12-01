@@ -48,7 +48,8 @@ _NETWORKS = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})/networks$")
 _TOPICS = re.compile(r"^/api/v1/agent/topics$")
 
 _OPEN = frozenset({"queued", "streaming"})
-_COOKIE = "pypsa_session=fake-session-id; Path=/"
+_COOKIE = "pypsa_session={}; Path=/"
+_AUTH_COOKIE = re.compile(r"(?:^|;\s*)pypsa_session=([^;]+)")
 _DEFAULT_SESSION_NAME = "New session"
 
 
@@ -248,6 +249,10 @@ class FakeApp:
         self._queued_session_ids: list[UUID] = []
         self.messages: dict[UUID, list[dict[str, Any]]] = {}
         self.unreachable = False
+        # When on, every route but setup, login and version answers 401 unless
+        # the request carries the current session cookie.
+        self.require_auth = False
+        self.session_id = "fake-session-id"
         self.scripts: dict[UUID, list[FakeTurn]] = {}
         self._pending_resumes: dict[UUID, list[FakeTurn]] = {}
         # A reply held queued: message id to (view polls left, its final row).
@@ -357,6 +362,10 @@ class FakeApp:
         if self.unreachable:
             raise httpx.ConnectError("FakeApp: unreachable", request=request)
 
+        public = _SETUP.match(path) or _LOGIN.match(path) or _VERSION.match(path)
+        if self.require_auth and not public and not self._authenticated(request):
+            return httpx.Response(401, json={"detail": "Authentication required"})
+
         if method == "POST" and _SETUP.match(path):
             return self._setup()
         if method == "POST" and _LOGIN.match(path):
@@ -424,18 +433,30 @@ class FakeApp:
         msg = f"FakeApp: unhandled request {method} {path}"
         raise AssertionError(msg)
 
+    def expire_session(self) -> None:
+        """Invalidate the current session: no cookie issued so far matches."""
+        self.session_id = f"expired-{uuid4()}"
+
+    def _authenticated(self, request: httpx.Request) -> bool:
+        match = _AUTH_COOKIE.search(request.headers.get("cookie") or "")
+        return match is not None and match.group(1) == self.session_id
+
+    def _new_session_cookie(self) -> dict[str, str]:
+        self.session_id = str(uuid4())
+        return {"set-cookie": _COOKIE.format(self.session_id)}
+
     def _setup(self) -> httpx.Response:
         if self.setup_done:
             detail = {"detail": "Setup has already been completed"}
             return httpx.Response(409, json=detail)
         self.setup_done = True
         return httpx.Response(
-            201, json={"id": str(uuid4())}, headers={"set-cookie": _COOKIE}
+            201, json={"id": str(uuid4())}, headers=self._new_session_cookie()
         )
 
     def _login(self) -> httpx.Response:
         return httpx.Response(
-            200, json={"id": str(uuid4())}, headers={"set-cookie": _COOKIE}
+            200, json={"id": str(uuid4())}, headers=self._new_session_cookie()
         )
 
     def _create_project(self, request: httpx.Request) -> httpx.Response:
