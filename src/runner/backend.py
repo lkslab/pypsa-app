@@ -70,6 +70,11 @@ def _parse_git(text: str) -> tuple[str | None, bool | None, bool]:
     return sha, dirty, corrupt
 
 
+def _dump_git(sha: str, *, dirty: bool) -> str:
+    """The git.json body `_parse_git` reads back."""
+    return json.dumps({"sha": sha, "dirty": dirty})
+
+
 class ShellBackend:
     """Create, inspect and tear down runs over one `Transport`.
 
@@ -104,6 +109,8 @@ class ShellBackend:
     def _marker(self, workdir: str, job_id: str) -> str:
         """`run.sh`'s path, written last among `create`'s files, so its
         presence is this backend's proof that a job with this id exists.
+        `create` keeps that proof honest: a launch that fails before its
+        spawn removes the whole control dir.
         """
         return str(control.control_file(workdir, job_id, control.RUN_SCRIPT))
 
@@ -114,6 +121,11 @@ class ShellBackend:
 
         Idempotent on `job_id`. A control directory that already exists is
         never touched again, so a retried request is safe.
+
+        All or nothing: once this returns or raises, the job's control dir
+        either holds `run.sh` with a spawned run behind it, or does not
+        exist. Every step from staging through the spawn is covered,
+        cancellation included.
         """
         if self._config.local_runtime == "disabled":
             msg = "Local runs are disabled on this backend"
@@ -126,10 +138,89 @@ class ShellBackend:
 
         await self._check_no_live_siblings(job_id, workdir)
 
-        await self._transport.stage(job_id, workdir, spec)
+        control_dir = str(control.control_dir(workdir, job_id))
+        launched = False
+        try:
+            await self._transport.stage(job_id, workdir, spec)
 
-        env = await self.ensure_env(workdir)
+            env = await self.ensure_env(workdir)
 
+            git_sha, git_dirty = await self._probe_git(workdir)
+
+            try:
+                snakemake_args = render(
+                    merge(
+                        parse(self._config.default_snakemake_args),
+                        parse(spec.snakemake_args),
+                    )
+                )
+            except SnakemakeArgsError as exc:
+                raise LaunchError(str(exc)) from exc
+
+            configfile = await self._stage_configfile(workdir, job_id, spec.configfile)
+
+            await self._transport.write_file(
+                str(control.control_file(workdir, job_id, control.GIT_FILE)),
+                _dump_git(git_sha, dirty=git_dirty),
+            )
+
+            for package, subdir in (
+                (LOGGER_PACKAGE, control.PLUGIN_DIR),
+                (STORAGE_PACKAGE, control.STORAGE_PLUGIN_DIR),
+            ):
+                for relpath, text in plugin_files(package).items():
+                    plugin_path = str(
+                        control.control_file(workdir, job_id, f"{subdir}/{relpath}")
+                    )
+                    await self._transport.write_file(plugin_path, text)
+
+            if spec.cache_token is not None:
+                await self._transport.write_file(
+                    str(
+                        control.control_file(workdir, job_id, control.STORE_TOKEN_FILE)
+                    ),
+                    spec.cache_token,
+                    private=True,
+                )
+
+            target = self._transport.target_path
+            script = build_wrapper_script(
+                pixi_path=await target(self._config.pixi_path),
+                control_dir=await target(control_dir),
+                configfile=configfile,
+                snakemake_args=snakemake_args,
+                job_id=job_id,
+                heartbeat_interval=self._config.heartbeat_interval,
+                cache_dir=(
+                    await target(self._config.cache_dir)
+                    if self._config.cache_dir is not None
+                    else None
+                ),
+                env_manifest=env.manifest_path if env is not None else None,
+                cache_host=spec.cache_host,
+            )
+            await self._transport.write_file(marker, script, executable=True)
+
+            await self._transport.spawn_detached(
+                marker,
+                job_id=job_id,
+                workdir=workdir,
+                max_duration=spec.max_duration_seconds,
+            )
+            launched = True
+        finally:
+            if not launched:
+                await self._cleanup_failed_launch(job_id, control_dir)
+
+        return (
+            JobStatusResponse(
+                job_id=job_id, state="queued", git_sha=git_sha, git_dirty=git_dirty
+            ),
+            True,
+        )
+
+    async def _probe_git(self, workdir: str) -> tuple[str, bool]:
+        """`(sha, dirty)` of `workdir`'s checkout, or `LaunchError`."""
         probe = await self._transport.run(
             f"{hardened_prefix()} git rev-parse --is-inside-work-tree", cwd=workdir
         )
@@ -148,82 +239,24 @@ class ShellBackend:
             raise LaunchError(msg)
         git_sha = sha_result.stdout.strip()
         git_dirty = any(line.strip() for line in status_result.stdout.splitlines())
+        return git_sha, git_dirty
 
+    async def _cleanup_failed_launch(self, job_id: str, control_dir: str) -> None:
+        """Remove the control dir of a launch that never reached its spawn.
+
+        A leftover `run.sh` would make a retried `create()` report `queued`
+        forever with nothing launched, and a leftover store token would
+        outlive the launch that needed it. A failing removal is logged and
+        swallowed, so the launch's own error is the one the caller sees.
+        """
         try:
-            snakemake_args = render(
-                merge(
-                    parse(self._config.default_snakemake_args),
-                    parse(spec.snakemake_args),
-                )
-            )
-        except SnakemakeArgsError as exc:
-            raise LaunchError(str(exc)) from exc
-
-        configfile = await self._stage_configfile(workdir, job_id, spec.configfile)
-
-        await self._transport.write_file(
-            str(control.control_file(workdir, job_id, control.GIT_FILE)),
-            json.dumps({"sha": git_sha, "dirty": git_dirty}),
-        )
-
-        for package, subdir in (
-            (LOGGER_PACKAGE, control.PLUGIN_DIR),
-            (STORAGE_PACKAGE, control.STORAGE_PLUGIN_DIR),
-        ):
-            for relpath, text in plugin_files(package).items():
-                plugin_path = str(
-                    control.control_file(workdir, job_id, f"{subdir}/{relpath}")
-                )
-                await self._transport.write_file(plugin_path, text)
-
-        if spec.cache_token is not None:
-            await self._transport.write_file(
-                str(control.control_file(workdir, job_id, control.STORE_TOKEN_FILE)),
-                spec.cache_token,
-                private=True,
-            )
-
-        control_dir = str(control.control_dir(workdir, job_id))
-        target = self._transport.target_path
-        script = build_wrapper_script(
-            pixi_path=await target(self._config.pixi_path),
-            control_dir=await target(control_dir),
-            configfile=configfile,
-            snakemake_args=snakemake_args,
-            job_id=job_id,
-            heartbeat_interval=self._config.heartbeat_interval,
-            cache_dir=(
-                await target(self._config.cache_dir)
-                if self._config.cache_dir is not None
-                else None
-            ),
-            env_manifest=env.manifest_path if env is not None else None,
-            cache_host=spec.cache_host,
-        )
-        await self._transport.write_file(marker, script, executable=True)
-
-        try:
-            await self._transport.spawn_detached(
-                marker,
-                job_id=job_id,
-                workdir=workdir,
-                max_duration=spec.max_duration_seconds,
-            )
-        except Exception:
-            # `marker` is this backend's only proof a job exists (see
-            # `_marker`). A spawn that never started must not leave it behind,
-            # or a retried `create()` would report `queued` forever with
-            # nothing launched. Remove the control dir so the retry can
-            # actually relaunch.
             await self._transport.remove_tree(control_dir)
-            raise
-
-        return (
-            JobStatusResponse(
-                job_id=job_id, state="queued", git_sha=git_sha, git_dirty=git_dirty
-            ),
-            True,
-        )
+        except Exception:
+            logger.warning(
+                "Job %s: could not remove the control dir of a failed launch",
+                job_id,
+                exc_info=True,
+            )
 
     async def _stage_configfile(
         self, workdir: str, job_id: str, configfile: str | None

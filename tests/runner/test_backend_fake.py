@@ -8,10 +8,13 @@ shared `FakeTransport` more tricks than the rest of the suite needs.
 
 from __future__ import annotations
 
+import asyncio
+import logging
+
 import pytest
 
 from runner import control
-from runner.backend import ShellBackend, build_backend
+from runner.backend import ShellBackend, _dump_git, _parse_git, build_backend
 from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.envstore import EnvRef
@@ -20,6 +23,7 @@ from runner.errors import (
     LaunchError,
     LocalRunsDisabledError,
     RunnerBusyError,
+    TransportError,
     WorkdirBusyError,
 )
 from runner.models import JobCreate
@@ -131,6 +135,66 @@ class _FailsOnceSpawnTransport(FakeTransport):
         )
 
 
+class _FailsOnceWriteTransport(FakeTransport):
+    """The first `write_file` that `matches` raises `LaunchError`, then
+    writes go through, so a retried `create` can relaunch."""
+
+    def __init__(self, *, private: bool = False, marker: bool = False) -> None:
+        super().__init__(live_on_spawn=True)
+        self._private = private
+        self._marker = marker
+        self.failed = False
+
+    def _matches(self, path: str, *, private: bool) -> bool:
+        if self._private:
+            return private
+        return path == _marker()
+
+    async def write_file(
+        self,
+        path: str,
+        content: str,
+        *,
+        executable: bool = False,
+        private: bool = False,
+    ) -> None:
+        if not self.failed and self._matches(path, private=private):
+            self.failed = True
+            raise LaunchError("write boom")
+        await super().write_file(path, content, executable=executable, private=private)
+
+
+class _CleanupFailsTransport(_FailsOnceWriteTransport):
+    """The marker write fails, and so does the cleanup after it."""
+
+    def __init__(self) -> None:
+        super().__init__(marker=True)
+
+    async def remove_tree(self, path: str) -> None:
+        raise TransportError("transport gone")
+
+
+class _HangsOnMarkerTransport(FakeTransport):
+    """The marker write never completes; `reached` is set once it is pending."""
+
+    def __init__(self) -> None:
+        super().__init__(live_on_spawn=True)
+        self.reached = asyncio.Event()
+
+    async def write_file(
+        self,
+        path: str,
+        content: str,
+        *,
+        executable: bool = False,
+        private: bool = False,
+    ) -> None:
+        if path == _marker():
+            self.reached.set()
+            await asyncio.Event().wait()
+        await super().write_file(path, content, executable=executable, private=private)
+
+
 class _SlowToDieTransport(FakeTransport):
     """Never dies until a forced `terminate`, which kills it at once."""
 
@@ -183,6 +247,22 @@ class _CountingSlowToDieTransport(_SlowToDieTransport):
 class _FixedEnvs:
     async def ensure_env(self, workdir: str) -> EnvRef:
         return EnvRef(hash="h", manifest_path="/store/h/pixi.toml")
+
+
+class _FailingEnvs:
+    async def ensure_env(self, workdir: str) -> EnvRef:
+        raise LaunchError("env boom")
+
+
+def _git_ok(transport: FakeTransport) -> FakeTransport:
+    transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+    transport.responses["status --porcelain"] = CommandResult(0, "", "")
+    return transport
+
+
+def _control_files(transport: FakeTransport) -> list[str]:
+    cdir = str(control.control_dir(WORKDIR, JOB_ID))
+    return [key for key in transport.files if key.startswith(cdir)]
 
 
 class TestCreate:
@@ -402,6 +482,90 @@ class TestCreate:
         assert created is True
         assert status.state == "queued"
         assert transport.spawn_attempts == 2
+
+    @pytest.mark.parametrize(
+        ("transport", "spec"),
+        [
+            (_FailsOnceWriteTransport(marker=True), JobCreate(workdir_path=WORKDIR)),
+            (
+                _FailsOnceWriteTransport(private=True),
+                JobCreate(workdir_path=WORKDIR, cache_token="tok"),
+            ),
+        ],
+        ids=["marker", "store-token"],
+    )
+    async def test_a_failed_write_leaves_no_control_dir_and_a_retry_relaunches(
+        self, transport: _FailsOnceWriteTransport, spec: JobCreate
+    ) -> None:
+        backend = ShellBackend(_git_ok(transport), _config())
+
+        with pytest.raises(LaunchError, match="write boom"):
+            await backend.create(JOB_ID, spec)
+
+        assert _control_files(transport) == []
+
+        status, created = await backend.create(JOB_ID, spec)
+
+        assert created is True
+        assert status.state == "queued"
+
+    async def test_an_env_failure_leaves_no_control_dir_and_a_retry_relaunches(
+        self,
+    ) -> None:
+        transport = _git_ok(FakeTransport(live_on_spawn=True))
+        spec = JobCreate(workdir_path=WORKDIR)
+
+        with pytest.raises(LaunchError, match="env boom"):
+            await ShellBackend(transport, _config(), _FailingEnvs()).create(
+                JOB_ID, spec
+            )
+
+        assert _control_files(transport) == []
+
+        status, created = await ShellBackend(transport, _config(), _FixedEnvs()).create(
+            JOB_ID, spec
+        )
+
+        assert created is True
+        assert status.state == "queued"
+
+    async def test_a_failed_cleanup_keeps_the_original_error(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        transport = _git_ok(_CleanupFailsTransport())
+        backend = ShellBackend(transport, _config())
+
+        with (
+            caplog.at_level(logging.WARNING, logger="runner.backend"),
+            pytest.raises(LaunchError, match="write boom"),
+        ):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert any(
+            JOB_ID in record.getMessage() and record.levelno == logging.WARNING
+            for record in caplog.records
+        )
+
+    async def test_a_cancelled_launch_leaves_no_control_dir(self) -> None:
+        transport = _git_ok(_HangsOnMarkerTransport())
+        backend = ShellBackend(transport, _config())
+
+        task = asyncio.create_task(
+            backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+        )
+        await transport.reached.wait()
+        assert _control_files(transport) != []
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert _control_files(transport) == []
+
+
+@pytest.mark.parametrize("dirty", [True, False])
+def test_git_json_round_trips(*, dirty: bool) -> None:
+    assert _parse_git(_dump_git("deadbeef", dirty=dirty)) == ("deadbeef", dirty, False)
 
 
 class TestCreateQueued:
