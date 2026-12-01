@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.common import FilteredListParams
 
 from sqlalchemy import select
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.listing import (
     FieldMap,
@@ -57,9 +57,12 @@ from pypsa_app.backend.settings import settings
 
 
 def load_run(db: Session, run_id: UUID) -> Run | None:
-    """A run with everything RunResponse serializes, in one query.
+    """A run with its backend and its project with members, in one query.
 
     ``Project.members`` is loaded too, so ``effective_role`` runs no extra query.
+    Job rows are not loaded: the routes that need them read them on demand
+    (``record.job_rows``, ``record.earliest_failed_job``), so the other run
+    routes cost the same whatever the job count.
     """
     return (
         db.scalars(
@@ -67,7 +70,6 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
             .options(
                 joinedload(Run.backend),
                 joinedload(Run.project).selectinload(Project.members),
-                selectinload(Run.jobs),
             )
             .where(Run.id == run_id)
         )
@@ -115,13 +117,15 @@ def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSumm
     )
 
 
-def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunResponse:
+def run_response(
+    db: Session, run: Run, access: Access, *, monitored: bool = False
+) -> RunResponse:
     """A run's full detail response, stamped with the access it was resolved
-    under. Unlike ``run_summary``, reads ``record.failed_job_of``,
-    an extra query, affordable for a single row but never called from the
-    list path."""
+    under. Unlike ``run_summary``, reads ``record.earliest_failed_job``,
+    one single-row query, affordable for a single run but never called from
+    the list path."""
     role = resolved_role(access)
-    failed_job = record.failed_job_of(run)
+    failed_job = record.earliest_failed_job(db, run.id)
     return RunResponse(
         **_run_summary_fields(run, role),
         monitored=monitored,

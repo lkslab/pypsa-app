@@ -19,7 +19,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.study import Finding, StudyVerdict, Verdict
-from pypsa_app.backend.services.runs.record import failed_job_of
+from pypsa_app.backend.services.runs.record import earliest_failed_job
 from pypsa_app.backend.workdir.tree import resolve_workdir_file
 
 logger = logging.getLogger(__name__)
@@ -47,10 +47,10 @@ def _is_file(project: Project, relpath: str) -> bool:
         return False
 
 
-def _failed(run: Run) -> _Settled:
+def _failed(db: Session, run: Run) -> _Settled:
     """The verdict of a FAILED run from its earliest failed job's cause class."""
     verdict = Verdict(checker=_CHECKER)
-    job = failed_job_of(run)
+    job = earliest_failed_job(db, run.id)
     if job is None or job.cause_class is None:
         return "fail", verdict, None
     cause_class = job.cause_class
@@ -87,7 +87,7 @@ def _completed(project: Project, study_run: StudyRun) -> _Settled:
     return ("fail" if verdict.failed else "pass"), verdict, None
 
 
-def _compute(run: Run, study_run: StudyRun | None) -> _Settled:
+def _compute(db: Session, run: Run, study_run: StudyRun | None) -> _Settled:
     if study_run is None:
         return (
             "infra-error",
@@ -98,7 +98,7 @@ def _compute(run: Run, study_run: StudyRun | None) -> _Settled:
     if run.status is RunStatus.COMPLETED:
         return _completed(project, study_run)
     if run.status is RunStatus.FAILED:
-        return _failed(run)
+        return _failed(db, run)
     verdict = Verdict(checker=_CHECKER)
     if run.status is RunStatus.CANCELLED:
         verdict.warn("run-cancelled", _CANCELLED_MSG)
@@ -144,7 +144,7 @@ def settle_study_run(db: Session, run: Run) -> StudyRun:
     """
     study_run = db.get(StudyRun, run.id)
     try:
-        verdict, checks, cause = _compute(run, study_run)
+        verdict, checks, cause = _compute(db, run, study_run)
     except Exception:  # a checker bug must not break the settlement
         logger.warning("Study settlement crashed for run %s", run.id, exc_info=True)
         verdict, cause = "infra-error", None

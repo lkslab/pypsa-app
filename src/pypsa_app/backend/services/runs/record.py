@@ -6,7 +6,7 @@ plain assignment, so replaying a chunk the offset-based tail re-delivered leaves
 rows as a single application would.
 
 The rest of the module reads those rows back, ``job_rows`` and ``rule_aggregates`` for
-the jobs API route and ``failed_job_of`` for ``RunResponse.failed_job``.
+the jobs API route and ``earliest_failed_job`` for ``RunResponse.failed_job``.
 """
 
 from __future__ import annotations
@@ -326,18 +326,27 @@ def failed_jobs_of(run: Run) -> list[RunJob]:
     )
 
 
-def failed_job_of(run: Run) -> RunJob | None:
-    """The run's earliest failed job, the head of `failed_jobs_of`."""
-    failed = failed_jobs_of(run)
-    return failed[0] if failed else None
-
-
 def job_rows(db: Session, run_id: uuid.UUID) -> list[RunJob]:
     """Every job row for a run, in the same order as `Run.jobs`."""
     stmt = (
         select(RunJob).where(RunJob.run_id == run_id).order_by(RunJob.snakemake_job_id)
     )
     return list(db.scalars(stmt))
+
+
+def earliest_failed_job(db: Session, run_id: uuid.UUID) -> RunJob | None:
+    """The run's earliest failed job in one row, the head of `failed_jobs_of`.
+
+    ``nulls_first`` is spelled out because Postgres sorts nulls last on ASC,
+    and `failed_jobs_of` sorts a null finish as the epoch.
+    """
+    stmt = (
+        select(RunJob)
+        .where(RunJob.run_id == run_id, RunJob.status == RunJobStatus.FAILED)
+        .order_by(RunJob.finished_at.asc().nulls_first(), RunJob.snakemake_job_id)
+        .limit(1)
+    )
+    return db.scalars(stmt).first()
 
 
 def rule_aggregates(jobs: Sequence[RunJob]) -> list[RuleAggregate]:
@@ -415,7 +424,7 @@ __all__ = [
     "Applied",
     "FailedJobLogs",
     "apply_events",
-    "failed_job_of",
+    "earliest_failed_job",
     "failed_jobs_of",
     "job_rows",
     "jobs_response",
