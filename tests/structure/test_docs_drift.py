@@ -79,6 +79,9 @@ ALLOWED: dict[str, dict[str, str]] = {
         "config.yaml": "a profile file on the remote",
         "workdir-layout.yaml": "a workflow file on the remote",
     },
+    "docs/assistant.md": {
+        "![caption](figures/plot.png)": "example report image line",
+    },
     "docs/runs.md": {
         "config/test/config.validator.yaml": "a pypsa-eur path",
     },
