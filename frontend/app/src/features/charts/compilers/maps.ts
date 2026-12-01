@@ -9,6 +9,7 @@ import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import { mix } from "@/lib/registry/colour"
 import type { GeoJson } from "../basemaps"
 import { formatQuantity } from "./format"
+import { quantityLabel } from "./labels"
 import { FONT, landStyle, textStyle } from "./theme"
 import type { Compiled, GeometryData, GridData } from "./types"
 
@@ -227,7 +228,7 @@ export function valueScale(spec: ScaleSpec): Scale {
       textGap: BAR_GAP_PX,
       inRange: { color: colors },
       controller: { inRange: { color: colors } },
-      formatter: (value) => formatQuantity(Number(value), unit),
+      formatter: quantityLabel(unit),
     },
     reserve: SCALE_PX,
     colorOf: (value) => {

@@ -4,6 +4,8 @@ import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { useThemeStore } from "@/lib/theme"
 import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import { compileChart } from "./compilers"
+import { chartStyle } from "./style"
 import { fixture, networkDefinition, stringsIn } from "./compilers/test-fixtures"
 import { ChartView } from "./ChartView"
 
@@ -141,7 +143,13 @@ describe("ChartView", () => {
     mount(http, GEO.definition)
 
     await waitFor(() => expect(setOption).toHaveBeenCalled())
-    expect(ensureBasemap).toHaveBeenCalledWith("europe_countries")
+    const { basemap } = compileChart(GEO, {
+      width: 900,
+      isDark: false,
+      style: chartStyle(GEO, false),
+    })
+    expect(basemap).toBe("europe_countries")
+    expect(ensureBasemap).toHaveBeenCalledWith(basemap)
     expect(ensureBasemap.mock.invocationCallOrder[0]).toBeLessThan(init.mock.invocationCallOrder[0])
     const [applied] = setOption.mock.calls.at(-1) as [Applied]
     expect(applied.geo?.map).toBe("europe_countries")

@@ -83,8 +83,6 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
       ...(legend.legend && {
         legend: {
           ...legend.legend,
-          left: INSET,
-          bottom: INSET,
           backgroundColor: style.theme.surface,
         },
       }),
@@ -98,5 +96,9 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
     },
     style.theme,
   )
-  return { option, height: options.height ?? clampHeight(HEIGHT) + legend.height }
+  return {
+    option,
+    height: options.height ?? clampHeight(HEIGHT) + legend.height,
+    basemap: data.basemap,
+  }
 }

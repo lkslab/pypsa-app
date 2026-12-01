@@ -2,6 +2,7 @@
 import type { SankeySeriesOption } from "echarts"
 import { clampHeight } from "./axes"
 import { formatQuantity } from "./format"
+import { nameAmountLabel } from "./labels"
 import { SANKEY_SERIES_ID, sankeyReturnsHook } from "./sankey-returns"
 import { applyTheme, FONT, INK, textStyle } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
@@ -85,8 +86,7 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
       ...textStyle(style.theme),
       textBorderColor: style.theme.surface,
       textBorderWidth: INK.halo,
-      formatter: (p) =>
-        `${clipName(nameOf(p.name))} {amount|${formatQuantity(numberAt(p, 0) ?? Number.NaN, unit)}}`,
+      formatter: nameAmountLabel(nameOf, unit, { clip: clipName }),
       rich: { amount: textStyle(style.theme, FONT.amount, style.theme.muted) },
     },
     emphasis: {

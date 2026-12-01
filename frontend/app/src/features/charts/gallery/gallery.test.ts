@@ -8,7 +8,7 @@ import { formatQuantity } from "../compilers/format"
 import { GRAPH_SECTORS_ID } from "../compilers/graph-sectors"
 import { SANKEY_RETURNS_ID } from "../compilers/sankey-returns"
 import { chartStyle } from "../style"
-import { colourViolations, houseViolations } from "./invariants"
+import { basemapViolations, colourViolations, houseViolations } from "./invariants"
 import { renderFixture, renderFixtureSvg } from "./ssr"
 
 type Source = ChartDefinition["source"]
@@ -57,13 +57,15 @@ describe("gallery fixtures", () => {
   describe.each(fixtures)("$name", ({ payload }) => {
     it.each(["light", "dark"] as const)("keeps the house rules in %s", async (mode) => {
       const isDark = mode === "dark"
-      const { option } = compileChart(payload, {
+      const compiled = compileChart(payload, {
         width: 900,
         isDark,
         style: chartStyle(payload, isDark),
       })
+      const { option } = compiled
       const theme = chartTheme(isDark)
       expect(houseViolations(option, theme)).toEqual([])
+      expect(basemapViolations(compiled)).toEqual([])
       const { graphic } = await renderFixture(payload, mode)
       expect(houseViolations({ ...option, graphic } as EChartsOption, theme)).toEqual([])
       if (payload.definition.source === "dispatch") {
@@ -140,7 +142,7 @@ describe("the compare bridge fixture", () => {
       name?: string
       data?: (number | null)[]
     }[]
-    const ends = (series.find((item) => item.name === "totals")?.data ?? []).filter(
+    const ends = (series.find((item) => item.name === "_totals")?.data ?? []).filter(
       (v): v is number => v !== null,
     )
     expect(ends.at(-1)).toBeCloseTo(total, 3)

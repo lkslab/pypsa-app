@@ -21,7 +21,7 @@ const PENDING_HEIGHT = 360
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** Registers the basemap a geo payload names before its chart mounts; `ready` at once for a payload naming none. */
+/** Registers the compiled result's basemap before its chart mounts. */
 function useBasemap(id: string | null): {
   ready: boolean
   error: string | null
@@ -136,9 +136,7 @@ export function ChartView({
       return { compiled: null, compileError: errorText(err) }
     }
   }, [data, isDark, width])
-  const { ready: basemapReady, error: basemapError } = useBasemap(
-    data?.data.kind === "geo" ? data.data.basemap : (compiled?.basemap ?? null),
-  )
+  const { ready: basemapReady, error: basemapError } = useBasemap(compiled?.basemap ?? null)
   const { ready: mapsReady, error: mapsError } = useMaps(compiled?.maps)
   const ready = basemapReady && mapsReady
   const state = fileState(error)

@@ -3,6 +3,7 @@ import type {
   DefaultLabelFormatterCallbackParams,
   TooltipComponentFormatterCallbackParams,
 } from "echarts"
+import { SERIES_ROW_ATTRIBUTE } from "@/components/chart/hover-row"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { tooltipCard } from "./theme"
 import { axisTooltip, changeLine, formatValue, itemTooltip, numberAt } from "./tooltip"
@@ -81,8 +82,10 @@ describe("axisTooltip", () => {
 
   it("wraps each row in its series index", () => {
     const html = render(tooltip.formatter, [point({ seriesIndex: 2 }), point({ seriesIndex: 5 })])
-    expect(html).toContain('<div data-series="2">')
-    expect(html).toContain('<div data-series="5">')
+    const host = document.createElement("div")
+    host.innerHTML = html
+    const rows = [...host.querySelectorAll(`[${SERIES_ROW_ATTRIBUTE}]`)]
+    expect(rows.map((r) => r.getAttribute(SERIES_ROW_ATTRIBUTE))).toEqual(["2", "5"])
   })
 
   it("sits on the house card", () => {
