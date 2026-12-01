@@ -223,7 +223,6 @@ class Interview(BaseInterview):
         oracle_attempts = 0
 
         try:
-            await self.client.login()
             project_id = await self._ensure_project(workflow=True)
             session_id = await self._open_session(project_id)
 

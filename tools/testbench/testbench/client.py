@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel
 
-from testbench.app_routes import route
+from testbench.app_routes import ROUTES, route
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -34,6 +35,8 @@ _CONFLICT = 409
 _NOT_FOUND = 404
 _PROJECTS_PAGE_LIMIT = 500
 _TASK_TERMINAL = frozenset({"SUCCESS", "FAILURE"})
+
+logger = logging.getLogger(__name__)
 
 
 class TokenTotals(BaseModel):
@@ -130,7 +133,7 @@ def _detail_of(response: httpx.Response) -> str:
 
 
 _ADMIN_PAGE_SIZE = 500
-_NO_ADMIN_STATUSES = frozenset({401, 403, 404})
+_NO_ADMIN_STATUSES = frozenset({403, 404})
 
 
 def _raise_for_status(response: httpx.Response) -> None:
@@ -267,6 +270,10 @@ class AppClient:
             # Bounds a wedged connection; `turn_timeout` bounds a whole turn.
             timeout=30.0,
         )
+        self._login_lock = asyncio.Lock()
+        # Bumped by every completed login: a request that saw a 401 re-logs in
+        # only when no login finished since it was sent.
+        self._login_generation = 0
 
     async def __aenter__(self) -> Self:
         return self
@@ -283,8 +290,13 @@ class AppClient:
         """Bootstrap the first admin, or fall back to login on a warm stack.
 
         A no-op when the target has auth off (local mode or an unconfigured
-        harness).
+        harness). Requests log in on their own; calling this up front only
+        checks the credentials early.
         """
+        async with self._login_lock:
+            await self._login_locked()
+
+    async def _login_locked(self) -> None:
         if not self._config.auth_enabled:
             return
         body = {
@@ -302,11 +314,79 @@ class AppClient:
                 },
             )
             _raise_for_status(login_response)
+        else:
+            _raise_for_status(response)
+        self._login_generation += 1
+
+    async def _ensure_login(self) -> None:
+        """Log in before the first request; a failed attempt is retried by the
+        next request, so a client built while the app is down recovers."""
+        if self._login_generation:
             return
-        _raise_for_status(response)
+        async with self._login_lock:
+            if not self._login_generation:
+                await self._login_locked()
+
+    async def _relogin(self, seen: int, name: str) -> None:
+        """Log in again after a 401, unless a login finished since `seen`."""
+        async with self._login_lock:
+            if self._login_generation == seen:
+                logger.info("app answered 401 on %s, logging in again", name)
+                await self._login_locked()
+
+    async def _request(  # noqa: PLR0913 - one seam for every request shape
+        self,
+        name: str,
+        *,
+        path_params: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
+        body: Any = None,
+        upload: tuple[str, Path] | None = None,
+        headers: dict[str, str] | None = None,
+        stream: bool = False,
+        auth: bool = True,
+    ) -> httpx.Response:
+        """Send the request of route `name`, logged in.
+
+        Logs in before the first request and, on a 401, logs in again and
+        resends once; the second answer is returned whatever its status. With
+        `auth` false (the public version probe) or auth off, no login happens.
+        """
+        method = ROUTES[name][0]
+        url = route(name, **(path_params or {}))
+        guarded = auth and self._config.auth_enabled
+
+        async def attempt() -> httpx.Response:
+            kwargs: dict[str, Any] = {
+                "params": params,
+                "json": body,
+                "headers": headers,
+            }
+            if upload is None:
+                request = self._client.build_request(method, url, **kwargs)
+                return await self._client.send(request, stream=stream)
+            # Reopened per attempt, so a retry resends the file from byte 0.
+            field, path = upload
+            with path.open("rb") as fh:
+                request = self._client.build_request(
+                    method, url, files={field: (path.name, fh)}, **kwargs
+                )
+                return await self._client.send(request, stream=stream)
+
+        if guarded:
+            await self._ensure_login()
+        seen = self._login_generation
+        response = await attempt()
+        if not guarded or response.status_code != HTTPStatus.UNAUTHORIZED:
+            return response
+        if stream:
+            await response.aread()
+            await response.aclose()
+        await self._relogin(seen, name)
+        return await attempt()
 
     async def create_project(self, name: str) -> UUID:
-        response = await self._client.post(route("project_create"), json={"name": name})
+        response = await self._request("project_create", body={"name": name})
         _raise_for_status(response)
         return UUID(str(response.json()["id"]))
 
@@ -315,16 +395,16 @@ class AppClient:
         body: dict[str, str] = {"workflow": self._config.workflow_url}
         if self._config.workflow_ref is not None:
             body["ref"] = self._config.workflow_ref
-        create_response = await self._client.post(
-            route("workflow_set", project_id=str(project_id)), json=body
+        create_response = await self._request(
+            "workflow_set", path_params={"project_id": str(project_id)}, body=body
         )
         if create_response.status_code not in (202, 409):
             _raise_for_status(create_response)
 
         deadline = time.monotonic() + self._config.workflow_timeout
         while True:
-            poll = await self._client.get(
-                route("workflow_get", project_id=str(project_id))
+            poll = await self._request(
+                "workflow_get", path_params={"project_id": str(project_id)}
             )
             _raise_for_status(poll)
             payload = poll.json()
@@ -363,16 +443,17 @@ class AppClient:
         }
         if name is not None:
             body["name"] = name
-        response = await self._client.post(route("session_create"), json=body)
+        response = await self._request("session_create", body=body)
         _raise_for_status(response)
         row: dict[str, Any] = response.json()
         return row
 
     async def post_message(self, session_id: UUID, content: str) -> UUID:
         """Start a turn. 409 means a turn is still streaming: `TurnInProgress`."""
-        response = await self._client.post(
-            route("session_message", session_id=str(session_id)),
-            json={"content": content},
+        response = await self._request(
+            "session_message",
+            path_params={"session_id": str(session_id)},
+            body={"content": content},
         )
         if response.status_code == _CONFLICT:
             raise TurnInProgress(response.status_code, _detail_of(response))
@@ -385,9 +466,10 @@ class AppClient:
         Returns `{session, project, message_id}`, `message_id` set only for a
         fork at a user message. Raises `TurnInProgress` on 409.
         """
-        response = await self._client.post(
-            route("session_fork", session_id=str(session_id)),
-            json={"message_id": str(message_id)},
+        response = await self._request(
+            "session_fork",
+            path_params={"session_id": str(session_id)},
+            body={"message_id": str(message_id)},
         )
         if response.status_code == _CONFLICT:
             raise TurnInProgress(response.status_code, _detail_of(response))
@@ -397,8 +479,8 @@ class AppClient:
 
     async def session_view(self, session_id: UUID) -> dict[str, Any]:
         """The `AgentSessionView` body: fields, monitors, messages, log head."""
-        response = await self._client.get(
-            route("session_view", session_id=str(session_id))
+        response = await self._request(
+            "session_view", path_params={"session_id": str(session_id)}
         )
         _raise_for_status(response)
         view: dict[str, Any] = response.json()
@@ -412,12 +494,12 @@ class AppClient:
 
         The stream starts at the log head, so a post right after loses no frames.
         """
-        request = self._client.build_request(
-            "GET",
-            route("session_stream", session_id=str(session_id)),
+        response = await self._request(
+            "session_stream",
+            path_params={"session_id": str(session_id)},
             headers={"Accept": "text/event-stream"},
+            stream=True,
         )
-        response = await self._client.send(request, stream=True)
         try:
             if not response.is_success:
                 await response.aread()
@@ -458,7 +540,7 @@ class AppClient:
         return await self.wait_for_turn(session_id, message_id)
 
     async def list_sessions(self) -> list[dict[str, Any]]:
-        response = await self._client.get(route("sessions_list"))
+        response = await self._request("sessions_list")
         _raise_for_status(response)
         rows: list[dict[str, Any]] = response.json()
         return rows
@@ -468,15 +550,16 @@ class AppClient:
     ) -> list[dict[str, Any]] | None:
         """Every user's sessions, or `None` when the account has no admin rights.
 
-        Pages the admin sessions listing until `meta.total` rows are in. A
-        401, 403 or 404 (an older app without the route) means no admin
-        rights; any other error raises. The raw `user_id` is dropped here, so
-        the console never holds it.
+        Pages the admin sessions listing until `meta.total` rows are in. A 403
+        or 404 (an older app without the route) means no admin rights. A 401
+        means not logged in: the request logs in again, and a 401 that
+        survives it raises like any other error. The raw `user_id` is dropped
+        here, so the console never holds it.
         """
         rows: list[dict[str, Any]] = []
         while True:
-            response = await self._client.get(
-                route("admin_sessions"),
+            response = await self._request(
+                "admin_sessions",
                 params={"offset": len(rows), "limit": page_size},
             )
             if response.status_code in _NO_ADMIN_STATUSES:
@@ -532,8 +615,8 @@ class AppClient:
 
     async def study(self, session_id: UUID) -> dict[str, Any] | None:
         """The session's open `StudyView`, None before a study exists."""
-        response = await self._client.get(
-            route("session_study", session_id=str(session_id))
+        response = await self._request(
+            "session_study", path_params={"session_id": str(session_id)}
         )
         _raise_for_status(response)
         study: dict[str, Any] | None = response.json()["study"]
@@ -541,16 +624,14 @@ class AppClient:
 
     async def topics(self, project_id: UUID) -> list[dict[str, Any]]:
         """The study topic tiles the project's model offers."""
-        response = await self._client.get(
-            route("topics"), params={"project_id": str(project_id)}
-        )
+        response = await self._request("topics", params={"project_id": str(project_id)})
         _raise_for_status(response)
         rows: list[dict[str, Any]] = response.json()
         return rows
 
     async def report(self, report_id: str) -> dict[str, Any]:
         """A report row with its `markdown`."""
-        response = await self._client.get(route("report", report_id=report_id))
+        response = await self._request("report", path_params={"report_id": report_id})
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
         return body
@@ -559,8 +640,9 @@ class AppClient:
         self, project_id: UUID, scope_kind: str, scope_id: str
     ) -> dict[str, Any]:
         """The board of one scope: its `figures` carry each entry's definition."""
-        response = await self._client.get(
-            route("board", project_id=str(project_id), scope_kind=scope_kind),
+        response = await self._request(
+            "board",
+            path_params={"project_id": str(project_id), "scope_kind": scope_kind},
             params={"scope_id": scope_id},
         )
         _raise_for_status(response)
@@ -571,9 +653,9 @@ class AppClient:
         self, project_id: UUID, name: str, markdown: str
     ) -> dict[str, Any]:
         """Create a markdown report in the project (shown in its Reports tab)."""
-        response = await self._client.post(
-            route("report_create"),
-            json={"name": name, "project_id": str(project_id), "markdown": markdown},
+        response = await self._request(
+            "report_create",
+            body={"name": name, "project_id": str(project_id), "markdown": markdown},
         )
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
@@ -585,9 +667,10 @@ class AppClient:
         """Replace a report's name and body (the app wants the `updated_at`
         the save is based on as its concurrency token)."""
         current = await self.report(str(report_id))
-        response = await self._client.put(
-            route("report_update", report_id=str(report_id)),
-            json={
+        response = await self._request(
+            "report_update",
+            path_params={"report_id": str(report_id)},
+            body={
                 "updated_at": current["updated_at"],
                 "name": name,
                 "markdown": markdown,
@@ -607,11 +690,11 @@ class AppClient:
         until `app_boot_timeout` passes."""
         deadline = time.monotonic() + self._config.app_boot_timeout
         while True:
-            with path.open("rb") as fh:
-                response = await self._client.post(
-                    route("networks_upload", project_id=str(project_id)),
-                    files={"file": (path.name, fh)},
-                )
+            response = await self._request(
+                "networks_upload",
+                path_params={"project_id": str(project_id)},
+                upload=("file", path),
+            )
             if (
                 response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
                 and time.monotonic() < deadline
@@ -630,8 +713,8 @@ class AppClient:
         deadline = time.monotonic() + self._config.workflow_timeout
         state = "missing"
         while True:
-            response = await self._client.get(
-                route("networks_list", project_id=str(project_id))
+            response = await self._request(
+                "networks_list", path_params={"project_id": str(project_id)}
             )
             _raise_for_status(response)
             entries: list[dict[str, Any]] = response.json()["data"]
@@ -662,19 +745,19 @@ class AppClient:
         if not models:
             msg = "configure_assistant needs at least one model id"
             raise ValueError(msg)
-        response = await self._client.put(
-            route("agent_llm_set"),
-            json={"base_url": base_url, "api_key": api_key},
+        response = await self._request(
+            "agent_llm_set",
+            body={"base_url": base_url, "api_key": api_key},
         )
         _raise_for_status(response)
         for model in models:
-            response = await self._client.patch(
-                route("agent_models_patch"), json={"id": model, "enabled": True}
+            response = await self._request(
+                "agent_models_patch", body={"id": model, "enabled": True}
             )
             _raise_for_status(response)
-        response = await self._client.patch(
-            route("agent_models_patch"),
-            json={"id": models[0], "enabled": True, "default": True},
+        response = await self._request(
+            "agent_models_patch",
+            body={"id": models[0], "enabled": True, "default": True},
         )
         _raise_for_status(response)
         deadline = time.monotonic() + self._config.workflow_timeout
@@ -691,7 +774,7 @@ class AppClient:
             await asyncio.sleep(self._config.poll_interval)
 
     async def run(self, run_id: str) -> dict[str, Any]:
-        response = await self._client.get(route("run_get", run_id=str(run_id)))
+        response = await self._request("run_get", path_params={"run_id": str(run_id)})
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
         return body
@@ -703,14 +786,16 @@ class AppClient:
     async def run_jobs(self, run_id: UUID) -> list[dict[str, Any]]:
         """The run's job rows (`RunJobResponse`), the per-job benchmark the
         budget ledger sums."""
-        response = await self._client.get(route("run_jobs", run_id=str(run_id)))
+        response = await self._request("run_jobs", path_params={"run_id": str(run_id)})
         _raise_for_status(response)
         return jobs_of(response.json())
 
     async def run_config(self, run_id: UUID) -> str | None:
         """The config snapshot the run launched with, None when the app kept
         none (a bundle run's app-owned configfile is not snapshotted)."""
-        response = await self._client.get(route("run_config", run_id=str(run_id)))
+        response = await self._request(
+            "run_config", path_params={"run_id": str(run_id)}
+        )
         if response.status_code == _NOT_FOUND:
             return None
         _raise_for_status(response)
@@ -718,7 +803,9 @@ class AppClient:
 
     async def cancel_run(self, run_id: UUID) -> None:
         """Ask the app to cancel a run; a run already settled is not an error."""
-        response = await self._client.post(route("run_cancel", run_id=str(run_id)))
+        response = await self._request(
+            "run_cancel", path_params={"run_id": str(run_id)}
+        )
         if response.status_code == HTTPStatus.CONFLICT:
             return
         _raise_for_status(response)
@@ -726,15 +813,15 @@ class AppClient:
     async def list_projects(self) -> list[dict[str, Any]]:
         # The app's PaginationParams defaults to 100 (max 500) - pass the max
         # so the New session dialog's project Select never silently truncates.
-        response = await self._client.get(
-            route("projects_list"), params={"limit": _PROJECTS_PAGE_LIMIT}
+        response = await self._request(
+            "projects_list", params={"limit": _PROJECTS_PAGE_LIMIT}
         )
         _raise_for_status(response)
         rows: list[dict[str, Any]] = response.json()["data"]
         return rows
 
     async def version(self) -> dict[str, Any]:
-        response = await self._client.get(route("version"))
+        response = await self._request("version", auth=False)
         _raise_for_status(response)
         body: dict[str, Any] = response.json()
         return body

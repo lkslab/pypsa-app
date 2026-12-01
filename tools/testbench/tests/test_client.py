@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 
 from testbench.client import (
@@ -632,3 +634,152 @@ async def test_resume_is_found_only_once_its_paired_reply_is_terminal() -> None:
     found = _find_resume([event, reply("complete")], set())
     assert found is not None
     assert found[2].text == "ok"
+
+
+def _auth_config(**overrides: Any) -> BenchConfig:
+    return _config(
+        app_user="alice",
+        app_email="alice@example.com",
+        app_password="secret",
+        **overrides,
+    )
+
+
+def _logins(fake: FakeApp) -> int:
+    return fake.calls.count(("POST", "/api/v1/auth/login"))
+
+
+async def test_first_request_is_preceded_by_setup_then_login() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    fake.setup_done = True
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        assert await client.list_sessions() == []
+    assert fake.calls == [
+        ("POST", "/api/v1/auth/setup"),
+        ("POST", "/api/v1/auth/login"),
+        ("GET", "/api/v1/agent/sessions/"),
+    ]
+
+
+async def test_an_expired_session_logs_in_once_and_retries() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        await client.create_session(uuid4(), "s")
+        before = _logins(fake)
+        fake.expire_session()
+        rows = await client.list_sessions()
+    assert len(rows) == 1
+    assert _logins(fake) == before + 1
+
+
+async def test_concurrent_401s_make_exactly_one_login() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+
+    async def slow_handler(request: httpx.Request) -> httpx.Response:
+        # Yield first, so all five requests are in flight before any answer.
+        await asyncio.sleep(0.01)
+        return await fake.handler(request)
+
+    transport = httpx.MockTransport(slow_handler)
+    async with AppClient(_auth_config(), transport=transport) as client:
+        await client.create_session(uuid4(), "s")
+        before = _logins(fake)
+        fake.expire_session()
+        results = await asyncio.gather(*(client.list_sessions() for _ in range(5)))
+    assert all(len(rows) == 1 for rows in results)
+    assert _logins(fake) == before + 1
+
+
+async def test_a_persistent_401_raises_after_one_relogin() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    fake.setup_done = True
+    login = fake._login
+
+    def login_then_expire() -> httpx.Response:
+        response = login()
+        fake.expire_session()
+        return response
+
+    fake._login = login_then_expire  # type: ignore[method-assign]
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        with pytest.raises(AppError) as excinfo:
+            await client.list_sessions()
+    assert excinfo.value.status == 401
+    # The lazy first login, then exactly one re-login.
+    assert _logins(fake) == 2
+
+
+async def test_stream_session_relogs_in_and_yields_frames() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        session_id = UUID((await client.create_session(uuid4(), "s"))["id"])
+        fake.script(session_id, [FakeTurn(text="hello")])
+        before = _logins(fake)
+        fake.expire_session()
+        async with client.stream_session(session_id) as frames:
+            await client.post_message(session_id, "hi")
+            event, _ = await anext(frames)
+    assert event
+    assert _logins(fake) == before + 1
+
+
+async def test_admin_sessions_relogs_in_on_401_instead_of_reading_no_admin() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        await client.create_session(uuid4(), "s")
+        fake.expire_session()
+        rows = await client.admin_sessions()
+    assert rows is not None
+    assert len(rows) == 1
+
+
+@pytest.mark.parametrize("status", [403, 404])
+async def test_admin_sessions_is_none_on_403_and_404(status: int) -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    fake.admin_status_override = status
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        assert await client.admin_sessions() is None
+
+
+async def test_auth_off_makes_no_login_and_401_raises_without_relogin() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    async with AppClient(_config(), transport=fake.transport) as client:
+        with pytest.raises(AppError) as excinfo:
+            await client.list_sessions()
+    assert excinfo.value.status == 401
+    assert fake.calls == [("GET", "/api/v1/agent/sessions/")]
+
+
+async def test_version_is_public_and_never_logs_in() -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        await client.version()
+    assert fake.calls == [("GET", "/api/v1/version/")]
+
+
+async def test_upload_network_resends_the_whole_file_after_a_relogin(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    fake.require_auth = True
+    network = tmp_path / "net.nc"
+    payload = b"\x89HDF-fake" * 100
+    network.write_bytes(payload)
+    async with AppClient(_auth_config(), transport=fake.transport) as client:
+        await client.list_projects()
+        before = _logins(fake)
+        fake.expire_session()
+        entry = await client.upload_network(uuid4(), network)
+    assert entry["name"] == "net"
+    assert _logins(fake) == before + 1
+    assert len(fake.uploads) == 1
+    assert payload in fake.last_request_body
