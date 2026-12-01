@@ -181,6 +181,28 @@
         }
       }
     },
+    "/api/pr-access": {
+      "get": {
+        "summary": "Pr Access",
+        "operationId": "pr_access_api_pr_access_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Pr Access Api Pr Access Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/batches": {
       "get": {
         "summary": "List Batches",
@@ -1376,6 +1398,28 @@
                 "type": "null"
               }
             ]
+          },
+          "gold_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gold Digest"
+          },
+          "gold_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gold Model"
           }
         },
         "type": "object",
@@ -1463,6 +1507,28 @@
               }
             ],
             "title": "Queued At"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "pr_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Sha"
           },
           "started_at": {
             "type": "string",
@@ -2530,6 +2596,18 @@
             ],
             "title": "Schedule"
           },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
           "kinds": {
             "anyOf": [
               {
@@ -2693,6 +2771,18 @@
               }
             ],
             "title": "Schedule"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
           },
           "kinds": {
             "anyOf": [

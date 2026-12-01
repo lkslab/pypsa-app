@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from testbench.api import create_app
 from testbench.batches import BatchStore
@@ -22,9 +23,12 @@ BODY: dict[str, Any] = {"name": "mine", "schedule": "0 4 * * *", "tier": "regres
 
 
 class Harness:
-    def __init__(self, http: httpx.AsyncClient, starter: FakeStarter) -> None:
+    def __init__(
+        self, http: httpx.AsyncClient, starter: FakeStarter, config: BenchConfig
+    ) -> None:
         self.http = http
         self.starter = starter
+        self.config = config
 
 
 @pytest.fixture
@@ -44,7 +48,7 @@ async def h(tmp_path: Path) -> AsyncIterator[Harness]:
     worker = asyncio.create_task(app.state.runner.work_forever())
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
-        yield Harness(http, starter)
+        yield Harness(http, starter, config)
     worker.cancel()
     await asyncio.gather(worker, return_exceptions=True)
     batches.close()
@@ -79,6 +83,7 @@ async def test_crud_round_trip(h: Harness) -> None:
         {"schedule": "not a cron"},
         {"schedule": "0 0 30 2 *"},
         {"kind": "pr"},
+        {"kind": "pr", "pr_number": 0},
         {"schedule": None},
     ],
 )
@@ -153,3 +158,48 @@ async def test_settings_round_trip(h: Harness) -> None:
     assert put.status_code == 200
     assert (await h.http.get("/api/settings")).json() == put.json()
     assert put.json()["k"] == 3
+
+
+PR_BODY: dict[str, Any] = {"name": "pr 12", "kind": "pr", "pr_number": 12}
+
+
+async def test_pr_trigger_needs_no_schedule(h: Harness) -> None:
+    created = await h.http.post("/api/triggers", json=PR_BODY)
+    assert created.status_code == 201
+    assert created.json()["pr_number"] == 12
+    assert created.json()["schedule"] is None
+    with_cron = await h.http.post(
+        "/api/triggers", json={**PR_BODY, "name": "x", "schedule": "not a cron"}
+    )
+    assert with_cron.status_code == 201
+    assert with_cron.json()["schedule"] is None
+
+
+async def test_pr_access_reports_booleans_only(h: Harness) -> None:
+    assert (await h.http.get("/api/pr-access")).json() == {
+        "repo_url": False,
+        "repo_token": False,
+    }
+    h.config.repo_url = "https://example.test/o/r.git"
+    h.config.repo_token = SecretStr("s3cret")
+    got = await h.http.get("/api/pr-access")
+    assert got.json() == {"repo_url": True, "repo_token": True}
+    assert "s3cret" not in got.text
+    h.config.repo_token = SecretStr("")
+    assert (await h.http.get("/api/pr-access")).json()["repo_token"] is False
+
+
+@pytest.mark.parametrize(
+    ("url", "token"),
+    [(None, None), ("https://example.test/o/r.git", None), (None, "t")],
+)
+async def test_run_pr_trigger_without_env_is_409(
+    h: Harness, url: str | None, token: str | None
+) -> None:
+    h.config.repo_url = url
+    h.config.repo_token = None if token is None else SecretStr(token)
+    tid = (await h.http.post("/api/triggers", json=PR_BODY)).json()["id"]
+    run = await h.http.post(f"/api/triggers/{tid}/run")
+    assert run.status_code == 409
+    assert "TESTBENCH_REPO_TOKEN" in run.json()["detail"]
+    assert (await h.http.get("/api/batches")).json() == []

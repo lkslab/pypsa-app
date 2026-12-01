@@ -27,7 +27,8 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS triggers (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
   kind TEXT NOT NULL CHECK(kind IN ('schedule','pr')),
-  schedule TEXT, kinds TEXT, tier TEXT, only_names TEXT, trials INTEGER,
+  schedule TEXT, pr_number INTEGER, kinds TEXT, tier TEXT, only_names TEXT,
+  trials INTEGER,
   until TEXT NOT NULL DEFAULT 'bundle', reuse INTEGER NOT NULL DEFAULT 1,
   aa INTEGER NOT NULL DEFAULT 0, token_cap INTEGER, eur_cap REAL,
   enabled INTEGER NOT NULL DEFAULT 0, last_batch TEXT, last_state TEXT,
@@ -35,11 +36,14 @@ CREATE TABLE IF NOT EXISTS triggers (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+_NEW_COLUMNS = {"pr_number": "INTEGER"}
+
 _PRICES: TypeAdapter[PriceTable] = TypeAdapter(PriceTable)
 _FIELDS = [
     "name",
     "kind",
     "schedule",
+    "pr_number",
     "kinds",
     "tier",
     "only_names",
@@ -64,6 +68,7 @@ class TriggerIn(BaseModel):
     name: str = Field(min_length=1)
     kind: Literal["schedule", "pr"] = "schedule"
     schedule: str | None = None
+    pr_number: int | None = Field(default=None, ge=1)
     kinds: str | None = None
     tier: str | None = None
     only_names: str | None = None
@@ -76,8 +81,13 @@ class TriggerIn(BaseModel):
     enabled: bool = False
 
     @model_validator(mode="after")
-    def _schedule_needs_cron(self) -> Self:
-        if self.kind == "schedule" and not (self.schedule and self.schedule.strip()):
+    def _kind_needs_its_target(self) -> Self:
+        if self.kind == "pr":
+            if self.pr_number is None:
+                msg = "a pr trigger needs a pr_number"
+                raise ValueError(msg)
+            self.schedule = None
+        elif not (self.schedule and self.schedule.strip()):
             msg = "a schedule trigger needs a cron expression"
             raise ValueError(msg)
         return self
@@ -135,7 +145,15 @@ class TriggerStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(_SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Add the columns an older triggers table lacks, keeping its rows."""
+        have = {row[1] for row in self._conn.execute("PRAGMA table_info(triggers)")}
+        for name, decl in _NEW_COLUMNS.items():
+            if name not in have:
+                self._conn.execute(f"ALTER TABLE triggers ADD COLUMN {name} {decl}")
 
     def close(self) -> None:
         with self._lock:

@@ -11,6 +11,7 @@ export function toTriggerIn(trigger: Trigger): TriggerIn {
     name: trigger.name,
     kind: trigger.kind,
     schedule: trigger.schedule,
+    pr_number: trigger.pr_number,
     kinds: trigger.kinds,
     tier: trigger.tier,
     only_names: trigger.only_names,
@@ -50,6 +51,14 @@ export function useSettings() {
   return useQuery({
     queryKey: keys.settings(),
     queryFn: async () => unwrap(await api.GET("/api/settings")),
+  })
+}
+
+/** Whether `TESTBENCH_REPO_URL` and `TESTBENCH_REPO_TOKEN` are set on the console. */
+export function usePrAccess() {
+  return useQuery({
+    queryKey: keys.prAccess(),
+    queryFn: async () => unwrap(await api.GET("/api/pr-access")) as Record<string, boolean>,
   })
 }
 

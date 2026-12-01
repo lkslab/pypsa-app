@@ -10,6 +10,7 @@ import {
   useBatches,
   useCancelBatch,
   useDeleteTrigger,
+  usePrAccess,
   toTriggerIn,
   useRunTrigger,
   useSettings,
@@ -58,6 +59,11 @@ function capsSummary(trigger: Trigger): string {
   return parts.length > 0 ? parts.join(" / ") : "–"
 }
 
+const PR_ACCESS_VARS: Record<string, string> = {
+  repo_url: "TESTBENCH_REPO_URL",
+  repo_token: "TESTBENCH_REPO_TOKEN",
+}
+
 function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong."
 }
@@ -69,6 +75,8 @@ export function TriggersPage() {
   const update = useUpdateTrigger()
   const run = useRunTrigger()
   const remove = useDeleteTrigger()
+  const { data: prAccess } = usePrAccess()
+  const missing = prAccess ? Object.keys(PR_ACCESS_VARS).filter((key) => !prAccess[key]) : []
 
   const actionError = update.error ?? run.error ?? remove.error
 
@@ -84,6 +92,12 @@ export function TriggersPage() {
         {actionError && (
           <p role="alert" className="px-3 pt-2 text-sm text-destructive">
             {errorText(actionError)}
+          </p>
+        )}
+        {missing.length > 0 && (
+          <p role="status" className="px-3 pt-2 text-sm text-muted-foreground">
+            PR triggers cannot run until {missing.map((key) => PR_ACCESS_VARS[key]).join(" and ")}{" "}
+            {missing.length > 1 ? "are" : "is"} set on the console.
           </p>
         )}
         <section aria-label="Triggers">
@@ -111,7 +125,11 @@ export function TriggersPage() {
                   <tr key={trigger.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2">{trigger.name}</td>
                     <td className="px-3 py-2 font-mono text-xs">
-                      {trigger.schedule ?? <span className="text-muted-foreground">manual</span>}
+                      {trigger.kind === "pr" ? (
+                        `PR #${trigger.pr_number}`
+                      ) : (
+                        (trigger.schedule ?? <span className="text-muted-foreground">manual</span>)
+                      )}
                     </td>
                     <td className="px-3 py-2">{filterSummary(trigger)}</td>
                     <td className="px-3 py-2 text-right">
@@ -149,7 +167,7 @@ export function TriggersPage() {
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`Run ${trigger.name} now`}
-                        disabled={run.isPending}
+                        disabled={run.isPending || (trigger.kind === "pr" && missing.length > 0)}
                         onClick={() => run.mutate(trigger.id)}
                       >
                         <Play />
@@ -232,7 +250,15 @@ function BatchesTable({ triggers }: { triggers: Trigger[] }) {
             return (
               <Fragment key={batch.batch}>
                 <tr className="border-b border-border last:border-0">
-                  <td className="px-3 py-2 font-mono text-xs">{batch.batch}</td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {batch.batch}
+                    {batch.pr_number != null && (
+                      <div className="text-muted-foreground">
+                        PR #{batch.pr_number}
+                        {batch.pr_sha ? ` @ ${batch.pr_sha.slice(0, 7)}` : ""}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-3 py-2">
                     {batch.trigger_id !== null ? (names.get(batch.trigger_id) ?? `#${batch.trigger_id}`) : "–"}
                   </td>

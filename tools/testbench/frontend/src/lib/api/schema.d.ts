@@ -57,6 +57,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pr-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pr Access */
+        get: operations["pr_access_api_pr_access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/batches": {
         parameters: {
             query?: never;
@@ -521,6 +538,10 @@ export interface components {
                 [key: string]: components["schemas"]["ModelPrice"];
             };
             commit_drift?: components["schemas"]["CommitDrift"] | null;
+            /** Gold Digest */
+            gold_digest?: string | null;
+            /** Gold Model */
+            gold_model?: string | null;
         };
         /**
          * BatchRow
@@ -546,6 +567,10 @@ export interface components {
             aa: boolean;
             /** Queued At */
             queued_at: string | null;
+            /** Pr Number */
+            pr_number?: number | null;
+            /** Pr Sha */
+            pr_sha?: string | null;
             /**
              * Started At
              * Format: date-time
@@ -890,6 +915,8 @@ export interface components {
             kind: "schedule" | "pr";
             /** Schedule */
             schedule?: string | null;
+            /** Pr Number */
+            pr_number?: number | null;
             /** Kinds */
             kinds?: string | null;
             /** Tier */
@@ -952,6 +979,8 @@ export interface components {
             kind: "schedule" | "pr";
             /** Schedule */
             schedule?: string | null;
+            /** Pr Number */
+            pr_number?: number | null;
             /** Kinds */
             kinds?: string | null;
             /** Tier */
@@ -1204,6 +1233,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pr_access_api_pr_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
         };

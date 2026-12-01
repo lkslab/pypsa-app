@@ -19,7 +19,7 @@ router = APIRouter()
 
 def _validate(data: TriggerIn) -> None:
     if data.kind != "schedule":
-        raise HTTPException(_UNPROCESSABLE, "only schedule triggers are supported")
+        return
     try:
         next_fire(parse_cron(data.schedule or ""), datetime.now(UTC))
     except ValueError as exc:
@@ -64,9 +64,22 @@ async def delete_trigger(request: Request, trigger_id: int) -> Response:
 @router.post("/api/triggers/{trigger_id}/run", status_code=202)
 async def run_trigger(request: Request, trigger_id: int) -> BatchRow:
     trigger = _trigger(request, trigger_id)
+    if trigger.kind == "pr" and not request.app.state.config.pr_ready:
+        raise HTTPException(
+            _CONFLICT, "set TESTBENCH_REPO_URL and TESTBENCH_REPO_TOKEN"
+        )
     return await request.app.state.runner.enqueue(  # type: ignore[no-any-return]
         trigger, now=datetime.now(UTC), force=True
     )
+
+
+@router.get("/api/pr-access")
+async def pr_access(request: Request) -> dict[str, bool]:
+    config = request.app.state.config
+    return {
+        "repo_url": bool(config.repo_url),
+        "repo_token": bool(config.repo_token and config.repo_token.get_secret_value()),
+    }
 
 
 @router.get("/api/batches")

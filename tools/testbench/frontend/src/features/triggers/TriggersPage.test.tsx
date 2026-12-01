@@ -59,6 +59,19 @@ function batch(id: string, state: BatchRow["state"]): BatchRow {
   }
 }
 
+const PR_TRIGGER: Trigger = {
+  ...TRIGGER,
+  id: 3,
+  name: "pr check",
+  kind: "pr",
+  schedule: null,
+  pr_number: 780,
+  last_batch: null,
+  last_state: null,
+}
+
+const PR_BATCH: BatchRow = { ...batch("b-pr", "finished"), trigger_id: 3, pr_number: 780, pr_sha: "0123456789abcdef" }
+
 const SETTINGS: Settings = {
   k: 3,
   threshold: 0.9,
@@ -72,6 +85,7 @@ beforeEach(() => {
   http.route("/api/triggers", [TRIGGER, TRIGGER_2])
   http.route("/api/batches", [batch("b-q", "queued"), batch("b-r", "running"), batch("b-f", "finished")])
   http.route("/api/settings", SETTINGS)
+  http.route("/api/pr-access", { repo_url: true, repo_token: true })
 })
 
 function renderPage() {
@@ -169,5 +183,62 @@ describe("TriggersPage", () => {
     await userEvent.type(input, "20")
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }))
     await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
+  })
+
+  describe("pr triggers", () => {
+    beforeEach(() => {
+      http.route("/api/triggers", [TRIGGER, PR_TRIGGER])
+      http.route("/api/batches", [PR_BATCH])
+    })
+
+    it("shows PR #N in place of the schedule and PR #N @ sha7 on the batch row", async () => {
+      renderPage()
+      const table = await screen.findByRole("region", { name: "Triggers" })
+      const row = (await within(table).findByText("pr check")).closest("tr")!
+      expect(within(row).getByText("PR #780")).toBeInTheDocument()
+      const batches = await screen.findByRole("region", { name: "Batches" })
+      expect(await within(batches).findByText("PR #780 @ 0123456")).toBeInTheDocument()
+    })
+
+    it("shows no notice and enables run when both variables are set", async () => {
+      renderPage()
+      const run = await screen.findByRole("button", { name: "Run pr check now" })
+      await screen.findByText("PR #780")
+      expect(screen.queryByText(/TESTBENCH_REPO/)).not.toBeInTheDocument()
+      expect(run).toBeEnabled()
+    })
+
+    it("names the missing variable and disables run on pr triggers only", async () => {
+      http.route("/api/pr-access", { repo_url: true, repo_token: false })
+      renderPage()
+      const notice = await screen.findByText(/TESTBENCH_REPO_TOKEN/)
+      expect(notice).not.toHaveTextContent("TESTBENCH_REPO_URL")
+      expect(screen.getByRole("button", { name: "Run pr check now" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Run regression nightly now" })).toBeEnabled()
+    })
+
+    it("names both variables when both are unset", async () => {
+      http.route("/api/pr-access", { repo_url: false, repo_token: false })
+      renderPage()
+      const notice = await screen.findByText(/TESTBENCH_REPO_URL/)
+      expect(notice).toHaveTextContent("TESTBENCH_REPO_TOKEN")
+    })
+
+    it("creates a pr trigger with pr_number and no cron field", async () => {
+      http.route("/api/triggers", [], 200)
+      renderPage()
+      await userEvent.click(await screen.findByRole("button", { name: "New trigger" }))
+      expect(screen.getByLabelText("Schedule (cron)")).toBeInTheDocument()
+      await userEvent.click(screen.getByRole("combobox", { name: "Kind" }))
+      await userEvent.click(await screen.findByRole("option", { name: "pr" }))
+      expect(screen.queryByLabelText("Schedule (cron)")).not.toBeInTheDocument()
+      await userEvent.type(screen.getByLabelText("Name"), "new pr")
+      await userEvent.type(screen.getByLabelText("PR number"), "42")
+      await userEvent.click(screen.getByRole("button", { name: "Save" }))
+      await waitFor(() => expect(http.requests.some((r) => r.method === "POST")).toBe(true))
+      const post = http.requests.find((r) => r.method === "POST")!
+      expect(post.path).toBe("/api/triggers")
+      expect(post.body).toMatchObject({ kind: "pr", pr_number: 42, schedule: null })
+    })
   })
 })

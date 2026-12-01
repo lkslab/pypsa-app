@@ -85,6 +85,9 @@ class BenchConfig(BaseSettings):
     # The pypsa-app checkout; default: the repo this project lives in.
     app_repo: Path | None = None
     app_boot_timeout: float = 180
+    # Env-only so the token is never stored or returned by the API.
+    repo_url: str | None = None
+    repo_token: SecretStr | None = None
 
     @model_validator(mode="after")
     def _auth_credentials_are_all_or_none(self) -> BenchConfig:
@@ -105,6 +108,13 @@ class BenchConfig(BaseSettings):
         if self.app_repo is not None:
             return self.app_repo.expanduser().resolve()
         return Path(__file__).resolve().parents[3]
+
+    @property
+    def pr_ready(self) -> bool:
+        """Whether both the repo URL and token are set, so a `pr` trigger can run."""
+        return bool(
+            self.repo_url and self.repo_token and self.repo_token.get_secret_value()
+        )
 
     @property
     def auth_enabled(self) -> bool:

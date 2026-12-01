@@ -13,6 +13,7 @@ from testbench.scheduler import (
     batch_id,
     build_argv,
     is_due,
+    pr_env,
     target_of,
     trials_for,
     unchanged,
@@ -77,7 +78,9 @@ def test_a_recent_skipped_row_counts_as_last_start() -> None:
 
 def test_disabled_and_cronless_triggers_are_never_due() -> None:
     assert not is_due(trigger(enabled=False), None, at(2030, 1, 1))
-    assert not is_due(trigger(kind="pr", schedule=None), None, at(2030, 1, 1))
+    assert not is_due(
+        trigger(kind="pr", pr_number=1, schedule=None), None, at(2030, 1, 1)
+    )
 
 
 def test_naive_stored_timestamps_are_read_as_utc() -> None:
@@ -210,3 +213,35 @@ def test_argv_parses_through_the_real_evals_run_parser(which: int) -> None:
         assert args.eur_cap == trig.eur_cap
         assert args.tier == trig.tier
         assert args.until == trig.until
+
+
+def test_pr_env_fills_the_assistant_from_the_sim_provider(tmp_path: Path) -> None:
+    cfg = BenchConfig(
+        sim_api_key="simkey",
+        sim_base_url="http://sim/v1",
+        sim_model="sim-1",
+        assistant_from_data_dir=tmp_path,
+    )
+    env = pr_env(cfg, tmp_path / "wt")
+    assert env["TESTBENCH_ASSISTANT_BASE_URL"] == "http://sim/v1"
+    assert env["TESTBENCH_ASSISTANT_API_KEY"] == "simkey"
+    assert env["TESTBENCH_ASSISTANT_MODELS"] == "sim-1"
+
+
+def test_pr_env_keeps_a_configured_assistant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assistant = {
+        "TESTBENCH_ASSISTANT_BASE_URL": "http://assistant/v1",
+        "TESTBENCH_ASSISTANT_API_KEY": "akey",
+        "TESTBENCH_ASSISTANT_MODELS": "a-1,a-2",
+    }
+    for key, value in assistant.items():
+        monkeypatch.setenv(key, value)
+    cfg = BenchConfig(
+        sim_api_key="simkey",
+        sim_base_url="http://sim/v1",
+        assistant_from_data_dir=tmp_path,
+    )
+    env = pr_env(cfg, tmp_path / "wt")
+    assert {k: env[k] for k in assistant} == assistant
