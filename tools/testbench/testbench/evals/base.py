@@ -189,6 +189,19 @@ class BaseInterview:
             **fields,
         )
 
+    def skipped(self, reason: str) -> Outcome:
+        """The outcome of an interview the batch never started (its cap was
+        reached before its turn came): status `budget`, nothing else."""
+        self.log(f"skipped: {reason}")
+        return self._outcome(
+            status="budget",
+            error=reason,
+            turns_used=0,
+            wall_seconds=0.0,
+            tokens=TokenTotals(),
+            sim_tokens=TokenTotals(),
+        )
+
     # study snapshot
 
     async def _snapshot(self, session_id: UUID, stage: str) -> StudySnapshot:

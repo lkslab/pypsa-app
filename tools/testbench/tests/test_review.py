@@ -197,6 +197,8 @@ async def test_judge_returns_a_review_with_clamped_scores_and_provenance(
     assert review.rubric_version == RUBRIC_VERSION
     assert review.judge_model == "judge-x"
     assert review.interview == "b-concept-merit"
+    assert review.usage.input > 0
+    assert review.usage.output > 0
 
     md = render_review_md(review, evidence)
     assert md.startswith("**Goal met: yes.**")

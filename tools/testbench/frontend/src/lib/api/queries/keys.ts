@@ -24,4 +24,7 @@ export const keys = {
   projects: () => ["projects"],
   models: () => ["models"],
   personas: () => ["personas"],
+  triggers: () => ["triggers"],
+  batches: () => ["batches"],
+  settings: () => ["settings"],
 }

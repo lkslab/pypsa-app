@@ -69,6 +69,7 @@ export const SESSION_ROW: components["schemas"]["SessionRow"] = {
   batch: null,
   interview: null,
   status: null,
+  eval: false,
 }
 
 export const TURN: components["schemas"]["Turn"] = {

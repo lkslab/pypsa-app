@@ -164,6 +164,8 @@ class Outcome(BaseModel):
     wall_seconds: float
     tokens: TokenTotals
     sim_tokens: TokenTotals
+    # The review and fidelity judges' usage over the interview.
+    judge_tokens: TokenTotals = Field(default_factory=TokenTotals)
     metrics: Metrics | None = None
     retrieval: RetrievalScore | None = None
     # The project report the review was posted as, when it was.
@@ -204,6 +206,15 @@ class TierCounts(BaseModel):
     infra: int = 0
 
 
+class CapsSummary(BaseModel):
+    """The per-batch caps and what the batch spent against them."""
+
+    token_cap: int | None = None
+    eur_cap: float | None = None
+    tokens: int = 0
+    eur: float = 0.0
+
+
 class Summary(BaseModel):
     """One batch's roll-up (per-interview status, counts, token totals)."""
 
@@ -216,6 +227,8 @@ class Summary(BaseModel):
     tiers: dict[Tier, TierCounts] = Field(default_factory=dict)
     # Set when the batch kept a core-hour ledger.
     cost: CostTotals | None = None
+    # Set when the batch ran under `evals run`'s per-batch caps ledger.
+    caps: CapsSummary | None = None
 
 
 def run_cost_eur(outcome: Outcome) -> float | None:

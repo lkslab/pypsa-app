@@ -12,20 +12,21 @@ import json
 import sqlite3
 import threading
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
 from testbench.client import TokenTotals
 from testbench.evals.outcome import ExpectationResult
+from testbench.evals.pricing import CostParts
+from testbench.evals.report import BatchManifest
 from testbench.evals.retrieval.score import RetrievalScore
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from testbench.evals.outcome import Outcome
-    from testbench.evals.report import BatchManifest
 
 _MEMORY_PATH = ":memory:"
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
@@ -50,15 +51,70 @@ CREATE TABLE IF NOT EXISTS outcomes (
   tokens TEXT NOT NULL, sim_tokens TEXT NOT NULL, cost_eur REAL);
 """
 
+_NEW_COLUMNS = {
+    "batches": {
+        "state": "TEXT NOT NULL DEFAULT 'running'",
+        "trigger_id": "INTEGER",
+        "reason": "TEXT",
+        "exit_code": "INTEGER",
+        "stderr_tail": "TEXT",
+        "aa": "INTEGER NOT NULL DEFAULT 0",
+        "queued_at": "TEXT",
+    },
+    "outcomes": {"judge_tokens": "TEXT", "cost_parts": "TEXT"},
+    "interviews": {"deleted_at": "TEXT"},
+}
+
+BatchState = Literal["queued", "running", "finished", "failed", "cancelled", "skipped"]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add the columns an older store lacks, keeping its rows."""
+    for table, columns in _NEW_COLUMNS.items():
+        have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in columns.items():
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                if (table, name) == ("batches", "state"):
+                    conn.execute(
+                        "UPDATE batches SET state = 'finished' "
+                        "WHERE finished_at IS NOT NULL"
+                    )
+    conn.commit()
+
+
 _ROW_SQL = """
 SELECT i.batch, i.name, i.session_id, i.project_id, i.reused, t.trial_id,
   t.trial_key, t.case_name, t.kind, t.tier, t.trial_index, t.origin_batch,
   t.recorded_at, o.status, o.passed, o.expectations, o.metrics, o.judges, o.tokens,
-  o.sim_tokens, o.cost_eur
+  o.sim_tokens, o.cost_eur, o.judge_tokens, o.cost_parts
 FROM interviews i
 JOIN trials t ON t.trial_id = i.trial_id
 JOIN outcomes o ON o.trial_id = i.trial_id
 """
+
+
+class BatchRow(BaseModel):
+    """One batch with the console's state columns and its manifest."""
+
+    batch: str
+    trigger_id: int | None
+    state: BatchState
+    reason: str | None
+    exit_code: int | None
+    stderr_tail: str | None
+    aa: bool
+    queued_at: datetime | None
+    started_at: datetime
+    finished_at: datetime | None
+    manifest: BatchManifest | None
+
+
+class Recovery(BaseModel):
+    """What a console restart found: batches it failed and batches to requeue."""
+
+    failed: list[tuple[str, int | None]] = Field(default_factory=list)
+    queued: list[str] = Field(default_factory=list)
 
 
 def _metrics_json(outcome: Outcome) -> str | None:
@@ -100,6 +156,8 @@ class TrialRow(BaseModel):
     cost_eur: float | None = None
     tokens: TokenTotals = Field(default_factory=TokenTotals)
     sim_tokens: TokenTotals = Field(default_factory=TokenTotals)
+    judge_tokens: TokenTotals = Field(default_factory=TokenTotals)
+    cost_parts: CostParts | None = None
     judges: dict[str, Any] = Field(default_factory=dict)
     retrieval: RetrievalScore | None = None
     session_id: str | None = None
@@ -113,6 +171,27 @@ def _stamp(moment: datetime) -> str:
 
 def _parse(text: str) -> datetime:
     return datetime.strptime(text, _TIME_FORMAT).replace(tzinfo=UTC)
+
+
+def _opt(text: str | None) -> datetime | None:
+    return None if text is None else _parse(text)
+
+
+def _to_batch_row(raw: sqlite3.Row) -> BatchRow:
+    manifest = BatchManifest.model_validate_json(raw["manifest"])
+    return BatchRow(
+        batch=raw["batch"],
+        trigger_id=raw["trigger_id"],
+        state=raw["state"],
+        reason=raw["reason"],
+        exit_code=raw["exit_code"],
+        stderr_tail=raw["stderr_tail"],
+        aa=bool(raw["aa"]),
+        queued_at=_opt(raw["queued_at"]),
+        started_at=_parse(raw["started_at"]),
+        finished_at=_opt(raw["finished_at"]),
+        manifest=manifest,
+    )
 
 
 def _to_row(raw: sqlite3.Row) -> TrialRow:
@@ -142,6 +221,16 @@ def _to_row(raw: sqlite3.Row) -> TrialRow:
         cost_eur=raw["cost_eur"],
         tokens=TokenTotals.model_validate_json(raw["tokens"]),
         sim_tokens=TokenTotals.model_validate_json(raw["sim_tokens"]),
+        judge_tokens=(
+            TokenTotals.model_validate_json(raw["judge_tokens"])
+            if raw["judge_tokens"]
+            else TokenTotals()
+        ),
+        cost_parts=(
+            CostParts.model_validate_json(raw["cost_parts"])
+            if raw["cost_parts"]
+            else None
+        ),
         judges=json.loads(raw["judges"]),
         retrieval=retrieval,
         session_id=raw["session_id"],
@@ -165,6 +254,7 @@ class BatchStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(_SCHEMA)
+        _migrate(self._conn)
         self._conn.commit()
 
     def close(self) -> None:
@@ -175,13 +265,16 @@ class BatchStore:
         """Record the batch with its manifest (replacing an earlier start)."""
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO batches (batch, manifest, started_at) VALUES (?, ?, ?) "
+                "INSERT INTO batches (batch, manifest, started_at, aa) "
+                "VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(batch) DO UPDATE SET manifest = excluded.manifest, "
-                "started_at = excluded.started_at, finished_at = NULL",
+                "started_at = excluded.started_at, finished_at = NULL, "
+                "aa = excluded.aa",
                 (
                     manifest.batch,
                     manifest.model_dump_json(),
                     _stamp(manifest.started_at),
+                    int(manifest.aa),
                 ),
             )
 
@@ -198,11 +291,13 @@ class BatchStore:
     def finish_batch(self, batch: str, at: datetime) -> None:
         with self._lock, self._conn:
             self._conn.execute(
-                "UPDATE batches SET finished_at = ? WHERE batch = ?",
+                "UPDATE batches SET finished_at = ?, "
+                "state = CASE WHEN state = 'running' THEN 'finished' ELSE state END "
+                "WHERE batch = ?",
                 (_stamp(at), batch),
             )
 
-    def record(
+    def record(  # noqa: PLR0913
         self,
         batch: str,
         outcome: Outcome,
@@ -211,6 +306,8 @@ class BatchStore:
         *,
         judges: dict[str, Any] | None = None,
         cost_eur: float | None = None,
+        judge_tokens: TokenTotals | None = None,
+        cost_parts: CostParts | None = None,
         at: datetime | None = None,
     ) -> str:
         """Write the trial, its interview row and its outcome; return the trial id.
@@ -235,7 +332,8 @@ class BatchStore:
                 ),
             )
             self._conn.execute(
-                "INSERT INTO interviews VALUES (?, ?, ?, ?, ?, 0)",
+                "INSERT INTO interviews (batch, name, session_id, project_id, "
+                "trial_id, reused) VALUES (?, ?, ?, ?, ?, 0)",
                 (
                     batch,
                     outcome.name,
@@ -245,7 +343,10 @@ class BatchStore:
                 ),
             )
             self._conn.execute(
-                "INSERT INTO outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO outcomes (trial_id, status, passed, expectations, "
+                "metrics, judges, tokens, sim_tokens, cost_eur, judge_tokens, "
+                "cost_parts) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     trial_id,
                     outcome.status,
@@ -256,6 +357,8 @@ class BatchStore:
                     outcome.tokens.model_dump_json(),
                     outcome.sim_tokens.model_dump_json(),
                     cost_eur,
+                    (judge_tokens or outcome.judge_tokens).model_dump_json(),
+                    cost_parts.model_dump_json() if cost_parts else None,
                 ),
             )
         return trial_id
@@ -272,7 +375,8 @@ class BatchStore:
                 return
             self._drop_interview(batch, interview)
             self._conn.execute(
-                "INSERT INTO interviews VALUES (?, ?, NULL, ?, ?, 1)",
+                "INSERT INTO interviews (batch, name, session_id, project_id, "
+                "trial_id, reused) VALUES (?, ?, NULL, ?, ?, 1)",
                 (batch, interview, trial.project_id, trial.trial_id),
             )
 
@@ -301,14 +405,16 @@ class BatchStore:
             self._conn.execute("DELETE FROM trials WHERE trial_id = ?", (trial_id,))
 
     def find_trial(self, trial_key: str, since: datetime) -> TrialRow | None:
-        """The newest non-`infra` trial of `trial_key` recorded at or after `since`.
+        """The newest `trial_key` trial at or after `since` that actually ran.
+
+        `infra` and cap-skipped `budget` trials are not reusable.
 
         Returned as the row of the interview that ran it, not a reuse of it.
         """
         with self._lock:
             raw = self._conn.execute(
                 f"{_ROW_SQL} WHERE t.trial_key = ? AND t.recorded_at >= ? "
-                "AND o.status != 'infra' AND i.reused = 0 "
+                "AND o.status NOT IN ('infra', 'budget') AND i.reused = 0 "
                 "ORDER BY t.recorded_at DESC LIMIT 1",
                 (trial_key, _stamp(since)),
             ).fetchone()
@@ -338,3 +444,151 @@ class BatchStore:
                 (batch,),
             ).fetchall()
         return [_to_row(raw) for raw in raws]
+
+    def enqueue(
+        self,
+        batch: str,
+        trigger_id: int | None,
+        aa: bool,  # noqa: FBT001
+        at: datetime,
+    ) -> None:
+        """A `queued` row with a placeholder manifest the driver later replaces."""
+        placeholder = BatchManifest(batch=batch, started_at=at, aa=aa)
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO batches (batch, manifest, started_at, state, "
+                "trigger_id, aa, queued_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)",
+                (
+                    batch,
+                    placeholder.model_dump_json(),
+                    _stamp(at),
+                    trigger_id,
+                    int(aa),
+                    _stamp(at),
+                ),
+            )
+
+    def record_skipped(
+        self, batch: str, trigger_id: int | None, reason: str, at: datetime
+    ) -> None:
+        placeholder = BatchManifest(batch=batch, started_at=at)
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO batches (batch, manifest, started_at, finished_at, "
+                "state, trigger_id, reason, queued_at) "
+                "VALUES (?, ?, ?, ?, 'skipped', ?, ?, ?)",
+                (
+                    batch,
+                    placeholder.model_dump_json(),
+                    _stamp(at),
+                    _stamp(at),
+                    trigger_id,
+                    reason,
+                    _stamp(at),
+                ),
+            )
+
+    def set_state(
+        self,
+        batch: str,
+        state: BatchState,
+        *,
+        reason: str | None = None,
+        exit_code: int | None = None,
+        stderr_tail: str | None = None,
+    ) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE batches SET state = ?, reason = COALESCE(?, reason), "
+                "exit_code = COALESCE(?, exit_code), "
+                "stderr_tail = COALESCE(?, stderr_tail) WHERE batch = ?",
+                (state, reason, exit_code, stderr_tail, batch),
+            )
+
+    def set_stderr_tail(self, batch: str, stderr_tail: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE batches SET stderr_tail = ? WHERE batch = ?",
+                (stderr_tail, batch),
+            )
+
+    def batch_rows(
+        self, trigger_id: int | None = None, limit: int = 100
+    ) -> list[BatchRow]:
+        """Batches newest first, optionally of one trigger."""
+        where = "" if trigger_id is None else "WHERE trigger_id = ? "
+        args: tuple[Any, ...] = (limit,) if trigger_id is None else (trigger_id, limit)
+        with self._lock:
+            raws = self._conn.execute(
+                f"SELECT * FROM batches {where}"  # noqa: S608
+                "ORDER BY COALESCE(queued_at, started_at) DESC, batch DESC LIMIT ?",
+                args,
+            ).fetchall()
+        return [_to_batch_row(raw) for raw in raws]
+
+    def batch_row(self, batch: str) -> BatchRow | None:
+        with self._lock:
+            raw = self._conn.execute(
+                "SELECT * FROM batches WHERE batch = ?", (batch,)
+            ).fetchone()
+        return None if raw is None else _to_batch_row(raw)
+
+    def last_finished_manifest(self, trigger_id: int) -> BatchManifest | None:
+        with self._lock:
+            raw = self._conn.execute(
+                "SELECT manifest FROM batches WHERE trigger_id = ? "
+                "AND state = 'finished' ORDER BY finished_at DESC LIMIT 1",
+                (trigger_id,),
+            ).fetchone()
+        return None if raw is None else BatchManifest.model_validate_json(raw[0])
+
+    def last_queued_at(self, trigger_id: int) -> datetime | None:
+        """When the trigger last got a batch row, of any state."""
+        with self._lock:
+            raw = self._conn.execute(
+                "SELECT MAX(COALESCE(queued_at, started_at)) FROM batches "
+                "WHERE trigger_id = ?",
+                (trigger_id,),
+            ).fetchone()
+        return _opt(raw[0])
+
+    def recover(self) -> Recovery:
+        """Fail the console's `running` batches and list the `queued` ids.
+
+        CLI batches (no `queued_at`) are not the console's to fail.
+        """
+        with self._lock, self._conn:
+            failed = self._conn.execute(
+                "SELECT batch, trigger_id FROM batches "
+                "WHERE state = 'running' AND queued_at IS NOT NULL"
+            ).fetchall()
+            self._conn.execute(
+                "UPDATE batches SET state = 'failed', reason = 'console restarted' "
+                "WHERE state = 'running' AND queued_at IS NOT NULL"
+            )
+            raws = self._conn.execute(
+                "SELECT batch FROM batches WHERE state = 'queued' "
+                "ORDER BY COALESCE(queued_at, started_at), batch"
+            ).fetchall()
+        return Recovery(
+            failed=[(raw[0], raw[1]) for raw in failed],
+            queued=[raw[0] for raw in raws],
+        )
+
+    def expired_interviews(self, cutoff: datetime) -> list[TrialRow]:
+        """Run interviews with a project or session, older than `cutoff`."""
+        with self._lock:
+            raws = self._conn.execute(
+                f"{_ROW_SQL} WHERE i.reused = 0 AND i.deleted_at IS NULL "
+                "AND (i.project_id IS NOT NULL OR i.session_id IS NOT NULL) "
+                "AND t.recorded_at < ? ORDER BY t.recorded_at, i.name",
+                (_stamp(cutoff),),
+            ).fetchall()
+        return [_to_row(raw) for raw in raws]
+
+    def mark_deleted(self, batch: str, interview: str, at: datetime) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE interviews SET deleted_at = ? WHERE batch = ? AND name = ?",
+                (_stamp(at), batch, interview),
+            )

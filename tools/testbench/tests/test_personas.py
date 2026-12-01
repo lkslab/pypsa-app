@@ -264,3 +264,16 @@ def test_the_folded_eval_cases_are_network_personas() -> None:
     for name in exec_names:
         assert by_name[name].must_not == retired
         assert by_name[name].tier == "capability"
+
+
+def test_pick_by_tier_keeps_only_that_tier() -> None:
+    personas = load_personas()
+    picked = pick(personas, tiers=["regression"])
+    assert picked == [p for p in personas if p.tier == "regression"]
+    both = pick(personas, tiers=["regression", "capability"])
+    assert both == personas
+
+
+def test_pick_rejects_an_unknown_tier() -> None:
+    with pytest.raises(ValueError, match="tier 'flaky'"):
+        pick(load_personas(), tiers=["flaky"])

@@ -10,12 +10,13 @@ import random
 import socket
 import sys
 import webbrowser
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+import httpx
 from pydantic import ValidationError
 
 from testbench.batches import BatchStore, TrialRow
@@ -23,29 +24,31 @@ from testbench.client import AppClient, AppError, TokenTotals
 from testbench.config import BenchConfig
 from testbench.evals.budget import Budget
 from testbench.evals.capability import build_capability_sheet, tile_seeds
+from testbench.evals.caps import BatchCaps
 from testbench.evals.chat import ChatInterview
 from testbench.evals.digest import build as build_digest
 from testbench.evals.fidelity import Fidelity, FidelityJudge
+from testbench.evals.gate import GateResult, regression_gate
 from testbench.evals.grading import grade, observe, passed
 from testbench.evals.instance import (
     AppInstance,
-    AssistantSettings,
     ConsoleInstance,
     app_fingerprint,
+    assistant_settings,
     free_port,
-    read_assistant_settings,
     set_wal,
+    sim_config,
     sqlite_path,
 )
 from testbench.evals.interview import Interview
 from testbench.evals.metrics import compute_metrics
 from testbench.evals.outcome import (
+    CapsSummary,
     CostTotals,
     Outcome,
     ReviewScores,
     Summary,
     read_outcomes,
-    run_cost_eur,
     summarize,
     write_dialog,
     write_outcome,
@@ -59,9 +62,11 @@ from testbench.evals.personas import (
     pick,
     seed_opener,
 )
-from testbench.evals.pins import Pins, resolve_pins, trial_key
+from testbench.evals.pins import Pins, commit_from_version, resolve_pins, trial_key
+from testbench.evals.pricing import ModelPrice, price_outcome
 from testbench.evals.report import (
     BatchManifest,
+    CommitDrift,
     now,
     read_manifest,
     write_index,
@@ -75,6 +80,7 @@ from testbench.evals.review import (
     render_review_md,
 )
 from testbench.evals.sim import SimUser
+from testbench.triggers import Settings, TriggerStore
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -91,6 +97,14 @@ _APP_LOG = "app.log"
 _CAPABILITY = "capability.md"
 _CONSOLE_LOG = "console.log"
 _CONFIG_ERROR = 2
+
+
+@dataclass
+class _DriftWatch:
+    """The app commit read at pin time and, once seen, the commit it moved to."""
+
+    pinned: str | None = None
+    drift: CommitDrift | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +129,12 @@ class _Plan:
     store: BatchStore | None = None
     # With `--reuse`: a trial recorded at or after this is not run again.
     reuse_since: datetime | None = None
+    # EUR per million tokens by model, read from the console store at batch start.
+    prices: dict[str, ModelPrice] = field(default_factory=dict)
+    # The batch's token and EUR caps ledger, shared by every interview.
+    caps: BatchCaps = field(default_factory=lambda: BatchCaps(None, None))
+    # Shared by every interview: set once when the app commit changes.
+    watch: _DriftWatch = field(default_factory=_DriftWatch)
 
 
 @dataclass(frozen=True)
@@ -318,8 +338,9 @@ async def _judge_fidelity(
     interview: BaseInterview, outcome: Outcome, interview_dir: Path
 ) -> Fidelity:
     """Judge the sim user, write `fidelity.json`, and mark any hit `sim-error`."""
-    judge = FidelityJudge(_sim_config(interview.config), model=FIDELITY_MODEL)
+    judge = FidelityJudge(sim_config(interview.config), model=FIDELITY_MODEL)
     fidelity = await judge.judge(interview.persona, interview.turns, outcome.name)
+    outcome.judge_tokens += fidelity.usage
     (interview_dir / "fidelity.json").write_text(
         fidelity.model_dump_json(indent=2) + "\n"
     )
@@ -366,7 +387,7 @@ async def _persist(
     if plan.review and outcome.status == "infra":
         interview.log("review skipped: the app failed, nothing to judge")
     elif plan.review:
-        judge = Judge(_sim_config(interview.config))
+        judge = Judge(sim_config(interview.config))
         review = await _review_one(
             judge,
             interview_dir,
@@ -378,6 +399,8 @@ async def _persist(
             outcome.review_report_id = Outcome.model_validate(
                 json.loads((interview_dir / "outcome.json").read_text())
             ).review_report_id
+            outcome.judge_tokens += review.usage
+            write_outcome(interview_dir, outcome)
     return fidelity
 
 
@@ -428,6 +451,20 @@ def _outcome_of(found: TrialRow, name: str, batch: str, trial: _Trial) -> Outcom
     )
 
 
+async def _check_drift(client: AppClient, watch: _DriftWatch) -> None:
+    """Record the first commit change seen on the version route. A failed
+    read counts as no drift."""
+    if watch.drift is not None or watch.pinned is None:
+        return
+    try:
+        seen = commit_from_version((await client.version()).get("version"))
+    except (AppError, httpx.HTTPError) as exc:
+        print(f"app commit check failed (continuing): {exc!r}", file=sys.stderr)  # noqa: T201, bypasses the file logger
+        return
+    if seen is not None and seen != watch.pinned and watch.drift is None:
+        watch.drift = CommitDrift(pinned=watch.pinned, seen=seen)
+
+
 async def _run_one(
     trial: _Trial,
     client: AppClient,
@@ -443,8 +480,15 @@ async def _run_one(
     interview = _build_interview(trial, client, sim, config, plan, budget)
     interview_dir = plan.results_dir / interview.name
     capped = budget is not None and budget.exhausted()
-    if isinstance(interview, Interview) and capped:
+    crossed = plan.caps.crossed()
+    await _check_drift(client, plan.watch)
+    if plan.watch.drift is not None:
+        outcome = interview.skipped("app commit changed")
+        outcome.status = "infra"
+    elif isinstance(interview, Interview) and capped:
         outcome = interview.skipped("core-hour cap reached before the interview")
+    elif crossed is not None:
+        outcome = interview.skipped(f"{crossed} cap reached before the interview")
     else:
         outcome = await interview.run()
     outcome.trial_key = trial.key
@@ -464,6 +508,8 @@ async def _run_one(
     except Exception as exc:  # noqa: BLE001, persistence is best-effort, must not sink the batch
         msg = f"{interview.name}: evidence/write step failed (continuing): {exc!r}"
         print(msg, file=sys.stderr)  # noqa: T201, bypasses the (possibly broken) file logger
+    cost_parts = price_outcome(outcome, pins, plan.prices)
+    plan.caps.add(outcome, cost_parts)
     if plan.store is not None:
         plan.store.record(
             plan.batch,
@@ -471,7 +517,9 @@ async def _run_one(
             trial.key,
             trial.index,
             judges=_read_judges(interview_dir),
-            cost_eur=run_cost_eur(outcome),
+            cost_eur=cost_parts.total(),
+            judge_tokens=outcome.judge_tokens,
+            cost_parts=cost_parts,
         )
     interview.log(f"DONE status={outcome.status} wall={outcome.wall_seconds}s")
     return outcome
@@ -511,8 +559,9 @@ def _pick_personas(args: argparse.Namespace) -> list[Persona] | None:
     """The chosen personas, or None with a message already on stderr."""
     only = args.only.split(",") if args.only else None
     kinds = args.kind.split(",") if args.kind else None
+    tiers = args.tier.split(",") if args.tier else None
     try:
-        return pick(load_personas(), n=args.n, only=only, kinds=kinds)
+        return pick(load_personas(), n=args.n, only=only, kinds=kinds, tiers=tiers)
     except ValueError as exc:
         print(f"config error: {exc}", file=sys.stderr)  # noqa: T201, reported to the operator
         return None
@@ -541,6 +590,20 @@ def _reuse_since(days: int | None) -> datetime | None:
     return None if days is None else datetime.now(UTC) - timedelta(days=days)
 
 
+def _read_settings(config: BenchConfig) -> Settings:
+    """The console store's settings as they are now."""
+    triggers = TriggerStore(config.db_path)
+    try:
+        return triggers.settings()
+    finally:
+        triggers.close()
+
+
+def _read_prices(config: BenchConfig) -> dict[str, ModelPrice]:
+    """The price table the console store holds, read once at batch start."""
+    return _read_settings(config).prices
+
+
 async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
     chosen: list[Persona],
     config: BenchConfig,
@@ -565,7 +628,7 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
     beside the outcomes. After login the pins are resolved once and written
     into `manifest`, which every trial's key and model check then read.
     """
-    active_sim = sim or SimUser(_sim_config(config))
+    active_sim = sim or SimUser(sim_config(config))
 
     def _ledger(active: AppClient) -> Budget | None:
         if plan.cap_eur is None:
@@ -575,7 +638,7 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
     async def _prepare(active: AppClient) -> None:
         await active.login()
         if launched:
-            assistant = _assistant_settings(config)
+            assistant = assistant_settings(config)
             if assistant is None:  # pragma: no cover - `_launch` refused earlier
                 msg = "no assistant settings to configure the launched app with"
                 raise RuntimeError(msg)
@@ -593,17 +656,18 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
 
     async def _pin(active: AppClient) -> Pins:
         version = await active.version()
-        settings = _assistant_settings(config) if launched else None
-        sim_config = _sim_config(config)
+        settings = assistant_settings(config) if launched else None
+        sim_cfg = sim_config(config)
         pins = resolve_pins(
             version=version,
             app_commit_flag=app_commit,
             checkout_sha=manifest.app.sha if manifest.app is not None else None,
             assistant_model_flag=config.assistant_model,
             settings_model=settings.models[0] if settings is not None else None,
-            sim_model=sim_config.sim_model,
+            sim_model=sim_cfg.sim_model,
             judge_model=config.judge_model,
         )
+        plan.watch.pinned = commit_from_version(version.get("version"))
         manifest.app_commit = pins.app_commit
         manifest.assistant_model = pins.assistant_model
         manifest.sim_model = pins.sim_model
@@ -614,6 +678,7 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
 
     async def _run(active: AppClient) -> tuple[list[Outcome], Budget | None]:
         await _prepare(active)
+        manifest.prices = _read_prices(config)
         pins = await _pin(active)
         budget = _ledger(active)
         store = BatchStore(config.db_path)
@@ -624,10 +689,16 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
                 active,
                 active_sim,
                 config,
-                replace(plan, store=store, reuse_since=_reuse_since(reuse_days)),
+                replace(
+                    plan,
+                    store=store,
+                    reuse_since=_reuse_since(reuse_days),
+                    prices=manifest.prices,
+                ),
                 pins,
                 budget,
             )
+            manifest.commit_drift = plan.watch.drift
             store.finish_batch(plan.batch, datetime.now(UTC))
         finally:
             store.close()
@@ -651,36 +722,6 @@ def _wait_for_interrupt(instance: AppInstance) -> None:
 WAIT = _wait_for_interrupt
 
 
-def _assistant_settings(config: BenchConfig) -> AssistantSettings | None:
-    """What to point a launched app's assistant at: `TESTBENCH_ASSISTANT_*` when
-    set, else the connection the app's own data dir holds."""
-    if config.assistant_base_url and config.assistant_model_list:
-        return AssistantSettings(
-            base_url=config.assistant_base_url,
-            api_key=config.assistant_api_key or "",
-            models=config.assistant_model_list,
-        )
-    return read_assistant_settings(config.assistant_from_data_dir)
-
-
-def _sim_config(config: BenchConfig) -> BenchConfig:
-    """The config the sim user is built from: `TESTBENCH_SIM_*` when a key is
-    set, else the assistant's own provider (and its default model, unless
-    `TESTBENCH_SIM_MODEL` names one), so one configured endpoint serves both."""
-    if config.sim_api_key is not None:
-        return config
-    assistant = _assistant_settings(config)
-    if assistant is None:
-        return config
-    update: dict[str, object] = {
-        "sim_base_url": assistant.base_url,
-        "sim_api_key": assistant.api_key,
-    }
-    if "sim_model" not in config.model_fields_set:
-        update["sim_model"] = assistant.models[0]
-    return config.model_copy(update=update)
-
-
 def _port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         return sock.connect_ex(("127.0.0.1", port)) != 0
@@ -692,7 +733,7 @@ def _launch_console(
     """Boot the console beside the batch's app (its span store the testbench
     data dir's), or an exit code with the reason on stderr."""
     console = ConsoleInstance.launch(
-        _sim_config(config),
+        sim_config(config),
         port=port or (config.port if _port_free(config.port) else free_port()),
         data_dir=config.data_dir,
         app_url=app_url,
@@ -773,7 +814,7 @@ def _launch(
     `preflight` checks a fresh batch's needs first (assistant settings, a
     built frontend); a browse of an existing batch skips them.
     """
-    if preflight and _assistant_settings(config) is None:
+    if preflight and assistant_settings(config) is None:
         return _error(
             "--launch needs TESTBENCH_ASSISTANT_BASE_URL and "
             "TESTBENCH_ASSISTANT_MODELS (and usually TESTBENCH_ASSISTANT_API_KEY), "
@@ -853,9 +894,10 @@ def _store_rows(config: BenchConfig, batch: str) -> list[TrialRow]:
         store.close()
 
 
-def _gate(rows: list[TrialRow]) -> int:
-    """0 unless a regression-tier trial failed its expectations."""
-    return int(any(r.tier == "regression" and r.passed is False for r in rows))
+def _gate_of(config: BenchConfig, rows: list[TrialRow]) -> GateResult:
+    """The regression gate over `rows`, with the k and threshold set now."""
+    settings = _read_settings(config)
+    return regression_gate(rows, settings.k, settings.threshold)
 
 
 def _cmd_run(
@@ -909,8 +951,9 @@ def _cmd_run(
         variants=args.variants,
         cap_eur=cap_eur,
         core_hour_eur=config.core_hour_eur,
+        caps=BatchCaps(args.token_cap, args.eur_cap),
     )
-    assistant = _assistant_settings(config) if instance is not None else None
+    assistant = assistant_settings(config) if instance is not None else None
     manifest = BatchManifest(
         batch=batch,
         started_at=now(),
@@ -921,6 +964,9 @@ def _cmd_run(
         workers=plan.workers,
         study_workers=plan.study_workers,
         until=plan.until,
+        token_cap=args.token_cap,
+        eur_cap=args.eur_cap,
+        aa=args.aa,
         launched=instance is not None,
         app_repo=str(config.app_repo_path) if instance is not None else None,
         app=app_fingerprint(config.app_repo_path) if instance is not None else None,
@@ -944,7 +990,7 @@ def _cmd_run(
                 manifest,
                 launched=instance is not None,
                 app_commit=args.app_commit,
-                trials=args.trials,
+                trials=args.trials * (2 if args.aa else 1),
                 reuse_days=(
                     (args.reuse_days or config.reuse_window_days)
                     if args.reuse
@@ -957,12 +1003,20 @@ def _cmd_run(
             stack.stop()
 
     rows = _store_rows(config, batch)
+    gate = _gate_of(config, rows)
     summary = summarize(batch, outcomes, _read_reviews(results_dir), rows)
     _attach_cost(summary, budget, results_dir)
+    spend = plan.caps.spent()
+    summary.caps = CapsSummary(
+        token_cap=plan.caps.token_cap,
+        eur_cap=plan.caps.eur_cap,
+        tokens=spend.tokens,
+        eur=spend.eur,
+    )
     write_summary(results_dir, summary)
     manifest.finished_at = now()
     write_manifest(results_dir, manifest)
-    (results_dir / "digest.md").write_text(build_digest(manifest, rows))
+    (results_dir / "digest.md").write_text(build_digest(manifest, rows, gate))
     index = write_index(results_dir, summary, manifest, config.app_url)
     print(summary.model_dump_json(indent=2))  # noqa: T201, the batch's own report to the operator
     print(f"index: {index}", file=sys.stderr)  # noqa: T201, operator-facing pointer
@@ -976,7 +1030,7 @@ def _cmd_run(
         finally:
             stack.stop()
 
-    return _gate(rows)
+    return int(gate.failed)
 
 
 def _cmd_browse(
@@ -1049,7 +1103,7 @@ async def _review_batch(
     force: bool,
     base_url: str | None,
 ) -> list[Review | None]:
-    judge = Judge(_sim_config(config))
+    judge = Judge(sim_config(config))
     capability = _read_capability(batch_dir)
     outcomes = read_outcomes(batch_dir)
     if only:
@@ -1110,7 +1164,8 @@ def _cmd_review(
         read_manifest(batch_dir) if (batch_dir / "manifest.json").is_file() else None
     )
     if manifest is not None:
-        (batch_dir / "digest.md").write_text(build_digest(manifest, rows))
+        gate = _gate_of(config, rows)
+        (batch_dir / "digest.md").write_text(build_digest(manifest, rows, gate))
     base_url = args.base_url or (
         f"http://127.0.0.1:{manifest.port_at_run}"
         if manifest and manifest.port_at_run
@@ -1139,6 +1194,42 @@ def _add_reuse_flags(run: argparse.ArgumentParser) -> None:
         type=_positive_int,
         default=None,
         help="the reuse window in days (default: TESTBENCH_REUSE_WINDOW_DAYS, 7)",
+    )
+
+
+def _add_batch_flags(run: argparse.ArgumentParser) -> None:
+    run.add_argument(
+        "--aa",
+        action="store_true",
+        help="A/A run: twice --trials, odd trial indexes as half A and even as "
+        "half B; the digest reports the halves' difference as the noise floor",
+    )
+    run.add_argument(
+        "--token-cap",
+        type=_positive_int,
+        default=None,
+        help="per-batch cap on assistant, sim and judge tokens (input plus output) "
+        "of finished interviews; unlike TESTBENCH_TOKEN_CAP, which bounds one "
+        "interview. Once crossed, no new interview starts",
+    )
+    run.add_argument(
+        "--eur-cap",
+        type=float,
+        default=None,
+        help="per-batch cap on the finished interviews' cost_eur; unlike "
+        "--budget-eur, which caps core-hours. Once crossed, no new interview starts",
+    )
+    run.add_argument(
+        "--tier",
+        default=None,
+        help="comma-separated tiers (regression, capability)",
+    )
+    run.add_argument(
+        "--budget-eur",
+        type=float,
+        default=None,
+        help="cap on the batch's run cost at TESTBENCH_CORE_HOUR_EUR per core-hour "
+        "(overrides TESTBENCH_BUDGET_EUR); runs are cancelled once it is reached",
     )
 
 
@@ -1214,13 +1305,7 @@ def add_subcommands(parser: argparse._SubParsersAction) -> None:  # type: ignore
         help="the assistant model sessions ask for and the manifest pins "
         "(default: the app's first model)",
     )
-    run.add_argument(
-        "--budget-eur",
-        type=float,
-        default=None,
-        help="cap on the batch's run cost at TESTBENCH_CORE_HOUR_EUR per core-hour "
-        "(overrides TESTBENCH_BUDGET_EUR); runs are cancelled once it is reached",
-    )
+    _add_batch_flags(run)
     run.add_argument(
         "--sim-temperature",
         type=float,

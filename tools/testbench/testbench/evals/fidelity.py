@@ -14,6 +14,7 @@ from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from testbench.client import TokenTotals
 from testbench.evals.review import render_agenda, render_turn
 
 if TYPE_CHECKING:
@@ -51,6 +52,7 @@ class Fidelity(_Modes):
     hidden: list[Hidden | Literal["unknown"]] = Field(default_factory=list)
     judge_model: str
     interview: str
+    usage: TokenTotals = Field(default_factory=TokenTotals)
 
     @property
     def hits(self) -> list[str]:
@@ -142,4 +144,5 @@ class FidelityJudge:
             hidden=hidden,
             judge_model=self.model_name,
             interview=interview,
+            usage=TokenTotals.from_usage(result.usage),
         )

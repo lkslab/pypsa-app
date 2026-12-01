@@ -8,7 +8,11 @@ import hashlib
 import random
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel
+
+from testbench.evals.gate import GateResult, counted
 from testbench.evals.pins import Pins
+from testbench.evals.pricing import unpriced_models
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -19,11 +23,15 @@ if TYPE_CHECKING:
 BUDGET = 20_000
 RESAMPLES = 2000
 LEVEL = 0.90
-_UNCOUNTED = ("infra", "sim-error")
 _PINS = tuple(Pins.model_fields)
 _HEADER = "| case | tier | trials | passes | failed expectations | reused |"
 _RULE = "|---|---|---|---|---|---|"
 _NOT_FAILED = ("pass", "skipped")
+
+
+def pins_of(manifest: BatchManifest) -> Pins:
+    """The manifest's pins, with `unknown` for any not yet resolved."""
+    return Pins(**dict(_pins(manifest)))
 
 
 def _pins(manifest: BatchManifest) -> list[tuple[str, str]]:
@@ -73,8 +81,7 @@ def _pct(value: float) -> str:
     return f"{round(value * 100)}%"
 
 
-def _counted(row: TrialRow) -> bool:
-    return row.status not in _UNCOUNTED and row.passed is not None
+_counted = counted
 
 
 def _by_case(rows: list[TrialRow]) -> dict[str, list[TrialRow]]:
@@ -123,6 +130,118 @@ def _tier_section(tier: str, rows: list[TrialRow], seed: int) -> list[str]:
     return lines
 
 
+class AASplit(BaseModel):
+    """Pass rate per half of an A/A batch; `diff` is A minus B."""
+
+    rate_a: float
+    rate_b: float
+    n_a: int
+    n_b: int
+    diff: float
+    interval: tuple[float, float] | None
+
+
+def _halves(rows: list[TrialRow]) -> list[tuple[list[bool], list[bool]]]:
+    cases: dict[str, tuple[list[bool], list[bool]]] = {}
+    for name, group in _by_case(rows).items():
+        a = [bool(r.passed) for r in group if _counted(r) and r.trial_index % 2 == 1]
+        b = [bool(r.passed) for r in group if _counted(r) and r.trial_index % 2 == 0]
+        if a or b:
+            cases[name] = (a, b)
+    return list(cases.values())
+
+
+def _diff(halves: list[tuple[list[bool], list[bool]]]) -> float | None:
+    a = [o for half, _ in halves for o in half]
+    b = [o for _, half in halves for o in half]
+    if not a or not b:
+        return None
+    return sum(a) / len(a) - sum(b) / len(b)
+
+
+def aa_split(rows: list[TrialRow], seed: int) -> AASplit | None:
+    """Odd trial indexes are half A, even ones half B; uncounted rows are left
+    out. The interval resamples cases, then each case's A and B trials, with
+    replacement. `None` when either half has no counted trial."""
+    halves = _halves(rows)
+    diff = _diff(halves)
+    if diff is None:
+        return None
+    a = [o for half, _ in halves for o in half]
+    b = [o for _, half in halves for o in half]
+    rng = random.Random(seed)  # noqa: S311 - resampling, not security
+    values = []
+    for _ in range(RESAMPLES):
+        drawn = []
+        for half_a, half_b in (rng.choice(halves) for _ in halves):
+            drawn.append(
+                (
+                    [rng.choice(half_a) for _ in half_a],
+                    [rng.choice(half_b) for _ in half_b],
+                )
+            )
+        value = _diff(drawn)
+        if value is not None:
+            values.append(value)
+    ivl = None
+    if len(values) >= 0.9 * RESAMPLES:
+        values.sort()
+        tail = round((1 - LEVEL) / 2, 9)
+        ivl = (
+            values[int(tail * len(values))],
+            values[min(len(values) - 1, int((1 - tail) * len(values)))],
+        )
+    return AASplit(
+        rate_a=sum(a) / len(a),
+        rate_b=sum(b) / len(b),
+        n_a=len(a),
+        n_b=len(b),
+        diff=diff,
+        interval=ivl,
+    )
+
+
+def _signed(value: float) -> str:
+    return f"{round(value * 100):+d} pts"
+
+
+def _aa_section(rows: list[TrialRow], seed: int) -> list[str]:
+    split = aa_split(rows, seed)
+    lines = ["## A/A", ""]
+    if split is None:
+        return [*lines, "n/a (a half has no counted trials)"]
+    span = (
+        f" [{_signed(split.interval[0])} to {_signed(split.interval[1])}]"
+        if split.interval
+        else ""
+    )
+    return [
+        *lines,
+        f"half A (odd trials): {_pct(split.rate_a)} ({split.n_a} counted)",
+        f"half B (even trials): {_pct(split.rate_b)} ({split.n_b} counted)",
+        f"difference A-B: {_signed(split.diff)}{span}",
+        "noise floor: a change smaller than this interval is not a signal",
+    ]
+
+
+def _gate_line(gate: GateResult) -> str:
+    if gate.inert:
+        return "gate: inert (k or threshold unset)"
+    share = f"{gate.passing}/{gate.cases} cases pass^{gate.k}"
+    if gate.cases:
+        share += f" ({_pct(gate.passing / gate.cases)})"
+    verdict = "failed" if gate.failed else "passed"
+    line = (
+        f"gate: {share} {'below' if gate.failed else 'at or above'} "
+        f"threshold {_pct(gate.threshold or 0)}: {verdict}"
+    )
+    if gate.short:
+        line += f"; fewer than {gate.k} counted trials, left out: " + ", ".join(
+            gate.short
+        )
+    return line
+
+
 def _failed_names(rows: list[TrialRow]) -> list[str]:
     names: list[str] = []
     for row in rows:
@@ -158,7 +277,7 @@ def _render(head: list[str], table: list[str], cut: int = 0) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(manifest: BatchManifest, rows: list[TrialRow]) -> str:
+def build(manifest: BatchManifest, rows: list[TrialRow], gate: GateResult) -> str:
     """The digest of one batch's rows, shrunk to `BUDGET` in a fixed order:
     failed names become counts, passing cases leave the table, then the table
     is cut. The header and the per-tier totals always stay."""
@@ -168,7 +287,15 @@ def build(manifest: BatchManifest, rows: list[TrialRow]) -> str:
         "",
         "pins: " + " ".join(f"{n}={v}" for n, v in _pins(manifest)),
         f"trials: {len(rows)}",
+        "unpriced: "
+        + (", ".join(unpriced_models(pins_of(manifest), manifest.prices)) or "none"),
+        _gate_line(gate),
     ]
+    if manifest.commit_drift is not None:
+        drift = manifest.commit_drift
+        head.append(f"commit drift: {drift.pinned} -> {drift.seen}")
+    if manifest.aa:
+        head += ["", *_aa_section(rows, seed)]
     for tier in sorted({row.tier for row in rows}):
         head += ["", *_tier_section(tier, [r for r in rows if r.tier == tier], seed)]
     for names, passing in ((True, True), (False, True), (False, False)):

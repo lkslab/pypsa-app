@@ -14,7 +14,7 @@ from testbench.batches import BatchStore
 from testbench.client import AppClient
 from testbench.evals import cli as main_cli
 from testbench.evals.digest import build as build_digest
-from testbench.evals.instance import app_fingerprint
+from testbench.evals.instance import app_fingerprint, assistant_settings, sim_config
 from testbench.evals.outcome import Outcome, summarize, write_summary
 from testbench.evals.pins import Pins, resolve_pins, retrieval_trial_key
 from testbench.evals.report import BatchManifest, now, write_index, write_manifest
@@ -33,7 +33,7 @@ _TIERS = ("regression", "capability", "all")
 
 def new_judge(config: BenchConfig) -> AnswerJudge:
     """The answer judge on the sim endpoint; tests swap this for a stub."""
-    return AnswerJudge(main_cli._sim_config(config))  # noqa: SLF001
+    return AnswerJudge(sim_config(config))
 
 
 def _select(gold: GoldSet, args: argparse.Namespace) -> list[GoldCase]:
@@ -82,7 +82,7 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
 
     async def _run(active: AppClient) -> list[Outcome] | int:
         await active.login()
-        settings = main_cli._assistant_settings(config) if launched else None  # noqa: SLF001
+        settings = assistant_settings(config) if launched else None
         if settings is not None:
             await active.configure_assistant(
                 settings.base_url, settings.api_key, settings.models
@@ -194,7 +194,7 @@ def cmd_retrieval(
     if args.judge_model:
         config = config.model_copy(update={"judge_model": args.judge_model})
 
-    assistant = main_cli._assistant_settings(config) if stack else None  # noqa: SLF001
+    assistant = assistant_settings(config) if stack else None
     manifest = BatchManifest(
         batch=args.batch,
         started_at=now(),
@@ -242,7 +242,8 @@ def cmd_retrieval(
     write_summary(results_dir, summary)
     manifest.finished_at = now()
     write_manifest(results_dir, manifest)
-    (results_dir / "digest.md").write_text(build_digest(manifest, rows))
+    gate = main_cli._gate_of(config, rows)  # noqa: SLF001
+    (results_dir / "digest.md").write_text(build_digest(manifest, rows, gate))
     index = write_index(results_dir, summary, manifest, config.app_url)
     print(json.dumps(summary.model_dump(mode="json"), indent=2))  # noqa: T201, the batch's own report
     print(f"index: {index}", file=sys.stderr)  # noqa: T201, operator-facing pointer
@@ -255,7 +256,7 @@ def cmd_retrieval(
             main_cli.WAIT(stack.app)
         finally:
             stack.stop()
-    return main_cli._gate(rows)  # noqa: SLF001
+    return int(gate.failed)
 
 
 def cmd_compare(args: argparse.Namespace, client: AppClient | None, sim: object) -> int:

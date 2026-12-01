@@ -636,6 +636,30 @@ async def test_resume_is_found_only_once_its_paired_reply_is_terminal() -> None:
     assert found[2].text == "ok"
 
 
+async def test_delete_project_and_session_remove_them_and_treat_404_as_gone() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        project_id = await client.create_project("p")
+        session_id = UUID((await client.create_session(project_id, "s"))["id"])
+
+        await client.delete_project(project_id)
+        await client.admin_delete_session(session_id)
+        await client.delete_project(project_id)
+        await client.admin_delete_session(session_id)
+
+    assert project_id not in fake.projects
+    assert session_id not in fake.sessions
+
+
+async def test_has_admin_probes_one_row_and_follows_the_account() -> None:
+    fake = FakeApp()
+    async with AppClient(_config(), transport=fake.transport) as client:
+        assert await client.has_admin() is True
+        assert fake.last_request_params["limit"] == "1"
+        fake.admin = False
+        assert await client.has_admin() is False
+
+
 def _auth_config(**overrides: Any) -> BenchConfig:
     return _config(
         app_user="alice",

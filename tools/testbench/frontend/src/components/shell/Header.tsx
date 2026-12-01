@@ -4,6 +4,7 @@
  */
 import { useEffect, useState, type ReactNode } from "react"
 import { Moon, Sun } from "lucide-react"
+import { NavLink } from "react-router"
 import { Button } from "@/components/ui/button"
 
 const STORAGE_KEY = "testbench-theme"
@@ -46,6 +47,11 @@ function useTheme() {
   return { theme, toggle }
 }
 
+const NAV = [
+  { to: "/", label: "Sessions", end: true },
+  { to: "/triggers", label: "Triggers", end: false },
+]
+
 interface HeaderProps {
   breadcrumb: ReactNode
   children?: ReactNode
@@ -57,6 +63,20 @@ export function Header({ breadcrumb, children }: HeaderProps) {
   return (
     <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-chrome px-3">
       <div className="flex min-w-0 items-center gap-2 truncate text-sm font-medium">{breadcrumb}</div>
+      <nav aria-label="Main" className="flex items-center gap-3 text-sm">
+        {NAV.map(({ to, label, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              isActive ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
+            }
+          >
+            {label}
+          </NavLink>
+        ))}
+      </nav>
       <div className="flex items-center gap-2">
         {children}
         <Button

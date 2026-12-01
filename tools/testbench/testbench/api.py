@@ -38,6 +38,7 @@ from testbench.live import SpanBroker, live_stream_response, sse_response
 from testbench.otlp import OtlpDecodeError, decode_traces
 from testbench.prompt import NoModelRequest, prompt_diff, prompt_document
 from testbench.proxy import session_figures, session_runs
+from testbench.runner import BatchRunner, Starter, SubprocessStarter
 from testbench.schemas import (
     ArtifactsView,
     ComposeRequest,
@@ -58,6 +59,8 @@ from testbench.schemas import (
 from testbench.sessions import get_session, list_sessions, parse_app_datetime
 from testbench.store import SpanStore
 from testbench.sweep import sweep_forever
+from testbench.trigger_routes import router as trigger_router
+from testbench.triggers import TriggerStore
 from testbench.turns import build_tree, build_turns, span_detail
 
 if TYPE_CHECKING:
@@ -435,6 +438,7 @@ def _seed_owned_state(
     client: AppClient | None,
     sim: SimUser | None,
     batches: BatchStore | None,
+    triggers: TriggerStore | None = None,
 ) -> None:
     """Land caller-owned `store`/`client`/`sim` on `app.state` up front.
 
@@ -448,7 +452,21 @@ def _seed_owned_state(
         app.state.batches = batches
     if client is not None:
         app.state.client = client
+    if triggers is not None:
+        app.state.triggers = triggers
     app.state.sim = sim
+
+
+def _make_runner(
+    app: FastAPI, config: BenchConfig, starter: Starter | None
+) -> BatchRunner:
+    return BatchRunner(
+        app.state.batches,
+        app.state.triggers,
+        app.state.client,
+        config,
+        starter or SubprocessStarter(),
+    )
 
 
 def create_app(  # noqa: PLR0915 - one route per resource
@@ -458,6 +476,8 @@ def create_app(  # noqa: PLR0915 - one route per resource
     client: AppClient | None = None,
     sim: SimUser | None = None,
     batches: BatchStore | None = None,
+    triggers: TriggerStore | None = None,
+    starter: Starter | None = None,
 ) -> FastAPI:
     """Build the testbench app.
 
@@ -471,6 +491,7 @@ def create_app(  # noqa: PLR0915 - one route per resource
     owns_store = store is None
     owns_client = client is None
     owns_batches = batches is None
+    owns_triggers = triggers is None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -480,17 +501,30 @@ def create_app(  # noqa: PLR0915 - one route per resource
             app.state.batches = BatchStore(config.db_path)
         if owns_client:
             app.state.client = AppClient(config)
+        if owns_triggers:
+            app.state.triggers = TriggerStore(config.db_path)
+        if not hasattr(app.state, "runner"):
+            app.state.runner = _make_runner(app, config, starter)
+        runner: BatchRunner = app.state.runner
+        runner.recover()
         sweep = asyncio.create_task(
-            sweep_forever(app.state.store, app.state.client, config)
+            sweep_forever(app.state.store, app.state.client, config, app.state.batches)
         )
+        worker = asyncio.create_task(runner.work_forever())
+        ticker = asyncio.create_task(runner.tick_forever())
         try:
             yield
         finally:
-            sweep.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await sweep
+            runner.shutdown()
+            for task in (sweep, worker, ticker):
+                task.cancel()
+            for task in (sweep, worker, ticker):
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
             if owns_client:
                 await app.state.client.__aexit__(None, None, None)
+            if owns_triggers:
+                app.state.triggers.close()
             if owns_batches:
                 app.state.batches.close()
             if owns_store:
@@ -499,7 +533,10 @@ def create_app(  # noqa: PLR0915 - one route per resource
     app = FastAPI(lifespan=lifespan)
     app.state.config = config
     app.state.broker = SpanBroker()
-    _seed_owned_state(app, store, client, sim, batches)
+    _seed_owned_state(app, store, client, sim, batches, triggers)
+    if batches is not None and triggers is not None and client is not None:
+        app.state.runner = _make_runner(app, config, starter)
+    app.include_router(trigger_router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz(request: Request) -> Response:

@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
 
-from testbench.client import AppClient
+from testbench.batches import BatchStore
+from testbench.client import AppClient, TokenTotals
 from testbench.config import BenchConfig
+from testbench.evals.outcome import Outcome
+from testbench.evals.report import BatchManifest
 from testbench.otlp import SpanRecord
 from testbench.store import SpanStore
-from testbench.sweep import run_once
+from testbench.sweep import run_evals_once, run_once
 from tests.fake_app import FakeApp
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
 import pytest
 
@@ -214,6 +219,138 @@ async def test_sweep_keeps_a_session_ingested_while_the_admin_list_loads(
     await run_once(store, client, BenchConfig(app_service_name=_SERVICE))
 
     assert store.session_ids() == ["late-session"]
+
+
+_NOW = datetime(2026, 3, 1, tzinfo=UTC)
+
+
+@pytest.fixture
+def batches() -> Iterator[BatchStore]:
+    opened = BatchStore(Path(":memory:"))
+    yield opened
+    opened.close()
+
+
+def _interview(
+    batches: BatchStore,
+    fake: FakeApp,
+    name: str,
+    *,
+    age_days: int,
+    reused: bool = False,
+) -> tuple[UUID, UUID]:
+    project_id, session_id = uuid4(), uuid4()
+    fake.projects.add(project_id)
+    fake.project_records[project_id] = {"id": str(project_id), "name": name}
+    fake.sessions.add(session_id)
+    fake.session_records[session_id] = {"id": str(session_id)}
+    outcome = Outcome.model_validate(
+        {
+            "name": name,
+            "batch": "b1",
+            "kind": "concept",
+            "key": name,
+            "assistant_model": "m",
+            "session_id": session_id,
+            "project_id": project_id,
+            "status": "complete",
+            "passed": True,
+            "error": None,
+            "turns_used": 1,
+            "wall_seconds": 1.0,
+            "tokens": TokenTotals(input=1, output=1),
+            "sim_tokens": TokenTotals(input=1, output=1),
+        }
+    )
+    batches.record("b1", outcome, name, 0, at=_NOW - timedelta(days=age_days))
+    if reused:
+        [row] = [r for r in batches.rows("b1") if r.interview == name]
+        batches.record_reused("b2", f"{name}-reuse", row)
+    return project_id, session_id
+
+
+async def test_eval_sweep_deletes_expired_interviews_only(
+    batches: BatchStore, client_and_fake: tuple[AppClient, FakeApp]
+) -> None:
+    client, fake = client_and_fake
+    old_p, old_s = _interview(batches, fake, "old", age_days=10)
+    new_p, new_s = _interview(batches, fake, "new", age_days=1)
+    stranger = uuid4()
+    fake.projects.add(stranger)
+    fake.project_records[stranger] = {"id": str(stranger), "name": "old"}
+    config = BenchConfig(retention_days=5)
+
+    await run_evals_once(batches, client, config, now=_NOW)
+
+    assert old_p not in fake.projects
+    assert old_s not in fake.sessions
+    assert {new_p, stranger} <= fake.projects
+    assert new_s in fake.sessions
+    assert [r.interview for r in batches.expired_interviews(_NOW)] == ["new"]
+    [old_row] = [r for r in batches.rows("b1") if r.interview == "old"]
+    assert old_row.status == "complete"
+
+
+async def test_eval_sweep_keeps_a_supplied_project(
+    batches: BatchStore, client_and_fake: tuple[AppClient, FakeApp]
+) -> None:
+    client, fake = client_and_fake
+    project_id, session_id = _interview(batches, fake, "old", age_days=10)
+    batches.start_batch(
+        BatchManifest(batch="b1", started_at=_NOW, args={"project_id": str(project_id)})
+    )
+
+    await run_evals_once(batches, client, BenchConfig(retention_days=5), now=_NOW)
+
+    assert session_id not in fake.sessions
+    assert project_id in fake.projects
+    assert batches.expired_interviews(_NOW) == []
+
+
+async def test_eval_sweep_skips_reused_rows(
+    batches: BatchStore, client_and_fake: tuple[AppClient, FakeApp]
+) -> None:
+    client, fake = client_and_fake
+    _interview(batches, fake, "old", age_days=10, reused=True)
+
+    await run_evals_once(batches, client, BenchConfig(retention_days=5), now=_NOW)
+
+    deletes = [call for call in fake.calls if call[0] == "DELETE"]
+    assert len(deletes) == 2
+    assert batches.expired_interviews(_NOW) == []
+
+
+async def test_eval_sweep_does_nothing_without_admin_or_retention(
+    batches: BatchStore, client_and_fake: tuple[AppClient, FakeApp]
+) -> None:
+    client, fake = client_and_fake
+    project_id, session_id = _interview(batches, fake, "old", age_days=10)
+
+    fake.admin = False
+    await run_evals_once(batches, client, BenchConfig(retention_days=5), now=_NOW)
+    fake.admin = True
+    await run_evals_once(batches, client, BenchConfig(), now=_NOW)
+
+    assert project_id in fake.projects
+    assert session_id in fake.sessions
+
+
+async def test_eval_sweep_failure_keeps_the_row_for_next_time(
+    batches: BatchStore, client_and_fake: tuple[AppClient, FakeApp]
+) -> None:
+    client, fake = client_and_fake
+    project_id, session_id = _interview(batches, fake, "old", age_days=10)
+    fake.delete_status = 500
+    config = BenchConfig(retention_days=5)
+
+    await run_evals_once(batches, client, config, now=_NOW)
+    assert len(batches.expired_interviews(_NOW)) == 1
+
+    fake.delete_status = None
+    await run_evals_once(batches, client, config, now=_NOW)
+    assert batches.expired_interviews(_NOW) == []
+    assert project_id not in fake.projects
+    assert session_id not in fake.sessions
 
 
 def _auth_config() -> BenchConfig:

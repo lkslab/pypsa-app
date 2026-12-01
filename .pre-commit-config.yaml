@@ -40,8 +40,9 @@ repos:
     # attributes, e.g. `statics = static_table(...)` in services/map/geo.py, not a typo
     # of statistics. bloc/blocs is the agent registry's own term for a policy
     # bloc (e.g. the EU), not a typo of block/blocks. unparseable is the spelling the
-    # frontend and the exec-host tests use, not a typo of unparsable.
-    args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics,bloc,blocs,unparseable"]
+    # frontend and the exec-host tests use, not a typo of unparsable. triggerin is
+    # the testbench `TriggerIn` model name.
+    args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics,bloc,blocs,unparseable,triggerin"]
     types_or: [python, rst, markdown]
     exclude: ^src/knowledge/base/
 
