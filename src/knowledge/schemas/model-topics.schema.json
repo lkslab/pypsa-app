@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "MethodRef": {
+      "additionalProperties": false,
+      "description": "A method a topic leans on, and what it is for here.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "default": "",
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "MethodRef",
+      "type": "object"
+    },
+    "PlotRef": {
+      "additionalProperties": false,
+      "description": "A plot a topic cites by id, and what it shows here.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "default": "",
+          "title": "Role",
+          "type": "string"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Params"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "PlotRef",
+      "type": "object"
+    },
+    "Question": {
+      "additionalProperties": false,
+      "description": "A choice a topic asks the user to make.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "options": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "question"
+      ],
+      "title": "Question",
+      "type": "object"
+    },
+    "QuestionOption": {
+      "additionalProperties": false,
+      "description": "One answer to a topic's question, and the methods it brings in.",
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "default": {
+          "type": "boolean",
+          "default": false,
+          "title": "Default"
+        },
+        "methods": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Methods",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "QuestionOption",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A topic as it applies to one model: the frontmatter of a model card.",
+  "properties": {
+    "methods": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/MethodRef"
+      },
+      "title": "Methods",
+      "type": "array"
+    },
+    "defaults": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Defaults",
+      "type": "array"
+    },
+    "plots": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PlotRef"
+      },
+      "title": "Plots",
+      "type": "array"
+    },
+    "questions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Question"
+      },
+      "title": "Questions",
+      "type": "array"
+    }
+  },
+  "title": "TopicSection",
+  "type": "object"
+}

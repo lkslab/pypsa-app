@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from knowledge import Policy, registry_root
 from pypsa_app.backend.agent.instructions import project_instructions
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.models import (
@@ -310,11 +311,11 @@ async def test_a_profiled_project_turn_carries_its_knowledge_model(db: Session) 
     assert "no profile" not in text
 
 
-async def test_an_unprofiled_project_turn_has_no_knowledge_model(db: Session) -> None:
+async def test_an_unprofiled_project_turn_has_no_knowledge_handle(db: Session) -> None:
     request = _turn_for(db, FIXTURE_URL)
 
     assert request.knowledge is None
-    assert request.policy is not None
+    assert request.policy == Policy.open(registry_root())
     assert request.project is not None
     assert not request.project.profiled
     assert request.project.workflow_model == "workflow"

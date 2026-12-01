@@ -1,15 +1,14 @@
 """App code names no workflow; the end goal is that the app runs every
 supported upstream PyPSA workflow. Per-workflow knowledge has three homes: the
-app-side profile, the workflow's root `workdir-layout.yaml` and the knowledge tree
-per model, so adding a workflow is a profile, a layout file and a knowledge
-model, no Python.
+manifest, the workflow's root `workdir-layout.yaml` and the knowledge tree per
+model, so adding a workflow is a manifest, a layout file and a knowledge model,
+no Python.
 
 The rule scans every `.py` file under `src/` for a workflow name (`pypsa-eur`,
 `pypsa-earth`, `pypsa-usa` or an underscore spelling, any case), in code,
-strings, docstrings and comments alike. The knowledge tree
-(`src/knowledge/base`) and the profiles directory are those homes and
-are skipped; the files in `EXEMPT` must name a workflow, each for the reason
-given.
+strings, docstrings and comments alike. The per-model knowledge trees
+(`src/knowledge/base/models`) are that home and are skipped; the files in
+`EXEMPT` must name a workflow, each for the reason given.
 """
 
 from __future__ import annotations
@@ -26,17 +25,13 @@ if TYPE_CHECKING:
 WORKFLOW_NAME = re.compile(r"pypsa[-_](?:eur|earth|usa)", re.IGNORECASE)
 
 # Paths relative to `src/` holding workflow knowledge by design.
-HOMES = ("knowledge/base", "pypsa_app/backend/workflows/profiles")
+HOMES = ("knowledge/base/models",)
 
 # Path relative to `src/` -> why it must name a workflow.
 EXEMPT: dict[str, str] = {
     "pypsa_app/backend/settings.py": (
         "`default_workflow`: the product default is a profile id, and stays "
         "configurable"
-    ),
-    "knowledge/cards.py": (
-        "the `Model` vocabulary: the knowledge package names the models it has "
-        "cards for"
     ),
 }
 
@@ -66,12 +61,9 @@ def test_planted_workflow_name_is_reported(tmp_path: Path) -> None:
     (tmp_path / "pkg" / "a.py").write_text(
         '"""Reads PyPSA-Eur."""\n\nX = "pypsa_usa"\n'
     )
-    profiles = tmp_path / "pypsa_app" / "backend" / "workflows" / "profiles"
-    profiles.mkdir(parents=True)
-    (profiles / "b.py").write_text('X = "pypsa-eur"\n')
-    knowledge = tmp_path / "knowledge" / "base"
-    knowledge.mkdir(parents=True)
-    (knowledge / "c.py").write_text('X = "pypsa-eur"\n')
+    models = tmp_path / "knowledge" / "base" / "models"
+    models.mkdir(parents=True)
+    (models / "c.py").write_text('X = "pypsa-eur"\n')
 
     assert workflow_names(tmp_path) == [
         "pkg/a.py:1 -> PyPSA-Eur",

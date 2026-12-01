@@ -63,13 +63,13 @@ benchmark and not slow'"`, so a plain `uv run pytest` skips those four and an un
 |---|---|---|
 | `integration` | talks to the running compose stack | `make test-stack-up`; excluded by default |
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
-| `fork` | reads `workflows/pypsa-eur` at the profile's `pinned_ref` | the fork fetched with `make deps`; `REQUIRE_FORK_TESTS=1` fails instead of skipping |
+| `fork` | reads `workflows/pypsa-eur` at the manifest's `pinned_ref` | the fork fetched with `make deps`; `REQUIRE_FORK_TESTS=1` fails instead of skipping |
 | `slurm` | needs the Slurm fixture container | a stack booted with `STACK=slurm` |
 | `scale` | statistics over a full-year hourly record | nightly workflow (`make test-scale`); excluded by default |
 | `benchmark` | timed read-path cases with budgets | nightly workflow (`make bench`), serial; excluded by default |
 | `slow` | a correctness test too heavy for the PR gate | nightly workflow (`make test-slow`); excluded by default |
 
-`tests/support/knowledge.py` is the one pointer at the fixture tree (`tests/fixtures/knowledge`): `FIXTURE_TREE`, `fixture_knowledge()` and `fixture_policy()`. App tests return `knowledge_dir=str(FIXTURE_TREE)` from their `settings_overrides` fixture.
+`tests/support/knowledge.py` is the one pointer at the fixture registry (`tests/fixtures/knowledge`, with the model `alpha`): `FIXTURE_TREE`, `fixture_knowledge()` and `fixture_policy()`. App tests return `knowledge_dir=str(FIXTURE_TREE)` from their `settings_overrides` fixture.
 
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app

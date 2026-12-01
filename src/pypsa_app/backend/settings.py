@@ -9,8 +9,7 @@ from platformdirs import user_data_dir
 from pydantic import Field, PrivateAttr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from knowledge import default_root
-from pypsa_app.backend.workflows.profile import get_profile
+from knowledge import Registry, default_root
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +155,7 @@ class Settings(BaseSettings):
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(
-            "Workflow the agent clones when a project has none: a profiled "
+            "Workflow the agent clones when a project has none: a registry "
             "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},
@@ -164,17 +163,17 @@ class Settings(BaseSettings):
     default_workflow_ref: str | None = Field(
         default=None,
         description=(
-            "Ref used only when default_workflow is a raw URL; a profiled id "
-            "always uses the profile's pinned ref."
+            "Ref used only when default_workflow is a raw URL; a registry id "
+            "always uses the manifest's `pinned_ref`."
         ),
         json_schema_extra={"category": "Application"},
     )
     knowledge_dir: str | None = Field(
         default=None,
         description=(
-            "Directory to read the assistant's knowledge base from instead of the "
-            "bundled tree, e.g. a local checkout of the knowledge base. Read in "
-            "place, cards are re-read on every call."
+            "Registry root (holding `general/` and `models/`) to read the "
+            "assistant's knowledge base from instead of the bundled one, e.g. "
+            "from a checkout. Read in place, cards are re-read on every call."
         ),
         json_schema_extra={"category": "Application"},
     )
@@ -942,10 +941,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:
-        if self.knowledge_dir and not (self.knowledge_path / "topics").is_dir():
+        if self.knowledge_dir and not (
+            (self.knowledge_path / "general" / "topics").is_dir()
+            and (self.knowledge_path / "models").is_dir()
+        ):
             msg = (
-                f"KNOWLEDGE_DIR {self.knowledge_dir!r} has no topics/ directory, "
-                "point it at the root of a knowledge checkout"
+                f"KNOWLEDGE_DIR {self.knowledge_dir!r} has no general/topics/ or "
+                "models/ directory, point it at the root of a knowledge checkout"
             )
             raise ValueError(msg)
         return self
@@ -1026,7 +1028,7 @@ class Settings(BaseSettings):
         # is_http_git_url (utils.validation) imports settings at module scope,
         # so calling it here would circular-import during construction.
         # Inlined with urllib.parse instead.
-        if get_profile(self.default_workflow) is not None:
+        if self.default_workflow in Registry.open(self.knowledge_path).ids():
             return self
         parsed = urllib.parse.urlparse(self.default_workflow)
         if parsed.scheme in ("http", "https") and parsed.netloc:

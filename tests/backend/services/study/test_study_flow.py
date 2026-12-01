@@ -36,8 +36,8 @@ from tests.support.jobs import drain_jobs
 from tests.support.knowledge import FIXTURE_TREE
 from tests.support.networks import add_network
 from tests.support.study import (
+    ALPHA_URL,
     CORE_SPECS,
-    EUR_URL,
     FIXTURE_URL,
     GOOD_SPECS,
     add_backend,
@@ -71,7 +71,11 @@ exit 0
 @pytest.fixture
 def settings_overrides() -> dict[str, object]:
     """Applied on both database legs, so `db`-only tests run in this mode too."""
-    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
+    return {
+        "mode": "server",
+        "knowledge_dir": str(FIXTURE_TREE),
+        "default_workflow": "alpha",
+    }
 
 
 @pytest.fixture
@@ -85,7 +89,7 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _session(
-    db: Session, tmp_path: Path, workflow_url: str = EUR_URL
+    db: Session, tmp_path: Path, workflow_url: str = ALPHA_URL
 ) -> tuple[User, Project, AgentSession]:
     user = db.scalar(select(User).where(User.username == "system"))
     repo = local_git_repo(tmp_path)
@@ -200,7 +204,7 @@ def test_the_gate_holds_its_refusals_at_the_service_seam(
         Bundle.model_validate(doc)
 
     # A profiled project with the fixture knowledge misses a citation.
-    project, study, _ = _gated(db, tmp_path / "a", EUR_URL, GOOD_SPECS)
+    project, study, _ = _gated(db, tmp_path / "a", ALPHA_URL, GOOD_SPECS)
     cited = {"book": "generation_conversion", "card": "nope", "rung": "L1"}
     study.bundle = bundle_doc(justified_by=cited)
     db.commit()

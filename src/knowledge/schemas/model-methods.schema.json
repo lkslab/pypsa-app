@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "description": "A method as it applies to one model: the frontmatter of a model card.",
+  "properties": {
+    "execution": {
+      "default": [],
+      "items": {},
+      "title": "Execution",
+      "type": "array"
+    },
+    "invalidates": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Invalidates",
+      "type": "array"
+    },
+    "budget": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Budget",
+      "type": "object"
+    },
+    "success_metric": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Success Metric",
+      "type": "array"
+    }
+  },
+  "title": "MethodSection",
+  "type": "object"
+}

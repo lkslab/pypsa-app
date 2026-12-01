@@ -2,10 +2,10 @@
 and the card index that closes the stable instruction prefix.
 
 Each tool reads the turn's bound `Knowledge` handle, which only decides which
-cards are reachable. The card tools return the whole card file as written, with
-the `##` section of every model it covers. Each section holds `###` parts:
-Approach, Trade-offs and Limitations for a topic, Approach, Mechanism and Not
-covered for a carrier, and What and Notes for a method.
+cards are reachable. The card tools return the composed card: the general
+concept, then the model's frontmatter and `##` prose, one `##` heading per part:
+Approach, Trade-offs and Limitations for a topic; Approach, Mechanism and Not
+covered for a carrier; What and Notes for a method.
 """
 
 import logging
@@ -56,25 +56,32 @@ def card_index(knowledge: Knowledge) -> str:
     """
     groups = {
         "Topics": [
-            f"- {t.id}: {t.title} — {_trigger(t.question)}" for t in knowledge.topics()
+            f"- {t.id}: {t.title} — {_trigger(t.question)}"
+            for t in knowledge.topics()
+            if t.covered
         ],
         "Carriers": [
             f"- {c.id} [{c.book}]: {c.title} — {_trigger(c.summary)}"
             for c in knowledge.carriers()
+            if c.covered
         ],
         "Methods": [
             f"- {m.id}: {m.title}{f' ({m.family})' if m.family else ''}"
-            f" — {_trigger(m.prose(knowledge.model)['What'])}"
+            f" — {_trigger(m.prose['What'])}"
             for m in knowledge.methods()
+            if m.covered
         ],
     }
     blocks = [
         "\n".join([f"{name}:", *lines]) for name, lines in groups.items() if lines
     ]
-    if not blocks:
+    if not blocks or knowledge.model is None or knowledge.pin is None:
         return ""
     return TREE.render(
-        "knowledge-index", model=knowledge.model, cards="\n\n".join(blocks)
+        "knowledge-index",
+        model=knowledge.model,
+        pin=knowledge.pin,
+        cards="\n\n".join(blocks),
     )
 
 
@@ -114,6 +121,7 @@ async def list_topics(ctx: RunContext[TurnDeps]) -> list[dict[str, str]]:
         return [
             {"id": topic.id, "title": topic.title, "question": topic.question}
             for topic in _handle(ctx.deps).topics()
+            if topic.covered
         ]
 
 
@@ -140,7 +148,8 @@ async def get_topic_card_impl(deps: TurnDeps, topic_id: str) -> dict[str, Any]:
 async def get_topic_card(ctx: RunContext[TurnDeps], topic_id: str) -> dict[str, Any]:
     """Open one topic card, how the model answers it, then its methods.
 
-    `card` is the card file. Under the `##` heading of the session's model, read
+    `card` is the composed card: the concept, then the model's frontmatter and
+    `##` prose. In the model's prose, read
     Approach, Trade-offs and Limitations first and tell the user what the model
     cannot do. `presets` are the plots the card names that have a preset. A topic
     with no section for the model is not covered there, do not carry it over.
@@ -164,6 +173,8 @@ async def list_carriers(
     with family.model_facing():
         carriers = _handle(ctx.deps).carriers()
     for carrier in carriers:
+        if not carrier.covered:
+            continue
         rows[carrier.book].append({"id": carrier.id, "title": carrier.title})
     return rows
 
@@ -185,7 +196,8 @@ async def get_carrier(
 ) -> dict[str, Any]:
     """Fetch one carrier, as it applies to this session's model.
 
-    `card` is the card file. Under the `##` heading of the session's model, read
+    `card` is the composed card: the concept, then the model's frontmatter and
+    `##` prose. In the model's prose, read
     Approach, Mechanism and Not covered, then the frontmatter's levers and
     boundary ladder for that model. Never apply a carrier to a model it has no
     section for.
@@ -208,7 +220,8 @@ async def get_method_impl(deps: TurnDeps, method_id: str) -> dict[str, Any]:
 async def get_method(ctx: RunContext[TurnDeps], method_id: str) -> dict[str, Any]:
     """Fetch one analysis method's spec, as it applies to this session's model.
 
-    `card` is the card file. Under the `##` heading of the session's model, read
+    `card` is the composed card: the concept, then the model's frontmatter and
+    `##` prose. In the model's prose, read
     What and Notes, then the frontmatter's execution, invalidates and success
     metric for that model.
 

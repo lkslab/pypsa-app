@@ -4,11 +4,12 @@ from collections import Counter
 
 import pytest
 
-from knowledge import Knowledge, Model, default_root
+from knowledge import Registry, default_root
 from knowledge.gold_set import case_errors
 from knowledge.policy import Policy, registry_root
+from tests.support.knowledge import real_knowledge
 
-MODELS: tuple[Model, ...] = ("pypsa-eur",)
+MODELS = Registry.open(default_root()).ids()
 MIN_CASES_PER_KIND = 6
 MIN_MUST_NOT_CASES = 6
 MIN_TRADE_OFF_CASES = 8
@@ -17,24 +18,21 @@ TOTAL_CASES = range(55, 66)
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_shipped_tree_has_no_case_errors(model: Model) -> None:
-    handle = Knowledge.open(default_root(), model)
-    assert handle is not None
+def test_shipped_tree_has_no_case_errors(model: str) -> None:
+    handle = real_knowledge(model)
     assert case_errors(handle) == []
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_shipped_tree_has_no_case_errors_with_registry(model: Model) -> None:
+def test_shipped_tree_has_no_case_errors_with_registry(model: str) -> None:
     pytest.importorskip("policy_registry")
-    handle = Knowledge.open(default_root(), model)
-    assert handle is not None
+    handle = real_knowledge(model)
     assert case_errors(handle, Policy.open(registry_root())) == []
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_shipped_tree_seeds_each_card_kind(model: Model) -> None:
-    handle = Knowledge.open(default_root(), model)
-    assert handle is not None
+def test_shipped_tree_seeds_each_card_kind(model: str) -> None:
+    handle = real_knowledge(model)
     cases = handle.gold_cases()
     kinds = Counter(case.cards[0].split("/")[0] for case in cases if case.cards)
     for kind in ("topics", "carriers", "methods", "inputs", "data_quality"):
@@ -43,9 +41,8 @@ def test_shipped_tree_seeds_each_card_kind(model: Model) -> None:
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_shipped_tree_seeds_trade_off_and_registry_kinds(model: Model) -> None:
-    handle = Knowledge.open(default_root(), model)
-    assert handle is not None
+def test_shipped_tree_seeds_trade_off_and_registry_kinds(model: str) -> None:
+    handle = real_knowledge(model)
     cases = handle.gold_cases()
     kinds = Counter(case.kind for case in cases)
     assert kinds["trade-off"] >= MIN_TRADE_OFF_CASES

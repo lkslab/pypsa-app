@@ -1,69 +1,26 @@
-"""Workflow profiles: per-model data loaded from packaged YAML.
-
-The only place a model id maps to a repo. Imports no settings and reads only
-the packaged files, at import, so a malformed profile refuses to boot.
-"""
+"""Workflow profiles from the manifests of the registry, the only place a model id maps to a repo."""
 
 import re
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, Self
+from typing import NamedTuple
 
-import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from knowledge import Model
-
-VerifyStage = Literal["prepared", "solved", "collected"]
+from knowledge import (
+    GENERIC_CONFIG,
+    ConfigLayout,
+    Knowledge,
+    Manifest,
+    Registry,
+    RunTemplates,
+    SpecsRules,
+)
+from pypsa_app.backend.settings import settings
 
 
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-class ConfigLayout(_Frozen):
-    """Where a workflow keeps its stock and installed config files."""
-
-    # Candidates, first present wins.
-    defaults: tuple[str, ...]
-    # The user's config candidates, layered on top of the default.
-    installed: tuple[str, ...]
-    schema_file: str | None = None
-
-
-GENERIC_CONFIG = ConfigLayout(
-    defaults=("config/config.default.yaml", "config.default.yaml"),
-    installed=("config/config.yaml", "config.yaml"),
-)
-
-
-class RunTemplates(_Frozen):
-    """What a bundle run builds and verifies, as `{dotted.key}` templates."""
-
-    targets: tuple[str, ...]
-    verify: dict[VerifyStage, str]
-    base_config: dict[str, Any] = {}
-    # Dotted config keys. Each non-empty value is joined with a trailing `/`
-    # into the derived `{run_dir}` placeholder.
-    run_dir: tuple[str, ...] = ()
-
-
-class SpecsRules(_Frozen):
-    """The specs a model requires from pre-bundle."""
-
-    keys: tuple[str, ...]
-    min_nodes_all_countries: int | None = None
-    single_horizon_overnight: bool = False
-    # The coupled sectors a `sectors` spec may name, besides power only.
-    sectors: tuple[str, ...] = ()
-    # Spec key id to the dotted config path it sets, `sectors` names the block of sector toggles.
-    config_paths: dict[str, str] = {}
-
-    @model_validator(mode="after")
-    def _sectors_need_their_block(self) -> Self:
-        if self.sectors and "sectors" not in self.config_paths:
-            msg = "specs.sectors needs a specs.config_paths.sectors entry"
-            raise ValueError(msg)
-        return self
 
 
 class WorkflowProfile(_Frozen):
@@ -76,7 +33,6 @@ class WorkflowProfile(_Frozen):
     # ISO 4217 code of the model's costs, three upper-case letters.
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     retrieved_inputs: tuple[str, ...] = ()
-    knowledge_model: Model | None = None
     config: ConfigLayout = GENERIC_CONFIG
     run: RunTemplates
     specs: SpecsRules
@@ -89,35 +45,43 @@ class ResolvedWorkflow(NamedTuple):
     profile: WorkflowProfile | None
 
 
-def load_profiles(directory: Path) -> dict[str, WorkflowProfile]:
-    """Every `*.yaml` profile in `directory`, keyed by id.
-
-    Raises `ValueError` on a malformed file, an unknown field, or a file stem
-    that differs from the profile's `id`.
-    """
-    profiles: dict[str, WorkflowProfile] = {}
-    for path in sorted(directory.glob("*.yaml")):
-        try:
-            profile = WorkflowProfile.model_validate(yaml.safe_load(path.read_text()))
-        except (yaml.YAMLError, ValidationError) as exc:
-            msg = f"invalid workflow profile {path.name}: {exc}"
-            raise ValueError(msg) from exc
-        if profile.id != path.stem:
-            msg = (
-                f"workflow profile {path.name} has id {profile.id!r}, "
-                f"expected {path.stem!r}"
-            )
-            raise ValueError(msg)
-        profiles[profile.id] = profile
-    return profiles
+def profile_from_manifest(manifest: Manifest) -> WorkflowProfile:
+    """The app's profile for `manifest`: its workflow block and card currency."""
+    workflow = manifest.workflow
+    return WorkflowProfile(
+        id=manifest.id,
+        display_name=manifest.display_name,
+        repo_url=workflow.repository,
+        pinned_ref=workflow.pinned_ref,
+        currency=manifest.card.currency,
+        retrieved_inputs=workflow.retrieved_inputs,
+        config=workflow.config,
+        run=workflow.run,
+        specs=workflow.specs,
+    )
 
 
-PROFILES: dict[str, WorkflowProfile] = load_profiles(Path(__file__).parent / "profiles")
+@lru_cache(maxsize=8)
+def _load(root: Path) -> dict[str, WorkflowProfile]:
+    registry = Registry.open(root)
+    return {id_: profile_from_manifest(registry.manifest(id_)) for id_ in registry.ids()}
+
+
+def profiles() -> dict[str, WorkflowProfile]:
+    """Every model's profile under the configured knowledge root, keyed by id."""
+    return _load(settings.knowledge_path)
+
+
+def knowledge_for(profile: WorkflowProfile | None) -> Knowledge | None:
+    """The composed knowledge handle of `profile`'s model, `None` without a profile."""
+    if profile is None:
+        return None
+    return Registry.open(settings.knowledge_path).knowledge(profile.id)
 
 
 def get_profile(model_id: str) -> WorkflowProfile | None:
     """The profile for `model_id`, or `None` if it isn't a curated model."""
-    return PROFILES.get(model_id)
+    return profiles().get(model_id)
 
 
 def model_id_for_url(url: str | None) -> str | None:
@@ -144,7 +108,7 @@ def profile_for_url(url: str | None) -> WorkflowProfile | None:
 
 def supported_ids() -> list[str]:
     """Every curated model id, for a 422 "unsupported model" message."""
-    return list(PROFILES)
+    return list(profiles())
 
 
 _PLACEHOLDER = re.compile(r"\{([^{}]+)\}")

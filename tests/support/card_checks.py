@@ -9,7 +9,9 @@ def citation_errors(handle: Knowledge) -> list[str]:
     errors: list[str] = []
     cited: set[str] = set()
     for topic in handle.topics():
-        for ref in topic.section(model).methods:
+        if topic.section is None:
+            continue
+        for ref in topic.section.methods:
             cited.add(ref.id)
             try:
                 handle.method(ref.id)
@@ -18,6 +20,6 @@ def citation_errors(handle: Knowledge) -> list[str]:
     errors.extend(
         f"methods/{m.id}/{model}: not cited by any topic"
         for m in handle.methods()
-        if m.id not in cited
+        if m.covered and m.id not in cited
     )
     return errors

@@ -38,7 +38,9 @@ def provenance_entries(handle: Knowledge) -> list[Entry]:
     """Every provenance entry in levers, where-blocks and out-of-box blocks."""
     entries: list[Entry] = []
     for carrier in handle.carriers():
-        section = carrier.section(handle.model)
+        section = carrier.section
+        if section is None:
+            continue
         card = f"carriers/{carrier.book}/{carrier.id}"
         fields = [
             (f"levers[{i}].provenance", lever.provenance)

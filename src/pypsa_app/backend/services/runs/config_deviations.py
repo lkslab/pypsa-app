@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from knowledge import GENERIC_CONFIG
 from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.schemas.run import ConfigDeviation, ConfigDeviationsResponse
 from pypsa_app.backend.services.runs.config_snapshot import read_config_snapshot
 from pypsa_app.backend.workdir.git import show_file
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.config import deep_merge, first_present
-from pypsa_app.backend.workflows.profile import GENERIC_CONFIG
 from pypsa_app.backend.workflows.selection import profile_for_project_url
 
 if TYPE_CHECKING:

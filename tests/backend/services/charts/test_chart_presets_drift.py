@@ -2,20 +2,18 @@
 
 import pytest
 
-from knowledge import Knowledge, Model, default_root
+from knowledge import Registry, default_root
 from pypsa_app.backend.services.charts.presets import PRESETS
-
-MODELS: tuple[Model, ...] = ("pypsa-eur",)
 
 
 def cited_ids() -> set[str]:
+    registry = Registry.open(default_root())
     return {
         plot.id
-        for model in MODELS
-        if (handle := Knowledge.open(default_root(), model))
-        for topic in handle.topics()
-        for section in topic.models
-        for plot in section.plots
+        for model in registry.ids()
+        for topic in registry.knowledge(model).topics()
+        if topic.section is not None
+        for plot in topic.section.plots
     }
 
 

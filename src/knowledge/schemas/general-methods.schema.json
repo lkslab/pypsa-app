@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "description": "The YAML header of a general method card.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "family": {
+      "default": "",
+      "title": "Family",
+      "type": "string"
+    },
+    "when_to_use": {
+      "items": {
+        "type": "string"
+      },
+      "title": "When To Use",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "when_to_use"
+  ],
+  "title": "MethodFrontmatter",
+  "type": "object"
+}

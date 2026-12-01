@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from knowledge import Knowledge
 from tests.support.scripts import load_script
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -35,7 +34,6 @@ Instance = preflight.Instance
 backends_default_status = preflight.backends_default_status
 bundle_is_fresh = preflight.bundle_is_fresh
 check_backends = preflight.check_backends
-check_knowledge_anchor = preflight.check_knowledge_anchor
 check_locks = preflight.check_locks
 check_running = preflight.check_running
 compare_revision = preflight.compare_revision
@@ -44,22 +42,13 @@ knowledge_root = preflight.knowledge_root
 launch_entry = preflight.launch_entry
 main = preflight.main
 parse_ps = preflight.parse_ps
-pin_trio = preflight.pin_trio
 provider_state = preflight.provider_state
 read_dotenv = preflight.read_dotenv
+read_pin = preflight.read_pin
 stamped_revision = preflight.stamped_revision
 
 EUR = "29489d3b97bc7e5023aa02b96d3112e58258df7a"
-EARTH = "8435f4c8cc05f30088933b37b7db497ff860dc53"
-STALE = "9a0c6bc5a4c9d1f0b4c4d2e7a9b8c7d6e5f4a3b2"
-PROFILE = (
-    Path(__file__).resolve().parents[2]
-    / "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"
-)
 FIXTURE_TREE = Path(__file__).resolve().parents[1] / "fixtures" / "knowledge"
-FIXTURE_REF = "308c7397"
-TOPIC = "topics/alpha"
-CARRIER = "carriers/generation_conversion/hydro"
 NOT_ANSWERING = "it is not answering /api/v1/version/: wait or restart"
 RESTART = "restart it to pick up the current code"
 
@@ -259,152 +248,47 @@ def test_a_check_serialises_with_the_harness_keys() -> None:
     ]
 
 
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
-
-
-def _repo(root: Path, *, pin: str = EUR) -> Path:
-    """A superproject: the pypsa-eur profile at `pin`."""
-    repo = root / "repo"
-    profiles = repo / "src/pypsa_app/backend/workflows/profiles"
-    profiles.mkdir(parents=True)
-    text = PROFILE.read_text()
-    current = next(line for line in text.splitlines() if line.startswith("pinned_ref:"))
-    (profiles / "pypsa-eur.yaml").write_text(
-        text.replace(current, f"pinned_ref: {pin}")
-    )
-    _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "config", "user.email", "t@example.org")
-    _git(repo, "config", "user.name", "t")
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-q", "-m", "init")
-    return repo
-
-
-def _knowledge(root: Path, **refs: str) -> Path:
-    """The fixture tree with eur anchors at `EUR`, `refs` overriding per card."""
+def _registry(root: Path, *, pin: str = EUR) -> Path:
+    """The fixture tree with a `pypsa-eur` manifest pinned at `pin`."""
     kb = root / "kb"
     shutil.copytree(FIXTURE_TREE, kb)
-    for path in [*kb.rglob("*.yaml"), *kb.rglob("*.md")]:
-        path.write_text(path.read_text().replace(FIXTURE_REF, EUR))
-    wind = kb / "carriers/generation_conversion/wind.md"
-    head, _, tail = wind.read_text().rpartition(EUR)
-    wind.write_text(head + EARTH + tail)
-    for key, ref in refs.items():
-        path = kb / f"{key}.md"
-        path.write_text(path.read_text().replace(EUR, ref, 1))
+    text = (kb / "models/alpha/model.yaml").read_text()
+    current = next(
+        line.strip()
+        for line in text.splitlines()
+        if line.strip().startswith("pinned_ref:")
+    )
+    target = kb / "models/pypsa-eur"
+    target.mkdir()
+    (target / "model.yaml").write_text(
+        text.replace("id: alpha", "id: pypsa-eur").replace(
+            current, f"pinned_ref: {pin}"
+        )
+    )
     return kb
 
 
-def _eur_cards(kb: Path) -> int:
-    handle = Knowledge.open(kb, "pypsa-eur")
-    assert handle is not None
-    return len(handle.anchors())
+def test_read_pin_reads_the_pypsa_eur_manifest(tmp_path: Path) -> None:
+    assert read_pin(_registry(tmp_path)) == (EUR, None)
 
 
-def test_pin_trio_agrees_when_all_sources_match(tmp_path: Path) -> None:
-    kb = _knowledge(tmp_path)
+def test_read_pin_is_none_without_a_pypsa_eur_manifest(tmp_path: Path) -> None:
+    kb = tmp_path / "kb"
+    shutil.copytree(FIXTURE_TREE, kb)
 
-    trio = pin_trio(_repo(tmp_path), kb)
-
-    assert trio.pinned_ref == EUR
-    assert trio.agree
-    assert trio.disagreeing == ()
-    assert [s.name for s in trio.sources][1:] == sorted(
-        s.name for s in trio.sources[1:]
-    )
-    assert f"{_eur_cards(kb)} cards at 29489d3b" in trio.describe()
+    for root in (kb, tmp_path / "absent"):
+        pin, error = read_pin(root)
+        assert pin is None
+        assert error
 
 
-def test_pin_trio_names_the_card_that_differs(tmp_path: Path) -> None:
-    kb = _knowledge(tmp_path, **{CARRIER: STALE})
+def test_read_pin_is_none_on_a_malformed_manifest(tmp_path: Path) -> None:
+    kb = _registry(tmp_path)
+    (kb / "models/pypsa-eur/model.yaml").write_text("schema: 1\nbogus: 1\n")
 
-    trio = pin_trio(_repo(tmp_path), kb)
-
-    assert [s.name for s in trio.disagreeing] == [CARRIER]
-    assert f"9a0c6bc5  {CARRIER}" in trio.describe()
-    assert f"{_eur_cards(kb) - 1} cards at 29489d3b" in trio.describe()
-
-
-def test_pin_trio_names_a_method_card_that_differs(tmp_path: Path) -> None:
-    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, **{"methods/flat": STALE}))
-
-    assert [s.name for s in trio.disagreeing] == ["methods/flat"]
-
-
-def test_pin_trio_ignores_earth_sections(tmp_path: Path) -> None:
-    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path))
-
-    assert EARTH not in {s.sha for s in trio.sources}
-    assert EARTH not in {s.sha for s in trio.disagreeing}
-
-
-def test_pin_trio_without_a_tree_disagrees(tmp_path: Path) -> None:
-    trio = pin_trio(_repo(tmp_path), tmp_path / "absent")
-
-    assert not trio.agree
-    assert [s.name for s in trio.disagreeing] == [trio.sources[-1].name]
-    assert trio.sources[-1].name.startswith("knowledge cards")
-    assert trio.sources[-1].sha is None
-
-
-def test_pin_trio_disagrees_on_a_malformed_card(tmp_path: Path) -> None:
-    kb = _knowledge(tmp_path)
-    (kb / "topics/broken.md").write_text("models: [\n")
-
-    trio = pin_trio(_repo(tmp_path), kb)
-
-    assert not trio.agree
-    assert next(s.name for s in trio.disagreeing).startswith("knowledge cards")
-    assert trio.sources[-1].sha is None
-
-
-def _stale_ctx(tmp_path: Path, kb: Path) -> Ctx:
-    ctx = _ctx(tmp_path)
-    ctx.repo, ctx.knowledge = _repo(tmp_path), kb
-    return ctx
-
-
-def test_check_knowledge_anchor_caps_the_cards_it_names(tmp_path: Path) -> None:
-    kb = _knowledge(tmp_path)
-    alpha = (kb / "topics/alpha.md").read_text()
-    for i in range(8):
-        (kb / f"topics/stale-{i}.md").write_text(
-            alpha.replace("id: alpha", f"id: stale-{i}").replace(EUR, STALE)
-        )
-    ctx = _stale_ctx(tmp_path, kb)
-
-    check_knowledge_anchor(ctx)
-
-    row = next(c for c in ctx.checks if c.name == "knowledge anchor")
-    assert row.status == BLOCK
-    assert row.actual.startswith("29489d3b  profile pinned_ref; ")
-    assert row.actual.count("topics/stale-") == 6
-    assert row.actual.endswith(f" …; {_eur_cards(kb) - 8} cards at 29489d3b")
-
-
-def test_check_knowledge_anchor_is_ok_when_everything_matches(tmp_path: Path) -> None:
-    ctx = _stale_ctx(tmp_path, _knowledge(tmp_path))
-
-    check_knowledge_anchor(ctx)
-
-    assert {c.name: c.status for c in ctx.checks} == {
-        "knowledge anchor": OK,
-        "stale anchors": OK,
-    }
-
-
-def test_the_one_anchor_row_warns_on_a_model_with_two_refs(tmp_path: Path) -> None:
-    ctx = _stale_ctx(tmp_path, _knowledge(tmp_path, **{CARRIER: STALE}))
-
-    check_knowledge_anchor(ctx)
-
-    row = next(c for c in ctx.checks if c.name == "stale anchors")
-    assert row.status == WARN
-    assert "pypsa-eur" in row.actual
-    assert "9a0c6bc5" in row.actual
-    assert "29489d3b" in row.actual
-    assert "pypsa-earth" not in row.actual
+    pin, error = read_pin(kb)
+    assert pin is None
+    assert error
 
 
 def test_parse_ps_reads_local_mode_instances() -> None:
@@ -647,7 +531,6 @@ def test_check_locks_names_each_locked_project_once(tmp_path: Path) -> None:
 
 REPO_STUBS = (
     "check_fork",
-    "check_knowledge_anchor",
     "check_dependencies",
     "check_tree",
     "check_dotenv",
@@ -756,3 +639,30 @@ def test_main_json_prints_the_harness_rows_and_exits_on_block(
         }
         for i, status in enumerate(statuses)
     ]
+
+
+def test_check_fork_blocks_without_a_pin_and_keeps_the_error(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    ctx.pin_error = "no manifest for pypsa-eur"
+    (tmp_path / preflight.FORK_REL).mkdir(parents=True)
+
+    preflight.check_fork(ctx)
+
+    (row,) = ctx.checks
+    assert row.status == BLOCK
+    assert "no manifest for pypsa-eur" in row.actual
+
+
+def test_check_fork_stays_blocked_when_the_checkout_is_dirty(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    ctx.pin_error = "no manifest for pypsa-eur"
+    fork = tmp_path / preflight.FORK_REL
+    fork.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=fork, check=True)
+    (fork / "stray.txt").write_text("dirty")
+
+    preflight.check_fork(ctx)
+
+    (row,) = ctx.checks
+    assert row.status == BLOCK
+    assert "1 dirty paths" in row.actual

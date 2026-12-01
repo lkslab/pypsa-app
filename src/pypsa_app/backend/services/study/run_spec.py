@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from knowledge import GENERIC_CONFIG
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.study import VerifyNetwork
 from pypsa_app.backend.workflows.config import (
@@ -24,18 +25,14 @@ from pypsa_app.backend.workflows.config import (
     deep_set,
     first_present,
 )
-from pypsa_app.backend.workflows.profile import GENERIC_CONFIG
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    from knowledge import ConfigLayout, VerifyStage
     from pypsa_app.backend.schemas.study import Bundle, Invocation
-    from pypsa_app.backend.workflows.profile import (
-        ConfigLayout,
-        VerifyStage,
-        WorkflowProfile,
-    )
+    from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 

@@ -15,8 +15,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   5. `pypsa_app.backend.database | pypsa_app.backend.models`
   6. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge : pypsa_app.backend.bucket`
   7. `pypsa_app.backend.errors : pypsa_app.backend.process_state`
-- Ignored imports:
-  - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
 ### lower-layers-never-see-fastapi
 
@@ -27,10 +25,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### settings-is-a-leaf
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
+- Source: `pypsa_app.backend.settings`
 - Forbidden: `pypsa_app.backend.*`
-- Ignored imports:
-  - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
 ### schemas-are-pure
 
@@ -185,7 +181,7 @@ Each line is the first paragraph of a `tests/structure` module's docstring.
 - `tests/structure/test_microvm_import_isolation.py`: The app and the worker never import the microVM stack.
 - `tests/structure/test_mode_reads.py`: Backend code reads the deployment mode in the assembly modules only.
 - `tests/structure/test_no_sleep.py`: No test sleeps to wait for something.
-- `tests/structure/test_no_workflow_names.py`: App code names no workflow; the end goal is that the app runs every supported upstream PyPSA workflow. Per-workflow knowledge has three homes: the app-side profile, the workflow's root `workdir-layout.yaml` and the knowledge tree per model, so adding a workflow is a profile, a layout file and a knowledge model, no Python.
+- `tests/structure/test_no_workflow_names.py`: App code names no workflow; the end goal is that the app runs every supported upstream PyPSA workflow. Per-workflow knowledge has three homes: the manifest, the workflow's root `workdir-layout.yaml` and the knowledge tree per model, so adding a workflow is a manifest, a layout file and a knowledge model, no Python.
 - `tests/structure/test_node_pin.py`: `.nvmrc` and the Dockerfile's node base image pin the same major.
 - `tests/structure/test_patch_allowlist.py`: The patch allowlist: which in-tree targets a test may monkeypatch.
 - `tests/structure/test_python_pin.py`: `.python-version` and the Dockerfile's python base images pin the same minor.
@@ -699,7 +695,7 @@ A git-excluded `.pypsa-app/` inside the workdir holds `.pypsa-app/project.json` 
 Workflow profiles (per-model data: repo, pin, config layout, run templates) and the config dict helpers in `config` that read and merge their configs.
 
 - `config.py`: Dict helpers for workflow configs: merge, dotted get/set, first-present file.
-- `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
+- `profile.py`: Workflow profiles from the manifests of the registry, the only place a model id maps to a repo.
 - `selection.py`: Which workflow repo and ref a request or the instance default resolves to.
 
 ### src/pypsa_app/worker
@@ -739,14 +735,16 @@ A job kind counts under the cap of its carrier, the capacity it rides on.
 
 The knowledge reader: cards and policy tables as a pure function of a root.
 
-`Knowledge.open(root, model)` and `Policy.open(root)` are the only availability checks and return bound handles over the knowledge tree. The package never imports the app, so the tree's format has one owner.
+`Registry.open(root).knowledge(model_id)` and `Policy.open(root)` are the only availability checks and return bound handles over the knowledge tree. The package never imports the app, so the tree's format has one owner.
 
 - `cards.py`: Typed reader for the assistant's knowledge cards.
 - `errors.py`: The knowledge package's one error.
 - `gold.py`: Gold cases: questions with the cards, facts and queries a good answer rests on.
 - `gold_set.py`: Gold case validation and the JSON export the retrieval bench reads.
+- `manifest.py`: One `models/<id>/model.yaml`, strict and schema-checked.
 - `policy.py`: Query the assistant's policy registry, the installed `policy-registry` tables.
-- `schema.py`: JSON Schemas of the card frontmatter and gold files, for editors.
+- `registry.py`: Every `models/*/model.yaml` under a root, validated.
+- `schema.py`: JSON Schemas of the cards, manifest and gold files, for editors.
 
 ## src/runner
 

@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "description": "The YAML header of a general topic card.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "question": {
+      "title": "Question",
+      "type": "string"
+    },
+    "when_to_use": {
+      "items": {
+        "type": "string"
+      },
+      "title": "When To Use",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "question",
+    "when_to_use"
+  ],
+  "title": "TopicFrontmatter",
+  "type": "object"
+}

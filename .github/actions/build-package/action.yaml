@@ -32,5 +32,6 @@ runs:
     run: |
       listing=$(unzip -l dist/*.whl)
       grep -q 'pypsa_app/backend/static/app/index.html' <<< "$listing"
-      grep -Eq 'knowledge/base/topics/.*\.md' <<< "$listing"
+      grep -Eq 'knowledge/base/general/topics/.*\.md' <<< "$listing"
+      grep -q 'knowledge/base/models/pypsa-eur/model.yaml' <<< "$listing"
       ! grep -q '/payload/' <<< "$listing"

@@ -45,7 +45,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-MODEL = "pypsa-eur"
+# The fixture registry's model, which the study tests run on.
+MODEL = "alpha"
+ALPHA_URL = "https://example.org/org/alpha"
 EUR_URL = "https://github.com/LukasFrankenQ/pypsa-eur"
 FIXTURE_URL = "http://gitserver/workflow.git"
 # The key the repo's default config and consumer script both carry.
@@ -57,7 +59,7 @@ GOOD_SPECS: dict[str, dict[str, Any]] = {
         "value": "What is the cheapest way to decarbonize heat in DE by 2040?",
         "why": "the user's framing, kept verbatim",
     },
-    "model": {"value": "pypsa-eur", "why": "geography is Germany, in scope for eur"},
+    "model": {"value": "alpha", "why": "geography is Germany, in scope for alpha"},
     "countries": {"value": ["DE"], "why": "the user narrowed the study to Germany"},
     "topic_card": {
         "value": "heat-decarbonisation",
@@ -197,7 +199,7 @@ def local_git_repo(tmp_path: Path) -> Path:
 
 
 def registered_project(
-    db: Session, user: User, repo: Path, workflow_url: str = EUR_URL
+    db: Session, user: User, repo: Path, workflow_url: str = ALPHA_URL
 ) -> Project:
     project = Project(name="p", path=str(repo), workflow_url=workflow_url)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))

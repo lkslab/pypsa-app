@@ -15,25 +15,25 @@ from typing import TYPE_CHECKING, Any
 import yaml
 from pydantic import ValidationError
 
-from knowledge import Knowledge
+from knowledge import GENERIC_CONFIG
 from pypsa_app.backend.schemas.study import Bundle, Verdict
 from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.bundle import check_bundle
 from pypsa_app.backend.services.study.checks.config_static import grep_consumers
 from pypsa_app.backend.services.study.lifecycle import prior_run_ids
 from pypsa_app.backend.services.study.specs import check_specs
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.config import first_present
-from pypsa_app.backend.workflows.profile import GENERIC_CONFIG, resolve_workflow
+from pypsa_app.backend.workflows.profile import knowledge_for, resolve_workflow
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
 
+    from knowledge import ConfigLayout
     from pypsa_app.backend.models import Project, Study
-    from pypsa_app.backend.workflows.profile import ConfigLayout, WorkflowProfile
+    from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 
 @dataclass(frozen=True)
@@ -148,10 +148,7 @@ def gate(db: Session, study: Study, project: Project) -> Gated:
     )
     schema = _load_default_schema(model_root, layout, verdict)
     consumers = partial(grep_consumers, model_root) if model_root.is_dir() else None
-    cards = Knowledge.open(
-        settings.knowledge_path,
-        profile.knowledge_model if profile is not None else None,
-    )
+    cards = knowledge_for(profile)
 
     specs = study.specs or {}
     verdict.merge(

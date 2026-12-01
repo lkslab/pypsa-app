@@ -119,6 +119,16 @@ async def _verify_subagent_models() -> None:
     )
 
 
+def _verify_workflow_profiles() -> None:
+    """Refuse boot when a manifest's specs name a key the app does not know."""
+    from pypsa_app.backend.services.study.specs import (  # noqa: PLC0415
+        check_profile_keys,
+    )
+    from pypsa_app.backend.workflows.profile import profiles  # noqa: PLC0415
+
+    check_profile_keys(profiles())
+
+
 def _start_liveness(kinds: Sequence[Capacity]) -> asyncio.Task[None]:
     """Register this process as an instance serving ``kinds``, and start its heartbeat.
 
@@ -287,6 +297,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
                 spa.BUILD_COMMAND,
             )
 
+        _verify_workflow_profiles()
         _prepare_database()
         _start_auth()
         # Local mode hands this same nudge to its in-process worker.

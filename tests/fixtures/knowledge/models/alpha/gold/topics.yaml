@@ -1,0 +1,10 @@
+cases:
+- id: alpha-lookup
+  kind: lookup
+  tier: regression
+  question: Which topic covers alpha questions?
+  cards: [topics/alpha]
+  facts:
+  - card: topics/alpha
+    section: Approach
+    claim: Alpha is approached one way.

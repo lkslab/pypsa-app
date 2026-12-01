@@ -13,7 +13,6 @@ from knowledge import (
     CarrierSection,
     KnowledgeError,
     Lever,
-    VersionAnchor,
 )
 from pypsa_app.backend.schemas.study import (
     Trigger,
@@ -275,8 +274,13 @@ def test_grep_consumers_finds_word_boundary_readers(tmp_path: Path) -> None:
 class FakeCards:
     """A resolver over canned carrier sections."""
 
-    def __init__(self, section: CarrierSection | None = None) -> None:
+    model = "alpha"
+
+    def __init__(
+        self, section: CarrierSection | None = None, pin: str | None = "abc123"
+    ) -> None:
         self.section = section
+        self.pin = pin
 
     def carrier(
         self, slug: str, book: CarrierBook | None = None
@@ -291,11 +295,8 @@ def _section(
     *,
     rungs: tuple[str, ...] = ("L1",),
     levers: tuple[str, ...] = (KEY,),
-    ref: str = "abc123",
 ) -> CarrierSection:
     return CarrierSection(
-        model="pypsa-eur",
-        version_anchor=VersionAnchor(ref=ref, date="2026-01-01"),
         out_of_box={},
         levers=[Lever(key=k) for k in levers],
         boundary=[BoundaryRung(variant="v", rung=r) for r in rungs],  # type: ignore[arg-type]
@@ -414,13 +415,13 @@ def test_a_mismatched_anchor_warns_and_a_prefix_is_silent() -> None:
     off = check_citations(
         [make_change()],
         settled={},
-        cards=FakeCards(_section(ref="abc123")),
+        cards=FakeCards(_section(), pin="abc123"),
         workflow_sha="ffff0000",
     )
     prefix = check_citations(
         [make_change()],
         settled={},
-        cards=FakeCards(_section(ref="abc1234def")),
+        cards=FakeCards(_section(), pin="abc1234def"),
         workflow_sha="abc1234",
     )
     unknown = check_citations(

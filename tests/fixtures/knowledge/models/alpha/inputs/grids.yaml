@@ -1,0 +1,13 @@
+id: grids
+title: Grid inputs
+files:
+- path: resources/{run}/base.csv
+  source: grid
+  shows: The base grid
+  question: Where are the lines?
+  query: {variable: s_nom, reduce: sum}
+- path: data/{technology}.geojson
+  source: geometry
+  shows: Regions
+  question: Which regions?
+  query: {}

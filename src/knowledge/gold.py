@@ -1,6 +1,8 @@
 """Gold cases: questions with the cards, facts and queries a good answer rests on.
 
-Cases live beside the cards as `gold/<card kind>.yaml`, a `cases:` list per file.
+Cases live in `models/<id>/gold/<card kind>.yaml` and, for every model,
+`general/gold/<card kind>.yaml`, a `cases:` list per file. A case has no model,
+the directory implies it, and a fact has no anchor, the model's pin stands for it.
 The package owns the format and its validation, so the retrieval bench only
 reads the JSON export (`python -m knowledge.gold_set`).
 """
@@ -10,7 +12,7 @@ from typing import Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from knowledge.cards import Model, _locs, _read
+from knowledge.cards import _locs, _read
 from knowledge.errors import KnowledgeError
 from knowledge.policy import Table
 
@@ -34,19 +36,18 @@ class _Gold(BaseModel):
 
 
 class GoldFact(_Gold):
-    """One fact an answer must state, anchored to a card section or key."""
+    """One fact an answer must state, tied to a card section or key."""
 
     card: str | None = None
     section: str | None = None
     key: str | None = None
-    anchor: str | None = None
     claim: str
 
     @model_validator(mode="after")
     def _anchored(self) -> Self:
         if self.card is None:
-            if self.section or self.key or self.anchor:
-                msg = "a fact without a card sets no section, key or anchor"
+            if self.section or self.key:
+                msg = "a fact without a card sets no section or key"
                 raise ValueError(msg)
         elif (self.section is None) == (self.key is None):
             msg = f"the fact on {self.card} sets exactly one of section or key"
@@ -68,7 +69,6 @@ class GoldCase(_Gold):
     """A question and what a correct, grounded answer to it contains."""
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
-    model: Model
     kind: CaseKind
     tier: Literal["regression", "capability"] = "capability"
     question: str
@@ -107,21 +107,22 @@ class GoldFile(_Gold):
     cases: list[GoldCase]
 
 
-def read_cases(root: Path, model: Model) -> list[tuple[str, GoldCase]]:
-    """The (file stem, case) pairs of `root/gold` for one model, sorted by id."""
-    base = root / "gold"
-    if not base.is_dir():
-        return []
+def read_cases(root: Path, model: str | None) -> list[tuple[str, GoldCase]]:
+    """The (file stem, case) pairs of the model's gold and `general/gold`, by id."""
+    bases = [root / "general" / "gold"]
+    if model is not None:
+        bases.insert(0, root / "models" / model / "gold")
     found: list[tuple[str, GoldCase]] = []
-    for path in sorted(base.glob("*.yaml")):
-        doc = _read(path, "gold", path.stem)
-        try:
-            parsed = GoldFile.model_validate(doc)
-        except ValidationError as exc:
-            msg = (
-                f"The gold file 'gold/{path.stem}.yaml' is missing or mistypes "
-                f"{_locs(exc)}"
-            )
-            raise KnowledgeError(msg) from exc
-        found.extend((path.stem, c) for c in parsed.cases if c.model == model)
+    for base in bases:
+        for path in sorted(base.glob("*.yaml")):
+            doc = _read(path, "gold", path.stem)
+            try:
+                parsed = GoldFile.model_validate(doc)
+            except ValidationError as exc:
+                msg = (
+                    f"The gold file 'gold/{path.stem}.yaml' is missing or mistypes "
+                    f"{_locs(exc)}"
+                )
+                raise KnowledgeError(msg) from exc
+            found.extend((path.stem, c) for c in parsed.cases)
     return sorted(found, key=lambda pair: pair[1].id)

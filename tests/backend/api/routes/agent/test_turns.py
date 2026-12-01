@@ -319,7 +319,7 @@ def test_untitled_session_is_not_retitled_by_a_later_message(
     agent_client, stub_turn, db: Session
 ) -> None:
     """A blank topic opener leaves the default name, no later message fills it."""
-    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
     project = _add_project(db, _caller(db))
     created = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",

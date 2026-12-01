@@ -47,7 +47,7 @@ from pypsa_app.backend.services.study.specs import specs_block
 from pypsa_app.backend.services.study.stage import session_stage
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
-from pypsa_app.backend.workflows.profile import resolve_workflow
+from pypsa_app.backend.workflows.profile import knowledge_for, resolve_workflow
 from pypsa_app.backend.workflows.selection import default_workflow_url
 
 if TYPE_CHECKING:
@@ -194,7 +194,6 @@ def build_turn_input(
         requested_url if project is not None and has_workflow(project) else None
     )
     profile = workflow.profile
-    knowledge_model = profile.knowledge_model if profile is not None else None
     exec_config = exec_payload()
     study = open_study_of(db, session.id)
     return TurnInput(
@@ -226,7 +225,7 @@ def build_turn_input(
                 ),
             }
         ),
-        knowledge=Knowledge.open(settings.knowledge_path, knowledge_model),
+        knowledge=knowledge_for(profile),
         policy=Policy.open(registry_root()),
         backends=[
             BackendInfo.model_validate(b) for b in backends_payload(db, session.user_id)

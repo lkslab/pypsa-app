@@ -1,6 +1,6 @@
 # Trees `make deps` (scripts/fetch_pins.py) fetches into this checkout.
 
-# The workflow profile's `repo_url` + `pinned_ref` are the only pin of the fork.
+# The model manifest's workflow `repository` + `pinned_ref` are the only pin of the fork.
 [[pin]]
 path = "workflows/pypsa-eur"
-profile = "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"
+manifest = "src/knowledge/base/models/pypsa-eur/model.yaml"

@@ -1,0 +1,349 @@
+cases:
+- id: repurpose-methane-pipes
+  kind: lookup
+  tier: capability
+  question: Can I model converting our existing methane pipes to carry H2 in PyPSA-Eur,
+    and what limits that?
+  cards:
+  - topics/hydrogen-grid
+  must_not:
+  - topics/e-fuels
+  facts:
+  - card: topics/hydrogen-grid
+    section: Limitations
+    claim: Repurposing is one retrofit candidate per gas pipe at a fixed 0.6 capacity
+      ratio, with no new compression and no partial repurposing of a parallel string.
+- id: battery-duration-choice
+  kind: lookup
+  tier: capability
+  question: Is the number of hours a battery can run at full power something I set
+    or something the optimiser finds?
+  cards:
+  - topics/storage-dispatch
+  must_not:
+  - topics/capacity-expansion
+  facts:
+  - card: topics/storage-dispatch
+    section: Limitations
+    claim: The 6 h and 168 h StorageUnit durations are the shipped config, not a finding;
+      duration is a result only in the Store plus Links form.
+  units:
+  - h
+- id: sequestration-ceiling-source
+  kind: lookup
+  tier: capability
+  question: How is the ceiling on underground CO2 burial decided in a PyPSA-Eur study?
+  cards:
+  - topics/carbon-management
+  must_not:
+  - topics/industrial-decarbonisation
+  facts:
+  - card: topics/carbon-management
+    section: Limitations
+    claim: Storage is a per-cluster potential from the CO2StoP atlas, not a named
+      storage project.
+  - card: topics/carbon-management
+    section: Trade-offs
+    claim: The storage cap is an assumption, so a robust study runs the potential
+      and its cost per tonne as a scenario dimension.
+- id: line-expansion-marginal-value
+  kind: capability
+  tier: capability
+  question: Can the model tell me what one more GW of network reinforcement is worth
+    at the margin?
+  cards:
+  - topics/transmission-planning
+  must_not:
+  - topics/locational-electricity-markets
+  facts:
+  - card: topics/transmission-planning
+    section: Limitations
+    claim: No rule extracts the cap's shadow price; the user reads n.global_constraints.mu
+      and checks the cap binds.
+  units:
+  - EUR/MWkm
+- id: probabilistic-adequacy-figure
+  kind: capability
+  tier: capability
+  question: Can I get a probabilistic loss-of-load figure out of one solve?
+  cards:
+  - topics/security-of-supply
+  must_not:
+  - topics/marginal-price-prediction
+  facts:
+  - card: topics/security-of-supply
+    section: Limitations
+    claim: There are no forced-outage statistics and no loss-of-load probability,
+      so unserved energy is a lower bound and the shedding-hour count is not a probabilistic
+      LOLE.
+- id: street-level-pipe-layout
+  kind: capability
+  tier: capability
+  question: Can I get street-level layouts of the piped warmth network for one town
+    out of this model?
+  cards:
+  - topics/municipal-heat
+  facts:
+  - card: topics/municipal-heat
+    section: Limitations
+    claim: There is no network layout or street-level zoning; the answer is the share
+      of a cluster's heat on district heating and the supply mix behind it.
+- id: electricity-only-inherits-sectors
+  kind: citation
+  tier: capability
+  question: Why do my power-only results include warmth, mobility and manufacturing
+    demand I never asked for?
+  cards:
+  - topics/capacity-expansion
+  must_not:
+  - topics/clean-procurement
+  facts:
+  - card: topics/capacity-expansion
+    section: Trade-offs
+    claim: The shipped default is fully sector-coupled, so an electricity-only question
+      inherits heat, transport and industry demand unless sector.enabled is set false.
+- id: aviation-origin-quota
+  kind: citation
+  tier: capability
+  question: Does the model enforce a ReFuelEU quota for synthetic jet fuel?
+  cards:
+  - topics/e-fuels
+  must_not:
+  - topics/transport-electrification
+  facts:
+  - card: topics/e-fuels
+    section: Limitations
+    claim: There is no fuel-origin quota; the model neither tracks electrolytic RFNBO
+      origin nor enforces a ReFuelEU aviation or FuelEU maritime sub-quota.
+- id: long-duration-storage-options
+  kind: trade-off
+  tier: capability
+  question: I need seasonal and multi-day storage in my model. Should I go with batteries,
+    hydrogen caverns or iron-air, and what will the model not tell me?
+  cards:
+  - topics/storage-dispatch
+  - carriers/hydrogen-storage-salt-caverns
+  - carriers/iron-air-batteries
+  - methods/storage-economics
+  facts:
+  - card: topics/storage-dispatch
+    section: Trade-offs
+    claim: Cyclic state of charge over one weather year is an accounting fiction for
+      seasonal stores, so an inter-annual question buys a weather-year ensemble, not
+      one cyclic year.
+  - card: carriers/hydrogen-storage-salt-caverns
+    section: Not covered
+    claim: Outside the sector chain the underground cost applies everywhere with no
+      cavern potential cap, and there are no injection or withdrawal rate limits.
+  - card: carriers/iron-air-batteries
+    section: Not covered
+    claim: Iron-air is off in every default run and must be switched on; once on,
+      its charger and discharger are sized independently with no coupling constraint.
+  - card: methods/storage-economics
+    section: Notes
+    claim: Energy arbitrage is the only revenue stream, so cost recovery is a lower
+      bound on a merchant case, and coarse snapshots flatten the spreads.
+- id: hydrogen-backbone-build-or-retrofit
+  kind: trade-off
+  tier: capability
+  question: Should my hydrogen backbone be new pipes, repurposed gas pipes, or imports,
+    and how far can I trust the corridor answer?
+  cards:
+  - topics/hydrogen-grid
+  - methods/h2-network-expansion
+  - carriers/hydrogen-pipeline-retrofitting
+  - carriers/hydrogen-pipelines
+  facts:
+  - card: topics/hydrogen-grid
+    section: Trade-offs
+    claim: Imports versus domestic production is a price assumption the model cannot
+      test, so a robust study runs the import price as a scenario dimension.
+  - card: methods/h2-network-expansion
+    section: Notes
+    claim: Candidate pipelines exist only between clusters, so a corridor question
+      pins the cluster count and results are not comparable across counts.
+  - card: carriers/hydrogen-pipeline-retrofitting
+    section: Not covered
+    claim: Retrofit uses one 0.6 conversion factor and cost for every pipe, and a
+      retrofit-only network is not reachable by config because the greenfield candidates
+      must stay on.
+  - card: carriers/hydrogen-pipelines
+    section: Not covered
+    claim: There is no existing hydrogen pipeline dataset, so every H2 pipeline starts
+      at zero capacity, and routes beyond the electricity and gas topologies need
+      a code edit.
+  units:
+  - GW
+- id: grid-reinforcement-planning-choice
+  kind: trade-off
+  tier: capability
+  question: I am comparing grid reinforcement against other ways to relieve congestion
+    in my study. What does the model let me decide and what does it fix for me?
+  cards:
+  - topics/transmission-planning
+  - carriers/transmission-expansion-projects
+  - carriers/uhv-dc
+  - methods/redispatch
+  facts:
+  - card: topics/transmission-planning
+    section: Limitations
+    claim: Reliability is a static 0.7 derating, not N-1, so there is no SCOPF, and
+      raising the derating cuts the MWkm the model must buy for the same flow.
+  - card: topics/transmission-planning
+    section: Trade-offs
+    claim: Corridor detail dies with the cluster count, so a siting answer pins the
+      cluster count to the question and pays in solve time.
+  - card: carriers/transmission-expansion-projects
+    section: Not covered
+    claim: There is no per-project include or exclude switch; filtering is by status,
+      plan family and the skip list only.
+  - card: carriers/uhv-dc
+    section: Not covered
+    claim: There is no UHV voltage class, cost row or converter-station model, and
+      DC discretisation uses a generic 2000 MW unit.
+  - card: methods/redispatch
+    section: Notes
+    claim: Total cost is market cost plus redispatch cost, the number to compare against
+      a nodal benchmark, and the volume weight must dominate or congestion is reported
+      as free.
+  units:
+  - MW
+- id: shipping-fuel-pathway-choice
+  kind: trade-off
+  tier: capability
+  question: Which fuel should my shipping sector run on, methanol, hydrogen, LNG or
+    ammonia, and should I let the model choose?
+  cards:
+  - topics/e-fuels
+  - methods/shipping-fuel-endogenous
+  - carriers/methanol-ships
+  - carriers/ammonia-ships
+  facts:
+  - card: topics/e-fuels
+    section: Trade-offs
+    claim: Letting the model find the split gives a fuel-cost answer only, with no
+      vessel or engine costs and the CO2 cap as the sole bound.
+  - card: methods/shipping-fuel-endogenous
+    section: Notes
+    claim: Ammonia is not on the menu, and the links carry no capital cost, so vessels
+      and engines are free and the mix is bounded only by the economy-wide CO2 limit.
+  - card: carriers/methanol-ships
+    section: Not covered
+    claim: By default the fuel choice is exogenous, with hand-set shares per horizon;
+      methanol never competes with ammonia.
+  - card: carriers/ammonia-ships
+    section: Not covered
+    claim: There is no ammonia shipping demand share, engine data, bunkering, or endogenous
+      fuel competition involving ammonia.
+- id: carbon-removal-versus-avoidance
+  kind: trade-off
+  tier: capability
+  question: How should I weigh direct air capture and underground storage against
+    cutting emissions at the source in a net-zero study?
+  cards:
+  - topics/carbon-management
+  - methods/co2-management
+  - carriers/direct-air-capture
+  - methods/co2-budget
+  facts:
+  - card: topics/carbon-management
+    section: Trade-offs
+    claim: Removal competes with every avoidance option across all sectors, so the
+      study keeps the coupled default and the full cap.
+  - card: methods/co2-management
+    section: Notes
+    claim: The shipped 2050 cap is already net zero, so the default run already buys
+      removal; the question is how much and where under a tighter cap or storage potential.
+  - card: carriers/direct-air-capture
+    section: Not covered
+    claim: Captured CO2 competes with utilisation, and only the flow into the co2
+      sequestered store counts as removal against the budget; DAC needs heating on.
+  - card: methods/co2-budget
+    section: Notes
+    claim: The shipped default is already a cap, so no explicit target is not an uncapped
+      run.
+  units:
+  - Mt/a
+- id: investment-timing-versus-robustness
+  kind: trade-off
+  tier: capability
+  question: Should I run one long-horizon optimisation, a stepwise pathway, or a set
+    of scenarios if I want a defensible capacity plan?
+  cards:
+  - topics/capacity-expansion
+  - methods/pathway-myopic
+  - methods/multi-scenario
+  - methods/weather-year
+  facts:
+  - card: topics/capacity-expansion
+    section: Trade-offs
+    claim: Penny-switching means very different capacity mixes can cost only marginally
+      more, so a robust finding buys a scenario set rather than more detail in one
+      run.
+  - card: methods/pathway-myopic
+    section: Notes
+    claim: Each horizon solves with its own cost year, and cost files exist per five-year
+      milestone, so any such milestone is a legal horizon.
+  - card: methods/multi-scenario
+    section: Notes
+    claim: The scenario labels and varied parameter are an instantiation, not a fixed
+      carbon-budget design; a real problem picks its own.
+  - card: methods/weather-year
+    section: Notes
+    claim: There is no multi-year chronology, so a weather-year study is one full
+      chain per year, compared on the same results.
+- id: steel-route-and-hydrogen-scoping
+  kind: trade-off
+  tier: capability
+  question: Does choosing between fast hydrogen steel, slower hydrogen steel and more
+    scrap change what I should scope out of my industry study?
+  cards:
+  - topics/industrial-decarbonisation
+  - methods/industry-fuel-switching
+  - methods/industry-routes-endogenous
+  - carriers/h2-dri-steel
+  facts:
+  - card: topics/industrial-decarbonisation
+    section: Trade-offs
+    claim: The route split is a decision the model prices, not one it finds, so the
+      study is a scenario set with one run per route pathway.
+  - card: methods/industry-fuel-switching
+    section: Notes
+    claim: Production is national and reaches a cluster through the site lists, so
+      the answer is demand and supply around a cluster, never a plant business case.
+  - card: methods/industry-routes-endogenous
+    section: Notes
+    claim: With the routes switch on, industry.DRI_fraction no longer decides the
+      steel route and only weights where in a country that load sits.
+  - card: carriers/h2-dri-steel
+    section: Not covered
+    claim: On the default path no DRI plant exists in the network; the route is a
+      fixed hydrogen-only demand with its share set by a config ramp.
+- id: drivetrain-mix-and-flexibility
+  kind: trade-off
+  tier: capability
+  question: Should I model battery cars, hydrogen trucks or both, and how much flexibility
+    credit can I give smart charging?
+  cards:
+  - topics/transport-electrification
+  - methods/transport-shares
+  - carriers/battery-electric-cars
+  - carriers/hydrogen-fuel-cell-trucks
+  facts:
+  - card: topics/transport-electrification
+    section: Trade-offs
+    claim: Smart charging and V2G are valued against the rest of the flexibility,
+      so a transport-only scope overstates them and the coupled default is the honest
+      comparison.
+  - card: methods/transport-shares
+    section: Notes
+    claim: The drivetrain split is a decision the model prices, not one it takes,
+      so a which-drivetrain question is a scenario set.
+  - card: carriers/battery-electric-cars
+    section: Not covered
+    claim: EV uptake is exogenous; no vehicle capital costs enter the objective and
+      one homogeneous fleet carries trucks, buses and rail energy.
+  - card: carriers/hydrogen-fuel-cell-trucks
+    section: Not covered
+    claim: There is no truck-specific representation and no endogenous competition
+      between battery and fuel cell drivetrains.

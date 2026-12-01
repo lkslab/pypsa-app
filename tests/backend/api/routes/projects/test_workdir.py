@@ -19,7 +19,7 @@ from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import (
     project_dir,
 )
-from pypsa_app.backend.workflows.profile import PROFILES
+from pypsa_app.backend.workflows.profile import profiles
 from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.support.git import git, mark_checkout
 from tests.support.jobs import drain_jobs, run_clone
@@ -143,7 +143,7 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
     assert job.group_key == f"project:{project.id}"
     db.refresh(project)
     assert project.workflow_url == default_workflow_url()
-    assert project.workflow_ref == PROFILES["pypsa-eur"].pinned_ref
+    assert project.workflow_ref == profiles()["pypsa-eur"].pinned_ref
 
 
 def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(

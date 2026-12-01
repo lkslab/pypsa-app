@@ -66,7 +66,7 @@ ALLOWED: dict[str, dict[str, str]] = {
     "AGENTS.md": {
         "lkslab/pypsa-app": "repository slug",
         "lkstrp/pypsa-app": "repository slug",
-        "LukasFrankenQ/pypsa-eur": "repository slug",
+        "src/pypsa_app/knowledge": "the retired submodule path",
         "design/banned-classes": "oxlint rule id",
     },
     "docs/dev/development.md": {

@@ -1,0 +1,5 @@
+cases:
+- id: wind-concept
+  kind: lookup
+  question: What drives wind generation in general?
+  cards: [carriers/wind]

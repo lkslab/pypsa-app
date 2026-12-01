@@ -58,7 +58,11 @@ SPECS_CITATION = {"book": "specs", "card": "extraction", "rung": "L0"}
 @pytest.fixture
 def settings_overrides() -> dict[str, object]:
     """Applied on both database legs, so `db`-only tests run in this mode too."""
-    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
+    return {
+        "mode": "server",
+        "knowledge_dir": str(FIXTURE_TREE),
+        "default_workflow": "alpha",
+    }
 
 
 def _study(
@@ -70,7 +74,7 @@ def _study(
     specs: dict[str, Any] | None = None,
 ) -> tuple[Project, Study]:
     """A study with `specs` and `bundle` on a registered project; the workflow is
-    the profiled pypsa-eur one unless a `workflow_url` says otherwise."""
+    the profiled alpha one unless a `workflow_url` says otherwise."""
     user = db.scalar(select(User).where(User.username == "system"))
     repo = local_git_repo(tmp_path)
     if workflow_url is None:

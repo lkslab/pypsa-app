@@ -1,0 +1,78 @@
+schema: 1
+id: alpha
+display_name: Alpha
+status: curated
+card:
+  description: A fixture model standing in for a curated workflow.
+  repository: https://example.org/org/alpha
+  documentation: https://example.org/org/alpha/docs
+  license: MIT
+  model_class: capacity expansion
+  scope: Europe
+  resolution: national to regional
+  sectors:
+  - power
+  - heating
+  currency: EUR
+  maintainers:
+  - Alpha team
+workflow:
+  repository: https://example.org/org/alpha.git
+  pinned_ref: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+  retrieved_inputs:
+  - data/
+  - cutouts/
+  config:
+    defaults:
+    - config/config.default.yaml
+    - config.default.yaml
+    installed:
+    - config/config.yaml
+    - config.yaml
+    schema_file: config/schema.default.json
+  run:
+    targets:
+    - "resources/{run_dir}networks/composed_{planning_horizons}.nc"
+    - "results/{run_dir}networks/solved_{planning_horizons}.nc"
+    - cell_capacity_factors
+    - availability_rasters
+    verify:
+      prepared: "resources/{run_dir}networks/composed_{planning_horizons}.nc"
+      solved: "results/{run_dir}networks/solved_{planning_horizons}.nc"
+    base_config:
+      solving:
+        solver:
+          name: highs
+          options: highs-default
+    run_dir:
+    - run.prefix
+    - run.name
+  specs:
+    keys:
+    - countries
+    - topic_card
+    - sectors
+    - carriers
+    - foresight
+    - planning_horizons
+    - spatial_resolution
+    - temporal_resolution
+    - emissions_target
+    - carbon_price
+    min_nodes_all_countries: 40
+    single_horizon_overnight: true
+    sectors:
+    - transport
+    - heating
+    - biomass
+    - industry
+    - shipping
+    - aviation
+    - agriculture
+    - fossil_fuels
+    config_paths:
+      sectors: sector
+      spatial_resolution: clustering.cluster_network.n_clusters
+      temporal_resolution: clustering.temporal.averaging
+      emissions_target: co2_budget.upper
+      carbon_price: costs.emission_prices.co2

@@ -1,4 +1,6 @@
-"""Every `path:symbol` provenance entry of the shipped carriers against the fork."""
+"""Every `path:symbol` provenance entry of the shipped model carriers against the fork.
+
+The fork checkout must sit at the manifest's pinned ref."""
 
 import os
 import subprocess
@@ -6,8 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from knowledge import Knowledge, default_root
-from pypsa_app.backend.workflows.profile import get_profile
+from knowledge import Registry, default_root
 from tests.support.provenance import Entry, provenance_entries, unresolved
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -79,9 +80,7 @@ def test_parsing_skips_bare_parts_and_data_paths(tmp_path: Path) -> None:
     assert parts == [("scripts/mod.py", "add_thing")]
 
 
-def _fork_skip_reason() -> str | None:
-    profile = get_profile("pypsa-eur")
-    assert profile is not None
+def _fork_skip_reason(pin: str) -> str | None:
     if not (FORK_ROOT / "Snakefile").exists():
         return f"no fork checkout at {FORK_ROOT}; run make deps"
     head = subprocess.run(
@@ -90,20 +89,21 @@ def _fork_skip_reason() -> str | None:
         text=True,
         check=False,
     ).stdout.strip()
-    if head != profile.pinned_ref:
-        return f"fork HEAD {head[:8]} differs from pinned_ref {profile.pinned_ref[:8]}"
+    if head != pin:
+        return f"fork HEAD {head[:8]} differs from the manifest pin {pin[:8]}"
     return None
 
 
 @pytest.mark.fork
 def test_provenance_resolves_in_the_fork() -> None:
-    reason = _fork_skip_reason()
+    registry = Registry.open(default_root())
+    pin = registry.manifest("pypsa-eur").workflow.pinned_ref
+    reason = _fork_skip_reason(pin)
     if reason is not None:
         if os.environ.get("REQUIRE_FORK_TESTS") == "1":
             pytest.fail(reason)
         pytest.skip(reason)
-    handle = Knowledge.open(default_root(), "pypsa-eur")
-    assert handle is not None
+    handle = registry.knowledge("pypsa-eur")
     bad = unresolved(provenance_entries(handle), FORK_ROOT)
     found = {(e.card, e.field) for e in bad}
 

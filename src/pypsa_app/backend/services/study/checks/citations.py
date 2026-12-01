@@ -27,7 +27,17 @@ _SPECS_KEY_IDS = frozenset(spec.id for spec in KEYS)
 
 
 class CardResolver(Protocol):
-    """The loaded knowledge for one model: carrier cards."""
+    """The loaded knowledge for one model: carrier cards and the model's pin."""
+
+    @property
+    def model(self) -> str | None:
+        """The model id the cards are composed for."""
+        ...
+
+    @property
+    def pin(self) -> str | None:
+        """The ref the model's cards describe, the manifest's pinned ref."""
+        ...
 
     def carrier(
         self, slug: str, book: CarrierBook | None = None
@@ -82,8 +92,8 @@ def _check_carrier_citation(
         return
 
     sha = workflow_sha
-    ref = section.version_anchor.ref
-    if sha and not anchor_matches(ref, sha):
+    ref = cards.pin
+    if sha and ref and not anchor_matches(ref, sha):
         verdict.warn(
             "anchor-mismatch",
             f"{addr}: carrier '{jb.card}' is anchored at {ref[:8]} but the "
@@ -95,13 +105,13 @@ def _check_carrier_citation(
         verdict.warn(
             "ladder-missing",
             f"{addr}: carrier '{jb.card}' carries no boundary ladder for "
-            f"{section.model} -- rung {jb.rung} is unverifiable",
+            f"{cards.model} -- rung {jb.rung} is unverifiable",
         )
     elif jb.rung not in ladder:
         verdict.fail(
             "rung-not-on-ladder",
             f"{addr}: cites {jb.rung} but the carrier's boundary ladder for "
-            f"{section.model} only has {sorted(ladder)}",
+            f"{cards.model} only has {sorted(ladder)}",
         )
 
     lever = lever_covers(section.levers, change.key)

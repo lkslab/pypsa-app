@@ -1,0 +1,10 @@
+cases:
+- id: de-targets
+  kind: registry-filter
+  question: What are Germany's 2030 targets?
+  queries:
+  - table: targets
+    country: DE
+    year: 2030
+  facts:
+  - claim: Germany has a 2030 target.

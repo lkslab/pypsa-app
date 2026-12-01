@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from knowledge import VerifyStage
 from pypsa_app.backend.models import RunJobCauseClass
 from pypsa_app.backend.schemas import study
 from pypsa_app.backend.schemas.study import (
@@ -18,7 +19,6 @@ from pypsa_app.backend.schemas.study import (
     Verdict,
     VerifyNetwork,
 )
-from pypsa_app.backend.workflows.profile import VerifyStage
 
 JUSTIFIED = {"book": "specs", "card": "countries", "rung": "L0"}
 ANCHOR = {"ref": "abc", "date": "2026-01-01"}

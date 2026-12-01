@@ -5,30 +5,34 @@ fetched (`make deps`).
 """
 
 import json
+import shutil
 import tomllib
 from pathlib import Path
 
 import pytest
 import yaml
 
+from knowledge import KnowledgeError, Manifest, Registry, default_root
 from pypsa_app.backend.services.study.checks.config_static import schema_admits
+from pypsa_app.backend.settings import install_overrides
 from pypsa_app.backend.workflows import profile as profile_module
 from pypsa_app.backend.workflows.config import MISSING, deep_get, first_present
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
-    PROFILES,
     SpecsRules,
     get_profile,
-    load_profiles,
     profile_for_url,
-    result_pattern,
+    profile_from_manifest,
+    profiles,
     resolve_workflow,
+    result_pattern,
     supported_ids,
 )
 from pypsa_app.backend.workflows.selection import resolve_workflow_selection
+from tests.support.knowledge import FIXTURE_TREE
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PACKAGED_EUR = REPO_ROOT / "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"
+PACKAGED_EUR = REPO_ROOT / "src/knowledge/base/models/pypsa-eur/model.yaml"
 EUR_ROOT = REPO_ROOT / "workflows" / "pypsa-eur"
 PYPSA_EUR_PIXI = EUR_ROOT / "pixi.toml"
 FIXTURE_PIXI = (
@@ -49,7 +53,6 @@ def test_packaged_pypsa_eur_profile_carries_the_catalog_values() -> None:
     assert profile.currency == "EUR"
     assert profile.repo_url == "https://github.com/LukasFrankenQ/pypsa-eur"
     assert profile.retrieved_inputs == ("data/", "cutouts/")
-    assert profile.knowledge_model == "pypsa-eur"
     assert profile.config == GENERIC_CONFIG.model_copy(
         update={"schema_file": "config/schema.default.json"}
     )
@@ -89,8 +92,8 @@ def test_get_profile_returns_none_for_an_unknown_id() -> None:
 def test_resolve_workflow_matches_the_repo_basename(url: str) -> None:
     resolved = resolve_workflow(url)
     assert resolved.model_id == "pypsa-eur"
-    assert resolved.profile == PROFILES["pypsa-eur"]
-    assert profile_for_url(url) == PROFILES["pypsa-eur"]
+    assert resolved.profile == profiles()["pypsa-eur"]
+    assert profile_for_url(url) == profiles()["pypsa-eur"]
 
 
 def test_resolve_workflow_keeps_the_id_of_an_uncurated_repo() -> None:
@@ -110,73 +113,114 @@ def test_supported_ids_lists_the_curated_ids() -> None:
     assert supported_ids() == ["pypsa-eur"]
 
 
-def _write_second_profile(directory: Path, **changes: str) -> None:
+def _registry_with_malformed(tmp_path: Path, old: str, new: str) -> Path:
+    """The fixture registry with `alpha`'s manifest edited by one replacement."""
+    root = tmp_path / "kb"
+    shutil.copytree(FIXTURE_TREE, root)
+    path = root / "models" / "alpha" / "model.yaml"
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+    return root
+
+
+def test_the_profile_is_built_from_the_manifest() -> None:
+    manifest = Registry.open(default_root()).manifest("pypsa-eur")
+
+    profile = profile_from_manifest(manifest)
+
+    assert profile.repo_url == manifest.workflow.repository
+    assert profile.currency == manifest.card.currency == "EUR"
+    assert profile.pinned_ref == manifest.workflow.pinned_ref
+    assert profile.run == manifest.workflow.run
+    assert profile.specs == manifest.workflow.specs
+    assert profile == profiles()["pypsa-eur"]
+
+
+def test_profiles_read_the_configured_registry() -> None:
+    install_overrides(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
+
+    assert set(profiles()) == {"alpha"}
+    assert get_profile("alpha") is not None
+    assert get_profile("pypsa-eur") is None
+    assert supported_ids() == ["alpha"]
+
+
+def test_a_second_model_is_added_by_data_alone(tmp_path: Path) -> None:
+    root = tmp_path / "kb"
+    shutil.copytree(default_root(), root)
+    second = root / "models" / "pypsa-earth"
+    second.mkdir()
     text = PACKAGED_EUR.read_text()
-    for old, new in changes.items():
-        text = text.replace(old, new)
-    (directory / "pypsa-earth.yaml").write_text(text)
-
-
-def _earth_dir(tmp_path: Path) -> Path:
-    directory = tmp_path / "profiles"
-    directory.mkdir()
-    (directory / "pypsa-eur.yaml").write_text(PACKAGED_EUR.read_text())
-    _write_second_profile(
-        directory,
-        **{
-            "id: pypsa-eur": "id: pypsa-earth",
-            "repo_url: https://github.com/LukasFrankenQ/pypsa-eur": (
-                "repo_url: https://github.com/pypsa-meets-earth/pypsa-earth"
-            ),
-            "pinned_ref: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723": (
-                "pinned_ref: abc123"
-            ),
-            "knowledge_model: pypsa-eur": "knowledge_model: pypsa-earth",
-        },
+    current_ref = next(
+        line for line in text.splitlines() if line.strip().startswith("pinned_ref:")
     )
-    return directory
+    (second / "model.yaml").write_text(
+        text.replace("id: pypsa-eur", "id: pypsa-earth")
+        .replace(
+            "repository: https://github.com/LukasFrankenQ/pypsa-eur",
+            "repository: https://github.com/pypsa-meets-earth/pypsa-earth",
+        )
+        .replace(current_ref, "  pinned_ref: abc123")
+    )
+    install_overrides(knowledge_dir=str(root))
 
-
-def test_a_second_model_is_added_by_data_alone(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    loaded = load_profiles(_earth_dir(tmp_path))
-    assert set(loaded) == {"pypsa-eur", "pypsa-earth"}
-    assert loaded["pypsa-earth"].knowledge_model == "pypsa-earth"
-
-    monkeypatch.setattr(profile_module, "PROFILES", loaded)
+    assert set(profiles()) == {"pypsa-eur", "pypsa-earth"}
     assert resolve_workflow_selection("pypsa-earth", None) == (
         "https://github.com/pypsa-meets-earth/pypsa-earth",
         "abc123",
     )
 
 
-def test_load_profiles_rejects_a_stem_that_differs_from_the_id(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "other.yaml").write_text(PACKAGED_EUR.read_text())
-    with pytest.raises(ValueError, match="expected 'other'"):
-        load_profiles(tmp_path)
+def _profiles_of(root: Path) -> dict[str, profile_module.WorkflowProfile]:
+    """`profiles()` with settings pointed at `root`, a URL default so boot passes."""
+    install_overrides(knowledge_dir=str(root), default_workflow="https://x.org/w.git")
+    return profiles()
 
 
-def test_load_profiles_rejects_an_unknown_field(tmp_path: Path) -> None:
-    (tmp_path / "pypsa-eur.yaml").write_text(PACKAGED_EUR.read_text() + "bogus: 1\n")
-    with pytest.raises(ValueError, match="bogus"):
-        load_profiles(tmp_path)
+def test_a_manifest_with_an_unknown_field_refuses_to_load(tmp_path: Path) -> None:
+    root = _registry_with_malformed(
+        tmp_path, "display_name: Alpha", "bogus: 1\ndisplay_name: Alpha"
+    )
+
+    with pytest.raises(KnowledgeError, match="bogus"):
+        _profiles_of(root)
 
 
 @pytest.mark.parametrize("code", ["eur", "EU", "EURO", "E1R", ""])
-def test_load_profiles_rejects_a_malformed_currency(tmp_path: Path, code: str) -> None:
-    text = PACKAGED_EUR.read_text().replace("currency: EUR", f"currency: '{code}'")
-    (tmp_path / "pypsa-eur.yaml").write_text(text)
-    with pytest.raises(ValueError, match="currency"):
-        load_profiles(tmp_path)
+def test_a_manifest_with_a_malformed_currency_refuses_to_load(
+    tmp_path: Path, code: str
+) -> None:
+    root = _registry_with_malformed(tmp_path, "currency: EUR", f"currency: '{code}'")
+
+    with pytest.raises(KnowledgeError, match="currency"):
+        _profiles_of(root)
 
 
-def test_load_profiles_rejects_malformed_yaml(tmp_path: Path) -> None:
-    (tmp_path / "pypsa-eur.yaml").write_text("id: [unclosed\n")
-    with pytest.raises(ValueError, match=r"pypsa-eur\.yaml"):
-        load_profiles(tmp_path)
+def test_a_manifest_with_malformed_yaml_refuses_to_load(tmp_path: Path) -> None:
+    root = _registry_with_malformed(tmp_path, "id: alpha", "id: [unclosed")
+
+    with pytest.raises(KnowledgeError, match=r"alpha/model\.yaml"):
+        _profiles_of(root)
+
+
+def test_a_manifest_in_the_wrong_directory_refuses_to_load(tmp_path: Path) -> None:
+    root = tmp_path / "kb"
+    shutil.copytree(FIXTURE_TREE, root)
+    (root / "models" / "alpha").rename(root / "models" / "other")
+
+    with pytest.raises(KnowledgeError, match="expected 'other'"):
+        _profiles_of(root)
+
+
+def test_a_manifest_without_the_vocabulary_fields_loads_empty() -> None:
+    doc = yaml.safe_load(PACKAGED_EUR.read_text())
+    del doc["workflow"]["specs"]["sectors"], doc["workflow"]["specs"]["config_paths"]
+
+    loaded = profile_from_manifest(Manifest.model_validate(doc))
+
+    assert loaded.specs.sectors == ()
+    assert loaded.specs.config_paths == {}
 
 
 def test_fixture_snakemake_matches_the_pypsa_eur_pin() -> None:
@@ -224,17 +268,6 @@ def test_packaged_profile_carries_the_specs_vocabulary() -> None:
     }
 
 
-def test_a_profile_without_the_vocabulary_fields_loads_empty(tmp_path: Path) -> None:
-    doc = yaml.safe_load(PACKAGED_EUR.read_text())
-    del doc["specs"]["sectors"], doc["specs"]["config_paths"]
-    (tmp_path / "pypsa-eur.yaml").write_text(yaml.safe_dump(doc))
-
-    loaded = load_profiles(tmp_path)["pypsa-eur"]
-
-    assert loaded.specs.sectors == ()
-    assert loaded.specs.config_paths == {}
-
-
 def test_sectors_without_a_sectors_config_path_are_rejected() -> None:
     with pytest.raises(ValueError, match="config_paths"):
         SpecsRules(keys=("sectors",), sectors=("heating",))
@@ -246,9 +279,12 @@ def test_sectors_without_a_sectors_config_path_are_rejected() -> None:
         )
 
 
-@pytest.mark.parametrize("profile_id", sorted(PROFILES))
+@pytest.mark.parametrize("profile_id", Registry.open(default_root()).ids())
 def test_specs_config_paths_exist_in_the_workflow(profile_id: str) -> None:
-    profile = PROFILES[profile_id]
+    _check_specs_paths(profiles()[profile_id])
+
+
+def _check_specs_paths(profile: profile_module.WorkflowProfile) -> None:
     root = REPO_ROOT / "workflows" / profile.id
     schema_file = profile.config.schema_file
     if schema_file is None or not (root / schema_file).is_file():
@@ -271,16 +307,13 @@ def test_specs_config_paths_exist_in_the_workflow(profile_id: str) -> None:
         )
 
 
-def test_specs_drift_test_skips_without_a_schema_file(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    eur = PROFILES["pypsa-eur"]
+def test_specs_drift_test_skips_without_a_schema_file() -> None:
+    eur = profiles()["pypsa-eur"]
     bare = eur.model_copy(
         update={"config": eur.config.model_copy(update={"schema_file": None})}
     )
-    monkeypatch.setitem(PROFILES, "pypsa-eur", bare)
     with pytest.raises(pytest.skip.Exception):
-        test_specs_config_paths_exist_in_the_workflow("pypsa-eur")
+        _check_specs_paths(bare)
 
 
 @pytest.mark.parametrize(
@@ -294,7 +327,7 @@ def test_specs_drift_test_skips_without_a_schema_file(
 def test_result_pattern_matches_solved_paths(
     path: str, run_dir: str | None, horizon: str
 ) -> None:
-    pattern = result_pattern(PROFILES["pypsa-eur"])
+    pattern = result_pattern(profiles()["pypsa-eur"])
     assert pattern is not None
     match = pattern.fullmatch(path)
     assert match is not None
@@ -303,19 +336,19 @@ def test_result_pattern_matches_solved_paths(
 
 
 def test_result_pattern_rejects_intermediates() -> None:
-    pattern = result_pattern(PROFILES["pypsa-eur"])
+    pattern = result_pattern(profiles()["pypsa-eur"])
     assert pattern is not None
     assert pattern.fullmatch("resources/networks/composed_2030.nc") is None
 
 
 def test_result_pattern_is_none_without_a_solved_entry() -> None:
-    profile = PROFILES["pypsa-eur"]
+    profile = profiles()["pypsa-eur"]
     run = profile.run.model_copy(update={"verify": {"prepared": "a/{run_dir}b.nc"}})
     assert result_pattern(profile.model_copy(update={"run": run})) is None
 
 
 def test_result_pattern_turns_other_placeholders_into_wildcards() -> None:
-    profile = PROFILES["pypsa-eur"]
+    profile = profiles()["pypsa-eur"]
     run = profile.run.model_copy(
         update={"verify": {"solved": "r.s/{scenario.name}/x_{planning_horizons}.nc"}}
     )
