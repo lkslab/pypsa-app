@@ -27,6 +27,7 @@ from runner.transports.slurm_envs import (
     install_srun_args,
 )
 from runner.transports.slurm_ssh import ProfileError, ProfileResources
+from tests.support.slurm_shim import write_slurm_profile
 from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
@@ -45,6 +46,10 @@ needs_download_tools = pytest.mark.skipif(
     shutil.which("curl") is None or shutil.which("tar") is None,
     reason="curl and tar are required",
 )
+
+
+def _ssh_calls(rig: EnvRig) -> list[str]:
+    return [x for x in rig.calls.read_text().splitlines() if x.startswith("ssh ")]
 
 
 async def test_ensure_env_first_install_runs_one_srun_and_marks_ready(
@@ -109,6 +114,83 @@ async def test_ensure_env_second_call_makes_no_srun(
     second = await envs.ensure_env(str(rig.workdir))
 
     assert first == second
+    assert len(rig.sruns) == 1
+
+
+async def test_ensure_env_on_a_ready_env_costs_one_ssh_command(
+    make_envs: Callable[..., RemoteEnvStore], rig: EnvRig
+) -> None:
+    rig.place_pixi()
+    envs = make_envs()
+    await envs.ensure_env(str(rig.workdir))
+    before = len(_ssh_calls(rig))
+
+    await envs.ensure_env(str(rig.workdir))
+
+    (added,) = _ssh_calls(rig)[before:]
+    assert "snakemake/" not in added
+    assert not added.startswith("ssh PIXI=")
+
+
+async def test_ensure_env_a_fresh_store_over_the_same_transport_probes_again(
+    make_transport: Callable[..., SlurmSshTransport], rig: EnvRig
+) -> None:
+    rig.place_pixi()
+    transport = make_transport()
+    await RemoteEnvStore(transport).ensure_env(str(rig.workdir))
+    before = len(_ssh_calls(rig))
+
+    await RemoteEnvStore(transport).ensure_env(str(rig.workdir))
+
+    added = _ssh_calls(rig)[before:]
+    assert len([c for c in added if "snakemake/" in c]) == 1
+    assert len([c for c in added if c.startswith("ssh PIXI=")]) == 1
+
+
+async def test_ensure_env_retries_a_bootstrap_after_a_transport_failure(
+    make_transport: Callable[..., SlurmSshTransport],
+    rig: EnvRig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig.place_pixi()
+    transport = make_transport()
+    envs = RemoteEnvStore(transport)
+    real = transport._session.run
+    failed: list[str] = []
+
+    async def run(command: str, **kwargs: object) -> object:
+        if "WANT_VERSION" in command and not failed:
+            failed.append(command)
+            msg = "ssh timed out after 600s"
+            raise TransportError(msg)
+        return await real(command, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(transport._session, "run", run)
+
+    with pytest.raises(TransportError, match="ssh timed out"):
+        await envs.ensure_env(str(rig.workdir))
+    before = len(_ssh_calls(rig))
+
+    await envs.ensure_env(str(rig.workdir))
+
+    added = _ssh_calls(rig)[before:]
+    assert len([c for c in added if c.startswith("ssh PIXI=")]) == 1
+    assert (rig.env_dir / "ready").exists()
+
+
+async def test_ensure_env_resolves_a_profile_that_appears_after_a_miss(
+    make_envs: Callable[..., RemoteEnvStore], rig: EnvRig
+) -> None:
+    rig.place_pixi()
+    envs = make_envs(profile="late")
+
+    with pytest.raises(ProfileError):
+        await envs.ensure_env(str(rig.workdir))
+    assert rig.sruns == []
+
+    write_slurm_profile(rig.tmp / "xdg", name="late")
+    await envs.ensure_env(str(rig.workdir))
+
     assert len(rig.sruns) == 1
 
 
@@ -361,10 +443,6 @@ async def test_ensure_env_a_missing_profile_raises_before_any_srun(
 
     assert rig.sruns == []
     assert not rig.env_dir.exists()
-
-
-def _ssh_calls(rig: EnvRig) -> list[str]:
-    return [x for x in rig.calls.read_text().splitlines() if x.startswith("ssh ")]
 
 
 async def test_ensure_env_bounds_the_remote_install_with_timeout(

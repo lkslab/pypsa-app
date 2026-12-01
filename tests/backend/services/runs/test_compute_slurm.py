@@ -333,6 +333,22 @@ async def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
     assert not stale.exists()
 
 
+async def test_create_on_the_slurm_backend_probes_the_profile_and_pixi_once(
+    tmp_path: Path, shim_dir: Path, workdir: Path
+) -> None:
+    _fake_pixi(tmp_path)
+    spec = _spec(tmp_path)
+    backend = slurm_backend(slurm_transport(spec), spec)
+
+    await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    await backend.cancel(JOB_ID, str(workdir))
+
+    calls = (shim_dir / "calls.log").read_text().splitlines()
+    ssh = [line for line in calls if line.startswith("ssh ")]
+    assert len([line for line in ssh if "snakemake/" in line]) == 1
+    assert len([line for line in ssh if line.startswith("ssh PIXI=")]) == 1
+
+
 async def test_create_without_a_profile_refuses_422_and_pushes_nothing(
     tmp_path: Path,
     shim_dir: Path,

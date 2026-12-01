@@ -102,7 +102,11 @@ fi
 
 
 class RemoteEnvStore:
-    """The `envs/<hash>` layout under the remote root, one install per lock hash."""
+    """The `envs/<hash>` layout under the remote root, one install per lock hash.
+
+    A successful profile or pixi probe is remembered for the store's lifetime; a
+    failed one is probed again on the next call.
+    """
 
     def __init__(
         self,
@@ -118,12 +122,21 @@ class RemoteEnvStore:
         self._install_timeout = install_timeout
         self._pixi_version = pixi_version
         self._release_base = release_base
+        self._resources: ProfileResources | None = None
+        self._pixi_ready = False
 
     async def pixi_path(self) -> str:
         """Where the bootstrapped pixi lives on the cluster."""
         return f"{await self._transport.remote_root()}/.pixi/bin/pixi"
 
+    async def _profile(self) -> ProfileResources:
+        if self._resources is None:
+            self._resources = await self._transport.resolve_profile()
+        return self._resources
+
     async def _bootstrap_pixi(self) -> None:
+        if self._pixi_ready:
+            return
         msg = REASON_PIXI_BOOTSTRAP_FAILED.format(version=self._pixi_version)
         # An ssh failure or timeout raises `TransportError`, which is retried.
         result = await self._transport.session.run(
@@ -136,6 +149,7 @@ class RemoteEnvStore:
         if result.exit_status != 0:
             logger.warning("pixi bootstrap failed: %s", result.stderr.strip())
             raise EnvInstallError(msg)
+        self._pixi_ready = True
 
     async def ensure_env(self, workdir: str) -> EnvRef:
         """The environment for `workdir`'s lock files, installed once per hash."""
@@ -143,7 +157,7 @@ class RemoteEnvStore:
         if snap is None:
             raise NoLockfileError(REASON_NO_LOCKFILE)
         digest = snap.digest
-        resources = await self._transport.resolve_profile()
+        resources = await self._profile()
         await self._bootstrap_pixi()
         envs = f"{await self._transport.remote_root()}/envs"
         env_dir = f"{envs}/{digest}"
