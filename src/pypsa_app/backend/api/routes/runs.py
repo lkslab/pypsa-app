@@ -90,7 +90,7 @@ async def create_run(
             "backend": backend.name,
         },
     )
-    return run_response(run, access)
+    return run_response(db, run, access)
 
 
 @router.get("/")
@@ -113,7 +113,7 @@ def get_run(
     monitored = auth.model.id in armed_subject_ids(
         db, user=user, subject_ids=[auth.model.id]
     )
-    return run_response(auth.model, auth.access, monitored=monitored)
+    return run_response(db, auth.model, auth.access, monitored=monitored)
 
 
 @router.get("/{run_id}/jobs")

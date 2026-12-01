@@ -1,14 +1,13 @@
 """Run routes: detail payload, list shape, monitored flags and list visibility."""
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.database import get_engine
 from pypsa_app.backend.models import (
     AgentSession,
     ComputeBackendRow,
@@ -17,6 +16,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Run,
     RunJob,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
     User,
@@ -27,6 +27,7 @@ from tests.backend.api.routes.runs.helpers import (
     _add_hpc_backend,
     add_pinned_project,
     add_run,
+    captured_statements,
 )
 from tests.support.study import study_of
 from tests.support.users import (
@@ -69,6 +70,108 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
     assert "owner" not in body
     assert body["backend"]["name"] == "local"
     assert "networks" not in body
+
+
+_FINISH = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+def _failed_job(
+    run: Run, jobid: int, finished_at: datetime | None, **fields: object
+) -> RunJob:
+    return RunJob(
+        run_id=run.id,
+        snakemake_job_id=jobid,
+        rule=f"rule_{jobid}",
+        status=RunJobStatus.FAILED,
+        finished_at=finished_at,
+        error_message=f"error {jobid}",
+        **fields,
+    )
+
+
+def test_get_run_failed_job_is_the_null_finish_one_over_set_finishes(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project, status=RunStatus.FAILED)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="done",
+            status=RunJobStatus.COMPLETED,
+            finished_at=None,
+        )
+    )
+    db.add(_failed_job(run, 2, _FINISH))
+    db.add(_failed_job(run, 3, _FINISH))
+    db.add(
+        _failed_job(
+            run,
+            4,
+            None,
+            wildcards={"clusters": "37"},
+            traceback="Traceback ...",
+            log_path="logs/rule_4.log",
+            scheduler_job_id="991",
+            cause_class=RunJobCauseClass.RESOURCE_KILL,
+            cause="oom",
+        )
+    )
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["failed_job"] == {
+        "snakemake_job_id": 4,
+        "rule": "rule_4",
+        "wildcards": {"clusters": "37"},
+        "error_message": "error 4",
+        "traceback": "Traceback ...",
+        "log_path": "logs/rule_4.log",
+        "scheduler_job_id": "991",
+        "cause_class": "resource-kill",
+        "cause": "oom",
+    }
+
+
+def test_get_run_failed_job_breaks_equal_finishes_by_lowest_job_id(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project, status=RunStatus.FAILED)
+    db.add(_failed_job(run, 7, _FINISH))
+    db.add(_failed_job(run, 3, _FINISH))
+    db.add(_failed_job(run, 5, _FINISH.replace(hour=13)))
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    failed_job = res.json()["failed_job"]
+    assert failed_job["snakemake_job_id"] == 3
+    assert failed_job["error_message"] == "error 3"
+
+
+def test_get_run_failed_job_is_null_without_a_failed_job(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="done",
+            status=RunJobStatus.COMPLETED,
+        )
+    )
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["failed_job"] is None
 
 
 def test_a_plain_run_has_no_study_id_and_a_study_run_carries_its_study(
@@ -355,21 +458,60 @@ def test_list_does_not_query_jobs_or_networks_per_row(
         )
     db.commit()
 
-    statements: list[str] = []
-
-    def _capture(conn, cursor, statement, parameters, context, executemany) -> None:
-        statements.append(statement)
-
-    engine = get_engine()
-    event.listen(engine, "before_cursor_execute", _capture)
-    try:
+    with captured_statements() as statements:
         res = TestClient(app).get("/runs/")
-    finally:
-        event.remove(engine, "before_cursor_execute", _capture)
 
     assert res.status_code == 200
     assert [r["id"] for r in res.json()["data"]] == [str(run.id)]
-    assert not any("run_jobs" in s for s in statements)
+    assert statements.touching("run_jobs") == []
+
+
+def _run_with_job_rows(db: Session, status: RunStatus = RunStatus.FAILED) -> Run:
+    run = add_run(db, add_project(db, admin_user(db)), status=status)
+    for jobid in range(5):
+        db.add(
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=jobid,
+                rule="solve_network",
+                status=RunJobStatus.FAILED if jobid == 2 else RunJobStatus.COMPLETED,
+            )
+        )
+    db.commit()
+    return run
+
+
+@pytest.mark.parametrize("suffix", ["", "/jobs"])
+def test_detail_and_jobs_read_the_job_rows_once(
+    app: FastAPI, db: Session, suffix: str
+) -> None:
+    run = _run_with_job_rows(db)
+
+    with captured_statements() as statements:
+        res = TestClient(app).get(f"/runs/{run.id}{suffix}")
+
+    assert res.status_code == 200
+    assert len(statements.touching("run_jobs")) == 1
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        ("get", "/config"),
+        ("get", "/config/deviations"),
+        ("get", "/logs"),
+    ],
+)
+def test_run_routes_that_need_no_job_rows_read_none(
+    app: FastAPI, db: Session, method: str, suffix: str
+) -> None:
+    """Config 404s here (no snapshot), which is enough: the run is loaded first."""
+    run = _run_with_job_rows(db)
+
+    with captured_statements() as statements:
+        TestClient(app).request(method.upper(), f"/runs/{run.id}{suffix}")
+
+    assert statements.touching("run_jobs") == []
 
 
 def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> None:

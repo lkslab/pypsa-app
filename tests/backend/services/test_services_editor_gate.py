@@ -462,7 +462,7 @@ READS: dict[str, Call] = {
     "document.report_list_item": lambda s, a: report_service.report_list_item(
         s.report, a
     ),
-    "queries.run_response": lambda s, a: run_response(s.stored_run(), a),
+    "queries.run_response": lambda s, a: run_response(s.db, s.stored_run(), a),
     "queries.run_summary": lambda s, a: run_summary(s.stored_run(), a),
     "records.network_detail": lambda s, a: records.network_detail(s.db, a, "n.record"),
     "document.project_reports": lambda s, a: report_service.project_reports(s.db, a),

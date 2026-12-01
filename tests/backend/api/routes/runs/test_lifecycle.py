@@ -27,6 +27,7 @@ from tests.backend.api.routes.runs.helpers import (
     _add_hpc_backend,
     add_local_backend,
     add_run,
+    captured_statements,
 )
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.log_polls import LogPolls
@@ -233,6 +234,18 @@ def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None
     assert run.completed_at is not None
 
 
+def test_cancel_reads_no_job_rows(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_non_terminal_local_run(app, db, project)
+    _add_job_rows(db, run.id, 5)
+
+    with captured_statements() as statements:
+        res = TestClient(app).post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 200
+    assert statements.touching("run_jobs") == []
+
+
 def test_cancel_of_a_claimed_run_sets_the_flag_and_reports_cancelling(
     app: FastAPI, db: Session
 ) -> None:
@@ -379,6 +392,58 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
         assert s.get(Run, run_id) is None
         assert s.scalars(select(RunJob).where(RunJob.run_id == run_id)).all() == []
     assert not storage_dir.exists()
+
+
+def _add_job_rows(db: Session, run_id: uuid.UUID, count: int) -> None:
+    for jobid in range(count):
+        db.add(
+            RunJob(
+                run_id=run_id,
+                snakemake_job_id=jobid,
+                rule="solve",
+                status=RunJobStatus.FAILED if jobid == 0 else RunJobStatus.COMPLETED,
+            )
+        )
+    db.commit()
+
+
+def _job_row_count(run_id: uuid.UUID) -> int:
+    with new_session() as s:
+        return len(s.scalars(select(RunJob).where(RunJob.run_id == run_id)).all())
+
+
+def test_delete_of_a_terminal_run_with_many_job_rows_leaves_none(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    run_id = run.id
+    _add_job_rows(db, run_id, 20)
+    assert _job_row_count(run_id) == 20
+
+    with captured_statements() as statements:
+        res = TestClient(app).delete(f"/runs/{run_id}")
+
+    assert res.status_code == 200
+    # The rows go through the schema's ON DELETE CASCADE, not one ORM DELETE each.
+    assert statements.touching("run_jobs") == []
+    assert _job_row_count(run_id) == 0
+
+
+def test_delete_of_an_active_run_with_job_rows_leaves_none(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_non_terminal_local_run(app, db, project)
+    run_id = run.id
+    _add_job_rows(db, run_id, 5)
+
+    res = TestClient(app).delete(f"/runs/{run_id}")
+
+    assert res.status_code == 200
+    with new_session() as s:
+        assert s.get(Run, run_id) is None
+    assert _job_row_count(run_id) == 0
 
 
 def test_run_and_jobs_bodies_carry_the_cause_fields(app: FastAPI, db: Session) -> None:

@@ -33,7 +33,7 @@ from pypsa_app.backend.services.runs.record import (
     FailedJobLogs,
     _EventProjector,
     apply_events,
-    failed_job_of,
+    earliest_failed_job,
     failed_jobs_of,
     job_rows,
     rule_aggregates,
@@ -436,7 +436,7 @@ class TestFailedJobLogs:
 
 
 class TestFailedJobsOf:
-    def test_orders_by_finish_then_job_id_and_matches_failed_job_of(
+    def test_orders_by_finish_then_job_id_and_matches_earliest_failed_job(
         self, db: Session
     ) -> None:
         run = _run(db)
@@ -452,7 +452,7 @@ class TestFailedJobsOf:
         run = _reload(db, run)
         failed = failed_jobs_of(run)
         assert [job.snakemake_job_id for job in failed] == [2, 1, 3]
-        assert failed[0] is failed_job_of(run)
+        assert failed[0] is earliest_failed_job(db, run.id)
 
 
 class TestApplyEventsJobStartedRacesJobInfo:
@@ -966,7 +966,7 @@ class TestUpstreamIds:
         assert upstream_ids([_edge_job(1)]) == {1: []}
 
 
-class TestFailedJobOf:
+class TestEarliestFailedJob:
     def test_picks_the_earliest_failure(self, db: Session) -> None:
         run = _run(db)
         events = [
@@ -978,11 +978,45 @@ class TestFailedJobOf:
         apply_events(db, run, events)
         db.commit()
 
-        run = _reload(db, run)
-        failed = failed_job_of(run)
+        failed = earliest_failed_job(db, run.id)
         assert failed is not None
         assert failed.snakemake_job_id == 1
         assert failed.error_message == "first"
+
+    def test_a_null_finish_sorts_first(self, db: Session) -> None:
+        run = _run(db)
+        db.add(
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=1,
+                rule="a",
+                status=RunJobStatus.FAILED,
+                finished_at=TS,
+            )
+        )
+        db.add(
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=2,
+                rule="b",
+                status=RunJobStatus.FAILED,
+                finished_at=None,
+            )
+        )
+        db.commit()
+
+        run = _reload(db, run)
+        failed = earliest_failed_job(db, run.id)
+        assert failed is not None
+        assert failed.snakemake_job_id == 2
+        assert failed is failed_jobs_of(run)[0]
+
+    def test_returns_none_without_a_failed_job(self, db: Session) -> None:
+        run = _run(db)
+        apply_events(db, run, [job_info(1), job_finished(1, ts=T1)])
+        db.commit()
+
+        assert earliest_failed_job(db, run.id) is None
 
 
 class TestDeletingRunDeletesJobRows:
