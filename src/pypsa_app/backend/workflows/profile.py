@@ -3,7 +3,7 @@
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +17,9 @@ from knowledge import (
     SpecsRules,
 )
 from pypsa_app.backend.settings import settings
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.models import Project
 
 
 class _Frozen(BaseModel):
@@ -36,13 +39,6 @@ class WorkflowProfile(_Frozen):
     config: ConfigLayout = GENERIC_CONFIG
     run: RunTemplates
     specs: SpecsRules
-
-
-class ResolvedWorkflow(NamedTuple):
-    """A workflow url's model id and, when curated, its profile."""
-
-    model_id: str | None
-    profile: WorkflowProfile | None
 
 
 def profile_from_manifest(manifest: Manifest) -> WorkflowProfile:
@@ -72,43 +68,21 @@ def profiles() -> dict[str, WorkflowProfile]:
     return _load(settings.knowledge_path)
 
 
-def knowledge_for(profile: WorkflowProfile | None) -> Knowledge | None:
-    """The composed knowledge handle of `profile`'s model, `None` without a profile."""
-    if profile is None:
+def knowledge_for(model_id: str | None) -> Knowledge:
+    """The knowledge handle of `model_id`, general-only without an id."""
+    return Registry.open(settings.knowledge_path).knowledge(model_id)
+
+
+def profile_for_project(project: "Project") -> WorkflowProfile | None:
+    """The profile of the project's bound model, `None` for an unbound project."""
+    if project.model_id is None:
         return None
-    return Registry.open(settings.knowledge_path).knowledge(profile.id)
+    return get_profile(project.model_id)
 
 
 def get_profile(model_id: str) -> WorkflowProfile | None:
     """The profile for `model_id`, or `None` if it isn't a curated model."""
     return profiles().get(model_id)
-
-
-def model_id_for_url(url: str | None) -> str | None:
-    """`url`'s repo basename, lowercased, `.git` stripped, any owner.
-
-    Takes https and scp-like (`git@host:owner/repo.git`) forms.
-    """
-    if not url:
-        return None
-    name = re.split(r"[/:]", url.strip().rstrip("/"))[-1]
-    return name.removesuffix(".git").lower() or None
-
-
-def resolve_workflow(url: str | None) -> ResolvedWorkflow:
-    """The model id `url` names and its profile, when one is curated."""
-    model_id = model_id_for_url(url)
-    return ResolvedWorkflow(model_id, get_profile(model_id) if model_id else None)
-
-
-def profile_for_url(url: str | None) -> WorkflowProfile | None:
-    """The profile whose id is `url`'s repo basename, if any."""
-    return resolve_workflow(url).profile
-
-
-def supported_ids() -> list[str]:
-    """Every curated model id, for a 422 "unsupported model" message."""
-    return list(profiles())
 
 
 _PLACEHOLDER = re.compile(r"\{([^{}]+)\}")

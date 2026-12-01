@@ -52,7 +52,9 @@ export function ListShell({
             {description && <p className="text-sm text-muted-foreground">{description}</p>}
           </div>
           {actions && (
-            <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
+            <div className="flex flex-wrap items-center justify-start gap-2 md:justify-end">
+              {actions}
+            </div>
           )}
         </div>
         {children}

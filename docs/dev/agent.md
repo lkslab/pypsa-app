@@ -95,7 +95,7 @@ stay typed. Each current family stands on at least one leg:
 | `reports` | always | Reliability-critical structured ops, with an `updated_at` token guarding concurrent edits, and a ref the UI renders. |
 | `charts` | always | UI parts: the result adds chart and chart-ref parts the UI renders (`create_chart` a chart, `place_charts` one chart-ref card per placed entry). The prose lists the presets from `services/charts/presets.py`. A `place_charts` item may be an entry item, `{"entry": <catalogue slug or board row id>}`: it points at a figure already on the board, answers `existing=True` and renders nothing; a hidden catalogue slot is restored by deleting its hide row; an undrawn slug or unknown id refuses the whole batch. |
 | `networks` | always | Auth boundary and ref strings the UI renders. |
-| `knowledge` | the turn carries a knowledge handle (a profiled workflow with a model and the tree present) | Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. `get_input_figures` reads the `inputs/*.yaml` cards (`Knowledge.input_files()`): per-file entries with a draw query, which no other card kind holds, fetched on demand so turns that never draw inputs pay no prompt. |
+| `knowledge` | the turn carries a knowledge handle (always, general-only when the project is bound to no model) | `list_models` lists the registry (the same `ModelSummary` rows as `GET /api/v1/models`). Without a model the card index and `list_topics` read the general tree, uncovered cards return their concept with a note, and `get_data_quality` and `get_input_figures` error. Reliability-critical structured ops: the per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does not mount into the guest. `get_input_figures` reads the `inputs/*.yaml` cards (`Knowledge.input_files()`): per-file entries with a draw query, which no other card kind holds, fetched on demand so turns that never draw inputs pay no prompt. |
 | `policy` | the knowledge tree is present | Same as knowledge, over the country policy registry. |
 | `backends` | local mode | Auth boundary: it registers a cluster from an ssh alias through the backend service. |
 | `study` | the study skill is loaded; `submit_bundle` from pre-bundle, `close_study` at post-oracle | Reliability-critical structured ops over the study row. |
@@ -119,7 +119,8 @@ turn's model. Boot checks every name and id against the model catalogue and refu
 ## Knowledge base
 
 The knowledge base ships in the wheel as package data under `src/knowledge/base`, a registry root read
-in place at `settings.knowledge_path` by the worker alone; the api never opens it. `KNOWLEDGE_DIR`
+in place at `settings.knowledge_path`. The api reads the manifests (model listing, project creation,
+settings validation) and the worker reads the cards. `KNOWLEDGE_DIR`
 overrides the root, and a checkout's `src/knowledge/base` is the value to point it at; in containers it
 must be visible at the same path in `api` and `worker`. The policy tables are not part of it: they come
 from the `policy` extra (`policy-registry`, pinned to a git tag in `pyproject.toml`), and a bump
@@ -136,7 +137,9 @@ The registry holds `general/` and `models/`:
 when its tree is absent, and a registry that fails its checks raises at open. A session binds one
 model: the worker's `build_turn_input` opens the handle from the profile's id and puts it on the turn
 (`TurnDeps.knowledge`, with `TurnDeps.policy` beside it), and the study gate opens its own the same
-way. The `knowledge` tools show only when the turn carries a handle, the `policy` tools when the tree
+way. The project's `model_id` (bound at creation, from `ProjectCreate.model` or `default_model`, and
+fixed once cloned) is the one source: a project with none gets the general-only handle, and the
+topic tiles (`GET /agent/topics`) read the general tree with no project. The `knowledge` tools show only when the turn carries a handle, the `policy` tools when the tree
 is present. The app's workflow profiles load from the manifests, lazily and cached per root.
 
 `model.yaml` is a strict manifest: `schema: 1`, the identity (`id`, `display_name`, `status`), a `card`

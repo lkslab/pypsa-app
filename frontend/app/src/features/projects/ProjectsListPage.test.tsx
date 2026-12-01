@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { AppDialogs } from "@/shell"
 import { useDialogStore } from "@/stores/dialogs"
 import { useActiveSessions } from "@/features/assistant"
+import type { components } from "@/lib/api/schema"
 import {
   ME,
   renderApp,
@@ -67,6 +68,30 @@ const contents = {
   ],
 }
 
+const model = (id: string, display_name: string): components["schemas"]["ModelSummary"] => ({
+  id,
+  display_name,
+  status: "curated",
+  description: "",
+  repository: "https://example.org/repo",
+  documentation: null,
+  license: null,
+  model_class: "",
+  scope: "",
+  resolution: "",
+  sectors: [],
+  currency: "",
+  maintainers: [],
+  pinned_ref: "v1",
+  cards: 1,
+  scorecards: 0,
+})
+
+const MODELS: components["schemas"]["ModelListResponse"] = {
+  default_model: "alpha",
+  models: [model("alpha", "Alpha"), model("beta", "Beta")],
+}
+
 let http: FetchStub
 
 beforeEach(() => {
@@ -89,6 +114,7 @@ const setup = ({
     data: projects,
     meta: { total: projects.length, offset: 0, limit: 25, count: projects.length },
   })
+  http.route("/api/v1/models/", MODELS)
   http.route(`/api/v1/projects/${PROJECT_ID}`, project)
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, contents)
   http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
@@ -121,6 +147,7 @@ const location = () => screen.getByTestId("location").textContent
 describe("ProjectsListPage", () => {
   it("renders the server detail of a failed list through the boundary, and retry refetches", async () => {
     http.route("/api/v1/projects/", { detail: "Database unavailable" }, 500)
+    http.route("/api/v1/models/", MODELS)
     renderApp(<ProjectsListPage />, { stub: http, route: "/projects" })
     expect(await screen.findByText("Database unavailable")).toBeInTheDocument()
     // The page's own boundary caught it, so the header survives.
@@ -294,8 +321,26 @@ describe("ProjectsListPage new project launcher", () => {
     const post = apiRequests(http).find(
       (r) => r.method === "POST" && r.path === "/api/v1/projects/",
     )
-    expect(post?.body).toEqual({})
+    expect(post?.body).toEqual({ model: "alpha" })
     expect(useDialogStore.getState().open).toBeNull()
+  })
+
+  it("preselects the default model and sends the one picked", async () => {
+    setup()
+    await screen.findByText("Nordics 2040")
+    const select = await screen.findByRole("combobox", { name: "Model" })
+    await waitFor(() => expect(select).toHaveTextContent("Alpha"))
+
+    await userEvent.click(select)
+    await userEvent.click(await screen.findByRole("option", { name: "Beta" }))
+    http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
+    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+
+    await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
+    const post = apiRequests(http).find(
+      (r) => r.method === "POST" && r.path === "/api/v1/projects/",
+    )
+    expect(post?.body).toEqual({ model: "beta" })
   })
 
   it("creates only the project and never clones a workflow", async () => {

@@ -30,7 +30,7 @@ relative path. Cards are re-read on every call, with no cache.
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, get_args
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, get_args, overload
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -291,15 +291,29 @@ class Knowledge:
             key=lambda topic: topic.id,
         )
 
-    def topic(self, slug: str) -> tuple[Topic, TopicSection]:
-        """One topic card and the model's section of it."""
+    @overload
+    def topic(
+        self, slug: str, *, strict: Literal[True] = True
+    ) -> tuple[Topic, TopicSection]: ...
+    @overload
+    def topic(
+        self, slug: str, *, strict: bool
+    ) -> tuple[Topic, TopicSection | None]: ...
+    def topic(
+        self, slug: str, *, strict: bool = True
+    ) -> tuple[Topic, TopicSection | None]:
+        """One topic card and the model's section of it.
+
+        With `strict=False` an uncovered card returns a `None` section instead
+        of raising, an unknown id still raises.
+        """
         base = self.root / "general" / "topics"
         path = _first(base, base / f"{slug}.md")
         if path is None:
             msg = f"No topic '{slug}'; call list_topics"
             raise KnowledgeError(msg)
         topic = self._compose(Topic, path)
-        return topic, self._section(topic, topic.section)
+        return topic, self._section(topic, topic.section, strict=strict)
 
     def carriers(self) -> list[Carrier]:
         """Every general carrier composed, sorted by (book, id)."""
@@ -308,10 +322,25 @@ class Knowledge:
             key=lambda carrier: (carrier.book, carrier.id),
         )
 
+    @overload
     def carrier(
-        self, slug: str, book: CarrierBook | None = None
-    ) -> tuple[Carrier, CarrierSection]:
-        """One carrier card and the model's section, searching all books if no book."""
+        self,
+        slug: str,
+        book: CarrierBook | None = None,
+        *,
+        strict: Literal[True] = True,
+    ) -> tuple[Carrier, CarrierSection]: ...
+    @overload
+    def carrier(
+        self, slug: str, book: CarrierBook | None = None, *, strict: bool
+    ) -> tuple[Carrier, CarrierSection | None]: ...
+    def carrier(
+        self, slug: str, book: CarrierBook | None = None, *, strict: bool = True
+    ) -> tuple[Carrier, CarrierSection | None]:
+        """One carrier card and the model's section, searching all books if no book.
+
+        `strict=False` returns a `None` section for an uncovered card.
+        """
         base = self.root / "general" / "carriers"
         books = (
             CARRIER_BOOKS
@@ -322,7 +351,7 @@ class Knowledge:
             path = _first(base, base / candidate / f"{slug}.md")
             if path is not None:
                 carrier = self._compose(Carrier, path)
-                return carrier, self._section(carrier, carrier.section)
+                return carrier, self._section(carrier, carrier.section, strict=strict)
         where = f" in {book}" if book is not None else ""
         msg = f"No carrier '{slug}'{where}; call list_carriers"
         raise KnowledgeError(msg)
@@ -334,8 +363,18 @@ class Knowledge:
             key=lambda method: method.id,
         )
 
-    def method(self, slug: str) -> tuple[Method, MethodSection]:
-        """One method spec and the model's section."""
+    @overload
+    def method(
+        self, slug: str, *, strict: Literal[True] = True
+    ) -> tuple[Method, MethodSection]: ...
+    @overload
+    def method(
+        self, slug: str, *, strict: bool
+    ) -> tuple[Method, MethodSection | None]: ...
+    def method(
+        self, slug: str, *, strict: bool = True
+    ) -> tuple[Method, MethodSection | None]:
+        """One method spec and the model's section, `None` if uncovered, not strict."""
         base = self.root / "general" / "methods"
         path = _first(base, base / f"{slug}.md")
         if path is None:
@@ -344,7 +383,7 @@ class Knowledge:
             )
             raise KnowledgeError(msg)
         method = self._compose(Method, path)
-        return method, self._section(method, method.section)
+        return method, self._section(method, method.section, strict=strict)
 
     def input_cards(self) -> list[InputFigures]:
         """Every inputs card of the model, sorted by id."""
@@ -421,11 +460,23 @@ class Knowledge:
     def _glob(self, kind: str, nested: str = "") -> list[Path]:
         return sorted((self.root / "general" / kind).glob(f"{nested}*.md"))
 
+    @overload
     def _section[S: _Card](
-        self, card: Topic | Carrier | Method, section: S | None
-    ) -> S:
+        self,
+        card: Topic | Carrier | Method,
+        section: S | None,
+        *,
+        strict: Literal[True],
+    ) -> S: ...
+    @overload
+    def _section[S: _Card](
+        self, card: Topic | Carrier | Method, section: S | None, *, strict: bool
+    ) -> S | None: ...
+    def _section[S: _Card](
+        self, card: Topic | Carrier | Method, section: S | None, *, strict: bool
+    ) -> S | None:
         """`section` of `card`, or the error that stops the carry-over."""
-        if section is not None:
+        if section is not None or not strict:
             return section
         who = self.model or "model"
         if self.model is None:

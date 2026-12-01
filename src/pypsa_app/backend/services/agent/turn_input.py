@@ -47,8 +47,7 @@ from pypsa_app.backend.services.study.specs import specs_block
 from pypsa_app.backend.services.study.stage import session_stage
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
-from pypsa_app.backend.workflows.profile import knowledge_for, resolve_workflow
-from pypsa_app.backend.workflows.selection import default_workflow_url
+from pypsa_app.backend.workflows.profile import knowledge_for, profile_for_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -186,14 +185,11 @@ def build_turn_input(
     project = db.get(Project, session.project_id)
     assert message.prompt_id is not None, "a queued turn always has a prompt"  # noqa: S101
     prompt_row = db.get(AgentMessage, message.prompt_id)
-    # Workflow and profile follow the requested url, like `effective_profile`; only
-    # the checkout-facing fields below wait for the landed clone.
-    requested_url = project.workflow_url if project is not None else None
-    workflow = resolve_workflow(requested_url or default_workflow_url())
+    # Only the checkout-facing fields below wait for the landed clone.
     workflow_url = (
-        requested_url if project is not None and has_workflow(project) else None
+        project.workflow_url if project is not None and has_workflow(project) else None
     )
-    profile = workflow.profile
+    profile = profile_for_project(project) if project is not None else None
     exec_config = exec_payload()
     study = open_study_of(db, session.id)
     return TurnInput(
@@ -213,8 +209,7 @@ def build_turn_input(
             {
                 "project_id": str(session.project_id),
                 "workflow_url": workflow_url,
-                "workflow_model": (workflow.model_id if workflow_url else None),
-                "profiled": workflow_url is not None and profile is not None,
+                "model_id": project.model_id if project is not None else None,
                 "workdir": str(project_dir(project)) if project is not None else "",
                 "networks": networks,
                 "stage": session_stage(db, session),
@@ -225,7 +220,7 @@ def build_turn_input(
                 ),
             }
         ),
-        knowledge=knowledge_for(profile),
+        knowledge=knowledge_for(project.model_id if project is not None else None),
         policy=Policy.open(registry_root()),
         backends=[
             BackendInfo.model_validate(b) for b in backends_payload(db, session.user_id)

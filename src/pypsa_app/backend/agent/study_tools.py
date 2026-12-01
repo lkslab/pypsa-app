@@ -15,8 +15,8 @@ from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.agent.turn_sink import MonitorsChanged
-from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study import asks, edit
+from pypsa_app.backend.workflows.profile import profile_for_project
 
 toolset: FunctionToolset[TurnDeps] = FunctionToolset(id="study")
 
@@ -203,7 +203,7 @@ async def ask(ctx: RunContext[TurnDeps], questions: list[QuestionDraft]) -> AskP
         raise ModelRetry(msg)
     profile = await calls.call(
         ctx.deps,
-        lambda _db, access: effective_profile(access.project),
+        lambda _db, access: profile_for_project(access.project),
         action="ask",
         write=False,
     )

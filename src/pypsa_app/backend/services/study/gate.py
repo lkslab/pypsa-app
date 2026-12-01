@@ -17,14 +17,13 @@ from pydantic import ValidationError
 
 from knowledge import GENERIC_CONFIG
 from pypsa_app.backend.schemas.study import Bundle, Verdict
-from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.bundle import check_bundle
 from pypsa_app.backend.services.study.checks.config_static import grep_consumers
 from pypsa_app.backend.services.study.lifecycle import prior_run_ids
 from pypsa_app.backend.services.study.specs import check_specs
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workflows.config import first_present
-from pypsa_app.backend.workflows.profile import knowledge_for, resolve_workflow
+from pypsa_app.backend.workflows.profile import knowledge_for, profile_for_project
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -130,15 +129,15 @@ def _parse(draft: Any) -> tuple[Bundle | None, Verdict]:
 def gate(db: Session, study: Study, project: Project) -> Gated:
     """Every check a draft must pass before it can be submitted. Writes nothing."""
     bundle, verdict = _parse(study.bundle)
-    profile = effective_profile(project)
+    profile = profile_for_project(project)
     if bundle is None:
         return Gated(None, profile, verdict)
 
-    model_id = resolve_workflow(project.workflow_url).model_id
-    if model_id is not None and model_id != bundle.model:
+    if project.model_id is not None and project.model_id != bundle.model:
         verdict.fail(
             "model-mismatch",
-            f"bundle model '{bundle.model}' but the project's workflow is '{model_id}'",
+            f"bundle model '{bundle.model}' but the project's model is "
+            f"'{project.model_id}'",
         )
 
     model_root = project_dir(project)
@@ -148,7 +147,7 @@ def gate(db: Session, study: Study, project: Project) -> Gated:
     )
     schema = _load_default_schema(model_root, layout, verdict)
     consumers = partial(grep_consumers, model_root) if model_root.is_dir() else None
-    cards = knowledge_for(profile)
+    cards = knowledge_for(project.model_id) if project.model_id is not None else None
 
     specs = study.specs or {}
     verdict.merge(

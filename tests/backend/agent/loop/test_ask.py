@@ -11,7 +11,6 @@ from pypsa_app.backend.schemas.turn import RecordedEntry
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_sink import History, NewPart
 from pypsa_app.backend.services.study.specs import required_keys
-from pypsa_app.backend.workflows.selection import profile_for_project_url
 from tests.backend.agent.loop.helpers import (
     _created,
     _exec_request,
@@ -42,7 +41,8 @@ def _output_names(info: AgentInfo) -> set[str]:
 
 
 def _profile_keys() -> tuple[str, ...]:
-    return required_keys(profile_for_project_url(None))
+    """The keys of the test project, which has no model bound."""
+    return required_keys(None)
 
 
 async def test_ask_ends_the_turn_with_one_ask_part(

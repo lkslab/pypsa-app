@@ -95,7 +95,7 @@ COPY --chown=appuser:appuser alembic.ini ./
 # The image must never ship without the SPA or the packaged knowledge base and
 # policy registry; fail the build if any is missing.
 RUN test -f /app/src/pypsa_app/backend/static/app/index.html \
-    && /app/.venv/bin/python -c "import knowledge; assert (knowledge.default_root() / 'topics').is_dir(); assert knowledge.registry_root() is not None"
+    && /app/.venv/bin/python -c "import knowledge; assert (knowledge.default_root() / 'general' / 'topics').is_dir(); assert knowledge.registry_root() is not None"
 
 USER appuser
 

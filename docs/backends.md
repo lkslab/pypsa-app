@@ -211,9 +211,8 @@ hub.
 
 The app's built-in workflow profile (not the Snakemake profile above) declares the directories it
 retrieves into rather than versions (`data/` and `cutouts/` for pypsa-eur), and the
-cluster owns what lands there. The workflow is found by matching the basename of the
-workdir's `origin` remote against the profiles,
-so upstream and a fork both match.
+cluster owns what lands there. The roots come from the project's bound model, which the sync
+finds through the identity stamp in the workdir.
 
 - The pull excludes those roots outright, ahead of any `pull` allowlist, so a requested
   path cannot reach around them either.
@@ -224,7 +223,7 @@ so upstream and a fork both match.
   hub holds nothing under a root. A tracked file deleted on the hub therefore lingers on
   the cluster as an unused extra.
 
-A workdir whose `origin` matches no profile, or that has none, keeps the full
+An unstamped workdir, or one whose project is bound to no model, keeps the full
 round trip.
 
 ### `pull`

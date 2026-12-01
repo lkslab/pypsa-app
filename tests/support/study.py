@@ -201,7 +201,12 @@ def local_git_repo(tmp_path: Path) -> Path:
 def registered_project(
     db: Session, user: User, repo: Path, workflow_url: str = ALPHA_URL
 ) -> Project:
-    project = Project(name="p", path=str(repo), workflow_url=workflow_url)
+    project = Project(
+        name="p",
+        path=str(repo),
+        workflow_url=workflow_url,
+        model_id="alpha" if workflow_url == ALPHA_URL else None,
+    )
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()

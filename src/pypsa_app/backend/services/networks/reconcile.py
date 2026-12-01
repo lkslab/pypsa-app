@@ -50,7 +50,7 @@ from pypsa_app.backend.workdir.record import (
     is_network_source,
     read_stamp,
 )
-from pypsa_app.backend.workflows.selection import profile_for_project_url
+from pypsa_app.backend.workflows.profile import profile_for_project
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -294,7 +294,7 @@ def _convert_source(
     path = workdir_tree.resolve_workdir_file(project, rel)
     started = _started_ns(run)
     run_id = run.id if run and source.mtime_ns >= (started or 0) else None
-    profile = profile_for_project_url(project.workflow_url)
+    profile = profile_for_project(project)
     currency = profile.currency if profile else None
     try:
         convert_to_record(

@@ -428,6 +428,7 @@ async def test_registered_tool_names_are_pinned(
         "get_carrier",
         "get_data_quality",
         "get_input_figures",
+        "list_models",
         "get_method",
         "get_topic_card",
         "list_carriers",
@@ -485,21 +486,20 @@ def test_project_sentence_renders_no_checkout_without_a_workflow_url() -> None:
 def test_project_sentence_renders_the_unprofiled_paragraph(
     project: ProjectDirInfo,
 ) -> None:
-    project = project.model_copy(update={"workflow_model": "workflow"})
     deps = bare_deps(project=project)
 
     text = project_instructions(run_context(deps))
 
-    assert TREE.render("unprofiled", model="workflow") in text
+    assert TREE.render("unprofiled") in text
+    assert "bound to no registry model" in text
+    assert "do not apply" not in text
     assert "stage" not in text
 
 
 def test_project_sentence_omits_the_unprofiled_paragraph_when_profiled(
     project: ProjectDirInfo,
 ) -> None:
-    project = project.model_copy(
-        update={"workflow_model": "pypsa-eur", "profiled": True}
-    )
+    project = project.model_copy(update={"model_id": "pypsa-eur"})
 
     text = project_instructions(run_context(bare_deps(project=project)))
 

@@ -19,18 +19,20 @@ from collections.abc import Callable
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Protocol
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
-from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
 from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workdir.git import ls_files, origin_url
+from pypsa_app.backend.workdir.git import ls_files
 from pypsa_app.backend.workdir.layout import escape_pattern
 from pypsa_app.backend.workdir.manifest import store_links
+from pypsa_app.backend.workdir.paths import read_project_identity
 from pypsa_app.backend.workdir.record import RECORD_SUFFIX
-from pypsa_app.backend.workflows.profile import profile_for_url
+from pypsa_app.backend.workflows.profile import profile_for_project
 from runner.control import contained_path
 from runner.control import validate_job_id as _validate_job_id_format
 from runner.errors import TransportError
@@ -182,19 +184,24 @@ def require_valid_job_id(job_id: str) -> None:
 
 
 def retrieved_roots(workdir: str) -> tuple[str, ...]:
-    """The root-anchored dirs the cluster owns, from the `origin` profile alone.
+    """The root-anchored dirs the cluster owns, from the project's model profile.
 
-    Needs no git listing, so the pull works whatever the hub's git state.
+    The workdir's identity stamp names the project. Needs no git listing, so the
+    pull works whatever the hub's git state.
     """
-    url = origin_url(Path(workdir))
-    profile = profile_for_url(url) if url else None
+    project_id = read_project_identity(Path(workdir))
+    if project_id is None:
+        return ()
+    with new_session() as db:
+        project = db.get(Project, project_id)
+        profile = profile_for_project(project) if project is not None else None
     if profile is None:
         return ()
     return tuple(f"/{root}" for root in profile.retrieved_inputs)
 
 
 def mirror_rules(workdir: str) -> MirrorRules:
-    """What the push must honour for `workdir`, from its `origin` profile and git state.
+    """What the push must honour for `workdir`, from its project's model and git state.
 
     Gitignored files under the retrieved roots never overwrite the cluster's copy.
     """

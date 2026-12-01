@@ -19,8 +19,6 @@ from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import (
     project_dir,
 )
-from pypsa_app.backend.workflows.profile import profiles
-from pypsa_app.backend.workflows.selection import default_workflow_url
 from tests.support.git import git, mark_checkout
 from tests.support.jobs import drain_jobs, run_clone
 from tests.support.settings import settings_override
@@ -127,29 +125,10 @@ def _clone_jobs(db: Session, project: Project) -> list[Job]:
     )
 
 
-def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
-    app: FastAPI, db: Session
-) -> None:
-    owner = add_user(db)
-    project = add_project(db, owner)
-    authenticate_as(app, owner)
-
-    res = TestClient(app).post(f"/projects/{project.id}/workflow", json={})
-
-    assert res.status_code == 202, res.text
-    assert res.json()["status"] == "cloning"
-    [job] = _clone_jobs(db, project)
-    assert job.done_at is None
-    assert job.group_key == f"project:{project.id}"
-    db.refresh(project)
-    assert project.workflow_url == default_workflow_url()
-    assert project.workflow_ref == profiles()["pypsa-eur"].pinned_ref
-
-
 def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
     app: FastAPI, db: Session
 ) -> None:
-    """default_workflow_ref only fills in for the fallback-to-default-repo case."""
+    """A raw URL with no ref queues no ref."""
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)

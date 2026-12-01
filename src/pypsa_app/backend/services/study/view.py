@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.schemas.agent import SessionStudyResponse, StudyView
 from pypsa_app.backend.schemas.study import BundleReview
-from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.lifecycle import open_study_of
 from pypsa_app.backend.services.study.review import bundle_hash
 from pypsa_app.backend.services.study.stage import study_stage
+from pypsa_app.backend.workflows.profile import profile_for_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ def study_view(db: Session, session: AgentSession) -> StudyView | None:
     review = None if study.review is None else BundleReview.model_validate(study.review)
     return StudyView(
         id=study.id,
-        stage=study_stage(db, study, effective_profile(session.project)),
+        stage=study_stage(db, study, profile_for_project(session.project)),
         specs=study.specs or {},
         bundle=study.bundle,
         review=review,

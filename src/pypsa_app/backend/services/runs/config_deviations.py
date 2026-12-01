@@ -13,7 +13,7 @@ from pypsa_app.backend.services.runs.config_snapshot import read_config_snapshot
 from pypsa_app.backend.workdir.git import show_file
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
 from pypsa_app.backend.workflows.config import deep_merge, first_present
-from pypsa_app.backend.workflows.selection import profile_for_project_url
+from pypsa_app.backend.workflows.profile import profile_for_project
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Run
@@ -76,7 +76,7 @@ def run_config_deviations(run: Run) -> ConfigDeviationsResponse:
     if pin is None or not has_workflow(run.project):
         msg = "Project has no workflow"
         raise NotFoundError(msg)
-    profile = profile_for_project_url(run.project.workflow_url)
+    profile = profile_for_project(run.project)
     candidates = (profile.config if profile else GENERIC_CONFIG).defaults
     default_path = first_present(project_dir(run.project), candidates)
     default_yaml = (

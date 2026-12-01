@@ -53,6 +53,7 @@ from pypsa_app.backend.services.projects.local import (
 )
 from pypsa_app.backend.services.projects.project import (
     create_project,
+    creation_model,
     owner_project_response,
     project_contents_response,
     project_response,
@@ -94,9 +95,14 @@ def create_project_endpoint(
 ) -> ProjectResponse:
     """Create a project owned by the caller.
 
-    An absent or null ``name`` assigns the next free "Untitled project N".
+    An absent or null ``name`` assigns the next free "Untitled project N". An
+    absent ``model`` binds ``default_model``, an explicit null binds none, an
+    unknown id is a 422 listing the registry ids.
     """
-    project = create_project(db, user, body.name, description=body.description)
+    model_id = creation_model(body.model, given="model" in body.model_fields_set)
+    project = create_project(
+        db, user, body.name, description=body.description, model_id=model_id
+    )
     return owner_project_response(project, user)
 
 
