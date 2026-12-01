@@ -4,10 +4,12 @@ import type {
   TooltipComponentFormatterCallbackParams,
   TooltipComponentOption,
 } from "echarts"
+import { SERIES_ROW_ATTRIBUTE } from "@/components/chart/hover-row"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { ChartStyle } from "../style"
 import { CHANGE, NETWORK, PERCENT } from "./compare"
 import { quantityParts } from "./format"
+import { house } from "./labels"
 import { columnIndex, finite, label, seriesDimension, TOTAL, VALUE, xDimension } from "./series"
 import { tooltipCard } from "./theme"
 import type { Encoding, TablePayload } from "./types"
@@ -67,19 +69,19 @@ export function axisTooltip(spec: AxisTooltipSpec): TooltipComponentOption {
     const extra = spec.extra?.(p)
     return extra ? `${line} ${extra}` : line
   }
-  // The mount bolds the row whose data-series matches the hovered series.
-  const row = (p: TooltipParams) => `<div data-series="${p.seriesIndex}">${text(p)}</div>`
+  const row = (p: TooltipParams) =>
+    `<div ${SERIES_ROW_ATTRIBUTE}="${p.seriesIndex}">${text(p)}</div>`
   return {
     ...tooltipCard(spec.theme),
     trigger: "axis",
     axisPointer:
       spec.pointer === "cross" ? { type: "cross", animation: false } : { type: "shadow" },
-    formatter: (params: TooltipComponentFormatterCallbackParams) => {
+    formatter: house((params: TooltipComponentFormatterCallbackParams) => {
       if (!Array.isArray(params)) return text(params)
       const kept = spec.keep ? params.filter(spec.keep) : params
       if (kept.length === 0) return ""
       return escapeHtml(spec.header(kept[0])) + kept.map(row).join("")
-    },
+    }),
   }
 }
 
@@ -90,10 +92,10 @@ export function itemTooltip(
   return {
     ...tooltipCard(theme),
     trigger: "item",
-    formatter: (params: TooltipComponentFormatterCallbackParams) => {
+    formatter: house((params: TooltipComponentFormatterCallbackParams) => {
       const p = Array.isArray(params) ? params[0] : params
       return p ? line(p) : ""
-    },
+    }),
   }
 }
 

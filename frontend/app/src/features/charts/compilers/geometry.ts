@@ -197,8 +197,6 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
     if (legendBlock?.legend)
       extra.legend = {
         ...legendBlock.legend,
-        left: 8,
-        bottom: 8,
         backgroundColor: style.theme.surface,
       }
   } else {

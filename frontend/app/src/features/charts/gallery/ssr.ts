@@ -13,16 +13,11 @@ async function registerBasemap(id: string): Promise<void> {
   echarts.registerMap(id, (await load()).default)
 }
 
-async function ensureBasemap(payload: ChartRenderResponse): Promise<void> {
-  if (payload.data.kind === "geo") await registerBasemap(payload.data.basemap)
-}
-
 export async function renderFixture(
   payload: ChartRenderResponse,
   mode: "light" | "dark",
   width = 900,
 ): Promise<{ svg: string; graphic: unknown }> {
-  await ensureBasemap(payload)
   const isDark = mode === "dark"
   const compiled = compileChart(payload, { width, isDark, style: chartStyle(payload, isDark) })
   for (const { key, geojson } of compiled.maps ?? []) echarts.registerMap(key, geojson)

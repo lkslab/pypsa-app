@@ -3,7 +3,7 @@ import type { TitleComponentOption, TreemapSeriesOption } from "echarts"
 import { inkOn, mix } from "@/lib/registry/colour"
 import type { ChartStyle } from "../style"
 import { clampHeight, GRID_LEFT } from "./axes"
-import { formatQuantity, formatShare } from "./format"
+import { nameAmountLabel } from "./labels"
 import { applyTheme, CHART_FONT, FONT, groundStyle, textStyle, titleStyle } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, CompileOptions, PayloadOf } from "./types"
@@ -79,11 +79,7 @@ function panel(
   }
   const ground = groundStyle(style.theme)
   const total = items.reduce((sum, { value }) => sum + Math.abs(value), 0)
-  const labelText = (p: { name: string; value?: unknown }) => {
-    const value = Array.isArray(p.value) ? Number(p.value[0]) : Number(p.value)
-    const share = total > 0 ? formatShare((100 * value) / total) : ""
-    return `${nameOf(p.name)}  {amount|${formatQuantity(value, unit)}} {share|${share}}`
-  }
+  const labelText = nameAmountLabel(nameOf, unit, { total })
   const rich = {
     // Bottom-aligned, so the smaller segments share the name's baseline instead of floating on its centre.
     amount: { fontFamily: CHART_FONT, fontSize: FONT.amount, verticalAlign: "bottom" as const },

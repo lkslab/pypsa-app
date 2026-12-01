@@ -14,7 +14,8 @@ import {
   tiltInset,
   valueAxis,
 } from "./axes"
-import { axisScale, formatNumber, formatQuantity, type AxisScale } from "./format"
+import { axisScale, type AxisScale } from "./format"
+import { quantityLabel, scaleLabel } from "./labels"
 import { houseLegendFor } from "./legend"
 import {
   align,
@@ -139,10 +140,9 @@ function netMarker(
       show: categories.length <= MAX_LETTERED,
       ...textStyle(theme, FONT.amount, theme.ink),
       position: horizontal ? "right" : "top",
-      formatter: (p: { value?: unknown }) => {
-        const net = Array.isArray(p.value) ? p.value[1] : undefined
-        return typeof net === "number" ? formatQuantity(net, unit) : ""
-      },
+      formatter: quantityLabel<{ value?: unknown }>(unit, (p) =>
+        Array.isArray(p.value) && typeof p.value[1] === "number" ? p.value[1] : undefined,
+      ),
     },
     labelLayout: { hideOverlap: true },
   }
@@ -159,8 +159,9 @@ function valueLabels(
     show: true,
     ...textStyle(theme, FONT.amount, theme.muted),
     position,
-    formatter: (p: { value?: unknown }) =>
-      typeof p.value === "number" ? formatNumber(p.value / scale().divisor) : "",
+    formatter: scaleLabel<{ value?: unknown }>(scale, (p) =>
+      typeof p.value === "number" ? p.value : undefined,
+    ),
   })
   const outward = horizontal ? "right" : "top"
   const inward = horizontal ? "insideLeft" : "insideBottom"

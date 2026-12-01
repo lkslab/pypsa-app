@@ -7,7 +7,7 @@ import type {
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import { clampHeight, GRID_LEFT, GRID_RIGHT, type CartesianAxis } from "./axes"
 import { CHANGE, memberIds, NETWORK, type CompareKnobs } from "./compare"
-import { formatQuantity } from "./format"
+import { nameLabel, quantityLabel } from "./labels"
 import { columnIndex, distinct, finite, label, VALUE } from "./series"
 import { applyTheme, categoryAxisChrome, FONT, INK, ramp, textStyle } from "./theme"
 import { changeLine, escapeHtml, formatValue, itemTooltip } from "./tooltip"
@@ -131,8 +131,10 @@ export function compileCompareScorecard(
       show: true,
       ...textStyle(theme, FONT.text, theme.ink),
       fontWeight: "normal",
-      formatter: (p: { dataIndex: number }) =>
-        formatQuantity(cells[p.dataIndex].value, cells[p.dataIndex].unit),
+      formatter: quantityLabel<{ dataIndex: number }>(
+        (p) => cells[p.dataIndex].unit,
+        (p) => cells[p.dataIndex].value,
+      ),
     },
     emphasis: { focus: "self" },
   })
@@ -177,7 +179,7 @@ export function compileCompareScorecard(
     axisLabel: {
       ...chrome.axisLabel,
       hideOverlap: true,
-      formatter: (id: string) => style.nameFor(id, NETWORK),
+      formatter: nameLabel((id) => style.nameFor(id, NETWORK)),
     },
   }
   const yAxis: CartesianAxis = {

@@ -1,6 +1,7 @@
 /** The conversion graph: bus carriers as hubs, components drawn between them, the backend's layout fitted to the canvas. */
 import type { GraphSeriesOption } from "echarts"
 import { clampHeight } from "./axes"
+import { nameLabel } from "./labels"
 import { nodeDisplayName } from "./sankey"
 import { mix } from "@/lib/registry/colour"
 import { DENSE_NODES, GRAPH_SERIES_ID, graphSectorsHook } from "./graph-sectors"
@@ -143,7 +144,7 @@ export function compileConversionGraph(
       position: "right",
       textBorderColor: style.theme.surface,
       textBorderWidth: INK.halo,
-      formatter: (p) => nameOf(p.name),
+      formatter: nameLabel(nameOf),
     },
     labelLayout: { hideOverlap: true },
     lineStyle: { curveness: 0.25, opacity: 0.45, width: INK.edge },

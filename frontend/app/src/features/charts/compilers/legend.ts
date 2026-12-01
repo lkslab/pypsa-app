@@ -4,6 +4,7 @@
 import type { LegendComponentOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { ChartStyle } from "../style"
+import { nameLabel } from "./labels"
 import { seriesDimension } from "./series"
 import { FONT, textStyle } from "./theme"
 import type { Encoding, Panel } from "./types"
@@ -83,7 +84,7 @@ export function houseLegend(
       bottom: 0,
       left: 0,
       data: names,
-      formatter: (name: string) => nameFor(name),
+      formatter: nameLabel(nameFor),
       itemStyle: { borderColor: theme.ink, borderWidth: 1 },
       textStyle: textStyle(theme),
     },

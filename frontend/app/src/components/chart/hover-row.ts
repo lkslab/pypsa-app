@@ -1,7 +1,10 @@
 /** Bolds the axis-tooltip row of the hovered series, re-applied after each `showTip` because the tooltip rebuilds its rows. */
 import type { ECharts } from "echarts"
 
-const ROW = "[data-series]"
+/** The attribute the axis tooltip puts on each row, holding the row's series index. */
+export const SERIES_ROW_ATTRIBUTE = "data-series"
+
+const ROW = `[${SERIES_ROW_ATTRIBUTE}]`
 
 interface SeriesEvent {
   seriesIndex?: number
@@ -9,7 +12,8 @@ interface SeriesEvent {
 
 function bold(chart: ECharts, series: number | undefined): void {
   for (const row of chart.getDom().querySelectorAll<HTMLElement>(ROW)) {
-    const hovered = series !== undefined && row.getAttribute("data-series") === String(series)
+    const hovered =
+      series !== undefined && row.getAttribute(SERIES_ROW_ATTRIBUTE) === String(series)
     row.style.fontWeight = hovered ? "600" : ""
   }
 }

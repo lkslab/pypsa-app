@@ -76,7 +76,7 @@ describe("compileCompareDelta", () => {
     const { option } = compile(ONE)
     const [base, steps, totals] = seriesOf(option)
     expect(base).toMatchObject({
-      name: "base",
+      name: "_base",
       itemStyle: { color: "transparent" },
     })
     expect(base.data).toEqual([null, 100, 120, 120, null])
@@ -90,12 +90,12 @@ describe("compileCompareDelta", () => {
 
   it("draws the waterfall for absolute relative, not for percent change or a facet", () => {
     const absolute = compile(ONE, { ...KNOBS, relative: "absolute" }).option
-    expect(seriesOf(absolute)[0]).toMatchObject({ name: "base" })
+    expect(seriesOf(absolute)[0]).toMatchObject({ name: "_base" })
     const percent = compile(ONE, {
       ...KNOBS,
       relative: "percent_change",
     }).option
-    expect(seriesOf(percent)[0]).not.toMatchObject({ name: "base" })
+    expect(seriesOf(percent)[0]).not.toMatchObject({ name: "_base" })
     const payload = deltaPayload(ONE, "EUR", MEMBERS)
     payload.data = {
       ...payload.data,
@@ -104,7 +104,7 @@ describe("compileCompareDelta", () => {
       encoding: { ...payload.data.encoding, facet: "horizon" },
     }
     const faceted = compileCompareDelta(payload, KNOBS, compileOptions(payload, false)).option
-    expect(seriesOf(faceted)[0]).not.toMatchObject({ name: "base" })
+    expect(seriesOf(faceted)[0]).not.toMatchObject({ name: "_base" })
   })
 
   it("draws a negative bridge below zero", () => {

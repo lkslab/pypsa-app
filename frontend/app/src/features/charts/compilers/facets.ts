@@ -12,6 +12,7 @@ import { barLayout, barPanel } from "./bar"
 import { durationPanel } from "./duration-curve"
 import { marksOf } from "./duration-marks"
 import { axisScale, type AxisScale } from "./format"
+import { scaleLabel } from "./labels"
 import { houseLegend } from "./legend"
 import { linePanel } from "./line"
 import {
@@ -123,7 +124,7 @@ const withBounds = (axis: CartesianAxis, bounds: Bounds, scale: AxisScale): Cart
     ? {
         ...axis,
         name: scale.unit,
-        axisLabel: { ...axis.axisLabel, formatter: (value: number) => scale.format(value) },
+        axisLabel: { ...axis.axisLabel, formatter: scaleLabel<number>(scale) },
         min: bounds.min,
         max: bounds.max,
         interval: bounds.interval,

@@ -2,6 +2,7 @@
 import type { GridComponentOption, XAXisComponentOption, YAXisComponentOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { AxisScale } from "./format"
+import { house, nameLabel, scaleLabel } from "./labels"
 import { categoryAxisChrome, FONT, valueAxisChrome } from "./theme"
 
 /** An axis the compilers place on either side: the shape the x and y option types share. */
@@ -96,7 +97,7 @@ export function valueAxis(
     axisLabel: {
       ...chrome.axisLabel,
       hideOverlap: true,
-      formatter: (value: number) => scale.format(value),
+      formatter: scaleLabel(scale),
     },
     nameTextStyle: chrome.nameTextStyle,
   }
@@ -147,7 +148,7 @@ export function categoryAxis(
     splitLine: chrome.splitLine,
     nameTextStyle: chrome.nameTextStyle,
   }
-  const formatter = (value: string) => opts.label(value)
+  const formatter = nameLabel(opts.label)
   if (opts.horizontal) {
     const slot =
       cols > 1 ? { width: Math.floor(LABEL_PX / cols), overflow: "truncate" as const } : {}
@@ -196,7 +197,7 @@ export function categoryAxis(
       width: slot,
       overflow: "break",
       lineHeight: 14,
-      formatter: (value: string) => breakAtHyphens(opts.label(value), slot, LABEL_FONT),
+      formatter: house((value: string) => breakAtHyphens(opts.label(value), slot, LABEL_FONT)),
     },
   }
 }

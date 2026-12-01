@@ -2,6 +2,8 @@
 import type { EChartsOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import { parseColor } from "@/lib/registry/colour"
+import { isHouseFormatter } from "../compilers/labels"
+import type { Compiled } from "../compilers/types"
 import { CHART_FONT, FONT, INK } from "../compilers/theme"
 
 type Node = Record<string, unknown>
@@ -110,17 +112,73 @@ function markViolations(option: Node, theme: ChartTheme, out: string[]): void {
   })
 }
 
+/** Series types whose figure labels its own nodes, so it needs no legend. */
+const SELF_LABELLED = ["sankey", "treemap", "graph"]
+
+/** The colour a series draws in, when it sets one explicitly: swatch, line, then series colour. */
+function explicitColour(series: Node): string | undefined {
+  for (const source of [series.itemStyle, series.lineStyle, series]) {
+    const color = isNode(source) ? source.color : undefined
+    if (typeof color === "string") return color
+  }
+  return undefined
+}
+
+/** Why an option may draw several named series without a legend, one reason per exemption. */
+const LEGEND_EXEMPT: { reason: string; applies: (option: Node) => boolean }[] = [
+  {
+    reason: "a node and link figure labels its own nodes",
+    applies: (option) => list(option.series).some((s) => SELF_LABELLED.includes(String(s.type))),
+  },
+  {
+    reason: "the colour scale is the legend (heatmap, scorecard, grid, choropleth)",
+    applies: (option) => list(option.visualMap).length > 0,
+  },
+  {
+    reason: "named series all in one colour: identical swatches name nothing, the axis titles do",
+    applies: (option) => {
+      const colours = list(option.series)
+        .filter((s) => typeof s.name === "string" && s.name !== "" && !s.name.startsWith("_"))
+        .map(explicitColour)
+      return colours.every((c) => c !== undefined) && new Set(colours).size === 1
+    },
+  },
+]
+
+/** Every legend has the shape `houseLegend` builds, including its marked formatter. */
 function legendViolations(option: Node, out: string[]): void {
   list(option.legend).forEach((legend, i) => {
-    const border = isNode(legend.itemStyle) ? legend.itemStyle.borderWidth : undefined
-    if (
-      legend.icon !== "rect" ||
-      legend.itemWidth !== 10 ||
-      legend.itemHeight !== 10 ||
-      border !== 1
-    )
-      out.push(`legend[${i}]: not a rect swatch of 10x10 with a border of 1`)
+    const item = isNode(legend.itemStyle) ? legend.itemStyle : {}
+    const house =
+      legend.type === "plain" &&
+      legend.icon === "rect" &&
+      legend.itemWidth === 10 &&
+      legend.itemHeight === 10 &&
+      legend.itemGap === 12 &&
+      legend.padding === 5 &&
+      legend.bottom === 0 &&
+      legend.left === 0 &&
+      item.borderWidth === 1 &&
+      isHouseFormatter(legend.formatter)
+    if (!house)
+      out.push(
+        `legend[${i}]: not the house legend (icon, swatch, gap, padding, position, border, formatter)`,
+      )
   })
+}
+
+/** An option that draws at least two distinctly named series needs a legend, unless exempt. */
+export function missingLegendViolations(option: Node, out: string[]): void {
+  const names = [
+    ...new Set(
+      list(option.series)
+        .map((s) => s.name)
+        .filter((n): n is string => typeof n === "string" && n !== "" && !n.startsWith("_")),
+    ),
+  ]
+  if (names.length < 2 || list(option.legend).length > 0) return
+  if (LEGEND_EXEMPT.some((exempt) => exempt.applies(option))) return
+  out.push(`legend: ${names.length} named series (${names.join(", ")}) but no house legend`)
 }
 
 /** Whether a bar series draws the ground strip, which covers a category spine. */
@@ -154,6 +212,40 @@ function tooltipViolations(option: Node, theme: ChartTheme, out: string[]): void
     if (tip.backgroundColor !== theme.surface || tip.borderColor !== theme.steelLight)
       out.push(`tooltip[${i}]: not the surface card with a steel-light border`)
   })
+}
+
+/** Every `formatter` key that holds a function, anywhere in the option, is a house formatter. */
+export function formatterViolations(option: EChartsOption): string[] {
+  const out: string[] = []
+  const visit = (node: unknown, at: string): void => {
+    if (Array.isArray(node)) {
+      node.forEach((item, i) => visit(item, `${at}[${i}]`))
+    } else if (isNode(node)) {
+      for (const [key, child] of Object.entries(node)) {
+        const here = at ? `${at}.${key}` : key
+        if (key === "formatter" && typeof child === "function") {
+          if (!isHouseFormatter(child))
+            out.push(`${here}: a function formatter that is not a house formatter`)
+        } else visit(child, here)
+      }
+    }
+  }
+  visit(option, "")
+  return out
+}
+
+/** Every tooltip that is shown, at the root or on a series, has a house formatter. */
+export function tooltipFormatterViolations(option: EChartsOption): string[] {
+  const out: string[] = []
+  const check = (tip: Node, at: string): void => {
+    if (tip.show !== false && !isHouseFormatter(tip.formatter))
+      out.push(`${at}: the tooltip formatter is not a house formatter`)
+  }
+  list((option as Node).tooltip).forEach((tip, i) => check(tip, `tooltip[${i}]`))
+  seriesOf(option as Node).forEach((series, i) => {
+    if (isNode(series.tooltip)) check(series.tooltip, `series[${i}].tooltip`)
+  })
+  return out
 }
 
 /** A categorical visualMap draws one coloured, labelled swatch per class. */
@@ -234,9 +326,26 @@ export function houseViolations(option: EChartsOption, theme: ChartTheme): strin
   barViolations(root, theme, out)
   markViolations(root, theme, out)
   legendViolations(root, out)
+  missingLegendViolations(root, out)
   axisViolations(root, out)
   tooltipViolations(root, theme, out)
   categoryViolations(root, out)
   zoomViolations(root, theme, out)
+  out.push(...formatterViolations(option), ...tooltipFormatterViolations(option))
+  return out
+}
+
+/** Every map name the option uses must be the compiled basemap or a registered map. */
+export function basemapViolations(compiled: Compiled): string[] {
+  const root = compiled.option as Node
+  const known = new Set([compiled.basemap, ...(compiled.maps ?? []).map((m) => m.key)])
+  const out: string[] = []
+  const check = (nodes: Node[], path: string): void =>
+    nodes.forEach((node, i) => {
+      if (typeof node.map === "string" && !known.has(node.map))
+        out.push(`${path}[${i}].map: "${node.map}" is a basemap outside the compiled result`)
+    })
+  check(list(root.geo), "geo")
+  check(list(root.series), "series")
   return out
 }

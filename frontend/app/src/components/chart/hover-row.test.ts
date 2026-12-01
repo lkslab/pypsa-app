@@ -1,10 +1,12 @@
 import type { ECharts } from "echarts"
 import { describe, expect, it } from "vitest"
-import { trackHoverRow } from "./hover-row"
+import { SERIES_ROW_ATTRIBUTE, trackHoverRow } from "./hover-row"
 
 function fakeChart() {
   const dom = document.createElement("div")
-  dom.innerHTML = [0, 1, 2].map((i) => `<div data-series="${i}">row ${i}</div>`).join("")
+  dom.innerHTML = [0, 1, 2]
+    .map((i) => `<div ${SERIES_ROW_ATTRIBUTE}="${i}">row ${i}</div>`)
+    .join("")
   const handlers = new Map<string, Set<(e: unknown) => void>>()
   const chart = {
     getDom: () => dom,
@@ -15,7 +17,9 @@ function fakeChart() {
   }
   const emit = (name: string, event: unknown = {}) => handlers.get(name)?.forEach((fn) => fn(event))
   const weights = () =>
-    [...dom.querySelectorAll<HTMLElement>("[data-series]")].map((r) => r.style.fontWeight)
+    [...dom.querySelectorAll<HTMLElement>(`[${SERIES_ROW_ATTRIBUTE}]`)].map(
+      (r) => r.style.fontWeight,
+    )
   return { chart: chart as unknown as ECharts, emit, weights, handlers, dom }
 }
 
@@ -41,7 +45,9 @@ describe("trackHoverRow", () => {
     const { chart, emit, weights, dom } = fakeChart()
     trackHoverRow(chart)
     emit("mouseover", { seriesIndex: 1 })
-    dom.innerHTML = [0, 1, 2].map((i) => `<div data-series="${i}">new ${i}</div>`).join("")
+    dom.innerHTML = [0, 1, 2]
+      .map((i) => `<div ${SERIES_ROW_ATTRIBUTE}="${i}">new ${i}</div>`)
+      .join("")
     expect(weights()).toEqual(["", "", ""])
     emit("showTip")
     expect(weights()).toEqual(["", "600", ""])

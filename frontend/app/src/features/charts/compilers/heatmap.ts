@@ -13,6 +13,7 @@ import {
 } from "./series"
 import { applyTheme, categoryAxisChrome, FONT, ramp, textStyle } from "./theme"
 import { formatQuantity } from "./format"
+import { nameLabel, quantityLabel } from "./labels"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, CompileOptions, TablePayload } from "./types"
 
@@ -104,7 +105,7 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
     // The colourbar reads the controller's range: pin it to the same ramp as the cells.
     controller: { inRange: { color: colors } },
     textStyle: textStyle(style.theme, FONT.text, style.theme.muted),
-    formatter: (value) => formatQuantity(Number(value), unit),
+    formatter: quantityLabel(unit),
   }
   const chrome = categoryAxisChrome(style.theme)
   const xAxis: CartesianAxis = {
@@ -125,7 +126,7 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
     splitLine: chrome.splitLine,
     axisLabel: {
       ...chrome.axisLabel,
-      formatter: (member: string) => style.nameFor(member, seriesDim),
+      formatter: nameLabel((member) => style.nameFor(member, seriesDim)),
     },
   }
   const heatmap: HeatmapSeriesOption = { type: "heatmap", data: cells, emphasis: { focus: "self" } }

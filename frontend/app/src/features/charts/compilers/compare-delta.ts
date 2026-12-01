@@ -19,7 +19,8 @@ import {
   type CompareKnobs,
 } from "./compare"
 import { compileFacets } from "./facets"
-import { axisScale, formatQuantity } from "./format"
+import { axisScale } from "./format"
+import { quantityLabel } from "./labels"
 import { columnIndex, finite, label, TOTAL, VALUE, type Row } from "./series"
 import { applyTheme, FONT, groundStrip, INK, textStyle } from "./theme"
 import { escapeHtml, formatValue, itemTooltip } from "./tooltip"
@@ -120,11 +121,14 @@ function compileWaterfall(
     borderWidth: INK.seam,
     borderRadius: 0,
   }
-  const lettered = (text: (i: number) => string): BarSeriesOption["label"] => ({
+  const lettered = (
+    valueAt: (i: number) => number | null | undefined,
+    signed = false,
+  ): BarSeriesOption["label"] => ({
     show: true,
     ...textStyle(theme, FONT.amount, theme.muted),
     position: negative ? "bottom" : "top",
-    formatter: (p: { dataIndex: number }) => text(p.dataIndex),
+    formatter: quantityLabel<{ dataIndex: number }>(unit, (p) => valueAt(p.dataIndex), { signed }),
   })
   const common = {
     type: "bar" as const,
@@ -134,7 +138,7 @@ function compileWaterfall(
   const series: BarSeriesOption[] = [
     {
       ...common,
-      name: "base",
+      name: "_base",
       silent: true,
       itemStyle: { ...border, color: "transparent" },
       data: base,
@@ -142,7 +146,7 @@ function compileWaterfall(
     },
     {
       ...common,
-      name: "steps",
+      name: "_steps",
       barMaxWidth: 40,
       itemStyle: { ...border },
       data: stepBars.map((v, i) => ({
@@ -153,22 +157,16 @@ function compileWaterfall(
             (bridge.steps[i - 1]?.change ?? 0) >= 0 ? theme.categorical[0] : theme.categorical[1],
         },
       })),
-      label: lettered((i) => {
-        const change = bridge.steps[i - 1]?.change
-        return change === undefined ? "" : `${change > 0 ? "+" : ""}${formatQuantity(change, unit)}`
-      }),
+      label: lettered((i) => bridge.steps[i - 1]?.change, true),
       labelLayout: { hideOverlap: true },
     },
     {
       ...common,
-      name: "totals",
+      name: "_totals",
       barMaxWidth: 40,
       itemStyle: { ...border, color: theme.steel },
       data: ends,
-      label: lettered((i) => {
-        const total = ends[i]
-        return total === null ? "" : formatQuantity(total, unit)
-      }),
+      label: lettered((i) => ends[i]),
     },
   ]
   const scale = axisScale(Math.max(...totals.map(Math.abs), Math.abs(bridge.end)), unit)
