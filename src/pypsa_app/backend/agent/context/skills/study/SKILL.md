@@ -30,11 +30,10 @@ the question it bears on, never in the opening. Answers arrive next turn as
 "Answer to the <key> question" lines: `settle_spec` each with your own why.
 
 The decision tree, in order, loading only what the next step needs:
-1. Model by geography: pypsa-eur for Europe (incl. GB, Norway, Switzerland,
-   the Western Balkans), pypsa-earth elsewhere. Call `get_data_quality`
-   first and tell the user now about a C or D grade, since those mean silent
-   proxy fallbacks. On a workflow without a profile, skip steps 1, 3 and 4:
-   the model is the checkout's.
+1. Pick the model whose context covers the study's geography. Call
+   `get_data_quality` first and tell the user now about a C or D grade, since
+   those mean silent proxy fallbacks. On a workflow without a profile, skip
+   steps 1, 3 and 4: the model is the checkout's.
 2. Only for a policy-shaped question (targets, mandates, subsidies,
    phase-outs, never "how do I model X"), call `get_policy_coverage` first;
    query a table with `query_policy`, one per call, only once its verdict is

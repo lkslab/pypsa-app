@@ -1,0 +1,304 @@
+{
+  "$defs": {
+    "Card": {
+      "additionalProperties": false,
+      "description": "The public description of a model.",
+      "properties": {
+        "description": {
+          "maxLength": 600,
+          "title": "Description",
+          "type": "string"
+        },
+        "repository": {
+          "title": "Repository",
+          "type": "string"
+        },
+        "documentation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Documentation"
+        },
+        "license": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "License"
+        },
+        "model_class": {
+          "title": "Model Class",
+          "type": "string"
+        },
+        "scope": {
+          "title": "Scope",
+          "type": "string"
+        },
+        "resolution": {
+          "title": "Resolution",
+          "type": "string"
+        },
+        "sectors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Sectors",
+          "type": "array"
+        },
+        "currency": {
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "maintainers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Maintainers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "description",
+        "repository",
+        "documentation",
+        "license",
+        "model_class",
+        "scope",
+        "resolution",
+        "sectors",
+        "currency"
+      ],
+      "title": "Card",
+      "type": "object"
+    },
+    "ConfigLayout": {
+      "additionalProperties": false,
+      "description": "Where a workflow keeps its stock and installed config files.",
+      "properties": {
+        "defaults": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Defaults",
+          "type": "array"
+        },
+        "installed": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Installed",
+          "type": "array"
+        },
+        "schema_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema File"
+        }
+      },
+      "required": [
+        "defaults",
+        "installed"
+      ],
+      "title": "ConfigLayout",
+      "type": "object"
+    },
+    "RunTemplates": {
+      "additionalProperties": false,
+      "description": "What a bundle run builds and verifies, as `{dotted.key}` templates.",
+      "properties": {
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Targets",
+          "type": "array"
+        },
+        "verify": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "enum": [
+              "prepared",
+              "solved",
+              "collected"
+            ]
+          },
+          "title": "Verify",
+          "type": "object"
+        },
+        "base_config": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Base Config",
+          "type": "object"
+        },
+        "run_dir": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Run Dir",
+          "type": "array"
+        }
+      },
+      "required": [
+        "targets",
+        "verify"
+      ],
+      "title": "RunTemplates",
+      "type": "object"
+    },
+    "SpecsRules": {
+      "additionalProperties": false,
+      "description": "The specs a model requires from pre-bundle.",
+      "properties": {
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "min_nodes_all_countries": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Nodes All Countries"
+        },
+        "single_horizon_overnight": {
+          "default": false,
+          "title": "Single Horizon Overnight",
+          "type": "boolean"
+        },
+        "sectors": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sectors",
+          "type": "array"
+        },
+        "config_paths": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Config Paths",
+          "type": "object"
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "title": "SpecsRules",
+      "type": "object"
+    },
+    "Workflow": {
+      "additionalProperties": false,
+      "description": "How the app runs the model.",
+      "properties": {
+        "repository": {
+          "title": "Repository",
+          "type": "string"
+        },
+        "pinned_ref": {
+          "title": "Pinned Ref",
+          "type": "string"
+        },
+        "retrieved_inputs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Retrieved Inputs",
+          "type": "array"
+        },
+        "config": {
+          "$ref": "#/$defs/ConfigLayout"
+        },
+        "run": {
+          "$ref": "#/$defs/RunTemplates"
+        },
+        "specs": {
+          "$ref": "#/$defs/SpecsRules"
+        }
+      },
+      "required": [
+        "repository",
+        "pinned_ref",
+        "retrieved_inputs",
+        "config",
+        "run",
+        "specs"
+      ],
+      "title": "Workflow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One model's `model.yaml`.",
+  "properties": {
+    "schema": {
+      "const": 1,
+      "title": "Schema",
+      "type": "integer"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "display_name": {
+      "title": "Display Name",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "curated",
+        "experimental",
+        "deprecated"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "card": {
+      "$ref": "#/$defs/Card"
+    },
+    "workflow": {
+      "$ref": "#/$defs/Workflow"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "display_name",
+    "status",
+    "card",
+    "workflow"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}

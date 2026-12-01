@@ -1,0 +1,12 @@
+{
+  // Each model card is a frontmatter block, then the kind's sections.
+  "MD043": { "headings": ["## What", "## Notes"] },
+  "MD013": false,
+  "MD041": false,
+  "MD011": false,
+  "MD033": false,
+  "MD037": false,
+  "MD049": false,
+  "MD052": false,
+  "MD024": { "siblings_only": true }
+}

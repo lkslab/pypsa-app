@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.agent import instructions
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.primary import FAMILIES
 from pypsa_app.backend.agent.tree import TREE
@@ -20,6 +21,7 @@ from tests.support.agent import (
     bare_deps,
     instructions_text,
     local_exec,
+    run_context,
     tool_names,
 )
 from tests.support.knowledge import fixture_knowledge, fixture_policy
@@ -94,7 +96,7 @@ async def test_rendered_prompt_matches_the_snapshot() -> None:
 
 async def test_rendered_prompt_stays_under_the_line_budget() -> None:
     text = await instructions_text(maximal_deps())
-    assert len(text.splitlines()) < 500
+    assert len(text.splitlines()) < 510
 
 
 def test_every_fragment_is_rendered_exactly_once_in_the_package() -> None:
@@ -164,7 +166,27 @@ async def test_card_index_sits_between_the_family_texts_and_the_skills() -> None
         bare_deps(knowledge=fixture_knowledge(), skills={"study"})
     )
 
-    index = text.index("Card index for pypsa-eur")
+    index = text.index("Card index for alpha")
     assert text.index(TREE.family("knowledge")) < index
     assert "- alpha: Onshore wind expansion" in text[index:]
     assert index < text.index(TREE.skill("study").body.rstrip("\n"))
+
+
+async def test_model_fragments_follow_the_index_in_file_name_order() -> None:
+    text = await instructions_text(
+        bare_deps(knowledge=fixture_knowledge(), skills={"study"})
+    )
+
+    first = text.index("Alpha reads its cutouts")
+    second = text.index("Alpha solves with highs")
+    assert text.index("Card index for alpha") < first < second
+    assert second < text.index(TREE.skill("study").body.rstrip("\n"))
+
+
+async def test_model_fragments_absent_without_a_handle() -> None:
+    assert "Alpha reads its cutouts" not in await instructions_text(bare_deps())
+
+
+def test_model_context_instructions_is_none_without_a_fragment() -> None:
+    deps = bare_deps(knowledge=fixture_knowledge(model=None))
+    assert instructions.model_context_instructions(run_context(deps)) is None

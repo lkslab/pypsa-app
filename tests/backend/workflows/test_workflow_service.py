@@ -22,7 +22,7 @@ from pypsa_app.backend.services.projects.workflow import (
 )
 from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
-from pypsa_app.backend.workflows.profile import PROFILES
+from pypsa_app.backend.workflows.profile import profiles
 from pypsa_app.backend.workflows.selection import (
     default_workflow_url,
     resolve_workflow_selection,
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-PYPSA_EUR = PROFILES["pypsa-eur"]
+PYPSA_EUR = profiles()["pypsa-eur"]
 
 
 def _make_local_repo(tmp_path: Path, *, branch: str = "master") -> Path:

@@ -68,6 +68,15 @@ def backends_instructions(ctx: RunContext[TurnDeps]) -> str | None:
     return _backends_notice(ctx.deps.backends)
 
 
+def model_context_instructions(ctx: RunContext[TurnDeps]) -> str | None:
+    """The bound model's context fragments, in file-name order."""
+    knowledge = ctx.deps.knowledge
+    if knowledge is None:
+        return None
+    fragments = [text.strip() for text in knowledge.context()]
+    return "\n\n".join(fragments) if fragments else None
+
+
 def skill_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The body of every loaded skill, in tree order."""
     return "\n\n".join(

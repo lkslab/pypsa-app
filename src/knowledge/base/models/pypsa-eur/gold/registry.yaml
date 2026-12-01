@@ -1,0 +1,188 @@
+cases:
+- id: de-offshore-wind-2030-target
+  kind: registry-filter
+  tier: capability
+  question: What offshore wind capacity does Germany have to build by 2030?
+  queries:
+  - table: targets
+    country: DE
+    year: 2030
+    technology: wind_offshore
+  facts:
+  - claim: Germany's WindSeeG sets a legislated 30 GW offshore wind capacity target
+      for 2030.
+- id: dk-offshore-wind-2030-target
+  kind: registry-filter
+  tier: capability
+  question: How much offshore wind is Denmark aiming for in 2030, and is that law
+    or an ambition?
+  queries:
+  - table: targets
+    country: DK
+    year: 2030
+    technology: wind_offshore
+  facts:
+  - claim: Denmark's 2030 offshore wind capacity target is 12.9 GW, with an announced
+      scenario status rather than a legislated one.
+- id: fr-nuclear-fleet-additions
+  kind: registry-filter
+  tier: capability
+  question: Which nuclear plants does France have under way or planned, and how big
+    are they?
+  queries:
+  - table: assets
+    country: FR
+    technology: nuclear
+  facts:
+  - claim: Flamanville 3 is an operational 1650 MW EPR.
+  - claim: The Penly, Gravelines and Bugey EPR2 projects are 3340 MW each, with Penly
+      under construction for 2038 and the other two planned for 2040 and 2042.
+- id: pl-coal-plant-retirements
+  kind: registry-filter
+  tier: capability
+  question: When do Poland's big lignite power stations retire?
+  queries:
+  - table: assets
+    country: PL
+    technology: coal
+  facts:
+  - claim: Belchatow (5053 MW) is listed to retire in 2036 and Turow (1999 MW) in
+      2044.
+- id: nl-coal-rules
+  kind: registry-filter
+  tier: capability
+  question: What rules apply to coal-fired power in the Netherlands?
+  queries:
+  - table: regulation
+    country: NL
+    technology: coal
+  facts:
+  - claim: The Dutch coal act bans coal for power generation from 2030 and is in force.
+  - claim: The temporary 35 percent coal plant output cap was repealed, with a 2024
+      sunset.
+- id: de-offshore-wind-support
+  kind: registry-filter
+  tier: capability
+  question: How is new offshore wind supported in Germany?
+  queries:
+  - table: subsidies
+    country: DE
+    technology: wind_offshore
+  facts:
+  - claim: Offshore wind support is the WindSeeG auction scheme, active since 2023,
+      with central and dynamic bidding.
+- id: offshore-wind-2030-neighbours
+  kind: registry-aggregate
+  tier: capability
+  question: Compare the 2030 offshore wind targets of Germany, the Netherlands and
+    Denmark.
+  queries:
+  - table: targets
+    country: DE
+    year: 2030
+    technology: wind_offshore
+  - table: targets
+    country: NL
+    year: 2030
+    technology: wind_offshore
+  - table: targets
+    country: DK
+    year: 2030
+    technology: wind_offshore
+  facts:
+  - claim: Germany targets 30 GW (legislated), the Netherlands 21 GW and Denmark 12.9
+      GW (both announced) of offshore wind by 2030.
+- id: solar-2030-germany-spain
+  kind: registry-aggregate
+  tier: capability
+  question: Which of Germany and Spain has the larger legislated 2030 solar capacity
+    target?
+  queries:
+  - table: targets
+    country: DE
+    year: 2030
+    technology: solar
+    scenario: legislated
+  - table: targets
+    country: ES
+    year: 2030
+    technology: solar
+    scenario: legislated
+  facts:
+  - claim: Germany's legislated 2030 solar target is 215 GW under EEG 2023, against
+      76 GW for Spain under its updated PNIEC.
+- id: hydrogen-electrolysis-2030-targets
+  kind: registry-aggregate
+  tier: capability
+  question: What 2030 electrolyser capacity targets do Germany, Denmark and the Netherlands
+    have?
+  queries:
+  - table: targets
+    country: DE
+    year: 2030
+    technology: hydrogen
+  - table: targets
+    country: DK
+    year: 2030
+    technology: hydrogen
+  - table: targets
+    country: NL
+    year: 2030
+    technology: hydrogen
+  facts:
+  - claim: Germany's hydrogen capacity target for 2030 is 10 GW, Denmark's 6 GW and
+      the Netherlands' 4 GW, all announced.
+- id: coal-exit-law-germany-netherlands-poland
+  kind: registry-aggregate
+  tier: capability
+  question: How do the coal exit rules of Germany, the Netherlands and Poland differ?
+  queries:
+  - table: regulation
+    country: DE
+    technology: coal
+  - table: regulation
+    country: NL
+    technology: coal
+  - table: regulation
+    country: PL
+    technology: coal
+  facts:
+  - claim: Germany has a coal phase-out ban law (KVBG, 2020) and the Netherlands a
+      coal power ban from 2030.
+  - claim: Poland's only coal entry is a 2021 social agreement to phase out hard-coal
+      mining by 2049, a target law rather than a ban on burning.
+- id: offshore-wind-fleet-three-countries
+  kind: registry-aggregate
+  tier: capability
+  question: What offshore wind farms are already built or being built in Germany,
+    France and the Netherlands?
+  queries:
+  - table: assets
+    country: DE
+    technology: wind_offshore
+  - table: assets
+    country: FR
+    technology: wind_offshore
+  - table: assets
+    country: NL
+    technology: wind_offshore
+  facts:
+  - claim: Germany lists He Dreiht (960 MW) and Borkum Riffgrund 3 (913 MW) under
+      construction, France lists Fecamp (497 MW) operational and Dunkerque (600 MW)
+      under construction, and the Netherlands lists Hollandse Kust Zuid (about 1500
+      MW) operational.
+- id: denmark-offshore-target-and-tender
+  kind: registry-aggregate
+  tier: capability
+  question: Does Denmark's offshore wind ambition for 2030 come with a support scheme?
+  queries:
+  - table: targets
+    country: DK
+    year: 2030
+    technology: wind_offshore
+  - table: subsidies
+    country: DK
+    technology: wind_offshore
+  facts:
+  - claim: Denmark's 12.9 GW 2030 offshore target is announced, and its 6 GW offshore
+      wind tender of 2024 to 2025 is listed as closed.

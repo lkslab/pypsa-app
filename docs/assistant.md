@@ -59,13 +59,14 @@ while it is empty, so it is ready without an admin opening the settings page.
 ## The knowledge base
 
 The knowledge base holds topic cards, carriers, methods, per-country data quality and the
-policy registry. It is a private git repository pinned to one commit, shipped inside the wheel and the image. Only
-the worker reads it; the api never opens it.
+policy registry. The cards form a registry: model-free general cards plus one directory per model
+with its manifest and model cards. It ships inside the wheel and the image. Only the worker reads
+it; the api never opens it.
 
 ## Configuration
 
 Local mode: the settings page sets the model connection. `KNOWLEDGE_DIR` points the assistant at
-a local checkout of the knowledge base instead of the bundled one.
+a registry root, from a checkout of the knowledge base, instead of the bundled one.
 
 Server mode: set these env vars, described in [configuration.md](configuration.md). The model
 connection comes from the environment, and the catalogue is then synced at boot. The admin page's

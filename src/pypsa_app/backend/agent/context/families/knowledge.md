@@ -16,7 +16,7 @@ any "yes we can model that". Retrieval discipline:
 3. Every factual claim about the model cites the card it came from as
    `[<kind>/<id>@<anchor>]`. The kind is one of topics, carriers, methods,
    inputs or data_quality. The anchor is the first 8 or more hex characters
-   of the section's `version_anchor.ref`, for example
+   of the pinned ref the card index names, for example
    `[methods/load-shedding@ee7c6d86]`. A data_quality card has no anchor and
    is cited as `[data_quality/<ISO2>]`.
 4. If the knowledge base has no card for the question, say that plainly and

@@ -118,49 +118,69 @@ turn's model. Boot checks every name and id against the model catalogue and refu
 
 ## Knowledge base
 
-The knowledge base ships in the wheel as package data under `src/knowledge/base`, read in place at
-`settings.knowledge_path` by the worker alone; the api never opens it. `KNOWLEDGE_DIR` overrides the
-root, and a checkout's `src/knowledge/base` is the value to point it at; in containers it must be
-visible at the same path in `api` and `worker`. The policy tables are not part of it: they come
+The knowledge base ships in the wheel as package data under `src/knowledge/base`, a registry root read
+in place at `settings.knowledge_path` by the worker alone; the api never opens it. `KNOWLEDGE_DIR`
+overrides the root, and a checkout's `src/knowledge/base` is the value to point it at; in containers it
+must be visible at the same path in `api` and `worker`. The policy tables are not part of it: they come
 from the `policy` extra (`policy-registry`, pinned to a git tag in `pyproject.toml`), and a bump
 is a hand edit of that tag, since `exclude-newer` does not cover a git pin.
 
-`src/knowledge/` is the reader. `Knowledge.open(root, model)` and `Policy.open(root)`
-are its only doors, and each returns nothing when the tree is absent. A session binds one model:
-the worker's `build_turn_input` opens the handle from the profile's `knowledge_model` and puts it
-on the turn (`TurnDeps.knowledge`, with `TurnDeps.policy` beside it), and the study gate opens its
-own the same way. The `knowledge` tools show only when the turn carries a handle, the `policy`
-tools when the tree is present.
+The registry holds `general/` and `models/`:
 
-Topics, carriers and methods are markdown cards: a YAML frontmatter block, then one
-`## <model id>` heading per `models[]` entry, each holding the kind's required `###` sections in
-order: a topic has Approach, Trade-offs and Limitations, a carrier Approach, Mechanism and Not
-covered, a method What and Notes. A section may be empty but its heading is required. Input
-figures and per-country data quality stay YAML. The frontmatter schemas live in
-`src/knowledge/schemas/`; `python -m knowledge.schema` regenerates them, and the markdown lint
-hook checks the card headings against them.
+- `general/{topics,carriers/<book>,methods}` hold model-free cards: the concept.
+- `models/<id>/` holds one model: `model.yaml`, then `topics`, `carriers`, `methods`, `inputs`,
+  `data_quality/countries`, `gold` and `context`.
+
+`src/knowledge/` is the reader. `Registry.open(root)` lists the model ids and
+`.knowledge(id | None)` returns a handle; `Policy.open(root)` is the policy door. Each returns nothing
+when its tree is absent, and a registry that fails its checks raises at open. A session binds one
+model: the worker's `build_turn_input` opens the handle from the profile's id and puts it on the turn
+(`TurnDeps.knowledge`, with `TurnDeps.policy` beside it), and the study gate opens its own the same
+way. The `knowledge` tools show only when the turn carries a handle, the `policy` tools when the tree
+is present. The app's workflow profiles load from the manifests, lazily and cached per root.
+
+`model.yaml` is a strict manifest: `schema: 1`, the identity (`id`, `display_name`, `status`), a `card`
+block of public metadata and a `workflow` block (repository, `pinned_ref`, retrieved inputs, config
+and run rules, specs keys). Boot checks the manifests' spec keys. Unknown keys fail the load.
+
+There are two disjoint card schemas. A general card is model-free frontmatter with an `id`, and an
+empty body or one `## Concept`. A model card carries no `id`; it has the kind's section fields and
+required `##` headings in order: a topic has Approach, Trade-offs and Limitations, a carrier Approach,
+Mechanism and Not covered, a method What and Notes. A section may be empty but its heading is
+required. Input figures and per-country data quality stay YAML. A model card without a general twin
+is an error at open.
+
+A handle composes the two: a card's `text` is the general file, then the model file, and the tools
+keep their `{"card": text}` shape. Listings return every general card with a `covered` flag, true when
+the bound model has a card for it. The card index lists only covered cards, and a turn without a
+handle sees no cards.
+
+`models/<id>/context/*.md` are instruction fragments. While the model is bound they are appended to
+the instructions after the card index, in file-name order.
+
+The frontmatter schemas live in `src/knowledge/schemas/`; `uv run python -m knowledge.schema`
+regenerates them, and the markdown lint hook checks the card headings against them.
 
 A card and the code that needs it ship in one PR. Cards cite code and config of the fork by
 path and symbol, and a test resolves every citation against a `workflows/pypsa-eur` checkout.
 
-`Knowledge.anchors()` is the pin rule. Every card of a model names one workflow commit, the
-profile's `pinned_ref`, and preflight and `tests/knowledge/test_card_index_real_tree.py` both check the
-cards against it through `anchors()`. A fork bump is one PR that bumps `pinned_ref` and re-anchors
-the cards. Unit tests never need the shipped cards: they point at
+The pin rule: the manifest's `workflow.pinned_ref` is the one pin, and no card carries an anchor.
+Preflight and `tests/knowledge/test_card_index_real_tree.py` check the handle's pin against it. A fork
+bump is one PR that edits `pinned_ref`. Unit tests never need the shipped cards: they point at
 `tests/fixtures/knowledge` through the `knowledge_dir` setting.
 
 Card ids are in-repo ids: a card slug, a carrier id or a method id names a file under
 `src/knowledge/base`, and a rename is a change in the same PR as its references.
 
 Gold cases measure the assistant's card retrieval. They sit beside the cards as package data in
-`src/knowledge/base/gold/<card kind>.yaml` (`registry.yaml` for the registry kinds), a `cases:` list
-per file, and `src/knowledge/gold.py` owns the format. `src/knowledge/gold_set.py` validates them
-(`case_errors`): ids are unique, the file stem is the kind of the case's first card, every card,
-section, lever key or input path resolves for the case's model, and a fact `anchor` equals the
-section's current `version_anchor.ref`. `python -m knowledge.gold_set --model <m>` prints the JSON
-export the testbench reads, or the error lines with exit 1. A card PR adds at least one case citing
-it, and deleting a card moves its cases in the same PR. A fork bump re-anchors the cards and the
-case anchors together, or `tests/knowledge/test_gold_real_tree.py` fails with the stale refs.
+`models/<id>/gold/<card kind>.yaml` and `general/gold/<card kind>.yaml` (`registry.yaml` for the
+registry kinds), a `cases:` list per file, and `src/knowledge/gold.py` owns the format. A case names no
+model, since the directory implies it, and a fact names no anchor. `src/knowledge/gold_set.py`
+validates them (`case_errors`): ids are unique, the file stem is the kind of the case's first card,
+and every card, section, lever key or input path resolves for the case's model.
+`python -m knowledge.gold_set --model <m>` prints the JSON export the testbench reads, with each fact
+`anchor` filled from the pin, or the error lines with exit 1. A card PR adds at least one case citing
+it, and deleting a card moves its cases in the same PR.
 
 ## Turns
 

@@ -1,0 +1,12 @@
+{
+  // The Concept body is optional, the reader checks it.
+  "MD043": false,
+  "MD013": false,
+  "MD041": false,
+  "MD011": false,
+  "MD033": false,
+  "MD037": false,
+  "MD049": false,
+  "MD052": false,
+  "MD024": { "siblings_only": true }
+}

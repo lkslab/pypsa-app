@@ -85,7 +85,11 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def settings_overrides() -> dict[str, object]:
     """Applied on both database legs, so `db`-only tests run in this mode too."""
-    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
+    return {
+        "mode": "server",
+        "knowledge_dir": str(FIXTURE_TREE),
+        "default_workflow": "alpha",
+    }
 
 
 def _study(

@@ -1,7 +1,7 @@
 """Preflight for a usage test: every repo anchor and instance setting in one table.
 
 Most wasted usage runs come from an anchor that drifted, not from the feature
-under test: the knowledge anchor behind the fork pin, a database at an old
+under test: the manifest pin behind the fork, a database at an old
 Alembic revision, a provider not re-set after a recreate, a leftover snakemake
 lock, an instance already on the port, a stale vite bundle. This script
 checks them all, read-only, and prints one table: group, check, status,
@@ -56,7 +56,6 @@ RUNNING_SCOPE = (
     " server-mode worker and exec-host are not covered"
 )
 Z3_SNAKEMAKE_FLAG = "--storage-cached-http-skip-remote-checks"
-PROFILES_REL = "src/pypsa_app/backend/workflows/profiles"
 # Keys a `.env` still carries from before the workflow profiles.
 DEAD_ENV_KEYS = ("DEFAULT_WORKFLOW_REPO",)
 TOOL_TIMEOUT_S = 180
@@ -91,61 +90,6 @@ class Instance:
     started: float
 
 
-PROFILE_SOURCE = "profile pinned_ref"
-NAMED_SOURCES = (PROFILE_SOURCE,)
-
-
-@dataclass(frozen=True)
-class PinSource:
-    """One place that records a pypsa-eur commit, `sha` None when unreadable."""
-
-    name: str
-    sha: str | None
-
-
-@dataclass(frozen=True)
-class PinTrio:
-    """Every recorded pypsa-eur commit, each held against the profile's pin."""
-
-    pinned_ref: str | None
-    sources: tuple[PinSource, ...]
-
-    @property
-    def disagreeing(self) -> tuple[PinSource, ...]:
-        return tuple(
-            s
-            for s in self.sources
-            if self.pinned_ref is None or s.sha != self.pinned_ref
-        )
-
-    @property
-    def agree(self) -> bool:
-        return not self.disagreeing
-
-    def source(self, name: str) -> PinSource:
-        return next(s for s in self.sources if s.name == name)
-
-    def lines(self, max_cards: int | None = None) -> list[str]:
-        """Named sources, disagreeing cards (capped), then the agreeing count."""
-        out = [
-            f"{short(s.sha)}  {s.name}" for s in self.sources if s.name in NAMED_SOURCES
-        ]
-        cards = [s for s in self.sources if s.name not in NAMED_SOURCES]
-        disagreeing = set(self.disagreeing)
-        off = [s for s in cards if s in disagreeing]
-        shown = off if max_cards is None else off[:max_cards]
-        out += [f"{short(s.sha)}  {s.name}" for s in shown]
-        if len(shown) < len(off):
-            out[-1] += " …"
-        agreeing = len(cards) - len(off)
-        if agreeing:
-            out.append(f"{agreeing} cards at {short(self.pinned_ref)}")
-        return out
-
-    def describe(self) -> str:
-        return "\n".join(self.lines())
-
-
 @dataclass
 class Ctx:
     """What several checks share."""
@@ -155,8 +99,8 @@ class Ctx:
     pinned_ref: str | None
     head_revision: str | None
     installed_pypsa: str | None
+    pin_error: str | None = None
     ssh: bool = False
-    trio: PinTrio | None = None
     checks: list[Check] = field(default_factory=list)
 
     def add(
@@ -218,37 +162,16 @@ def knowledge_root(repo: Path, dotenv: dict[str, str], environ: dict[str, str]) 
     return repo / KNOWLEDGE_REL
 
 
-def _card_sources(knowledge: Path) -> list[PinSource]:
-    """One source per pypsa-eur card anchor, or one unreadable source naming why."""
+def read_pin(knowledge: Path) -> tuple[str | None, str | None]:
+    """The pinned ref and the error message that explains a missing one."""
     # Imported here so `--help` and the tests of the other comparators stay cheap.
-    from knowledge import Knowledge, KnowledgeError  # noqa: PLC0415
+    from knowledge import KnowledgeError, Registry  # noqa: PLC0415
 
-    handle = Knowledge.open(knowledge, "pypsa-eur")
-    if handle is None:
-        return [PinSource("knowledge cards: no knowledge tree", None)]
     try:
-        anchors = handle.anchors()
+        pin = Registry.open(knowledge).manifest("pypsa-eur").workflow.pinned_ref
     except KnowledgeError as e:
-        return [PinSource(f"knowledge cards: {e}", None)]
-    return [PinSource(card, ref) for card, ref in sorted(anchors.items())]
-
-
-def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
-    """Every pypsa-eur commit the repo and the knowledge tree record.
-
-    Needs no fork checkout. A malformed profile raises `ValueError`.
-    """
-    from pypsa_app.backend.workflows.profile import load_profiles  # noqa: PLC0415
-
-    profiles_dir = repo / PROFILES_REL
-    profile = (
-        load_profiles(profiles_dir).get("pypsa-eur") if profiles_dir.is_dir() else None
-    )
-    sources = (
-        PinSource(PROFILE_SOURCE, profile.pinned_ref if profile else None),
-        *_card_sources(knowledge),
-    )
-    return PinTrio(profile.pinned_ref if profile else None, sources)
+        return None, str(e)
+    return pin, None
 
 
 def head_revision(versions_dir: Path) -> str | None:
@@ -464,15 +387,18 @@ def newest_mtime(paths: list[Path]) -> float:
 
 def check_fork(ctx: Ctx) -> None:
     fork = ctx.repo / FORK_REL
-    trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
-    pin = trio.pinned_ref
+    pin = ctx.pinned_ref
     head = git(["rev-parse", "HEAD"], fork)
     dirty = git(["status", "--porcelain"], fork)
     unpushed = git(["rev-list", "--count", "origin/dev..HEAD"], fork)
     pieces = [f"checkout {short(head)}"]
     status = OK
     fix = ""
-    if head and pin and head != pin:
+    if pin is None:
+        status = BLOCK
+        pieces.append(f"no pinned_ref: {ctx.pin_error or 'manifest unreadable'}")
+        fix = "repair the pypsa-eur manifest in the knowledge registry"
+    elif head and pin and head != pin:
         status = WARN
         pieces.append(f"differs from pinned_ref {short(pin)}")
         fix = (
@@ -480,10 +406,10 @@ def check_fork(ctx: Ctx) -> None:
             "`make deps` moves a clean checkout to the pin"
         )
     if dirty:
-        status = WARN
+        status = BLOCK if status == BLOCK else WARN
         pieces.append(f"{len(dirty.splitlines())} dirty paths")
     if unpushed and unpushed != "0":
-        status = WARN
+        status = BLOCK if status == BLOCK else WARN
         pieces.append(f"{unpushed} unpushed vs origin/dev")
         fix = (
             fix + "; " if fix else ""
@@ -492,49 +418,9 @@ def check_fork(ctx: Ctx) -> None:
         "repo",
         "fork checkout",
         status,
-        "checkout == profiles/pypsa-eur.yaml pinned_ref, clean, pushed",
+        "checkout == the pypsa-eur manifest's pinned_ref, clean, pushed",
         ", ".join(pieces),
         fix,
-    )
-
-
-def check_knowledge_anchor(ctx: Ctx) -> None:
-    from knowledge import MODELS, Knowledge, KnowledgeError  # noqa: PLC0415
-
-    trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
-    off = [s for s in trio.disagreeing if s.name not in NAMED_SOURCES]
-    ctx.add(
-        "repo",
-        "knowledge anchor",
-        OK if not off else BLOCK,
-        "every pypsa-eur topic, carrier and method card == pinned_ref"
-        " (the referee's check_anchor compares cards with the checkout)",
-        "; ".join(trio.lines(max_cards=6)),
-        ""
-        if not off
-        else "re-anchor the named cards on the pin (the version_anchor of their"
-        " pypsa-eur section), or pin the app to the anchor",
-    )
-    split: list[str] = []
-    for model in MODELS:
-        handle = Knowledge.open(ctx.knowledge, model)
-        if handle is None:
-            continue
-        try:
-            refs = sorted(set(handle.anchors().values()))
-        except KnowledgeError:
-            continue  # the pin row already names a malformed card
-        if len(refs) > 1:
-            split.append(f"{model}: {', '.join(short(r) for r in refs)}")
-    ctx.add(
-        "repo",
-        "stale anchors",
-        OK if not split else WARN,
-        "one anchor per model: every card section of a model names one ref",
-        "none" if not split else "; ".join(split),
-        ""
-        if not split
-        else "re-anchor the model's cards on one ref; `Knowledge.anchors()` lists them",
     )
 
 
@@ -834,19 +720,19 @@ def check_running(
 def build_ctx(*, ssh: bool) -> tuple[Ctx, dict[str, str]]:
     dotenv = read_dotenv(REPO / ".env")
     knowledge = knowledge_root(REPO, dotenv, dict(os.environ))
-    trio = pin_trio(REPO, knowledge)
     try:
         installed: str | None = metadata.version("pypsa")
     except metadata.PackageNotFoundError:
         installed = None
+    pin, pin_error = read_pin(knowledge)
     ctx = Ctx(
         repo=REPO,
         knowledge=knowledge,
-        pinned_ref=trio.pinned_ref,
+        pinned_ref=pin,
+        pin_error=pin_error,
         head_revision=head_revision(VERSIONS_DIR),
         installed_pypsa=installed,
         ssh=ssh,
-        trio=trio,
     )
     return ctx, dotenv
 
@@ -854,7 +740,6 @@ def build_ctx(*, ssh: bool) -> tuple[Ctx, dict[str, str]]:
 def run(args: argparse.Namespace) -> list[Check]:
     ctx, dotenv = build_ctx(ssh=args.ssh)
     check_fork(ctx)
-    check_knowledge_anchor(ctx)
     check_dependencies(ctx)
     check_tree(ctx)
     check_dotenv(ctx, dotenv)

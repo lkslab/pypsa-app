@@ -1,0 +1,4 @@
+{
+  // Context fragments are plain prose injected into the prompt, no headings.
+  "MD041": false
+}

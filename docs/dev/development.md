@@ -15,8 +15,8 @@ refused. `--only <path>` limits the run to one tree, and `--reference <path>=<di
 objects of a local clone that already has the sha, so nothing goes over the network.
 
 A change to the fork is its own PR on the fork, followed by one PR here that bumps `pinned_ref`
-and re-anchors the cards. The knowledge cards live in `src/knowledge/base` and the wheel and the
-image carry them as package data; the policy tables come from the `policy` extra.
+and edits `pinned_ref` in the model's `model.yaml`. The knowledge registry lives in
+`src/knowledge/base` and the wheel and the image carry it as package data; the policy tables come from the `policy` extra.
 
 ## Migrations
 
@@ -37,10 +37,13 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
   both-mode `worker` knobs (the Worker settings: `WORKER_KINDS`, `WORKER_RUNS`,
   `WORKER_TASKS`, `WORKER_TURNS`, `WORKER_CELL_RUNS`); every other setting is server-only and rejected with "is a server-mode setting".
 
-Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model: the repo pin
-and retrieved inputs plus the result-path templates and specs rules (the key list, the `sectors` vocabulary and the
-`config_paths` from a spec key to its config key). Adding a profiled model is a
-new YAML file; a workflow without one runs with generic bundle checks.
+Workflow profiles load from the knowledge registry: the `workflow` block of
+`src/knowledge/base/models/<id>/model.yaml` holds the repo pin and retrieved inputs plus the
+result-path templates and specs rules (the key list, the `sectors` vocabulary and the `config_paths`
+from a spec key to its config key). Adding a model is a new `models/<id>/` directory with a
+`model.yaml`, then `uv run python -m knowledge.schema` to regenerate the schemas; a model card needs
+its general twin. Re-anchoring after a fork bump is one line, `workflow.pinned_ref`. A workflow
+without a manifest runs with generic bundle checks.
 
 ## Usage-test preflight
 
@@ -48,18 +51,15 @@ Run `uv run python scripts/preflight.py` before a usage test. It only reads, nev
 prints one table of `ok`, `warn` and `block` rows with the fix next to each failing one. It exits
 1 when anything blocks; `--json` prints the same rows for a harness.
 
-- `repo`, always: the fork checkout, the knowledge cards and their anchors, the Python env and
+- `repo`, always: the fork checkout, the knowledge registry and its pin, the Python env and
   frontend bundle, the working tree and `.env`.
 - `instance`, with `--data-dir <dir>` or `--launch <name>` (an entry of the gitignored
   `.claude/launch.json`): the Alembic revision, the LLM provider, `backends.yaml`, leftover
   snakemake locks, and a local-mode instance already on the port.
 
-The knowledge anchor row applies the pin rule that
-`tests/knowledge/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref` and
-every pypsa-eur topic, carrier and method card's `version_anchor.ref` (read through
-`Knowledge.anchors()`) name one commit. A fork bump therefore ships with the card re-anchor in
-the same PR. The test reads the shipped cards while the preflight honours `KNOWLEDGE_DIR`. The
-fork checkout row compares `workflows/pypsa-eur` with `pinned_ref`.
+The fork checkout row compares `workflows/pypsa-eur` with the manifest's `pinned_ref`, and blocks
+when the manifest has no pin. `tests/knowledge/test_preflight_real_tree.py` enforces the same rule
+in CI against the shipped registry, while the preflight honours `KNOWLEDGE_DIR`.
 
 ## Frontend gates
 

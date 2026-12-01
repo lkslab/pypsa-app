@@ -9,18 +9,17 @@ from pathlib import Path
 import pytest
 import yaml
 
-from knowledge import Knowledge, KnowledgeError, Policy, registry_root
+from knowledge import Knowledge, KnowledgeError, Policy, Registry, registry_root
 from knowledge.cards import anchor_matches
 from knowledge.gold_set import case_errors, export_gold
 from tests.support.knowledge import FIXTURE_POLICY, FIXTURE_TREE, fixture_knowledge
 
-ANCHOR = "308c7397"
+ANCHOR = "ee7c6d86e475ee17a6af6d49ebf5ba8118b16723"
 
 
 def _case(**over: object) -> dict:
     case: dict = {
         "id": "extra",
-        "model": "pypsa-eur",
         "kind": "lookup",
         "question": "q",
         "cards": ["topics/alpha"],
@@ -32,13 +31,12 @@ def _case(**over: object) -> dict:
 def _tree(tmp_path: Path, *cases: dict, stem: str = "topics") -> Knowledge:
     root = tmp_path / "tree"
     shutil.copytree(FIXTURE_TREE, root)
-    path = root / "gold" / f"{stem}.yaml"
+    path = root / "models" / "alpha" / "gold" / f"{stem}.yaml"
+    path.parent.mkdir(exist_ok=True)
     doc = yaml.safe_load(path.read_text()) if path.exists() else {"cases": []}
     doc["cases"].extend(cases)
     path.write_text(yaml.safe_dump(doc))
-    handle = Knowledge.open(root, "pypsa-eur")
-    assert handle is not None
-    return handle
+    return Registry.open(root).knowledge("alpha")
 
 
 def _errors(tmp_path: Path, *cases: dict, stem: str = "topics") -> list[str]:
@@ -61,9 +59,11 @@ def test_missing_must_not_card_fails(tmp_path: Path) -> None:
 
 
 def test_card_without_the_model_section_fails(tmp_path: Path) -> None:
-    case = _case(id="earth-beta", cards=["topics/beta"])
+    case = _case(id="uncovered-beta", cards=["topics/beta"])
     errors = _errors(tmp_path, case)
-    assert any(e.startswith("gold/topics/earth-beta: topics/beta: ") for e in errors)
+    assert any(
+        e.startswith("gold/topics/uncovered-beta: topics/beta: ") for e in errors
+    )
 
 
 def test_unknown_section_fails(tmp_path: Path) -> None:
@@ -91,51 +91,6 @@ def test_topic_fact_takes_no_key(tmp_path: Path) -> None:
     fact = {"card": "topics/alpha", "key": "k", "claim": "c"}
     errors = _errors(tmp_path, _case(facts=[fact]))
     assert any("gold/topics/extra: topics/alpha: " in e for e in errors)
-
-
-def test_stale_anchor_names_the_current_ref(tmp_path: Path) -> None:
-    fact = {
-        "card": "topics/alpha",
-        "section": "Approach",
-        "anchor": "deadbeef",
-        "claim": "c",
-    }
-    errors = _errors(tmp_path, _case(facts=[fact]))
-    assert len(errors) == 1
-    assert errors[0].startswith("gold/topics/extra: topics/alpha: ")
-    assert ANCHOR in errors[0]
-
-
-def test_current_anchor_passes(tmp_path: Path) -> None:
-    fact = {
-        "card": "topics/alpha",
-        "section": "Approach",
-        "anchor": ANCHOR,
-        "claim": "c",
-    }
-    assert _errors(tmp_path, _case(facts=[fact])) == []
-
-
-def test_anchor_on_a_section_without_one_is_a_case_error(tmp_path: Path) -> None:
-    fact = {
-        "card": "topics/alpha",
-        "section": "Approach",
-        "anchor": ANCHOR,
-        "claim": "c",
-    }
-    handle = _tree(tmp_path, _case(facts=[fact]))
-    card = handle.root / "topics" / "alpha.md"
-    card.write_text(
-        card.read_text().replace(
-            '  version_anchor: {ref: "308c7397", date: "2026-09-01"}\n', ""
-        )
-    )
-    reopened = Knowledge.open(handle.root, "pypsa-eur")
-    assert reopened is not None
-    errors = case_errors(reopened)
-    assert len(errors) == 1
-    assert errors[0].startswith("gold/topics/extra: topics/alpha: ")
-    assert "no version_anchor" in errors[0]
 
 
 def test_duplicate_id_fails(tmp_path: Path) -> None:
@@ -167,17 +122,13 @@ def test_data_quality_section_is_a_family_or_dataset(tmp_path: Path) -> None:
     assert errors[0].startswith("gold/data_quality/dq: data_quality/DE: ")
 
 
-def test_data_quality_fact_stays_unanchored(tmp_path: Path) -> None:
-    fact = {
-        "card": "data_quality/DE",
-        "section": "jrc-idees",
-        "anchor": ANCHOR,
-        "claim": "c",
-    }
-    case = _case(id="dq", kind="data-quality", cards=["data_quality/DE"], facts=[fact])
-    errors = _errors(tmp_path, case, stem="data_quality")
-    assert len(errors) == 1
-    assert "data_quality/DE" in errors[0]
+def test_a_fact_with_an_anchor_key_is_rejected_when_the_file_loads(
+    tmp_path: Path,
+) -> None:
+    fact = {"card": "topics/alpha", "section": "Approach", "anchor": "x", "claim": "c"}
+    handle = _tree(tmp_path, _case(facts=[fact]))
+    with pytest.raises(KnowledgeError, match=r"gold/topics\.yaml"):
+        case_errors(handle)
 
 
 def test_registry_country_is_two_letters(tmp_path: Path) -> None:
@@ -213,11 +164,32 @@ def test_registry_technology_resolves_with_a_policy(tmp_path: Path) -> None:
 def test_export_lists_cases_cards_and_a_stable_digest() -> None:
     export = export_gold(fixture_knowledge())
     again = export_gold(fixture_knowledge())
-    assert [c.id for c in export.cases] == ["alpha-lookup", "de-targets", "wind-levers"]
+    assert [c.id for c in export.cases] == [
+        "alpha-lookup",
+        "de-targets",
+        "wind-concept",
+        "wind-levers",
+    ]
+    assert export.model == "alpha"
     assert export.cards["topics/alpha"].anchor == ANCHOR
+    assert export.cards["data_quality/DE"].anchor is None
     assert "topics/beta" not in export.cards
     assert len(export.digest) == 64
     assert export.digest == again.digest
+
+
+def test_export_keeps_the_json_shape_with_the_pin_as_fact_anchor() -> None:
+    doc = json.loads(export_gold(fixture_knowledge()).model_dump_json())
+    cases = {c["id"]: c for c in doc["cases"]}
+
+    assert cases["alpha-lookup"]["model"] == "alpha"
+    assert cases["alpha-lookup"]["facts"][0]["anchor"] == ANCHOR
+    assert cases["de-targets"]["facts"][0]["anchor"] is None
+
+
+def test_export_needs_a_model() -> None:
+    with pytest.raises(KnowledgeError, match="needs a model"):
+        export_gold(fixture_knowledge(None))
 
 
 def test_export_maps_technology_aliases_with_a_policy() -> None:
@@ -240,7 +212,7 @@ def _cli(root: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             sys.executable,
-            *("-m", "knowledge.gold_set", "--model", "pypsa-eur"),
+            *("-m", "knowledge.gold_set", "--model", "alpha"),
             *("--root", str(root)),
         ],
         capture_output=True,
@@ -253,8 +225,8 @@ def test_cli_prints_the_export_json() -> None:
     done = _cli(FIXTURE_TREE)
     assert done.returncode == 0, done.stderr
     doc = json.loads(done.stdout)
-    assert doc["model"] == "pypsa-eur"
-    assert len(doc["cases"]) == 3
+    assert doc["model"] == "alpha"
+    assert len(doc["cases"]) == 4
     assert "topics/alpha" in doc["cards"]
 
 

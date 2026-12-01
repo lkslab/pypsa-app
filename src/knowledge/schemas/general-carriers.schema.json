@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "ReferenceTaxonomy": {
+      "additionalProperties": false,
+      "description": "The external framework a demand carrier's sector split follows.",
+      "properties": {
+        "framework": {
+          "title": "Framework",
+          "type": "string"
+        },
+        "concepts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Concepts",
+          "type": "array"
+        },
+        "sources": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "framework"
+      ],
+      "title": "ReferenceTaxonomy",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The YAML header of a general carrier card, whose book is its directory.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "when_to_use": {
+      "items": {
+        "type": "string"
+      },
+      "title": "When To Use",
+      "type": "array"
+    },
+    "reference_taxonomy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReferenceTaxonomy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "summary",
+    "when_to_use"
+  ],
+  "title": "CarrierFrontmatter",
+  "type": "object"
+}

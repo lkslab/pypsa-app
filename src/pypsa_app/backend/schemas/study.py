@@ -9,9 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from knowledge import Rung
+from knowledge import Rung, VerifyStage
 from pypsa_app.backend.models import RunJobCauseClass
-from pypsa_app.backend.workflows.profile import VerifyStage
 
 __all__ = [
     "CONFIG_RUNGS",

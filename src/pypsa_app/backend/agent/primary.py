@@ -35,6 +35,7 @@ from pypsa_app.backend.agent.deps import Gate, TurnDeps
 from pypsa_app.backend.agent.instructions import (
     backends_instructions,
     halt_instructions,
+    model_context_instructions,
     monitor_instructions,
     primary_instructions,
     project_instructions,
@@ -104,6 +105,7 @@ INSTRUCTIONS: list[Callable[[RunContext[TurnDeps]], str | None]] = [
     primary_instructions,
     *(f.instructions for f in FAMILIES),
     knowledge_tools.index_instructions,
+    model_context_instructions,
     skill_instructions,
     project_instructions,
     study_instructions,

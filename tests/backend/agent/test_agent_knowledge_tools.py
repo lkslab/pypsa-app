@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from pydantic_ai import ModelRetry
 
-from knowledge import Knowledge
+from knowledge import Registry
 from pypsa_app.backend.agent import knowledge_tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.services.charts.presets import PRESETS
@@ -35,9 +35,36 @@ def deps() -> TurnDeps:
     return bare_deps(knowledge=fixture_knowledge(), policy=fixture_policy())
 
 
-def earth(deps: TurnDeps) -> TurnDeps:
-    deps.knowledge = fixture_knowledge("pypsa-earth")
+def composed(rel: str, model: str = "alpha", root: Path = FIXTURE_TREE) -> str:
+    """A card as the tools return it: the general file, then the model's."""
+    general = (root / "general" / rel).read_text()
+    own = (root / "models" / model / rel).read_text()
+    return general + ("\n" if general.endswith("\n") else "\n\n") + own
+
+
+def bind(deps: TurnDeps, tmp_path: Path, model: str) -> TurnDeps:
+    """`deps` bound to `model` of the fixture registry plus a second model `beta`
+    that covers the topics `alpha` and `beta` and the wind carrier only."""
+    root = tmp_path / "registry"
+    if not root.exists():
+        _build_beta(root)
+    deps.knowledge = Registry.open(root).knowledge(model)
     return deps
+
+
+def _build_beta(root: Path) -> None:
+    shutil.copytree(FIXTURE_TREE, root)
+    source, target = root / "models" / "alpha", root / "models" / "beta"
+    target.mkdir()
+    (target / "model.yaml").write_text(
+        (source / "model.yaml").read_text().replace("id: alpha", "id: beta")
+    )
+    (target / "topics").mkdir()
+    for slug in ("alpha", "beta"):
+        shutil.copy(source / "topics" / "alpha.md", target / "topics" / f"{slug}.md")
+    wind = Path("carriers") / "generation_conversion" / "wind.md"
+    (target / wind).parent.mkdir(parents=True)
+    shutil.copy(source / wind, target / wind)
 
 
 # --- visibility gate --------------------------------------------------------
@@ -79,27 +106,31 @@ async def test_list_topics_returns_summary_rows(deps: TurnDeps) -> None:
 
 
 async def test_list_topics_leaves_out_topics_without_a_section_for_the_model(
-    deps: TurnDeps,
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
-    rows = await knowledge_tools.list_topics(run_context(earth(deps)))
+    both = await knowledge_tools.list_topics(run_context(bind(deps, tmp_path, "beta")))
+    own = await knowledge_tools.list_topics(run_context(bind(deps, tmp_path, "alpha")))
 
-    assert [row["id"] for row in rows] == ["alpha", "beta"]
+    assert [row["id"] for row in both] == ["alpha", "beta"]
+    assert [row["id"] for row in own] == ["alpha"]
 
 
 async def test_topic_card_is_the_file_text_and_its_presets(deps: TurnDeps) -> None:
     card = await knowledge_tools.get_topic_card(run_context(deps), "alpha")
 
     assert list(card) == ["card", "presets"]
-    assert card["card"] == (FIXTURE_TREE / "topics" / "alpha.md").read_text()
-    assert "### Limitations" in card["card"]
+    assert card["card"] == composed("topics/alpha.md")
+    assert "## Limitations" in card["card"]
 
 
-async def test_topic_card_keeps_every_model_section_of_the_file(
-    deps: TurnDeps,
+async def test_topic_card_is_the_general_card_then_the_models_own(
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
-    card = await knowledge_tools.get_topic_card(run_context(earth(deps)), "alpha")
+    card = await knowledge_tools.get_topic_card(
+        run_context(bind(deps, tmp_path, "beta")), "alpha"
+    )
 
-    assert card["card"] == (FIXTURE_TREE / "topics" / "alpha.md").read_text()
+    assert card["card"] == composed("topics/alpha.md", "beta", tmp_path / "registry")
 
 
 async def test_topic_card_carries_the_presets_its_plots_name(deps: TurnDeps) -> None:
@@ -124,13 +155,15 @@ async def test_topic_card_unknown_slug_is_retryable(deps: TurnDeps) -> None:
 
 
 async def test_topic_card_for_the_wrong_model_names_the_models_it_covers(
-    deps: TurnDeps,
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
     with pytest.raises(ModelRetry) as exc:
-        await knowledge_tools.get_topic_card(run_context(deps), "beta")
+        await knowledge_tools.get_topic_card(
+            run_context(bind(deps, tmp_path, "alpha")), "beta"
+        )
 
-    assert "it covers: pypsa-earth" in str(exc.value)
-    assert "Do not carry it over to pypsa-eur" in str(exc.value)
+    assert "it covers: beta" in str(exc.value)
+    assert "Do not carry it over to alpha" in str(exc.value)
 
 
 # --- carriers ---------------------------------------------------------------
@@ -148,8 +181,12 @@ async def test_list_carriers_groups_rows_by_book(deps: TurnDeps) -> None:
     }
 
 
-async def test_list_carriers_skips_carriers_the_model_lacks(deps: TurnDeps) -> None:
-    rows = await knowledge_tools.list_carriers(run_context(earth(deps)))
+async def test_list_carriers_skips_carriers_the_model_lacks(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    rows = await knowledge_tools.list_carriers(
+        run_context(bind(deps, tmp_path, "beta"))
+    )
 
     assert [row["id"] for row in rows["generation_conversion"]] == ["wind"]
     assert rows["demand"] == []
@@ -158,20 +195,19 @@ async def test_list_carriers_skips_carriers_the_model_lacks(deps: TurnDeps) -> N
 async def test_carrier_returns_the_file_text(deps: TurnDeps) -> None:
     carrier = await knowledge_tools.get_carrier(run_context(deps), "wind")
 
-    path = FIXTURE_TREE / "carriers" / "generation_conversion" / "wind.md"
-    assert carrier == {"card": path.read_text()}
+    assert carrier == {"card": composed("carriers/generation_conversion/wind.md")}
 
 
 async def test_carrier_without_a_section_names_the_models_it_has(
-    deps: TurnDeps,
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
     with pytest.raises(ModelRetry) as exc:
-        await knowledge_tools.get_carrier(run_context(earth(deps)), "hydro")
+        await knowledge_tools.get_carrier(
+            run_context(bind(deps, tmp_path, "beta")), "hydro"
+        )
 
-    assert "carriers/hydro has no pypsa-earth section, it covers: pypsa-eur" in str(
-        exc.value
-    )
-    assert "Do not carry it over to pypsa-earth" in str(exc.value)
+    assert "carriers/hydro has no beta section, it covers: alpha" in str(exc.value)
+    assert "Do not carry it over to beta" in str(exc.value)
 
 
 async def test_carrier_unknown_slug_is_retryable(deps: TurnDeps) -> None:
@@ -190,7 +226,7 @@ async def test_carrier_in_the_wrong_book_is_a_miss(deps: TurnDeps) -> None:
 async def test_method_returns_the_file_text(deps: TurnDeps) -> None:
     method = await knowledge_tools.get_method(run_context(deps), "flat")
 
-    assert method == {"card": (FIXTURE_TREE / "methods" / "flat.md").read_text()}
+    assert method == {"card": composed("methods/flat.md")}
 
 
 async def test_method_reads_a_flattened_spec(deps: TurnDeps) -> None:
@@ -205,10 +241,12 @@ async def test_unknown_method_points_at_the_topic_card(deps: TurnDeps) -> None:
 
 
 async def test_method_without_a_section_for_the_model_stops_the_carry_over(
-    deps: TurnDeps,
+    deps: TurnDeps, tmp_path: Path
 ) -> None:
-    with pytest.raises(ModelRetry, match="Do not carry it over to pypsa-earth"):
-        await knowledge_tools.get_method(run_context(earth(deps)), "dir")
+    with pytest.raises(ModelRetry, match="Do not carry it over to beta"):
+        await knowledge_tools.get_method(
+            run_context(bind(deps, tmp_path, "beta")), "dir"
+        )
 
 
 # --- data quality -----------------------------------------------------------
@@ -241,16 +279,13 @@ async def test_get_input_figures_returns_the_models_files(
 ) -> None:
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_TREE, root)
-    (root / "inputs").mkdir()
-    (root / "inputs" / "grids.yaml").write_text(
-        "id: grids\ntitle: Grids\nmodels:\n"
-        "  - model: pypsa-eur\n"
-        '    version_anchor: {ref: abc1234, date: "2026-01-01"}\n    files:\n'
-        "      - path: resources/{run}/base.csv\n        source: grid\n"
-        "        shows: The grid\n        question: Where?\n"
-        "        query: {variable: s_nom}\n"
+    (root / "models" / "alpha" / "inputs" / "grids.yaml").write_text(
+        "id: grids\ntitle: Grids\nfiles:\n"
+        "  - path: resources/{run}/base.csv\n    source: grid\n"
+        "    shows: The grid\n    question: Where?\n"
+        "    query: {variable: s_nom}\n"
     )
-    deps.knowledge = Knowledge.open(root, "pypsa-eur")
+    deps.knowledge = Registry.open(root).knowledge("alpha")
 
     rows = await knowledge_tools.get_input_figures(run_context(deps))
 
@@ -301,14 +336,16 @@ def test_card_index_lists_each_card_under_its_kind_in_id_order() -> None:
         ),
     ]
     assert text.index("Topics:") < text.index("Carriers:") < text.index("Methods:")
-    assert "pypsa-eur" in text
+    assert "alpha" in text
 
 
-def test_card_index_leaves_out_cards_the_model_does_not_cover() -> None:
-    text = knowledge_tools.card_index(fixture_knowledge("pypsa-earth"))
+def test_card_index_leaves_out_cards_the_model_does_not_cover(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    text = knowledge_tools.card_index(bind(deps, tmp_path, "beta").knowledge)
 
     ids = [line[2:].split(":")[0] for line in text.splitlines() if line[:2] == "- "]
-    assert ids == ["alpha", "beta", "wind [generation_conversion]", "flat"]
+    assert ids == ["alpha", "beta", "wind [generation_conversion]"]
 
 
 def test_trigger_cuts_at_the_first_sentence_end() -> None:
@@ -338,8 +375,8 @@ async def test_index_drops_with_a_warning_on_a_malformed_card(
 ) -> None:
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_TREE, root)
-    (root / "topics" / "broken.md").write_text("---\nid: broken\n---\n")
-    deps.knowledge = Knowledge.open(root, "pypsa-eur")
+    (root / "general" / "topics" / "broken.md").write_text("---\nid: broken\n---\n")
+    deps.knowledge = Registry.open(root).knowledge("alpha")
 
     assert knowledge_tools.index_instructions(run_context(deps)) is None
     assert "card index" in caplog.text

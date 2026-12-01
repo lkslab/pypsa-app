@@ -1,8 +1,8 @@
 """Fetch the trees pinned in `pins.toml` into this checkout (`make deps`).
 
-Each pin is a path, a url and a sha. A pin with `profile` instead takes its
-url and sha from that workflow profile's `repo_url` and `pinned_ref`, so the
-profile stays the one pin. Every path ends up a shallow git checkout, detached
+Each pin is a path, a url and a sha. A pin with `manifest` instead takes its
+url and sha from that model manifest's workflow `repository` and `pinned_ref`,
+so the manifest stays the one pin. Every path ends up a shallow git checkout, detached
 at its sha:
 
     python3 scripts/fetch_pins.py                                 # every pin
@@ -46,24 +46,30 @@ class PinError(Exception):
     """A pin that cannot be read or fetched; the message names the path."""
 
 
-def _profile_scalar(text: str, key: str, profile: str) -> str:
-    match = re.search(rf"^{key}:\s*['\"]?([^'\"\s#]+)", text, re.MULTILINE)
+def _manifest_scalar(text: str, key: str, manifest: str) -> str:
+    """`key` of the manifest's `workflow:` block (stdlib only, no YAML parser)."""
+    block = re.search(
+        r"^workflow:[ \t]*\n((?:[ \t]+.*\n|[ \t]*\n)*)", text, re.MULTILINE
+    )
+    match = block and re.search(
+        rf"^[ \t]+{key}:\s*['\"]?([^'\"\s#]+)", block.group(1), re.MULTILINE
+    )
     if not match:
-        msg = f"{profile}: no top-level `{key}`"
+        msg = f"{manifest}: no `{key}` in the `workflow` block"
         raise PinError(msg)
     return match.group(1)
 
 
 def read_pins(root: Path) -> list[Pin]:
-    """Every pin of `root/pins.toml`, profile-sourced ones resolved."""
+    """Every pin of `root/pins.toml`, manifest-sourced ones resolved."""
     data = tomllib.loads((root / PINS_FILE).read_text())
     pins = []
     for entry in data.get("pin", []):
         path = entry["path"]
-        if "profile" in entry:
-            text = (root / entry["profile"]).read_text()
-            url = _profile_scalar(text, "repo_url", entry["profile"])
-            sha = _profile_scalar(text, "pinned_ref", entry["profile"])
+        if "manifest" in entry:
+            text = (root / entry["manifest"]).read_text()
+            url = _manifest_scalar(text, "repository", entry["manifest"])
+            sha = _manifest_scalar(text, "pinned_ref", entry["manifest"])
         else:
             url, sha = entry["url"], entry["sha"]
         pins.append(Pin(path, url, sha))

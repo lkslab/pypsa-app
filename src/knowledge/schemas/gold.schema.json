@@ -9,14 +9,6 @@
           "title": "Id",
           "type": "string"
         },
-        "model": {
-          "enum": [
-            "pypsa-eur",
-            "pypsa-earth"
-          ],
-          "title": "Model",
-          "type": "string"
-        },
         "kind": {
           "enum": [
             "lookup",
@@ -87,7 +79,6 @@
       },
       "required": [
         "id",
-        "model",
         "kind",
         "question"
       ],
@@ -96,7 +87,7 @@
     },
     "GoldFact": {
       "additionalProperties": false,
-      "description": "One fact an answer must state, anchored to a card section or key.",
+      "description": "One fact an answer must state, tied to a card section or key.",
       "properties": {
         "card": {
           "anyOf": [
@@ -133,18 +124,6 @@
           ],
           "default": null,
           "title": "Key"
-        },
-        "anchor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Anchor"
         },
         "claim": {
           "title": "Claim",

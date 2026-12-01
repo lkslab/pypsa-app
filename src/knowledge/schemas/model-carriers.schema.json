@@ -1,0 +1,186 @@
+{
+  "$defs": {
+    "BoundaryRung": {
+      "additionalProperties": false,
+      "description": "A variant of a carrier and the rung of the ladder it sits on.",
+      "properties": {
+        "variant": {
+          "title": "Variant",
+          "type": "string"
+        },
+        "rung": {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4",
+            "L5"
+          ],
+          "title": "Rung",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variant",
+        "rung"
+      ],
+      "title": "BoundaryRung",
+      "type": "object"
+    },
+    "CarrierAssert": {
+      "additionalProperties": false,
+      "description": "A check on a prepared or solved network that the carrier landed.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "variant": {
+          "default": "",
+          "title": "Variant",
+          "type": "string"
+        },
+        "check": {
+          "title": "Check",
+          "type": "string"
+        },
+        "stage": {
+          "default": "",
+          "title": "Stage",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "check"
+      ],
+      "title": "CarrierAssert",
+      "type": "object"
+    },
+    "Lever": {
+      "additionalProperties": false,
+      "description": "One config key that moves a carrier.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "effect": {
+          "default": "",
+          "title": "Effect",
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "provenance": {
+          "default": "",
+          "title": "Provenance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "Lever",
+      "type": "object"
+    },
+    "OutOfBox": {
+      "additionalProperties": false,
+      "description": "Where a carrier's out-of-the-box wiring comes from.",
+      "properties": {
+        "provenance": {
+          "default": "",
+          "title": "Provenance",
+          "type": "string"
+        }
+      },
+      "title": "OutOfBox",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A carrier as it applies to one model: the frontmatter of a model card.",
+  "properties": {
+    "out_of_box": {
+      "$ref": "#/$defs/OutOfBox",
+      "default": {
+        "provenance": ""
+      }
+    },
+    "levers": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Lever"
+      },
+      "title": "Levers",
+      "type": "array"
+    },
+    "boundary": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BoundaryRung"
+      },
+      "title": "Boundary",
+      "type": "array"
+    },
+    "where": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Where",
+      "type": "array"
+    },
+    "data_dependencies": {
+      "default": [],
+      "items": {},
+      "title": "Data Dependencies",
+      "type": "array"
+    },
+    "demand_dimensions": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Demand Dimensions"
+    },
+    "asserts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CarrierAssert"
+      },
+      "title": "Asserts",
+      "type": "array"
+    }
+  },
+  "title": "CarrierSection",
+  "type": "object"
+}

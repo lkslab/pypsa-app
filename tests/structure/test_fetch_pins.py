@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.workflows.profile import load_profiles
+from knowledge import Registry, default_root
 from tests.support.scripts import load_script
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -153,14 +153,12 @@ def test_reference_needs_no_remote(tmp_path: Path, root: Path) -> None:
     assert git(root / "kb", "remote", "get-url", "origin") == missing
 
 
-def test_profile_pin_matches_the_loaded_profile() -> None:
+def test_manifest_pin_matches_the_fork_pin() -> None:
     pins = {p.path: p for p in fetch_pins.read_pins(REPO_ROOT)}
-    profile = load_profiles(
-        REPO_ROOT / "src" / "pypsa_app" / "backend" / "workflows" / "profiles"
-    )["pypsa-eur"]
+    workflow = Registry.open(default_root()).manifest("pypsa-eur").workflow
     fork = pins["workflows/pypsa-eur"]
-    assert fork.url == profile.repo_url
-    assert fork.sha == profile.pinned_ref
+    assert fork.url == workflow.repository
+    assert fork.sha == workflow.pinned_ref
 
 
 def test_token_travels_in_the_env_not_argv(

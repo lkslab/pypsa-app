@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from pypsa_app.backend.schemas.study import Finding, Stage, Verdict
-from pypsa_app.backend.workflows.profile import PROFILES, WorkflowProfile
+from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 _WHY_MAX_WORDS = 20
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
@@ -241,9 +241,6 @@ def check_profile_keys(profiles: dict[str, WorkflowProfile]) -> None:
                 f"keys that are unknown or core: {', '.join(bad)}"
             )
             raise ValueError(msg)
-
-
-check_profile_keys(PROFILES)
 
 
 def key_for_profile(key: KeySpec, profile: WorkflowProfile | None) -> KeySpec:

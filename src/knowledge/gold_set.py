@@ -1,7 +1,8 @@
 """Gold case validation and the JSON export the retrieval bench reads.
 
-`python -m knowledge.gold_set --model <m> [--root PATH]` prints the export, or
-the case errors on stderr with exit 1.
+`python -m knowledge.gold_set --model <id> [--root PATH]` prints the export, or
+the case errors on stderr with exit 1. The export keeps the bench's JSON shape:
+each case carries its model and each carded fact the model's pin as its anchor.
 """
 
 import argparse
@@ -9,7 +10,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -19,12 +20,12 @@ from knowledge.cards import (
     METHOD_SECTIONS,
     TOPIC_SECTIONS,
     Knowledge,
-    Model,
     default_root,
 )
 from knowledge.errors import KnowledgeError
 from knowledge.gold import REGISTRY_KINDS, GoldCase, GoldFact, read_cases
 from knowledge.policy import Policy, registry_root
+from knowledge.registry import Registry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -45,14 +46,27 @@ class CardAnchor(BaseModel):
     anchor: str | None
 
 
+class ExportFact(GoldFact):
+    """A gold fact as the bench reads it, with the pin of its card."""
+
+    anchor: str | None = None
+
+
+class ExportCase(GoldCase):
+    """A gold case as the bench reads it, with its model."""
+
+    model: str
+    facts: list[ExportFact]  # type: ignore[assignment]
+
+
 class GoldExport(BaseModel):
     """The gold cases of one model with the anchors of every card it covers."""
 
     model_config = ConfigDict(frozen=True)
 
-    model: Model
+    model: str
     digest: str
-    cases: list[GoldCase]
+    cases: list[ExportCase]
     cards: dict[str, CardAnchor]
     # Lowercased technology alias to canonical token, so the bench matches a
     # registry query the way `query_policy` resolves it. Empty without a policy.
@@ -78,12 +92,11 @@ def _section(handle: Knowledge, ref: str) -> Any:
     if kind in getters:
         return getters[kind]()
     if kind == "inputs":
-        if ref not in handle.anchors():
-            msg = f"No inputs card '{slug}' for {handle.model}"
-            raise KnowledgeError(msg)
-        return next(c for c in handle.input_cards() if c.id == slug).section(
-            handle.model
-        )
+        for card in handle.input_cards():
+            if card.id == slug:
+                return card
+        msg = f"No inputs card '{slug}' for {handle.model}"
+        raise KnowledgeError(msg)
     msg = f"'{ref}' is not a card ref (topics/, carriers/, methods/, inputs/, ...)"
     raise KnowledgeError(msg)
 
@@ -111,23 +124,11 @@ def _key_error(kind: str, section: Any, key: str) -> str | None:
     return None
 
 
-def _anchor_error(kind: str, section: Any, anchor: str) -> str | None:
-    if kind == "data_quality":
-        return "a data_quality fact carries no anchor"
-    if section.version_anchor is None:
-        return f"anchor '{anchor}' given, but the card's section has no version_anchor"
-    current = section.version_anchor.ref
-    if anchor != current:
-        return f"anchor '{anchor}' is stale, the card is at '{current}'"
-    return None
-
-
 def _fact_error(ref: str, section: Any, fact: GoldFact) -> str | None:
     kind = ref.split("/", maxsplit=1)[0]
     checks = (
         (fact.section, _section_error),
         (fact.key, _key_error),
-        (fact.anchor, _anchor_error),
     )
     for value, check in checks:
         problem = check(kind, section, value) if value is not None else None
@@ -182,21 +183,16 @@ def case_errors(handle: Knowledge, policy: Policy | None = None) -> list[str]:
 
 
 def _card_anchors(handle: Knowledge) -> dict[str, CardAnchor]:
+    """Every card the model covers, anchored at the pin."""
+    pinned = CardAnchor(anchor=handle.pin)
     out: dict[str, CardAnchor] = {}
-    anchors = handle.anchors()
-    for topic in handle.topics():
-        out[f"topics/{topic.id}"] = CardAnchor(anchor=anchors.get(f"topics/{topic.id}"))
+    out.update({f"topics/{t.id}": pinned for t in handle.topics() if t.covered})
     for carrier in handle.carriers():
-        anchor = CardAnchor(anchor=anchors.get(f"carriers/{carrier.book}/{carrier.id}"))
-        out[f"carriers/{carrier.id}"] = anchor
-        out[f"carriers/{carrier.book}/{carrier.id}"] = anchor
-    for method in handle.methods():
-        out[f"methods/{method.id}"] = CardAnchor(
-            anchor=anchors.get(f"methods/{method.id}")
-        )
-    for key, ref in anchors.items():
-        if key.startswith("inputs/"):
-            out[key] = CardAnchor(anchor=ref)
+        if carrier.covered:
+            out[f"carriers/{carrier.id}"] = pinned
+            out[f"carriers/{carrier.book}/{carrier.id}"] = pinned
+    out.update({f"methods/{m.id}": pinned for m in handle.methods() if m.covered})
+    out.update({f"inputs/{c.id}": pinned for c in handle.input_cards()})
     for card in handle.data_quality_cards():
         out[f"data_quality/{card.country}"] = CardAnchor(anchor=None)
     return out
@@ -205,10 +201,26 @@ def _card_anchors(handle: Knowledge) -> dict[str, CardAnchor]:
 def export_gold(handle: Knowledge, policy: Policy | None = None) -> GoldExport:
     """The model's cases, card anchors and, with a policy, technology aliases,
     raising when any case is invalid."""
+    if handle.model is None:
+        msg = "A gold export needs a model"
+        raise KnowledgeError(msg)
     errors = case_errors(handle)
     if errors:
         raise KnowledgeError("Gold case errors:\n" + "\n".join(errors))
-    cases = handle.gold_cases()
+    cards = _card_anchors(handle)
+    cases = [
+        ExportCase.model_validate(
+            {
+                **case.model_dump(),
+                "model": handle.model,
+                "facts": [
+                    {**fact.model_dump(), "anchor": _anchor(cards, fact)}
+                    for fact in case.facts
+                ],
+            }
+        )
+        for case in handle.gold_cases()
+    ]
     canonical = json.dumps(
         [case.model_dump(mode="json") for case in cases],
         sort_keys=True,
@@ -218,19 +230,27 @@ def export_gold(handle: Knowledge, policy: Policy | None = None) -> GoldExport:
         model=handle.model,
         digest=hashlib.sha256(canonical.encode()).hexdigest(),
         cases=cases,
-        cards=_card_anchors(handle),
+        cards=cards,
         technologies=policy.technology_aliases() if policy is not None else {},
     )
 
 
+def _anchor(cards: dict[str, CardAnchor], fact: GoldFact) -> str | None:
+    """The pin of a carded fact's card, None for a fact without one."""
+    if fact.card is None or fact.card not in cards:
+        return None
+    return cards[fact.card].anchor
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m knowledge.gold_set")
-    parser.add_argument("--model", required=True, choices=get_args(Model))
+    parser.add_argument("--model", required=True)
     parser.add_argument("--root", type=Path, default=None)
     args = parser.parse_args(argv)
-    handle = Knowledge.open(args.root or default_root(), args.model)
-    if handle is None:
-        sys.stderr.write(f"No knowledge tree under {args.root or default_root()}\n")
+    try:
+        handle = Registry.open(args.root or default_root()).knowledge(args.model)
+    except KnowledgeError as exc:
+        sys.stderr.write(f"{exc}\n")
         return 1
     policy = Policy.open(registry_root())
     errors = case_errors(handle, policy)

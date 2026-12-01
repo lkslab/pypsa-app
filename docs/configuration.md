@@ -19,9 +19,9 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `FILES_FETCH_CAP_MIB` | Hard cap in MiB on the total size of backend-only files one request may bring to the hub. A larger request answers too large. | `20480` | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
-| `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a profiled model id or an http(s) git URL. | `pypsa-eur` | both |
-| `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a profiled id always uses the profile's pinned ref. | - | both |
-| `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local checkout of the knowledge base. Read in place, cards are re-read on every call. | - | both |
+| `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a registry model id or an http(s) git URL. | `pypsa-eur` | both |
+| `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a registry id always uses the manifest's `pinned_ref`. | - | both |
+| `KNOWLEDGE_DIR` | Registry root (holding `general/` and `models/`) to read the assistant's knowledge base from instead of the bundled one, e.g. from a checkout. Read in place, cards are re-read on every call. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
 ## Observability

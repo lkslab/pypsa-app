@@ -124,7 +124,6 @@ GRANDFATHERED: dict[tuple[str, str], int] = {
     ("pypsa_app.backend.workdir.tree", "has_workflow"): 1,
     ("pypsa_app.backend.workdir.tree", "resolve_visible"): 1,
     ("pypsa_app.backend.workdir.uploads", "list_staging_ids"): 1,
-    ("pypsa_app.backend.workflows.profile", "PROFILES"): 2,
     ("pypsa_app.backend.workflows.selection", "profile_for_url"): 1,
     ("pypsa_app.cli.threading", "Thread"): 1,
     ("pypsa_app.cli.uvicorn", "run"): 1,

@@ -3,40 +3,37 @@
 import shutil
 from pathlib import Path
 
-from knowledge import Knowledge, default_root
+from knowledge import Knowledge, Registry, default_root
 from tests.support.card_checks import citation_errors
+from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge
 
 
 def _copy(tmp_path: Path) -> Knowledge:
-    for kind in ("topics", "methods"):
-        shutil.copytree(default_root() / kind, tmp_path / kind)
-    handle = Knowledge.open(tmp_path, "pypsa-eur")
-    assert handle is not None
-    return handle
+    shutil.copytree(FIXTURE_TREE, tmp_path / "tree")
+    return Registry.open(tmp_path / "tree").knowledge("alpha")
+
+
+def test_fixture_tree_has_no_citation_errors() -> None:
+    assert citation_errors(fixture_knowledge()) == []
 
 
 def test_shipped_tree_has_no_citation_errors() -> None:
-    handle = Knowledge.open(default_root(), "pypsa-eur")
-    assert handle is not None
+    handle = Registry.open(default_root()).knowledge("pypsa-eur")
     assert citation_errors(handle) == []
 
 
 def test_a_cited_method_that_is_missing_names_the_topic(tmp_path: Path) -> None:
     handle = _copy(tmp_path)
-    (tmp_path / "methods" / "co2-budget.md").unlink()
+    (handle.root / "general" / "methods" / "flat.md").unlink()
     errors = citation_errors(handle)
-    assert any(
-        e.startswith("topics/capacity-expansion/pypsa-eur: method co2-budget:")
-        for e in errors
-    )
+    assert any(e.startswith("topics/alpha/alpha: method flat:") for e in errors), errors
 
 
 def test_an_uncited_method_names_the_method(tmp_path: Path) -> None:
     handle = _copy(tmp_path)
-    text = (tmp_path / "methods" / "co2-budget.md").read_text()
-    (tmp_path / "methods" / "orphan.md").write_text(
-        text.replace("id: co2-budget", "id: orphan", 1)
-    )
-    assert citation_errors(handle) == [
-        "methods/orphan/pypsa-eur: not cited by any topic"
-    ]
+    for kind in ("general", "models/alpha"):
+        text = (handle.root / kind / "methods" / "dir.md").read_text()
+        (handle.root / kind / "methods" / "orphan.md").write_text(
+            text.replace("id: dir", "id: orphan", 1)
+        )
+    assert citation_errors(handle) == ["methods/orphan/alpha: not cited by any topic"]

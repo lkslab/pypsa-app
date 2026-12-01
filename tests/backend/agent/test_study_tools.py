@@ -74,7 +74,11 @@ SUCCESS = AgentBundleSubmitResponse(
 @pytest.fixture
 def settings_overrides() -> dict[str, object]:
     """Applied on both database legs, so `db`-only tests run in this mode too."""
-    return {"mode": "server", "knowledge_dir": str(FIXTURE_TREE)}
+    return {
+        "mode": "server",
+        "knowledge_dir": str(FIXTURE_TREE),
+        "default_workflow": "alpha",
+    }
 
 
 @pytest.fixture
@@ -158,7 +162,7 @@ async def test_write_bundle_returns_the_verdict_shape(env) -> None:
     assert result["checker"] == "bundle"
     assert _fails(result) == []
     db.expire_all()
-    assert study.bundle["model"] == "pypsa-eur"
+    assert study.bundle["model"] == "alpha"
 
 
 async def test_write_bundle_returns_a_failing_verdict_not_an_error(env) -> None:

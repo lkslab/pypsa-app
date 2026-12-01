@@ -61,6 +61,10 @@ from tests.support.agent import (
 from tests.support.agent_llm import patch_build_model
 from tests.support.knowledge import fixture_knowledge, fixture_policy
 
+MODEL_CONTEXT = (
+    "Alpha reads its cutouts from the shared archive.\n\n"
+    "Alpha solves with highs unless told otherwise."
+)
 CHARTS_TEXT = Template(TREE.family("charts")).substitute(
     catalog=charts_tools.catalog(),
     presets=presets_prose(),
@@ -294,7 +298,8 @@ async def test_a_real_turn_orders_the_parts_stable_first(
         (TREE.family("exec"), TREE.family("runs")),
         (CHARTS_TEXT, TREE.family("networks")),
         (TREE.family("subagents"), card_index(fixture_knowledge())),
-        (card_index(fixture_knowledge()), TREE.skill("study").body.strip()),
+        (card_index(fixture_knowledge()), MODEL_CONTEXT),
+        (MODEL_CONTEXT, TREE.skill("study").body.strip()),
     ]:
         assert f"{earlier}\n\n{later}" in text
 

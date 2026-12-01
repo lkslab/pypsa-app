@@ -28,7 +28,7 @@ def _ids(response) -> list[str]:
 def test_a_project_lists_the_topics_its_model_covers(
     agent_client: TestClient, db: Session
 ) -> None:
-    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
     project = _add_project(db, _caller(db))
 
     r = agent_client.get(URL, params={"project_id": str(project.id)})
@@ -40,7 +40,7 @@ def test_a_project_lists_the_topics_its_model_covers(
 def test_a_projects_own_workflow_picks_the_topics(
     agent_client: TestClient, db: Session
 ) -> None:
-    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
     project = _add_project(db, _caller(db))
     # An uncurated workflow carries no knowledge model, so the default's topics
     # must not leak in.
@@ -55,7 +55,7 @@ def test_a_projects_own_workflow_picks_the_topics(
 def test_a_viewer_lists_the_projects_topics(
     agent_client: TestClient, app: FastAPI, db: Session
 ) -> None:
-    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
     project = _add_project(db, _caller(db))
     viewer = add_user(db)
     add_member(db, project, viewer, ProjectRole.VIEWER)
@@ -67,7 +67,7 @@ def test_a_viewer_lists_the_projects_topics(
 
 
 def test_no_project_lists_the_default_models_topics(agent_client: TestClient) -> None:
-    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
 
     assert _ids(agent_client.get(URL)) == ["alpha"]
 
@@ -75,8 +75,11 @@ def test_no_project_lists_the_default_models_topics(agent_client: TestClient) ->
 def test_a_tree_with_no_topics_answers_empty(
     agent_client: TestClient, tmp_path: Path
 ) -> None:
-    (tmp_path / "topics").mkdir()
-    settings_override(knowledge_dir=str(tmp_path))
+    (tmp_path / "general" / "topics").mkdir(parents=True)
+    (tmp_path / "models").mkdir()
+    settings_override(
+        knowledge_dir=str(tmp_path), default_workflow="https://example.org/w.git"
+    )
 
     assert agent_client.get(URL).json() == []
 

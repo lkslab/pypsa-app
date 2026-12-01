@@ -144,9 +144,8 @@ include-package-data = false
 where = ["src"]
 
 [tool.setuptools.package-data]
-"knowledge" = ["base/**/*", "schemas/*.json"]
+"knowledge" = ["base/**/*", "schemas/*.schema.json"]
 "pypsa_app" = [
-  "backend/workflows/profiles/*.yaml",
   "backend/services/charts/carrier_names.json",
 ]
 "pypsa_app.backend" = ["static/**/*", "templates/*.j2", "alembic/script.py.mako"]
@@ -178,7 +177,7 @@ exclude-newer = "3 days"
 exclude-newer-package = { microsandbox = "2026-10-25T00:00:00Z" }
 
 [tool.check-wheel-contents]
-# W002: the knowledge tree ships the same card payload per model on purpose.
+# W002: the general and model card trees repeat file names on purpose.
 # W004: alembic migrations are loaded by file path, not imported.
 # W009: agent and runner are vendored top-level packages.
 ignore = "W002,W004,W009"
@@ -251,8 +250,6 @@ layers = [
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils : pypsa_app.backend.jobs_nudge : pypsa_app.backend.bucket",
     "pypsa_app.backend.errors : pypsa_app.backend.process_state",
 ]
-# `settings` imports the profile model, so without this every lower layer reaches `workflows` through it.
-ignore_imports = ["pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"]
 
 [[tool.importlinter.contracts]]
 name = "lower-layers-never-see-fastapi"
@@ -271,11 +268,10 @@ forbidden_modules = ["fastapi"]
 [[tool.importlinter.contracts]]
 name = "settings-is-a-leaf"
 type = "forbidden"
-source_modules = ["pypsa_app.backend.settings", "pypsa_app.backend.workflows.profile"]
+source_modules = ["pypsa_app.backend.settings"]
 # The wildcard is load-bearing: it matches submodules only, so naming the
 # `pypsa_app.backend` package itself never flags.
 forbidden_modules = ["pypsa_app.backend.*"]
-ignore_imports = ["pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"]
 
 [[tool.importlinter.contracts]]
 name = "schemas-are-pure"

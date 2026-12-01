@@ -8,10 +8,11 @@ import math
 
 import pytest
 
-from knowledge import Knowledge, Model, default_root
+from knowledge import Registry, default_root
 from pypsa_app.backend.agent.knowledge_tools import card_index
+from tests.support.knowledge import real_knowledge
 
-MODELS: tuple[Model, ...] = ("pypsa-eur",)
+MODELS = Registry.open(default_root()).ids()
 
 # The repo has no tokenizer; about four characters per token holds for English
 # prose under the common BPE tokenizers.
@@ -19,15 +20,9 @@ CHARS_PER_TOKEN = 4
 INDEX_TOKEN_BUDGET = 20_000
 
 
-def _open(model: Model) -> Knowledge:
-    handle = Knowledge.open(default_root(), model)
-    assert handle is not None
-    return handle
-
-
 @pytest.mark.parametrize("model", MODELS)
-def test_card_index_stays_under_the_token_budget(model: Model):
-    text = card_index(_open(model))
+def test_card_index_stays_under_the_token_budget(model: str):
+    text = card_index(real_knowledge(model))
 
     tokens = math.ceil(len(text) / CHARS_PER_TOKEN)
     longest = sorted(text.splitlines(), key=len, reverse=True)[:5]
@@ -48,9 +43,9 @@ def _groups(text: str) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_card_index_lists_every_card_once(model: Model):
+def test_card_index_lists_every_card_once(model: str):
     """The budget cannot pass by dropping cards."""
-    handle = _open(model)
+    handle = real_knowledge(model)
     groups = _groups(card_index(handle))
 
     expected = {

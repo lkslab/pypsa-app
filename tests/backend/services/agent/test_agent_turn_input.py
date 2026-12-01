@@ -348,7 +348,7 @@ def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
 
 def test_build_turn_input_knowledge_root(db: Session) -> None:
     _ready_model(db)
-    settings_override(knowledge_dir=str(FIXTURE_TREE))
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
     request = _build(db, seed_turn(db))
     assert request.knowledge == fixture_knowledge()
 

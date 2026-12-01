@@ -1,0 +1,10 @@
+cases:
+- id: wind-levers
+  kind: lookup
+  question: Which config key moves onshore wind?
+  cards: [carriers/wind]
+  must_not: [carriers/hydro]
+  facts:
+  - card: carriers/wind
+    key: renewable.onwind.capacity_per_sqkm
+    claim: The onwind key moves it.

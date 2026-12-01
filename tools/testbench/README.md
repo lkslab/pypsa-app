@@ -285,9 +285,9 @@ Blocks until Ctrl-C.
 ### Retrieval evals
 
 `testbench evals retrieval` measures how well the assistant finds and cites knowledge
-cards. Gold cases live beside the cards in the app repo (package data of the `knowledge`
-package); the testbench never imports the app. It runs `python -m knowledge.gold_set`
-against `TESTBENCH_APP_REPO` and scores against the exported card anchors. A registry
+cards. Gold cases live beside the cards in the app repo (`models/<id>/gold/` and `general/gold/`
+in the knowledge registry, package data of the `knowledge` package); the testbench never imports the app. It runs `python -m knowledge.gold_set`
+against `TESTBENCH_APP_REPO` and scores against the exported card anchors (the model's pin). A registry
 query's technology matches through the exported taxonomy aliases, as `query_policy`
 resolves it.
 
