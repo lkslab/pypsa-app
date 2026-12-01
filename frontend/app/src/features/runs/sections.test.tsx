@@ -1,7 +1,8 @@
 /** The Inputs section reads its board once more when the run settles, after polling stops. */
 import { fireEvent, screen, waitFor } from "@testing-library/react"
 import { useState } from "react"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { fixture } from "@/features/charts/compilers/test-fixtures"
 import { boardKeys } from "@/lib/api/queries"
 import {
   recordInvalidations,
@@ -24,6 +25,50 @@ function Harness() {
     </>
   )
 }
+
+vi.mock("echarts", () => ({
+  init: vi.fn(() => ({
+    setOption: vi.fn(),
+    dispose: vi.fn(),
+    resize: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+    getDom: vi.fn(),
+  })),
+  registerMap: vi.fn(),
+}))
+vi.mock("@/features/map/MapDialog", () => ({ default: () => null }))
+
+describe("InputsSection map actions", () => {
+  it("offers Open on map and Add to map on an input figure", async () => {
+    const http = stubFetch()
+    routeAuth(http)
+    routeProject(http, PROJECT)
+    const payload = fixture("grid.cells")
+    http.route("/api/v1/charts/render", payload)
+    http.route(`/api/v1/projects/${PROJECT_ID}/boards/run`, () => ({
+      scope_kind: "run",
+      scope_id: RUN_ID,
+      name: "run",
+      version: "v1",
+      figures: [
+        {
+          entry_id: "e1",
+          slug: null,
+          title: "Grid",
+          gist: null,
+          origin: "catalogue",
+          definition: payload.definition,
+        },
+      ],
+      hidden: [],
+      skipped: [],
+    }))
+    renderApp(<InputsSection entity={run()} />, { stub: http })
+    expect(await screen.findByRole("button", { name: "Open on map" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add to map" })).toBeInTheDocument()
+  })
+})
 
 describe("InputsSection", () => {
   it("invalidates the run board when the run turns terminal, not before", async () => {

@@ -5,7 +5,7 @@
  */
 import { Hand, Lasso, Layers, Maximize, Search } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import { BasemapItems, useBasemap } from "@/components/map"
+import { BasemapItems, PaletteShell, useBasemap } from "@/components/map"
 import { Input } from "@/components/ui/input"
 import {
   DropdownMenu,
@@ -44,7 +44,7 @@ export function MapPalette(props: {
   const basemap = useBasemap()
 
   return (
-    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10 @max-3xl:bottom-9">
+    <PaletteShell>
       <IconButton
         label="Pan"
         aria-pressed={mode === "pan"}
@@ -159,6 +159,6 @@ export function MapPalette(props: {
       >
         <Maximize />
       </IconButton>
-    </div>
+    </PaletteShell>
   )
 }

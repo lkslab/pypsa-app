@@ -1,7 +1,7 @@
-import type { InputLayer, InputPayload, LayerHover, LayerLegend } from "@/features/charts"
-import { mapLayer, withOpacity } from "@/features/charts"
+import type { InputPayload } from "@/features/charts"
 import type { Bounds, Scene, ScenePick } from "@/components/map"
 import type { Board, BoardFigure } from "@/lib/api/types"
+import { mapLayer, withOpacity, type InputLayer, type LayerHover, type LayerLegend } from "./scene"
 
 export type LayerRender =
   | { kind: "ready"; payload: InputPayload }

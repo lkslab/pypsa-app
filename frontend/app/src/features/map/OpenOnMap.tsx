@@ -4,7 +4,7 @@
 import { lazy, Suspense, useState } from "react"
 import { Map } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import type { InputPayload } from "./scene"
+import type { InputPayload } from "@/features/charts"
 
 const MapDialog = lazy(() => import("./MapDialog"))
 

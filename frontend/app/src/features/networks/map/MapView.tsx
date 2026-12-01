@@ -44,6 +44,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   })
   const { colorFor, nameFor } = useCarrierColors(projectId, path)
   const isDark = useIsDark()
+  const frameRef = useRef<HTMLDivElement>(null)
 
   const encoding = useEncoding(sources)
   const { resolutions, splitActive, grouped, timeVarying } = encoding
@@ -102,7 +103,10 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
   const hasGeometry = !!geo && geo.edges.geometry.some((g) => g !== null)
   const styleUrls = useMemo(
-    () => ({ light: version?.map_style_url || null, dark: version?.map_style_url_dark || null }),
+    () => ({
+      light: version?.map_style_url || null,
+      dark: version?.map_style_url_dark || null,
+    }),
     [version?.map_style_url, version?.map_style_url_dark],
   )
 
@@ -162,7 +166,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
           </div>
         )}
 
-        <div className="@container pointer-events-none absolute inset-0 z-10">
+        <div ref={frameRef} className="@container pointer-events-none absolute inset-0 z-10">
           {/* The inset caps the inspector card's height so a long selection scrolls inside it. */}
           <div className="absolute inset-y-2 right-2 flex flex-col items-end gap-2">
             {(firstError || (geo && geo.dropped > 0)) && (
@@ -245,7 +249,10 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
               nameFor={nameFor}
               x={selection.hover.x}
               y={selection.hover.y}
-              className="pointer-events-none"
+              frame={{
+                width: frameRef.current?.clientWidth ?? 0,
+                height: frameRef.current?.clientHeight ?? 0,
+              }}
             />
           )}
         </div>

@@ -1,4 +1,4 @@
-/** The layer's legend, top-left over the map: name, unit, a ramp, bands or categories, and the hint. */
+/** A layer's legend: name, unit, a ramp, bands or categories, and the hint, without a card around it. */
 import type { CSSProperties } from "react"
 import type { LayerLegend, LegendItem } from "./scene"
 
@@ -44,16 +44,5 @@ export function LegendBody({ legend }: { legend: LayerLegend }) {
       {scale?.kind === "categories" && <Swatches items={scale.items} />}
       {hint && <div className="shrink-0 text-2xs text-muted-foreground">{hint}</div>}
     </>
-  )
-}
-
-export function LegendCard({ legend }: { legend: LayerLegend }) {
-  return (
-    <div
-      data-testid="map-legend"
-      className="absolute top-2 left-2 flex max-h-50p w-48 flex-col gap-1.5 rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-sm ring-1 ring-foreground/10"
-    >
-      <LegendBody legend={legend} />
-    </div>
   )
 }

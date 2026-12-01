@@ -6,50 +6,58 @@ import { IconButton } from "@/components/icon-button"
 import { LAYER_DRAG, LayerRow } from "./LayerRow"
 import type { LayerRow as Row } from "./model"
 
-/** The floating card of layers, top-first, in the network inspector's card recipe and width. */
-export function LayerPanel({
-  rows,
-  editable,
-  onToggle,
-  onOpacity,
-  onRemove,
-  onReorder,
-  onClose,
-}: {
+interface PanelBase {
   rows: Row[]
+  onOpacity(entryId: string, opacity: number): void
+  onClose(): void
+}
+
+interface EditPanel extends PanelBase {
+  mode?: "edit"
   editable: boolean
   onToggle(entryId: string): void
-  onOpacity(entryId: string, opacity: number): void
   onRemove(entryId: string): void
   /** The new top-first order of every entry id. */
   onReorder(entryIds: string[]): void
-  onClose(): void
-}) {
+}
+
+/** Read-only: rows without grip, eye, remove or move, and no drag monitor. */
+interface StaticPanel extends PanelBase {
+  mode: "static"
+}
+
+/** The floating card of layers, top-first, in the network inspector's card recipe and width. */
+export function LayerPanel(props: EditPanel | StaticPanel) {
+  const { rows, onOpacity, onClose } = props
+  const edit = props.mode === "static" ? null : props
   const ids = rows.map((r) => r.entryId)
 
   const place = (from: string, to: string, edge: "top" | "bottom") => {
-    if (from === to) return
+    if (!edit || from === to) return
     const next = ids.filter((id) => id !== from)
     next.splice(next.indexOf(to) + (edge === "bottom" ? 1 : 0), 0, from)
     if (next.every((id, i) => id === ids[i])) return
-    onReorder(next)
+    edit.onReorder(next)
   }
   const latest = useRef(place)
   latest.current = place
 
+  const monitored = !!edit
   useEffect(
     () =>
-      monitorForElements({
-        canMonitor: ({ source }) => source.data.type === LAYER_DRAG,
-        onDrop: ({ source, location }) => {
-          const target = location.current.dropTargets[0]
-          if (!target) return
-          const edge = extractClosestEdge(target.data)
-          if (edge !== "top" && edge !== "bottom") return
-          latest.current(String(source.data.entryId), String(target.data.entryId), edge)
-        },
-      }),
-    [],
+      monitored
+        ? monitorForElements({
+            canMonitor: ({ source }) => source.data.type === LAYER_DRAG,
+            onDrop: ({ source, location }) => {
+              const target = location.current.dropTargets[0]
+              if (!target) return
+              const edge = extractClosestEdge(target.data)
+              if (edge !== "top" && edge !== "bottom") return
+              latest.current(String(source.data.entryId), String(target.data.entryId), edge)
+            },
+          })
+        : undefined,
+    [monitored],
   )
 
   return (
@@ -65,12 +73,12 @@ export function LayerPanel({
           <LayerRow
             key={row.entryId}
             row={row}
-            onToggle={() => onToggle(row.entryId)}
+            onToggle={edit ? () => edit.onToggle(row.entryId) : undefined}
             onOpacity={(v) => onOpacity(row.entryId, v)}
             edit={
-              editable
+              edit?.editable
                 ? {
-                    onRemove: () => onRemove(row.entryId),
+                    onRemove: () => edit.onRemove(row.entryId),
                     onMove: (delta) => {
                       const to = ids[i + delta]
                       if (to) place(row.entryId, to, delta < 0 ? "top" : "bottom")

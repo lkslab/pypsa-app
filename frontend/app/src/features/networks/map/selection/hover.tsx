@@ -1,12 +1,10 @@
 /**
- * The map's hover card, floated near the pointer at the engine's hover
- * offset. A bus shows its signed per-carrier breakdown, an edge its
- * endpoints and source value. Owns its own placement: the card anchors at
- * pointer+12px and flips to the pointer's other side along whichever axis
- * would push it past its positioned parent's edge, measured against the
- * card's rendered size, so content-dependent height is accounted for.
+ * The map's hover card, floated near the pointer. A bus shows its signed
+ * per-carrier breakdown, an edge its endpoints and source value. Placement
+ * belongs to the engine's `HoverShell`, which flips the card to the pointer's
+ * other side past the frame's half.
  */
-import { useLayoutEffect, useRef, useState } from "react"
+import { HoverShell } from "@/components/map"
 import { CarrierSwatch } from "@/components/ComponentValue"
 import type { MapGeoResponse } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
@@ -15,31 +13,7 @@ import { formatValue } from "../glyphs/format"
 import { breakdown } from "../glyphs/glyphs"
 
 const BREAKDOWN_CAP = 6
-/** The card's distance from the pointer. */
-const GAP_PX = 12
-
 export type HoverTarget = { kind: "bus"; index: number } | { kind: "edge"; index: number }
-
-/** The card's offset in its parent, flipped away from the pointer per axis where the card would overflow. */
-function useFlipToFit(x: number, y: number, target: HoverTarget) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [offset, setOffset] = useState({ left: 0, top: 0 })
-  useLayoutEffect(() => {
-    const card = ref.current
-    const parent = card?.offsetParent
-    if (!card || !parent) return
-    const left =
-      x + GAP_PX + card.offsetWidth > parent.clientWidth
-        ? x - GAP_PX - card.offsetWidth
-        : x + GAP_PX
-    const top =
-      y + GAP_PX + card.offsetHeight > parent.clientHeight
-        ? y - GAP_PX - card.offsetHeight
-        : y + GAP_PX
-    setOffset({ left: Math.max(0, left), top: Math.max(0, top) })
-  }, [x, y, target])
-  return { ref, offset }
-}
 
 function BusCard({
   index,
@@ -139,6 +113,7 @@ export function MapHoverCard({
   nameFor,
   x,
   y,
+  frame,
   className,
 }: {
   target: HoverTarget
@@ -156,17 +131,16 @@ export function MapHoverCard({
   /** The pointer's offset in the card's positioned parent. */
   x: number
   y: number
+  /** The positioned parent's size, so the card flips to stay inside it. */
+  frame: { width: number; height: number }
   className?: string
 }) {
-  const { ref, offset } = useFlipToFit(x, y, target)
   return (
-    <div
-      ref={ref}
-      className={cn(
-        "absolute flex w-56 flex-col gap-1.5 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-sm ring-1 ring-foreground/10",
-        className,
-      )}
-      style={{ left: offset.left, top: offset.top }}
+    <HoverShell
+      x={x}
+      y={y}
+      frame={frame}
+      className={cn("flex w-56 flex-col gap-1.5 p-3", className)}
     >
       {target.kind === "bus" ? (
         <BusCard
@@ -187,6 +161,6 @@ export function MapHoverCard({
           flowUnit={flowUnit}
         />
       )}
-    </div>
+    </HoverShell>
   )
 }

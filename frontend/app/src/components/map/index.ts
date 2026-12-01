@@ -24,6 +24,7 @@ export {
 export { LadderLegend, type FormatValue } from "./LadderLegend"
 export { RASTER_LAYER_PREFIX, SHAPES_LAYER_ID, themeForeground } from "./layers"
 export { MapCanvas, type MapCanvasHandle, type MapCanvasProps } from "./MapCanvas"
+export { BasemapMenu, HoverShell, PaletteShell } from "./shells"
 export type {
   Bounds,
   GeoJsonGeometry,

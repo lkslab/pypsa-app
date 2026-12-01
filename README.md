@@ -56,6 +56,7 @@ server-mode only.
 - [docs/authorization.md](docs/authorization.md): project roles and the access policy.
 - [docs/backends.md](docs/backends.md): compute backends and `BACKENDS_FILE`.
 - [docs/configuration.md](docs/configuration.md): generated settings reference.
+- [docs/maps.md](docs/maps.md): the network map, the project Map tab, "Open on map" and the basemap.
 - [docs/runs.md](docs/runs.md): runtimes, the KVM overlay, the pixi store, capacity, creating runs via the API.
 - [docs/threat-model.md](docs/threat-model.md): the sandbox boundary and the `unsafe-process` fallback.
 - [docs/workdirs.md](docs/workdirs.md): project directories and their git state.
