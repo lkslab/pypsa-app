@@ -79,8 +79,6 @@ dependencies = [
     # OTLP/HTTP protobuf exporter are declared here.
     "opentelemetry-sdk>=1.44,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.44,<2",
-    # pypsa_app/backend/services/reports/cell_driver.py's execution shell for report cells.
-    "ipython>=9,<10",
     # Pinned exactly: the `kvm` CI job gates every bump of this pin.
     "microsandbox==0.7.11",
 ]
@@ -373,12 +371,6 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "report-document-seam"
-type = "layers"
-containers = ["pypsa_app.backend.services.reports"]
-layers = ["runs", "cells", "document"]
-
-[[tool.importlinter.contracts]]
 name = "only-bucket-imports-boto3"
 type = "forbidden"
 source_modules = ["pypsa_app", "runner", "recordstats"]
@@ -540,7 +532,6 @@ ignore = [
     'ASYNC240', # Pathlib in async test helpers
     'E501',     # Line length, kept as upstream
 ]
-"tests/backend/services/reports/test_report_cell_run.py" = ['ASYNC240'] # Pathlib in async test helpers, moved from tests/runner
 "tests/support/{pixi.py,fakes/sdk.py}" = ['E501'] # Line length, moved from tests/runner
 "{test,tests,examples,doc,docs}/**" = [
     'ERA',      # eradicate

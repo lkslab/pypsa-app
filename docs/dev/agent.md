@@ -6,8 +6,8 @@ Where the assistant runs, where its instructions and knowledge come from, and ho
 
 The assistant runs inside the worker, in both deployment modes: local mode's in-process worker
 loop and the server-mode `worker` service claim `turn` jobs and run
-each as an asyncio task: `backend/inloop.py` (`drive`) is the one driver for turns and report cell
-runs, called from `backend/agent/turn_job.py` and `services/reports/cell_job.py`. The agent calls services directly with the turn's own `Access`; there is no
+each as an asyncio task: `backend/inloop.py` (`drive`) is the one driver for turns, called
+from `backend/agent/turn_job.py`. The agent calls services directly with the turn's own `Access`; there is no
 HTTP between it and the api.
 
 The worker executes tool calls through `runner.calls`, whose one primitive is `Executor.stream(call)`:
@@ -226,8 +226,3 @@ already hold; applying them is idempotent (`message`, `session` and `monitors` f
 upserts, live frames are guarded by `parts_seq`). The session lists return summaries (`id`, `name`,
 `project_id`, `model`, `updated_at`) without monitors or messages. The log keeps one hour after its
 last append and about 10 000 frames.
-
-Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
-report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event
-on the row and the report's `report_cells` rows, and the reaper settles a cell run `error` when its job lease lapsed, or `timeout` when its row is
-older than `report_run_job_timeout` plus 120 s.

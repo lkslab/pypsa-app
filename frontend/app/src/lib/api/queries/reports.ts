@@ -29,7 +29,6 @@ export const reportKeys = {
   lists: () => ["reports"] as const,
   list: (projectId: string | undefined) => ["reports", projectId] as const,
   detail: (reportId: string | undefined) => ["report", reportId] as const,
-  outputs: (reportId: string | undefined) => ["report", reportId, "outputs"] as const,
 }
 
 export const projectReportsQuery = (projectId: string | undefined) =>
@@ -71,34 +70,6 @@ export function useReport(reportId: string | undefined, opts?: ReadOptions) {
 }
 
 /**
- * The stored outputs for one report: the last-known outputs per cell and, while
- * a run is in flight, its own progress. Polls every 750ms while `run.state` is
- * `"running"`, so a finished cell shows up well under a second after it lands.
- * Any other state (or no run at all) stops polling.
- */
-export const reportOutputsQuery = (reportId: string | undefined) =>
-  queryOptions({
-    queryKey: reportKeys.outputs(reportId),
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await api.GET("/api/v1/reports/{report_id}/outputs", {
-          signal,
-          params: { path: { report_id: reportId! } },
-        }),
-      ),
-    enabled: !!reportId,
-  })
-
-export function useReportOutputs(reportId: string | undefined, opts?: ReadOptions) {
-  const query = reportOutputsQuery(reportId)
-  return useQuery({
-    ...query,
-    refetchInterval: (q) => (q.state.data?.run?.state === "running" ? 750 : false),
-    ...gated(query, opts),
-  })
-}
-
-/**
  * Save a report, distinguishing the one failure the editor has to handle: a
  * write based on a version someone else replaced comes back 409 with the current
  * report attached, which the draft adopts instead of retrying blind.
@@ -127,61 +98,6 @@ export function useSaveReport() {
       qc.setQueryData(reportKeys.detail(report.id), report)
       qc.invalidateQueries({ queryKey: reportKeys.lists() })
     },
-  })
-}
-
-/** Start a run: every cell (`upto` absent) or a document prefix (`upto`, a
- *  0-based document cell index). The outputs' `run` key is what a run's own
- *  progress is read from, so a successful start just invalidates the outputs
- *  query rather than caching the `ReportRun` this returns on its own. */
-export function useRunReport() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ reportId, upto }: { reportId: string; upto?: number }) =>
-      unwrap(
-        await api.POST("/api/v1/reports/{report_id}/run", {
-          params: { path: { report_id: reportId } },
-          body: { upto },
-        }),
-      ),
-    onSuccess: (_data, { reportId }) => {
-      qc.invalidateQueries({ queryKey: reportKeys.outputs(reportId) })
-    },
-    onError: showApiError,
-  })
-}
-
-/** Stop is idempotent server-side (a no-op 200 when nothing runs), so this
- *  carries no optimistic state of its own, just refreshes the outputs. */
-export function useStopReportRun() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (reportId: string) =>
-      unwrap(
-        await api.POST("/api/v1/reports/{report_id}/run/stop", {
-          params: { path: { report_id: reportId } },
-        }),
-      ),
-    onSuccess: (_data, reportId) => {
-      qc.invalidateQueries({ queryKey: reportKeys.outputs(reportId) })
-    },
-    onError: showApiError,
-  })
-}
-
-export function useClearReportOutputs() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (reportId: string) =>
-      unwrap(
-        await api.DELETE("/api/v1/reports/{report_id}/outputs", {
-          params: { path: { report_id: reportId } },
-        }),
-      ),
-    onSuccess: (_data, reportId) => {
-      qc.invalidateQueries({ queryKey: reportKeys.outputs(reportId) })
-    },
-    onError: showApiError,
   })
 }
 

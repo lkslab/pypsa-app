@@ -141,14 +141,6 @@ async def save_report(
     A stale or missing token returns {"error": ..., "current": {...}} instead
     of overwriting the report. Merge your change into `current["markdown"]`
     and retry with `current["updated_at"]`.
-
-    Code the reader should be able to rerun goes in a ```{python} cell, since
-    a plain ```python fence only displays code. A cell's output comes from the
-    reader running the report, so never paste output into the markdown. In a
-    cell, open a network as `pypsa.Network("<path>")`, where `<path>` is the
-    project-relative record path `list_networks` returns. The code runs in the
-    project directory, so that path resolves as written, not as a filesystem
-    path of your own.
     """
     deps = ctx.deps
     try:
@@ -199,11 +191,7 @@ async def edit_report(
     `updated_at` token and applies to the report as it is now, so the user's
     saved edits survive. The snippet must be unique: a missing or repeated one
     returns {"error": ...}, so add surrounding context and retry. An empty
-    `old_string` fills an empty report with `new_string`. In a ```{python}
-    cell, open a network as `pypsa.Network("<path>")`, where `<path>` is the
-    project-relative record path `list_networks` returns. The code runs in the
-    project directory, so that path resolves as written, not as a filesystem
-    path of your own.
+    `old_string` fills an empty report with `new_string`.
     """
     deps = ctx.deps
     try:

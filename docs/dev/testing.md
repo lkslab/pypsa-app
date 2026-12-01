@@ -80,7 +80,7 @@ worker loop; tests that enqueue a clone or run call it instead of spawning a chi
 contract test (`tests/backend/test_jobs_contract.py`) runs the claim and job primitives on both
 databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
 The worker seam for the assistant is in process too: `tests/worker/test_worker_lifecycle.py` mounts the
-agent routes on an app and runs a `Worker` with the `turn` and `cell_run` runners in the same
+agent routes on an app and runs a `Worker` with the `turn` runner in the same
 event loop, so a turn goes api route, job row, worker task, kept parts with no HTTP between them.
 
 **KVM.** Sandbox tests carry `pytest.mark.kvm` and are gated in `tests/conftest.py`: skipped

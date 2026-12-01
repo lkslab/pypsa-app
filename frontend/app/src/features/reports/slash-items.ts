@@ -15,14 +15,12 @@ import {
   List,
   MessageSquare,
   Minus,
-  SquareCode,
   StickyNote,
   type LucideIcon,
 } from "lucide-react"
 import { requestNewChat } from "@/features/assistant"
 import { showDialog } from "@/stores/dialogs"
 import { CALLOUT_NAME } from "./doc/callout"
-import { CELL_LANGUAGE } from "./doc/code-block"
 import { ROW_NAME } from "./doc/row-node"
 
 /** What the editor knows that a slash item may need, from the extension options. */
@@ -127,14 +125,6 @@ export const SLASH_ITEMS: SlashItem[] = [
             .run()
         },
       })
-    },
-  },
-  {
-    id: "codeCell",
-    label: "Code cell",
-    icon: SquareCode,
-    run: (editor) => {
-      editor.chain().focus().setCodeBlock({ language: CELL_LANGUAGE }).run()
     },
   },
   {

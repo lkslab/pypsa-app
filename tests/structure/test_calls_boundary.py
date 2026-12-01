@@ -27,7 +27,6 @@ SEAM_FILES = (
 STAGE_WORD = re.compile(r"(?:^|_)stage(?:_|$)|^stage[A-Z]")
 SEAM_FORBIDDEN_DEFS = frozenset({"write_text", "run"})
 RUNNER_FORBIDDEN = (
-    "cell_driver",
     "IPython",
     "ExecConfig",
     "ExecProject",

@@ -35,7 +35,7 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
   `tests/structure/test_patch_allowlist.py`: no new in-tree target outside its `BOUNDARY` stubs.
 - Local mode's env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the
   both-mode `worker` knobs (the Worker settings: `WORKER_KINDS`, `WORKER_RUNS`,
-  `WORKER_TASKS`, `WORKER_TURNS`, `WORKER_CELL_RUNS`); every other setting is server-only and rejected with "is a server-mode setting".
+  `WORKER_TASKS`, `WORKER_TURNS`); every other setting is server-only and rejected with "is a server-mode setting".
 
 Workflow profiles load from the knowledge registry: the `workflow` block of
 `src/knowledge/base/models/<id>/model.yaml` holds the repo pin and retrieved inputs plus the

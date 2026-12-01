@@ -62,7 +62,6 @@ KINDS: dict[JobKind, Kind] = {
     "clone": Kind(carrier="task", child="clone"),
     "fill": Kind(carrier="task", child="fill"),
     "turn": Kind(carrier="turn", inloop="turn"),
-    "cell_run": Kind(carrier="cell_run", inloop="cell_run"),
     "delivery": Kind(carrier="turn", inloop="delivery"),
 }
 CHILD_KINDS: frozenset[JobKind] = frozenset(k for k, v in KINDS.items() if v.child)

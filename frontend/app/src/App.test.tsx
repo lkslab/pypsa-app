@@ -64,7 +64,6 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/networks", { data: [] })
   http.route("/api/v1/projects/p2/networks", { data: [] })
-  http.route("/api/v1/reports/r1/outputs", { cells: [], run: null })
   http.route("/api/v1/runs/j1/jobs", RUN_JOBS)
   http.route("/api/v1/projects/p1/networks/components/Carrier", {
     columns: [],

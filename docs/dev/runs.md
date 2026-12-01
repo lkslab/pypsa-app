@@ -5,8 +5,7 @@ Operators: see [runs.md](../runs.md). This page holds the mechanics behind it.
 ## Record mounts
 
 The `exec-host` container's `data/projects` mount carries every network record too, since a record is
-a directory inside its project's workdir. Under `microvm`, every exec tool call and the
-report-cell runner bind those records read-only at `<workdir>/<path>` from the policy's
+a directory inside its project's workdir. Under `microvm`, every exec tool call binds those records read-only at `<workdir>/<path>` from the policy's
 `readonly_paths` (the mount table is the write policy), so they read a project's networks without
 writing to them. Under `unsafe-process` a live run in the workdir makes every call refuse
 (`workdir_readonly`).
@@ -56,8 +55,8 @@ has at most one live job: a second run, or a clone, on the same project waits QU
 hitting a workdir-busy refusal. A partial unique index on held `group_key`s backs that. A worker
 takes a job with `jobs.claim_job`, one query on both databases (`FOR UPDATE SKIP LOCKED` on
 Postgres, `BEGIN IMMEDIATE` on SQLite) that skips groups already held. The claim sets the kind's
-lease (30 s for a turn and a cell run, 60 s for a run and a clone), and the worker renews held
-leases every 10 s (every 2 s for in-loop turns and cell runs); a worker that stops renewing loses
+lease (30 s for a turn, 60 s for a run and a clone), and the worker renews held
+leases every 10 s (every 2 s for in-loop turns); a worker that stops renewing loses
 its jobs to the next claim. Lease writes belong to `backend/jobs.py`. A worker polls for work
 every second. The commit that enqueues a job also nudges the workers, over the Redis pub/sub
 channel `jobs` in server mode and an in-process event in local mode, so the next claim pass starts
@@ -74,13 +73,12 @@ in-loop task in the worker itself):
 | `settle` | 60 s | child | rides under `task` |
 | `reconcile` | 60 s | child | rides under `task` |
 | `turn` | 30 s | in-loop | `WORKER_TURNS` |
-| `cell_run` | 30 s | in-loop | `WORKER_CELL_RUNS` |
 | `delivery` | 30 s | in-loop | rides under `turn` |
 
 `settle` is a worker child that a terminal `transition()` on a bundle run enqueues; it writes the
 verdict columns of the run's `StudyRun` row. `delivery` is an in-loop job beside `turn`, one per session with an
 undelivered monitor wake; its body opens one `event` message and queues the reply turn. Only
-`WORKER_KINDS` capacities (`run`, `task`, `turn`, `cell_run`) are configurable; `task` is a
+`WORKER_KINDS` capacities (`run`, `task`, `turn`) are configurable; `task` is a
 capacity, not a job kind, and the kinds riding under a capacity are claimed whenever it is.
 
 The periodic tick (`worker/tick.py`) runs three phases in order, each isolated so one failure never

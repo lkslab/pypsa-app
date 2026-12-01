@@ -1,24 +1,11 @@
 /**
- * The report page, a 900px reading column holding the title and the Tiptap
- * body, with a toolbar carrying the run/delete actions and the autosave
- * beat. One always-editable page, no read/live/source modes, no CodeMirror
- * source view. `ReportTab` supplies the id, everything else is this
- * component's own.
+ * The report page, a 900px reading column with the title, the Tiptap body and a toolbar.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { DragHandle } from "@tiptap/extension-drag-handle-react"
-import {
-  Check,
-  CloudOff,
-  Eraser,
-  GripVertical,
-  Loader2,
-  MoreHorizontal,
-  Play,
-  Trash2,
-} from "lucide-react"
+import { Check, CloudOff, GripVertical, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
 import { DetailSkeleton } from "@/components/skeletons"
 import { IconButton } from "@/components/icon-button"
 import { Toolbar } from "@/workspace"
@@ -30,13 +17,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { ProjectResponse, ReportResponse } from "@/lib/api/types"
-import { useClearReportOutputs, useProject } from "@/lib/api/queries"
+import { useProject } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
-import { useCellRun } from "./cell-bindings"
-import { CellRunProvider } from "./cell-run"
-import { ExecGate } from "./ExecGate"
 import { Toc } from "./Toc"
 import { useReportDoc, type ReportDoc, type SaveState } from "./use-report-doc"
 
@@ -82,19 +66,9 @@ function ReportDragHandle({ editor }: { editor: Editor }) {
   )
 }
 
-/** The chrome (border, background, ring, shadow) `MapPalette`'s own
- *  bottom-centre pill uses, positioned the same way against this component's
- *  `relative` root; only the padding/gap differ, sized for text and a Stop
- *  button rather than a row of icon buttons. */
-const RUN_PILL_CLASSES =
-  "absolute bottom-4 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10"
-
 /**
- * The report pane's own body, a toolbar (run/save controls, the more menu),
- * the scrolling document and the floating run pill. Split out of
- * `ReportEditor` so it renders *inside* `CellRunProvider`, since a context
- * provider's own element can't be read from the component that creates it,
- * only from a descendant, so `useCellRun()` has to live down here.
+ * The report pane's own body, a toolbar (save state, the more menu) and the
+ * scrolling document.
  */
 function ReportEditorBody({
   report,
@@ -121,9 +95,6 @@ function ReportEditorBody({
   retry: () => void
   draft: ReportDoc["draft"]
 }) {
-  const { bindings, run, isRunning, isStarting, isStopping, start, stop } = useCellRun()
-  const clearOutputs = useClearReportOutputs()
-
   return (
     <div className="relative flex h-full flex-col print:h-auto">
       <Toolbar
@@ -159,13 +130,6 @@ function ReportEditorBody({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem
-                  disabled={!editable}
-                  onClick={() => clearOutputs.mutate(report.id)}
-                >
-                  <Eraser className="size-4" />
-                  Clear outputs
-                </DropdownMenuItem>
-                <DropdownMenuItem
                   variant="destructive"
                   disabled={!editable}
                   onClick={() =>
@@ -179,23 +143,7 @@ function ReportEditorBody({
             </DropdownMenu>
           </>
         }
-      >
-        {editable && bindings.length > 0 && (
-          <ExecGate>
-            {(off) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={off || isRunning || isStarting}
-                onClick={() => start()}
-              >
-                <Play className="size-4" />
-                Run all
-              </Button>
-            )}
-          </ExecGate>
-        )}
-      </Toolbar>
+      />
 
       {draft && (
         <div
@@ -242,25 +190,13 @@ function ReportEditorBody({
           {editable && <ReportDragHandle editor={editor} />}
         </div>
       </div>
-      {editable && isRunning && run && (
-        <div className={RUN_PILL_CLASSES}>
-          <Loader2 className="size-3.5 animate-spin" />
-          <span>
-            {run.current == null ? "Starting…" : `Running cell ${run.current + 1} of ${run.total}`}
-          </span>
-          <Button variant="ghost" size="xs" disabled={isStopping} onClick={stop}>
-            Stop
-          </Button>
-        </div>
-      )}
       <Toc editor={editor} />
     </div>
   )
 }
 
 export default function ReportEditor({ reportId }: { reportId: string }) {
-  const { report, editor, saveState, saveError, retry, rename, flush, draft } =
-    useReportDoc(reportId)
+  const { report, editor, saveState, saveError, retry, rename, draft } = useReportDoc(reportId)
   const { data: project } = useProject(report?.project_id)
 
   // The input's own text, decoupled from the committed name, a blank field
@@ -302,20 +238,18 @@ export default function ReportEditor({ reportId }: { reportId: string }) {
   }
 
   return (
-    <CellRunProvider reportId={report.id} editor={editor} flush={flush}>
-      <ReportEditorBody
-        report={report}
-        editor={editor}
-        project={project}
-        titleDraft={titleDraft}
-        titleRef={titleRef}
-        onTitleChange={onTitleChange}
-        editable={editable}
-        saveState={saveState}
-        saveError={saveError}
-        retry={retry}
-        draft={draft}
-      />
-    </CellRunProvider>
+    <ReportEditorBody
+      report={report}
+      editor={editor}
+      project={project}
+      titleDraft={titleDraft}
+      titleRef={titleRef}
+      onTitleChange={onTitleChange}
+      editable={editable}
+      saveState={saveState}
+      saveError={saveError}
+      retry={retry}
+      draft={draft}
+    />
   )
 }

@@ -32,7 +32,7 @@ def inloop_runners(
     log: SessionLog,
     exec: CallSurface | None,  # noqa: A002 the runner kwarg, a call surface
 ) -> dict[JobKind, InLoopRunner]:
-    """The `turn`, `cell_run` and `delivery` runners over a log and call surface."""
+    """The `turn` and `delivery` runners over a log and call surface."""
     return runners(Runtime(log, exec))
 
 

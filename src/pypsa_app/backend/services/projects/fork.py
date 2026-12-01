@@ -15,7 +15,6 @@ from pypsa_app.backend.models import (
     BoardEntry,
     NetworkSourceVerdict,
     Report,
-    ReportCell,
 )
 from pypsa_app.backend.services.projects.project import add_fork_project
 from pypsa_app.backend.workdir.paths import (
@@ -102,16 +101,6 @@ def copy_project(
                 markdown=id_map.remap(report.markdown),
                 created_at=report.created_at,
                 updated_at=report.updated_at,
-                cells=[
-                    ReportCell(
-                        position=c.position,
-                        hash=c.hash,
-                        code=c.code,
-                        outputs=id_map.remap(c.outputs),
-                        stale=c.stale,
-                    )
-                    for c in report.cells
-                ],
             )
         )
     for entry in entries:

@@ -1558,58 +1558,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/reports/{report_id}/outputs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Report Outputs */
-        get: operations["get_report_outputs_api_v1_reports__report_id__outputs_get"];
-        put?: never;
-        post?: never;
-        /** Delete Report Outputs */
-        delete: operations["delete_report_outputs_api_v1_reports__report_id__outputs_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports/{report_id}/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start Report Run */
-        post: operations["start_report_run_api_v1_reports__report_id__run_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports/{report_id}/run/stop": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Stop Report Run */
-        post: operations["stop_report_run_api_v1_reports__report_id__run_stop_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/runs/": {
         parameters: {
             query?: never;
@@ -4853,24 +4801,6 @@ export interface components {
             appended: boolean;
             report: components["schemas"]["ReportResponse"];
         };
-        /**
-         * ReportCellEntry
-         * @description One cell's last-known outputs, keyed by its code hash so a client can
-         *     tell a fresh output from a stale one carried over from an earlier run.
-         */
-        ReportCellEntry: {
-            /** Hash */
-            hash: string;
-            /** Outputs */
-            outputs: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Stale
-             * @default false
-             */
-            stale: boolean;
-        };
         /** ReportCreate */
         ReportCreate: {
             /**
@@ -4913,16 +4843,6 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
-        };
-        /**
-         * ReportOutputs
-         * @description The run's full shape. ``run`` is ``None`` when no run has ever
-         *     started; ``cells`` is empty the same way.
-         */
-        ReportOutputs: {
-            /** Cells */
-            cells: components["schemas"]["ReportCellEntry"][];
-            run: components["schemas"]["ReportRun"] | null;
         };
         /**
          * ReportRefPart
@@ -4971,43 +4891,6 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
-        };
-        /**
-         * ReportRun
-         * @description One run's own progress/outcome, the outputs response's ``run`` key.
-         */
-        ReportRun: {
-            /** Cancelling */
-            cancelling: boolean;
-            /** Current */
-            current?: number | null;
-            /** Finished */
-            finished: string | null;
-            /** Index */
-            index: number;
-            /** Reason */
-            reason: string | null;
-            /**
-             * Started
-             * Format: date-time
-             */
-            started: string;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "running" | "done" | "error" | "stopped" | "timeout" | "superseded";
-            /** Total */
-            total: number;
-        };
-        /**
-         * ReportRunStart
-         * @description A run request body. ``upto`` is a 0-based document cell index; absent
-         *     runs every cell.
-         */
-        ReportRunStart: {
-            /** Upto */
-            upto?: number | null;
         };
         /**
          * ReportUpdate
@@ -6184,8 +6067,6 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
-            /** Exec Enabled */
-            exec_enabled: boolean;
             /** Map Style Url */
             map_style_url: string;
             /** Map Style Url Dark */
@@ -9253,138 +9134,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportAppendResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_report_outputs_api_v1_reports__report_id__outputs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportOutputs"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_report_outputs_api_v1_reports__report_id__outputs_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    start_report_run_api_v1_reports__report_id__run_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportRunStart"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportRun"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stop_report_run_api_v1_reports__report_id__run_stop_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Report UUID */
-                report_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportOutputs"];
                 };
             };
             /** @description Validation Error */

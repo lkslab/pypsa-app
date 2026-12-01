@@ -222,7 +222,6 @@ async def test_a_study_session_walks_through_its_stages(db: Session) -> None:
         output_cap=4096,
         default_repo_url="http://repo",
         dryrun_timeout=300,
-        report_run_timeout=600,
     )
     results_tools = {"close_study"}
 

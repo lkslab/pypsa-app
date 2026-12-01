@@ -25,7 +25,7 @@ solved networks are promoted into the project and the assistant analyses the res
 compact card for each. The **Project report** is the user's own document, one per project: the
 assistant offers a chart for it (headline, gist, chart) and files it only on the user's yes.
 **Reports** are markdown documents in the project; a chart is embedded as a `::chart{...}`
-directive, and a report can run code cells.
+directive.
 
 **Runs** execute the project's workflow checkout on a compute backend (`local`, or a Slurm
 cluster over SSH in server mode); the user can also start a run by hand with a config file.

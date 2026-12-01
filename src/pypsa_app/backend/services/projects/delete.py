@@ -14,9 +14,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     Project,
     ProjectRole,
-    Report,
-    ReportCellRun,
-    ReportRunStatus,
     Run,
 )
 from pypsa_app.backend.schemas.common import MessageResponse
@@ -34,7 +31,7 @@ if TYPE_CHECKING:
 
 
 def _flag_live_jobs(db: Session, project: Project) -> None:
-    """Ask the project's open clone, turns and running cell runs to stop, no waiting."""
+    """Ask the project's open clone and turns to stop, no waiting."""
     turns = db.scalars(
         select(AgentMessage.id)
         .join(AgentSession, AgentMessage.session_id == AgentSession.id)
@@ -43,18 +40,9 @@ def _flag_live_jobs(db: Session, project: Project) -> None:
             AgentMessage.status.in_(OPEN_STATUSES),
         )
     ).all()
-    cell_runs = db.scalars(
-        select(ReportCellRun.id)
-        .join(Report, ReportCellRun.report_id == Report.id)
-        .where(
-            Report.project_id == project.id,
-            ReportCellRun.status == ReportRunStatus.RUNNING,
-        )
-    ).all()
     targets: list[tuple[JobKind, Sequence[uuid.UUID]]] = [
         ("clone", [project.id]),
         ("turn", turns),
-        ("cell_run", cell_runs),
     ]
     for kind, ref_ids in targets:
         for ref_id in ref_ids:

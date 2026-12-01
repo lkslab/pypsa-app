@@ -250,7 +250,7 @@ def test_a_rolled_back_enqueue_publishes_nothing(
 def test_the_publish_happens_after_the_commit(
     engine_db: Session, recorder: _RecordingNudge
 ) -> None:
-    jobs.enqueue(engine_db, "cell_run", uuid.uuid4(), group_key=None)
+    jobs.enqueue(engine_db, "turn", uuid.uuid4(), group_key=None)
 
     engine_db.commit()
 

@@ -27,12 +27,8 @@ from pypsa_app.backend.models import (
     Job,
     MessageStatus,
     Project,
-    Report,
-    ReportCellRun,
-    ReportRunStatus,
 )
 from pypsa_app.backend.services.agent.status import TURN_BACKSTOP_SLACK
-from pypsa_app.backend.services.reports.runs import REPORT_RUN_BACKSTOP_SLACK
 from pypsa_app.worker import reaper
 from tests.support.agent_monitors import add_session
 from tests.support.users import add_project, add_user
@@ -92,7 +88,7 @@ def _job_done(db: Session, kind: str, ref_id: uuid.UUID) -> bool:
 
 
 class _Rows:
-    """One streaming turn and one running report run."""
+    """One streaming turn."""
 
     def __init__(
         self,
@@ -100,7 +96,6 @@ class _Rows:
         tmp_path: Path,
         owner: uuid.UUID | None,
         turn_lease: timedelta = _LIVE_LEASE,
-        run_lease: timedelta = _LIVE_LEASE,
     ) -> None:
         user = add_user(db)
         project = add_project(db, user)
@@ -117,43 +112,23 @@ class _Rows:
         db.add(self.message)
         db.flush()
         _open_job(db, "turn", self.message.id, f"session:{session.id}", turn_lease)
-        self.report = Report(project_id=project.id, name="R", slug="r")
-        db.add(self.report)
-        db.flush()
-        self.run = ReportCellRun(
-            report_id=self.report.id,
-            status=ReportRunStatus.RUNNING,
-            total=1,
-        )
-        db.add(self.run)
-        db.flush()
-        _open_job(db, "cell_run", self.run.id, f"report:{self.report.id}", run_lease)
         db.commit()
-        self.run_id = self.run.id
         self.message_id = self.message.id
-        self.report_id = self.report.id
         db.refresh(project)
         db.expunge(project)
 
-    def state(self, db: Session) -> tuple[str, str]:
+    def state(self, db: Session) -> str:
         db.expire_all()
-        return (
-            db.get(AgentMessage, self.message_id).status,
-            db.get(ReportCellRun, self.run_id).status,
-        )
+        return db.get(AgentMessage, self.message_id).status
 
 
 def test_reaps_a_stale_instances_rows(engine_db: Session, tmp_path: Path) -> None:
-    rows = _Rows(engine_db, tmp_path, _stale(), turn_lease=_LAPSED, run_lease=_LAPSED)
+    rows = _Rows(engine_db, tmp_path, _stale(), turn_lease=_LAPSED)
 
     result = reaper.reap()
 
-    assert (result.turns, result.report_runs) == (1, 1)
-    assert rows.state(engine_db) == ("interrupted", "error")
-    run = engine_db.get(ReportCellRun, rows.run_id)
-    assert run.reason == "The execution host stopped reporting this run"
-    assert run.finished_at is not None
-    assert _job_done(engine_db, "cell_run", rows.run_id)
+    assert result.turns == 1
+    assert rows.state(engine_db) == "interrupted"
     assert _job_done(engine_db, "turn", rows.message_id)
     assert engine_db.get(AgentMessage, rows.message_id).completed_at is not None
 
@@ -164,21 +139,19 @@ def test_leaves_a_live_instances_rows(engine_db: Session, tmp_path: Path) -> Non
 
     result = reaper.reap()
 
-    assert (result.turns, result.report_runs) == (0, 0)
-    assert rows.state(engine_db) == ("streaming", "running")
+    assert result.turns == 0
+    assert rows.state(engine_db) == "streaming"
 
 
 def test_reaps_rows_whose_owner_has_no_instance_row(
     engine_db: Session, tmp_path: Path
 ) -> None:
-    rows = _Rows(
-        engine_db, tmp_path, uuid.uuid4(), turn_lease=_LAPSED, run_lease=_LAPSED
-    )
+    rows = _Rows(engine_db, tmp_path, uuid.uuid4(), turn_lease=_LAPSED)
 
     result = reaper.reap()
 
-    assert (result.turns, result.report_runs) == (1, 1)
-    assert rows.state(engine_db) == ("interrupted", "error")
+    assert result.turns == 1
+    assert rows.state(engine_db) == "interrupted"
 
 
 def _turn(db: Session, tmp_path: Path, *, lease_left: timedelta) -> uuid.UUID:
@@ -324,47 +297,6 @@ def test_stale_self_row_is_kept(engine_db: Session) -> None:
     assert engine_db.get(Instance, me) is not None
 
 
-def test_a_run_past_the_backstop_times_out_despite_a_live_lease(
-    engine_db: Session, tmp_path: Path
-) -> None:
-    rows = _Rows(engine_db, tmp_path, _live())
-    backstop = (
-        timedelta(seconds=settings_module.settings.report_run_job_timeout)
-        + REPORT_RUN_BACKSTOP_SLACK
-    )
-    with new_session() as s:
-        s.execute(
-            update(ReportCellRun)
-            .where(ReportCellRun.id == rows.run_id)
-            .values(created_at=db_now(-backstop - timedelta(seconds=5)))
-        )
-        s.commit()
-
-    assert reaper.reap().report_runs == 1
-
-    engine_db.expire_all()
-    run = engine_db.get(ReportCellRun, rows.run_id)
-    assert (run.status, run.reason) == (
-        ReportRunStatus.TIMEOUT,
-        "The run exceeded its time limit",
-    )
-    assert _job_done(engine_db, "cell_run", rows.run_id)
-
-
-def test_a_settled_run_is_left_alone(engine_db: Session, tmp_path: Path) -> None:
-    rows = _Rows(engine_db, tmp_path, _live(), run_lease=_LAPSED)
-    with new_session() as s:
-        s.execute(
-            update(ReportCellRun)
-            .where(ReportCellRun.id == rows.run_id)
-            .values(status=ReportRunStatus.DONE)
-        )
-        s.commit()
-
-    assert reaper.reap().report_runs == 0
-    assert rows.state(engine_db)[1] == "done"
-
-
 class TestBootInLocalMode:
     """create_app boots in local mode; server mode needs valkey for its rate limits."""
 
@@ -396,18 +328,18 @@ class TestBootInLocalMode:
         """The lifespan no longer heals: a booted app leaves them until a pass."""
         owner = uuid.uuid4()
         with new_session() as db:
-            rows = _Rows(db, tmp_path, owner, turn_lease=_LAPSED, run_lease=_LAPSED)
+            rows = _Rows(db, tmp_path, owner, turn_lease=_LAPSED)
 
         with TestClient(create_app(worker_factory=IdleWorker)):
             pass
 
         with new_session() as db:
-            assert rows.state(db) == ("streaming", "running")
+            assert rows.state(db) == "streaming"
 
         reaper.reap()
 
         with new_session() as db:
-            assert rows.state(db) == ("interrupted", "error")
+            assert rows.state(db) == "interrupted"
 
     def test_failed_boot_deregisters_its_instance(
         self, engine_db: Session, monkeypatch: pytest.MonkeyPatch
@@ -458,7 +390,7 @@ def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
 
 def test_the_result_has_no_claims_field() -> None:
     assert not hasattr(reaper.ReapResult(), "claims")
-    assert reaper.ReapResult(1, 2, 3, 4).total == 10
+    assert reaper.ReapResult(1, 2, 3).total == 6
 
 
 def test_the_pass_prunes_jobs_and_tasks_past_retention(engine_db: Session) -> None:

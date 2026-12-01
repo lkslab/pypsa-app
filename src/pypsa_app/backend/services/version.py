@@ -63,7 +63,6 @@ def version_response(db: Session) -> VersionResponse:
         runs_enabled=settings.runs_enabled,
         agent=agent.state,
         agent_models=agent.models,
-        exec_enabled=settings.exec_active,
         auth=_auth_capabilities(db),
         sharing=_sharing_capabilities(),
         map_style_url=settings.map_style_url,

@@ -21,22 +21,19 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal[
-    "run", "clone", "turn", "cell_run", "settle", "delivery", "reconcile", "fill"
-]
+JobKind = Literal["run", "clone", "turn", "settle", "delivery", "reconcile", "fill"]
 JOB_KINDS: tuple[JobKind, ...] = (
     "run",
     "clone",
     "turn",
-    "cell_run",
     "settle",
     "delivery",
     "reconcile",
     "fill",
 )
 # The lanes an operator names in WORKER_KINDS and caps, each job kind counts under one.
-Capacity = Literal["run", "task", "turn", "cell_run"]
-WORKER_KIND_NAMES: tuple[Capacity, ...] = ("run", "task", "turn", "cell_run")
+Capacity = Literal["run", "task", "turn"]
+WORKER_KIND_NAMES: tuple[Capacity, ...] = ("run", "task", "turn")
 
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
@@ -461,10 +458,10 @@ class Settings(BaseSettings):
 
     # Worker
     worker_kinds: str = Field(
-        default="run,task,turn,cell_run",
+        default="run,task,turn",
         description=(
             "Comma-separated capacities this worker claims, a subset of "
-            "'run', 'task', 'turn' and 'cell_run'."
+            "'run', 'task' and 'turn'."
         ),
         json_schema_extra={"category": "Worker"},
     )
@@ -494,15 +491,6 @@ class Settings(BaseSettings):
             "How many agent turns one worker executes at once. Turns run in "
             "the worker process and mostly wait on the model. 0 never claims "
             "turns."
-        ),
-        json_schema_extra={"category": "Worker"},
-    )
-    worker_cell_runs: int = Field(
-        default=2,
-        ge=0,
-        description=(
-            "How many report cell runs one worker executes at once. 0 never "
-            "claims cell runs."
         ),
         json_schema_extra={"category": "Worker"},
     )
@@ -769,18 +757,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Agent"},
     )
-    report_run_timeout: int = Field(
-        default=600,
-        ge=1,
-        description="Wall clock limit in seconds for one report cell run.",
-        json_schema_extra={"category": "Agent"},
-    )
-
-    @property
-    def report_run_job_timeout(self) -> int:
-        """The outer bound on one report run, past the driver's own timeout."""
-        return self.report_run_timeout + 30
-
     # Redis
     redis_url: str | None = Field(
         default=None,
@@ -936,7 +912,6 @@ class Settings(BaseSettings):
             "run": self.worker_runs,
             "task": self.worker_tasks,
             "turn": self.worker_turns,
-            "cell_run": self.worker_cell_runs,
         }
 
     @model_validator(mode="after")

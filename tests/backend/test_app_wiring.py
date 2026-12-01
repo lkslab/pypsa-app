@@ -216,6 +216,7 @@ def test_version_reports_local_mode_without_auth(
 
     assert body["mode"] == "local"
     assert body["auth_enabled"] is False
+    assert "exec_enabled" not in body
 
 
 def test_version_reports_runs_enabled_in_local_mode(
@@ -405,7 +406,6 @@ def test_local_lifespan_runs_the_worker_loop_and_stops_it(engine_db) -> None:
             "reconcile",
             "turn",
             "delivery",
-            "cell_run",
             "fill",
         }
         checks = client.get("/health").json()["checks"]
@@ -497,9 +497,9 @@ def test_local_lifespan_registers_the_worker_kinds(engine_db) -> None:
             assert row is not None
             kinds = sorted(app.state.worker.capped)
             assert row.kinds == "," + "".join(f"{k}," for k in kinds)
-            for kind in ("run", "task", "turn", "cell_run"):
+            for kind in ("run", "task", "turn"):
                 assert liveness.live_worker_exists(db, kind)
-            assert kinds == ["cell_run", "run", "task", "turn"]
+            assert kinds == ["run", "task", "turn"]
 
 
 def test_local_lifespan_builds_a_fresh_worker_per_entry(engine_db) -> None:

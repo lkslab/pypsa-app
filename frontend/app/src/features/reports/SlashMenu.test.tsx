@@ -71,12 +71,12 @@ afterEach(() => {
 })
 
 describe("SlashMenu", () => {
-  it("shows the nine items for a bare /", async () => {
+  it("shows the eight items for a bare /", async () => {
     setup()
     await openMenu()
 
     const options = screen.getAllByRole("option")
-    expect(options).toHaveLength(9)
+    expect(options).toHaveLength(8)
     for (const label of [
       "Heading",
       "Subheading",
@@ -85,11 +85,11 @@ describe("SlashMenu", () => {
       "Divider",
       "Row",
       "Chart",
-      "Code cell",
       "Ask the assistant",
     ]) {
       expect(screen.getByRole("option", { name: label })).toBeTruthy()
     }
+    expect(screen.queryByRole("option", { name: "Code cell" })).toBeNull()
   })
 
   it("shows no menu for text that isn't a bare slash", async () => {
@@ -117,15 +117,6 @@ describe("SlashMenu", () => {
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
     expect(editorMarkdown(editor)).toContain("---")
-  })
-
-  it("picking Code cell inserts an empty python code cell", async () => {
-    setup()
-    await openMenu()
-    await userEvent.click(screen.getByRole("option", { name: "Code cell" }))
-
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
-    expect(editorMarkdown(editor)).toBe("```{python}\n\n```")
   })
 
   it("picking Row inserts a two-column row", async () => {

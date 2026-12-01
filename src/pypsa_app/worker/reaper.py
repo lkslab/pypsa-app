@@ -17,7 +17,6 @@ from pypsa_app.backend.database import (
 from pypsa_app.backend.liveness import STALE_AFTER, current_instance_id
 from pypsa_app.backend.models import Instance
 from pypsa_app.backend.services.agent.status import reap_stale_turns
-from pypsa_app.backend.services.reports.runs import reap_stale_report_runs
 
 logger = logging.getLogger(__name__)
 
@@ -27,13 +26,12 @@ class ReapResult:
     """Rows settled in one pass, per kind."""
 
     turns: int = 0
-    report_runs: int = 0
     instances: int = 0
     pruned: int = 0
 
     @property
     def total(self) -> int:
-        return self.turns + self.report_runs + self.instances + self.pruned
+        return self.turns + self.instances + self.pruned
 
 
 def reap() -> ReapResult:
@@ -42,7 +40,6 @@ def reap() -> ReapResult:
         if not try_advisory_xact_lock(db, SweepLock.REAPER):
             return ReapResult()
         turns = reap_stale_turns(db)
-        report_runs = reap_stale_report_runs(db)
         # Owner columns carry no foreign key, so row order does not matter.
         instances = db.execute(
             delete(Instance).where(
@@ -52,14 +49,13 @@ def reap() -> ReapResult:
         ).rowcount  # type: ignore[attr-defined]
         pruned = jobs.prune(db)
         db.commit()
-    result = ReapResult(turns, report_runs, instances, pruned)
+    result = ReapResult(turns, instances, pruned)
     if result.total:
         logger.info(
             "Reaped %d turn(s) of stopped instances, "
-            "%d report run(s) whose lease lapsed, %d instance row(s), "
+            "%d instance row(s), "
             "%d old job/task row(s)",
             turns,
-            report_runs,
             instances,
             pruned,
         )

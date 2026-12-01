@@ -241,7 +241,6 @@ def install_health_probes(app: FastAPI) -> None:
         "run": settings.runs_enabled,
         "task": True,
         "turn": True,
-        "cell_run": settings.exec_active,
     }
     caps = settings.worker_caps
     kinds: tuple[Capacity, ...] = tuple(

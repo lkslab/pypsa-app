@@ -11,7 +11,7 @@ from datetime import UTC, timedelta
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.reports.document as report_service
@@ -21,8 +21,6 @@ from pypsa_app.backend.models import (
     Project,
     ProjectRole,
     Report,
-    ReportCellRun,
-    ReportRunStatus,
     User,
 )
 from pypsa_app.backend.schemas.report import REPORT_TEXT_MAX
@@ -466,27 +464,36 @@ def test_the_report_list_filters_by_project(
     assert [r["name"] for r in res.json()] == ["Inside"]
 
 
-def test_delete_leaves_no_report_or_run_row(
+def test_delete_leaves_no_report_row(
     client: TestClient, db: Session, project: Project
 ) -> None:
     report = create(client, project, markdown="bye")
     report_id = uuid.UUID(report["id"])
-    db.add(ReportCellRun(report_id=report_id, status=ReportRunStatus.DONE, total=1))
-    db.commit()
 
     assert client.delete(f"/reports/{report['id']}").status_code == 200
 
     assert client.get(f"/reports/{report['id']}").status_code == 404
     db.expire_all()
     assert db.get(Report, report_id) is None
-    assert (
-        db.scalar(
-            select(func.count())
-            .select_from(ReportCellRun)
-            .where(ReportCellRun.report_id == report_id)
-        )
-        == 0
-    )
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        ("post", "/run"),
+        ("post", "/run/stop"),
+        ("get", "/outputs"),
+        ("delete", "/outputs"),
+    ],
+)
+def test_the_cell_routes_are_gone(
+    client: TestClient, project: Project, method: str, suffix: str
+) -> None:
+    report = create(client, project, markdown="```{python}\nprint(1)\n```")
+
+    res = client.request(method, f"/reports/{report['id']}{suffix}")
+
+    assert res.status_code == 404
 
 
 def test_a_stranger_cannot_delete_someone_elses_report(

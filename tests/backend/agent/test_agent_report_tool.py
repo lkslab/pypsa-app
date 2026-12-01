@@ -35,13 +35,6 @@ def _description() -> str:
     return toolset.tools["save_report"].description or ""
 
 
-def test_description_teaches_the_python_cell_fence() -> None:
-    description = _description()
-    assert "```{python}" in description
-    assert "```python" in description
-    assert "never paste output" in description
-
-
 def test_description_keeps_the_updated_at_token() -> None:
     assert "updated_at" in _description()
 
@@ -59,11 +52,11 @@ def test_edit_report_description_teaches_snippets() -> None:
     assert "empty" in description
 
 
-def test_cell_guidance_names_the_network_path_on_both_write_tools() -> None:
+def test_write_tools_teach_no_code_cells() -> None:
     for name in ("save_report", "edit_report"):
         description = toolset.tools[name].description or ""
-        assert 'pypsa.Network("<path>")' in description
-        assert "networks[" not in description
+        assert "```{python}" not in description
+        assert "pypsa.Network(" not in description
 
 
 # The tools against a real DB, through a turn context.

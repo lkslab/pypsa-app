@@ -344,7 +344,6 @@
   }
   .report-doc [data-type="rowContainer"],
   .report-doc [data-type="chartDirective"],
-  .report-doc [data-type="codeCell"],
   .report-doc [data-type="calloutNode"],
   .report-doc [data-type="opaqueBlock"] {
     break-inside: avoid;
@@ -810,13 +809,6 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 }
 .report-doc .ProseMirror pre code {
   font-size: 0.85em;
-}
-/* Only a codeCell's pre carries the floating "python" tag + state dot (and the
-   optional "stale" word), pinned top-right (`CodeCellNodeView.tsx`); reserve
-   room for it so the first code line never underlaps the tag. A plain fence
-   has no such overlay and keeps the base padding above. */
-.report-doc .ProseMirror [data-type="codeCell"] pre {
-  padding-right: 7rem;
 }
 .report-doc .ProseMirror pre span[style*="--shiki-light"] {
   color: var(--shiki-light);

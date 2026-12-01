@@ -19,9 +19,7 @@ import { OwnerGuard, TabProvider } from "@/workspace"
 import { useTabStore, type TabEntry } from "@/workspace"
 import type { ReportResponse } from "@/lib/api/types"
 import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
-import { cellHash } from "./cell-bindings"
 import { DeleteReportConfirm } from "./confirms"
-import { CELL_LANGUAGE } from "./doc/code-block"
 import ReportTab from "./ReportTab"
 
 Range.prototype.getClientRects = () =>
@@ -33,9 +31,6 @@ let http: FetchStub
 const PROJECT_ID = "p1"
 const REPORT_ID = "r1"
 const TAB_KEY = `report:${REPORT_ID}`
-const OUTPUTS_ROUTE = `/api/v1/reports/${REPORT_ID}/outputs`
-const RUN_ROUTE = `/api/v1/reports/${REPORT_ID}/run`
-const STOP_ROUTE = `/api/v1/reports/${REPORT_ID}/run/stop`
 
 const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   id: REPORT_ID,
@@ -48,8 +43,6 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   updated_at: "2026-08-04T10:00:00",
   ...partial,
 })
-
-const withCell = report({ markdown: "## Section\n\n```{python}\nx = 1\n```\n\nSome text." })
 
 const project = {
   id: PROJECT_ID,
@@ -122,7 +115,6 @@ beforeEach(() => {
   http.route("/api/v1/runs/", { data: [], meta: { total: 0, count: 0, offset: 0, limit: 500 } })
   http.route("/api/v1/projects/p1/networks", { data: [] })
   http.route("/api/v1/reports/", [])
-  http.route(OUTPUTS_ROUTE, { cells: [], run: null })
   clearStash(REPORT_ID)
   useDialogStore.setState({ open: null })
   useTabStore.setState({ projects: {}, activeProjectId: null, dirty: {} })
@@ -341,268 +333,5 @@ describe("ReportTab", () => {
       screen.queryByText("Edits from an earlier session were not saved."),
     ).not.toBeInTheDocument()
     expect(peekStash(REPORT_ID)).toBeUndefined()
-  })
-
-  it("offers no Run all on a report without cells", async () => {
-    http.route("/api/v1/reports/r1", report({ markdown: "## Section\n\n```python\nx = 1\n```" }))
-    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
-    setup()
-
-    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
-    await screen.findByRole("button", { name: "More actions" })
-    expect(screen.queryByRole("button", { name: "Run all" })).not.toBeInTheDocument()
-  })
-
-  it("offers Run all once a cell is typed in", async () => {
-    http.route("/api/v1/reports/r1", report())
-    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
-    setup()
-
-    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
-    expect(screen.queryByRole("button", { name: "Run all" })).not.toBeInTheDocument()
-    liveEditor()
-      .chain()
-      .focus("end")
-      .insertContent({
-        type: "codeBlock",
-        attrs: { language: "{python}" },
-        content: [{ type: "text", text: "x = 1" }],
-      })
-      .run()
-
-    expect(await screen.findByRole("button", { name: "Run all" })).toBeInTheDocument()
-  })
-
-  it("Run all flushes the pending edit, then starts a run", async () => {
-    // The click's own flush PUTs the report, then `start` posts the run.
-    http.route("/api/v1/reports/r1", (r) =>
-      r.method === "PUT" ? report({ updated_at: "2026-08-04T10:05:00" }) : withCell,
-    )
-    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
-    http.route(
-      RUN_ROUTE,
-      {
-        state: "running",
-        started: "2026-08-04T10:05:00",
-        finished: null,
-        total: 1,
-        index: 0,
-        reason: null,
-        cancelling: false,
-      },
-      202,
-    )
-    setup()
-
-    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
-    liveEditor().chain().focus("end").insertContent(" More.").run()
-
-    await userEvent.click(await screen.findByRole("button", { name: "Run all" }))
-
-    await waitFor(() => expect(apiRequests(http).some((r) => r.path === RUN_ROUTE)).toBe(true))
-    const putIndex = apiRequests(http).findIndex((r) => r.method === "PUT")
-    const runIndex = apiRequests(http).findIndex((r) => r.path === RUN_ROUTE)
-    expect(putIndex).toBeGreaterThanOrEqual(0)
-    expect(runIndex).toBeGreaterThan(putIndex)
-    expect((apiRequests(http)[putIndex].body as { markdown: string }).markdown).toContain("More.")
-    expect(apiRequests(http)[runIndex].body).not.toHaveProperty("upto")
-  })
-
-  it("does not post a run when the flush's save failed", async () => {
-    // The click's own flush fires this PUT, and it fails outright (a network
-    // drop or a 500 look the same to `send`), so `start` must never go on to
-    // post the run, the "Not saved" chip is the user's feedback for that.
-    http.route("/api/v1/reports/r1", withCell)
-    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
-    setup()
-
-    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
-    liveEditor().chain().focus("end").insertContent(" More.").run()
-    http.route("/api/v1/reports/r1", { detail: "boom" }, 500)
-
-    await userEvent.click(await screen.findByRole("button", { name: "Run all" }))
-
-    await screen.findByText("Not saved")
-    expect(apiRequests(http).some((r) => r.method === "PUT")).toBe(true)
-    expect(apiRequests(http).some((r) => r.path === RUN_ROUTE)).toBe(false)
-  })
-
-  it("a double-click on Run all posts only one run", async () => {
-    http.route("/api/v1/reports/r1", withCell)
-    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
-    http.route(
-      RUN_ROUTE,
-      {
-        state: "running",
-        started: "2026-08-04T10:05:00",
-        finished: null,
-        total: 1,
-        index: 0,
-        reason: null,
-        cancelling: false,
-      },
-      202,
-    )
-    setup()
-
-    const button = await screen.findByRole("button", { name: "Run all" })
-    // Two synchronous clicks, no `await` between them, so the second lands
-    // before the first's `flush().then(...)` microtask (and the state update
-    // disabling the button) has had a chance to run, the race a real fast
-    // double-click can win against React's own re-render.
-    fireEvent.click(button)
-    fireEvent.click(button)
-
-    await waitFor(() => expect(apiRequests(http).some((r) => r.path === RUN_ROUTE)).toBe(true))
-    expect(apiRequests(http).filter((r) => r.path === RUN_ROUTE)).toHaveLength(1)
-  })
-
-  it("disables Run all once the outputs route reports a running run", async () => {
-    http.route("/api/v1/reports/r1", withCell)
-    http.route(OUTPUTS_ROUTE, {
-      cells: [],
-      run: {
-        state: "running",
-        started: "2026-08-04T10:00:00Z",
-        finished: null,
-        total: 2,
-        index: 0,
-        reason: null,
-        cancelling: false,
-      },
-    })
-    setup()
-
-    expect(await screen.findByRole("button", { name: "Run all" })).toBeDisabled()
-  })
-
-  it("shows Starting… until the first cell starts, and Stop fires the stop route", async () => {
-    http.route("/api/v1/reports/r1", report())
-    http.route(OUTPUTS_ROUTE, {
-      cells: [],
-      run: {
-        state: "running",
-        started: "2026-08-04T10:00:00Z",
-        finished: null,
-        total: 2,
-        index: 0,
-        current: null,
-        reason: null,
-        cancelling: false,
-      },
-    })
-    setup()
-
-    expect(await screen.findByText("Starting…")).toBeInTheDocument()
-    expect(screen.queryByText(/Running cell/)).not.toBeInTheDocument()
-
-    http.reply({ cells: [], run: null })
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }))
-
-    await waitFor(() =>
-      expect(apiRequests(http).some((r) => r.method === "POST" && r.path === STOP_ROUTE)).toBe(
-        true,
-      ),
-    )
-  })
-
-  it("shows the running cell once the driver reports it started", async () => {
-    http.route("/api/v1/reports/r1", report())
-    http.route(OUTPUTS_ROUTE, {
-      cells: [],
-      run: {
-        state: "running",
-        started: "2026-08-04T10:00:00Z",
-        finished: null,
-        total: 2,
-        index: 0,
-        current: 0,
-        reason: null,
-        cancelling: false,
-      },
-    })
-    setup()
-
-    expect(await screen.findByText("Running cell 1 of 2")).toBeInTheDocument()
-  })
-
-  it("Clear outputs fires the delete outputs route", async () => {
-    http.route("/api/v1/reports/r1", report())
-    http.route(OUTPUTS_ROUTE, { cells: [], run: null })
-    setup()
-
-    await screen.findByText("Some text.")
-    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
-    http.reply({ message: "Outputs cleared" })
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Clear outputs" }))
-
-    await waitFor(() =>
-      expect(apiRequests(http).some((r) => r.method === "DELETE" && r.path === OUTPUTS_ROUTE)).toBe(
-        true,
-      ),
-    )
-  })
-
-  it("gives a viewer no run controls anywhere, outputs still rendering", async () => {
-    const hash = await cellHash("x = 1")
-    http.route(
-      "/api/v1/reports/r1",
-      report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }),
-    )
-    http.route(OUTPUTS_ROUTE, {
-      cells: [
-        { hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] },
-      ],
-      run: null,
-    })
-    setup()
-
-    expect(await screen.findByText("hi")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Run all" })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
-    // Present but inert, the same "disabled, not hidden" pattern the menu's
-    // other write actions (Swap network, Delete report) already follow for a
-    // role that can't use them.
-    expect(await screen.findByRole("menuitem", { name: "Clear outputs" })).toHaveAttribute(
-      "data-disabled",
-    )
-    await userEvent.keyboard("{Escape}")
-
-    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
-    let pos: number | undefined
-    liveEditor().state.doc.forEach((node, p) => {
-      if (node.type.name === "codeBlock" && node.attrs.language === CELL_LANGUAGE) pos = p
-    })
-    liveEditor().commands.setNodeSelection(pos!)
-
-    expect(screen.queryByRole("button", { name: "Run to here" })).not.toBeInTheDocument()
-  })
-
-  it("gives a viewer no run pill or Stop even mid-run, outputs still rendering", async () => {
-    const hash = await cellHash("x = 1")
-    http.route(
-      "/api/v1/reports/r1",
-      report({ effective_role: "viewer", markdown: "```{python}\nx = 1\n```" }),
-    )
-    http.route(OUTPUTS_ROUTE, {
-      cells: [
-        { hash, stale: false, outputs: [{ output_type: "stream", name: "stdout", text: "hi\n" }] },
-      ],
-      run: {
-        state: "running",
-        started: "2026-08-04T10:00:00Z",
-        finished: null,
-        total: 1,
-        index: 0,
-        reason: null,
-        cancelling: false,
-      },
-    })
-    setup()
-
-    expect(await screen.findByText("hi")).toBeInTheDocument()
-    expect(screen.queryByText(/Running cell/)).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument()
   })
 })
