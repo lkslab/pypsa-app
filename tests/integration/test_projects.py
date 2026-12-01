@@ -108,22 +108,6 @@ def test_workflow_rejects_unknown_model(
     assert "pypsa-eur" in rejected.json()["detail"]
 
 
-def test_workflow_default_is_the_fixture(
-    api: httpx.Client, project: dict[str, Any]
-) -> None:
-    """An omitted `workflow` clones the stack's own default, the fixture url.
-
-    `compose/compose.test.yaml` points `DEFAULT_WORKFLOW` at the fixture git
-    server precisely so this, and every run suite that relies on the same
-    default, never reaches GitHub.
-    """
-    created = api.post(f"/api/v1/projects/{project['id']}/workflow", json={})
-    assert created.status_code == 202, created.text
-
-    status = api.get(f"/api/v1/projects/{project['id']}/workflow")
-    assert status.status_code == 200, status.text
-
-
 def test_workflow_get_reports_absent_then_ready(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:

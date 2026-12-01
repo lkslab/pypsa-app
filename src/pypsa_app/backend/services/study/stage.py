@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.models import StudyRun
-from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.lifecycle import open_study_of
 from pypsa_app.backend.services.study.specs import check_specs
+from pypsa_app.backend.workflows.profile import profile_for_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,7 +42,7 @@ def session_stage(db: Session, session: AgentSession) -> Stage:
     study = open_study_of(db, session.id)
     if study is None:
         return "scoping"
-    return study_stage(db, study, effective_profile(session.project))
+    return study_stage(db, study, profile_for_project(session.project))
 
 
 __all__ = ["session_stage", "study_stage"]

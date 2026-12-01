@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
-from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
 from pypsa_app.backend.services.runs import compute
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
 from pypsa_app.backend.services.runs.compute import (
@@ -25,6 +25,7 @@ from pypsa_app.backend.services.runs.compute.adapter import (
     slurm_runner_config,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir.paths import write_project_identity
 from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from runner import control
 from runner.backend import ShellBackend
@@ -48,7 +49,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 JOB_ID = "job-1"
-PYPSA_EUR_ORIGIN = "https://github.com/PyPSA/pypsa-eur"
 
 
 def _init_git_repo(path: Path) -> None:
@@ -216,21 +216,29 @@ def test_compute_reexports_the_transports_collect_result_and_profile_error() -> 
 # --- mirror_rules ------------------------------------------------------------
 
 
-def _pypsa_eur_like(workdir: Path) -> None:
+def _bound_project(db: Session, workdir: Path, model_id: str | None) -> None:
+    """A registered project over `workdir`, stamped so the run sync finds it."""
+    project = Project(name="p", path=str(workdir), model_id=model_id)
+    db.add(project)
+    db.commit()
+    write_project_identity(project)
+
+
+def _pypsa_eur_like(workdir: Path, db: Session) -> None:
     """A hub checkout shaped like pypsa-eur: tracked inputs under `data/`,
-    retrieved ones gitignored, origin resolving to the catalog entry."""
+    retrieved ones gitignored, its project bound to the `pypsa-eur` model."""
     (workdir / ".gitignore").write_text("/data/bundle/\n/data/*.nc\n/cutouts\n")
     (workdir / "data").mkdir()
     (workdir / "data" / "tracked.csv").write_text("tracked")
     git("add", "-A", cwd=workdir)
     git("commit", "-m", "inputs", cwd=workdir)
-    git("remote", "add", "origin", PYPSA_EUR_ORIGIN, cwd=workdir)
+    _bound_project(db, workdir, "pypsa-eur")
 
 
 def test_mirror_rules_of_a_catalog_workdir_name_the_roots_and_ignored_paths(
-    workdir: Path,
+    workdir: Path, db: Session
 ) -> None:
-    _pypsa_eur_like(workdir)
+    _pypsa_eur_like(workdir, db)
     (workdir / "data" / "retrieved.nc").write_text("retrieved")
     (workdir / "data" / "tracked.csv").write_text("edited")
 
@@ -247,9 +255,9 @@ def test_mirror_rules_of_a_catalog_workdir_name_the_roots_and_ignored_paths(
     [("star*.nc", "/data/star\\*.nc"), ("b[1].nc", "/data/b\\[1].nc")],
 )
 def test_mirror_rules_escape_an_ignored_path_to_its_literal_name(
-    workdir: Path, ignored: str, escaped: str
+    workdir: Path, db: Session, ignored: str, escaped: str
 ) -> None:
-    _pypsa_eur_like(workdir)
+    _pypsa_eur_like(workdir, db)
     (workdir / "data" / ignored).write_text("retrieved")
 
     rules = mirror_rules(str(workdir))
@@ -258,9 +266,9 @@ def test_mirror_rules_escape_an_ignored_path_to_its_literal_name(
 
 
 def test_mirror_rules_skip_a_path_holding_a_newline_with_a_warning(
-    workdir: Path, caplog: pytest.LogCaptureFixture
+    workdir: Path, db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _pypsa_eur_like(workdir)
+    _pypsa_eur_like(workdir, db)
     (workdir / "data" / "bad\nname.nc").write_text("retrieved")
     (workdir / "data" / "good.nc").write_text("retrieved")
 
@@ -272,12 +280,11 @@ def test_mirror_rules_skip_a_path_holding_a_newline_with_a_warning(
     assert "newline" in caplog.text
 
 
-@pytest.mark.parametrize("origin", [None, "https://github.com/someone/my-model"])
-def test_mirror_rules_are_empty_outside_the_catalog(
-    workdir: Path, origin: str | None
+@pytest.mark.parametrize("model_id", [None, "unknown-model"])
+def test_mirror_rules_are_empty_for_a_project_without_a_known_model(
+    workdir: Path, db: Session, model_id: str | None
 ) -> None:
-    if origin is not None:
-        git("remote", "add", "origin", origin, cwd=workdir)
+    _bound_project(db, workdir, model_id)
     (workdir / "data").mkdir()
     (workdir / "data" / "x.nc").write_text("x")
 
@@ -287,10 +294,17 @@ def test_mirror_rules_are_empty_outside_the_catalog(
     assert rules.ignored_paths == ()
 
 
+def test_mirror_rules_are_empty_without_a_project_identity(workdir: Path) -> None:
+    (workdir / "data").mkdir()
+    (workdir / "data" / "x.nc").write_text("x")
+
+    assert mirror_rules(str(workdir)).retrieved_roots == ()
+
+
 def test_mirror_rules_raise_503_when_git_cannot_list_ignored_inputs(
-    workdir: Path, monkeypatch: pytest.MonkeyPatch
+    workdir: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _pypsa_eur_like(workdir)
+    _pypsa_eur_like(workdir, db)
     monkeypatch.setattr(compute, "ls_files", lambda *_a, **_k: None)
 
     with pytest.raises(UnavailableError) as exc:
@@ -303,11 +317,11 @@ def test_mirror_rules_raise_503_when_git_cannot_list_ignored_inputs(
 
 
 async def test_dispatch_never_re_poisons_the_mirrors_retrieved_inputs(
-    tmp_path: Path, shim_dir: Path, workdir: Path
+    tmp_path: Path, shim_dir: Path, workdir: Path, db: Session
 ) -> None:
     """A truncated retrieved file on the hub must not overwrite the cluster's
     good copy on the next dispatch, and the round trip brings none home."""
-    _pypsa_eur_like(workdir)
+    _pypsa_eur_like(workdir, db)
     _fake_pixi(tmp_path)
     transport = slurm_transport(_spec(tmp_path))
     backend = slurm_backend(transport, _spec(tmp_path))

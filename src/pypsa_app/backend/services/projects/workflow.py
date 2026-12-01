@@ -23,10 +23,7 @@ from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.networks.reconcile import reconcile
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir import paths as workdir_paths
-from pypsa_app.backend.workflows.selection import (
-    profile_for_project_url,
-    resolve_workflow_selection,
-)
+from pypsa_app.backend.workflows.selection import resolve_clone
 
 if TYPE_CHECKING:
     import uuid
@@ -34,7 +31,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.services.access.policy import Access
-    from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)
 
@@ -160,21 +156,13 @@ async def workflow_status(db: Session, project: Project) -> WorkflowStatusRespon
     )
 
 
-def effective_profile(project: Project) -> WorkflowProfile | None:
-    """The profile governing `project`: its clone's, else the default workflow's.
-
-    `workflow_url` is set when the clone is enqueued, so before a checkout lands the
-    profile is the requested url's.
-    """
-    return profile_for_project_url(project.workflow_url)
-
-
 async def clone_project_workflow(
     db: Session, access: Access, workflow: str | None, ref: str | None
 ) -> WorkflowStatusResponse:
     """Record a workflow-clone request on the project and open its `clone` job.
 
-    `uq_jobs_ref_open` refuses a second open clone, as `WORKFLOW_NOT_READY`.
+    `uq_jobs_ref_open` refuses a second open clone, as `WORKFLOW_NOT_READY`. The
+    first request binds the project's model, a conflicting later one is a 409.
     """
     require(access, ProjectRole.EDITOR)
     project = access.project
@@ -188,11 +176,14 @@ async def clone_project_workflow(
     if info.status == "cloning":
         msg = "workflow clone already running"
         raise workdir_paths.WorkflowNotReadyError(msg)
-    url, ref = resolve_workflow_selection(workflow, ref)
+    target = resolve_clone(project, workflow, ref)
+    url = target.url
 
     def _enqueue() -> None:
+        if project.workflow_url is None:
+            project.model_id = target.model_id
         project.workflow_url = url
-        project.workflow_ref = ref
+        project.workflow_ref = target.ref
         project.workflow_error = None
         jobs.enqueue(db, "clone", project.id, group_key=f"project:{project.id}")
         try:

@@ -31,6 +31,8 @@ class ProjectResponse(BaseModel):
     path_missing: bool = False
     workflow_url: str | None = None
     workflow_sha: str | None = None
+    # The registry model the project is bound to, null for a general-only one.
+    model_id: str | None = None
     # Whether a viewer role is open to every active user with no membership row.
     instance_visible: bool = False
     # Whether ``name`` is still the app-assigned placeholder.
@@ -44,10 +46,15 @@ class ProjectResponse(BaseModel):
 
 
 class ProjectCreate(BaseModel):
-    """``name`` absent (or ``None``) assigns the next free "Untitled project N"."""
+    """``name`` absent (or ``None``) assigns the next free "Untitled project N".
+
+    ``model`` is a registry model id. Absent binds ``default_model``, an explicit
+    null binds none (a general-only project).
+    """
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
+    model: str | None = None
 
 
 class ProjectUpdate(BaseModel):
@@ -135,9 +142,12 @@ class WorkdirRefreshResponse(BaseModel):
 class WorkflowCloneRequest(BaseModel):
     """Clone ``workflow`` at ``ref`` into a project's workdir.
 
-    ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
-    since a URL has a scheme). A falsy value (absent or empty) falls back to
-    the app's default workflow.
+    ``workflow`` accepts a registry model id or an http(s) git URL (unambiguous
+    since a URL has a scheme). A falsy value (absent or empty) means the
+    project's own model, or ``default_model`` for a project never cloned. An id
+    clones its manifest's repository at the pinned ``ref`` unless ``ref``
+    overrides it, a URL binds no model. Once cloned, the project's model is fixed
+    and a different id or URL is a conflict.
     """
 
     workflow: str | None = None

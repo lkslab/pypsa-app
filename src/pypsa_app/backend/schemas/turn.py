@@ -49,10 +49,8 @@ HistoryEntry = Annotated[
 
 class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
-    # The repo basename the workflow url names, profiled or not.
-    workflow_model: str | None = None
-    # True when the app holds a curated profile for the workflow.
-    profiled: bool = False
+    # The registry model the project is bound to, `None` for an unbound project.
+    model_id: str | None = None
     # The study stage at turn open (a snapshot); None where no session backs
     # the payload (figure and report jobs).
     stage: Stage | None = None

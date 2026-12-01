@@ -139,7 +139,6 @@ def test_build_turn_input_exec_present_when_enabled(db: Session) -> None:
         agent_exec_output_cap=32768,
         agent_dryrun_timeout=300,
         report_run_timeout=900,
-        default_workflow="https://github.com/PyPSA/pypsa-eur",
     )
     _ready_model(db)
     request = _build(db, seed_turn(db))
@@ -151,7 +150,7 @@ def test_build_turn_input_exec_present_when_enabled(db: Session) -> None:
         "dryrun_timeout": 300,
         "report_run_timeout": 900,
     }
-    assert request.exec.default_repo_url == "https://github.com/PyPSA/pypsa-eur"
+    assert request.exec.default_repo_url == default_workflow_url()
 
 
 def test_build_turn_input_carries_the_user_id(db: Session) -> None:
@@ -170,15 +169,16 @@ def test_build_turn_input_project_always_present(db: Session) -> None:
 
 def test_build_turn_input_project_maps_fields(db: Session) -> None:
     _ready_model(db)
-    message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
+    message = seed_turn(
+        db, workflow_url="https://github.com/PyPSA/pypsa-eur", model_id="pypsa-eur"
+    )
     session = db.get(AgentSession, message.session_id)
     _land_checkout(db, session.project)
     turn = _build(db, message)
     assert turn.project.model_dump() == {
         "project_id": str(session.project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
-        "workflow_model": "pypsa-eur",
-        "profiled": True,
+        "model_id": "pypsa-eur",
         "workdir": str(project_dir(session.project)),
         "networks": [],
         "stage": "scoping",
@@ -196,24 +196,23 @@ def test_build_turn_input_project_has_no_workflow_before_the_checkout_lands(
     turn = _build(db, message)
 
     assert turn.project.workflow_url is None
-    assert turn.project.workflow_model is None
-    assert turn.project.profiled is False
+    assert turn.project.model_id is None
 
 
-def test_build_turn_input_specs_block_follows_the_requested_workflow_mid_clone(
+def test_build_turn_input_specs_block_follows_the_bound_model_mid_clone(
     db: Session,
 ) -> None:
-    """The profile resolves from the requested url, as `effective_profile` does."""
-    settings_override(default_workflow="https://example.com/org/unprofiled.git")
+    """The profile resolves from the project model, set before the clone lands."""
     _ready_model(db)
-    message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
+    message = seed_turn(
+        db, workflow_url="https://github.com/PyPSA/pypsa-eur", model_id="pypsa-eur"
+    )
     session = db.get(AgentSession, message.session_id)
     settle_all(db, study_for(db, session), GOOD_SPECS)
 
     turn = _build(db, message)
 
     assert turn.project.workflow_url is None
-    assert turn.project.profiled is False
     assert turn.project.specs_block is not None
     assert "[config: " in turn.project.specs_block
 
@@ -348,9 +347,20 @@ def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
 
 def test_build_turn_input_knowledge_root(db: Session) -> None:
     _ready_model(db)
-    settings_override(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
-    request = _build(db, seed_turn(db))
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+    request = _build(db, seed_turn(db, model_id="alpha"))
     assert request.knowledge == fixture_knowledge()
+
+
+def test_build_turn_input_knowledge_is_general_only_without_a_model(
+    db: Session,
+) -> None:
+    _ready_model(db)
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+    request = _build(db, seed_turn(db))
+    assert request.knowledge is not None
+    assert request.knowledge.model is None
+    assert request.knowledge.pin is None
 
 
 def test_build_turn_input_policy_is_the_registry_root(db: Session) -> None:
@@ -411,6 +421,7 @@ def test_build_turn_input_passes_the_session_project(db: Session) -> None:
     project = Project(
         name="p",
         workflow_url="https://github.com/PyPSA/pypsa-eur",
+        model_id="pypsa-eur",
     )
     project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
     db.add(project)
@@ -423,8 +434,7 @@ def test_build_turn_input_passes_the_session_project(db: Session) -> None:
     assert turn.project.model_dump() == {
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
-        "workflow_model": "pypsa-eur",
-        "profiled": True,
+        "model_id": "pypsa-eur",
         "workdir": str(project_dir(project)),
         "networks": [],
         "stage": "scoping",

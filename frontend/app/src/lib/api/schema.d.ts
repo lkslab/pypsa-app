@@ -609,7 +609,7 @@ export interface paths {
         };
         /**
          * List Topics
-         * @description The study topics the project's model covers, VIEWER or above on it.
+         * @description The general study topics, for any active user.
          */
         get: operations["list_topics_api_v1_agent_topics_get"];
         put?: never;
@@ -827,6 +827,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/models/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Models
+         * @description Every registered model with its card and derived counts.
+         */
+        get: operations["list_models_api_v1_models__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Model
+         * @description One registered model; 404 listing the known ids for an unknown one.
+         */
+        get: operations["get_model_api_v1_models__model_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/": {
         parameters: {
             query?: never;
@@ -844,7 +884,9 @@ export interface paths {
          * Create Project Endpoint
          * @description Create a project owned by the caller.
          *
-         *     An absent or null ``name`` assigns the next free "Untitled project N".
+         *     An absent or null ``name`` assigns the next free "Untitled project N". An
+         *     absent ``model`` binds ``default_model``, an explicit null binds none, an
+         *     unknown id is a 422 listing the registry ids.
          */
         post: operations["create_project_endpoint_api_v1_projects__post"];
         delete?: never;
@@ -4224,6 +4266,57 @@ export interface components {
          */
         MessageStatus: "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted";
         /**
+         * ModelListResponse
+         * @description The registry listing and the id a new project falls back to.
+         */
+        ModelListResponse: {
+            /** Default Model */
+            default_model: string;
+            /** Models */
+            models: components["schemas"]["ModelSummary"][];
+        };
+        /**
+         * ModelSummary
+         * @description One registered model: its public card and the counts derived from its tree.
+         */
+        ModelSummary: {
+            /** Cards */
+            cards: number;
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string;
+            /** Documentation */
+            documentation: string | null;
+            /** Id */
+            id: string;
+            /** License */
+            license: string | null;
+            /** Maintainers */
+            maintainers: string[];
+            /** Model Class */
+            model_class: string;
+            /** Pinned Ref */
+            pinned_ref: string;
+            /** Repository */
+            repository: string;
+            /** Resolution */
+            resolution: string;
+            /** Scope */
+            scope: string;
+            /** Scorecards */
+            scorecards: number;
+            /** Sectors */
+            sectors: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "curated" | "experimental" | "deprecated";
+        };
+        /**
          * MonitorResponse
          * @description One armed or settled watch over a run or workflow clone.
          */
@@ -4496,10 +4589,15 @@ export interface components {
         /**
          * ProjectCreate
          * @description ``name`` absent (or ``None``) assigns the next free "Untitled project N".
+         *
+         *     ``model`` is a registry model id. Absent binds ``default_model``, an explicit
+         *     null binds none (a general-only project).
          */
         ProjectCreate: {
             /** Description */
             description?: string | null;
+            /** Model */
+            model?: string | null;
             /** Name */
             name?: string | null;
         };
@@ -4653,6 +4751,8 @@ export interface components {
              * @default false
              */
             instance_visible: boolean;
+            /** Model Id */
+            model_id?: string | null;
             /** Name */
             name: string;
             /**
@@ -6287,9 +6387,12 @@ export interface components {
          * WorkflowCloneRequest
          * @description Clone ``workflow`` at ``ref`` into a project's workdir.
          *
-         *     ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
-         *     since a URL has a scheme). A falsy value (absent or empty) falls back to
-         *     the app's default workflow.
+         *     ``workflow`` accepts a registry model id or an http(s) git URL (unambiguous
+         *     since a URL has a scheme). A falsy value (absent or empty) means the
+         *     project's own model, or ``default_model`` for a project never cloned. An id
+         *     clones its manifest's repository at the pinned ``ref`` unless ``ref``
+         *     overrides it, a URL binds no model. Once cloned, the project's model is fixed
+         *     and a different id or URL is a conflict.
          */
         WorkflowCloneRequest: {
             /** Ref */
@@ -7437,10 +7540,7 @@ export interface operations {
     };
     list_topics_api_v1_agent_topics_get: {
         parameters: {
-            query?: {
-                /** @description The project whose model's topics to list */
-                project_id?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -7454,15 +7554,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TopicTile"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7752,6 +7843,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_api_v1_models__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelListResponse"];
+                };
+            };
+        };
+    };
+    get_model_api_v1_models__model_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSummary"];
                 };
             };
             /** @description Validation Error */

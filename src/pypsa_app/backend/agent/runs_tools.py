@@ -132,8 +132,9 @@ async def clone_workflow(
 ) -> dict[str, Any]:
     """Clone a workflow into the project directory.
 
-    Pass model for a supported model id (a workflow profile id), or url for an
-    http(s) git URL, never both. Omit both for the app's default workflow.
+    Pass model for a registry model id, or url for an http(s) git URL, never both.
+    Omit both for the project's own model, or the default model on a project that
+    has none yet. The model is fixed by the first clone, a different one is refused.
     """
     if model is not None and url is not None:
         return {"error": "pass model or url, not both"}

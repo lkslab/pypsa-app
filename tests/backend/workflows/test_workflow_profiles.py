@@ -21,14 +21,14 @@ from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
     SpecsRules,
     get_profile,
-    profile_for_url,
+    knowledge_for,
+    profile_for_project,
     profile_from_manifest,
     profiles,
-    resolve_workflow,
     result_pattern,
-    supported_ids,
 )
-from pypsa_app.backend.workflows.selection import resolve_workflow_selection
+from pypsa_app.backend.models import Project
+from pypsa_app.backend.workflows.selection import CloneTarget, resolve_clone
 from tests.support.knowledge import FIXTURE_TREE
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -80,37 +80,36 @@ def test_get_profile_returns_none_for_an_unknown_id() -> None:
     assert get_profile("pypsa-earth") is None
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://github.com/LukasFrankenQ/pypsa-eur",
-        "https://github.com/PyPSA/pypsa-eur.git",
-        "https://github.com/PyPSA/PyPSA-Eur/",
-        "git@github.com:PyPSA/pypsa-eur.git",
-    ],
-)
-def test_resolve_workflow_matches_the_repo_basename(url: str) -> None:
-    resolved = resolve_workflow(url)
-    assert resolved.model_id == "pypsa-eur"
-    assert resolved.profile == profiles()["pypsa-eur"]
-    assert profile_for_url(url) == profiles()["pypsa-eur"]
+def test_profile_for_project_is_the_profile_of_its_bound_model() -> None:
+    project = Project(name="p", model_id="pypsa-eur")
+    assert profile_for_project(project) == profiles()["pypsa-eur"]
 
 
-def test_resolve_workflow_keeps_the_id_of_an_uncurated_repo() -> None:
-    assert resolve_workflow("http://gitserver/workflow.git") == ("workflow", None)
-    assert resolve_workflow("https://github.com/PyPSA/pypsa-earth") == (
-        "pypsa-earth",
-        None,
-    )
+def test_profile_for_project_is_none_without_a_model() -> None:
+    assert profile_for_project(Project(name="p")) is None
+    assert profile_for_project(Project(name="p", workflow_url="http://x/y.git")) is None
 
 
-@pytest.mark.parametrize("url", [None, "", "/"])
-def test_resolve_workflow_without_a_url(url: str | None) -> None:
-    assert resolve_workflow(url) == (None, None)
+def test_knowledge_for_a_model_id_binds_its_handle() -> None:
+    install_overrides(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+
+    assert knowledge_for("alpha").model == "alpha"
 
 
-def test_supported_ids_lists_the_curated_ids() -> None:
-    assert supported_ids() == ["pypsa-eur"]
+def test_knowledge_for_no_id_is_the_general_only_handle() -> None:
+    install_overrides(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+
+    handle = knowledge_for(None)
+
+    assert handle.model is None
+    assert handle.pin is None
+
+
+def test_knowledge_for_an_unknown_id_raises() -> None:
+    install_overrides(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+
+    with pytest.raises(KnowledgeError):
+        knowledge_for("nope")
 
 
 def _registry_with_malformed(tmp_path: Path, old: str, new: str) -> Path:
@@ -138,12 +137,11 @@ def test_the_profile_is_built_from_the_manifest() -> None:
 
 
 def test_profiles_read_the_configured_registry() -> None:
-    install_overrides(knowledge_dir=str(FIXTURE_TREE), default_workflow="alpha")
+    install_overrides(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
 
     assert set(profiles()) == {"alpha"}
     assert get_profile("alpha") is not None
     assert get_profile("pypsa-eur") is None
-    assert supported_ids() == ["alpha"]
 
 
 def test_a_second_model_is_added_by_data_alone(tmp_path: Path) -> None:
@@ -166,15 +164,14 @@ def test_a_second_model_is_added_by_data_alone(tmp_path: Path) -> None:
     install_overrides(knowledge_dir=str(root))
 
     assert set(profiles()) == {"pypsa-eur", "pypsa-earth"}
-    assert resolve_workflow_selection("pypsa-earth", None) == (
-        "https://github.com/pypsa-meets-earth/pypsa-earth",
-        "abc123",
+    assert resolve_clone(Project(), "pypsa-earth", None) == CloneTarget(
+        "https://github.com/pypsa-meets-earth/pypsa-earth", "abc123", "pypsa-earth"
     )
 
 
 def _profiles_of(root: Path) -> dict[str, profile_module.WorkflowProfile]:
     """`profiles()` with settings pointed at `root`, a URL default so boot passes."""
-    install_overrides(knowledge_dir=str(root), default_workflow="https://x.org/w.git")
+    install_overrides(knowledge_dir=str(root), default_model="alpha")
     return profiles()
 
 

@@ -1,7 +1,7 @@
 """The workflow clone service: selection resolution, cloning, and status.
 
-`resolve_workflow_selection` is the choke point every clone path routes
-through, built on the workflow catalog and the default_workflow setting.
+`resolve_clone` is the choke point every clone path routes through, built on the
+registry and the default_model setting.
 `workflow_status` reads the open clone job and the project's clone error when there
 is no checkout on disk yet.
 """
@@ -20,24 +20,23 @@ from pypsa_app.backend.services.projects.workflow import (
     clone_workflow,
     workflow_status,
 )
-from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.workdir.paths import has_workflow, project_dir
-from pypsa_app.backend.workflows.profile import profiles
 from pypsa_app.backend.workflows.selection import (
+    CloneTarget,
     default_workflow_url,
-    resolve_workflow_selection,
+    normalize_repo_url,
+    resolve_clone,
 )
+from knowledge import Registry
 from tests.support.git import git, mark_checkout
 from tests.support.jobs import run_clone
+from tests.support.knowledge import FIXTURE_TREE
 from tests.support.settings import settings_override
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import Session
-
-PYPSA_EUR = profiles()["pypsa-eur"]
-
 
 def _make_local_repo(tmp_path: Path, *, branch: str = "master") -> Path:
     """A tiny local git repo on ``branch``, usable as a clone source."""
@@ -50,67 +49,120 @@ def _make_local_repo(tmp_path: Path, *, branch: str = "master") -> Path:
     return repo
 
 
-# --- resolve_workflow_selection --------------------------------------------
 
 
-def test_a_model_id_resolves_to_its_catalog_url_and_pinned_ref() -> None:
-    assert resolve_workflow_selection("pypsa-eur", None) == (
-        PYPSA_EUR.repo_url,
-        PYPSA_EUR.pinned_ref,
+@pytest.fixture
+def fixture_registry() -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+
+
+@pytest.mark.usefixtures("fixture_registry")
+def test_a_model_id_resolves_to_its_manifest_repository_and_pinned_ref() -> None:
+    manifest = Registry.open(FIXTURE_TREE).manifest("alpha")
+
+    assert resolve_clone(Project(), "alpha", None) == CloneTarget(
+        manifest.workflow.repository, manifest.workflow.pinned_ref, "alpha"
     )
 
 
+@pytest.mark.usefixtures("fixture_registry")
 def test_a_model_id_with_an_explicit_ref_keeps_the_explicit_ref() -> None:
-    assert resolve_workflow_selection("pypsa-eur", "deadbeef") == (
-        PYPSA_EUR.repo_url,
-        "deadbeef",
+    target = resolve_clone(Project(), "alpha", "deadbeef")
+
+    assert target.ref == "deadbeef"
+    assert target.model_id == "alpha"
+
+
+@pytest.mark.usefixtures("fixture_registry")
+def test_a_raw_url_resolves_to_itself_and_binds_no_model() -> None:
+    url = "https://example.com/study.git"
+
+    assert resolve_clone(Project(), url, "deadbeef") == CloneTarget(
+        url, "deadbeef", None
     )
+    assert resolve_clone(Project(), url, None) == CloneTarget(url, None, None)
 
 
-def test_a_raw_url_passes_through_with_the_callers_ref() -> None:
-    url = "https://example.com/study.git"
-    assert resolve_workflow_selection(url, "deadbeef") == (url, "deadbeef")
+@pytest.mark.usefixtures("fixture_registry")
+def test_a_raw_url_equal_to_a_manifest_repository_binds_no_model() -> None:
+    url = Registry.open(FIXTURE_TREE).manifest("alpha").workflow.repository
+
+    assert resolve_clone(Project(), url, None).model_id is None
 
 
-def test_a_raw_url_with_no_ref_gets_no_ref_when_not_the_default() -> None:
-    url = "https://example.com/study.git"
-    assert resolve_workflow_selection(url, None) == (url, None)
-
-
-def test_an_unknown_string_is_a_422_naming_pypsa_eur() -> None:
+@pytest.mark.usefixtures("fixture_registry")
+def test_an_unknown_string_is_a_422_listing_the_registry_ids() -> None:
     with pytest.raises(UnprocessableError) as exc_info:
-        resolve_workflow_selection("nonsense-model", None)
+        resolve_clone(Project(), "nonsense-model", None)
     assert exc_info.value.status_code == 422
-    assert "pypsa-eur" in exc_info.value.detail
+    assert "alpha" in exc_info.value.detail
     assert "http(s)" in exc_info.value.detail
 
 
-def test_omitted_workflow_resolves_the_default_catalog_id() -> None:
-    settings_override(default_workflow="pypsa-eur")
-    assert resolve_workflow_selection(None, None) == (
-        PYPSA_EUR.repo_url,
-        PYPSA_EUR.pinned_ref,
+@pytest.mark.usefixtures("fixture_registry")
+def test_an_empty_request_resolves_the_default_model_of_an_unbound_project() -> None:
+    assert resolve_clone(Project(), None, None).model_id == "alpha"
+    assert resolve_clone(Project(), "", None).model_id == "alpha"
+
+
+@pytest.mark.usefixtures("fixture_registry")
+def test_an_empty_request_resolves_the_projects_own_model() -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+    project = Project(model_id="alpha")
+
+    assert resolve_clone(project, None, None).model_id == "alpha"
+
+
+@pytest.mark.usefixtures("fixture_registry")
+def test_an_empty_retry_reuses_the_stored_ref_of_a_model_bound_project() -> None:
+    project = Project(
+        model_id="alpha",
+        workflow_url="https://example.org/org/alpha.git",
+        workflow_ref="dev",
+    )
+
+    assert resolve_clone(project, None, None).ref == "dev"
+
+
+@pytest.mark.usefixtures("fixture_registry")
+def test_another_model_after_the_first_clone_is_a_conflict_naming_the_bound() -> None:
+    project = Project(model_id="alpha", workflow_url="https://example.org/org/alpha.git")
+
+    with pytest.raises(ConflictError, match="alpha"):
+        resolve_clone(project, "https://example.com/other.git", None)
+
+
+@pytest.mark.usefixtures("fixture_registry")
+def test_the_bound_model_again_after_the_first_clone_resolves() -> None:
+    project = Project(model_id="alpha", workflow_url="https://example.org/org/alpha.git")
+
+    assert resolve_clone(project, "alpha", None).model_id == "alpha"
+
+
+def test_normalize_repo_url_ignores_git_suffix_slash_and_case() -> None:
+    assert normalize_repo_url("https://GitHub.com/Org/Repo.git/") == (
+        "https://github.com/org/repo"
+    )
+    assert normalize_repo_url("https://github.com/org/repo") == (
+        "https://github.com/org/repo"
     )
 
 
-def test_omitted_workflow_resolves_a_default_url_with_its_default_ref() -> None:
-    settings_override(
-        default_workflow="https://example.com/default.git",
-        default_workflow_ref="cafebabe",
+def test_normalize_repo_url_maps_ssh_remotes_to_https() -> None:
+    assert normalize_repo_url("git@github.com:Org/Repo.git") == (
+        "https://github.com/org/repo"
     )
-    assert resolve_workflow_selection(None, None) == (
-        "https://example.com/default.git",
-        "cafebabe",
+    assert normalize_repo_url("ssh://git@github.com/Org/Repo.git") == (
+        "https://github.com/org/repo"
     )
 
 
-def test_default_workflow_url_matches_the_resolver() -> None:
-    assert default_workflow_url() == resolve_workflow_selection(None, None)[0]
+def test_default_workflow_url_is_the_default_models_repository() -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
 
-
-def test_settings_validator_rejects_a_default_workflow_that_is_neither() -> None:
-    with pytest.raises(ValueError, match="nonsense"):
-        Settings(default_workflow="nonsense")
+    assert default_workflow_url() == (
+        Registry.open(FIXTURE_TREE).manifest("alpha").workflow.repository
+    )
 
 
 # --- clone_workflow ---------------------------------------------------------

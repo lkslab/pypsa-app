@@ -68,12 +68,13 @@ async function launchRun(
   // into it on request now, so there is no manual run form to drive from the
   // browser. Clone the workflow and submit the run through the API, then
   // hand back to the browser to watch the run itself. The Accept header keeps
-  // the SPA catch-all from answering these API calls with HTML. An empty body
-  // clones DEFAULT_WORKFLOW (the fixture, set in compose/compose.test.yaml).
+  // the SPA catch-all from answering these API calls with HTML. The fixture git
+  // server's workflow is named by URL, an empty body would clone the default
+  // model from GitHub.
   const json = { Accept: "application/json", "Content-Type": "application/json" }
   const clone = await page.request.post(`/api/v1/projects/${projectId}/workflow`, {
     headers: json,
-    data: {},
+    data: { workflow: "http://gitserver/workflow.git", ref: "main" },
   })
   expect(clone.ok(), await clone.text()).toBeTruthy()
 

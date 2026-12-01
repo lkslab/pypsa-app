@@ -501,3 +501,34 @@ def test_sections_out_of_order_are_named(tree: Path):
 
 def test_default_root_is_an_existing_directory():
     assert knowledge.default_root().is_dir()
+
+
+def test_a_non_strict_door_returns_an_uncovered_card_without_a_section(tree: Path):
+    (tree / "models" / "alpha" / "carriers" / "demand" / "electricity-load.md").unlink()
+    handle = alpha(tree)
+
+    topic, topic_section = handle.topic("beta", strict=False)
+    carrier, carrier_section = handle.carrier("electricity-load", strict=False)
+    method, _ = handle.method("dir", strict=False)
+
+    assert (topic.id, topic_section) == ("beta", None)
+    assert (carrier.id, carrier_section) == ("electricity-load", None)
+    assert method.id == "dir"
+
+
+def test_a_non_strict_door_still_raises_for_an_unknown_id():
+    handle = fixture_knowledge()
+
+    with pytest.raises(KnowledgeError, match="No topic 'nope'"):
+        handle.topic("nope", strict=False)
+    with pytest.raises(KnowledgeError, match="No carrier 'nope'"):
+        handle.carrier("nope", strict=False)
+    with pytest.raises(KnowledgeError, match="No method 'nope'"):
+        handle.method("nope", strict=False)
+
+
+def test_a_non_strict_door_on_the_general_only_handle_returns_the_concept():
+    topic, section = fixture_knowledge(None).topic("alpha", strict=False)
+
+    assert section is None
+    assert not topic.covered

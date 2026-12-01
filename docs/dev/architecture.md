@@ -278,6 +278,7 @@ Queries, commits and refusals belong to a service; a route returns what one serv
 - `boards.py`: A project's boards: read, add a figure, reorder, hide a figure, restore a slot.
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
+- `models.py`: The model registry: the registered models and their card metadata.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency; the owner gate sits in each service.
 - `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
@@ -379,6 +380,7 @@ Pydantic schemas for API request/response models.
 - `directive.py`: The report directive grammar: attributes, leaf lines and inline refs.
 - `exec.py`: Models for per-call execution: exec limits, records and the project payload.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
+- `models.py`: The registry listing's wire shape, shared by the models route and the agent tool.
 - `network.py`: Network response schemas
 - `project.py`: Project request and response schemas
 - `questions.py`: Scoping questions the agent asks as cards, and the answers that come back.
@@ -395,6 +397,7 @@ Pydantic schemas for API request/response models.
 
 Backend services, one package per domain.
 
+- `models.py`: The model registry as the API serves it.
 - `monitor_subjects.py`: The read other service domains use to mark monitored subjects, by subject id.
 - `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
 - `runtime_settings.py`: Generic global key-value settings store.
@@ -649,7 +652,7 @@ The study: pure checks over its specs and bundle, and the services that call the
 - `specs.py`: The specs contract: settled study framing as typed keys, value plus a one-line why.
 - `stage.py`: Where a study stands, read off its row.
 - `submit.py`: Turning a gated bundle into a normal app run.
-- `topics.py`: The study topics a project's model covers, as the new-chat hero tiles.
+- `topics.py`: The general study topics, as the new-chat hero tiles.
 - `view.py`: The open study as the chat pane reads it.
 
 ### src/pypsa_app/backend/services/study/checks
@@ -696,7 +699,7 @@ Workflow profiles (per-model data: repo, pin, config layout, run templates) and 
 
 - `config.py`: Dict helpers for workflow configs: merge, dotted get/set, first-present file.
 - `profile.py`: Workflow profiles from the manifests of the registry, the only place a model id maps to a repo.
-- `selection.py`: Which workflow repo and ref a request or the instance default resolves to.
+- `selection.py`: Which workflow repo, ref and registry model a clone request resolves to.
 
 ### src/pypsa_app/worker
 

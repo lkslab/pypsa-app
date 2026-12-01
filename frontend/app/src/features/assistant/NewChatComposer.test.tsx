@@ -271,17 +271,17 @@ describe("NewChatComposer", () => {
       clearChatDraft(newChatDraftKey(PROJECT))
     })
 
-    it("renders a tile per topic with the question as its tooltip, and asks for the project's topics", async () => {
+    it("renders a tile per topic with the question as its tooltip, and asks for the general topics", async () => {
       await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
       const group = await screen.findByRole("group", { name: "Study topics" })
       expect(group).toBeTruthy()
       expect(await tile("Alpha topic")).toHaveAttribute("title", "What is alpha?")
       expect(await tile("Beta topic")).toHaveAttribute("aria-pressed", "false")
-      expect(topicRequests()[0].url).toContain(`project_id=${PROJECT}`)
+      expect(topicRequests()[0].url).not.toContain("project_id")
     })
 
-    it("omits the project id on the landing", async () => {
+    it("asks the same way on the landing", async () => {
       await renderComposer({ onStarted: vi.fn() })
       await tile("Alpha topic")
       expect(topicRequests()[0].url).not.toContain("project_id")

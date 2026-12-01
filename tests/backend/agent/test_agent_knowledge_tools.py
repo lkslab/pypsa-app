@@ -15,9 +15,16 @@ from pydantic_ai import ModelRetry
 from knowledge import Registry
 from pypsa_app.backend.agent import knowledge_tools
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.schemas.models import ModelSummary
 from pypsa_app.backend.services.charts.presets import PRESETS
-from tests.support.agent import bare_deps, run_context, tool_names
+from tests.support.agent import (
+    bare_deps,
+    instructions_text,
+    run_context,
+    tool_names,
+)
 from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge, fixture_policy
+from tests.support.settings import settings_override
 
 KNOWLEDGE_TOOLS = {
     "list_topics",
@@ -27,6 +34,7 @@ KNOWLEDGE_TOOLS = {
     "get_method",
     "get_data_quality",
     "get_input_figures",
+    "list_models",
 }
 
 
@@ -96,23 +104,55 @@ def test_no_knowledge_tool_has_a_model_parameter(name: str) -> None:
 # --- topics -----------------------------------------------------------------
 
 
+async def test_the_general_only_turn_still_offers_the_tools_and_the_index(
+    deps: TurnDeps,
+) -> None:
+    deps.knowledge = fixture_knowledge(None)
+
+    names = await tool_names(deps)
+    text = await instructions_text(deps)
+
+    assert "list_models" in names
+    assert "Card index, general tree only" in text
+    assert "[no " not in text
+
+
 async def test_list_topics_returns_summary_rows(deps: TurnDeps) -> None:
     rows = await knowledge_tools.list_topics(run_context(deps))
 
-    assert [row["id"] for row in rows] == ["alpha"]
+    assert [row["id"] for row in rows] == ["alpha", "beta"]
     assert rows[0]["title"] == "Onshore wind expansion"
     assert rows[0]["question"].startswith("How much onshore wind")
-    assert set(rows[0]) == {"id", "title", "question"}
+    assert set(rows[0]) == {"id", "title", "question", "covered"}
 
 
-async def test_list_topics_leaves_out_topics_without_a_section_for_the_model(
+async def test_list_topics_flags_the_topics_the_model_has_no_section_for(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     both = await knowledge_tools.list_topics(run_context(bind(deps, tmp_path, "beta")))
     own = await knowledge_tools.list_topics(run_context(bind(deps, tmp_path, "alpha")))
 
-    assert [row["id"] for row in both] == ["alpha", "beta"]
-    assert [row["id"] for row in own] == ["alpha"]
+    assert [(row["id"], row["covered"]) for row in both] == [
+        ("alpha", True),
+        ("beta", True),
+    ]
+    assert [(row["id"], row["covered"]) for row in own] == [
+        ("alpha", True),
+        ("beta", False),
+    ]
+
+
+async def test_list_topics_without_a_model_lists_the_general_tree(
+    deps: TurnDeps,
+) -> None:
+    deps.knowledge = fixture_knowledge(None)
+
+    rows = await knowledge_tools.list_topics(run_context(deps))
+
+    assert [(row["id"], row["covered"]) for row in rows] == [
+        ("alpha", False),
+        ("beta", False),
+    ]
 
 
 async def test_topic_card_is_the_file_text_and_its_presets(deps: TurnDeps) -> None:
@@ -154,16 +194,30 @@ async def test_topic_card_unknown_slug_is_retryable(deps: TurnDeps) -> None:
         await knowledge_tools.get_topic_card(run_context(deps), "gamma")
 
 
-async def test_topic_card_for_the_wrong_model_names_the_models_it_covers(
-    deps: TurnDeps, tmp_path: Path
+async def test_an_uncovered_topic_returns_the_concept_and_a_note(
+    deps: TurnDeps,
 ) -> None:
-    with pytest.raises(ModelRetry) as exc:
-        await knowledge_tools.get_topic_card(
-            run_context(bind(deps, tmp_path, "alpha")), "beta"
-        )
+    card = await knowledge_tools.get_topic_card(run_context(deps), "beta")
 
-    assert "it covers: beta" in str(exc.value)
-    assert "Do not carry it over to alpha" in str(exc.value)
+    assert card == {
+        "card": (FIXTURE_TREE / "general" / "topics" / "beta.md").read_text(),
+        "presets": [],
+        "note": (
+            "alpha has no section for this card; answer from the concept and "
+            "say the model has no specifics."
+        ),
+    }
+
+
+async def test_a_card_read_without_a_model_says_no_model_is_bound(
+    deps: TurnDeps,
+) -> None:
+    deps.knowledge = fixture_knowledge(None)
+
+    card = await knowledge_tools.get_topic_card(run_context(deps), "alpha")
+
+    assert card["presets"] == []
+    assert card["note"].startswith("No model is bound")
 
 
 # --- carriers ---------------------------------------------------------------
@@ -174,22 +228,37 @@ async def test_list_carriers_groups_rows_by_book(deps: TurnDeps) -> None:
 
     assert rows == {
         "generation_conversion": [
-            {"id": "hydro", "title": "Hydro reservoirs and pumped storage"},
-            {"id": "wind", "title": "Onshore and offshore wind generators"},
+            {
+                "id": "hydro",
+                "title": "Hydro reservoirs and pumped storage",
+                "covered": True,
+            },
+            {
+                "id": "wind",
+                "title": "Onshore and offshore wind generators",
+                "covered": True,
+            },
         ],
-        "demand": [{"id": "electricity-load", "title": "Electricity load"}],
+        "demand": [
+            {"id": "electricity-load", "title": "Electricity load", "covered": True}
+        ],
     }
 
 
-async def test_list_carriers_skips_carriers_the_model_lacks(
+async def test_list_carriers_flags_the_carriers_the_model_lacks(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     rows = await knowledge_tools.list_carriers(
         run_context(bind(deps, tmp_path, "beta"))
     )
 
-    assert [row["id"] for row in rows["generation_conversion"]] == ["wind"]
-    assert rows["demand"] == []
+    assert [(r["id"], r["covered"]) for r in rows["generation_conversion"]] == [
+        ("hydro", False),
+        ("wind", True),
+    ]
+    assert [(r["id"], r["covered"]) for r in rows["demand"]] == [
+        ("electricity-load", False)
+    ]
 
 
 async def test_carrier_returns_the_file_text(deps: TurnDeps) -> None:
@@ -198,16 +267,19 @@ async def test_carrier_returns_the_file_text(deps: TurnDeps) -> None:
     assert carrier == {"card": composed("carriers/generation_conversion/wind.md")}
 
 
-async def test_carrier_without_a_section_names_the_models_it_has(
+async def test_carrier_without_a_section_returns_the_concept_and_a_note(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
-    with pytest.raises(ModelRetry) as exc:
-        await knowledge_tools.get_carrier(
-            run_context(bind(deps, tmp_path, "beta")), "hydro"
-        )
+    card = await knowledge_tools.get_carrier(
+        run_context(bind(deps, tmp_path, "beta")), "hydro"
+    )
 
-    assert "carriers/hydro has no beta section, it covers: alpha" in str(exc.value)
-    assert "Do not carry it over to beta" in str(exc.value)
+    general = (
+        FIXTURE_TREE / "general" / "carriers" / "generation_conversion" / "hydro.md"
+    )
+    assert card["card"] == general.read_text()
+    assert card["presets"] == []
+    assert card["note"].startswith("beta has no section for this card")
 
 
 async def test_carrier_unknown_slug_is_retryable(deps: TurnDeps) -> None:
@@ -240,13 +312,15 @@ async def test_unknown_method_points_at_the_topic_card(deps: TurnDeps) -> None:
         await knowledge_tools.get_method(run_context(deps), "old")
 
 
-async def test_method_without_a_section_for_the_model_stops_the_carry_over(
+async def test_method_without_a_section_for_the_model_returns_a_note(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
-    with pytest.raises(ModelRetry, match="Do not carry it over to beta"):
-        await knowledge_tools.get_method(
-            run_context(bind(deps, tmp_path, "beta")), "dir"
-        )
+    card = await knowledge_tools.get_method(
+        run_context(bind(deps, tmp_path, "beta")), "dir"
+    )
+
+    assert card["note"].startswith("beta has no section for this card")
+    assert card["card"] == (FIXTURE_TREE / "general" / "methods" / "dir.md").read_text()
 
 
 # --- data quality -----------------------------------------------------------
@@ -303,7 +377,7 @@ async def test_get_input_figures_returns_the_models_files(
 # --- card index -------------------------------------------------------------
 
 
-def test_card_index_lists_each_card_under_its_kind_in_id_order() -> None:
+def test_card_index_lists_each_general_card_under_its_kind_in_id_order() -> None:
     text = knowledge_tools.card_index(fixture_knowledge())
 
     lines = [line for line in text.splitlines() if line.startswith("- ")]
@@ -311,6 +385,10 @@ def test_card_index_lists_each_card_under_its_kind_in_id_order() -> None:
         (
             "- alpha: Onshore wind expansion — How much onshore wind does the model "
             "build and where?"
+        ),
+        (
+            "- beta: Hydrogen network build-out — How does the hydrogen network grow "
+            "when pipelines are allowed? [no alpha section]"
         ),
         (
             "- electricity-load [demand]: Electricity load — Hourly electricity demand "
@@ -339,13 +417,36 @@ def test_card_index_lists_each_card_under_its_kind_in_id_order() -> None:
     assert "alpha" in text
 
 
-def test_card_index_leaves_out_cards_the_model_does_not_cover(
+def test_card_index_marks_the_cards_the_model_does_not_cover(
     deps: TurnDeps, tmp_path: Path
 ) -> None:
     text = knowledge_tools.card_index(bind(deps, tmp_path, "beta").knowledge)
 
+    marked = [line for line in text.splitlines() if line.endswith("[no beta section]")]
+    assert [line[2:].split(":")[0] for line in marked] == [
+        "electricity-load [demand]",
+        "hydro [generation_conversion]",
+        "dir",
+        "flat",
+    ]
+    assert text.startswith("Card index for beta (pinned at ")
+
+
+def test_card_index_without_a_model_is_the_general_tree() -> None:
+    text = knowledge_tools.card_index(fixture_knowledge(None))
+
     ids = [line[2:].split(":")[0] for line in text.splitlines() if line[:2] == "- "]
-    assert ids == ["alpha", "beta", "wind [generation_conversion]"]
+    assert ids == [
+        "alpha",
+        "beta",
+        "electricity-load [demand]",
+        "hydro [generation_conversion]",
+        "wind [generation_conversion]",
+        "dir",
+        "flat",
+    ]
+    assert text.startswith("Card index, general tree only")
+    assert "[no " not in text
 
 
 def test_trigger_cuts_at_the_first_sentence_end() -> None:
@@ -380,3 +481,39 @@ async def test_index_drops_with_a_warning_on_a_malformed_card(
 
     assert knowledge_tools.index_instructions(run_context(deps)) is None
     assert "card index" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("name", "args"), [("get_data_quality", ("DE",)), ("get_input_figures", ())]
+)
+async def test_per_model_tools_error_without_a_model(
+    deps: TurnDeps, name: str, args: tuple[str, ...]
+) -> None:
+    deps.knowledge = fixture_knowledge(None)
+
+    with pytest.raises(ModelRetry, match="No model is bound"):
+        await getattr(knowledge_tools, name)(run_context(deps), *args)
+
+
+async def test_list_models_returns_the_registry_rows_and_the_default(
+    deps: TurnDeps,
+) -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+
+    rows = await knowledge_tools.list_models(run_context(deps))
+
+    entry = Registry.open(FIXTURE_TREE).models()[0]
+    assert rows == [
+        {**ModelSummary.from_entry(entry).model_dump(mode="json"), "default": True}
+    ]
+    assert rows[0]["id"] == "alpha"
+    assert rows[0]["pinned_ref"] == entry.manifest.workflow.pinned_ref
+
+
+async def test_list_models_is_available_without_a_model(deps: TurnDeps) -> None:
+    deps.knowledge = fixture_knowledge(None)
+
+    rows = await knowledge_tools.list_models(run_context(deps))
+
+    assert [row["id"] for row in rows] == ["alpha"]
+    assert rows[0]["default"] is False

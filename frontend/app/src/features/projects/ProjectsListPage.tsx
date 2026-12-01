@@ -15,11 +15,20 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { FieldLabel } from "@/components/ui/field"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import type { ListColumn } from "@/components/list-controls"
 import { ListPage, ListShell } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/types"
-import { projectsQuery } from "@/lib/api/queries"
+import { projectsQuery, useModels } from "@/lib/api/queries"
+import { useState } from "react"
 import { useNavigate } from "react-router"
 import { canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
@@ -48,17 +57,63 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
   createdColumn(),
 ]
 
-/** The New project button, see `useNewProject`. */
+/** The registry model a new project binds, preselecting the server's default until the user picks. */
+function useModelChoice() {
+  const { data } = useModels()
+  const [picked, setPicked] = useState<string | undefined>()
+  return { models: data?.models ?? [], model: picked ?? data?.default_model, setPicked }
+}
+
+/** The model select beside the New project button. Renders nothing until the registry loads. */
+function ModelSelect({ choice }: { choice: ReturnType<typeof useModelChoice> }) {
+  if (choice.models.length === 0) return null
+  return (
+    <>
+      <FieldLabel htmlFor="project-model" className="text-sm">
+        Model
+      </FieldLabel>
+      <Select
+        value={choice.model}
+        onValueChange={(v) => v && choice.setPicked(v)}
+        // Without items the trigger shows the raw id instead of the display name.
+        items={choice.models.map((m) => ({ value: m.id, label: m.display_name }))}
+      >
+        <SelectTrigger
+          id="project-model"
+          className="min-w-0 flex-1 md:w-44 md:min-w-32 md:max-w-full md:flex-none"
+        >
+          <SelectValue className="truncate" />
+        </SelectTrigger>
+        <SelectContent>
+          {choice.models.map((m) => (
+            <SelectItem key={m.id} value={m.id}>
+              {m.display_name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </>
+  )
+}
+
+/** The New project button, see `useNewProject`. It binds the model the select holds. */
 function NewProjectLauncher({
+  model,
   className,
   variant = "default",
 }: {
+  model?: string
   className?: string
 } & Pick<React.ComponentProps<typeof Button>, "variant">) {
   const { start, starting } = useNewProject()
 
   return (
-    <Button disabled={starting} onClick={start} className={className} variant={variant}>
+    <Button
+      disabled={starting}
+      onClick={() => start(model)}
+      className={className}
+      variant={variant}
+    >
       {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
       New project
     </Button>
@@ -108,6 +163,7 @@ export default function ProjectsListPage() {
   const isLocal = deploymentMode === "local"
 
   const navigate = useNavigate()
+  const choice = useModelChoice()
   const columns = isLocal ? COLUMNS.filter((c) => c.value !== "role") : COLUMNS
 
   return (
@@ -127,7 +183,10 @@ export default function ProjectsListPage() {
               Import project
             </Button>
           )}
-          <NewProjectLauncher />
+          <div className="flex w-full min-w-0 items-center gap-2 md:w-auto">
+            <ModelSelect choice={choice} />
+            <NewProjectLauncher model={choice.model} />
+          </div>
         </>
       }
     >
@@ -151,7 +210,7 @@ export default function ProjectsListPage() {
             title: "No projects yet",
             description:
               "A project keeps the networks, runs, reports and chats of one piece of work together.",
-            action: <NewProjectLauncher variant="outline" />,
+            action: <NewProjectLauncher model={choice.model} variant="outline" />,
           }}
           filteredEmpty="No projects match this filter."
         />

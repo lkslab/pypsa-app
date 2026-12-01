@@ -43,7 +43,7 @@ export const agentKeys = {
   // Off the list prefix: the session's stream keeps the view current, so a list
   // invalidation never refetches it.
   session: (id: string | undefined) => ["agent-session", id],
-  topics: (projectId: string | undefined) => ["agent-topics", projectId ?? null],
+  topics: () => ["agent-topics"],
   // The open study's read, refreshed by the `study` touch rather than the stream's snapshot.
   study: (id: string | undefined) => ["agent-session-study", id],
 }
@@ -120,16 +120,10 @@ export function useAgentSessions(filterQ?: string, opts?: ReadOptions) {
 }
 
 /** The study topics offered on the new-chat hero. Empty when the model has no topic cards. */
-export function useAgentTopics(projectId?: string) {
+export function useAgentTopics() {
   return useQuery({
-    queryKey: agentKeys.topics(projectId),
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await api.GET("/api/v1/agent/topics", {
-          signal,
-          params: { query: { project_id: projectId } },
-        }),
-      ),
+    queryKey: agentKeys.topics(),
+    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/agent/topics", { signal })),
     staleTime: 60_000,
   })
 }
