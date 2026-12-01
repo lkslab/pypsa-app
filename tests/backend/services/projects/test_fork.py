@@ -19,7 +19,6 @@ from pypsa_app.backend.models import (
     NetworkSourceVerdict,
     ProjectRole,
     Report,
-    ReportCell,
     SourceOrigin,
     VerdictKind,
 )
@@ -86,14 +85,6 @@ def test_copy_project_copies_rows_with_remapped_ids(
     )
     db.add(report)
     db.flush()
-    report.cells = [
-        ReportCell(
-            position=0,
-            hash="h",
-            code="c",
-            outputs=[{"url": f"/projects/{source.id}/reports/{report.id}"}],
-        )
-    ]
     message_id = uuid.uuid4()
     entry = BoardEntry(
         project_id=source.id,
@@ -145,9 +136,6 @@ def test_copy_project_copies_rows_with_remapped_ids(
     assert new_report.id != report.id
     assert id_map.get(str(report.id)) == str(new_report.id)
     assert new_report.markdown == f"project {copy.id}"
-    (cell,) = new_report.cells
-    assert cell.outputs == [{"url": f"/projects/{copy.id}/reports/{new_report.id}"}]
-    assert not new_report.runs
 
     (new_entry,) = db.scalars(
         select(BoardEntry).where(BoardEntry.project_id == copy.id)

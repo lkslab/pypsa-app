@@ -8,6 +8,6 @@ code, not model output. No service acts without an `Access`. The agent resolves 
 fresh one per call and passes it to the service, which checks the role. The agent
 layer imports nothing below services (the `agent-above-services` import contract),
 so it cannot reach the database, models or auth directly. A worker limited to turns
-and cell runs (`WORKER_KINDS`) needs no backends file and holds no cluster keys.
+(`WORKER_KINDS`) needs no backends file and holds no cluster keys.
 Only code the model writes crosses into the sandbox.
 """

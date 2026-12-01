@@ -82,15 +82,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `knowledge`
 - Forbidden: `pypsa_app`, `runner`, `recordstats`, `pydantic_ai`, `sqlalchemy`, `fastapi`
 
-### report-document-seam
-
-- Type: `layers`
-- Containers: `pypsa_app.backend.services.reports`
-- Layers, highest first:
-  1. `runs`
-  2. `cells`
-  3. `document`
-
 ### only-bucket-imports-boto3
 
 - Type: `forbidden`
@@ -227,7 +218,7 @@ The assistant loop for pypsa-app.
 
 Runs inside the worker as the `turn` job runner (`turn_job.py`), calling services directly with the turn's own `Access`.
 
-The worker is trusted like the api, and the agent's own Python tools are trusted code, not model output. No service acts without an `Access`. The agent resolves a fresh one per call and passes it to the service, which checks the role. The agent layer imports nothing below services (the `agent-above-services` import contract), so it cannot reach the database, models or auth directly. A worker limited to turns and cell runs (`WORKER_KINDS`) needs no backends file and holds no cluster keys. Only code the model writes crosses into the sandbox.
+The worker is trusted like the api, and the agent's own Python tools are trusted code, not model output. No service acts without an `Access`. The agent resolves a fresh one per call and passes it to the service, which checks the role. The agent layer imports nothing below services (the `agent-above-services` import contract), so it cannot reach the database, models or auth directly. A worker limited to turns (`WORKER_KINDS`) needs no backends file and holds no cluster keys. Only code the model writes crosses into the sandbox.
 
 - `backends_tools.py`: The backends family: `add_backend`, local mode only.
 - `bundle_reviewer.py`: The bundle reviewer subagent: a fresh read of the study's bundle before submit.
@@ -346,7 +337,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `infra.py`: The job queue, worker instances and runtime settings.
 - `networks.py`: Conversion verdicts on a project's network source files.
 - `projects.py`: Projects and their members.
-- `reports.py`: Reports and their cell runs.
+- `reports.py`: Reports.
 - `runs.py`: Runs, their snakemake jobs and the compute backends they target.
 - `store.py`: The shared content store's pointer table.
 - `study.py`: Agent studies and the runs that settle them.
@@ -524,9 +515,9 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 
 ### src/pypsa_app/backend/services/execution
 
-The exec view: what a turn or a report cell run executes against.
+The exec view: what a turn executes against.
 
-- `view.py`: The exec view a turn or a report cell run executes against.
+- `view.py`: The exec view a turn executes against.
 
 ### src/pypsa_app/backend/services/llm
 
@@ -581,18 +572,9 @@ Project lifecycle: listing, creation, deletion, membership, workflow and the loc
 
 ### src/pypsa_app/backend/services/reports
 
-Reports: the report document, its cells, and the runs that execute them.
+Reports: the report document and the one lock on its row.
 
-`document` owns the report row and the one lock on the row. `cells` owns the `{python}` fences and the `report_cells` rows holding their outputs. `runs` owns the run rows. The worker side (`cell_job`, `cell_run`, `cell_driver`, `cell_events`, `run_sink`) executes a claimed run and reports into its row.
-
-- `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
-- `cell_job.py`: The domain of the worker's `cell_run` job: run a begun report run's cells.
-- `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
-- `cells.py`: The `{python}` cells of a report and their stored outputs.
 - `document.py`: The report document: its row, its lock and its responses.
-- `run_sink.py`: The in-process half of a report cell run, folding driver events into its row.
-- `runs.py`: Report cell runs: the run rows and the entry points that start, stop and reap them.
 
 ### src/pypsa_app/backend/services/runs
 
@@ -723,7 +705,6 @@ The job kinds a worker runs, as one table.
 A job kind counts under the cap of its carrier, the capacity it rides on.
 
 - `attempts.py`: The attempts count of a kind's open job row, shared by the child entries.
-- `cell_run.py`: The `cell_run` job: the in-loop runner of one report's cell run.
 - `clone.py`: The `clone` job entry: one project's workflow clone, settled on the project row.
 - `delivery.py`: The `delivery` job: the in-loop runner that wakes a session on its monitors.
 - `fill.py`: The `fill` job entry: one fills row run through the fetch engine.
@@ -786,7 +767,6 @@ The counterpart of the per-job transports (`runner.transports`): one command or 
 - `locks.py`: The per-host table of workdir locks.
 - `policy.py`: The mount policy of a per-call request.
 - `runtime.py`: The host-side tool-call runtime: `start`, `stop`, `health` and `surface`.
-- `script_run.py`: `stream_script` streams one script's stdout, fed to `python -` on stdin.
 
 ### src/runner/exechost
 

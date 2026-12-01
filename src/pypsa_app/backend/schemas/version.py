@@ -44,8 +44,6 @@ class VersionResponse(BaseModel):
     agent: AgentState
     # Models users may pick for the assistant. The first entry is the default.
     agent_models: list[str]
-    # Code execution (assistant tool calls and report cells) is on.
-    exec_enabled: bool
     auth: AuthCapabilities
     sharing: SharingCapabilities
     map_style_url: str

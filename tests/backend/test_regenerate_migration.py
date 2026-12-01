@@ -49,9 +49,13 @@ def _revision_id(path: Path) -> str:
     return match.group(1)
 
 
+def _highest_id(versions_dir: Path) -> int:
+    return max(int(_revision_id(p)) for p in _revision_files(versions_dir))
+
+
 def test_regeneration_bumps_the_id_and_leaves_one_revision(tmp_path: Path) -> None:
     versions_dir = _copy_versions_dir(tmp_path / "versions")
-    original_id = _revision_id(_revision_files(versions_dir)[0])
+    original_id = _highest_id(versions_dir)
 
     result = _run(versions_dir)
 
@@ -93,7 +97,7 @@ def test_boolean_default_renders_portably(tmp_path: Path) -> None:
 
 def test_second_run_bumps_the_id_again(tmp_path: Path) -> None:
     versions_dir = _copy_versions_dir(tmp_path / "versions")
-    original_id = _revision_id(_revision_files(versions_dir)[0])
+    original_id = _highest_id(versions_dir)
 
     assert _run(versions_dir).returncode == 0
     assert _run(versions_dir).returncode == 0
@@ -103,21 +107,36 @@ def test_second_run_bumps_the_id_again(tmp_path: Path) -> None:
     assert int(_revision_id(remaining[0])) == int(original_id) + 2
 
 
-def test_two_existing_revisions_is_an_error(tmp_path: Path) -> None:
+def test_a_chain_of_revisions_collapses_to_one(tmp_path: Path) -> None:
     versions_dir = _copy_versions_dir(tmp_path / "versions")
-    # A second revision file the squash policy forbids.
-    (versions_dir / "0002_extra.py").write_text(
-        _revision_files(versions_dir)[0]
-        .read_text()
-        .replace('revision: str = "0001"', 'revision: str = "0002"')
+    base_id = _highest_id(versions_dir)
+    highest = base_id + 1
+    # An appended revision on top of the squash, the chain the script collapses.
+    (versions_dir / f"{highest:04d}_extra.py").write_text(
+        f'''revision: str = "{highest:04d}"
+down_revision: str | None = "{base_id:04d}"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    pass
+
+
+def downgrade() -> None:
+    pass
+'''
     )
 
     result = _run(versions_dir)
 
-    assert result.returncode == 1
-    assert "one" in result.stderr.lower()
-    # Both files survive because the script refused before deleting anything.
-    assert len(_revision_files(versions_dir)) == 2
+    assert result.returncode == 0, result.stderr
+    remaining = _revision_files(versions_dir)
+    assert len(remaining) == 1
+    assert int(_revision_id(remaining[0])) == highest + 1
+    down = _DOWN_REVISION_RE.search(remaining[0].read_text())
+    assert down is not None
+    assert down.group(1) == "None"
 
 
 def test_a_failed_generation_restores_the_original_revision(
@@ -127,8 +146,7 @@ def test_a_failed_generation_restores_the_original_revision(
     from tools import regenerate_migration as regen
 
     versions_dir = _copy_versions_dir(tmp_path / "versions")
-    original = _revision_files(versions_dir)[0]
-    original_bytes = original.read_bytes()
+    originals = {p.name: p.read_bytes() for p in _revision_files(versions_dir)}
 
     def boom(vdir: Path, _next_id: str) -> Path:
         # Stand in for a generation that wrote a partial file, then failed.
@@ -142,8 +160,7 @@ def test_a_failed_generation_restores_the_original_revision(
         regen._regenerate(versions_dir)
 
     remaining = _revision_files(versions_dir)
-    assert len(remaining) == 1
-    assert remaining[0].read_bytes() == original_bytes
+    assert {p.name: p.read_bytes() for p in remaining} == originals
 
 
 @pytest.mark.parametrize("_run_number", [1, 2])

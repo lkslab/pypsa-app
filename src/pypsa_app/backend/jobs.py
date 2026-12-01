@@ -20,7 +20,6 @@ from pypsa_app.backend.settings import JobKind
 
 LEASE: dict[JobKind, timedelta] = {
     "turn": timedelta(seconds=30),
-    "cell_run": timedelta(seconds=30),
     "run": timedelta(seconds=60),
     "settle": timedelta(seconds=60),
     "delivery": timedelta(seconds=30),

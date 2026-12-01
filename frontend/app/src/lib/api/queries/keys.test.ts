@@ -161,7 +161,6 @@ describe("keys", () => {
     expect(reportKeys.lists()).toEqual(["reports"])
     expect(reportKeys.list("p1")).toEqual(["reports", "p1"])
     expect(reportKeys.detail("r1")).toEqual(["report", "r1"])
-    expect(reportKeys.outputs("r1")).toEqual(["report", "r1", "outputs"])
   })
 
   it("keys map values on one params object under the record's prefix, hashed by sorted keys", () => {

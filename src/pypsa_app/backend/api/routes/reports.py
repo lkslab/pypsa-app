@@ -23,13 +23,10 @@ from pypsa_app.backend.schemas.report import (
     ReportAppendResponse,
     ReportCreate,
     ReportListItem,
-    ReportOutputs,
     ReportResponse,
-    ReportRun,
-    ReportRunStart,
     ReportUpdate,
 )
-from pypsa_app.backend.services.reports import document, runs
+from pypsa_app.backend.services.reports import document
 
 router = APIRouter()
 
@@ -105,41 +102,3 @@ def delete_report(
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     return document.delete_report(db, auth.access, auth.model)
-
-
-# ---------------------------------------------------------------------------
-# Cell runs
-# ---------------------------------------------------------------------------
-
-
-@router.post("/{report_id}/run", status_code=202)
-def start_report_run(
-    body: ReportRunStart,
-    auth: Annotated[Authorized[Report], Depends(require_report)],
-    db: Annotated[Session, Depends(get_db)],
-) -> ReportRun:
-    return runs.start_run(db, auth.access, auth.model, body.upto)
-
-
-@router.post("/{report_id}/run/stop")
-def stop_report_run(
-    auth: Annotated[Authorized[Report], Depends(require_report)],
-    db: Annotated[Session, Depends(get_db)],
-) -> ReportOutputs:
-    return runs.stop_run(db, auth.access, auth.model)
-
-
-@router.get("/{report_id}/outputs")
-def get_report_outputs(
-    auth: Annotated[Authorized[Report], Depends(require_report)],
-    db: Annotated[Session, Depends(get_db)],
-) -> ReportOutputs:
-    return runs.load_outputs(db, auth.model)
-
-
-@router.delete("/{report_id}/outputs")
-def delete_report_outputs(
-    auth: Annotated[Authorized[Report], Depends(require_report)],
-    db: Annotated[Session, Depends(get_db)],
-) -> MessageResponse:
-    return runs.clear_outputs(db, auth.access, auth.model)

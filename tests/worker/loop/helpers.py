@@ -266,8 +266,8 @@ class _BrokenNudge:
         return None
 
 
-ALL_KINDS: frozenset[JobKind] = frozenset({"run", "task", "turn", "cell_run"})
-ALL_CAPS: dict[JobKind, int] = {"run": 2, "task": 2, "turn": 2, "cell_run": 2}
+ALL_KINDS: frozenset[JobKind] = frozenset({"run", "task", "turn"})
+ALL_CAPS: dict[JobKind, int] = {"run": 2, "task": 2, "turn": 2}
 
 
 class FakeRunner:

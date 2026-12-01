@@ -128,6 +128,17 @@ def test_the_revision_reproduces_the_store_pointer_table_and_token_column(
     } == {"runs": "SET NULL"}
 
 
+def test_a_fresh_upgrade_has_no_report_cell_or_report_run_table(
+    db_engine: Engine,
+) -> None:
+    run_migrations()
+
+    tables = set(inspect(db_engine).get_table_names())
+    assert {"report_cells", "report_runs"}.isdisjoint(tables)
+    assert "reports" in tables
+    verify_schema(db_engine)  # no raise
+
+
 def test_verify_schema_flags_a_stray_column(db_engine: Engine) -> None:
     run_migrations()
     with db_engine.begin() as conn:

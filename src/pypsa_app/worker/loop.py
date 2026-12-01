@@ -2,7 +2,7 @@
 keeps the leases alive.
 
 ``run``, ``clone``, ``settle`` and ``reconcile`` jobs run in a child process.
-``turn``, ``cell_run`` and ``delivery`` jobs (``INLOOP_KINDS``) run as an asyncio task
+``turn`` and ``delivery`` jobs (``INLOOP_KINDS``) run as an asyncio task
 of a ``runners`` entry. A worker without a runner for an in-loop kind never claims it,
 and a runner that raises leaves its job row to the reaper.
 

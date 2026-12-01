@@ -26,8 +26,6 @@ from pypsa_app.backend.models import (
     ProjectMember,
     ProjectRole,
     Report,
-    ReportCellRun,
-    ReportRunStatus,
     Run,
     RunJob,
     RunJobStatus,
@@ -77,13 +75,10 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     report = Report(project_id=pid, name="rep", slug="rep")
     db.add(report)
     db.flush()
-    cell_run = ReportCellRun(
-        report_id=report.id, status=ReportRunStatus.RUNNING, total=1
-    )
     session = AgentSession(user_id=owner.id, project_id=pid)
     # A partial unique index allows one open message per session.
     second_session = AgentSession(user_id=owner.id, project_id=pid)
-    db.add_all([cell_run, session, second_session])
+    db.add_all([session, second_session])
     db.flush()
     streaming = AgentMessage(
         session_id=session.id, role="assistant", status=MessageStatus.STREAMING
@@ -127,22 +122,20 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     held_job.claimed_by = uuid.uuid4()
     held_job.lease_until = utcnow() + dt.timedelta(hours=1)
     unheld_job = jobs.enqueue(db, "turn", queued.id, group_key=None)
-    cell_job = jobs.enqueue(db, "cell_run", cell_run.id, group_key=None)
     feedback = Feedback(user_id=owner.id, kind="rating", message_id=streaming.id)
     db.add_all([study_run, verdict, feedback])
     db.commit()
     held_id, unheld_id = held_job.id, unheld_job.id
-    cell_job_id, clone_job_id = cell_job.id, clone_job.id
+    clone_job_id = clone_job.id
     child_ids = {
         Run: run.id,
         Report: report.id,
-        ReportCellRun: cell_run.id,
         AgentSession: session.id,
         AgentMonitor: monitor.id,
         AgentRun: agent_run.id,
         Study: study.id,
     }
-    run_id, report_id, feedback_id = run.id, report.id, feedback.id
+    run_id, feedback_id = run.id, feedback.id
     message_ids = [streaming.id, queued.id]
     session_ids = [session.id, second_session.id]
 
@@ -165,7 +158,6 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
         assert _count(db, model, model.id, child_id) == 0, model.__name__
     assert _count(db, RunJob, RunJob.run_id, run_id) == 0
     assert _count(db, StudyRun, StudyRun.run_id, run_id) == 0
-    assert _count(db, ReportCellRun, ReportCellRun.report_id, report_id) == 0
     for message_id in message_ids:
         assert _count(db, AgentMessage, AgentMessage.id, message_id) == 0
     for session_id in session_ids:
@@ -182,7 +174,7 @@ async def test_delete_leaves_no_orphan_and_flags_the_live_turn(
     assert held is not None
     assert held.cancel_requested is True
     assert held.done_at is None
-    for job_id in (unheld_id, cell_job_id, clone_job_id):
+    for job_id in (unheld_id, clone_job_id):
         job = db.get(Job, job_id)
         assert job is not None
         assert job.done_at is not None

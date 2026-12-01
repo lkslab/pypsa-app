@@ -66,11 +66,10 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `WORKER_KINDS` | Comma-separated capacities this worker claims, a subset of 'run', 'task', 'turn' and 'cell_run'. | `run,task,turn,cell_run` | both |
+| `WORKER_KINDS` | Comma-separated capacities this worker claims, a subset of 'run', 'task' and 'turn'. | `run,task,turn` | both |
 | `WORKER_RUNS` | How many workflow runs one worker executes at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford more than one. 0 never claims runs. | `2` | both |
 | `WORKER_TASKS` | How many short tasks (workflow clones, network reconciles) one worker executes at once. 0 never claims tasks. | `2` | both |
 | `WORKER_TURNS` | How many agent turns one worker executes at once. Turns run in the worker process and mostly wait on the model. 0 never claims turns. | `4` | both |
-| `WORKER_CELL_RUNS` | How many report cell runs one worker executes at once. 0 never claims cell runs. | `2` | both |
 
 ## Runs
 
@@ -112,7 +111,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
 | `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | server |
 | `AGENT_SUBAGENT_MODELS` | Model id per subagent name, as JSON. A named subagent runs on that model instead of the turn's; each id must be in the model catalogue. Checked at boot. | - | server |
-| `REPORT_RUN_TIMEOUT` | Wall clock limit in seconds for one report cell run. | `600` | both |
 
 ## Redis
 

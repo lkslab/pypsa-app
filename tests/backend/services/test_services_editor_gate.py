@@ -64,7 +64,6 @@ from pypsa_app.backend.services.projects import delete, members, workdir
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 from pypsa_app.backend.services.reports import document as report_service
-from pypsa_app.backend.services.reports import runs
 from pypsa_app.backend.services.runs import control, dispatch
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams
 from pypsa_app.backend.services.runs.queries import load_run, run_response, run_summary
@@ -241,15 +240,6 @@ GATED: dict[str, tuple[Call, ProjectRole]] = {
     ),
     "document.delete_report": (
         lambda s, a: report_service.delete_report(s.db, a, s.report),
-        EDITOR,
-    ),
-    "runs.start_run": (
-        lambda s, a: runs.start_run(s.db, a, s.report, None),
-        EDITOR,
-    ),
-    "runs.stop_run": (lambda s, a: runs.stop_run(s.db, a, s.report), EDITOR),
-    "runs.clear_outputs": (
-        lambda s, a: runs.clear_outputs(s.db, a, s.report),
         EDITOR,
     ),
     "control.cancel_run": (lambda s, a: control.cancel_run(s.db, a, s.run()), EDITOR),

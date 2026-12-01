@@ -69,7 +69,6 @@ def _exec_request(
             output_cap=4096,
             default_repo_url="http://repo",
             dryrun_timeout=300,
-            report_run_timeout=600,
         ),
         project=project
         or ProjectDirInfo(

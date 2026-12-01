@@ -72,7 +72,7 @@ while a run stays QUEUED and retries every 10 s.
 
 A worker claims only the capacities in `WORKER_KINDS` (default `run,task`), at most `WORKER_RUNS` runs
 and `WORKER_TASKS` short `task` jobs at once (default 2 each; 0 never claims that kind);
-`WORKER_TURNS` and `WORKER_CELL_RUNS` cap assistant turns and report-cell runs. A project has at most one
+`WORKER_TURNS` caps assistant turns. A project has at most one
 live job: a second run, or a workflow clone, on the same project waits QUEUED.
 
 Compute backends themselves (`compose/backends.yaml`, `slurm-ssh`) are covered in

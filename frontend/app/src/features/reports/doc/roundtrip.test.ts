@@ -47,18 +47,20 @@ describe("prose round trip", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
-  it("a code cell fence", () => {
-    const md = "```{python}\nx = 1\n```"
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("a code cell fence with trailing info-string text", () => {
-    const md = "```{python} echo=false\nx = 1\n```"
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("a tilde code cell fence", () => {
-    const md = "~~~{python}\nx = 1\n~~~"
+  it.each([
+    ["a {python} fence", "```{python}\nx = 1\n```", "{python}"],
+    [
+      "a {python} fence with trailing info text",
+      "```{python} echo=false\nx = 1\n```",
+      "{python} echo=false",
+    ],
+    ["a tilde {python} fence", "~~~{python}\nx = 1\n~~~", "{python}"],
+  ])("%s is a plain code block, info string kept", (_name, md, language) => {
+    const editor = newReportEditor({ content: md, editable: true })
+    const block = editor.getJSON().content?.[0]
+    editor.destroy()
+    expect(block?.type).toBe("codeBlock")
+    expect(block?.attrs?.language).toBe(language)
     expect(roundtrip(md)).toBe(md)
   })
 

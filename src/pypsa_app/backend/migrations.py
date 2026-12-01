@@ -4,8 +4,9 @@ Lives outside the ruff-ignored alembic package so its logic is linted and
 covered. Every entry point prepares the database through `prepare_database`:
 the app lifespan, the CLI's pre-boot registration and the `manage` commands.
 The guard has no off switch: a database that does not match this build
-refuses to boot, in line with the greenfield policy that keeps one squashed
-revision and no data migrations.
+refuses to boot, in line with the greenfield policy of one squashed revision and
+no data migrations. A drop revision may follow the squash until the next
+regenerate collapses the chain.
 """
 
 import logging

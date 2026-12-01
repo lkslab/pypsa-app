@@ -138,7 +138,6 @@ def test_build_turn_input_exec_present_when_enabled(db: Session) -> None:
         agent_exec_timeout=120,
         agent_exec_output_cap=32768,
         agent_dryrun_timeout=300,
-        report_run_timeout=900,
     )
     _ready_model(db)
     request = _build(db, seed_turn(db))
@@ -148,7 +147,6 @@ def test_build_turn_input_exec_present_when_enabled(db: Session) -> None:
         "output_cap": 32768,
         "default_repo_url": default_workflow_url(),
         "dryrun_timeout": 300,
-        "report_run_timeout": 900,
     }
     assert request.exec.default_repo_url == default_workflow_url()
 

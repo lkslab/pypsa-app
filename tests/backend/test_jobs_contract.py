@@ -18,9 +18,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     Job,
     MessageStatus,
-    Report,
-    ReportCellRun,
-    ReportRunStatus,
 )
 from pypsa_app.backend.services.agent.turn_begin import begin_turn
 from pypsa_app.backend.settings import JOB_KINDS, JobKind
@@ -309,8 +306,8 @@ def test_concurrent_claimers_never_both_hold_one_group(engine_db) -> None:
     assert sum(wins) == len(held) == len(set(held))
 
 
-def test_claim_takes_all_four_kinds(engine_db) -> None:
-    kinds: tuple[JobKind, ...] = ("run", "clone", "turn", "cell_run")
+def test_claim_takes_all_three_kinds(engine_db) -> None:
+    kinds: tuple[JobKind, ...] = ("run", "clone", "turn")
     for kind in kinds:
         _enqueue(engine_db, kind)
     claimed = {_claim(engine_db, kinds=kinds).kind for _ in kinds}  # type: ignore[union-attr]
@@ -318,7 +315,7 @@ def test_claim_takes_all_four_kinds(engine_db) -> None:
     assert _claim(engine_db, kinds=kinds) is None
 
 
-# --- turn and cell_run jobs carry their business rows' liveness -----------------
+# --- turn jobs carry their business row's liveness -----------------
 
 
 def _turn_row(db: Session, status: MessageStatus, *, session=None) -> AgentMessage:
@@ -367,28 +364,6 @@ def test_the_reaper_interrupts_a_stale_turn_job_with_parts_kept_and_closes_it(
     assert settled.status == MessageStatus.INTERRUPTED
     assert settled.parts["parts"][0]["text"] == "kept"
     assert _done(engine_db, "turn", row.id)
-
-
-def test_the_reaper_errors_a_stale_cell_run_job_and_closes_it(engine_db) -> None:
-    user = add_user(engine_db)
-    project = add_project(engine_db, user)
-    report = Report(project_id=project.id, name="r", slug="r")
-    engine_db.add(report)
-    engine_db.flush()
-    run = ReportCellRun(report_id=report.id, status=ReportRunStatus.RUNNING, total=1)
-    engine_db.add(run)
-    engine_db.flush()
-    jobs.enqueue(engine_db, "cell_run", run.id, group_key=f"report:{report.id}")
-    engine_db.commit()
-    _lapse_lease(engine_db, "cell_run", run.id)
-
-    assert reaper.reap().report_runs == 1
-
-    engine_db.expire_all()
-    settled = engine_db.get(ReportCellRun, run.id)
-    assert settled is not None
-    assert settled.status == ReportRunStatus.ERROR
-    assert _done(engine_db, "cell_run", run.id)
 
 
 def test_a_reclaimed_streaming_turn_is_interrupted_not_rerun(engine_db) -> None:

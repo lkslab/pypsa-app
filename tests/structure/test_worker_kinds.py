@@ -32,6 +32,10 @@ def test_kinds_cover_the_job_kinds_and_leases() -> None:
     assert set(KINDS) == set(JOB_KINDS) == set(jobs.LEASE)
 
 
+def test_the_registry_has_no_cell_run_kind() -> None:
+    assert "cell_run" not in KINDS
+
+
 @pytest.mark.parametrize("kind", sorted(KINDS))
 def test_each_kind_has_exactly_one_runner(kind: str) -> None:
     entry = KINDS[kind]
@@ -108,8 +112,8 @@ def test_each_reference_resolves_to_its_entry(kind: str) -> None:
 def test_importing_the_child_leaves_the_agent_stack_unloaded() -> None:
     code = (
         "import sys, pypsa_app.worker.child\n"
-        "bad = [m for m in ('pydantic_ai', 'pypsa_app.backend.agent.turn_job',"
-        " 'pypsa_app.backend.services.reports.cell_job') if m in sys.modules]\n"
+        "bad = [m for m in ('pydantic_ai', 'pypsa_app.backend.agent.turn_job')"
+        " if m in sys.modules]\n"
         "sys.exit(','.join(bad) if bad else 0)"
     )
     done = subprocess.run(

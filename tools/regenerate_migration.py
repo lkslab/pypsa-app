@@ -1,10 +1,11 @@
 """Regenerate the single squashed Alembic revision, bumping its id.
 
-The greenfield policy keeps exactly one revision: instead of appending a new
-migration on a schema change, this deletes the current one and autogenerates a
-fresh revision with the next sequential id (0001 -> 0002 -> ...). The bump is
-what makes an old database, still stamped with the previous id, refuse to boot
-through the guard in pypsa_app.backend.migrations.
+The greenfield policy keeps one revision: instead of appending a new
+migration on a schema change, this deletes every revision, a chain of drop
+revisions included, and autogenerates a fresh one with the id after the highest
+(0001 -> 0002 -> ...). The bump is what makes an old database, still stamped
+with the previous id, refuse to boot through the guard in
+pypsa_app.backend.migrations.
 
 After generating, it self-checks: applies the fresh revision to a throwaway
 sqlite database and runs verify_schema, so a revision that does not reproduce
@@ -50,15 +51,15 @@ def _revision_files(versions_dir: Path) -> list[Path]:
 
 
 def _next_revision_id(existing: list[Path]) -> str:
-    """The next four-digit id: one past the single current revision, or 0001."""
-    if not existing:
-        return "0001"
-    text = existing[0].read_text()
-    match = _REVISION_RE.search(text)
-    if match is None:
-        msg = f"Could not parse a revision id from {existing[0]}"
-        raise ValueError(msg)
-    return f"{int(match.group(1)) + 1:04d}"
+    """The next four-digit id: one past the highest current revision, or 0001."""
+    highest = 0
+    for path in existing:
+        match = _REVISION_RE.search(path.read_text())
+        if match is None:
+            msg = f"Could not parse a revision id from {path}"
+            raise ValueError(msg)
+        highest = max(highest, int(match.group(1)))
+    return f"{highest + 1:04d}"
 
 
 def _strip_autogen_markers(path: Path) -> None:
@@ -105,16 +106,8 @@ def _add_alter_foreign_keys(path: Path) -> None:
 
 
 def _regenerate(versions_dir: Path) -> Path:
-    """Delete the old revision, autogenerate a fresh one, and self-check it."""
+    """Delete the old revisions, autogenerate a fresh one, and self-check it."""
     existing = _revision_files(versions_dir)
-    if len(existing) > 1:
-        names = ", ".join(p.name for p in existing)
-        msg = (
-            f"Expected at most one revision (the squash policy allows one), "
-            f"found {len(existing)}: {names}"
-        )
-        raise ValueError(msg)
-
     next_id = _next_revision_id(existing)
     # Remember the old files so a failed generation or self-check restores them
     # rather than leaving the versions dir empty or holding a broken revision.

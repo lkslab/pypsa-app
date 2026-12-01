@@ -72,8 +72,7 @@ of charts counts as its finding's one chart directive. The frame attributes
 title, subtitle, caption, credit and width override whichever defaults the
 chart already carries.
 
-Prose, refs and cells may sit anywhere. Write a ```{python} cell when a
-computation is clearest shown runnable. Call `read_report`, then
+Prose and refs may sit anywhere. Call `read_report`, then
 `edit_report`, quoting one unique snippet. Use `save_report` only for a whole
 rewrite, with the latest updated_at token (from `read_report` or the previous
 save); on a conflict, merge your change into the returned copy and save again

@@ -102,9 +102,6 @@ GRANDFATHERED: dict[tuple[str, str], int] = {
     ("pypsa_app.backend.services.projects.project", "write_project_identity"): 1,
     ("pypsa_app.backend.services.projects.workflow", "clone_state"): 1,
     ("pypsa_app.backend.services.projects.workflow", "resolve_clone"): 1,
-    ("pypsa_app.backend.services.reports.cell_driver", "os"): 1,
-    ("pypsa_app.backend.services.reports.cell_job", "run_cells"): 1,
-    ("pypsa_app.backend.services.reports.runs", "exec_payload"): 5,
     ("pypsa_app.backend.services.runs.compute", "ls_files"): 1,
     ("pypsa_app.backend.services.runs.compute", "ssh_control_root"): 1,
     ("pypsa_app.backend.services.runs.compute.adapter.ComputeAdapter", "collect"): 1,
@@ -115,10 +112,6 @@ GRANDFATHERED: dict[tuple[str, str], int] = {
     ("pypsa_app.backend.services.runs.reconcile", "stop_job"): 7,
     ("pypsa_app.backend.services.runs.reconcile", "transition"): 1,
     ("pypsa_app.backend.services.study.settle", "_compute"): 1,
-    (
-        "pypsa_app.backend.settings.Settings",
-        "report_run_job_timeout",
-    ): 1,  # cell job needs a timeout seam (27d); derived bound is >= 31 s
     ("pypsa_app.backend.workdir.git", "clone_repo"): 7,
     ("pypsa_app.backend.workdir.record", "write_network_record"): 1,
     ("pypsa_app.backend.workdir.tree", "has_workflow"): 1,

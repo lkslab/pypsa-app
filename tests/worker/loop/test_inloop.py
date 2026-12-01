@@ -230,7 +230,7 @@ async def test_stop_cancels_a_runner_after_the_grace_while_a_child_is_terminated
 
     assert runner.cancelled == 1
     assert time.monotonic() - started >= 0.3
-    assert worker.held == {"run": 0, "task": 0, "turn": 0, "cell_run": 0}
+    assert worker.held == {"run": 0, "task": 0, "turn": 0}
 
 
 async def test_a_cancel_during_the_drain_grace_reaches_the_runner(

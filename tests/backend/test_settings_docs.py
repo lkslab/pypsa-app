@@ -111,7 +111,6 @@ def test_generated_output_carries_the_worker_section() -> None:
         "WORKER_RUNS",
         "WORKER_TASKS",
         "WORKER_TURNS",
-        "WORKER_CELL_RUNS",
     ):
         assert f"{key}=" in env_text
         assert f"`{key}`" in docs_text
