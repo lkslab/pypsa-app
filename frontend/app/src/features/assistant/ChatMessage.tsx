@@ -48,20 +48,24 @@ function tokenTooltip(usage: TokenUsage): string {
   )
 }
 
-/** Memoized, so ChatPane must keep `view`/`onRegenerate` identities stable for unchanged messages. */
+/** Memoized, so ChatPane must keep `view` and the action callbacks identity-stable for unchanged messages. */
 export const ChatMessage = memo(function ChatMessage({
   view,
+  canRegenerate,
   onRegenerate,
+  canSetVersion,
   onSetVersion,
   versionPending,
   isLast,
 }: {
   view: TurnView
-  /** Another reply to the same prompt: the Retry button on a failed or stopped
-   * reply, the Regenerate action on a completed one. Last reply only. */
-  onRegenerate?: () => void
-  /** Switches the last reply to the version at this 1-based index. */
-  onSetVersion?: (index: number) => void
+  /** Offers another reply to the same prompt: the Retry button on a failed or
+   * stopped reply, the Regenerate action on a completed one. */
+  canRegenerate?: boolean
+  onRegenerate?: (id: string) => void
+  /** Offers the version arrows, which switch to the version at a 1-based index. */
+  canSetVersion?: boolean
+  onSetVersion?: (id: string, index: number) => void
   versionPending?: boolean
   isLast?: boolean
 }) {
@@ -109,8 +113,8 @@ export const ChatMessage = memo(function ChatMessage({
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <CircleStop className="size-3.5" />
             Stopped
-            {onRegenerate && (
-              <Button variant="outline" size="xs" onClick={onRegenerate}>
+            {canRegenerate && (
+              <Button variant="outline" size="xs" onClick={() => onRegenerate?.(view.id)}>
                 <RotateCw />
                 Retry
               </Button>
@@ -129,8 +133,8 @@ export const ChatMessage = memo(function ChatMessage({
                 className="shrink-0"
               />
             )}
-            {onRegenerate && (
-              <Button variant="outline" size="xs" onClick={onRegenerate}>
+            {canRegenerate && (
+              <Button variant="outline" size="xs" onClick={() => onRegenerate?.(view.id)}>
                 <RotateCw />
                 Retry
               </Button>
@@ -141,8 +145,8 @@ export const ChatMessage = memo(function ChatMessage({
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Unplug className="size-3.5 shrink-0" />
             Interrupted by a server restart
-            {onRegenerate && (
-              <Button variant="outline" size="xs" onClick={onRegenerate}>
+            {canRegenerate && (
+              <Button variant="outline" size="xs" onClick={() => onRegenerate?.(view.id)}>
                 <RotateCw />
                 Retry
               </Button>
@@ -154,7 +158,9 @@ export const ChatMessage = memo(function ChatMessage({
           <TurnActions
             view={view}
             isLast={isLast}
+            canRegenerate={canRegenerate}
             onRegenerate={onRegenerate}
+            canSetVersion={canSetVersion}
             onSetVersion={onSetVersion}
             versionPending={versionPending}
           />
@@ -220,14 +226,18 @@ function toolCalls(view: TurnView): ToolCallView[] {
 function TurnActions({
   view,
   isLast,
+  canRegenerate,
   onRegenerate,
+  canSetVersion,
   onSetVersion,
   versionPending,
 }: {
   view: TurnView
   isLast?: boolean
-  onRegenerate?: () => void
-  onSetVersion?: (index: number) => void
+  canRegenerate?: boolean
+  onRegenerate?: (id: string) => void
+  canSetVersion?: boolean
+  onSetVersion?: (id: string, index: number) => void
   versionPending?: boolean
 }) {
   const text = partsText(view.parts)
@@ -271,18 +281,18 @@ function TurnActions({
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </IconButton>
       )}
-      {view.status === "complete" && onRegenerate && (
+      {view.status === "complete" && canRegenerate && (
         <IconButton
           label="Regenerate"
           type="button"
           variant="muted"
           size="icon-xs"
-          onClick={onRegenerate}
+          onClick={() => onRegenerate?.(view.id)}
         >
           <RotateCw className="size-3.5" />
         </IconButton>
       )}
-      {onSetVersion && view.versionIndex != null && view.versionCount != null && (
+      {canSetVersion && view.versionIndex != null && view.versionCount != null && (
         <div className="flex items-center gap-0.5">
           <IconButton
             label="Previous version"
@@ -290,7 +300,7 @@ function TurnActions({
             variant="muted"
             size="icon-xs"
             disabled={versionPending || view.versionIndex <= 1}
-            onClick={() => onSetVersion((view.versionIndex ?? 1) - 1)}
+            onClick={() => onSetVersion?.(view.id, (view.versionIndex ?? 1) - 1)}
           >
             <ChevronLeft className="size-3.5" />
           </IconButton>
@@ -303,7 +313,7 @@ function TurnActions({
             variant="muted"
             size="icon-xs"
             disabled={versionPending || view.versionIndex >= view.versionCount}
-            onClick={() => onSetVersion((view.versionIndex ?? 0) + 1)}
+            onClick={() => onSetVersion?.(view.id, (view.versionIndex ?? 0) + 1)}
           >
             <ChevronRight className="size-3.5" />
           </IconButton>

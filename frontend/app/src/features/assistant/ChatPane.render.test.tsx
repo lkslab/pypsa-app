@@ -4,7 +4,8 @@
  * reply streams. `ChatMessage` is mocked so each render can be counted per
  * message id without caring what it draws.
  */
-import { act, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { useSessionView } from "@/lib/api/queries"
@@ -12,9 +13,10 @@ import { LIST_META, VERSION, renderApp, stubFetch, type FetchStub } from "@/test
 import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { partsText, type TurnView } from "./turn"
 
-const { renderCounts, lastViews } = vi.hoisted(() => ({
+const { renderCounts, lastViews, lastProps } = vi.hoisted(() => ({
   renderCounts: new Map<string, number>(),
   lastViews: new Map<string, TurnView>(),
+  lastProps: new Map<string, Record<string, unknown>>(),
 }))
 
 // Mirrors the real module's `memo(...)` wrapping: mocking away the component
@@ -23,9 +25,10 @@ const { renderCounts, lastViews } = vi.hoisted(() => ({
 vi.mock("./ChatMessage", async () => {
   const { memo } = await import("react")
   return {
-    ChatMessage: memo((props: { view: TurnView }) => {
+    ChatMessage: memo((props: { view: TurnView } & Record<string, unknown>) => {
       renderCounts.set(props.view.id, (renderCounts.get(props.view.id) ?? 0) + 1)
       lastViews.set(props.view.id, props.view)
+      lastProps.set(props.view.id, props)
       return null
     }),
   }
@@ -45,6 +48,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", ScriptedEventSource)
   renderCounts.clear()
   lastViews.clear()
+  lastProps.clear()
 })
 
 afterEach(() => {
@@ -77,7 +81,13 @@ const assistantMessage = (
   created_at: "2026-08-17T09:30:00Z",
 })
 
-const view = (): AgentSession => ({
+const view = (
+  messages: TestMessage[] = [
+    userMessage("u1", "First question"),
+    assistantMessage("a1", "First answer"),
+    assistantMessage("live-1", "", "streaming"),
+  ],
+): AgentSession => ({
   id: "s1",
   name: "chat",
   model: null,
@@ -86,21 +96,22 @@ const view = (): AgentSession => ({
   updated_at: "2026-08-17T09:00:00Z",
   seq: "0",
   monitors: [],
-  messages: [
-    userMessage("u1", "First question"),
-    assistantMessage("a1", "First answer"),
-    assistantMessage("live-1", "", "streaming"),
-  ],
+  messages,
 })
+
+const settledMessages = (): TestMessage[] => [
+  userMessage("u1", "First question"),
+  { ...assistantMessage("a1", "First answer"), version_index: 1, version_count: 2 },
+]
 
 function Host() {
   const { data } = useSessionView("s1", "p1")
   return <ChatPane sessionId="s1" projectId="p1" view={data} />
 }
 
-const setup = () => {
+const setup = (messages?: TestMessage[]) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: [] })
-  http.route(VIEW_PATH, view(), 200)
+  http.route(VIEW_PATH, view(messages), 200)
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
 
   return renderApp(<Host />, { stub: http })
@@ -143,6 +154,29 @@ describe("ChatPane render cost", () => {
     // The persisted messages, untouched by the stream, must not have re-rendered.
     expect(renderCounts.get("u1")).toBe(before.u1)
     expect(renderCounts.get("a1")).toBe(before.a1)
+  })
+
+  it("keeps persisted rows and the last reply's callbacks stable across a composer keystroke", async () => {
+    setup(settledMessages())
+
+    await waitFor(() => expect(lastProps.get("a1")?.onSetVersion).toBeDefined())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    const before = { u1: renderCounts.get("u1"), a1: renderCounts.get("a1") }
+    const { canRegenerate, canSetVersion, onRegenerate, onSetVersion } = lastProps.get("a1") ?? {}
+    expect(canRegenerate).toBe(true)
+    expect(canSetVersion).toBe(true)
+    expect(onRegenerate).toBeDefined()
+    expect(onSetVersion).toBeDefined()
+
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "x")
+
+    expect(renderCounts.get("u1")).toBe(before.u1)
+    expect(renderCounts.get("a1")).toBe(before.a1)
+    expect(lastProps.get("a1")?.onRegenerate).toBe(onRegenerate)
+    expect(lastProps.get("a1")?.onSetVersion).toBe(onSetVersion)
   })
 
   it("keeps the real ChatMessage export memoized", async () => {

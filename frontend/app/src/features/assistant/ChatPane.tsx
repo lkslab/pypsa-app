@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "./Conversation"
 import { PromptInput } from "./PromptInput"
 import { ChatMessage } from "./ChatMessage"
@@ -6,8 +6,8 @@ import { ModelPicker } from "./ModelPicker"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { MonitorCard } from "./MonitorCard"
 import { StudyReviewCard } from "./StudyReviewCard"
-import { isSettingsRefusal, liveReply, turnViewOf } from "./turn"
-import type { AgentMessageResponse, AgentSessionView } from "@/lib/api/types"
+import { liveReply, messageActions, turnViewOf } from "./turn"
+import type { AgentSessionView } from "@/lib/api/types"
 import {
   useCancelAgentSession,
   useRegenerateMessage,
@@ -132,53 +132,23 @@ export function ChatPane({
     submitRequested,
   )
 
-  // Retry and Regenerate share one callback, cached by id so the memoized ChatMessage
-  // keeps its identity, which is also why the in-flight guard reads a ref.
+  // The memoized ChatMessage needs callbacks that keep their identity, so they are
+  // built once and read the latest mutation through a ref, which also lets the
+  // regenerate click check the in-flight state at click time.
   const busy = send.isPending || regenerate.isPending || setVersion.isPending
   const regenerateRef = useRef(regenerate)
   regenerateRef.current = regenerate
-  const regenerateCacheRef = useRef<Map<string, () => void>>(new Map())
-  const getRegenerate = (
-    message: AgentMessageResponse,
-    index: number,
-  ): (() => void) | undefined => {
-    if (busy || live) return undefined
-    const eligible =
-      index === last &&
-      message.role === "assistant" &&
-      (message.status === "complete" ||
-        message.status === "error" ||
-        message.status === "interrupted" ||
-        message.status === "cancelled") &&
-      !isSettingsRefusal(message.failure)
-    if (!eligible) return undefined
-    const cached = regenerateCacheRef.current.get(message.id)
-    if (cached) return cached
-    const callback = () => {
-      const { isPending, mutate } = regenerateRef.current
-      if (!isPending) mutate(message.id)
-    }
-    regenerateCacheRef.current.set(message.id, callback)
-    return callback
-  }
-
-  // Version arrows sit on the same last reply and stay mounted, disabled through
-  // `versionPending`, while a request is in flight. `index` is the 1-based target.
   const setVersionRef = useRef(setVersion)
   setVersionRef.current = setVersion
-  const setVersionCacheRef = useRef<Map<string, (index: number) => void>>(new Map())
-  const getSetVersion = (
-    message: AgentMessageResponse,
-    index: number,
-  ): ((index: number) => void) | undefined => {
-    if (live || index !== last || message.version_count == null) return undefined
-    const cached = setVersionCacheRef.current.get(message.id)
-    if (cached) return cached
-    const callback = (target: number) =>
-      setVersionRef.current.mutate({ messageId: message.id, index: target })
-    setVersionCacheRef.current.set(message.id, callback)
-    return callback
-  }
+  const onRegenerate = useCallback((id: string) => {
+    const { isPending, mutate } = regenerateRef.current
+    if (!isPending) mutate(id)
+  }, [])
+  // `index` is the 1-based target version.
+  const onSetVersion = useCallback(
+    (id: string, index: number) => setVersionRef.current.mutate({ messageId: id, index }),
+    [],
+  )
 
   // Card sends hold the cards off until the stream echoes the answer row.
   const [sentBatch, setSentBatch] = useState<string>()
@@ -249,16 +219,21 @@ export function ChatPane({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Conversation>
             <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-              {messages.map((m, i) => (
-                <ChatMessage
-                  key={m.id}
-                  view={turnViewOf(m, sessionId)}
-                  onRegenerate={getRegenerate(m, i)}
-                  onSetVersion={getSetVersion(m, i)}
-                  versionPending={i === last && busy}
-                  isLast={i === last}
-                />
-              ))}
+              {messages.map((m, i) => {
+                const actions = messageActions(m, i, last, { busy, live: live != null })
+                return (
+                  <ChatMessage
+                    key={m.id}
+                    view={turnViewOf(m, sessionId)}
+                    canRegenerate={actions.regenerate}
+                    onRegenerate={onRegenerate}
+                    canSetVersion={actions.setVersion}
+                    onSetVersion={onSetVersion}
+                    versionPending={i === last && busy}
+                    isLast={i === last}
+                  />
+                )
+              })}
             </ConversationContent>
           </Conversation>
           <div className="px-6 pb-4">

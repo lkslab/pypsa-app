@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AgentMessageResponse, MessageFailure } from "@/lib/api/types"
-import { isSettingsRefusal, liveReply, toTurnView, turnViewOf } from "./turn"
+import { isSettingsRefusal, liveReply, messageActions, toTurnView, turnViewOf } from "./turn"
 
 const message = (
   status: AgentMessageResponse["status"],
@@ -109,5 +109,101 @@ describe("turnViewOf", () => {
     const row = message("complete")
     const view = turnViewOf(row, "s1")
     expect(turnViewOf({ ...row }, "s1")).not.toBe(view)
+  })
+})
+
+describe("messageActions", () => {
+  const idle = { busy: false, live: false }
+  const versioned = { version_index: 1, version_count: 2 }
+
+  it.each([
+    [
+      "a complete last reply",
+      message("complete"),
+      1,
+      idle,
+      { regenerate: true, setVersion: false },
+    ],
+    ["an error last reply", message("error"), 1, idle, { regenerate: true, setVersion: false }],
+    [
+      "an interrupted last reply",
+      message("interrupted"),
+      1,
+      idle,
+      { regenerate: true, setVersion: false },
+    ],
+    [
+      "a cancelled last reply",
+      message("cancelled"),
+      1,
+      idle,
+      { regenerate: true, setVersion: false },
+    ],
+    ["a queued last row", message("queued"), 1, idle, { regenerate: false, setVersion: false }],
+    [
+      "a streaming last row",
+      message("streaming"),
+      1,
+      idle,
+      { regenerate: false, setVersion: false },
+    ],
+    [
+      "a user last row",
+      message("complete", { role: "user" }),
+      1,
+      idle,
+      { regenerate: false, setVersion: false },
+    ],
+    [
+      "a non-last reply",
+      message("complete", versioned),
+      0,
+      idle,
+      { regenerate: false, setVersion: false },
+    ],
+    [
+      "a settings refusal",
+      message("error", { failure: provider(400) }),
+      1,
+      idle,
+      { regenerate: false, setVersion: false },
+    ],
+    [
+      "a provider 5xx",
+      message("error", { failure: provider(503) }),
+      1,
+      idle,
+      { regenerate: true, setVersion: false },
+    ],
+    [
+      "a pending request",
+      message("complete", versioned),
+      1,
+      { busy: true, live: false },
+      { regenerate: false, setVersion: true },
+    ],
+    [
+      "a live reply",
+      message("complete", versioned),
+      1,
+      { busy: false, live: true },
+      { regenerate: false, setVersion: false },
+    ],
+    [
+      "a reply without versions",
+      message("complete", { version_count: null }),
+      1,
+      idle,
+      { regenerate: true, setVersion: false },
+    ],
+    [
+      "a reply with versions",
+      message("complete", versioned),
+      1,
+      idle,
+      { regenerate: true, setVersion: true },
+    ],
+  ])("%s", (_, row, index, flags, expected) => {
+    expect(messageActions(row, index, 1, flags)).toEqual(expected)
   })
 })
