@@ -9,7 +9,14 @@ import { EditorContent } from "@tiptap/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
 import type { ChartRenderResponse } from "@/lib/api/types"
-import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import {
+  PROJECT as PROJECT_RECORD,
+  apiRequests,
+  renderApp,
+  routeProject,
+  stubFetch,
+  type FetchStub,
+} from "@/test/query-harness"
 import { newReportEditor } from "./doc/editor"
 
 const setOption = vi.fn()
@@ -22,6 +29,7 @@ const init = vi.fn(() => ({
   getDom: vi.fn(),
 }))
 vi.mock("echarts", () => ({ init, registerMap: vi.fn() }))
+vi.mock("@/features/map/MapDialog", () => ({ default: () => null }))
 
 let http: FetchStub
 
@@ -42,11 +50,43 @@ const RENDERED: ChartRenderResponse = {
   title: "Capacity",
 }
 
-function mount(markdown: string) {
-  const editor = newReportEditor({ content: markdown, editable: true, projectId: PROJECT })
+function mount(markdown: string, getReportName?: () => string | undefined) {
+  const editor = newReportEditor({
+    content: markdown,
+    editable: true,
+    projectId: PROJECT,
+    getReportName,
+  })
   renderApp(<EditorContent editor={editor} />, { stub: http })
   return editor
 }
+
+describe("ChartNodeView map actions", () => {
+  const GRID: ChartRenderResponse = { ...fixture("grid.cells"), directive: DIRECTIVE }
+
+  it("shows Open on map and Add to map for an input payload in a named report", async () => {
+    http.route("/api/v1/charts/render", GRID)
+    routeProject(http, { ...PROJECT_RECORD, id: PROJECT })
+    mount(DIRECTIVE, () => "Q3")
+    expect(await screen.findByRole("button", { name: "Open on map" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add to map" })).toBeInTheDocument()
+  })
+
+  it("shows only Open on map when the report has no name to caption with", async () => {
+    http.route("/api/v1/charts/render", GRID)
+    mount(DIRECTIVE)
+    expect(await screen.findByRole("button", { name: "Open on map" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
+  })
+
+  it("shows neither for a statistics payload", async () => {
+    http.route("/api/v1/charts/render", RENDERED)
+    mount(DIRECTIVE, () => "Q3")
+    await screen.findByRole("button", { name: "Edit directive" })
+    expect(screen.queryByRole("button", { name: "Open on map" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
+  })
+})
 
 describe("ChartNodeView", () => {
   it("renders from the inline definition via the render POST, framed by its attrs", async () => {

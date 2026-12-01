@@ -1,6 +1,6 @@
 /**
  * The floating toolbar above a rendered chart, the row-width segmented control (only inside a row, a
- * full-column chart has no width to pick between), PNG and CSV export, Open on map (grid and geometry payloads), Fullscreen, surface-specific
+ * full-column chart has no width to pick between), PNG and CSV export, the mount's map actions, Fullscreen, surface-specific
  * `extra` buttons and Delete. `ChartNodeView` mounts it only for a selected node in an
  * editable document and `ChatChart` as a view-only bar; this component is pure props in, the
  * same seam `MapPalette`/`MoreEditor` use.
@@ -28,8 +28,6 @@ import type { ChartRenderResponse } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/lib/theme"
 import { compileChart } from "./compilers"
-import { OpenOnMap } from "./map/OpenOnMap"
-import { isInputPayload } from "./map/scene"
 import { downloadCsv, downloadEChartPng } from "./export"
 import { useBoxSize } from "./slot-size"
 import { chartStyle } from "./style"
@@ -66,8 +64,8 @@ export interface ChartPillActions {
   }
   /** Trailing surface-specific buttons, rendered between Fullscreen and Delete (chat). */
   extra?: ReactNode
-  /** An input-layer toggle (grid or geometry payloads only), rendered right after Open on map. */
-  mapToggle?: ReactNode
+  /** Map actions rendered before Fullscreen, each mount gating its own. */
+  mapActions?: ReactNode
 }
 
 function EditDirective({
@@ -237,8 +235,7 @@ export function ChartPill({
         </IconButton>
       )}
 
-      {payload && isInputPayload(payload) && <OpenOnMap payload={payload} title={actions.title} />}
-      {payload && isInputPayload(payload) && actions.mapToggle}
+      {actions.mapActions}
 
       <IconButton
         label="Fullscreen"

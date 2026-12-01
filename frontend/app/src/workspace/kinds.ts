@@ -1,4 +1,4 @@
-import { MAP_KIND, type MapDescriptor } from "@/features/layers/kind"
+import { MAP_KIND, type MapDescriptor } from "@/features/map/kind"
 import { NETWORK_KIND, type NetworkDescriptor } from "@/features/networks/kind"
 import { REPORT_KIND, type ReportDescriptor } from "@/features/reports/kind"
 import { RUN_KIND, type RunDescriptor } from "@/features/runs/kind"

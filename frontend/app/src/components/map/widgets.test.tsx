@@ -10,6 +10,7 @@ import {
 import { BasemapItems } from "./BasemapItems"
 import { ColormapBar } from "./ColormapBar"
 import { LadderLegend } from "./LadderLegend"
+import { BasemapMenu, HoverShell, PaletteShell } from "./shells"
 
 const format = (v: number, unit: string) => `${v} ${unit}`
 
@@ -167,5 +168,72 @@ describe("BasemapItems", () => {
     )
     await user.click(screen.getByRole("menuitemradio", { name: "None" }))
     expect(onChange).toHaveBeenCalledWith("none")
+  })
+})
+
+describe("PaletteShell and BasemapMenu", () => {
+  it("renders its children in the pill", () => {
+    render(
+      <PaletteShell className="z-10">
+        <button type="button">Fit</button>
+      </PaletteShell>,
+    )
+    const pill = screen.getByRole("button", { name: "Fit" }).parentElement
+    expect(pill).toHaveClass("rounded-full", "bottom-4", "z-10")
+  })
+
+  it("opens the light, dark and none items", async () => {
+    const user = userEvent.setup()
+    render(
+      <PaletteShell>
+        <BasemapMenu />
+      </PaletteShell>,
+    )
+    await user.click(screen.getByRole("button", { name: "Basemap" }))
+    expect(await screen.findByRole("menuitemradio", { name: "Light" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitemradio", { name: "None" })).toBeInTheDocument()
+  })
+})
+
+describe("HoverShell", () => {
+  const frame = { width: 400, height: 200 }
+  const shell = (x: number, y: number, f = frame) => {
+    render(
+      <HoverShell x={x} y={y} frame={f} className="max-w-60">
+        <span>body</span>
+      </HoverShell>,
+    )
+    return screen.getByTestId("map-hover")
+  }
+
+  it("renders its children and sets the cursor variables", () => {
+    const el = shell(10, 20)
+    expect(el).toHaveTextContent("body")
+    expect(el).toHaveClass("pointer-events-none", "max-w-60")
+    expect(el.style.getPropertyValue("--x")).toBe("10px")
+    expect(el.style.getPropertyValue("--y")).toBe("20px")
+  })
+
+  it.each([
+    [100, 50, false, false],
+    [300, 50, true, false],
+    [100, 150, false, true],
+    [300, 150, true, true],
+  ])("flips at (%i, %i): left %s, top %s", (x, y, left, top) => {
+    const el = shell(x, y)
+    expect(el.classList.contains("-translate-x-full")).toBe(left)
+    expect(el.classList.contains("-ml-3")).toBe(left)
+    expect(el.classList.contains("ml-3")).toBe(!left)
+    expect(el.classList.contains("-translate-y-full")).toBe(top)
+    expect(el.classList.contains("-mt-3")).toBe(top)
+    expect(el.classList.contains("mt-3")).toBe(!top)
+  })
+
+  it("does not flip in a zero-size frame", () => {
+    const el = shell(300, 150, { width: 0, height: 0 })
+    expect(el).toHaveClass("ml-3", "mt-3")
+    expect(el).not.toHaveClass("-translate-x-full")
+    expect(el).not.toHaveClass("-translate-y-full")
   })
 })

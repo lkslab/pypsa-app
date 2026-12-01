@@ -7,11 +7,10 @@ import {
   ChartPill,
   ChartView,
   definitionFromAttrs,
-  isInputPayload,
   WIDTH_CLASSES,
   type WidthClass,
 } from "@/features/charts"
-import { AddToMap } from "@/features/layers"
+import { MapActions } from "@/features/map"
 import type { ChartRenderResponse } from "@/lib/api/types"
 import {
   chartAttrsFromLine,
@@ -122,12 +121,15 @@ export function ChartNodeView({
               chart,
               payload,
               title: frame.title ?? payload?.title ?? "chart",
-              mapToggle: projectId && getReportName && payload && isInputPayload(payload) && (
-                <AddToMap
-                  projectId={projectId}
+              mapActions: (
+                <MapActions
                   payload={payload}
-                  title={frame.title ?? payload.title ?? "chart"}
-                  caption={`Report ${getReportName() ?? ""}`}
+                  title={frame.title ?? payload?.title ?? "chart"}
+                  add={
+                    projectId && getReportName
+                      ? { projectId, caption: `Report ${getReportName() ?? ""}` }
+                      : undefined
+                  }
                 />
               ),
               edit: { onDelete: deleteNode, directive, onEditDirective: editDirective },

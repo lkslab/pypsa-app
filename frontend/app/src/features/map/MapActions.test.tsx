@@ -1,12 +1,17 @@
-/** The "Add to map" pill action, mounted through the pill's `mapToggle` slot. */
+/** The map actions a mount puts in the pill's slot. */
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { ChartPill, isInputPayload } from "@/features/charts"
+import { ChartPill } from "@/features/charts"
 import type { Board, ChartRenderResponse } from "@/lib/api/types"
 import { PROJECT, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { clearUnseen, useTabStore, useUnseenMap } from "@/workspace"
-import { AddToMap } from "./AddToMap"
+import { MapActions } from "./MapActions"
+
+vi.mock("./MapDialog", () => ({
+  default: ({ open, title }: { open: boolean; title: string }) =>
+    open ? <div role="dialog" aria-label={title} /> : null,
+}))
 
 const modules = import.meta.glob<ChartRenderResponse>("@/features/charts/gallery/fixtures/*.json", {
   eager: true,
@@ -58,7 +63,12 @@ let http: FetchStub
 const mapEntry = () =>
   useTabStore.getState().projects.p1?.groups[0].entries.find((e) => e.key === "map:p1")
 
-function setup(name: string, held?: ChartRenderResponse, role: "viewer" | "editor" = "editor") {
+function setup(
+  name: string,
+  held?: ChartRenderResponse,
+  role: "viewer" | "editor" = "editor",
+  withAdd = true,
+) {
   http.route("/api/v1/projects/p1", { ...PROJECT, effective_role: role })
   http.route("/api/v1/projects/p1/boards/map", board(held))
   const payload = fixture(name)
@@ -75,8 +85,12 @@ function setup(name: string, held?: ChartRenderResponse, role: "viewer" | "edito
           chart: null,
           payload,
           title: "Wind",
-          mapToggle: isInputPayload(payload) && (
-            <AddToMap projectId="p1" payload={payload} title="Wind" caption="Chat" />
+          mapActions: (
+            <MapActions
+              payload={payload}
+              title="Wind"
+              add={withAdd ? { projectId: "p1", caption: "Chat" } : undefined}
+            />
           ),
         }}
       />
@@ -98,16 +112,30 @@ beforeEach(() => {
   http = stubFetch()
 })
 
-describe("AddToMap", () => {
-  it.each(["grid.cells", "geometry.choropleth"])("renders for %s", async (name) => {
+describe("MapActions", () => {
+  it.each(["grid.cells", "geometry.choropleth"])("renders both actions for %s", async (name) => {
     setup(name)
     expect(await screen.findByRole("button", { name: "Add to map" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open on map" })).toBeInTheDocument()
   })
 
-  it("is absent for a statistics payload", async () => {
+  it("renders nothing for a statistics payload", async () => {
     setup("statistics.bar")
     await screen.findByRole("button", { name: "Fullscreen" })
     expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open on map" })).not.toBeInTheDocument()
+  })
+
+  it("renders only Open on map without add", async () => {
+    setup("grid.cells", undefined, "editor", false)
+    expect(await screen.findByRole("button", { name: "Open on map" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
+  })
+
+  it("opens the dialog titled with the chart", async () => {
+    setup("grid.cells")
+    await userEvent.click(await screen.findByRole("button", { name: "Open on map" }))
+    expect(await screen.findByRole("dialog", { name: "Wind" })).toBeInTheDocument()
   })
 
   it("is pressed when the board holds a deep-equal definition", async () => {

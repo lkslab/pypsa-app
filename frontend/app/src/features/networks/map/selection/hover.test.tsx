@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { MapGeoResponse } from "@/lib/api/types"
 import { MapHoverCard } from "./hover"
 import type { BusTable } from "../data/tables"
@@ -56,6 +56,7 @@ describe("MapHoverCard", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={0}
         y={0}
       />,
@@ -81,6 +82,7 @@ describe("MapHoverCard", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={0}
         y={0}
       />,
@@ -103,6 +105,7 @@ describe("MapHoverCard", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={0}
         y={0}
       />,
@@ -123,6 +126,7 @@ describe("MapHoverCard", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={0}
         y={0}
       />,
@@ -145,6 +149,7 @@ describe("MapHoverCard", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={0}
         y={0}
       />,
@@ -168,6 +173,7 @@ describe("MapHoverCard", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={0}
         y={0}
       />,
@@ -190,6 +196,7 @@ describe("MapHoverCard", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={0}
         y={0}
       />,
@@ -200,18 +207,6 @@ describe("MapHoverCard", () => {
 })
 
 describe("MapHoverCard placement", () => {
-  afterEach(() => vi.restoreAllMocks())
-
-  /** jsdom lays nothing out, so stand in a 300x200 parent and a 224x100 card. */
-  function layOut() {
-    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue({
-      clientWidth: 300,
-      clientHeight: 200,
-    } as Element)
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(224)
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100)
-  }
-
   const renderAt = (x: number, y: number) =>
     render(
       <MapHoverCard
@@ -225,22 +220,30 @@ describe("MapHoverCard placement", () => {
         flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
+        frame={{ width: 300, height: 200 }}
         x={x}
         y={y}
       />,
     )
 
-  it("sits 12px right of and below the pointer when it fits", () => {
-    layOut()
-    const { container } = renderAt(10, 10)
-    expect((container.firstChild as HTMLElement).style.left).toBe("22px")
-    expect((container.firstChild as HTMLElement).style.top).toBe("22px")
+  it("gets no translate in the frame's top-left half", () => {
+    renderAt(10, 10)
+    const card = screen.getByTestId("map-hover")
+    expect(card).not.toHaveClass("-translate-x-full")
+    expect(card).not.toHaveClass("-translate-y-full")
   })
 
-  it("flips to the pointer's other side per axis where it would overflow, never past the parent's origin", () => {
-    layOut()
-    const { container } = renderAt(200, 150)
-    expect((container.firstChild as HTMLElement).style.left).toBe("0px")
-    expect((container.firstChild as HTMLElement).style.top).toBe("38px")
+  it("flips left past the frame's right half", () => {
+    renderAt(200, 10)
+    const card = screen.getByTestId("map-hover")
+    expect(card).toHaveClass("-translate-x-full")
+    expect(card).not.toHaveClass("-translate-y-full")
+  })
+
+  it("flips up past the frame's bottom half", () => {
+    renderAt(10, 150)
+    const card = screen.getByTestId("map-hover")
+    expect(card).toHaveClass("-translate-y-full")
+    expect(card).not.toHaveClass("-translate-x-full")
   })
 })

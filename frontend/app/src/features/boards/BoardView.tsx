@@ -57,7 +57,7 @@ export function BoardView({
   scopeId,
   renderAdjust,
   renderExtra,
-  renderMapToggle,
+  renderMapActions,
   refetchInterval,
 }: {
   projectId: string
@@ -67,8 +67,8 @@ export function BoardView({
   renderAdjust?: (figure: Board["figures"][number], board: Board) => ReactNode
   /** Fills each figure's pill extra slot, given the rendered chart. */
   renderExtra?: (figure: Board["figures"][number], payload: ChartRenderResponse) => ReactNode
-  /** Fills each figure's pill map-toggle slot, given the rendered chart. */
-  renderMapToggle?: (figure: Board["figures"][number], payload: ChartRenderResponse) => ReactNode
+  /** Fills each figure's pill map-actions slot, given the rendered chart. */
+  renderMapActions?: (figure: Board["figures"][number], payload: ChartRenderResponse) => ReactNode
   /** Polls the board at this interval, for a run that is still live. */
   refetchInterval?: number | false
 }) {
@@ -209,7 +209,7 @@ export function BoardView({
           ringed={ringed === figure.entry_id}
           adjust={editable ? renderAdjust?.(figure, board) : undefined}
           extra={renderExtra && ((payload) => renderExtra(figure, payload))}
-          mapToggle={renderMapToggle && ((payload) => renderMapToggle(figure, payload))}
+          mapActions={renderMapActions && ((payload) => renderMapActions(figure, payload))}
           onRemove={editable ? () => remove.mutate(figure.entry_id) : undefined}
         />
       ))}

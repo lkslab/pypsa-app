@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest"
 import { radiusFor } from "@/components/map"
+import {
+  INK,
+  POINT_MIN_RADIUS_PX,
+  isInputPayload,
+  lineWidths,
+  valueScale,
+  type InputPayload,
+  type PayloadOf,
+} from "@/features/charts"
 import { parseColor } from "@/lib/registry/colour"
-import { lineWidths, POINT_MIN_RADIUS_PX } from "../compilers/geometry"
-import { valueScale } from "../compilers/maps"
-import { INK } from "../compilers/theme"
-import { compileOptions, fixture } from "../compilers/test-fixtures"
-import type { PayloadOf } from "../compilers/types"
-import { inputLayer, isInputPayload, withOpacity, type InputPayload } from "./scene"
+import { compileOptions, fixture } from "@/features/charts/compilers/test-fixtures"
+import { inputLayer, withOpacity } from "./scene"
 
 function payloadOf(name: string): InputPayload {
   const payload = fixture(name)

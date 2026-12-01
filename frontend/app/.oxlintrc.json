@@ -174,14 +174,14 @@
       }
     },
     {
-      // Load-bearing per-datum inline styles (map layers, the legend gradient,
+      // Load-bearing per-datum inline styles (the map feature and engine, the legend gradient,
       // report chart sizing, job-timeline bar offsets, by-value component
       // colour), not design-system drift, so no-inline-styles is off here
       // precisely rather than across a dir. `**/`-anchored so the mirrored
       // fixture path matches the same exemption.
       "files": [
         "**/features/networks/map/**",
-        "**/components/map/ColormapBar.tsx",
+        "**/components/map/**",
         "**/features/charts/ChartView.tsx",
         "**/features/runs/detail/JobTimeline.tsx",
         "**/features/runs/detail/ExecutionTimeline.tsx",

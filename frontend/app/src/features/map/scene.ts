@@ -8,26 +8,27 @@ import {
   type ScenePick,
   type SceneShape,
 } from "@/components/map"
-import { parseColor } from "@/lib/registry/colour"
-import { categoryColors, cellStep } from "../compilers/grid"
 import {
+  INK,
   POINT_MIN_RADIUS_PX,
+  categoryColors,
+  cellStep,
+  chartStyle,
+  formatLonLat,
+  formatQuantity,
   lineWidths,
   nameOf,
   numberProp,
+  quantityParts,
+  valueScale,
+  visibleUnit,
+  type ChartStyle,
   type Feature,
-} from "../compilers/geometry"
-import { formatQuantity, quantityParts } from "../compilers/format"
-import { valueScale, visibleUnit, type Scale } from "../compilers/maps"
-import { INK } from "../compilers/theme"
-import { formatLonLat } from "../compilers/tooltip"
-import type { ChartPayload, PayloadOf } from "../compilers/types"
-import { chartStyle, type ChartStyle } from "../style"
-
-export type InputPayload = PayloadOf<"grid"> | PayloadOf<"geometry">
-
-export const isInputPayload = (p: ChartPayload): p is InputPayload =>
-  p.data.kind === "grid" || p.data.kind === "geometry"
+  type InputPayload,
+  type PayloadOf,
+  type Scale,
+} from "@/features/charts"
+import { parseColor } from "@/lib/registry/colour"
 
 export interface LegendItem {
   color: string

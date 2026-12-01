@@ -131,8 +131,8 @@ const ALLOWED_THROW_OPT_OUT = [
   // Name and status lookups for tabs, chips and glyphs: a failed lookup falls back to the path or id.
   "features/networks/kind.ts",
   "features/runs/kind.ts",
-  "features/layers/kind.ts",
-  "features/layers/MapWatch.tsx",
+  "features/map/kind.ts",
+  "features/map/MapWatch.tsx",
   "features/reports/kind.ts",
   "features/runs/RunStatusGlyph.tsx",
   "features/runs/RunChip.tsx",
@@ -142,9 +142,9 @@ const ALLOWED_THROW_OPT_OUT = [
   "features/networks/map/data/use-data.ts",
   "features/networks/map/time/use-time.ts",
   "features/charts/ChartView.tsx",
-  "features/charts/map/MapDialog.tsx",
+  "features/map/MapStage.tsx",
   "features/boards/BoardView.tsx",
-  "features/layers/MapTab.tsx",
+  "features/map/MapTab.tsx",
   "features/reports/at-items.ts",
   // The session bootstrap decides the app's mode, so it reads the error itself.
   "stores/auth-provider.tsx",
@@ -303,6 +303,13 @@ describe("frontend layers", () => {
         (e) =>
           under(e.from, "components/map") && (under(e.to, "features") || under(e.to, "workspace")),
       )
+      .map((e) => `${e.from}:${e.line} -> @/${e.to}`)
+    expect(bad).toEqual([])
+  })
+
+  it("keeps features/charts free of features/map, even as types and dynamic imports", () => {
+    const bad = edges
+      .filter((e) => under(e.from, "features/charts") && under(e.to, "features/map"))
       .map((e) => `${e.from}:${e.line} -> @/${e.to}`)
     expect(bad).toEqual([])
   })

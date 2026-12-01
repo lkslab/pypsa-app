@@ -22,10 +22,6 @@ const init = vi.fn(() => ({
   getDataURL,
 }))
 vi.mock("echarts", () => ({ init }))
-vi.mock("./map/MapDialog", () => ({
-  default: ({ open, title }: { open: boolean; title: string }) =>
-    open ? <div role="dialog" aria-label={title} /> : null,
-}))
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -215,43 +211,22 @@ describe("ChartPill", () => {
     expect(names).toEqual(["Download PNG", "Download CSV", "Fullscreen", "Extra", "Delete"])
   })
 
-  describe("Open on map", () => {
+  describe("map actions slot", () => {
     const pill = (a: ChartPillActions) =>
       render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={a} />)
+    const slot = <button type="button">Slot action</button>
 
-    it.each(["grid.cells", "geometry.choropleth"])("is present for %s", (name) => {
-      pill(actions({ payload: fixture(name) }))
-      expect(screen.getByRole("button", { name: "Open on map" })).toBeInTheDocument()
-    })
+    it.each(["grid.cells", "geometry.choropleth", "statistics.bar"])(
+      "renders what the mount passes for %s",
+      (name) => {
+        pill(actions({ payload: fixture(name), mapActions: slot }))
+        expect(screen.getByRole("button", { name: "Slot action" })).toBeInTheDocument()
+      },
+    )
 
-    it("is absent for other payloads and for none", () => {
-      const { unmount } = pill(actions({ payload: fixture("statistics.bar") }))
+    it("renders no Open on map of its own, for an input payload too", () => {
+      pill(actions({ payload: fixture("grid.cells") }))
       expect(screen.queryByRole("button", { name: "Open on map" })).not.toBeInTheDocument()
-      unmount()
-      pill(actions({ payload: null }))
-      expect(screen.queryByRole("button", { name: "Open on map" })).not.toBeInTheDocument()
-    })
-
-    it("is present in a read-only mount and opens a dialog titled with the chart", async () => {
-      pill(actions({ payload: fixture("grid.cells"), edit: undefined }))
-      await userEvent.click(screen.getByRole("button", { name: "Open on map" }))
-      expect(await screen.findByRole("dialog", { name: "Capacity" })).toBeInTheDocument()
-    })
-
-    describe("map toggle slot", () => {
-      const toggle = <button type="button">Add to map</button>
-      it.each(["grid.cells", "geometry.choropleth"])("renders mapToggle for %s", (name) => {
-        pill(actions({ payload: fixture(name), mapToggle: toggle }))
-        expect(screen.getByRole("button", { name: "Add to map" })).toBeInTheDocument()
-      })
-
-      it("renders no mapToggle for a statistics payload or none", () => {
-        const { unmount } = pill(actions({ payload: fixture("statistics.bar"), mapToggle: toggle }))
-        expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
-        unmount()
-        pill(actions({ payload: null, mapToggle: toggle }))
-        expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
-      })
     })
   })
 })

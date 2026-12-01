@@ -61,9 +61,9 @@ const RENDERED: ChartRenderResponse = {
   title: "Capacity by carrier",
 }
 
-function mount() {
+function mount(rendered: ChartRenderResponse = RENDERED) {
   const http = stubFetch()
-  http.route("/api/v1/charts/render", RENDERED)
+  http.route("/api/v1/charts/render", rendered)
   routeProject(http, PROJECT_RECORD)
   const view = renderApp(
     <ChatProjectContext.Provider value={PROJECT_ID}>
@@ -74,7 +74,21 @@ function mount() {
   return { ...view, http }
 }
 
+vi.mock("@/features/map/MapDialog", () => ({ default: () => null }))
+
 describe("ChatChart", () => {
+  it("offers Open on map and Add to map for an input payload, neither for a statistics one", async () => {
+    const grid = { ...fixture("grid.cells"), definition: DEFINITION, directive: DIRECTIVE }
+    const { unmount } = mount(grid)
+    expect(await screen.findByRole("button", { name: "Open on map" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add to map" })).toBeInTheDocument()
+    unmount()
+    mount()
+    await screen.findByRole("button", { name: "Fullscreen" })
+    expect(screen.queryByRole("button", { name: "Open on map" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add to map" })).not.toBeInTheDocument()
+  })
+
   it("renders the part's title and draws the chart with no card", async () => {
     const { container } = mount()
 

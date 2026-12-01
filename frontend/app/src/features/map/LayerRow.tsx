@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { Eye, EyeOff, GripVertical, X } from "lucide-react"
-import { LegendBody } from "@/features/charts"
+import { LegendBody } from "./LegendBody"
 import { IconButton } from "@/components/icon-button"
 import { Slider } from "@/components/ui/slider"
 import { cn } from "@/lib/utils"
@@ -17,7 +17,8 @@ export interface LayerRowProps {
     onRemove(): void
     onMove(delta: -1 | 1): void
   }
-  onToggle(): void
+  /** Absent in a static row: no eye. */
+  onToggle?(): void
   onOpacity(opacity: number): void
 }
 
@@ -70,15 +71,17 @@ export function LayerRow({ row, edit, onToggle, onOpacity }: LayerRowProps) {
             <GripVertical className="size-3.5" />
           </button>
         )}
-        <IconButton
-          label={`${row.hidden ? "Show" : "Hide"} ${row.title}`}
-          size="icon-sm"
-          variant="ghost"
-          className="max-md:size-11"
-          onClick={onToggle}
-        >
-          {row.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-        </IconButton>
+        {onToggle && (
+          <IconButton
+            label={`${row.hidden ? "Show" : "Hide"} ${row.title}`}
+            size="icon-sm"
+            variant="ghost"
+            className="max-md:size-11"
+            onClick={onToggle}
+          >
+            {row.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+          </IconButton>
+        )}
         <button
           type="button"
           aria-expanded={expanded}
@@ -134,7 +137,11 @@ export function LayerRow({ row, edit, onToggle, onOpacity }: LayerRowProps) {
               <LegendBody legend={row.legend} />
             </div>
           ) : null}
-          <div className="text-2xs text-muted-foreground">{row.origin}</div>
+          {row.origin ? (
+            <div data-origin className="text-2xs text-muted-foreground">
+              {row.origin}
+            </div>
+          ) : null}
         </div>
       )}
     </li>
