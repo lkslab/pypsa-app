@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class FakeProcess:
-    def __init__(self, argv: list[str]) -> None:
+    def __init__(
+        self,
+        argv: list[str],
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> None:
         self.argv = argv
+        self.cwd = cwd
+        self.env = env
         self.tail = ""
         self.terminated = False
         self._exit: asyncio.Future[int] = asyncio.get_running_loop().create_future()
@@ -34,8 +44,14 @@ class FakeStarter:
         self.processes: list[FakeProcess] = []
         self.started = asyncio.Event()
 
-    async def start(self, argv: list[str]) -> FakeProcess:
-        process = FakeProcess(argv)
+    async def start(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> FakeProcess:
+        process = FakeProcess(argv, cwd, env)
         self.processes.append(process)
         self.started.set()
         return process

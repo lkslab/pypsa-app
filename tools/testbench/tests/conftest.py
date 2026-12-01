@@ -19,6 +19,7 @@ from testbench.evals import cli
 from testbench.evals.fidelity import MODES
 from testbench.store import SpanStore
 from tests.fake_app import FakeApp
+from tests.helpers.pr_remote import PrRemote, make_pr_remote
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -109,3 +110,9 @@ async def testbench_app(
 def _fast_turn_polls(monkeypatch: pytest.MonkeyPatch) -> None:
     """A turn is polled every second against the real app, every 10 ms here."""
     monkeypatch.setattr("testbench.client._TURN_POLL_INTERVAL", 0.01)
+
+
+@pytest.fixture
+def pr_remote(tmp_path: Path) -> PrRemote:
+    """Local bare remote with two commits; `refs/pull/7/head` is the second."""
+    return make_pr_remote(tmp_path / "remote")

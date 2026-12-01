@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 import testbench
 from testbench import launch
@@ -82,3 +82,8 @@ def test_serve_binds_the_configured_host_and_trusts_forwarded_ips(
             "forwarded_allow_ips": "10.0.0.1,10.0.0.2",
         }
     ]
+
+
+def test_pr_ready_treats_empty_token_as_unset() -> None:
+    assert not BenchConfig(repo_url="u", repo_token=SecretStr("")).pr_ready
+    assert BenchConfig(repo_url="u", repo_token=SecretStr("t")).pr_ready

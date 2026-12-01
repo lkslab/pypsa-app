@@ -30,6 +30,17 @@ CREATE TABLE outcomes (trial_id TEXT PRIMARY KEY, status TEXT NOT NULL,
   tokens TEXT NOT NULL, sim_tokens TEXT NOT NULL, cost_eur REAL);
 """
 
+_OLD_TRIGGERS = """
+CREATE TABLE triggers (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK(kind IN ('schedule','pr')),
+  schedule TEXT, kinds TEXT, tier TEXT, only_names TEXT, trials INTEGER,
+  until TEXT NOT NULL DEFAULT 'bundle', reuse INTEGER NOT NULL DEFAULT 1,
+  aa INTEGER NOT NULL DEFAULT 0, token_cap INTEGER, eur_cap REAL,
+  enabled INTEGER NOT NULL DEFAULT 0, last_batch TEXT, last_state TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+"""
+
 
 def _new(**overrides: object) -> TriggerIn:
     data: dict[str, object] = {"name": "t", "kind": "schedule", "schedule": "0 2 * * *"}
@@ -107,6 +118,42 @@ def test_validators() -> None:
         _new(token_cap=0)
 
 
+def test_pr_trigger_validation() -> None:
+    with pytest.raises(ValidationError):
+        _new(kind="pr", schedule=None)
+    with pytest.raises(ValidationError):
+        _new(kind="pr", pr_number=0)
+    pr = _new(kind="pr", pr_number=5, schedule="0 2 * * *")
+    assert (pr.pr_number, pr.schedule) == (5, None)
+
+
+def test_pr_trigger_round_trip(tmp_path: Path) -> None:
+    store = TriggerStore(tmp_path / "c.db")
+    made = store.create(_new(kind="pr", pr_number=9, schedule=None))
+    assert (made.kind, made.pr_number, made.schedule) == ("pr", 9, None)
+    store.close()
+
+
+def test_old_triggers_table_gains_pr_number(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(_OLD_TRIGGERS)
+    conn.execute(
+        "INSERT INTO triggers (name, kind, schedule, created_at, updated_at) "
+        "VALUES ('old', 'schedule', '0 2 * * *', 'a', 'a')"
+    )
+    conn.commit()
+    conn.close()
+
+    store = TriggerStore(path)
+    [old] = store.list()
+    assert (old.name, old.pr_number) == ("old", None)
+    made = store.create(_new(name="n", kind="pr", pr_number=3))
+    assert made.pr_number == 3
+    store.close()
+    TriggerStore(path).close()  # a second open migrates nothing
+
+
 def test_seed_defaults_once(tmp_path: Path) -> None:
     store = TriggerStore(tmp_path / "c.db")
     assert store.seed_defaults() is True
@@ -164,6 +211,21 @@ def test_enqueue_then_start_keeps_state_and_trigger(tmp_path: Path) -> None:
     assert row is not None
     assert row.state == "finished"
     assert row.finished_at is not None
+
+
+def test_enqueue_records_pr_and_tail(tmp_path: Path) -> None:
+    store = BatchStore(tmp_path / "c.db")
+    store.enqueue("b1", 7, aa=False, at=T0, pr_number=12, pr_sha="abc123")
+    store.set_state("b1", "failed", stderr_tail="fetch failed")
+    row = store.batch_row("b1")
+    assert row is not None
+    assert (row.pr_number, row.pr_sha) == (12, "abc123")
+    assert (row.state, row.stderr_tail) == ("failed", "fetch failed")
+    store.enqueue("b2", None, aa=False, at=T0)
+    plain = store.batch_row("b2")
+    assert plain is not None
+    assert (plain.pr_number, plain.pr_sha) == (None, None)
+    store.close()
 
 
 def test_recover(tmp_path: Path) -> None:

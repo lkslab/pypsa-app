@@ -66,6 +66,8 @@ All settings are environment variables with the `TESTBENCH_` prefix, loaded by `
 | `TESTBENCH_APP_COMMAND` | `uv run pypsa-app` | Command `testbench up`, `testbench evals run --launch` and `testbench evals browse` start the app with, run from `TESTBENCH_APP_REPO` (split with shlex) |
 | `TESTBENCH_APP_REPO` | the repo root | The pypsa-app checkout the app is started from (its `.env` and static bundle) |
 | `TESTBENCH_APP_BOOT_TIMEOUT` | `180` | Seconds to wait for a launched app to answer `/api/v1/version/` |
+| `TESTBENCH_REPO_URL` | unset | Git URL of the pypsa-app repo `pr` triggers fetch `refs/pull/<N>/head` from |
+| `TESTBENCH_REPO_TOKEN` | unset | Its access token, passed to git through a one-shot credential helper (never in argv, the store or API responses) |
 
 Auth (`app_user`/`app_email`/`app_password`) is all-or-nothing: a partial set raises at load.
 
@@ -77,6 +79,12 @@ pypsa-app instance.
 **Environment.** Set `TESTBENCH_HOST`/`TESTBENCH_PORT` to the address the proxy reaches,
 `TESTBENCH_APP_URL` to the app, `TESTBENCH_DATA_DIR` to persistent storage, and
 `TESTBENCH_RECEIVER_TOKEN` (below). The settings table lists the rest.
+
+**Image.** Build from `tools/testbench` (the root `.dockerignore` excludes `tools/`):
+`docker build -t testbench tools/testbench`, then run it with a volume on `/data`. The image holds
+git, node and uv so `pr` triggers can fetch a PR head, build its frontend and launch it; the app
+source itself arrives at run time. It sets `TESTBENCH_DATA_DIR=/data`, `TESTBENCH_RESULTS_DIR=/data/results`
+and `TESTBENCH_HOST=0.0.0.0`, and serves on port 4318.
 
 **Reverse proxy.** The console has no login of its own. Put a reverse proxy with SSO in front of
 `/` and `/api/*`. Exempt `/v1/traces` from SSO: the app's exporter cannot sign in, so the receiver
@@ -159,6 +167,18 @@ shutdown, `2` on a config error (e.g. an invalid `TESTBENCH_PORT`).
 | `TESTBENCH_HOST` | `127.0.0.1` | Host the receiver/console binds to |
 | `TESTBENCH_PORT` | `4318` | Port the receiver/console binds to |
 | `TESTBENCH_APP_COMMAND` | `uv run pypsa-app` | Command `testbench up` launches to run pypsa-app alongside the console, from `TESTBENCH_APP_REPO` |
+| `TESTBENCH_REPO_URL` | unset | Git URL of the pypsa-app repo `pr` triggers fetch `refs/pull/<N>/head` from |
+| `TESTBENCH_REPO_TOKEN` | unset | Its access token, passed to git through a one-shot credential helper (never in argv, the store or API responses) |
+
+**PR triggers.** A trigger of kind `pr` stores a PR number and has no schedule, so it only runs on
+"Run now" and the Triggers page refuses it (409) while `TESTBENCH_REPO_URL` or `TESTBENCH_REPO_TOKEN`
+is unset. It is one-shot: each press fetches the PR's current head and runs it, reusing finished
+trials whose keys match; the console does not watch the PR for pushes. The fetch goes into one
+bare clone under the data dir, and the head is checked out in a worktree named by PR and short sha.
+In that worktree the console runs `npm ci` and `npx vite build` in the app frontend, then
+`evals run --launch` against it; build output and launch errors land in the batch's stderr tail.
+The worktree is removed after the batch, the bare clone stays. All of this runs in the console's own
+container, so the image needs git, node and uv.
 
 ### API routes
 

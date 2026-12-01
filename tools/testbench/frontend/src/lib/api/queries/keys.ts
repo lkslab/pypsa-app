@@ -27,4 +27,5 @@ export const keys = {
   triggers: () => ["triggers"],
   batches: () => ["batches"],
   settings: () => ["settings"],
+  prAccess: () => ["pr-access"],
 }

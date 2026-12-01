@@ -16,17 +16,23 @@ from typing import TYPE_CHECKING, Protocol
 
 import httpx
 
+from testbench import pr_target
 from testbench.client import AppError
+from testbench.pr_target import PrTargetError
 from testbench.scheduler import (
     batch_id,
     build_argv,
+    build_pr_argv,
     is_due,
+    pr_env,
     target_of,
     unchanged,
+    untrusted_env,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from testbench.batches import BatchRow, BatchState, BatchStore
     from testbench.client import AppClient
@@ -40,6 +46,11 @@ _CHUNK_BYTES = 65536
 _TICK_SECONDS = 60.0
 _FLUSH_SECONDS = 5.0
 _UNCHANGED = "nothing changed"
+_BUILD_STEPS = (["npm", "ci"], ["npx", "vite", "build"])
+
+
+def _pr_ref(batch: str) -> str:
+    return f"refs/testbench/{batch}"
 
 
 class BatchProcess(Protocol):
@@ -51,7 +62,13 @@ class BatchProcess(Protocol):
 
 
 class Starter(Protocol):
-    async def start(self, argv: list[str]) -> BatchProcess: ...
+    async def start(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> BatchProcess: ...
 
 
 async def drain_lines(
@@ -74,7 +91,7 @@ class _Subprocess:
         self._reader = asyncio.create_task(self._read())
 
     async def _read(self) -> None:
-        stream = self._proc.stderr
+        stream = self._proc.stdout
         if stream is None:
             return
         await drain_lines(stream, self._lines)
@@ -93,11 +110,19 @@ class _Subprocess:
 
 
 class SubprocessStarter:
-    async def start(self, argv: list[str]) -> BatchProcess:
+    async def start(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> BatchProcess:
         proc = await asyncio.create_subprocess_exec(
             *argv,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
+            cwd=cwd,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
         return _Subprocess(proc)
 
@@ -167,13 +192,47 @@ class BatchRunner:
         self, trigger: Trigger, *, now: datetime, force: bool
     ) -> BatchRow:
         batch = self._fresh_id(trigger, now)
-        if not force and await self._is_unchanged(trigger):
+        if trigger.kind == "pr":
+            await self._enqueue_pr(trigger, batch, now)
+        elif not force and await self._is_unchanged(trigger):
             self._batches.record_skipped(batch, trigger.id, _UNCHANGED, now)
             self._triggers.set_last(trigger.id, batch, "skipped")
         else:
             self._batches.enqueue(batch, trigger.id, trigger.aa, now)
             self._triggers.set_last(trigger.id, batch, "queued")
             self._queue.put_nowait(batch)
+        row = self._batches.batch_row(batch)
+        if row is None:
+            msg = "enqueued batch vanished"
+            raise RuntimeError(msg)
+        return row
+
+    async def _enqueue_pr(self, trigger: Trigger, batch: str, now: datetime) -> None:
+        """Fetch the head as of the press; a git failure is a failed batch."""
+        number = trigger.pr_number
+        if number is None:
+            msg = "pr trigger without a pr number"
+            raise RuntimeError(msg)
+        try:
+            sha = await asyncio.to_thread(
+                pr_target.fetch_head, self._config, number, _pr_ref(batch)
+            )
+        except PrTargetError as exc:
+            self._batches.enqueue(batch, trigger.id, trigger.aa, now, pr_number=number)
+            self._record(
+                self._queued_row(batch),
+                "failed",
+                reason=f"fetch failed: {exc.message}",
+                stderr_tail=exc.stderr,
+            )
+            return
+        self._batches.enqueue(
+            batch, trigger.id, trigger.aa, now, pr_number=number, pr_sha=sha
+        )
+        self._triggers.set_last(trigger.id, batch, "queued")
+        self._queue.put_nowait(batch)
+
+    def _queued_row(self, batch: str) -> BatchRow:
         row = self._batches.batch_row(batch)
         if row is None:
             msg = "enqueued batch vanished"
@@ -238,19 +297,42 @@ class BatchRunner:
         self._current = batch
         self._cancel_requested = False
         self._record(row, "running")
+        if trigger.kind == "pr":
+            await self._run_pr(row, trigger)
+            return
         try:
             argv = build_argv(trigger, batch, self._config, self._triggers.settings())
-            process = await self._starter.start(argv)
         except Exception as exc:
             logger.exception("batch %s could not start", batch)
             self._record(row, "failed", reason=f"could not start: {exc}")
             return
+        result = await self._execute(row, argv)
+        if result is not None:
+            await self._finish(row, *result)
+
+    async def _execute(
+        self,
+        row: BatchRow,
+        argv: list[str],
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> tuple[int, str] | None:
+        """Run one step to its end; None when it could not start (recorded)."""
+        try:
+            process = await self._starter.start(argv, cwd=cwd, env=env)
+        except Exception as exc:
+            logger.exception("batch %s could not start", row.batch)
+            self._record(row, "failed", reason=f"could not start: {exc}")
+            return None
         self._process = process
         if self._cancel_requested:
             process.terminate()
         code = await self._wait(row, process)
-        tail = process.stderr_tail()
-        current = self._batches.batch_row(batch)
+        return code, process.stderr_tail()
+
+    async def _finish(self, row: BatchRow, code: int, tail: str) -> None:
+        current = self._batches.batch_row(row.batch)
         if self._cancel_requested:
             state: BatchState = "cancelled"
         elif current is not None and current.finished_at is not None:
@@ -258,6 +340,66 @@ class BatchRunner:
         else:
             state = "failed"
         self._record(row, state, exit_code=code, stderr_tail=tail)
+
+    async def _run_pr(self, row: BatchRow, trigger: Trigger) -> None:
+        worktree: Path | None = None
+        try:
+            if row.pr_number is None or row.pr_sha is None:
+                self._record(row, "failed", reason="pr target missing")
+                return
+            try:
+                worktree = await asyncio.to_thread(
+                    pr_target.add_worktree, self._config, row.pr_number, row.pr_sha
+                )
+            except PrTargetError as exc:
+                self._record(
+                    row,
+                    "failed",
+                    reason=f"worktree failed: {exc.message}",
+                    stderr_tail=exc.stderr,
+                )
+                return
+            app_dir = worktree / "frontend" / "app"
+            for step in _BUILD_STEPS:
+                result = await self._execute(
+                    row, step, cwd=app_dir, env=untrusted_env()
+                )
+                if result is None:
+                    return
+                code, tail = result
+                if self._cancel_requested:
+                    await self._finish(row, code, tail)
+                    return
+                if code != 0:
+                    self._record(
+                        row,
+                        "failed",
+                        reason=f"build failed: {' '.join(step)} exited {code}",
+                        exit_code=code,
+                        stderr_tail=tail,
+                    )
+                    return
+            argv = build_pr_argv(
+                trigger,
+                row.batch,
+                self._config,
+                self._triggers.settings(),
+                row.pr_sha,
+            )
+            result = await self._execute(row, argv, env=pr_env(self._config, worktree))
+            if result is not None:
+                await self._finish(row, *result)
+        finally:
+            await asyncio.shield(
+                asyncio.to_thread(self._cleanup_pr, worktree, row.batch)
+            )
+
+    def _cleanup_pr(self, worktree: Path | None, batch: str) -> None:
+        target = worktree or self._config.data_dir / "pr" / "worktrees" / batch
+        try:
+            pr_target.remove(self._config, target, _pr_ref(batch))
+        except PrTargetError:
+            logger.exception("could not remove the worktree of batch %s", batch)
 
     async def _wait(self, row: BatchRow, process: BatchProcess) -> int:
         waiting = asyncio.ensure_future(process.wait())

@@ -60,6 +60,8 @@ _NEW_COLUMNS = {
         "stderr_tail": "TEXT",
         "aa": "INTEGER NOT NULL DEFAULT 0",
         "queued_at": "TEXT",
+        "pr_number": "INTEGER",
+        "pr_sha": "TEXT",
     },
     "outcomes": {"judge_tokens": "TEXT", "cost_parts": "TEXT"},
     "interviews": {"deleted_at": "TEXT"},
@@ -105,6 +107,8 @@ class BatchRow(BaseModel):
     stderr_tail: str | None
     aa: bool
     queued_at: datetime | None
+    pr_number: int | None = None
+    pr_sha: str | None = None
     started_at: datetime
     finished_at: datetime | None
     manifest: BatchManifest | None
@@ -188,6 +192,8 @@ def _to_batch_row(raw: sqlite3.Row) -> BatchRow:
         stderr_tail=raw["stderr_tail"],
         aa=bool(raw["aa"]),
         queued_at=_opt(raw["queued_at"]),
+        pr_number=raw["pr_number"],
+        pr_sha=raw["pr_sha"],
         started_at=_parse(raw["started_at"]),
         finished_at=_opt(raw["finished_at"]),
         manifest=manifest,
@@ -451,13 +457,16 @@ class BatchStore:
         trigger_id: int | None,
         aa: bool,  # noqa: FBT001
         at: datetime,
+        pr_number: int | None = None,
+        pr_sha: str | None = None,
     ) -> None:
         """A `queued` row with a placeholder manifest the driver later replaces."""
         placeholder = BatchManifest(batch=batch, started_at=at, aa=aa)
         with self._lock, self._conn:
             self._conn.execute(
                 "INSERT INTO batches (batch, manifest, started_at, state, "
-                "trigger_id, aa, queued_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)",
+                "trigger_id, aa, queued_at, pr_number, pr_sha) "
+                "VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
                 (
                     batch,
                     placeholder.model_dump_json(),
@@ -465,6 +474,8 @@ class BatchStore:
                     trigger_id,
                     int(aa),
                     _stamp(at),
+                    pr_number,
+                    pr_sha,
                 ),
             )
 

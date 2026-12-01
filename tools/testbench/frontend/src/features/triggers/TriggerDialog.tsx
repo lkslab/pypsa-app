@@ -29,6 +29,11 @@ const UNTIL_ITEMS = [
   { value: "results", label: "results" },
 ]
 
+const KIND_ITEMS = [
+  { value: "schedule", label: "schedule" },
+  { value: "pr", label: "pr" },
+]
+
 export function TriggerDialog({ open, onOpenChange, trigger }: TriggerDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -36,7 +41,7 @@ export function TriggerDialog({ open, onOpenChange, trigger }: TriggerDialogProp
         <DialogHeader>
           <DialogTitle>{trigger ? "Edit trigger" : "New trigger"}</DialogTitle>
           <DialogDescription>
-            A scheduled batch of evals against dev. Leave a filter empty to run everything.
+            A batch of evals against dev, on a schedule or against a PR head. Leave a filter empty to run everything.
           </DialogDescription>
         </DialogHeader>
         {open && <TriggerForm trigger={trigger} onOpenChange={onOpenChange} />}
@@ -65,6 +70,8 @@ function TriggerForm({ trigger, onOpenChange }: { trigger: Trigger | null; onOpe
   const mutation = trigger ? update : create
 
   const [name, setName] = useState(trigger?.name ?? "")
+  const [kind, setKind] = useState<TriggerIn["kind"]>(trigger?.kind ?? "schedule")
+  const [prNumber, setPrNumber] = useState(trigger?.pr_number?.toString() ?? "")
   const [schedule, setSchedule] = useState(trigger?.schedule ?? "")
   const [kinds, setKinds] = useState(trigger?.kinds ?? "")
   const [tier, setTier] = useState(trigger?.tier ?? "")
@@ -82,8 +89,9 @@ function TriggerForm({ trigger, onOpenChange }: { trigger: Trigger | null; onOpe
     if (!name.trim()) return
     const body: TriggerIn = {
       name: name.trim(),
-      kind: "schedule",
-      schedule: orNull(schedule),
+      kind,
+      schedule: kind === "pr" ? null : orNull(schedule),
+      pr_number: kind === "pr" ? numberOrNull(prNumber, (s) => Number.parseInt(s, 10)) : null,
       kinds: orNull(kinds),
       tier: orNull(tier),
       only_names: orNull(onlyNames),
@@ -106,18 +114,41 @@ function TriggerForm({ trigger, onOpenChange }: { trigger: Trigger | null; onOpe
         <Input id="trigger-name" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Kind" htmlFor="trigger-kind">
-          <Input id="trigger-kind" value="schedule" disabled readOnly />
+        <Field label="Kind">
+          <Select value={kind} onValueChange={(v) => v && setKind(v as TriggerIn["kind"])} items={KIND_ITEMS}>
+            <SelectTrigger aria-label="Kind" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {KIND_ITEMS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
-        <Field label="Schedule (cron)" htmlFor="trigger-schedule">
-          <Input
-            id="trigger-schedule"
-            className="font-mono"
-            placeholder="0 2 * * *"
-            value={schedule}
-            onChange={(e) => setSchedule(e.target.value)}
-          />
-        </Field>
+        {kind === "pr" ? (
+          <Field label="PR number" htmlFor="trigger-pr-number">
+            <Input
+              id="trigger-pr-number"
+              type="number"
+              min={1}
+              value={prNumber}
+              onChange={(e) => setPrNumber(e.target.value)}
+            />
+          </Field>
+        ) : (
+          <Field label="Schedule (cron)" htmlFor="trigger-schedule">
+            <Input
+              id="trigger-schedule"
+              className="font-mono"
+              placeholder="0 2 * * *"
+              value={schedule}
+              onChange={(e) => setSchedule(e.target.value)}
+            />
+          </Field>
+        )}
         <Field label="Tier" htmlFor="trigger-tier">
           <Input id="trigger-tier" placeholder="regression" value={tier} onChange={(e) => setTier(e.target.value)} />
         </Field>
@@ -193,7 +224,7 @@ function TriggerForm({ trigger, onOpenChange }: { trigger: Trigger | null; onOpe
       )}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
-        <Button type="submit" disabled={!name.trim() || mutation.isPending}>
+        <Button type="submit" disabled={!name.trim() || (kind === "pr" && !prNumber.trim()) || mutation.isPending}>
           {mutation.isPending && <Loader2 className="animate-spin" />}
           Save
         </Button>

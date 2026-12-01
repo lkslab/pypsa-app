@@ -1,0 +1,18 @@
+results/
+.venv/
+node_modules/
+frontend/node_modules/
+testbench/static/
+frontend/coverage/
+.git/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+*.tsbuildinfo
+# Local data dir (default ~/.testbench, or a checked-out copy of one).
+.testbench/
+data/
+tests/

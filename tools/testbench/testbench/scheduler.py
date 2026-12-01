@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -10,10 +11,12 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from testbench.cron import next_fire, parse_cron
-from testbench.evals.instance import sim_config
+from testbench.evals.instance import assistant_settings, sim_config
 from testbench.evals.pins import commit_from_version
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from testbench.config import BenchConfig
     from testbench.evals.report import BatchManifest
     from testbench.triggers import Settings, Trigger
@@ -81,12 +84,13 @@ def trials_for(trigger: Trigger, settings: Settings) -> int:
     return trigger.trials or settings.k or 1
 
 
-def build_argv(
+def _run_argv(
     trigger: Trigger,
     batch: str,
     config: BenchConfig,
     settings: Settings,
-    python: str = sys.executable,
+    python: str,
+    target: list[str],
 ) -> list[str]:
     argv = [
         python,
@@ -94,8 +98,7 @@ def build_argv(
         "testbench.cli",
         "evals",
         "run",
-        "--base-url",
-        config.app_url,
+        *target,
         "--batch",
         batch,
         "--results",
@@ -120,3 +123,52 @@ def build_argv(
     if trigger.aa:
         argv.append("--aa")
     return argv
+
+
+def build_argv(
+    trigger: Trigger,
+    batch: str,
+    config: BenchConfig,
+    settings: Settings,
+    python: str = sys.executable,
+) -> list[str]:
+    target = ["--base-url", config.app_url]
+    return _run_argv(trigger, batch, config, settings, python, target)
+
+
+def build_pr_argv(
+    trigger: Trigger,
+    batch: str,
+    config: BenchConfig,
+    settings: Settings,
+    sha: str,
+    python: str = sys.executable,
+) -> list[str]:
+    """`build_argv` launching its own app pinned at `sha`, without a second console."""
+    target = ["--launch", "--no-console", "--app-commit", sha]
+    return _run_argv(trigger, batch, config, settings, python, target)
+
+
+# Console-only secrets that PR code (build scripts, the launched app) never sees.
+_CONSOLE_SECRETS = frozenset({"TESTBENCH_REPO_TOKEN"})
+
+
+def untrusted_env() -> dict[str, str]:
+    """The console's env minus its secrets, for processes running PR code."""
+    return {k: v for k, v in os.environ.items() if k not in _CONSOLE_SECRETS}
+
+
+def pr_env(config: BenchConfig, worktree: Path) -> dict[str, str]:
+    """Env for a PR batch app launched from `worktree`, tracing to this console."""
+    env = {**untrusted_env(), "TESTBENCH_APP_REPO": str(worktree)}
+    if assistant_settings(config) is None:
+        # No assistant configured: point it at the sim's provider.
+        sim = sim_config(config)
+        env |= {
+            "TESTBENCH_ASSISTANT_BASE_URL": sim.sim_base_url,
+            "TESTBENCH_ASSISTANT_API_KEY": sim.sim_api_key or "",
+            "TESTBENCH_ASSISTANT_MODELS": sim.sim_model,
+        }
+    env.update(config.instance_telemetry_env())
+    env["OTEL_EXPORTER_OTLP_ENDPOINT"] = f"http://127.0.0.1:{config.port}"
+    return env
