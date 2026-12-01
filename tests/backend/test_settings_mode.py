@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from pypsa_app.backend.boot import check_server_infrastructure
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
+from tests.support.knowledge import FIXTURE_TREE
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -220,33 +221,25 @@ def test_ratelimit_active_is_false_in_local() -> None:
     assert Settings(**server_kwargs()).ratelimit_active is True
 
 
-def test_local_mode_boots_with_default_workflow_set(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """default_workflow is a both-mode setting, not the server-only matrix."""
-    monkeypatch.setenv("DEFAULT_WORKFLOW", "https://github.com/other/repo")
-    s = Settings()
-    assert s.mode == "local"
-    assert s.default_workflow == "https://github.com/other/repo"
-
-
-def test_default_workflow_ref_is_both_modes() -> None:
+def test_default_model_is_both_modes() -> None:
     """Not in the server-only matrix, so a later server_only marker is a
     deliberate change."""
-    assert "default_workflow" not in SERVER_ONLY_FIELDS
-    assert "default_workflow_ref" not in SERVER_ONLY_FIELDS
+    assert "default_model" not in SERVER_ONLY_FIELDS
 
 
-def test_default_workflow_ref_constructs_in_local_mode() -> None:
-    s = Settings(default_workflow_ref="deadbeef")
-    assert s.mode == "local"
-    assert s.default_workflow_ref == "deadbeef"
+def test_default_model_constructs_in_both_modes() -> None:
+    assert Settings().default_model == "pypsa-eur"
+    assert Settings(**server_kwargs()).default_model == "pypsa-eur"
 
 
-def test_default_workflow_ref_constructs_in_server_mode() -> None:
-    s = Settings(**server_kwargs(default_workflow_ref="deadbeef"))
-    assert s.mode == "server"
-    assert s.default_workflow_ref == "deadbeef"
+def test_default_model_takes_a_known_registry_id() -> None:
+    assert Settings(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+
+
+def test_default_model_refuses_an_unknown_id_listing_the_known_ones() -> None:
+    with pytest.raises(ValueError, match="nonsense") as exc_info:
+        Settings(knowledge_dir=str(FIXTURE_TREE), default_model="nonsense")
+    assert "alpha" in str(exc_info.value)
 
 
 EXEC_HOST = {"exec_host_url": "http://exec-host:8000", "exec_host_secret": "s" * 16}

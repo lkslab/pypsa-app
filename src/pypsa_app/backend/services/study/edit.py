@@ -19,11 +19,11 @@ from pypsa_app.backend.schemas.study import (
     Verdict,
 )
 from pypsa_app.backend.services.access.policy import require
-from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.gate import gate
 from pypsa_app.backend.services.study.lifecycle import open_study, open_study_of
 from pypsa_app.backend.services.study.specs import check_specs, entry_error
 from pypsa_app.backend.services.study.stage import study_stage
+from pypsa_app.backend.workflows.profile import profile_for_project
 
 if TYPE_CHECKING:
     from typing import Any
@@ -60,7 +60,7 @@ def settle_spec(
     carrying the fail lines, and nothing persists.
     """
     require(access, ProjectRole.EDITOR)
-    profile = effective_profile(access.project)
+    profile = profile_for_project(access.project)
     entry = SpecsEntry(value=value, why=why).model_dump(mode="json")
     refusal = entry_error(key, entry, profile)
     if refusal:
@@ -86,7 +86,7 @@ def drop_spec(
     del specs[key]
     study.specs = specs
     db.commit()
-    return _result(db, study, effective_profile(access.project))
+    return _result(db, study, profile_for_project(access.project))
 
 
 def write_bundle(
@@ -106,7 +106,7 @@ def write_bundle(
 def check_study(db: Session, session: AgentSession) -> StudyCheck:
     """Every check at the study's current stage. Read-only."""
     study = open_study_of(db, session.id)
-    profile = effective_profile(session.project)
+    profile = profile_for_project(session.project)
     if study is None:
         specs = check_specs({}, "scoping", profile)
         return StudyCheck(stage="scoping", specs=specs, bundle=None, passed=True)

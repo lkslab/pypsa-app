@@ -16,7 +16,7 @@ condition holds, so the list a session sees depends on the mode and the project.
 | `reports` | read, edit and save a report | always |
 | `charts` | create a chart | always |
 | `networks` | list the project's networks | always |
-| `knowledge` | list topics, read a topic card, data quality, a method or a carrier, list carriers | the project has a profiled workflow with a model and the knowledge base is present |
+| `knowledge` | list topics, read a topic card, data quality, a method or a carrier, list carriers, list the registry's models | the knowledge base is present |
 | `policy` | policy coverage and policy queries | the knowledge base is present |
 | `backends` | register a cluster from an ssh alias | local mode |
 | `study` | settle or drop a spec, write, check and submit a bundle, close the study | the study skill is loaded |
@@ -60,8 +60,18 @@ while it is empty, so it is ready without an admin opening the settings page.
 
 The knowledge base holds topic cards, carriers, methods, per-country data quality and the
 policy registry. The cards form a registry: model-free general cards plus one directory per model
-with its manifest and model cards. It ships inside the wheel and the image. Only the worker reads
-it; the api never opens it.
+with its manifest and model cards. It ships inside the wheel and the image. The api reads the
+manifests (model listing, project creation, settings validation) and the worker reads the cards.
+
+Each project is bound to one registry model at creation (the projects page has a model select,
+preselecting the instance's `DEFAULT_MODEL`), and the model stays fixed. The knowledge tools are
+offered whenever the base is present. In a project bound to a model, the card index lists every
+general card and marks the ones the model has no section for (`[no <model> section]`), and
+reading such a card returns the general concept with a one-line note. A project bound to no model, or a
+chat outside any project, takes the general-only path: the index and `list_topics` read the general
+tree, `get_data_quality` and `get_input_figures` say no model is bound, and the study gate stays
+closed. `list_models` returns the registry with each model's card metadata, pinned ref, card
+counts and which one is the default, so the assistant can say which models exist and which fits.
 
 ## Configuration
 

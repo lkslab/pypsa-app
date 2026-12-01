@@ -75,24 +75,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/topics")
-async def list_topics(
-    request: Request,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-    project_id: Annotated[
-        uuid.UUID | None,
-        Query(description="The project whose model's topics to list"),
-    ] = None,
-) -> list[TopicTile]:
-    """The study topics the project's model covers, VIEWER or above on it."""
-    project = None
-    if project_id is not None:
-        access = await run_in_threadpool(
-            resolve_body_project, db, user, project_id, request=request
-        )
-        project = access.project
-    return await run_in_threadpool(topic_tiles, project)
+@router.get("/topics", dependencies=[Depends(get_active_user)])
+async def list_topics() -> list[TopicTile]:
+    """The general study topics, for any active user."""
+    return await run_in_threadpool(topic_tiles)
 
 
 @router.get("/sessions/")

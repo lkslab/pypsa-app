@@ -195,7 +195,7 @@ def create_session(
     user, project = access.user, access.project
     tile = None
     if body.topic is not None:
-        tile = next((t for t in topic_tiles(project) if t.id == body.topic), None)
+        tile = next((t for t in topic_tiles() if t.id == body.topic), None)
         if tile is None:
             msg = f"Unknown topic '{body.topic}'"
             raise UnprocessableError(msg)

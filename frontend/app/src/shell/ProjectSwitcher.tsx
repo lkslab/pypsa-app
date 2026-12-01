@@ -89,7 +89,7 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
         </DropdownMenuItem>
       )}
       <DropdownMenuItem onClick={() => navigate("/projects")}>All projects</DropdownMenuItem>
-      <DropdownMenuItem disabled={starting} onClick={start}>
+      <DropdownMenuItem disabled={starting} onClick={() => start()}>
         {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
         New project
       </DropdownMenuItem>

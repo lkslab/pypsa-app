@@ -149,19 +149,11 @@ class Settings(BaseSettings):
         description="MapLibre style URL used for the map in dark mode",
         json_schema_extra={"category": "Application"},
     )
-    default_workflow: str = Field(
+    default_model: str = Field(
         default="pypsa-eur",
         description=(
-            "Workflow the agent clones when a project has none: a registry "
-            "model id or an http(s) git URL."
-        ),
-        json_schema_extra={"category": "Application"},
-    )
-    default_workflow_ref: str | None = Field(
-        default=None,
-        description=(
-            "Ref used only when default_workflow is a raw URL; a registry id "
-            "always uses the manifest's `pinned_ref`."
+            "Registry model id a new project is bound to when its creation "
+            "names none, and the chooser's preselection."
         ),
         json_schema_extra={"category": "Application"},
     )
@@ -999,18 +991,13 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_default_workflow(self) -> Self:
-        # is_http_git_url (utils.validation) imports settings at module scope,
-        # so calling it here would circular-import during construction.
-        # Inlined with urllib.parse instead.
-        if self.default_workflow in Registry.open(self.knowledge_path).ids():
-            return self
-        parsed = urllib.parse.urlparse(self.default_workflow)
-        if parsed.scheme in ("http", "https") and parsed.netloc:
+    def validate_default_model(self) -> Self:
+        known = Registry.open(self.knowledge_path).ids()
+        if self.default_model in known:
             return self
         msg = (
-            f"DEFAULT_WORKFLOW {self.default_workflow!r} is neither a known "
-            "catalog model id nor an http(s) git URL"
+            f"DEFAULT_MODEL {self.default_model!r} is not a registry model id, "
+            f"known models: {', '.join(known) or 'none'}"
         )
         raise ValueError(msg)
 

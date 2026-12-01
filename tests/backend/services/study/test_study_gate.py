@@ -23,7 +23,6 @@ from tests.support.study import (
     CORE_SPECS,
     FIXTURE_URL,
     GOOD_SPECS,
-    MODEL,
     bundle_doc,
     fail_codes,
     local_git_repo,
@@ -61,7 +60,7 @@ def settings_overrides() -> dict[str, object]:
     return {
         "mode": "server",
         "knowledge_dir": str(FIXTURE_TREE),
-        "default_workflow": "alpha",
+        "default_model": "alpha",
     }
 
 
@@ -161,19 +160,33 @@ def test_a_key_the_schema_admits_passes_the_schema_check(
     assert not verdict.failed, verdict.fail_lines()
 
 
-def test_a_bundle_model_differing_from_the_workflow_fails(
+def test_a_bundle_model_differing_from_the_bound_model_fails(
     db: Session, tmp_path: Path
 ) -> None:
-    project, study = _study(
-        db, tmp_path, bundle_doc(), workflow_url=FIXTURE_URL, specs=CORE_SPECS
-    )
+    project, study = _study(db, tmp_path, bundle_doc(model="beta"))
 
     verdict = gate(db, study, project).verdict
 
     assert "model-mismatch" in fail_codes(verdict)
-    assert f"bundle model '{MODEL}' but the project's workflow is 'workflow'" in (
+    assert "bundle model 'beta' but the project's model is 'alpha'" in (
         verdict.fail_lines()
     )
+
+
+def test_an_unbound_project_does_not_check_the_bundle_model(
+    db: Session, tmp_path: Path
+) -> None:
+    project, study = _study(
+        db,
+        tmp_path,
+        bundle_doc(model="anything"),
+        workflow_url=FIXTURE_URL,
+        specs=CORE_SPECS,
+    )
+
+    verdict = gate(db, study, project).verdict
+
+    assert "model-mismatch" not in fail_codes(verdict)
 
 
 def test_the_second_submission_needs_a_trigger_naming_a_prior_run(

@@ -63,7 +63,7 @@ export function NewChatComposer({
     onSendingChange?.(sending)
   }, [sending, onSendingChange])
   const [picked, setPicked] = useState<string | null>(null)
-  const { data: topics = [] } = useAgentTopics(projectId)
+  const { data: topics = [] } = useAgentTopics()
   const root = useRef<HTMLDivElement>(null)
   const pick = (id: string | null) => {
     setPicked(id)

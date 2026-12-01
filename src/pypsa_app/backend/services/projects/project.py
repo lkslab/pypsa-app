@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from sqlalchemy import select, update
 
+from knowledge import Registry
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import (
     AgentSession,
@@ -118,6 +119,24 @@ class WorkflowPin(NamedTuple):
     sha: str | None
 
 
+def creation_model(model: str | None, *, given: bool) -> str | None:
+    """The model id a new project is bound to.
+
+    A request that names none (``given`` false) takes ``default_model``, an explicit
+    null binds none, and an id the registry does not hold raises
+    `UnprocessableError` listing the registry ids.
+    """
+    if not given:
+        return settings.default_model
+    if model is None:
+        return None
+    known = Registry.open(settings.knowledge_path).ids()
+    if model not in known:
+        msg = f"unknown model {model!r}, known models: {', '.join(known) or 'none'}"
+        raise UnprocessableError(msg)
+    return model
+
+
 def create_project(
     db: Session,
     owner: User,
@@ -126,12 +145,15 @@ def create_project(
     description: str | None = None,
     path: Path | None = None,
     workflow: WorkflowPin | None = None,
+    model_id: str | None = None,
 ) -> Project:
     """Create a project and its owner membership row in one commit.
 
     ``name=None`` assigns the next free "Untitled project N" and marks
     ``name_is_default`` so a later turn-stream step can rename it; any name
     given leaves the flag clear.
+
+    ``model_id`` is the registry model the project is bound to, null for none.
 
     ``path`` registers an existing checkout, with ``workflow`` landing on the row
     in the same commit, and the checkout is stamped with the project identity. A
@@ -148,6 +170,7 @@ def create_project(
         path=str(path) if path is not None else None,
         workflow_url=workflow.url if workflow else None,
         workflow_sha=workflow.sha if workflow else None,
+        model_id=model_id,
     )
     ensure_owner(project, owner.id)
     db.add(project)
@@ -169,6 +192,7 @@ def add_fork_project(db: Session, source: Project, owner: User) -> Project:
         name=f"{source.name[:248]} (fork)",
         name_is_default=False,
         description=source.description,
+        model_id=source.model_id,
         workflow_url=source.workflow_url,
         workflow_ref=source.workflow_ref,
         workflow_sha=source.workflow_sha,
@@ -285,6 +309,7 @@ def project_response(project: Project, access: Access) -> ProjectResponse:
         description=project.description,
         path=project.path,
         path_missing=project.path is not None and not project_dir(project).is_dir(),
+        model_id=project.model_id,
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,

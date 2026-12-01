@@ -23,9 +23,11 @@ if TYPE_CHECKING:
 EUR = "https://github.com/PyPSA/pypsa-eur"
 
 
-def _setup(db: Session, workflow: str = EUR) -> tuple[Project, Run]:
+def _setup(db: Session, model_id: str | None = "pypsa-eur") -> tuple[Project, Run]:
     project = add_project(db, admin_user(db))
-    return project, add_run(db, project=project, workflow=workflow)
+    project.model_id = model_id
+    db.commit()
+    return project, add_run(db, project=project, workflow=EUR)
 
 
 def _solved_path(scenario: str, horizon: str) -> str:
@@ -97,7 +99,7 @@ def test_intermediate_excluded(db: Session) -> None:
 
 
 def test_no_profile_falls_back_to_stems(db: Session) -> None:
-    project, run = _setup(db, workflow="https://example.com/owner/custom")
+    project, run = _setup(db, model_id=None)
     stamp_run_record(project, run, "out/zed.nc")
     stamp_run_record(project, run, "out/abc.nc")
     stamp_run_record(project, run, "out/unsolved.nc", done=False)

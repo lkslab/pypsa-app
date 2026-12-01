@@ -40,8 +40,7 @@ def maximal_deps(**fields: object) -> TurnDeps:
         "project": ProjectDirInfo(
             project_id=PROJECT_ID,
             workflow_url="http://repo",
-            workflow_model="pypsa-eur",
-            profiled=True,
+            model_id="pypsa-eur",
             workdir="/projects/maximal",
             stage="pre-bundle",
             specs_block=(

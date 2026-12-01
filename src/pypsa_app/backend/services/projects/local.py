@@ -33,6 +33,7 @@ from pypsa_app.backend.workdir.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
 )
+from pypsa_app.backend.workflows.selection import model_for_repo_url
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -49,14 +50,14 @@ def register_project_dir(db: Session, path: str | Path, user: User) -> Project:
 
     project = _reattach(db, path, user)
     if project is None:
+        origin = workdir_git.origin_url(path)
         project = create_project(
             db,
             user,
             path.name,
             path=path,
-            workflow=WorkflowPin(
-                workdir_git.origin_url(path), workdir_git.head_sha_at(path)
-            ),
+            workflow=WorkflowPin(origin, workdir_git.head_sha_at(path)),
+            model_id=model_for_repo_url(origin),
         )
     elif read_project_identity(path) != project.id:
         write_project_identity(project)

@@ -35,17 +35,17 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     deps = ctx.deps
     root = Path(deps.project.workdir)
     workflow = deps.project.workflow_url
-    model = deps.project.workflow_model
+    model_id = deps.project.model_id
     checkout = (
-        TREE.render("checkout", workflow=workflow, model=model or workflow)
+        TREE.render("checkout", workflow=workflow, model=model_id or workflow)
         if workflow
         else TREE.render("no-checkout")
     )
     project_context = TREE.render("project", root=str(root), checkout=checkout)
     empty_clause = TREE.render("empty-directory")
     text = f"{project_context} {empty_clause}"
-    if model is not None and not deps.project.profiled:
-        text = f"{text}\n\n{TREE.render('unprofiled', model=model)}"
+    if workflow and model_id is None:
+        text = f"{text}\n\n{TREE.render('unprofiled')}"
     return text
 
 

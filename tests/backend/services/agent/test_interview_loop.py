@@ -65,7 +65,7 @@ def settings_overrides() -> dict[str, object]:
     return {
         "mode": "server",
         "knowledge_dir": str(FIXTURE_TREE),
-        "default_workflow": "alpha",
+        "default_model": "alpha",
         "exec_runtime": "unsafe-process",
     }
 

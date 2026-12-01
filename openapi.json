@@ -5647,6 +5647,142 @@
     "title": "MessageStatus",
     "type": "string"
    },
+   "ModelListResponse": {
+    "description": "The registry listing and the id a new project falls back to.",
+    "properties": {
+     "default_model": {
+      "title": "Default Model",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/ModelSummary"
+      },
+      "title": "Models",
+      "type": "array"
+     }
+    },
+    "required": [
+     "default_model",
+     "models"
+    ],
+    "title": "ModelListResponse",
+    "type": "object"
+   },
+   "ModelSummary": {
+    "description": "One registered model: its public card and the counts derived from its tree.",
+    "properties": {
+     "cards": {
+      "title": "Cards",
+      "type": "integer"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "documentation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Documentation"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "license": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "License"
+     },
+     "maintainers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Maintainers",
+      "type": "array"
+     },
+     "model_class": {
+      "title": "Model Class",
+      "type": "string"
+     },
+     "pinned_ref": {
+      "title": "Pinned Ref",
+      "type": "string"
+     },
+     "repository": {
+      "title": "Repository",
+      "type": "string"
+     },
+     "resolution": {
+      "title": "Resolution",
+      "type": "string"
+     },
+     "scope": {
+      "title": "Scope",
+      "type": "string"
+     },
+     "scorecards": {
+      "title": "Scorecards",
+      "type": "integer"
+     },
+     "sectors": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Sectors",
+      "type": "array"
+     },
+     "status": {
+      "enum": [
+       "curated",
+       "experimental",
+       "deprecated"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "display_name",
+     "status",
+     "description",
+     "repository",
+     "documentation",
+     "license",
+     "model_class",
+     "scope",
+     "resolution",
+     "sectors",
+     "currency",
+     "maintainers",
+     "pinned_ref",
+     "cards",
+     "scorecards"
+    ],
+    "title": "ModelSummary",
+    "type": "object"
+   },
    "MonitorResponse": {
     "description": "One armed or settled watch over a run or workflow clone.",
     "properties": {
@@ -6400,7 +6536,7 @@
     "type": "object"
    },
    "ProjectCreate": {
-    "description": "``name`` absent (or ``None``) assigns the next free \"Untitled project N\".",
+    "description": "``name`` absent (or ``None``) assigns the next free \"Untitled project N\".\n\n``model`` is a registry model id. Absent binds ``default_model``, an explicit\nnull binds none (a general-only project).",
     "properties": {
      "description": {
       "anyOf": [
@@ -6412,6 +6548,17 @@
        }
       ],
       "title": "Description"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
      },
      "name": {
       "anyOf": [
@@ -6697,6 +6844,17 @@
       "default": false,
       "title": "Instance Visible",
       "type": "boolean"
+     },
+     "model_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Id"
      },
      "name": {
       "title": "Name",
@@ -10814,7 +10972,7 @@
     "type": "object"
    },
    "WorkflowCloneRequest": {
-    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow.",
+    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a registry model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) means the\nproject's own model, or ``default_model`` for a project never cloned. An id\nclones its manifest's repository at the pinned ``ref`` unless ``ref``\noverrides it, a URL binds no model. Once cloned, the project's model is fixed\nand a different id or URL is a conflict.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -12814,29 +12972,8 @@
   },
   "/api/v1/agent/topics": {
    "get": {
-    "description": "The study topics the project's model covers, VIEWER or above on it.",
+    "description": "The general study topics, for any active user.",
     "operationId": "list_topics_api_v1_agent_topics_get",
-    "parameters": [
-     {
-      "description": "The project whose model's topics to list",
-      "in": "query",
-      "name": "project_id",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "uuid",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "description": "The project whose model's topics to list",
-       "title": "Project Id"
-      }
-     }
-    ],
     "responses": {
      "200": {
       "content": {
@@ -12851,16 +12988,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
     "summary": "List Topics",
@@ -13278,6 +13405,71 @@
     ]
    }
   },
+  "/api/v1/models/": {
+   "get": {
+    "description": "Every registered model with its card and derived counts.",
+    "operationId": "list_models_api_v1_models__get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModelListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Models",
+    "tags": [
+     "models"
+    ]
+   }
+  },
+  "/api/v1/models/{model_id}": {
+   "get": {
+    "description": "One registered model; 404 listing the known ids for an unknown one.",
+    "operationId": "get_model_api_v1_models__model_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "model_id",
+      "required": true,
+      "schema": {
+       "title": "Model Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModelSummary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Model",
+    "tags": [
+     "models"
+    ]
+   }
+  },
   "/api/v1/projects/": {
    "get": {
     "description": "List projects with pagination and optional filtering.",
@@ -13389,7 +13581,7 @@
     ]
    },
    "post": {
-    "description": "Create a project owned by the caller.\n\nAn absent or null ``name`` assigns the next free \"Untitled project N\".",
+    "description": "Create a project owned by the caller.\n\nAn absent or null ``name`` assigns the next free \"Untitled project N\". An\nabsent ``model`` binds ``default_model``, an explicit null binds none, an\nunknown id is a 422 listing the registry ids.",
     "operationId": "create_project_endpoint_api_v1_projects__post",
     "requestBody": {
      "content": {

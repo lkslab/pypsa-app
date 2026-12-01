@@ -673,25 +673,18 @@ def test_second_run_never_moves_the_pin(local_app: TestClient) -> None:
     assert project.json()["workflow_sha"] == "pinned-first"
 
 
-def test_run_deviations_without_a_remote_use_the_default_workflow_profile(
-    app: FastAPI, db, tmp_path, monkeypatch: pytest.MonkeyPatch
+def test_run_deviations_without_a_model_use_the_generic_config_layout(
+    app: FastAPI, db, tmp_path
 ) -> None:
-    from pypsa_app.backend.workflows import selection
-    from pypsa_app.backend.workflows.selection import default_workflow_url
-
     project_id = _cloned_config_project(db, tmp_path)
     with new_session() as session:
-        session.get(Project, project_id).workflow_url = None
+        project = session.get(Project, project_id)
+        assert project.model_id is None
+        project.workflow_url = None
         session.commit()
     run_id = _add_run(project_id, config_snapshot=_GLPK_SNAPSHOT)
-    seen: list[str | None] = []
 
-    def spy(url: str | None):
-        seen.append(url)
-        return
-
-    monkeypatch.setattr(selection, "profile_for_url", spy)
     res = TestClient(app).get(f"/runs/{run_id}/config/deviations")
 
     assert res.status_code == 200, res.text
-    assert seen == [default_workflow_url()]
+    assert res.json()["default_config_path"] == "config/config.default.yaml"

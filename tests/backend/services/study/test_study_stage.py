@@ -25,10 +25,10 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.services.study.edit import check_study
 from pypsa_app.backend.services.study.stage import session_stage, study_stage
 from pypsa_app.backend.workdir.paths import project_dir
+from pypsa_app.backend.workflows.profile import profile_for_project
 from tests.support.agent import (
     bare_deps,
     instructions_text,
@@ -65,7 +65,11 @@ def _session(
     db: Session, workflow_url: str | None = EUR_URL
 ) -> tuple[User, Project, AgentSession]:
     user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.MEMBER)
-    project = Project(name="p", workflow_url=workflow_url)
+    project = Project(
+        name="p",
+        workflow_url=workflow_url,
+        model_id="pypsa-eur" if workflow_url == EUR_URL else None,
+    )
     project.members.append(ProjectMember(user=user, role=ProjectRole.OWNER))
     db.add_all([user, project])
     db.commit()
@@ -129,12 +133,12 @@ def test_profiled_project_needs_the_profiled_keys_for_pre_bundle(db: Session) ->
     assert session_stage(db, session) == "scoping"
 
 
-def test_a_project_without_a_workflow_needs_the_default_profiles_keys(
+def test_a_project_without_a_model_needs_the_core_keys_only(
     db: Session,
 ) -> None:
     _, _, session = _session(db, None)
     _study(db, session, CORE_SPECS)
-    assert session_stage(db, session) == "scoping"
+    assert session_stage(db, session) == "pre-bundle"
 
 
 def test_passing_specs_is_pre_bundle(db: Session) -> None:
@@ -192,7 +196,7 @@ def test_study_stage_takes_the_profile_it_is_given(db: Session) -> None:
     _, project, session = _session(db)
     study = _study(db, session, CORE_SPECS)
 
-    assert study_stage(db, study, effective_profile(project)) == "scoping"
+    assert study_stage(db, study, profile_for_project(project)) == "scoping"
     assert study_stage(db, study, None) == "pre-bundle"
 
 
@@ -303,31 +307,29 @@ async def test_a_profiled_project_turn_carries_its_knowledge_model(db: Session) 
     assert request.knowledge is not None
     assert request.knowledge.model == "pypsa-eur"
     assert request.project is not None
-    assert request.project.profiled
-    assert request.project.workflow_model == "pypsa-eur"
+    assert request.project.model_id == "pypsa-eur"
     text = await _project_text(request)
     assert f"a checkout of {EUR_URL} (pypsa-eur)" in text
     assert "no profile" not in text
 
 
-async def test_an_unprofiled_project_turn_has_no_knowledge_handle(db: Session) -> None:
+async def test_an_unbound_project_turn_has_the_general_only_handle(db: Session) -> None:
     request = _turn_for(db, FIXTURE_URL)
 
-    assert request.knowledge is None
+    assert request.knowledge is not None
+    assert request.knowledge.model is None
     assert request.policy == Policy.open(registry_root())
     assert request.project is not None
-    assert not request.project.profiled
-    assert request.project.workflow_model == "workflow"
+    assert request.project.model_id is None
     text = await _project_text(request)
-    assert TREE.render("unprofiled", model="workflow") in text
+    assert TREE.render("unprofiled") in text
 
 
-def test_a_project_without_a_workflow_takes_the_default_profile(db: Session) -> None:
-    settings_override(default_workflow="pypsa-eur")
+def test_a_project_without_a_model_gets_the_general_only_handle(db: Session) -> None:
+    settings_override(default_model="pypsa-eur")
     request = _turn_for(db, None)
 
     assert request.knowledge is not None
-    assert request.knowledge.model == "pypsa-eur"
+    assert request.knowledge.model is None
     assert request.project is not None
-    assert request.project.workflow_model is None
-    assert not request.project.profiled
+    assert request.project.model_id is None

@@ -37,6 +37,13 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
   both-mode `worker` knobs (the Worker settings: `WORKER_KINDS`, `WORKER_RUNS`,
   `WORKER_TASKS`, `WORKER_TURNS`); every other setting is server-only and rejected with "is a server-mode setting".
 
+A project binds one registry model, `Project.model_id`, chosen at creation (`ProjectCreate.model`:
+absent binds `settings.default_model`, null binds none) or by the first clone request, whose `workflow`
+field takes a registry id or a raw URL (a raw URL binds none). `GET /api/v1/models` and
+`GET /api/v1/models/{id}` list the registered models with card metadata and derived counts
+(`schemas/models.py::ModelSummary`), and the frontend's `useModels()` feeds the projects page select.
+`DEFAULT_MODEL` is validated against the registry at boot.
+
 Workflow profiles load from the knowledge registry: the `workflow` block of
 `src/knowledge/base/models/<id>/model.yaml` holds the repo pin and retrieved inputs plus the
 result-path templates and specs rules (the key list, the `sectors` vocabulary and the `config_paths`

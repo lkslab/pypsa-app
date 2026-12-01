@@ -9,7 +9,7 @@ from pypsa_app.backend.models import Run, Study
 from pypsa_app.backend.services.charts.compare_catalogue import ComparedMember
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.workdir.networks import network_record_dir, scan_networks
-from pypsa_app.backend.workflows.profile import profile_for_url, result_pattern
+from pypsa_app.backend.workflows.profile import profile_for_project, result_pattern
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,7 +42,7 @@ def _candidates(project: Project, run: Run) -> list[_Candidate]:
 
 
 def _matched(run: Run, candidates: list[_Candidate]) -> list[_Candidate]:
-    profile = profile_for_url(run.workflow)
+    profile = profile_for_project(run.project)
     pattern = result_pattern(profile) if profile is not None else None
     if pattern is None:
         return []

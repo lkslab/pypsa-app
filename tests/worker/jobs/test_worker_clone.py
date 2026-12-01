@@ -27,6 +27,7 @@ from pypsa_app.backend.services.projects.workflow import (
 )
 from pypsa_app.backend.workdir import git as workdir_git
 from pypsa_app.backend.workdir.paths import WorkflowNotReadyError, project_dir
+from pypsa_app.backend.workflows.selection import CloneTarget
 from pypsa_app.worker.jobs.clone import entry
 from tests.support.agent import evaluate_monitors
 from tests.support.agent_monitors import add_session
@@ -48,8 +49,8 @@ def _local_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
     """Take a local origin path as the workflow, which selection refuses as no URL."""
     monkeypatch.setattr(
         workflow_module,
-        "resolve_workflow_selection",
-        lambda workflow, ref: (workflow, ref),
+        "resolve_clone",
+        lambda _project, workflow, ref: CloneTarget(workflow, ref, None),
     )
 
 

@@ -109,8 +109,24 @@ def test_second_run_bumps_the_id_again(tmp_path: Path) -> None:
 
 def test_a_chain_of_revisions_collapses_to_one(tmp_path: Path) -> None:
     versions_dir = _copy_versions_dir(tmp_path / "versions")
-    assert len(_revision_files(versions_dir)) > 1  # the 0077 base and its drops
-    highest = _highest_id(versions_dir)
+    base_id = _highest_id(versions_dir)
+    highest = base_id + 1
+    # An appended revision on top of the squash, the chain the script collapses.
+    (versions_dir / f"{highest:04d}_extra.py").write_text(
+        f'''revision: str = "{highest:04d}"
+down_revision: str | None = "{base_id:04d}"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    pass
+
+
+def downgrade() -> None:
+    pass
+'''
+    )
 
     result = _run(versions_dir)
 

@@ -30,7 +30,7 @@ HOMES = ("knowledge/base/models",)
 # Path relative to `src/` -> why it must name a workflow.
 EXEMPT: dict[str, str] = {
     "pypsa_app/backend/settings.py": (
-        "`default_workflow`: the product default is a profile id, and stays "
+        "`default_model`: the product default is a registry model id, and stays "
         "configurable"
     ),
 }

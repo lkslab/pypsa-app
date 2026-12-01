@@ -5,11 +5,9 @@ rest exercises `pypsa_app.backend.migrations`: `verify_schema` against a live
 database and the startup refusal `create_app` wires into its lifespan.
 """
 
-import uuid
 from pathlib import Path
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
@@ -24,7 +22,6 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import (
     SchemaDriftError,
-    _config,
     prepare_database,
     run_migrations,
     verify_schema,
@@ -139,51 +136,6 @@ def test_a_fresh_upgrade_has_no_report_cell_or_report_run_table(
     tables = set(inspect(db_engine).get_table_names())
     assert {"report_cells", "report_runs"}.isdisjoint(tables)
     assert "reports" in tables
-    verify_schema(db_engine)  # no raise
-
-
-def test_upgrading_a_database_stamped_0077_drops_the_cells_and_keeps_the_markdown(
-    db_engine: Engine,
-) -> None:
-    command.upgrade(_config(), "0077")
-    project_id, report_id = uuid.uuid4().hex, uuid.uuid4().hex
-    markdown = "# Title\n\n```{python}\nprint(1)\n```\n"
-    with db_engine.begin() as conn:
-        conn.execute(
-            text("INSERT INTO projects (id, name) VALUES (:id, 'p')"),
-            {"id": project_id},
-        )
-        conn.execute(
-            text(
-                "INSERT INTO reports (id, project_id, name, slug, markdown) "
-                "VALUES (:id, :project_id, 'r', 'r', :markdown)"
-            ),
-            {"id": report_id, "project_id": project_id, "markdown": markdown},
-        )
-        conn.execute(
-            text(
-                "INSERT INTO report_cells (report_id, position, hash, code, "
-                "outputs, stale) VALUES (:id, 0, 'h', 'print(1)', '[]', :stale)"
-            ),
-            {"id": report_id, "stale": False},
-        )
-        for kind in ("cell_run", "turn"):
-            conn.execute(
-                text("INSERT INTO jobs (id, kind, ref_id) VALUES (:id, :kind, :ref)"),
-                {"id": uuid.uuid4().hex, "kind": kind, "ref": uuid.uuid4().hex},
-            )
-
-    run_migrations()
-
-    tables = set(inspect(db_engine).get_table_names())
-    assert {"report_cells", "report_runs"}.isdisjoint(tables)
-    with db_engine.connect() as conn:
-        stored = conn.execute(
-            text("SELECT markdown FROM reports WHERE id = :id"), {"id": report_id}
-        ).scalar_one()
-        kinds = conn.execute(text("SELECT kind FROM jobs")).scalars().all()
-    assert stored == markdown
-    assert kinds == ["turn"]
     verify_schema(db_engine)  # no raise
 
 

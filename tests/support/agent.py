@@ -359,6 +359,7 @@ def seed_turn(
     user: User | None = None,
     project: Project | None = None,
     workflow_url: str | None = None,
+    model_id: str | None = None,
     prompt: str = "hi",
     **session_fields: Any,
 ) -> AgentMessage:
@@ -367,7 +368,7 @@ def seed_turn(
     session's own columns (``model``, ``skills``)."""
     user = user or add_user(db)
     if project is None:
-        project = Project(name="p", workflow_url=workflow_url)
+        project = Project(name="p", workflow_url=workflow_url, model_id=model_id)
         project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
         db.add(project)
         db.flush()
