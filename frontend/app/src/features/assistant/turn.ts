@@ -44,6 +44,36 @@ export function liveReply(messages: AgentMessageResponse[]): AgentMessageRespons
   )
 }
 
+/** The per-message actions a row offers. */
+export interface MessageActions {
+  regenerate: boolean
+  setVersion: boolean
+}
+
+/**
+ * Which actions the row at `index` offers, `last` being the last row's index.
+ * The version arrows stay offered while busy, and `versionPending` disables them.
+ */
+export function messageActions(
+  message: AgentMessageResponse,
+  index: number,
+  last: number,
+  { busy, live }: { busy: boolean; live: boolean },
+): MessageActions {
+  const regenerate =
+    !busy &&
+    !live &&
+    index === last &&
+    message.role === "assistant" &&
+    (message.status === "complete" ||
+      message.status === "error" ||
+      message.status === "interrupted" ||
+      message.status === "cancelled") &&
+    !isSettingsRefusal(message.failure)
+  const setVersion = !live && index === last && message.version_count != null
+  return { regenerate, setVersion }
+}
+
 /** A view row as a TurnView. A queued reply is in flight like a streaming one. */
 export function toTurnView(message: AgentMessageResponse, sessionId: string): TurnView {
   const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
