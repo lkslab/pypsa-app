@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 
     import pydantic_ai.models
     from pydantic_ai.settings import ModelSettings
-    from pydantic_ai.usage import RunUsage
 
     from testbench.config import BenchConfig
     from testbench.evals.personas import Persona
@@ -383,15 +382,6 @@ def is_done(text: str) -> bool:
     return any(line.strip() == "DONE" for line in text.splitlines())
 
 
-def _tokens_of(usage: RunUsage) -> TokenTotals:
-    return TokenTotals(
-        input=usage.input_tokens,
-        output=usage.output_tokens,
-        cache_read=usage.cache_read_tokens,
-        cache_write=usage.cache_write_tokens,
-    )
-
-
 class SimReply(BaseModel):
     """One simulated-user reply, with its token usage."""
 
@@ -426,4 +416,4 @@ class SimUser:
         result = await self._agent.run(
             prompt, instructions=persona, model_settings=settings
         )
-        return SimReply(text=result.output, tokens=_tokens_of(result.usage))
+        return SimReply(text=result.output, tokens=TokenTotals.from_usage(result.usage))

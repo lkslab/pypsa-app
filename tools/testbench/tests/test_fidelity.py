@@ -8,6 +8,7 @@ import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
+from testbench.client import TokenTotals
 from testbench.config import BenchConfig
 from testbench.evals.fidelity import MODES, FidelityJudge
 from testbench.evals.outcome import TurnRecord
@@ -76,6 +77,8 @@ async def test_clean_dialog_has_no_hit_and_keeps_provenance() -> None:
     assert fidelity.hidden == ["asked", "never"]
     assert fidelity.judge_model == "judge-x"
     assert fidelity.interview == "b-concept-merit"
+    assert fidelity.usage.input > 0
+    assert fidelity.usage.output > 0
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -99,3 +102,4 @@ async def test_a_model_error_makes_every_verdict_unknown() -> None:
     assert fidelity.hidden == ["unknown", "unknown"]
     assert {getattr(fidelity, mode).verdict for mode in MODES} == {"unknown"}
     assert "RuntimeError('down')" in fidelity.quit_early.why
+    assert fidelity.usage == TokenTotals()

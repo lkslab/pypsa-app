@@ -19,6 +19,11 @@ export type ArtifactsView = Schemas["ArtifactsView"]
 export type NewSessionRequest = Schemas["NewSessionRequest"]
 export type ComposeRequest = Schemas["ComposeRequest"]
 export type SimReplyRequest = Schemas["SimReplyRequest"]
+export type Trigger = Schemas["Trigger"]
+export type TriggerIn = Schemas["TriggerIn"]
+export type BatchRow = Schemas["BatchRow"]
+export type Settings = Schemas["Settings"]
+export type ModelPrice = Schemas["ModelPrice"]
 
 export class ApiError extends Error {
   status: number

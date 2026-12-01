@@ -4,6 +4,111 @@
  */
 
 export interface paths {
+    "/api/triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Triggers */
+        get: operations["list_triggers_api_triggers_get"];
+        put?: never;
+        /** Create Trigger */
+        post: operations["create_trigger_api_triggers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/triggers/{trigger_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Trigger */
+        put: operations["update_trigger_api_triggers__trigger_id__put"];
+        post?: never;
+        /** Delete Trigger */
+        delete: operations["delete_trigger_api_triggers__trigger_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/triggers/{trigger_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Trigger */
+        post: operations["run_trigger_api_triggers__trigger_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Batches */
+        get: operations["list_batches_api_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Batch */
+        post: operations["cancel_batch_api_batches__batch__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_settings_get"];
+        /** Put Settings */
+        put: operations["put_settings_api_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/traces": {
         parameters: {
             query?: never;
@@ -316,6 +421,20 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AppFingerprint
+         * @description What build of the app a batch ran against.
+         */
+        AppFingerprint: {
+            /** Sha */
+            sha: string | null;
+            /** Dirty */
+            dirty: boolean;
+            /** Alembic Revision */
+            alembic_revision: string | null;
+            /** Static Built */
+            static_built: boolean;
+        };
+        /**
          * ArtifactsView
          * @description The session's study specs and bundle, plus its snapshot at each stage.
          */
@@ -324,6 +443,127 @@ export interface components {
             artifacts: components["schemas"]["SessionArtifact"][];
             /** Snapshots */
             snapshots: components["schemas"]["StudySnapshot"][];
+        };
+        /**
+         * BatchManifest
+         * @description What a batch ran, against which build, with which models.
+         */
+        BatchManifest: {
+            /** Batch */
+            batch: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Args */
+            args?: {
+                [key: string]: unknown;
+            };
+            /** Kinds */
+            kinds?: string[];
+            /**
+             * Workers
+             * @default 1
+             */
+            workers: number;
+            /**
+             * Study Workers
+             * @default 1
+             */
+            study_workers: number;
+            /**
+             * Until
+             * @default bundle
+             */
+            until: string;
+            /**
+             * Launched
+             * @default false
+             */
+            launched: boolean;
+            /**
+             * Aa
+             * @default false
+             */
+            aa: boolean;
+            /** Token Cap */
+            token_cap?: number | null;
+            /** Eur Cap */
+            eur_cap?: number | null;
+            /** App Repo */
+            app_repo?: string | null;
+            app?: components["schemas"]["AppFingerprint"] | null;
+            /** App Data Dir */
+            app_data_dir?: string | null;
+            /** Assistant Base Url */
+            assistant_base_url?: string | null;
+            /** Assistant Models */
+            assistant_models?: string[];
+            /** Sim Model */
+            sim_model?: string | null;
+            /** App Commit */
+            app_commit?: string | null;
+            /** Assistant Model */
+            assistant_model?: string | null;
+            /** Judge Model */
+            judge_model?: string | null;
+            /** Testbench Version */
+            testbench_version?: string | null;
+            /** Port At Run */
+            port_at_run?: number | null;
+            /** Console Port At Run */
+            console_port_at_run?: number | null;
+            /** Prices */
+            prices?: {
+                [key: string]: components["schemas"]["ModelPrice"];
+            };
+            commit_drift?: components["schemas"]["CommitDrift"] | null;
+        };
+        /**
+         * BatchRow
+         * @description One batch with the console's state columns and its manifest.
+         */
+        BatchRow: {
+            /** Batch */
+            batch: string;
+            /** Trigger Id */
+            trigger_id: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "finished" | "failed" | "cancelled" | "skipped";
+            /** Reason */
+            reason: string | null;
+            /** Exit Code */
+            exit_code: number | null;
+            /** Stderr Tail */
+            stderr_tail: string | null;
+            /** Aa */
+            aa: boolean;
+            /** Queued At */
+            queued_at: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            manifest: components["schemas"]["BatchManifest"] | null;
+        };
+        /**
+         * CommitDrift
+         * @description The app commit moved mid-batch: the one pinned and the one seen.
+         */
+        CommitDrift: {
+            /** Pinned */
+            pinned: string;
+            /** Seen */
+            seen: string;
         };
         /**
          * ComposeRequest
@@ -337,6 +577,20 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * ModelPrice
+         * @description EUR per million tokens of each kind.
+         */
+        ModelPrice: {
+            /** Input */
+            input: number;
+            /** Output */
+            output: number;
+            /** Cache Read */
+            cache_read: number;
+            /** Cache Write */
+            cache_write: number;
         };
         /**
          * ModelsResponse
@@ -480,6 +734,11 @@ export interface components {
             interview: string | null;
             /** Status */
             status: string | null;
+            /**
+             * Eval
+             * @default false
+             */
+            eval: boolean;
         };
         /**
          * SessionRun
@@ -494,6 +753,17 @@ export interface components {
             message_id: string;
             /** Status */
             status: string | null;
+        };
+        /** Settings */
+        Settings: {
+            /** K */
+            k?: number | null;
+            /** Threshold */
+            threshold?: number | null;
+            /** Prices */
+            prices?: {
+                [key: string]: components["schemas"]["ModelPrice"];
+            };
         };
         /**
          * SimReplyRequest
@@ -608,6 +878,114 @@ export interface components {
              */
             review_current: boolean;
         };
+        /** Trigger */
+        Trigger: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default schedule
+             * @enum {string}
+             */
+            kind: "schedule" | "pr";
+            /** Schedule */
+            schedule?: string | null;
+            /** Kinds */
+            kinds?: string | null;
+            /** Tier */
+            tier?: string | null;
+            /** Only Names */
+            only_names?: string | null;
+            /** Trials */
+            trials?: number | null;
+            /**
+             * Until
+             * @default bundle
+             * @enum {string}
+             */
+            until: "bundle" | "results";
+            /**
+             * Reuse
+             * @default true
+             */
+            reuse: boolean;
+            /**
+             * Aa
+             * @default false
+             */
+            aa: boolean;
+            /** Token Cap */
+            token_cap?: number | null;
+            /** Eur Cap */
+            eur_cap?: number | null;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Id */
+            id: number;
+            /** Last Batch */
+            last_batch?: string | null;
+            /** Last State */
+            last_state?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /**
+         * TriggerIn
+         * @description The editable fields of a trigger.
+         *
+         *     `kinds` and `only_names` are comma-separated. A null `trials` means "k from
+         *     settings at start, else 1".
+         */
+        TriggerIn: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default schedule
+             * @enum {string}
+             */
+            kind: "schedule" | "pr";
+            /** Schedule */
+            schedule?: string | null;
+            /** Kinds */
+            kinds?: string | null;
+            /** Tier */
+            tier?: string | null;
+            /** Only Names */
+            only_names?: string | null;
+            /** Trials */
+            trials?: number | null;
+            /**
+             * Until
+             * @default bundle
+             * @enum {string}
+             */
+            until: "bundle" | "results";
+            /**
+             * Reuse
+             * @default true
+             */
+            reuse: boolean;
+            /**
+             * Aa
+             * @default false
+             */
+            aa: boolean;
+            /** Token Cap */
+            token_cap?: number | null;
+            /** Eur Cap */
+            eur_cap?: number | null;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+        };
         /**
          * Turn
          * @description One assistant turn: the app's message row joined to its trace's `turn` span.
@@ -682,6 +1060,269 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_triggers_api_triggers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"][];
+                };
+            };
+        };
+    };
+    create_trigger_api_triggers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriggerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_trigger_api_triggers__trigger_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriggerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_trigger_api_triggers__trigger_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_trigger_api_triggers__trigger_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_batches_api_batches_get: {
+        parameters: {
+            query?: {
+                trigger_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_batch_api_batches__batch__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+        };
+    };
+    put_settings_api_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Settings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     receive_traces_v1_traces_post: {
         parameters: {
             query?: never;

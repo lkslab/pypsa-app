@@ -5,6 +5,325 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/triggers": {
+      "get": {
+        "summary": "List Triggers",
+        "operationId": "list_triggers_api_triggers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Trigger"
+                  },
+                  "type": "array",
+                  "title": "Response List Triggers Api Triggers Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Trigger",
+        "operationId": "create_trigger_api_triggers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trigger"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/triggers/{trigger_id}": {
+      "put": {
+        "summary": "Update Trigger",
+        "operationId": "update_trigger_api_triggers__trigger_id__put",
+        "parameters": [
+          {
+            "name": "trigger_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Trigger Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trigger"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Trigger",
+        "operationId": "delete_trigger_api_triggers__trigger_id__delete",
+        "parameters": [
+          {
+            "name": "trigger_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Trigger Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/triggers/{trigger_id}/run": {
+      "post": {
+        "summary": "Run Trigger",
+        "operationId": "run_trigger_api_triggers__trigger_id__run_post",
+        "parameters": [
+          {
+            "name": "trigger_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Trigger Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchRow"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/batches": {
+      "get": {
+        "summary": "List Batches",
+        "operationId": "list_batches_api_batches_get",
+        "parameters": [
+          {
+            "name": "trigger_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trigger Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BatchRow"
+                  },
+                  "title": "Response List Batches Api Batches Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/batches/{batch}/cancel": {
+      "post": {
+        "summary": "Cancel Batch",
+        "operationId": "cancel_batch_api_batches__batch__cancel_post",
+        "parameters": [
+          {
+            "name": "batch",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchRow"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "summary": "Get Settings",
+        "operationId": "get_settings_api_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Settings",
+        "operationId": "put_settings_api_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/traces": {
       "post": {
         "summary": "Receive Traces",
@@ -764,6 +1083,49 @@
   },
   "components": {
     "schemas": {
+      "AppFingerprint": {
+        "properties": {
+          "sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha"
+          },
+          "dirty": {
+            "type": "boolean",
+            "title": "Dirty"
+          },
+          "alembic_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alembic Revision"
+          },
+          "static_built": {
+            "type": "boolean",
+            "title": "Static Built"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sha",
+          "dirty",
+          "alembic_revision",
+          "static_built"
+        ],
+        "title": "AppFingerprint",
+        "description": "What build of the app a batch ran against."
+      },
       "ArtifactsView": {
         "properties": {
           "artifacts": {
@@ -788,6 +1150,383 @@
         ],
         "title": "ArtifactsView",
         "description": "The session's study specs and bundle, plus its snapshot at each stage."
+      },
+      "BatchManifest": {
+        "properties": {
+          "batch": {
+            "type": "string",
+            "title": "Batch"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Args"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "workers": {
+            "type": "integer",
+            "title": "Workers",
+            "default": 1
+          },
+          "study_workers": {
+            "type": "integer",
+            "title": "Study Workers",
+            "default": 1
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "default": "bundle"
+          },
+          "launched": {
+            "type": "boolean",
+            "title": "Launched",
+            "default": false
+          },
+          "aa": {
+            "type": "boolean",
+            "title": "Aa",
+            "default": false
+          },
+          "token_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Cap"
+          },
+          "eur_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur Cap"
+          },
+          "app_repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Repo"
+          },
+          "app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppFingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "app_data_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Data Dir"
+          },
+          "assistant_base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistant Base Url"
+          },
+          "assistant_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Assistant Models"
+          },
+          "sim_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sim Model"
+          },
+          "app_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Commit"
+          },
+          "assistant_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistant Model"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Model"
+          },
+          "testbench_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Testbench Version"
+          },
+          "port_at_run": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port At Run"
+          },
+          "console_port_at_run": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Console Port At Run"
+          },
+          "prices": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelPrice"
+            },
+            "type": "object",
+            "title": "Prices"
+          },
+          "commit_drift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommitDrift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch",
+          "started_at"
+        ],
+        "title": "BatchManifest",
+        "description": "What a batch ran, against which build, with which models."
+      },
+      "BatchRow": {
+        "properties": {
+          "batch": {
+            "type": "string",
+            "title": "Batch"
+          },
+          "trigger_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "finished",
+              "failed",
+              "cancelled",
+              "skipped"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "stderr_tail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stderr Tail"
+          },
+          "aa": {
+            "type": "boolean",
+            "title": "Aa"
+          },
+          "queued_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queued At"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch",
+          "trigger_id",
+          "state",
+          "reason",
+          "exit_code",
+          "stderr_tail",
+          "aa",
+          "queued_at",
+          "started_at",
+          "finished_at",
+          "manifest"
+        ],
+        "title": "BatchRow",
+        "description": "One batch with the console's state columns and its manifest."
+      },
+      "CommitDrift": {
+        "properties": {
+          "pinned": {
+            "type": "string",
+            "title": "Pinned"
+          },
+          "seen": {
+            "type": "string",
+            "title": "Seen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pinned",
+          "seen"
+        ],
+        "title": "CommitDrift",
+        "description": "The app commit moved mid-batch: the one pinned and the one seen."
       },
       "ComposeRequest": {
         "properties": {
@@ -816,6 +1555,35 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ModelPrice": {
+        "properties": {
+          "input": {
+            "type": "number",
+            "title": "Input"
+          },
+          "output": {
+            "type": "number",
+            "title": "Output"
+          },
+          "cache_read": {
+            "type": "number",
+            "title": "Cache Read"
+          },
+          "cache_write": {
+            "type": "number",
+            "title": "Cache Write"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input",
+          "output",
+          "cache_read",
+          "cache_write"
+        ],
+        "title": "ModelPrice",
+        "description": "EUR per million tokens of each kind."
       },
       "ModelsResponse": {
         "properties": {
@@ -1253,6 +2021,11 @@
               }
             ],
             "title": "Status"
+          },
+          "eval": {
+            "type": "boolean",
+            "title": "Eval",
+            "default": false
           }
         },
         "type": "object",
@@ -1311,6 +2084,44 @@
         ],
         "title": "SessionRun",
         "description": "One run a turn kicked off, as referenced from its message part."
+      },
+      "Settings": {
+        "properties": {
+          "k": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          },
+          "prices": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelPrice"
+            },
+            "type": "object",
+            "title": "Prices"
+          }
+        },
+        "type": "object",
+        "title": "Settings"
       },
       "SimReplyRequest": {
         "properties": {
@@ -1691,6 +2502,298 @@
         ],
         "title": "StudySnapshot",
         "description": "The session's `StudyView` at one stage, boiled down to what a reader needs."
+      },
+      "Trigger": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "pr"
+            ],
+            "title": "Kind",
+            "default": "schedule"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "kinds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinds"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "only_names": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Only Names"
+          },
+          "trials": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trials"
+          },
+          "until": {
+            "type": "string",
+            "enum": [
+              "bundle",
+              "results"
+            ],
+            "title": "Until",
+            "default": "bundle"
+          },
+          "reuse": {
+            "type": "boolean",
+            "title": "Reuse",
+            "default": true
+          },
+          "aa": {
+            "type": "boolean",
+            "title": "Aa",
+            "default": false
+          },
+          "token_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Cap"
+          },
+          "eur_cap": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur Cap"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "last_batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Batch"
+          },
+          "last_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last State"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Trigger"
+      },
+      "TriggerIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "pr"
+            ],
+            "title": "Kind",
+            "default": "schedule"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "kinds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinds"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "only_names": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Only Names"
+          },
+          "trials": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trials"
+          },
+          "until": {
+            "type": "string",
+            "enum": [
+              "bundle",
+              "results"
+            ],
+            "title": "Until",
+            "default": "bundle"
+          },
+          "reuse": {
+            "type": "boolean",
+            "title": "Reuse",
+            "default": true
+          },
+          "aa": {
+            "type": "boolean",
+            "title": "Aa",
+            "default": false
+          },
+          "token_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Cap"
+          },
+          "eur_cap": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur Cap"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TriggerIn",
+        "description": "The editable fields of a trigger.\n\n`kinds` and `only_names` are comma-separated. A null `trials` means \"k from\nsettings at start, else 1\"."
       },
       "Turn": {
         "properties": {

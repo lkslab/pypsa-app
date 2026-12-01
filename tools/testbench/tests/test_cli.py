@@ -7,12 +7,12 @@ import json
 import os
 import subprocess
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import httpx
 import pytest
-from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 import testbench.evals.cli as cli_module
@@ -22,8 +22,11 @@ from testbench.client import AppClient
 from testbench.config import BenchConfig
 from testbench.evals.cli import _interview_name
 from testbench.evals.personas import load_personas, pick
+from testbench.evals.pricing import ModelPrice
+from testbench.evals.review import Judge
 from testbench.evals.sim import SimUser
 from testbench.launch import _stop_child
+from testbench.triggers import Settings, TriggerStore
 from tests.conftest import fidelity_model
 from tests.fake_app import FakeApp, FakeTurn, chart_ref_part
 
@@ -445,9 +448,9 @@ def test_run_exits_0_for_a_stalled_capability_interview_and_writes_the_digest(
     assert "pass rate: 0%" in digest
 
 
-def test_run_exits_1_when_a_regression_trial_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _run_failing_regression(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, gate: bool, batch: str
+) -> int:
     monkeypatch.setenv("TESTBENCH_MAX_ORACLE", "-1")
     real = load_personas
     monkeypatch.setattr(
@@ -455,6 +458,8 @@ def test_run_exits_1_when_a_regression_trial_fails(
         "load_personas",
         lambda: [p.model_copy(update={"tier": "regression"}) for p in real()],
     )
+    if gate:
+        TriggerStore(BenchConfig().db_path).put_settings(Settings(k=1, threshold=1.0))
     fake = FakeApp()
     session_id = uuid4()
     fake.queue_session_id(session_id)
@@ -466,15 +471,59 @@ def test_run_exits_1_when_a_regression_trial_fails(
     rc = main(
         [
             *("evals", "run", "--kind", "study", "--until", "results", "--n", "1"),
-            *("--batch", "b4", "--results", str(tmp_path)),
+            *("--batch", batch, "--results", str(tmp_path)),
         ],
         client=client,
         sim=sim,
     )
 
-    assert rc == 1
-    summary = json.loads((tmp_path / "b4" / "summary.json").read_text())
+    summary = json.loads((tmp_path / batch / "summary.json").read_text())
     assert summary["tiers"]["regression"]["failed"] == 1
+    return rc
+
+
+def test_run_exits_1_when_the_regression_gate_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _run_failing_regression(tmp_path, monkeypatch, gate=True, batch="b4") == 1
+
+
+def test_gate_is_inert_without_k_and_the_digest_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rc = _run_failing_regression(tmp_path, monkeypatch, gate=False, batch="b4i")
+    assert rc == 0
+    digest = (tmp_path / "b4i" / "digest.md").read_text()
+    assert "gate: inert (k or threshold unset)" in digest
+
+
+def test_aa_runs_twice_the_trials_and_the_digest_has_the_aa_section(
+    tmp_path: Path,
+) -> None:
+    fake = FakeApp()
+    rc = _run_chat(
+        tmp_path,
+        fake,
+        ["--aa", "--trials", "2", "--workers", "1"],
+        ["hello", "DONE"] * 4,
+        4,
+    )
+
+    assert rc == 0
+    dirs = sorted(p for p in (tmp_path / "pin").iterdir() if p.is_dir())
+    assert [p.name.rsplit("-", 1)[1] for p in dirs] == ["t0", "t1", "t2", "t3"]
+    digest = (tmp_path / "pin" / "digest.md").read_text()
+    assert "## A/A" in digest
+    assert "noise floor" in digest
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert manifest["aa"] is True
+    store = BatchStore(BenchConfig().db_path)
+    try:
+        row = store.batch_row("pin")
+        assert row is not None
+        assert row.aa
+    finally:
+        store.close()
 
 
 def test_only_with_an_unknown_key_exits_2() -> None:
@@ -849,23 +898,23 @@ def test_browse_boots_the_data_dir_and_rewrites_the_index(
 def test_sim_config_falls_back_to_the_assistants_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from testbench.evals import cli as cli_module
+    from testbench.evals.instance import sim_config
 
     monkeypatch.setenv("TESTBENCH_ASSISTANT_BASE_URL", "http://llm/v1")
     monkeypatch.setenv("TESTBENCH_ASSISTANT_API_KEY", "k")
     monkeypatch.setenv("TESTBENCH_ASSISTANT_MODELS", "main,cheap")
     config = BenchConfig()
-    sim_config = cli_module._sim_config(config)
-    assert sim_config.sim_base_url == "http://llm/v1"
-    assert sim_config.sim_api_key == "k"
-    assert sim_config.sim_model == "main"
+    resolved = sim_config(config)
+    assert resolved.sim_base_url == "http://llm/v1"
+    assert resolved.sim_api_key == "k"
+    assert resolved.sim_model == "main"
 
     monkeypatch.setenv("TESTBENCH_SIM_MODEL", "judge-x")
-    assert cli_module._sim_config(BenchConfig()).sim_model == "judge-x"
+    assert sim_config(BenchConfig()).sim_model == "judge-x"
 
     monkeypatch.setenv("TESTBENCH_SIM_API_KEY", "own")
     monkeypatch.setenv("TESTBENCH_SIM_BASE_URL", "http://sim/v1")
-    own = cli_module._sim_config(BenchConfig())
+    own = sim_config(BenchConfig())
     assert own.sim_base_url == "http://sim/v1"
     assert own.sim_api_key == "own"
 
@@ -1032,3 +1081,228 @@ def test_a_run_records_its_interview_in_the_store(tmp_path: Path) -> None:
     assert row.trial_key
     assert row.judges["fidelity"]
     assert membership[row.session_id].interview == row.interview
+
+
+def _put_prices(prices: dict[str, ModelPrice]) -> None:
+    store = TriggerStore(BenchConfig().db_path)
+    store.put_settings(Settings(prices=prices))
+
+
+def _price(rate: float) -> ModelPrice:
+    return ModelPrice(input=rate, output=rate, cache_read=rate, cache_write=rate)
+
+
+def _review_model() -> FunctionModel:
+    def function(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        args = {
+            "goal_met": True,
+            "scores": {"correctness": 4},
+            "hidden_detail_handling": "none",
+            "narrative": "Fine.",
+        }
+        return ModelResponse(
+            parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=args)]
+        )
+
+    return FunctionModel(function)
+
+
+def test_judge_tokens_add_the_fidelity_and_review_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        cli_module,
+        "Judge",
+        lambda config: Judge(config, model=_review_model()),
+    )
+    _run_chat(tmp_path, FakeApp(), ["--review"], ["hello", "DONE"])
+
+    interview_dir = next(p.parent for p in (tmp_path / "pin").glob("*/review.json"))
+    review = json.loads((interview_dir / "review.json").read_text())["usage"]
+    fidelity = json.loads((interview_dir / "fidelity.json").read_text())["usage"]
+    assert review["input"] > 0
+    assert fidelity["input"] > 0
+    store = BatchStore(BenchConfig().db_path)
+    try:
+        [row] = store.rows("pin")
+    finally:
+        store.close()
+    assert row.judge_tokens.input == review["input"] + fidelity["input"]
+    assert row.judge_tokens.output == review["output"] + fidelity["output"]
+
+
+def test_a_priced_run_records_judge_tokens_and_the_summed_cost(
+    tmp_path: Path,
+) -> None:
+    sim_model = BenchConfig().sim_model
+    prices = {"gpt-test": _price(1000.0), sim_model: _price(1000.0)}
+    _put_prices(prices)
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert set(manifest["prices"]) == set(prices)
+    store = BatchStore(BenchConfig().db_path)
+    try:
+        [row] = store.rows("pin")
+    finally:
+        store.close()
+    assert row.judge_tokens.input > 0
+    assert row.cost_parts is not None
+    parts = row.cost_parts
+    assert parts.assistant is not None
+    assert parts.sim is not None
+    assert parts.judge is not None
+    assert parts.unpriced == []
+    assert row.cost_eur == pytest.approx(
+        parts.assistant + parts.sim + parts.judge + (parts.core_hours or 0.0)
+    )
+    assert "unpriced: none" in (tmp_path / "pin" / "digest.md").read_text()
+
+
+def test_an_unpriced_sim_model_leaves_its_part_empty_and_the_digest_names_it(
+    tmp_path: Path,
+) -> None:
+    _put_prices({"gpt-test": _price(1000.0)})
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+
+    sim_model = BenchConfig().sim_model
+    store = BatchStore(BenchConfig().db_path)
+    try:
+        [row] = store.rows("pin")
+    finally:
+        store.close()
+    assert row.cost_parts is not None
+    assert row.cost_parts.sim is None
+    assert row.cost_parts.assistant is not None
+    assert sim_model in row.cost_parts.unpriced
+    digest = (tmp_path / "pin" / "digest.md").read_text()
+    assert f"unpriced: {sim_model}" in digest
+
+
+def _summary(tmp_path: Path, batch: str = "pin") -> dict[str, Any]:
+    data: dict[str, Any] = json.loads((tmp_path / batch / "summary.json").read_text())
+    return data
+
+
+def _two_interviews(tmp_path: Path, flags: list[str]) -> dict[str, Any]:
+    _run_chat(
+        tmp_path,
+        FakeApp(),
+        ["--n", "2", "--workers", "1", *flags],
+        ["hello", "DONE", "hello", "DONE"],
+        trials=2,
+    )
+    return _summary(tmp_path)
+
+
+def test_a_token_cap_stops_new_interviews_after_the_first(tmp_path: Path) -> None:
+    summary = _two_interviews(tmp_path, ["--token-cap", "1"])
+
+    assert sorted(summary["interviews"].values()) == ["budget", "complete"]
+    [skipped] = [r for r in summary["rows"] if r["status"] == "budget"]
+    assert "token cap reached" in skipped["error"]
+    assert summary["caps"]["token_cap"] == 1
+    assert summary["caps"]["tokens"] > 1
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert manifest["token_cap"] == 1
+    assert manifest["eur_cap"] is None
+
+
+def test_an_eur_cap_stops_new_interviews_after_the_first(tmp_path: Path) -> None:
+    sim_model = BenchConfig().sim_model
+    _put_prices({"gpt-test": _price(1000.0), sim_model: _price(1000.0)})
+    summary = _two_interviews(tmp_path, ["--eur-cap", "0.0001"])
+
+    assert sorted(summary["interviews"].values()) == ["budget", "complete"]
+    [skipped] = [r for r in summary["rows"] if r["status"] == "budget"]
+    assert "EUR cap reached" in skipped["error"]
+    assert summary["caps"]["eur_cap"] == 0.0001
+    assert summary["caps"]["eur"] > 0.0001
+
+
+def test_reused_trials_add_nothing_to_the_caps(tmp_path: Path) -> None:
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+
+    _run_chat(
+        tmp_path,
+        FakeApp(),
+        ["--batch", "again", "--reuse", "--n", "1", "--token-cap", "1"],
+        [],
+        trials=0,
+    )
+
+    summary = _summary(tmp_path, "again")
+    assert summary["caps"]["tokens"] == 0
+    assert list(summary["interviews"].values()) == ["complete"]
+
+
+def test_no_caps_are_recorded_as_none(tmp_path: Path) -> None:
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+
+    summary = _summary(tmp_path)
+    assert summary["caps"]["token_cap"] is None
+    assert summary["caps"]["eur_cap"] is None
+
+
+def test_tier_runs_only_that_tier(tmp_path: Path) -> None:
+    code = _run_chat(tmp_path, FakeApp(), ["--tier", "capability"], ["hello", "DONE"])
+
+    assert code == 0
+    summary = _summary(tmp_path)
+    assert list(summary["tiers"]) == ["capability"]
+
+
+def test_an_unknown_tier_is_a_config_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    code = main(
+        ["evals", "run", "--tier", "flaky", "--results", str(tmp_path)],
+        client=AppClient(_config(), transport=FakeApp().transport),
+        sim=_scripted_sim(_config(), []),
+    )
+
+    assert code == 2
+    assert "tier 'flaky'" in capsys.readouterr().err
+
+
+def _drift_run(tmp_path: Path, queue: list[str | int | None]) -> dict[str, Any]:
+    fake = FakeApp()
+    fake.app_version = "1.0+gaaa111"
+    # Reads in order: the pin, then one before each interview.
+    fake.version_queue = queue
+    _run_chat(
+        tmp_path,
+        fake,
+        ["--n", "2", "--workers", "1"],
+        ["hello", "DONE", "hello", "DONE"],
+        trials=2,
+    )
+    return _summary(tmp_path)
+
+
+def test_a_changed_app_commit_ends_the_batch_as_infra(tmp_path: Path) -> None:
+    summary = _drift_run(tmp_path, ["1.0+gaaa111", "1.0+gaaa111", "1.0+gbbb222"])
+
+    assert sorted(summary["interviews"].values()) == ["complete", "infra"]
+    [cut] = [r for r in summary["rows"] if r["status"] == "infra"]
+    assert cut["error"] == "app commit changed"
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert manifest["commit_drift"] == {"pinned": "aaa111", "seen": "bbb222"}
+    assert (
+        "commit drift: aaa111 -> bbb222" in (tmp_path / "pin" / "digest.md").read_text()
+    )
+
+
+def test_an_unchanged_app_commit_runs_every_interview(tmp_path: Path) -> None:
+    summary = _drift_run(tmp_path, [])
+
+    assert sorted(summary["interviews"].values()) == ["complete", "complete"]
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert manifest["commit_drift"] is None
+    assert "commit drift" not in (tmp_path / "pin" / "digest.md").read_text()
+
+
+def test_a_failed_version_read_leaves_the_batch_running(tmp_path: Path) -> None:
+    summary = _drift_run(tmp_path, ["1.0+gaaa111", 500])
+
+    assert sorted(summary["interviews"].values()) == ["complete", "complete"]

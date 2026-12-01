@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import string
 from importlib import resources
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -453,10 +453,19 @@ def pick(
     n: int | None = None,
     only: list[str] | None = None,
     kinds: list[str] | None = None,
+    tiers: list[str] | None = None,
 ) -> list[Persona]:
-    """Filter by kind, then by key, topic or name, then cap at n - keeping
-    the pool's file order. An unknown kind or `only` entry raises."""
+    """Filter by kind, tier, then by key, topic or name, then cap at n -
+    keeping the pool's file order. An unknown kind, tier or `only` entry
+    raises."""
     selected = personas
+    if tiers:
+        for tier in tiers:
+            if tier not in get_args(Tier):
+                msg = f"tier {tier!r} is not one of {', '.join(get_args(Tier))}"
+                raise ValueError(msg)
+        wanted_tiers = set(tiers)
+        selected = [p for p in selected if p.tier in wanted_tiers]
     if kinds:
         for kind in kinds:
             if kind not in KINDS:

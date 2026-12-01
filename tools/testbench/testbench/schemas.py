@@ -32,6 +32,8 @@ class SessionRow(BaseModel):
     batch: str | None
     interview: str | None
     status: str | None
+    # True when an eval interview owns the session, so real-user views skip it.
+    eval: bool = False
 
 
 class TurnUsage(BaseModel):

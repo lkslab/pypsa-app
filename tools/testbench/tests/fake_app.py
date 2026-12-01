@@ -36,6 +36,8 @@ _BOARD = re.compile(
 _RUN = re.compile(r"^/api/v1/runs/(?P<rid>[0-9a-fA-F-]{36})$")
 _RUN_CONFIG = re.compile(r"^/api/v1/runs/(?P<rid>[0-9a-fA-F-]{36})/config$")
 _ADMIN_SESSIONS = re.compile(r"^/api/v1/admin/sessions$")
+_ADMIN_SESSION = re.compile(r"^/api/v1/admin/sessions/(?P<sid>[0-9a-fA-F-]{36})$")
+_PROJECT = re.compile(r"^/api/v1/projects/(?P<pid>[0-9a-fA-F-]{36})$")
 _SESSION = re.compile(r"^/api/v1/agent/sessions/(?P<sid>[0-9a-fA-F-]{36})$")
 _LLM_SETTINGS = re.compile(r"^/api/v1/settings/agent-llm$")
 _MODEL_SETTINGS = re.compile(r"^/api/v1/settings/agent-models$")
@@ -233,6 +235,8 @@ class FakeApp:
         self.agent_state = "ready"
         self.agent_models: list[str] = ["gpt-test"]
         self.app_version: str | None = None
+        # Popped per version read: a str or None is served, an int is a failure status.
+        self.version_queue: list[str | int | None] = []
         # When set, every session reports this model whatever was asked.
         self.session_model: str | None = None
         self.workflow_requested: set[UUID] = set()
@@ -246,6 +250,8 @@ class FakeApp:
         # account's own routes answer 404 for them.
         self.foreign_sessions: dict[UUID, dict[str, Any]] = {}
         self.admin_status_override: int | None = None
+        # When set, every delete answers this status and removes nothing.
+        self.delete_status: int | None = None
         self._queued_session_ids: list[UUID] = []
         self.messages: dict[UUID, list[dict[str, Any]]] = {}
         self.unreachable = False
@@ -383,6 +389,10 @@ class FakeApp:
                 return self._create_workflow(project_id, request)
             if method == "GET":
                 return self._get_workflow(project_id)
+        if method == "DELETE" and (match := _PROJECT.match(path)):
+            return self._delete_project(UUID(match.group("pid")))
+        if method == "DELETE" and (match := _ADMIN_SESSION.match(path)):
+            return self._delete_session(UUID(match.group("sid")))
         if method == "GET" and _ADMIN_SESSIONS.match(path):
             return self._admin_sessions(request)
         if _SESSIONS.match(path):
@@ -459,6 +469,26 @@ class FakeApp:
             200, json={"id": str(uuid4())}, headers=self._new_session_cookie()
         )
 
+    def _delete_project(self, project_id: UUID) -> httpx.Response:
+        if self.delete_status is not None:
+            return httpx.Response(self.delete_status, json={"detail": "no"})
+        if project_id not in self.projects:
+            return httpx.Response(404, json={"detail": "Project not found"})
+        self.projects.discard(project_id)
+        self.project_records.pop(project_id, None)
+        return httpx.Response(204)
+
+    def _delete_session(self, session_id: UUID) -> httpx.Response:
+        if self.delete_status is not None:
+            return httpx.Response(self.delete_status, json={"detail": "no"})
+        if not self.admin:
+            return httpx.Response(403, json={"detail": "Admin access required"})
+        if session_id not in self.sessions:
+            return httpx.Response(404, json={"detail": "Session not found"})
+        self.sessions.discard(session_id)
+        self.session_records.pop(session_id, None)
+        return httpx.Response(204)
+
     def _create_project(self, request: httpx.Request) -> httpx.Response:
         project_id = uuid4()
         self.projects.add(project_id)
@@ -474,12 +504,18 @@ class FakeApp:
         return httpx.Response(200, json={"data": rows, "meta": {"total": len(rows)}})
 
     def _version(self) -> httpx.Response:
+        version = self.app_version
+        if self.version_queue:
+            queued = self.version_queue.pop(0)
+            if isinstance(queued, int):
+                return httpx.Response(queued, json={"detail": "version failed"})
+            version = queued
         return httpx.Response(
             200,
             json={
                 "agent": self.agent_state,
                 "agent_models": self.agent_models,
-                **({"version": self.app_version} if self.app_version else {}),
+                **({"version": version} if version else {}),
             },
         )
 

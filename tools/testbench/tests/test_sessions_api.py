@@ -392,3 +392,20 @@ def test_parse_app_datetime_keeps_an_explicit_offset() -> None:
 
 def test_parse_app_datetime_of_none_is_none() -> None:
     assert parse_app_datetime(None) is None
+
+
+async def test_eval_flag_is_set_on_member_sessions_alone(
+    testbench_app: tuple[FastAPI, httpx.AsyncClient, FakeApp],
+) -> None:
+    app, http_client, _fake = testbench_app
+    member, other = str(uuid4()), str(uuid4())
+    await _post(http_client, await turn_payload(member, "m1"))
+    await _post(http_client, await turn_payload(other, "m2"))
+    _write_membership(
+        app.state.batches, batch="batch-a", interview="batch-a-x", session_id=member
+    )
+
+    rows = (await http_client.get("/api/sessions")).json()
+
+    assert _row(rows, member)["eval"] is True
+    assert _row(rows, other)["eval"] is False

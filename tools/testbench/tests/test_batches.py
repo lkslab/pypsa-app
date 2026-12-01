@@ -12,6 +12,7 @@ import pytest
 from testbench.batches import BatchStore
 from testbench.client import TokenTotals
 from testbench.evals.outcome import ExpectationResult, Outcome
+from testbench.evals.pricing import CostParts
 from testbench.evals.report import BatchManifest
 
 if TYPE_CHECKING:
@@ -130,6 +131,14 @@ def test_find_trial_skips_infra_and_takes_the_newest(store: BatchStore) -> None:
     assert found.interview == "mid"
 
 
+def test_find_trial_skips_cap_skipped_budget_trials(store: BatchStore) -> None:
+    store.record(
+        "b1", _outcome(status="budget", passed=None), "k", 0, at=T0 + timedelta(1)
+    )
+
+    assert store.find_trial("k", T0) is None
+
+
 def test_a_reused_interview_points_at_the_trial(store: BatchStore) -> None:
     store.record("b1", _outcome(), "k", 0, at=T0)
     found = store.find_trial("k", T0)
@@ -209,3 +218,38 @@ def test_a_batch_is_started_and_finished(store: BatchStore) -> None:
     assert row["batch"] == "b1"
     assert row["finished_at"] is not None
     assert BatchManifest.model_validate_json(row["manifest"]) == manifest
+
+
+def test_expired_interviews_and_mark_deleted(store: BatchStore) -> None:
+    old = _outcome(name="b1-old", key="old")
+    fresh = _outcome(name="b1-fresh", key="fresh")
+    gone = _outcome(name="b1-gone", key="gone")
+    nothing = _outcome(name="b1-none", key="none", session_id=None, project_id=None)
+    store.record("b1", old, "k-old", 0, at=T0)
+    store.record("b1", fresh, "k-fresh", 0, at=T0 + timedelta(days=10))
+    store.record("b1", gone, "k-gone", 0, at=T0)
+    store.record("b1", nothing, "k-none", 0, at=T0)
+    [orig] = [r for r in store.rows("b1") if r.interview == "b1-old"]
+    store.record_reused("b2", "b2-old", orig)
+    store.mark_deleted("b1", "b1-gone", T0 + timedelta(days=1))
+
+    expired = store.expired_interviews(T0 + timedelta(days=5))
+
+    assert [(r.batch, r.interview) for r in expired] == [("b1", "b1-old")]
+
+
+def test_record_keeps_judge_tokens_and_cost_parts(store: BatchStore) -> None:
+    outcome = _outcome()
+    parts = CostParts(assistant=1.0, judge=0.5)
+    store.record(
+        "b1",
+        outcome,
+        None,
+        0,
+        judge_tokens=TokenTotals(input=7, output=8),
+        cost_parts=parts,
+        at=T0,
+    )
+    [row] = store.rows("b1")
+    assert row.judge_tokens == TokenTotals(input=7, output=8)
+    assert row.cost_parts == parts

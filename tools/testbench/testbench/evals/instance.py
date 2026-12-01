@@ -173,6 +173,36 @@ def read_assistant_settings(data_dir: Path) -> AssistantSettings | None:
     return AssistantSettings(base_url=base_url, api_key=api_key, models=models)
 
 
+def assistant_settings(config: BenchConfig) -> AssistantSettings | None:
+    """What to point a launched app's assistant at: `TESTBENCH_ASSISTANT_*` when
+    set, else the connection the app's own data dir holds."""
+    if config.assistant_base_url and config.assistant_model_list:
+        return AssistantSettings(
+            base_url=config.assistant_base_url,
+            api_key=config.assistant_api_key or "",
+            models=config.assistant_model_list,
+        )
+    return read_assistant_settings(config.assistant_from_data_dir)
+
+
+def sim_config(config: BenchConfig) -> BenchConfig:
+    """The config the sim user is built from: `TESTBENCH_SIM_*` when a key is
+    set, else the assistant's own provider (and its default model, unless
+    `TESTBENCH_SIM_MODEL` names one), so one configured endpoint serves both."""
+    if config.sim_api_key is not None:
+        return config
+    assistant = assistant_settings(config)
+    if assistant is None:
+        return config
+    update: dict[str, object] = {
+        "sim_base_url": assistant.base_url,
+        "sim_api_key": assistant.api_key,
+    }
+    if "sim_model" not in config.model_fields_set:
+        update["sim_model"] = assistant.models[0]
+    return config.model_copy(update=update)
+
+
 class AppInstance:
     """One launched pypsa-app process and where it listens."""
 

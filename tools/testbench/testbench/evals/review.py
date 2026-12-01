@@ -17,6 +17,7 @@ from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from testbench.client import TokenTotals
 from testbench.evals.outcome import Outcome, TurnRecord, read_turns
 from testbench.evals.personas import Persona, load_personas
 
@@ -244,6 +245,7 @@ class Review(ReviewDraft):
     rubric_version: str
     judge_model: str
     interview: str
+    usage: TokenTotals = Field(default_factory=TokenTotals)
 
 
 class Evidence(BaseModel):
@@ -474,6 +476,7 @@ class Judge:
             rubric_version=RUBRIC_VERSION,
             judge_model=self.model_name,
             interview=evidence.outcome.name,
+            usage=TokenTotals.from_usage(result.usage),
         )
 
 

@@ -180,6 +180,7 @@ async def list_sessions(
                 batch=member.batch if member else None,
                 interview=member.interview if member else None,
                 status=member.status if member else None,
+                eval=member is not None,
             )
         )
 

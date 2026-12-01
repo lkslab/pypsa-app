@@ -18,6 +18,9 @@ from pydantic import BaseModel, Field
 from testbench.evals.instance import (
     AppFingerprint,  # noqa: TC001 - pydantic needs it for the field below
 )
+from testbench.evals.pricing import (
+    ModelPrice,  # noqa: TC001 - pydantic needs it for the field below
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -26,6 +29,13 @@ if TYPE_CHECKING:
 
 _MANIFEST = "manifest.json"
 _INDEX = "index.html"
+
+
+class CommitDrift(BaseModel):
+    """The app commit moved mid-batch: the one pinned and the one seen."""
+
+    pinned: str
+    seen: str
 
 
 class BatchManifest(BaseModel):
@@ -40,6 +50,9 @@ class BatchManifest(BaseModel):
     study_workers: int = 1
     until: str = "bundle"
     launched: bool = False
+    aa: bool = False
+    token_cap: int | None = None
+    eur_cap: float | None = None
     app_repo: str | None = None
     app: AppFingerprint | None = None
     app_data_dir: str | None = None
@@ -52,6 +65,8 @@ class BatchManifest(BaseModel):
     testbench_version: str | None = None
     port_at_run: int | None = None
     console_port_at_run: int | None = None
+    prices: dict[str, ModelPrice] = Field(default_factory=dict)
+    commit_drift: CommitDrift | None = None
     gold_digest: str | None = None
     gold_model: str | None = None
 

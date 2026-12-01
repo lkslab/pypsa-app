@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING
 
 from testbench.batches import TrialRow
 from testbench.evals import digest
-from testbench.evals.digest import build, interval
+from testbench.evals import digest as digest_module
+from testbench.evals.digest import aa_split, interval
+from testbench.evals.gate import GateResult, regression_gate
 from testbench.evals.outcome import ExpectationResult
-from testbench.evals.report import BatchManifest
+from testbench.evals.report import BatchManifest, CommitDrift
 
 if TYPE_CHECKING:
     import pytest
@@ -26,6 +28,14 @@ def _manifest() -> BatchManifest:
         sim_model="sim-1",
         judge_model="judge-1",
         testbench_version="tb-1",
+    )
+
+
+def build(
+    manifest: BatchManifest, rows: list[TrialRow], gate: GateResult | None = None
+) -> str:
+    return digest_module.build(
+        manifest, rows, gate or regression_gate(rows, None, None)
     )
 
 
@@ -186,3 +196,82 @@ def test_shrink_step_three_cuts_the_table_with_a_marker_and_keeps_totals(
 def test_reused_rows_are_marked() -> None:
     text = build(_manifest(), [_row("a", reused=True)])
     assert "| a | capability | 1 | 1 |  | reused |" in text
+
+
+def test_head_names_the_unpriced_models_or_says_none() -> None:
+    from testbench.evals.pricing import ModelPrice
+
+    manifest = _manifest()
+    assert "unpriced: asst-1, sim-1, judge-1" in build(manifest, [_row("a")])
+
+    price = ModelPrice(input=1, output=1, cache_read=1, cache_write=1)
+    manifest.prices = {"asst-1": price, "sim-1": price}
+    assert "unpriced: judge-1" in build(manifest, [_row("a")])
+
+    manifest.prices["judge-1"] = price
+    assert "unpriced: none" in build(manifest, [_row("a")])
+
+
+def _aa_rows() -> list[TrialRow]:
+    # Odd trial indexes (half A) all pass, even ones (half B) split.
+    return [
+        _row("a", 0, passed=False),
+        _row("a", 1),
+        _row("a", 2),
+        _row("a", 3),
+        _row("b", 0, passed=False),
+        _row("b", 1),
+        _row("b", 2, passed=False),
+        _row("b", 3),
+        _row("b", 4, status="infra", passed=None),
+    ]
+
+
+def test_aa_split_assigns_odd_indexes_to_a_and_even_to_b() -> None:
+    split = aa_split(_aa_rows(), seed=1)
+    assert split is not None
+    assert (split.n_a, split.n_b) == (4, 4)
+    assert split.rate_a == 1.0
+    assert split.rate_b == 0.25
+    assert split.diff == 0.75
+
+
+def test_aa_split_interval_is_deterministic_for_a_seed() -> None:
+    first = aa_split(_aa_rows(), seed=7)
+    again = aa_split(_aa_rows(), seed=7)
+    assert first is not None
+    assert first == again
+    assert first.interval is not None
+    low, high = first.interval
+    assert low <= first.diff <= high
+
+
+def test_aa_split_is_none_without_counted_trials_in_both_halves() -> None:
+    assert aa_split([_row("a", 0)], seed=1) is None
+
+
+def test_build_adds_the_aa_section_only_for_an_aa_manifest() -> None:
+    manifest = _manifest()
+    assert "## A/A" not in build(manifest, _aa_rows())
+    manifest.aa = True
+    text = build(manifest, _aa_rows())
+    assert "## A/A" in text
+    assert "noise floor" in text
+    assert "half A" in text
+
+
+def test_gate_head_line_is_inert_or_names_the_share() -> None:
+    rows = [
+        _row("a", 0, tier="regression"),
+        _row("b", 0, tier="regression", passed=False),
+    ]
+    assert "gate: inert (k or threshold unset)" in build(_manifest(), rows)
+    text = build(_manifest(), rows, regression_gate(rows, 1, 0.8))
+    assert "gate: 1/2 cases pass^1 (50%) below threshold 80%: failed" in text
+
+
+def test_drift_head_line_names_both_commits() -> None:
+    manifest = _manifest()
+    assert "commit drift" not in build(manifest, [_row("a", 0)])
+    manifest.commit_drift = CommitDrift(pinned="abc123", seen="def456")
+    assert "commit drift: abc123 -> def456" in build(manifest, [_row("a", 0)])

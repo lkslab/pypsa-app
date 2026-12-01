@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from types import TracebackType
 
+    from pydantic_ai.usage import RunUsage
+
     from testbench.config import BenchConfig
 
 _OPEN_STATUSES = frozenset({"queued", "streaming"})
@@ -40,12 +42,26 @@ logger = logging.getLogger(__name__)
 
 
 class TokenTotals(BaseModel):
-    """Token usage for one turn, or a running batch total."""
+    """Token usage for one turn, or a running batch total.
+
+    `input` already includes the `cache_read` and `cache_write` tokens (the
+    pydantic-ai and app span convention); pricing and caps rely on it.
+    """
 
     input: int = 0
     output: int = 0
     cache_read: int = 0
     cache_write: int = 0
+
+    @classmethod
+    def from_usage(cls, usage: RunUsage) -> Self:
+        """The totals of a pydantic-ai run."""
+        return cls(
+            input=usage.input_tokens,
+            output=usage.output_tokens,
+            cache_read=usage.cache_read_tokens,
+            cache_write=usage.cache_write_tokens,
+        )
 
     def __add__(self, other: TokenTotals) -> TokenTotals:
         return TokenTotals(
@@ -573,6 +589,32 @@ class AppClient:
             )
             if not page or len(rows) >= body["meta"]["total"]:
                 return rows
+
+    async def has_admin(self) -> bool:
+        """Whether the account may use the admin routes, probed with one row."""
+        response = await self._client.get(
+            route("admin_sessions"), params={"offset": 0, "limit": 1}
+        )
+        if response.status_code in _NO_ADMIN_STATUSES:
+            return False
+        _raise_for_status(response)
+        return True
+
+    async def delete_project(self, project_id: UUID | str) -> None:
+        """Delete a project; one already gone is not an error."""
+        response = await self._client.delete(
+            route("project_delete", project_id=str(project_id))
+        )
+        if response.status_code != HTTPStatus.NOT_FOUND:
+            _raise_for_status(response)
+
+    async def admin_delete_session(self, session_id: UUID | str) -> None:
+        """Delete any user's session; one already gone is not an error."""
+        response = await self._client.delete(
+            route("admin_session_delete", session_id=str(session_id))
+        )
+        if response.status_code != HTTPStatus.NOT_FOUND:
+            _raise_for_status(response)
 
     async def _find_message(
         self, session_id: UUID, message_id: UUID
