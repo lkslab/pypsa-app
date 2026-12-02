@@ -86,7 +86,7 @@ function SessionGone({ projectId }: { projectId: string }) {
 }
 
 function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
-  const { agent, mode, deploymentMode, canConfigureModels } = useAuth()
+  const { agent, mode, modelManagement } = useAuth()
   const navigate = useNavigate()
   const setActiveSession = useActiveSessions((s) => s.setActiveSession)
   const startNewChat = useActiveSessions((s) => s.startNewChat)
@@ -120,7 +120,7 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
             <EmptyMedia variant="icon">
               <Settings />
             </EmptyMedia>
-            {canConfigureModels ? (
+            {modelManagement ? (
               <>
                 <EmptyTitle>Configure a model</EmptyTitle>
                 <EmptyDescription>Enable a model to start chatting.</EmptyDescription>
@@ -132,12 +132,12 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
               </>
             )}
           </EmptyHeader>
-          {canConfigureModels && (
+          {modelManagement && (
             <EmptyContent>
               <Button
                 size="sm"
                 onClick={() => {
-                  const target = modelsTarget(deploymentMode)
+                  const target = modelsTarget(modelManagement)
                   if (target.kind === "dialog") openSettings(target.section)
                   else navigate(target.to)
                 }}

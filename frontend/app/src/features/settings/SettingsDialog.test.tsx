@@ -10,7 +10,11 @@ import { renderApp, stubFetch, VERSION, type FetchStub } from "@/test/query-harn
 import { useLastSettingsSection } from "./sections"
 import "@/test/jsdom-shims"
 
-const LOCAL = { ...VERSION, mode: "local" as const, auth: { ...VERSION.auth, enabled: false } }
+const LOCAL = {
+  ...VERSION,
+  model_management: "settings_dialog" as const,
+  auth: { ...VERSION.auth, enabled: false },
+}
 const SERVER_AUTH = VERSION
 const SERVER_NO_AUTH = { ...VERSION, auth: { ...VERSION.auth, enabled: false } }
 
@@ -59,7 +63,7 @@ const currentSection = (dialog: HTMLElement) =>
   within(dialog).getByRole("button", { current: "page" }).textContent
 
 describe("SettingsDialog sections", () => {
-  it("lists General, Assistant model and About in local mode", async () => {
+  it("lists General, Assistant model and About without auth", async () => {
     await setup(LOCAL)
     expect(sectionLabels(await open())).toEqual(["General", "Assistant model", "About"])
   })
@@ -74,7 +78,23 @@ describe("SettingsDialog sections", () => {
     expect(sectionLabels(await open())).toEqual(["General", "About"])
   })
 
-  it("swaps the pane to the assistant model panel in local mode", async () => {
+  // The gates follow the capabilities, not the deployment mode.
+  it("lists Assistant model and Account on a server that manages models in the dialog", async () => {
+    await setup({ ...SERVER_AUTH, model_management: "settings_dialog" })
+    expect(sectionLabels(await open())).toEqual(["General", "Assistant model", "Account", "About"])
+  })
+
+  it("omits Assistant model in local mode when the user may not manage models", async () => {
+    await setup({ ...LOCAL, mode: "local", model_management: null })
+    expect(sectionLabels(await open())).toEqual(["General", "About"])
+  })
+
+  it("omits Assistant model when models are managed on the admin page", async () => {
+    await setup({ ...SERVER_AUTH, model_management: "admin_page" })
+    expect(sectionLabels(await open())).toEqual(["General", "Account", "About"])
+  })
+
+  it("swaps the pane to the assistant model panel when models are managed in the dialog", async () => {
     await setup(LOCAL)
     const dialog = await open()
     expect(within(dialog).getByRole("group", { name: "Theme" })).toBeInTheDocument()
@@ -91,7 +111,7 @@ describe("SettingsDialog sections", () => {
     expect(within(dialog).getByLabelText("Confirm new password")).toBeInTheDocument()
   })
 
-  it("never offers the assistant model panel in server mode", async () => {
+  it("never offers the assistant model panel without the settings-dialog capability", async () => {
     await setup(SERVER_NO_AUTH)
     const dialog = await open()
     expect(within(dialog).queryByRole("button", { name: "Assistant model" })).toBeNull()

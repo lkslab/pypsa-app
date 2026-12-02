@@ -13,8 +13,7 @@ import { ME, renderApp, stubFetch } from "@/test/query-harness"
 import { ModelPicker } from "./ModelPicker"
 
 let agentModels: string[] = []
-let canConfigureModels = false
-let deploymentMode: "local" | "server" = "server"
+let modelManagement: "admin_page" | "settings_dialog" | null = null
 
 let authMode: string | undefined
 
@@ -38,8 +37,11 @@ const renderPicker = async (props: Partial<React.ComponentProps<typeof ModelPick
     {
       stub,
       auth: {
-        version: { mode: deploymentMode, agent_models: agentModels },
-        me: { ...ME, role: canConfigureModels && deploymentMode === "server" ? "admin" : "member" },
+        version: {
+          agent_models: agentModels,
+          model_management: modelManagement,
+        },
+        me: ME,
       },
     },
   )
@@ -50,8 +52,7 @@ const renderPicker = async (props: Partial<React.ComponentProps<typeof ModelPick
 afterEach(() => {
   useDialogStore.setState({ open: null })
   agentModels = []
-  canConfigureModels = false
-  deploymentMode = "server"
+  modelManagement = null
 })
 
 describe("ModelPicker", () => {
@@ -139,8 +140,7 @@ describe("ModelPicker", () => {
 
   it("shows the Manage models… footer for an admin, linking to Admin > Models", async () => {
     agentModels = ["model-a", "model-b"]
-    canConfigureModels = true
-    deploymentMode = "server"
+    modelManagement = "admin_page"
     await renderPicker({ value: "model-a" })
 
     await userEvent.click(screen.getByRole("button"))
@@ -148,10 +148,9 @@ describe("ModelPicker", () => {
     expect(link).toHaveAttribute("href", "/admin/models")
   })
 
-  it("shows the footer in local mode since the local user is the admin", async () => {
+  it("shows the footer when models are managed in the settings dialog", async () => {
     agentModels = ["model-a", "model-b"]
-    canConfigureModels = true
-    deploymentMode = "local"
+    modelManagement = "settings_dialog"
     await renderPicker({ value: "model-a" })
 
     await userEvent.click(screen.getByRole("button"))
@@ -160,10 +159,9 @@ describe("ModelPicker", () => {
     expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })
   })
 
-  it("hides the footer for a non-admin on a server", async () => {
+  it("hides the footer when the user may not manage models", async () => {
     agentModels = ["model-a", "model-b"]
-    canConfigureModels = false
-    deploymentMode = "server"
+    modelManagement = null
     await renderPicker({ value: "model-a" })
 
     await userEvent.click(screen.getByRole("button"))

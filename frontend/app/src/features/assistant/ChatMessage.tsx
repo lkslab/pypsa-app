@@ -246,9 +246,8 @@ function TurnActions({
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(resetTimer.current), [])
 
-  const { deploymentMode } = useAuth()
-  const showFeedback =
-    view.role === "assistant" && view.status === "complete" && deploymentMode === "server"
+  const { feedbackInbox } = useAuth()
+  const showFeedback = view.role === "assistant" && view.status === "complete" && feedbackInbox
   const empty = !text && !usage && !view.createdAt && !showFeedback
 
   const copy = async () => {

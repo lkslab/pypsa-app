@@ -51,8 +51,7 @@ function pickedStem(source: { file: File } | { url: string }): string | undefine
  */
 export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"upload-network">) {
   const { file: initialFile, projectId } = request
-  const { deploymentMode } = useAuth()
-  const isLocal = deploymentMode === "local"
+  const { localFiles, authEnabled } = useAuth()
   const navigate = useNavigate()
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
@@ -96,7 +95,7 @@ export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"uplo
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Upload network</DialogTitle>
-          {isLocal && (
+          {localFiles && (
             <DialogDescription>
               Uploading copies the file into the project. To work on a file in place use Open from
               disk.
@@ -132,8 +131,8 @@ export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"uplo
               }}
             />
           </Field>
-          {/* Local mode has no sharing to speak of. */}
-          {!isLocal && (
+          {/* No sharing without auth. */}
+          {authEnabled && (
             <p className="text-xs text-muted-foreground">
               Uploaded networks are private until you share them.
             </p>

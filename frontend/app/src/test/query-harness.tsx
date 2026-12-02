@@ -129,6 +129,9 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
   runs_enabled: false,
   agent: "ready" as const,
   agent_models: [],
+  local_files: false,
+  feedback_inbox: true,
+  model_management: null,
   auth: {
     enabled: true,
     registration_enabled: false,

@@ -62,8 +62,6 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     api = APIRouter(dependencies=[Depends(rate_limit_default)])
     if settings.auth_enabled:
         api.include_router(auth.router, prefix=f"{API_V1_PREFIX}/auth", tags=["auth"])
-        # Local mode stores no feedback, so this router is server mode only.
-        api.include_router(feedback.router, prefix=API_V1_PREFIX, tags=["feedback"])
         if settings.oidc_enabled:
             api.include_router(
                 auth_oidc.router,
@@ -75,9 +73,11 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         api.include_router(
             admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"]
         )
+    if settings.feedback_inbox_enabled:
+        api.include_router(feedback.router, prefix=API_V1_PREFIX, tags=["feedback"])
     # Before the main projects router, whose /{project_id} would otherwise claim
     # /browse and answer a bad-UUID error.
-    if settings.is_local:
+    if settings.local_files_enabled:
         api.include_router(
             projects.local_router, prefix=f"{API_V1_PREFIX}/projects", tags=["projects"]
         )

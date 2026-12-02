@@ -49,8 +49,8 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
-  /** True in local mode, gates commands that need a real filesystem (e.g. Import project). */
-  isLocal?: boolean
+  /** Project files can be browsed from disk, gates commands that need a real filesystem (e.g. Import project). */
+  localFiles?: boolean
   /** False, or no active project, opens Upload network with no project so the dialog creates one instead of naming one the caller can't write to. */
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
@@ -115,8 +115,8 @@ export const commands: Command[] = [
     label: "Import project",
     group: "Create",
     icon: FolderOpen,
-    // The register endpoint only exists in local mode.
-    enabled: (c) => !!c.isLocal,
+    // The register endpoint only exists with local files.
+    enabled: (c) => !!c.localFiles,
     run: () => showDialog({ kind: "open-local" }),
   },
 

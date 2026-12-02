@@ -15,7 +15,8 @@ const TITLE_MAX = 80
 export interface IssueContext {
   route: string
   appVersion: string
-  mode: "local" | "server"
+  /** Free text for the report; "unknown" until /version has loaded. */
+  mode: string
   userAgent: string
   sessionId?: string | null
 }

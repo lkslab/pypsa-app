@@ -37,7 +37,7 @@ export function GeneralSection() {
   )
 }
 
-/** Only offered when a real session exists, since single-user mode has no password. */
+/** Only offered with a real session, since a deployment without auth has no password. */
 export function AccountSection() {
   const [current, setCurrent] = useState("")
   const [next, setNext] = useState("")
@@ -113,7 +113,7 @@ export function AccountSection() {
 }
 
 export function AboutSection() {
-  const { version, mode, user } = useAuth()
+  const { version, mode, user, authEnabled } = useAuth()
   return (
     <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm wrap-anywhere">
       <dt className="text-muted-foreground">App version</dt>
@@ -126,8 +126,8 @@ export function AboutSection() {
       <dd>{version?.runs_enabled ? "yes" : "no"}</dd>
       <dt className="text-muted-foreground">Session</dt>
       <dd>
-        {mode === "single-user"
-          ? "single-user mode (authentication disabled)"
+        {!authEnabled
+          ? "authentication disabled"
           : user
             ? `${user.username} (${humanize(user.role)}, ${humanize(user.status)})`
             : mode}

@@ -50,11 +50,11 @@ describe("shortNames", () => {
 })
 
 describe("modelsTarget", () => {
-  it("opens the Settings dialog at Assistant model in local mode, which has no Admin section", () => {
-    expect(modelsTarget("local")).toEqual({ kind: "dialog", section: "assistant-model" })
+  it("opens the Settings dialog at Assistant model when the settings dialog manages models", () => {
+    expect(modelsTarget("settings_dialog")).toEqual({ kind: "dialog", section: "assistant-model" })
   })
 
   it("links a server admin to the Admin > Models tab", () => {
-    expect(modelsTarget("server")).toEqual({ kind: "link", to: "/admin/models" })
+    expect(modelsTarget("admin_page")).toEqual({ kind: "link", to: "/admin/models" })
   })
 })

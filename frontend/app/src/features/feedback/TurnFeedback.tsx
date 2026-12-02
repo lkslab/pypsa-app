@@ -27,15 +27,15 @@ export function TurnFeedback({
   messageId: string
   rating: 1 | -1 | null | undefined
 }) {
-  const { deploymentMode } = useAuth()
+  const { feedbackInbox } = useAuth()
   const rate = useRateMessage(sessionId)
   const clear = useClearRating(sessionId)
   const [open, setOpen] = useState(false)
   const [tags, setTags] = useState<FeedbackTag[]>([])
   const [comment, setComment] = useState("")
 
-  // Hooks run unconditionally above. Only the render bails out in local mode.
-  if (deploymentMode !== "server") return null
+  // Hooks run unconditionally above. Only the render bails out without an inbox.
+  if (!feedbackInbox) return null
 
   // The optimistic mutation writes straight into the cached message list
   // (see queries/feedback.ts), so the `rating` prop is already the pressed

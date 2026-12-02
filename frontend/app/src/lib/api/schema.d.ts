@@ -6167,6 +6167,10 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
+            /** Feedback Inbox */
+            feedback_inbox: boolean;
+            /** Local Files */
+            local_files: boolean;
             /** Map Style Url */
             map_style_url: string;
             /** Map Style Url Dark */
@@ -6176,6 +6180,8 @@ export interface components {
              * @enum {string}
              */
             mode: "local" | "server";
+            /** Model Management */
+            model_management: ("admin_page" | "settings_dialog") | null;
             /** Pypsa Version */
             pypsa_version: string;
             /** Runs Enabled */

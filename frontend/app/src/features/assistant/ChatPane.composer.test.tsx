@@ -61,10 +61,17 @@ describe("ChatPane composer", () => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
 
     act(() => {
-      source().emit({ event: "message", message: userMessage("hi", { id: "u9" }) })
       source().emit({
         event: "message",
-        message: assistantMessage({ id: "m9", status: "queued", prompt_id: "u9" }),
+        message: userMessage("hi", { id: "u9" }),
+      })
+      source().emit({
+        event: "message",
+        message: assistantMessage({
+          id: "m9",
+          status: "queued",
+          prompt_id: "u9",
+        }),
       })
     })
     const stop = await screen.findByRole("button", { name: "Stop" })
@@ -154,7 +161,7 @@ describe("ChatPane composer", () => {
 
   describe("with no working model", () => {
     it("disables the composer and says so, linking an admin to the model settings", async () => {
-      setup({ agent: "unconfigured", role: "admin" })
+      setup({ agent: "unconfigured", modelManagement: "admin_page" })
 
       const box = await screen.findByPlaceholderText("No working model yet")
       expect(box).toBeDisabled()

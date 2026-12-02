@@ -13,6 +13,7 @@ import { useActiveSessions } from "@/features/assistant"
 import type { components } from "@/lib/api/schema"
 import {
   ME,
+  VERSION,
   renderApp,
   stubFetch,
   apiRequests,
@@ -108,7 +109,8 @@ function LocationProbe() {
 const setup = ({
   projects = [project],
   agent = "unconfigured" as "unconfigured" | "ready",
-  mode = "server" as "server" | "local",
+  localFiles = false,
+  authEnabled = true,
 } = {}) => {
   http.route("/api/v1/projects/", {
     data: projects,
@@ -138,7 +140,18 @@ const setup = ({
       <AppDialogs />
       <LocationProbe />
     </>,
-    { stub: http, route: "/projects", auth: { me: ME, version: { mode, agent } } },
+    {
+      stub: http,
+      route: "/projects",
+      auth: {
+        me: ME,
+        version: {
+          local_files: localFiles,
+          auth: { ...VERSION.auth, enabled: authEnabled },
+          agent,
+        },
+      },
+    },
   )
 }
 
@@ -250,40 +263,64 @@ describe("ProjectsListPage", () => {
 })
 
 /** A registered project is the user's own directory, so the list shows its path and warns if it disappears. */
-describe("ProjectsListPage in local mode", () => {
-  const registered = { ...project, name: "wf", path: "/home/ada/wf", path_missing: false }
+describe("ProjectsListPage with local files and no auth", () => {
+  const registered = {
+    ...project,
+    name: "wf",
+    path: "/home/ada/wf",
+    path_missing: false,
+  }
 
-  it("offers Import project, which server mode has no filesystem for", async () => {
-    setup({ mode: "local" })
+  it("offers Import project, which a deployment without local files has no filesystem for", async () => {
+    setup({ localFiles: true, authEnabled: false })
     expect(await screen.findByRole("button", { name: /^import project$/i })).toBeInTheDocument()
   })
 
-  it("keeps Import project off a server", async () => {
+  it("keeps Import project off without local files", async () => {
     setup()
     await screen.findByText("Nordics 2040")
     expect(screen.queryByRole("button", { name: /^import project$/i })).not.toBeInTheDocument()
   })
 
+  // The gates follow the capability, not the deployment mode.
+  it("offers Import project and the role column on a server with local files", async () => {
+    setup({ localFiles: true, authEnabled: true })
+    expect(await screen.findByRole("button", { name: /^import project$/i })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: /role/i })).toBeInTheDocument()
+    expect(screen.getByText(/share them as one/i)).toBeInTheDocument()
+  })
+
+  it("hides Import project but shows no roles when auth is off and local files are not offered", async () => {
+    setup({ localFiles: false, authEnabled: false })
+    await screen.findByText("Nordics 2040")
+    expect(screen.queryByRole("button", { name: /^import project$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: /role/i })).not.toBeInTheDocument()
+  })
+
   it("names the directory a registered project runs in", async () => {
-    setup({ mode: "local", projects: [registered] })
+    setup({ localFiles: true, authEnabled: false, projects: [registered] })
     expect(await screen.findByText("/home/ada/wf")).toBeInTheDocument()
     expect(screen.queryByText(/directory missing/i)).not.toBeInTheDocument()
   })
 
   it("flags a directory that has gone away", async () => {
-    setup({ mode: "local", projects: [{ ...registered, path_missing: true }] })
+    setup({
+      localFiles: true,
+      authEnabled: false,
+      projects: [{ ...registered, path_missing: true }],
+    })
     expect(await screen.findByText(/directory missing/i)).toBeInTheDocument()
   })
 
   it("carries no role badges, since there is no one to share with", async () => {
-    setup({ mode: "local", projects: [registered] })
+    setup({ localFiles: true, authEnabled: false, projects: [registered] })
     await screen.findByText("wf")
     expect(screen.queryByRole("columnheader", { name: /role/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/share them as one/i)).not.toBeInTheDocument()
   })
 
   it("offers a plain New project button with no split-button caret or clone dialog", async () => {
-    setup({ mode: "local", projects: [registered] })
+    setup({ localFiles: true, authEnabled: false, projects: [registered] })
     await screen.findByText("wf")
 
     expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()

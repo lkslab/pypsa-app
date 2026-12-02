@@ -64,7 +64,7 @@ export default function LoginPage() {
   useDocumentTitle("Sign in")
 
   if (setupRequired) return <Navigate to="/setup" replace />
-  if (mode === "authenticated" || mode === "single-user") return <Navigate to={next} replace />
+  if (mode === "authenticated") return <Navigate to={next} replace />
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()

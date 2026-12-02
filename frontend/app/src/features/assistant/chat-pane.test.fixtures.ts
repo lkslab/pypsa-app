@@ -106,7 +106,7 @@ export interface SetupOptions {
   runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
   fill?: boolean
-  role?: "admin" | "member"
+  modelManagement?: "admin_page" | "settings_dialog" | null
   agent?: "ready" | "unconfigured"
 }
 
@@ -146,11 +146,16 @@ export const setup = ({
   runs,
   agentModels = [],
   fill,
-  role,
+  modelManagement = null,
   agent = "ready",
 }: SetupOptions = {}) => {
-  http.route("/api/v1/version/", { ...VERSION, agent, agent_models: agentModels })
-  http.route("/api/v1/auth/me", role ? { ...ME, role } : ME)
+  http.route("/api/v1/version/", {
+    ...VERSION,
+    agent,
+    agent_models: agentModels,
+    model_management: modelManagement,
+  })
+  http.route("/api/v1/auth/me", ME)
   http.route(VIEW_PATH, session({ messages, ...viewFields }), 200)
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
   for (const run of runs ?? []) http.route(`/api/v1/runs/${run.id}`, run, 200)

@@ -331,11 +331,15 @@ describe("UploadNetworkDialog with no project", () => {
   })
 })
 
-/** Local mode uploads like a server; Open from disk is the in-place alternative. */
-describe("UploadNetworkDialog in local mode", () => {
+/** With local files the dialog uploads as before and adds Open from disk. */
+describe("UploadNetworkDialog with local files and no auth", () => {
   const setupLocal = () => {
     return setup({
-      version: { mode: "local", auth: { ...VERSION.auth, enabled: false }, runs_enabled: true },
+      version: {
+        local_files: true,
+        auth: { ...VERSION.auth, enabled: false },
+        runs_enabled: true,
+      },
     })
   }
 
@@ -354,7 +358,7 @@ describe("UploadNetworkDialog in local mode", () => {
     )
   })
 
-  it("says nothing about sharing, which local mode has no concept of", async () => {
+  it("says nothing about sharing, which a deployment without auth has no concept of", async () => {
     setupLocal()
     await userEvent.type(await screen.findByLabelText(/url to network file/i), "x")
     expect(screen.queryByText(/share/i)).not.toBeInTheDocument()

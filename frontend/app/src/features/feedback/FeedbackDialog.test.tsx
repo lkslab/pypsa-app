@@ -27,12 +27,18 @@ async function comment(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.paste(text)
 }
 
-function renderDialog(mode: "server" | "local" = "server", path = "/projects/p1") {
+function renderDialog(feedbackInbox = true, path = "/projects/p1") {
   http.route("/api/v1/feedback", { id: "f1" }, 200)
   return renderApp(<FeedbackDialog request={{ kind: "feedback" }} onOpenChange={() => {}} />, {
     stub: http,
     route: path,
-    auth: { version: { version: "2026.9.0", pypsa_version: "0.35", mode } },
+    auth: {
+      version: {
+        version: "2026.9.0",
+        pypsa_version: "0.35",
+        feedback_inbox: feedbackInbox,
+      },
+    },
   })
 }
 
@@ -48,13 +54,13 @@ afterEach(() => {
 
 // The dialog mounts the whole app harness, which can take seconds on a loaded runner.
 describe("FeedbackDialog", { timeout: 15_000 }, () => {
-  it("local mode: no Send button; the primary opens a github.com issues URL", async () => {
+  it("no inbox: no Send button; the primary opens a github.com issues URL", async () => {
     const openSpy = vi.fn()
     vi.stubGlobal("open", openSpy)
     const user = userEvent.setup()
-    renderDialog("local")
+    renderDialog(false)
 
-    // The dialog reads the deployment mode from the resolved version, so Send drops out once it lands.
+    // The dialog reads the inbox flag from the resolved version, so Send drops out once it lands.
     await waitFor(
       () => expect(screen.queryByRole("button", { name: "Send feedback" })).not.toBeInTheDocument(),
       SLOW_FIND,
@@ -70,9 +76,19 @@ describe("FeedbackDialog", { timeout: 15_000 }, () => {
     expect(url).toMatch(/^https:\/\/github\.com\/lkslab\/pypsa-app\/issues\/new/)
   })
 
-  it("server mode: Send POSTs /api/v1/feedback with kind, comment and context", async () => {
+  it("previews an unknown mode, not a server, while /version is pending", async () => {
+    http.route("/api/v1/version/", () => new Promise(() => {}), 200)
+    renderApp(<FeedbackDialog request={{ kind: "feedback" }} onOpenChange={() => {}} />, {
+      stub: http,
+    })
+
+    fireEvent.click(await screen.findByRole("button", { name: /Preview/ }, SLOW_FIND))
+    expect(await screen.findByText(/Mode unknown/)).toBeInTheDocument()
+  })
+
+  it("inbox: Send POSTs /api/v1/feedback with kind, comment and context", async () => {
     const user = userEvent.setup()
-    renderDialog("server", "/projects/p1/networks/n1")
+    renderDialog(true, "/projects/p1/networks/n1")
 
     await comment(user, "It crashed on load")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))
@@ -108,7 +124,7 @@ describe("FeedbackDialog", { timeout: 15_000 }, () => {
       },
     ])
     const user = userEvent.setup()
-    renderDialog("server", "/projects/p1/networks/n1")
+    renderDialog(true, "/projects/p1/networks/n1")
 
     await comment(user, "Session-scoped report")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))
@@ -125,7 +141,7 @@ describe("FeedbackDialog", { timeout: 15_000 }, () => {
     useTabStore.setState({ activeProjectId: null })
     useActiveSessions.setState({ activeSessions: { p1: "session-1234-5678" } })
     const user = userEvent.setup()
-    renderDialog("server", "/projects")
+    renderDialog(true, "/projects")
 
     await comment(user, "Off-project report")
     await user.click(screen.getByRole("button", { name: "Send feedback" }))
@@ -152,7 +168,7 @@ describe("FeedbackDialog", { timeout: 15_000 }, () => {
       },
     ])
     const user = userEvent.setup()
-    renderDialog("server", "/projects/p1/networks/n1")
+    renderDialog(true, "/projects/p1/networks/n1")
 
     await user.click(screen.getByRole("checkbox", { name: "Include page and browser details" }))
     await comment(user, "Private report")
@@ -170,12 +186,12 @@ describe("FeedbackDialog", { timeout: 15_000 }, () => {
   it("a 9000-character comment routes through the clipboard and opens the bare template URL", async () => {
     const openSpy = vi.fn()
     vi.stubGlobal("open", openSpy)
-    renderDialog("server")
+    renderDialog()
     const { writeText } = stubClipboard()
 
     const textarea = screen.getByRole("textbox")
     fireEvent.change(textarea, { target: { value: "x".repeat(9000) } })
-    fireEvent.click(screen.getByRole("button", { name: "GitHub issue instead" }))
+    fireEvent.click(await screen.findByRole("button", { name: "GitHub issue instead" }, SLOW_FIND))
 
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1), SLOW_FIND)
     expect(openSpy).toHaveBeenCalledTimes(1)

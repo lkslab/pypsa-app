@@ -22,7 +22,7 @@ export function RunMetaLine({
   run: RunResponse
   projectName: string | undefined
 }) {
-  const { deploymentMode } = useAuth()
+  const { authEnabled } = useAuth()
   const setActiveSession = useActiveSessions((s) => s.setActiveSession)
   const terminal = isTerminalRun(run.status)
 
@@ -87,9 +87,8 @@ export function RunMetaLine({
           {run.configfile}
         </Dotted>
       )}
-      {/* The project decides the role, so there is nothing to set here. Local
-          mode has no role concept at all. */}
-      {deploymentMode !== "local" && projectName && (
+      {/* Without auth there are no roles. */}
+      {authEnabled && projectName && (
         <Dotted>
           {ROLE_LABEL[run.effective_role]} via {projectName}
         </Dotted>

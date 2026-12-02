@@ -31,7 +31,7 @@ export default function RegisterPage() {
   // anonymous visit to /login before it ever saw this page.
   if (mode === "loading" || mode === "error") return null
   if (setupRequired) return <Navigate to="/setup" replace />
-  if (mode === "authenticated" || mode === "single-user") return <Navigate to="/" replace />
+  if (mode === "authenticated") return <Navigate to="/" replace />
   // Registration can be off even when auth is on; the route stays, the form does not.
   if (!registrationEnabled) return <Navigate to="/login" replace />
 

@@ -2,7 +2,7 @@
  * The "Send feedback" dialog, reached from the sidebar footer in every mode.
  * Assembles its own context (route, app version, deployment mode, browser,
  * and the active chat session, if any). Send posts to /api/v1/feedback in
- * server mode. Local mode has no inbox, so its primary opens a GitHub issue.
+ * with a feedback inbox. Without one, its primary opens a GitHub issue.
  */
 import { useState, type FormEvent } from "react"
 import { ChevronDown, ExternalLink, Loader2 } from "lucide-react"
@@ -63,7 +63,7 @@ function browserName(userAgent: string): string {
 
 export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
   const { pathname: route } = useLocation()
-  const { deploymentMode: mode, version } = useAuth()
+  const { feedbackInbox, version } = useAuth()
   const activeProjectId = useProjectId()
   const sessionId = useProjectSessions(activeProjectId).activeId ?? undefined
   const [kind, setKind] = useState<ReportKind>("bug")
@@ -72,7 +72,8 @@ export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
   const [diagnostics, setDiagnostics] = useState(true)
   const [preview, setPreview] = useState(false)
   const send = useSendFeedback()
-  const server = mode === "server"
+  const server = feedbackInbox
+  const mode = version?.mode ?? "unknown"
 
   const appVersion = version?.version ?? "unknown"
   const userAgent = diagnostics ? navigator.userAgent : ""
@@ -85,10 +86,11 @@ export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
     userAgent,
     sessionId: shownSession,
   }
-  const apiContext = {
+  // The inbox flag comes from /version, which is loaded by the time this is sent.
+  const apiContext = version && {
     route: shownRoute,
     app_version: appVersion,
-    mode,
+    mode: version.mode,
     user_agent: userAgent,
     ...(shownSession ? { session_id: shownSession } : {}),
   }
@@ -110,7 +112,7 @@ export function FeedbackDialog({ onOpenChange }: DialogProps<"feedback">) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!valid) return
-    if (!server) {
+    if (!server || !apiContext) {
       openIssue()
       onOpenChange(false)
       reset()

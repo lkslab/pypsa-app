@@ -1,6 +1,6 @@
 /**
  * The session gate. Mode is driven by /version's auth capabilities first, then
- * /auth/me: an explicit auth.enabled:false is single-user, setup pending funnels
+ * /auth/me: an explicit auth.enabled:false is authenticated with no user, setup pending funnels
  * to /setup, and otherwise /auth/me answers 200 (authenticated) or 401
  * (anonymous). Anything else is "error" rather than a splash that spins forever.
  */
@@ -11,13 +11,16 @@ import { ME, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useAuth } from "./auth"
 
 function Probe() {
-  const { mode, setupRequired, registrationEnabled, agent } = useAuth()
+  const { mode, setupRequired, registrationEnabled, agent, authEnabled, user } = useAuth()
   return (
     <>
       <span data-testid="mode">
         {mode}:{String(setupRequired)}:{String(registrationEnabled)}
       </span>
       <span data-testid="agent">{agent}</span>
+      <span data-testid="auth-off">
+        {String(authEnabled)}:{String(user)}
+      </span>
     </>
   )
 }
@@ -74,17 +77,18 @@ describe("AuthProvider mode", () => {
     await waitFor(() => expect(mode()).toBe("authenticated:false:false"))
   })
 
-  it("treats disabled auth as single-user", async () => {
+  it("treats disabled auth as authenticated with auth off", async () => {
     http.route(
       "/api/v1/version/",
       versionWith({ enabled: false, registration_enabled: false, setup_required: false }),
       200,
     )
     const mode = renderAuth()
-    await waitFor(() => expect(mode()).toBe("single-user:false:false"))
+    await waitFor(() => expect(mode()).toBe("authenticated:false:false"))
+    expect(screen.getByTestId("auth-off").textContent).toBe("false:null")
   })
 
-  it("never reads /auth/me in single-user mode, even when it would 404", async () => {
+  it("never reads /auth/me with auth disabled, even when it would 404", async () => {
     http.route(
       "/api/v1/version/",
       versionWith({ enabled: false, registration_enabled: false, setup_required: false }),
@@ -92,7 +96,7 @@ describe("AuthProvider mode", () => {
     )
     http.route("/api/v1/auth/me", { detail: "Not Found" }, 404)
     const mode = renderAuth()
-    await waitFor(() => expect(mode()).toBe("single-user:false:false"))
+    await waitFor(() => expect(mode()).toBe("authenticated:false:false"))
     expect(http.requests.filter((r) => r.path === "/api/v1/auth/me")).toEqual([])
   })
 
@@ -209,6 +213,43 @@ describe("AuthProvider capabilities", () => {
     http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     const capabilities = renderCapabilities()
     await waitFor(() => expect(capabilities()).toBe("true:false:null"))
+  })
+})
+
+describe("AuthProvider server capabilities", () => {
+  function Flags() {
+    const { authEnabled, localFiles, feedbackInbox, modelManagement, canConfigureModels } =
+      useAuth()
+    return (
+      <span data-testid="flags">
+        {[authEnabled, localFiles, feedbackInbox, modelManagement, canConfigureModels]
+          .map(String)
+          .join(":")}
+      </span>
+    )
+  }
+  const flags = () => screen.getByTestId("flags").textContent
+
+  it("maps the version payload onto the capability fields", async () => {
+    http.route(
+      "/api/v1/version/",
+      {
+        ...versionWith({ enabled: false }),
+        local_files: true,
+        feedback_inbox: false,
+        model_management: "settings_dialog",
+      },
+      200,
+    )
+    renderApp(<Flags />, { stub: http })
+    await waitFor(() => expect(flags()).toBe("false:true:false:settings_dialog:true"))
+  })
+
+  it("carries no capabilities when the payload omits them", async () => {
+    http.route("/api/v1/version/", versionWith({ enabled: true, setup_required: false }), 200)
+    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
+    renderApp(<Flags />, { stub: http })
+    await waitFor(() => expect(flags()).toBe("true:false:false:null:false"))
   })
 })
 

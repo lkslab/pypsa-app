@@ -13,23 +13,27 @@ import { agentKeys } from "@/lib/api/queries"
 import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { TurnFeedback } from "./TurnFeedback"
 
-type Mode = "server" | "local"
-
 let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
 })
 
-const mount = (ui: ReactElement, mode: Mode) => {
+/** Renders under the routed capabilities and waits for the thumbs when the inbox is on. */
+const mount = async (ui: ReactElement, feedbackInbox: boolean) => {
   if (!http.hasRoute(FEEDBACK_PATH)) http.route(FEEDBACK_PATH, { message: "ok" }, 200)
-  return renderApp(ui, { stub: http, auth: { version: { mode } } })
+  const view = renderApp(ui, {
+    stub: http,
+    auth: { version: { feedback_inbox: feedbackInbox } },
+  })
+  if (feedbackInbox) await screen.findByRole("button", { name: "Good answer" })
+  return view
 }
 
 const FEEDBACK_PATH = "/api/v1/agent/sessions/s1/messages/m1/feedback"
 
-function renderThumbs(rating: 1 | -1 | null | undefined = null, mode: Mode = "server") {
-  return mount(<TurnFeedback sessionId="s1" messageId="m1" rating={rating} />, mode)
+function renderThumbs(rating: 1 | -1 | null | undefined = null, feedbackInbox = true) {
+  return mount(<TurnFeedback sessionId="s1" messageId="m1" rating={rating} />, feedbackInbox)
 }
 
 function agentMessage(rating: 1 | -1 | null): AgentMessageResponse {
@@ -87,8 +91,8 @@ function Harness({ initialRating }: { initialRating: 1 | -1 | null }) {
   return <TurnFeedback sessionId="s1" messageId="m1" rating={rating} />
 }
 
-function renderThumbsWithCache(initialRating: 1 | -1 | null, mode: Mode = "server") {
-  return mount(<Harness initialRating={initialRating} />, mode)
+function renderThumbsWithCache(initialRating: 1 | -1 | null) {
+  return mount(<Harness initialRating={initialRating} />, true)
 }
 
 afterEach(() => {
@@ -96,10 +100,10 @@ afterEach(() => {
 })
 
 describe("TurnFeedback", () => {
-  it("renders nothing in local mode", async () => {
-    renderThumbs(null, "local")
+  it("renders nothing without a feedback inbox", async () => {
+    await renderThumbs(null, false)
 
-    // Mode comes from the resolved version, so the thumbs drop out once it lands.
+    // The inbox flag comes from the resolved version, so the thumbs drop out once it lands.
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument(),
     )
@@ -107,7 +111,7 @@ describe("TurnFeedback", () => {
   })
 
   it("issues one PUT for thumbs up and the optimistic cache write shows the pressed state", async () => {
-    renderThumbsWithCache(null)
+    await renderThumbsWithCache(null)
 
     const up = screen.getByRole("button", { name: "Good answer" })
     expect(up).toHaveAttribute("aria-pressed", "false")
@@ -129,7 +133,7 @@ describe("TurnFeedback", () => {
       fail = () => resolve({ detail: "nope" })
     })
     http.route(FEEDBACK_PATH, () => held, 500)
-    renderThumbsWithCache(null)
+    await renderThumbsWithCache(null)
 
     const up = screen.getByRole("button", { name: "Good answer" })
     fireEvent.click(up)
@@ -142,7 +146,7 @@ describe("TurnFeedback", () => {
 
   it("opens the thumbs-down popover with chips, a comment box and the sharing note", async () => {
     const user = userEvent.setup()
-    renderThumbs()
+    await renderThumbs()
 
     await user.click(screen.getByRole("button", { name: "Bad answer" }))
 
@@ -154,7 +158,7 @@ describe("TurnFeedback", () => {
 
   it("thumbs down: selecting two chips and typing a comment PUTs rating -1 with both tags", async () => {
     const user = userEvent.setup()
-    renderThumbs()
+    await renderThumbs()
 
     await user.click(screen.getByRole("button", { name: "Bad answer" }))
     await user.click(screen.getByRole("button", { name: "Not factual" }))
@@ -173,7 +177,7 @@ describe("TurnFeedback", () => {
   })
 
   it("clicking a filled thumb issues a DELETE and the optimistic cache write clears aria-pressed", async () => {
-    renderThumbsWithCache(1)
+    await renderThumbsWithCache(1)
 
     const up = screen.getByRole("button", { name: "Good answer" })
     expect(up).toHaveAttribute("aria-pressed", "true")
@@ -187,7 +191,7 @@ describe("TurnFeedback", () => {
 
   it("clicking a filled thumbs-down clears it instead of reopening the popover", async () => {
     const user = userEvent.setup()
-    renderThumbs(-1)
+    await renderThumbs(-1)
 
     const down = screen.getByRole("button", { name: "Bad answer" })
     expect(down).toHaveAttribute("aria-pressed", "true")

@@ -50,7 +50,7 @@ export function ModelPicker({
   onChange: (model: string) => void
   className?: string
 }) {
-  const { agentModels, canConfigureModels, deploymentMode } = useAuth()
+  const { agentModels, modelManagement } = useAuth()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
 
@@ -67,8 +67,7 @@ export function ModelPicker({
     )
   }
 
-  const showFooter = canConfigureModels
-  const target = modelsTarget(deploymentMode)
+  const target = modelManagement ? modelsTarget(modelManagement) : null
   const filtered = filterModels(agentModels, names, query)
 
   return (
@@ -120,7 +119,7 @@ export function ModelPicker({
             })}
           </CommandList>
         </Command>
-        {showFooter &&
+        {target &&
           (target.kind === "dialog" ? (
             <button
               type="button"
