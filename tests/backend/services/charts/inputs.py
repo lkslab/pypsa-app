@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import xarray as xr
 
-from pypsa_app.backend.services.charts.definition import bound_files, parse_definition
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.registry import render_definition
+from tests.backend.services.charts.helpers import bound_over
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -96,5 +97,4 @@ def render_file_chart(
     if facet is not None:
         raw["facet"] = facet
     definition = parse_definition(raw)
-    ids = bound_files(definition)
-    return render_definition(definition, [files[i] for i in ids], ids)
+    return render_definition(definition, bound_over("files", dict(files)))

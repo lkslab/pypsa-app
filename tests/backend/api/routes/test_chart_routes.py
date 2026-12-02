@@ -273,7 +273,7 @@ def test_render_chart_response_422s_a_facet_on_a_heatmap() -> None:
         facet="carrier",
     )
     with pytest.raises(UnprocessableError) as exc:
-        render_chart_response(None, definition)  # type: ignore[arg-type]
+        render_chart_response(None, None, definition)  # type: ignore[arg-type]
     assert exc.value.status_code == 422
     assert "draws no facets" in exc.value.detail
 

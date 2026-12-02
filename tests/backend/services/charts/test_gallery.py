@@ -37,6 +37,7 @@ from tests.backend.services.charts.gallery_cases import (
     GalleryCase,
     gallery_params,
 )
+from tests.backend.services.charts.helpers import bound_over
 from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
@@ -69,7 +70,7 @@ def file_response(case: GalleryCase, workdir: Path) -> ChartRenderResponse:
     }
     definition = parse_definition(raw)
     payload = render_definition(
-        definition, [workdir / name for name in case.files], list(case.files)
+        definition, bound_over("files", {name: workdir / name for name in case.files})
     )
     return chart_response(definition, payload, [])
 
@@ -90,7 +91,9 @@ def gallery_response(case: GalleryCase, fixture: Fixture) -> ChartRenderResponse
         **case.extras,
     }
     definition = parse_definition(raw)
-    payload = render_definition(definition, fixture.records, ids)
+    payload = render_definition(
+        definition, bound_over("records", dict(zip(ids, fixture.records, strict=True)))
+    )
     networks = [
         ChartNetwork(id=i, name=f"Network {letter.upper()}")
         for i, letter in zip(ids, letters, strict=True)

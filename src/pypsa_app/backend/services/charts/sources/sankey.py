@@ -25,8 +25,9 @@ from pypsa_app.backend.services.charts.quantity import format_quantity
 from recordstats import COMPONENTS, is_mass_unit, open_record
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
+
+    from pypsa_app.backend.services.charts.bind import Bound
 
 _STORAGE = ("Store", "StorageUnit")
 _LINK = ("Link", "Process")
@@ -220,14 +221,12 @@ class SankeySource:
     """Energy balance of one network as a sankey."""
 
     name: Final = "sankey"
+    binds: Final = "records"
 
-    def render(
-        self,
-        definition: SankeyChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],
-    ) -> ChartPayload:
+    def render(self, definition: SankeyChart, bound: Bound) -> ChartPayload:
         """Compute the balance, build the edges and return them as the sankey."""
+        network_ids = list(bound.locals)
+        records = list(bound.locals.values())
         params = definition.query
         mass = _mass_bus_carriers(records[0])
         rows: list[tuple[str, str, str, float]] = []

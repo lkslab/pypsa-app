@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartNetwork,
@@ -25,38 +24,31 @@ from pypsa_app.backend.schemas.charts import (
     TableData,
     TreeData,
     TreeNode,
-    is_file_bound,
 )
 from pypsa_app.backend.schemas.directive import chart_directive
-from pypsa_app.backend.services.charts.cache import (
-    cached_file_payload,
-    cached_payload,
-)
+from pypsa_app.backend.services.charts.bind import bind, materialize, materialize_now
+from pypsa_app.backend.services.charts.cache import cached_payload
 from pypsa_app.backend.services.charts.definition import (
-    bound_files,
     compare_refusals,
     parse_definition,
 )
-from pypsa_app.backend.services.charts.inputs.resolve import resolve_inputs
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.titles import default_title
-from pypsa_app.backend.services.networks.records import network_name, optional_network
+from pypsa_app.backend.services.networks.records import network_name
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
-
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.charts import ChartDefinition, ChartPayload
-    from pypsa_app.backend.services.charts.inputs.resolve import InputFile
+    from pypsa_app.backend.services.charts.bind import Bound
 
 __all__ = [
     "cache_dump",
     "chart_lint",
     "chart_response",
+    "render_bound",
     "render_cached",
     "render_chart_request",
     "render_chart_response",
@@ -164,65 +156,35 @@ def chart_lint(definition: ChartDefinition, payload: ChartPayload) -> ChartLint:
     )
 
 
-def resolve_records(
-    project: Project, definition: ChartDefinition
-) -> tuple[list[str], list[Path]]:
-    """The definition's canonical network paths and their record directories.
-
-    404 naming the path when a network is no record in the project, 422 for the
-    same record named twice.
-    """
-    if is_file_bound(definition):
-        msg = "A file-bound chart draws input files, not networks"
-        raise UnprocessableError(msg)
-    paths = [PurePosixPath(p).as_posix() for p in definition.networks]
-    records: list[Path] = []
-    for path in paths:
-        record = optional_network(project, path)
-        if record is None:
-            msg = f"Network {path} not found"
-            raise NotFoundError(msg)
-        records.append(record)
-    if len(set(records)) != len(records):
-        dup = next(
-            path
-            for path, record in zip(paths, records, strict=True)
-            if records.count(record) > 1
-        )
-        msg = f"duplicate network {dup} in the chart's networks"
-        raise UnprocessableError(msg)
-    return paths, records
-
-
-def render_cached(
-    definition: ChartDefinition, records: Sequence[Path], network_ids: Sequence[str]
-) -> ChartPayload:
-    """`render_definition` through the cache, keyed on `cache_dump(definition)`."""
+def render_cached(definition: ChartDefinition, bound: Bound) -> ChartPayload:
+    """`render_definition` over `bound` through the cache, keyed on `bound.version`."""
     return cached_payload(
         cache_dump(definition),
-        records,
-        lambda: render_definition(definition, records, network_ids),
+        bound.version,
+        lambda: render_definition(definition, bound),
     )
 
 
-def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart:
+def render_bound(definition: ChartDefinition, bound: Bound) -> RenderedChart:
     """The definition's payload and its networks' current names.
 
-    Names are read after the cache, so a rename never serves a stale one.
+    Names are read after the cache, so a rename never serves a stale one. A
+    file-bound chart carries no networks.
     """
-    paths, records = resolve_records(project, definition)
-    payload = render_cached(definition, records, paths)
-    return RenderedChart(
-        definition=definition,
-        payload=payload,
-        networks=[
+    payload = render_cached(definition, bound)
+    networks = (
+        [
             ChartNetwork(
                 id=path,
-                name=member_label(definition, path) or network_name(record, path),
+                name=member_label(definition, path)
+                or network_name(bound.locals[path], path),
             )
-            for path, record in zip(paths, records, strict=True)
-        ],
+            for path in bound.paths
+        ]
+        if bound.binds == "records"
+        else []
     )
+    return RenderedChart(definition=definition, payload=payload, networks=networks)
 
 
 def member_label(definition: ChartDefinition, path: str) -> str | None:
@@ -261,41 +223,29 @@ def chart_response(
 
 
 def render_chart_response(
-    project: Project, definition: ChartDefinition
+    db: Session, project: Project, definition: ChartDefinition
 ) -> ChartRenderResponse:
-    """`definition` drawn over the project's networks, with title and lint.
+    """`definition` drawn over what it binds, with title and lint.
 
-    The one validation point: the facet rules run here, whether the definition
-    came through the route's body or the agent's tool arguments.
+    Network charts only: a file-bound definition is a 422. The one
+    validation point: the facet rules run here, whether the definition came through
+    the route's body or the agent's tool arguments.
     """
     checked = parse_definition(definition)
-    rendered = render_chart(project, checked)
+    bound = materialize_now(project, bind(db, project, checked))
+    rendered = render_bound(checked, bound)
     return chart_response(rendered.definition, rendered.payload, rendered.networks)
-
-
-def _render_files(
-    definition: ChartDefinition, files: Sequence[InputFile]
-) -> ChartRenderResponse:
-    payload = cached_file_payload(
-        cache_dump(definition),
-        files,
-        lambda: render_definition(
-            definition, [f.local for f in files], [f.path for f in files]
-        ),
-    )
-    return chart_response(definition, payload, [])
 
 
 async def render_chart_request(
     db: Session, project: Project, definition: ChartDefinition
 ) -> ChartRenderResponse:
-    """`render_chart_response` for either kind of definition, off the event loop.
+    """`definition` drawn off the event loop, fetching files through the door.
 
-    A file-bound definition resolves its files through the door first, so a file the
-    hub cannot serve raises the door's `FileStateError`.
+    A file the hub cannot serve raises the door's `FileStateError`.
     """
     checked = parse_definition(definition)
-    if not is_file_bound(checked):
-        return await asyncio.to_thread(render_chart_response, project, checked)
-    files = await resolve_inputs(db, project, bound_files(checked))
-    return await asyncio.to_thread(_render_files, checked, files)
+    bound = await asyncio.to_thread(bind, db, project, checked)
+    bound = await materialize(db, project, bound)
+    rendered = await asyncio.to_thread(render_bound, checked, bound)
+    return chart_response(rendered.definition, rendered.payload, rendered.networks)

@@ -38,8 +38,8 @@ from recordstats import METRICS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
+    from pypsa_app.backend.services.charts.bind import Bound
     from pypsa_app.backend.services.charts.sources.compare_measure import (
         Measured,
         Time,
@@ -79,14 +79,12 @@ class CompareSource:
     """One metric measured in every member, drawn in one of the compare forms."""
 
     name: Final = "compare"
+    binds: Final = "records"
 
-    def render(
-        self,
-        definition: CompareChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],
-    ) -> ChartPayload:
+    def render(self, definition: CompareChart, bound: Bound) -> ChartPayload:
         """Measure the members and lay them out as the definition's form."""
+        network_ids = list(bound.locals)
+        records = list(bound.locals.values())
         query = definition.query
         members = members_of(records, network_ids, query.period)
         if definition.facet == "horizon" and any(m.horizon is None for m in members):

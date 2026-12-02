@@ -6,17 +6,24 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.services.charts.bind import Bound
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.registry import render_definition
 from recordstats import StatisticsFrame, StatisticsQuery
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     import pandas as pd
 
     from pypsa_app.backend.schemas.charts import ChartPayload
+    from pypsa_app.backend.services.charts.source import Binds
+
+
+def bound_over(binds: Binds, locals: Mapping[str, Path]) -> Bound:  # noqa: A002
+    """A `Bound` over `locals`: paths from the keys, version empty."""
+    return Bound(binds, tuple(locals), "", dict(locals))
 
 
 def render_payload(
@@ -43,7 +50,10 @@ def render_payload(
         raw["fold"] = fold
     if marks is not None:
         raw["marks"] = marks
-    return render_definition(parse_definition(raw), records, network_ids)
+    return render_definition(
+        parse_definition(raw),
+        bound_over("records", dict(zip(network_ids, records, strict=True))),
+    )
 
 
 def synthetic(

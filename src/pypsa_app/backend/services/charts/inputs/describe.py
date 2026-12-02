@@ -36,7 +36,7 @@ from pypsa_app.backend.services.charts.inputs.readers import (
     read_frame,
     read_vector,
 )
-from pypsa_app.backend.services.charts.inputs.resolve import resolve_inputs
+from pypsa_app.backend.services.projects.workdir import workdir_file
 
 if TYPE_CHECKING:
     import rasterio
@@ -180,5 +180,5 @@ async def describe_input(db: Session, project: Project, path: str) -> FileDescri
     suffix = Path(path).suffix.lower()
     if suffix not in _SUFFIXES:
         raise UnprocessableError(_UNSUPPORTED.format(path))
-    (resolved,) = await resolve_inputs(db, project, [path])
-    return await asyncio.to_thread(describe_path, resolved.local, suffix)
+    local = await workdir_file(db, project, path)
+    return await asyncio.to_thread(describe_path, local, suffix)

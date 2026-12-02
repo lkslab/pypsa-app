@@ -24,8 +24,7 @@ from pypsa_app.backend.services.map.catalog import BRANCH_COMPONENTS, statistic_
 from recordstats import open_record
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
+    from pypsa_app.backend.services.charts.bind import Bound
 
 
 def _pie(bus: str, lon: float, lat: float, capacity: dict[str, float]) -> GeoPie | None:
@@ -44,14 +43,11 @@ class CapacityMapSource:
     """Capacity of one network as pies on a map."""
 
     name: Final = "capacity_map"
+    binds: Final = "records"
 
-    def render(
-        self,
-        definition: CapacityMapChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],  # noqa: ARG002
-    ) -> ChartPayload:
+    def render(self, definition: CapacityMapChart, bound: Bound) -> ChartPayload:
         """Compute the capacity by (bus, carrier), place the buses, slice the pies."""
+        records = list(bound.locals.values())
         params = definition.query
         with open_record(records[0]) as reader:
             reader.require_flat()

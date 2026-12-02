@@ -21,7 +21,6 @@ from pypsa_app.backend.schemas.chart_inputs import (
 )
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
-    FILE_VARIANTS,
     MAX_MEMBERS,
     MAX_NETWORKS,
     ChartLint,
@@ -282,7 +281,7 @@ def test_catalog_lists_every_variant_in_order_with_its_forms_and_bound() -> None
         heading, *forms = block.splitlines()
         assert heading.startswith(f"{source_of(variant)}: ")
         assert variant.DESCRIPTION in heading
-        field = "files" if variant in FILE_VARIANTS else "networks"
+        field = "files" if "files" in variant.model_fields else "networks"
         noun = "file" if field == "files" else "network"
         bound = variant.model_fields[field].metadata[-1].max_length
         verb = "binds" if field == "files" else "draws"

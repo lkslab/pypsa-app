@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import shutil
 import uuid
 from typing import TYPE_CHECKING
 
@@ -20,16 +22,17 @@ from pypsa_app.backend.schemas.boards import (
 )
 from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.boards.merge import fingerprint
+from pypsa_app.backend.services.charts.bind import bind, materialize
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.workdir.paths import project_dir
-from pypsa_app.backend.workdir.record import record_version
-from tests.support.door import add_live_run
+from tests.support.door import add_live_run, index_remote
 from tests.support.networks import (
     add_project_record,
     add_record_network,
     example_network,
     solved,
+    stamp_record,
 )
 from tests.support.users import add_project, admin_user, editor_access
 from tests.support.workdir import put_file
@@ -37,9 +40,11 @@ from tests.support.workdir import put_file
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.models import Project
     from pypsa_app.backend.schemas.boards import Board, BoardFigure
     from pypsa_app.backend.schemas.charts import ChartDefinition
     from pypsa_app.backend.services.access.policy import Access
+    from tests.support.fakes.compute import FakeComputeBackend
     from tests.support.networks import RecordedNetwork
 
 
@@ -116,8 +121,40 @@ def test_a_catalogue_only_board_comes_back_in_catalogue_order(scope: Scope) -> N
     assert scope.rows() == []
 
 
-def test_the_board_carries_the_record_version(scope: Scope) -> None:
-    assert scope.board().version == record_version(scope.record.record_dir)
+def test_the_network_board_version_follows_its_record(scope: Scope) -> None:
+    before = scope.board().version
+    assert scope.board().version == before
+
+    stamp_record(
+        scope.editor.project,
+        scope.path,
+        name="rewritten",
+        network=solved(example_network("ac_dc_meshed")),
+    )
+
+    assert scope.board().version != before
+
+
+def test_a_placed_entry_whose_network_was_deleted_still_reads(
+    scope: Scope, db: Session
+) -> None:
+    other = "networks/other.record"
+    stamp_record(
+        scope.editor.project,
+        other,
+        name="other",
+        network=solved(example_network("ac_dc_meshed")),
+    )
+    scope.place(PlaceDefinition(definition=variant(scope)))
+    row = scope.rows()[0]
+    row.definition = {**row.definition, "networks": [other]}
+    db.commit()
+    before = scope.board().version
+    shutil.rmtree(project_dir(scope.editor.project) / other)
+
+    after = scope.board()
+
+    assert after.version != before
 
 
 def test_skipped_entries_list_unsolved_first(db: Session) -> None:
@@ -459,20 +496,49 @@ def test_remove_deletes_the_row_and_restore_is_a_404(run_scope: RunScope) -> Non
         )
 
 
-def test_the_run_version_follows_a_bound_files_size_and_mtime(
-    run_scope: RunScope,
-) -> None:
+def test_the_run_version_follows_a_bound_file_bytes(run_scope: RunScope) -> None:
     path = put_file(run_scope.project, "data/a.csv", b"one")
     run_scope.place(PlaceDefinition(definition=grid("data/a.csv")))
     before = run_scope.board().version
     assert run_scope.board().version == before
 
-    path.write_bytes(b"three")
-    after_size = run_scope.board().version
     os.utime(path, ns=(1, 1))
-    after_mtime = run_scope.board().version
+    same_bytes = run_scope.board().version
+    path.write_bytes(b"three")
+    after = run_scope.board().version
 
-    assert len({before, after_size, after_mtime}) == 3
+    assert same_bytes == before
+    assert after != before
+
+
+def test_the_run_version_changes_when_a_remote_file_arrives(
+    door: tuple[Session, Project, FakeComputeBackend],
+) -> None:
+    db, project, fake = door
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        workflow="wf",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    editor = editor_access(project)
+    asyncio.run(index_remote(db, project, fake, {"far.nc": b"x" * 9}))
+    boards.place_charts(
+        db,
+        editor,
+        "run",
+        str(run.id),
+        [PlaceDefinition(definition=grid("far.nc"))],
+        None,
+    )
+    before = boards.board(db, editor, "run", str(run.id)).version
+
+    definition = grid("far.nc")
+    asyncio.run(materialize(db, project, bind(db, project, definition)))
+
+    assert boards.board(db, editor, "run", str(run.id)).version != before
 
 
 def test_a_run_the_project_does_not_have_is_a_404(
@@ -770,7 +836,7 @@ def test_remove_deletes_a_map_layer(map_scope: MapScope) -> None:
     assert len(map_scope.rows()) == 1
 
 
-def test_the_map_version_follows_a_bound_files_state(map_scope: MapScope) -> None:
+def test_the_map_version_follows_a_bound_file_state(map_scope: MapScope) -> None:
     path = put_file(map_scope.project, "data/a.csv", b"one")
     map_scope.add(grid("data/a.csv"))
     before = map_scope.board().version

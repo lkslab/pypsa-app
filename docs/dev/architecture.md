@@ -156,7 +156,9 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   8. `monitor_subjects | llm`
   9. `store`
 - Ignored imports:
-  - `pypsa_app.backend.services.charts.inputs.resolve -> pypsa_app.backend.services.projects.workdir`
+  - `pypsa_app.backend.services.charts.bind -> pypsa_app.backend.services.projects.files`
+  - `pypsa_app.backend.services.charts.bind -> pypsa_app.backend.services.projects.workdir`
+  - `pypsa_app.backend.services.charts.inputs.describe -> pypsa_app.backend.services.projects.workdir`
   - `pypsa_app.backend.services.networks.reconcile -> pypsa_app.backend.services.projects.publish`
   - `pypsa_app.backend.services.networks.records -> pypsa_app.backend.services.projects.publish`
   - `pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.publish`
@@ -166,6 +168,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 Each line is the first paragraph of a `tests/structure` module's docstring.
 
 - `tests/structure/test_architecture_docs.py`: Every Python module the architecture doc indexes carries a docstring.
+- `tests/structure/test_binding_seam.py`: The binding seam: file-bound or network-bound is the schema's own field and the registry's `binds`, never an isinstance over variants.
 - `tests/structure/test_calls_boundary.py`: The per-call executor seam, checked over the source tree and the agent's text tree.
 - `tests/structure/test_check_compose.py`: The compose shape check over rendered-compose JSON fixtures.
 - `tests/structure/test_conftests.py`: The root conftest stays import-light, so suites without the app never load it.
@@ -469,6 +472,7 @@ Charts as definitions (source, form, query, networks), rendered to typed payload
 A payload is typed data, never an ECharts option. `ChartDefinition` validators read the values given, never `model_fields_set`. The committed gallery (`make chart-gallery`) is the render proof.
 
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
+- `bind.py`: What a chart definition is bound to, and the one version that keys its render.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `catalogue.py`: The chart catalogue: which charts a record's profile can draw, and how.
@@ -489,17 +493,19 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 
 ### src/pypsa_app/backend/services/charts/inputs
 
-Readers and the window shared by the file-bound chart sources.
+The file-bound chart sources, their readers, window and describe.
 
 - `describe.py`: What an input file holds, read cheaply so a chart can be drawn from it.
+- `geometry.py`: The `geometry` source: vector features drawn as polygons, points or lines.
+- `grid.py`: The `grid` source: a gridded NetCDF variable drawn as cells.
 - `kinds.py`: The file suffixes the chart inputs recognise, shared by describe and the sources.
 - `readers.py`: Readers of a run's input files: NetCDF, vector files and CSV tables.
-- `resolve.py`: File-bound charts through the files door: resolve each file to the hub, hash it by content, and render through the content-hash cache.
+- `table.py`: The `table` source: a CSV or NetCDF input file as a cartesian table.
 - `window.py`: The window of a file-bound figure: its frame, mask and context shapes.
 
 ### src/pypsa_app/backend/services/charts/sources
 
-Sources: one module per chart source, each exposing a `SOURCE` instance that returns a `ChartPayload`.
+Sources: one module per record-bound chart source, each exposing a `SOURCE` instance that returns a `ChartPayload`.
 
 - `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
 - `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
@@ -509,12 +515,9 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 - `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
 - `dispatch.py`: The `dispatch` source: one carrier's storage or generator power over time.
-- `geometry.py`: The `geometry` source: vector features drawn as polygons, points or lines.
-- `grid.py`: The `grid` source: a gridded NetCDF variable drawn as cells.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `sector_layout.py`: The two-pass layout of a conversion graph that spans several sectors.
 - `statistics.py`: The `statistics` source: any statistics query, as a table in one of six forms.
-- `table.py`: The `table` source: a CSV or NetCDF input file as a cartesian table.
 
 ### src/pypsa_app/backend/services/execution
 

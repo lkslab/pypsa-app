@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
+    from pypsa_app.backend.services.charts.bind import Bound
+
 NO_TIME_AXIS = 'needs a time axis: set groupby_time="none" or a step'
 TOTAL = "total"
 
@@ -85,14 +87,12 @@ class StatisticsSource:
     """Statistics query, encoded by `assign_encoding`, returned as a table."""
 
     name: Final = "statistics"
+    binds: Final = "records"
 
-    def render(
-        self,
-        definition: StatisticsChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],
-    ) -> ChartPayload:
+    def render(self, definition: StatisticsChart, bound: Bound) -> ChartPayload:
         """Compute the statistic, encode its frame and return it as the table."""
+        network_ids = list(bound.locals)
+        records = list(bound.locals.values())
         params, form, facet = definition.query, definition.form, definition.facet
         fold = definition.fold
         needs_time = StatisticsChart.FORMS[form].needs_time

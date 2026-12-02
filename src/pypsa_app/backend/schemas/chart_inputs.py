@@ -2,9 +2,16 @@
 files and the grid and geometry payloads they draw.
 """
 
+from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 
 __all__ = [
     "Bbox",
@@ -21,12 +28,15 @@ __all__ = [
     "Join",
     "NetcdfDescription",
     "NetcdfVariable",
+    "ProjectPath",
     "RasterDescription",
     "RasterValue",
     "Reduction",
     "TableQuery",
     "VectorDescription",
     "Window",
+    "normalized_path",
+    "refuse_duplicate_files",
 ]
 
 Bbox = tuple[float, float, float, float]  # west, south, east, north
@@ -37,6 +47,31 @@ Filters = dict[str, str | float | list[str | float]]
 Bands = Annotated[int, Field(ge=2, le=12)] | list[float]
 
 
+def normalized_path(path: str) -> str:
+    """`path` in its one posix spelling, the key files are compared by."""
+    return PurePosixPath(path).as_posix()
+
+
+def _project_relative(path: str) -> str:
+    posix = PurePosixPath(path)
+    if posix.is_absolute() or ".." in posix.parts:
+        msg = f"file {path!r} must be project-relative, without '..'"
+        raise ValueError(msg)
+    return path
+
+
+ProjectPath = Annotated[str, Field(min_length=1), AfterValidator(_project_relative)]
+
+
+def refuse_duplicate_files(files: list[str]) -> list[str]:
+    """The `files` of a chart, refused when two name one file."""
+    normalized = [normalized_path(p) for p in files]
+    if len(set(normalized)) != len(normalized):
+        msg = "duplicate file in the chart's files"
+        raise ValueError(msg)
+    return files
+
+
 class FileWindow(BaseModel):
     """A project-relative geometry file framing the figure, optionally the
     features whose `property` is in `values`.
@@ -44,7 +79,7 @@ class FileWindow(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    file: str = Field(min_length=1, description="A project-relative geometry file.")
+    file: ProjectPath = Field(description="A project-relative geometry file.")
     property: str | None = Field(
         default=None, description="The feature property `values` filters on."
     )

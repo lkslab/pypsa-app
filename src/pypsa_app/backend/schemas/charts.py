@@ -2,17 +2,27 @@
 payload a source returns, and the render body and response.
 """
 
-from typing import Annotated, ClassVar, Literal, TypeIs
+from typing import Annotated, ClassVar, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from pypsa_app.backend.schemas.chart_inputs import (
     GeometryData,
     GeometryQuery,
     GridData,
     GridQuery,
+    ProjectPath,
     TableQuery,
+    normalized_path,
+    refuse_duplicate_files,
 )
 from recordstats import Metric, SnapshotWindow, StatisticsParams
 
@@ -22,7 +32,6 @@ MAX_SERIES = 24
 
 __all__ = [
     "CHART_VARIANTS",
-    "FILE_VARIANTS",
     "MAX_MEMBERS",
     "MAX_NETWORKS",
     "MAX_SERIES",
@@ -72,7 +81,6 @@ __all__ = [
     "TableData",
     "TreeData",
     "TreeNode",
-    "is_file_bound",
 ]
 
 
@@ -547,7 +555,9 @@ class GridChart(BaseModel):
     source: Literal["grid"]
     form: Literal["cells"] = "cells"
     query: GridQuery
-    files: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=1)
+    files: list[ProjectPath] = Field(min_length=1, max_length=1)
+
+    _distinct_files = field_validator("files")(refuse_duplicate_files)
 
 
 class GeometryChart(BaseModel):
@@ -571,7 +581,24 @@ class GeometryChart(BaseModel):
     source: Literal["geometry"]
     form: Literal["choropleth", "points", "lines"] = "choropleth"
     query: GeometryQuery
-    files: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=2)
+    files: list[ProjectPath] = Field(min_length=1, max_length=2)
+
+    _distinct_files = field_validator("files")(refuse_duplicate_files)
+
+    @model_validator(mode="after")
+    def _check_join_and_category(self) -> Self:
+        files = [normalized_path(p) for p in self.files]
+        join = self.query.join
+        if join is None and len(files) > 1:
+            msg = "a second file needs query.join naming it"
+            raise ValueError(msg)
+        if join is not None and files[1:] != [normalized_path(join.file)]:
+            msg = "query.join.file must be the chart's second file (files[1])"
+            raise ValueError(msg)
+        if self.query.category is not None and self.form != "points":
+            msg = f"category works on the 'points' form, not {self.form!r}"
+            raise ValueError(msg)
+        return self
 
 
 class TableChart(BaseModel):
@@ -599,21 +626,13 @@ class TableChart(BaseModel):
     source: Literal["table"]
     form: Literal["bar", "stacked_bar", "line", "area", "heatmap"] = "bar"
     query: TableQuery
-    files: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1, max_length=1)
+    files: list[ProjectPath] = Field(min_length=1, max_length=1)
+
+    _distinct_files = field_validator("files")(refuse_duplicate_files)
     facet: str | None = Field(
         default=None,
         description="Split into small multiples, one panel per value of a column.",
     )
-
-
-FILE_VARIANTS = (GridChart, GeometryChart, TableChart)
-
-
-def is_file_bound(
-    definition: object,
-) -> TypeIs[GridChart | GeometryChart | TableChart]:
-    """Whether `definition` draws input files rather than networks."""
-    return isinstance(definition, FILE_VARIANTS)
 
 
 # The `type` statement gives the union one `ChartDefinition` component.

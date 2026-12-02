@@ -9,7 +9,6 @@ import pytest
 
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
-    FILE_VARIANTS,
     StatisticsChart,
 )
 from pypsa_app.backend.schemas.directive import (
@@ -63,7 +62,7 @@ def test_every_variant_writes_its_form(variant: type) -> None:
         "grid": {"variable": "t2m", "x": "lon", "y": "lat"},
         "table": {"variable": "cost", "x": "technology"},
     }.get(source, {})
-    bound = "files" if variant in FILE_VARIANTS else "networks"
+    bound = "files" if "files" in variant.model_fields else "networks"
     ids = ["a.record", "b.record"] if source == "compare" else ["a.record"]
     definition = parse_definition({"source": source, "query": query, bound: ids})
 

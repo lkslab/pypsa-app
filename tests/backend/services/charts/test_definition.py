@@ -12,7 +12,6 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
-    FILE_VARIANTS,
     MAX_NETWORKS,
     AttributeChart,
     ChartPayload,
@@ -24,7 +23,6 @@ from pypsa_app.backend.schemas.charts import (
     SankeyChart,
     StatisticsChart,
     TableData,
-    is_file_bound,
 )
 from pypsa_app.backend.schemas.directive import (
     chart_directive,
@@ -33,7 +31,6 @@ from pypsa_app.backend.schemas.directive import (
 from pypsa_app.backend.services.charts import cache
 from pypsa_app.backend.services.charts.cache import cache_key
 from pypsa_app.backend.services.charts.definition import (
-    bound_files,
     parse_definition,
     source_of,
 )
@@ -46,7 +43,7 @@ from pypsa_app.backend.services.charts.render import (
 from pypsa_app.backend.services.charts.titles import default_title
 from recordstats import StatisticsParams
 from tests.backend.services.charts.gallery_cases import gallery_params
-from tests.backend.services.charts.helpers import render_payload
+from tests.backend.services.charts.helpers import bound_over, render_payload
 from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
@@ -179,7 +176,7 @@ def test_an_unknown_field_is_refused() -> None:
     [
         v
         for v in CHART_VARIANTS
-        if v not in (StatisticsChart, CompareChart) and v not in FILE_VARIANTS
+        if v not in (StatisticsChart, CompareChart) and "files" not in v.model_fields
     ],
     ids=source_of,
 )
@@ -242,9 +239,7 @@ def test_the_cache_key_ignores_spelled_out_defaults(tmp_path: Path) -> None:
     explicit = _parse("sankey", None, {"threshold": 0.01}, ["a"])
     assert bare.query.model_fields_set != explicit.query.model_fields_set
     assert cache_dump(bare) == cache_dump(explicit)
-    assert cache_key(cache_dump(bare), [tmp_path], ["1"]) == cache_key(
-        cache_dump(explicit), [tmp_path], ["1"]
-    )
+    assert cache_key(cache_dump(bare), "1") == cache_key(cache_dump(explicit), "1")
 
 
 def test_the_cache_dump_is_the_json_dump(tmp_path: Path) -> None:
@@ -258,27 +253,24 @@ def test_the_cache_dump_is_the_json_dump(tmp_path: Path) -> None:
 
 
 def test_the_cache_key_follows_the_network_order(tmp_path: Path) -> None:
-    one, two = tmp_path / "a", tmp_path / "b"
     ab = _parse("statistics", "bar", CAPACITY, ["a", "b"])
     ba = _parse("statistics", "bar", CAPACITY, ["b", "a"])
-    assert cache_key(cache_dump(ab), [one, two], ["1", "1"]) != cache_key(
-        cache_dump(ba), [two, one], ["1", "1"]
-    )
+    assert cache_key(cache_dump(ab), "1") != cache_key(cache_dump(ba), "1")
 
 
 def test_the_cache_key_changes_with_the_engine_salt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     definition = _parse("statistics", "bar", CAPACITY, ["a"])
-    before = cache_key(cache_dump(definition), [tmp_path], ["1"])
+    before = cache_key(cache_dump(definition), "1")
     monkeypatch.setattr(cache, "ENGINE_SALT", cache.ENGINE_SALT + "x")
-    assert cache_key(cache_dump(definition), [tmp_path], ["1"]) != before
+    assert cache_key(cache_dump(definition), "1") != before
 
 
 def test_the_cache_key_follows_source_form_and_query(tmp_path: Path) -> None:
     def key(form: str, **extra: object) -> str:
         definition = _parse("statistics", form, {**CAPACITY, **extra}, ["a"])
-        return cache_key(cache_dump(definition), [tmp_path], ["1"])
+        return cache_key(cache_dump(definition), "1")
 
     assert key("bar") != key("stacked_bar")
     assert key("bar") != key("bar", drop_zero=False)
@@ -351,9 +343,7 @@ def test_the_cache_key_differs_with_a_facet(tmp_path: Path) -> None:
     plain = _parse("statistics", "bar", CAPACITY, ["a"])
     faceted = _parse("statistics", "bar", CAPACITY, ["a"], "network")
     assert cache_dump(faceted)["facet"] == "network"
-    assert cache_key(cache_dump(plain), [tmp_path], ["1"]) != cache_key(
-        cache_dump(faceted), [tmp_path], ["1"]
-    )
+    assert cache_key(cache_dump(plain), "1") != cache_key(cache_dump(faceted), "1")
 
 
 def test_the_title_names_the_facet() -> None:
@@ -371,7 +361,9 @@ def test_the_lint_carries_panels_facet_and_the_note(
     definition = _parse(
         "statistics", "stacked_bar", CAPACITY, list(f.networks), "network"
     )
-    payload = render_definition(definition, f.records, f.networks)
+    payload = render_definition(
+        definition, bound_over("records", dict(zip(f.networks, f.records, strict=True)))
+    )
     lint = chart_lint(definition, payload)
     assert (lint.x, lint.series, lint.facet, lint.panels) == (
         "carrier",
@@ -390,7 +382,8 @@ def test_the_lint_carries_panels_facet_and_the_note(
 
     plain = _parse("statistics", "bar", CAPACITY, [f.networks[0]])
     plain_lint = chart_lint(
-        plain, render_definition(plain, f.records[:1], f.networks[:1])
+        plain,
+        render_definition(plain, bound_over("records", {f.networks[0]: f.records[0]})),
     )
     assert (plain_lint.facet, plain_lint.panels) == (None, 1)
     assert not any("panels by" in n for n in plain_lint.notes)
@@ -406,7 +399,9 @@ def test_the_compare_lint_counts_facet_panels(stats_fixtures: FixtureStore) -> N
         list(f.networks),
         "carrier",
     )
-    payload = render_definition(definition, f.records, f.networks)
+    payload = render_definition(
+        definition, bound_over("records", dict(zip(f.networks, f.records, strict=True)))
+    )
     lint = chart_lint(definition, payload)
     assert isinstance(payload.data, TableData)
     assert lint.facet == "carrier"
@@ -571,10 +566,9 @@ def _bad(raw: dict[str, Any], **changes: Any) -> dict[str, Any]:
 )
 def test_a_file_bound_mapping_parses(raw: dict[str, Any], form: str) -> None:
     definition = parse_definition(raw)
-    assert is_file_bound(definition)
-    assert type(definition) in FILE_VARIANTS
+    assert "files" in type(definition).model_fields
     assert definition.form == form
-    assert not is_file_bound(_parse("sankey", None, {}, ["a"]))
+    assert "files" not in type(_parse("sankey", None, {}, ["a"])).model_fields
 
 
 def test_networks_on_a_file_variant_are_refused() -> None:
@@ -633,20 +627,6 @@ def test_a_table_facet_follows_the_form_rules() -> None:
     assert parse_definition(_bad(TABLE, facet="region")).facet == "region"
     with pytest.raises(UnprocessableError, match="draws no facets"):
         parse_definition(_bad(TABLE, form="heatmap", facet="region"))
-
-
-def test_bound_files_add_the_window_file_once() -> None:
-    query = {**GRID["query"], "window": {"file": "./inputs/era5.nc"}}
-    assert bound_files(parse_definition(_bad(GRID, query=query))) == ["inputs/era5.nc"]
-    window = {"file": "inputs/eu.geojson", "property": "id", "values": ["DE"]}
-    query = {**GRID["query"], "window": window}
-    definition = parse_definition(_bad(GRID, query=query))
-    assert bound_files(definition) == ["inputs/era5.nc", "inputs/eu.geojson"]
-    assert bound_files(parse_definition(GEOMETRY)) == [
-        "inputs/regions.geojson",
-        "inputs/costs.csv",
-    ]
-    assert bound_files(_parse("sankey", None, {}, ["a"])) == []
 
 
 def test_the_lint_counts_grid_cells_and_geometry_features() -> None:

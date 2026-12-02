@@ -13,11 +13,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Protocol, Self
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import TracebackType
 
 DIGEST_PATTERN = r"[0-9a-f]{64}"
 _DIGEST = re.compile(DIGEST_PATTERN)
 _CHUNK = 1 << 20
+
+
+def stream_digest(
+    handle: BinaryIO, sink: Callable[[bytes], object] | None = None
+) -> str:
+    """SHA-256 hex digest of `handle`, read in chunks, each one also fed to `sink`."""
+    h = hashlib.sha256()
+    while chunk := handle.read(_CHUNK):
+        h.update(chunk)
+        if sink is not None:
+            sink(chunk)
+    return h.hexdigest()
 
 
 def is_digest(text: str) -> bool:
@@ -144,12 +157,9 @@ class DirectoryStore:
 
     def _put_move(self, src: Path, expect: str | None) -> str | None:
         """Rename `src` into place; None when it must be copied (EXDEV)."""
-        h = hashlib.sha256()
         with src.open("rb") as f:
-            while chunk := f.read(_CHUNK):
-                h.update(chunk)
+            digest = stream_digest(f)
             os.fsync(f.fileno())
-        digest = h.hexdigest()
         if expect is not None and digest != expect:
             return digest
         final = self.local_path(digest)
@@ -175,15 +185,11 @@ class DirectoryStore:
         # name under objects/ (same filesystem) and replace into place.
         fd, tmp_name = tempfile.mkstemp(dir=objects, prefix=".put-", suffix=".tmp")
         tmp = Path(tmp_name)
-        h = hashlib.sha256()
         try:
             with os.fdopen(fd, "wb") as out, src.open("rb") as f:
-                while chunk := f.read(_CHUNK):
-                    h.update(chunk)
-                    out.write(chunk)
+                digest = stream_digest(f, out.write)
                 out.flush()
                 os.fsync(out.fileno())
-            digest = h.hexdigest()
             final = self.local_path(digest)
             if expect is not None and digest != expect:
                 tmp.unlink()

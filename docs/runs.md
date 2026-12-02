@@ -87,6 +87,28 @@ live job: a second run, or a workflow clone, on the same project waits QUEUED.
 Compute backends themselves (`compose/backends.yaml`, `slurm-ssh`) are covered in
 [backends.md](backends.md).
 
+## Input charts
+
+A chart can draw from files in a run's workdir instead of a network: NetCDF, GeoJSON and CSV. It
+takes one of three forms:
+
+- **grid**: a NetCDF variable drawn as cells;
+- **geometry**: vector features drawn as polygons, points or lines;
+- **table**: a CSV or NetCDF file drawn as a cartesian chart.
+
+A chart can carry a window that frames and masks the figure. The window is either a bounding box
+(west, south, east, north) or a GeoJSON file, optionally filtered by a feature property.
+
+A file the hub cannot read yet leaves the figure pending, in one of these states:
+
+- **remote**: the file is on a backend and is fetched when the figure is opened;
+- **too large**: the file is over the fetch limit and is not brought to the hub;
+- **missing**: no such file exists;
+- **live**: a run holds the workdir, so the file cannot be read until it ends;
+- **filling**: a background fill is bringing the file to the hub.
+
+The run's Inputs board holds these figures. A pending figure re-renders once its file arrives.
+
 ## Creating runs via API
 
 Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: application/json` header

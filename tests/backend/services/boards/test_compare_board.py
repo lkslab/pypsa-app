@@ -230,6 +230,15 @@ def test_the_version_changes_when_a_member_is_rewritten(db: Session) -> None:
     assert world.board().version != first
 
 
+def test_the_version_changes_when_a_member_joins_the_run(db: Session) -> None:
+    world = World(db)
+    first = world.board().version
+
+    world.stamp("m9", run=True)
+
+    assert world.board().version != first
+
+
 def test_an_unknown_run_is_a_404(db: Session) -> None:
     world = World(db)
     with pytest.raises(NotFoundError):
