@@ -187,7 +187,7 @@ async def test_a_row_that_already_has_a_hash_is_not_re_minted(db: Session) -> No
 async def test_no_token_when_tokens_are_disabled_but_the_upstream_host_is_passed(
     db: Session,
 ) -> None:
-    settings_override(store_upstream="https://hosted.example")
+    settings_override(upstream_url="https://hosted.example")
     project = _project(db)
     _make_clone_dir(project)
     run = _queued_run(db, project, _backend(db))

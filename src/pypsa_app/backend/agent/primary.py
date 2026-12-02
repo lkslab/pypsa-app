@@ -51,9 +51,6 @@ from pypsa_app.backend.agent.subagents import (
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.questions import AskPart
 
-# Per-turn ceiling on tool calls, wired into UsageLimits by loop.py.
-TOOL_CALL_BUDGET = 25
-
 FAMILIES: tuple[ModuleType, ...] = (
     exec_tools,
     runs_tools,

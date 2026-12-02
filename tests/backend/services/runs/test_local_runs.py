@@ -270,7 +270,7 @@ def test_local_run_with_an_upstream_gets_its_host_and_no_token(
     pixi_bin: Path,
     tmp_path: Path,
 ) -> None:
-    install_overrides(store_upstream="https://hosted.example:8443/x")
+    install_overrides(upstream_url="https://hosted.example:8443/x")
     argv_log = tmp_path / "argv.log"
     write_fake_pixi(pixi_bin, argv_log=argv_log)
     project = _project(db, path=str(origin_repo))

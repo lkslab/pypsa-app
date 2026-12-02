@@ -2,7 +2,9 @@
 
 import logging
 import urllib.parse
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
@@ -18,6 +20,31 @@ SESSION_COOKIE_NAME = "pypsa_session"
 
 # Sentinel value: when database_url equals this, it is derived from data_dir.
 DERIVED_DATABASE_URL = "__derived_from_data_dir__"
+
+
+Scope = Literal["both", "server", "local"]
+SCOPES: tuple[Scope, ...] = ("both", "server", "local")
+
+# Local runs on the user's own machine, so its limits are looser than the server's.
+AGENT_LIMIT_DEFAULTS: dict[str, dict[str, int]] = {
+    "local": {
+        "agent_tool_call_budget": 60,
+        "agent_exec_timeout": 600,
+        "agent_turn_timeout": 1800,
+        "agent_exec_output_cap": 262144,
+    },
+    "server": {
+        "agent_tool_call_budget": 25,
+        "agent_exec_timeout": 120,
+        "agent_turn_timeout": 600,
+        "agent_exec_output_cap": 32768,
+    },
+}
+
+
+def _limit_default(name: str) -> Any:
+    """Default factory returning the limit for the validated mode."""
+    return lambda data: AGENT_LIMIT_DEFAULTS[data["mode"]][name]
 
 
 # The job kinds a worker can claim, one per business row type.
@@ -66,19 +93,27 @@ class Settings(BaseSettings):
             "Deployment mode. local is single-user on SQLite, "
             "server is multi-user on PostgreSQL."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
+    )
+    upstream_url: str = Field(
+        default="",
+        description=(
+            "URL of the hosted pypsa-app instance this local install consumes "
+            "services from (today: shared content store reads)."
+        ),
+        json_schema_extra={"scope": "local", "category": "Application"},
     )
     base_url: str = Field(
         default="http://localhost:5173",
         description="Publicly accessible URL of the application",
-        json_schema_extra={"server_only": True, "category": "Application"},
+        json_schema_extra={"scope": "server", "category": "Application"},
     )
     data_dir: str = Field(
         default_factory=lambda: user_data_dir("pypsa-app", "PyPSA"),
         description=(
             "File storage directory to store application data and network files"
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
 
     projects_root: str | None = Field(
@@ -87,7 +122,7 @@ class Settings(BaseSettings):
             "Root directory for project workdirs. "
             "Defaults to a directory inside data_dir."
         ),
-        json_schema_extra={"server_only": True, "category": "Application"},
+        json_schema_extra={"scope": "server", "category": "Application"},
     )
 
     store_dir: str | None = Field(
@@ -96,7 +131,7 @@ class Settings(BaseSettings):
             "Directory of the content-addressed store for run files fetched from "
             "compute backends. Defaults to a directory inside data_dir."
         ),
-        json_schema_extra={"server_only": True, "category": "Application"},
+        json_schema_extra={"scope": "server", "category": "Application"},
     )
 
     files_index_hash_budget: float = Field(
@@ -106,7 +141,7 @@ class Settings(BaseSettings):
             "Seconds a collect may spend hashing files on a compute backend while "
             "indexing its mirror. Files left unhashed are hashed on first fetch."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
 
     files_claim_wait: float = Field(
@@ -116,7 +151,7 @@ class Settings(BaseSettings):
             "Seconds a request waits for another request's fetch of the same file "
             "before it answers that the file is remote."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
 
     files_inline_fetch_mib: int = Field(
@@ -126,7 +161,7 @@ class Settings(BaseSettings):
             "Largest total size in MiB of backend-only files a request fetches "
             "inline. A larger request answers that the files are remote."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
 
     files_fetch_cap_mib: int = Field(
@@ -136,18 +171,18 @@ class Settings(BaseSettings):
             "Hard cap in MiB on the total size of backend-only files one request may "
             "bring to the hub. A larger request answers too large."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
 
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/positron",
         description="MapLibre style URL used for the map in light mode",
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
     map_style_url_dark: str = Field(
         default="https://tiles.openfreemap.org/styles/dark",
         description="MapLibre style URL used for the map in dark mode",
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
     default_model: str = Field(
         default="pypsa-eur",
@@ -155,7 +190,7 @@ class Settings(BaseSettings):
             "Registry model id a new project is bound to when its creation "
             "names none, and the Projects page model select's preselection."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
     knowledge_dir: str | None = Field(
         default=None,
@@ -164,14 +199,14 @@ class Settings(BaseSettings):
             "assistant's knowledge base from instead of the bundled one, e.g. "
             "from a checkout. Read in place, cards are re-read on every call."
         ),
-        json_schema_extra={"category": "Application"},
+        json_schema_extra={"scope": "both", "category": "Application"},
     )
     cors_origins: str = Field(
         default="http://localhost:5173,http://localhost:5174",
         description=(
             "Comma-separated list of allowed CORS origins for the separate frontend"
         ),
-        json_schema_extra={"server_only": True, "category": "Application"},
+        json_schema_extra={"scope": "server", "category": "Application"},
     )
 
     @property
@@ -216,17 +251,17 @@ class Settings(BaseSettings):
         description=(
             "Log line format. Defaults to json in server mode, text in local mode."
         ),
-        json_schema_extra={"category": "Observability"},
+        json_schema_extra={"scope": "both", "category": "Observability"},
     )
     sentry_dsn: str | None = Field(
         default=None,
         description="Sentry DSN. Unset disables error tracking entirely.",
-        json_schema_extra={"server_only": True, "category": "Observability"},
+        json_schema_extra={"scope": "server", "category": "Observability"},
     )
     sentry_environment: str = Field(
         default="production",
         description="Sentry environment tag.",
-        json_schema_extra={"server_only": True, "category": "Observability"},
+        json_schema_extra={"scope": "server", "category": "Observability"},
     )
 
     telemetry_level: Literal["off", "metadata", "content"] = Field(
@@ -239,7 +274,7 @@ class Settings(BaseSettings):
             "that content, for an instance whose users have been told. "
             "Any level other than off needs TELEMETRY_SALT."
         ),
-        json_schema_extra={"category": "Observability"},
+        json_schema_extra={"scope": "both", "category": "Observability"},
     )
     telemetry_salt: SecretStr | None = Field(
         default=None,
@@ -247,7 +282,7 @@ class Settings(BaseSettings):
             "Per-instance secret that keys the user and project id hashes in "
             "exported traces. Required when TELEMETRY_LEVEL is not off."
         ),
-        json_schema_extra={"category": "Observability"},
+        json_schema_extra={"scope": "both", "category": "Observability"},
     )
 
     @model_validator(mode="after")
@@ -274,7 +309,7 @@ class Settings(BaseSettings):
             "Database URL (SQLite and PostgreSQL are supported). "
             "Defaults to a SQLite file inside data_dir."
         ),
-        json_schema_extra={"server_only": True, "category": "Database"},
+        json_schema_extra={"scope": "server", "category": "Database"},
     )
 
     db_reset_on_drift: bool = Field(
@@ -284,20 +319,20 @@ class Settings(BaseSettings):
             "database is stamped with an unknown revision. For disposable "
             "greenfield stacks (dev.pypsa.org) only, never production data."
         ),
-        json_schema_extra={"server_only": True, "category": "Database"},
+        json_schema_extra={"scope": "server", "category": "Database"},
     )
 
     # Authentication
     session_ttl: int = Field(
         default=604800,
         description="Session time-to-live in seconds (default: 7 days)",
-        json_schema_extra={"server_only": True, "category": "Authentication"},
+        json_schema_extra={"scope": "server", "category": "Authentication"},
     )
 
     auth_registration_enabled: bool = Field(
         default=False,
         description="Allow self-service account registration in server mode.",
-        json_schema_extra={"server_only": True, "category": "Authentication"},
+        json_schema_extra={"scope": "server", "category": "Authentication"},
     )
     auth_registration_approval: bool = Field(
         default=True,
@@ -306,7 +341,7 @@ class Settings(BaseSettings):
             "in. Off activates new accounts immediately."
         ),
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Authentication",
             "depends_on": "auth_registration_enabled",
         },
@@ -318,13 +353,13 @@ class Settings(BaseSettings):
             "OIDC provider issuer URL (e.g. https://accounts.example.com). "
             "Enables SSO login when set together with the client id and secret."
         ),
-        json_schema_extra={"server_only": True, "category": "Authentication"},
+        json_schema_extra={"scope": "server", "category": "Authentication"},
     )
     oidc_client_id: str | None = Field(
         default=None,
         description="OIDC client id registered with the provider.",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -333,7 +368,7 @@ class Settings(BaseSettings):
         default=None,
         description="OIDC client secret registered with the provider.",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -342,7 +377,7 @@ class Settings(BaseSettings):
         default="SSO",
         description="Label shown on the SSO login button.",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -354,7 +389,7 @@ class Settings(BaseSettings):
             "a matching federated identity to already exist."
         ),
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -366,7 +401,7 @@ class Settings(BaseSettings):
             "to turn it back on."
         ),
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -375,7 +410,7 @@ class Settings(BaseSettings):
         default=None,
         description="Email of the OIDC user to promote to admin on first login.",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -383,6 +418,11 @@ class Settings(BaseSettings):
 
     @property
     def is_local(self) -> bool:
+        return self.mode == "local"
+
+    @property
+    def data_dir_private(self) -> bool:
+        """Local mode keeps the data dir and database readable by the owner only."""
         return self.mode == "local"
 
     @property
@@ -427,16 +467,11 @@ class Settings(BaseSettings):
         """Rate limiting only applies in server mode."""
         return self.mode == "server" and self.ratelimit_enabled
 
-    @property
-    def cookie_secure(self) -> bool:
-        """Secure cookies only in server mode served over https."""
-        return self.mode == "server" and self.base_url.startswith("https")
-
     # Networks
     max_upload_size_mb: int = Field(
         default=2000,
         description="Maximum network file upload size in megabytes",
-        json_schema_extra={"server_only": True, "category": "Networks"},
+        json_schema_extra={"scope": "server", "category": "Networks"},
     )
     record_cache_size: int = Field(
         default=8,
@@ -445,7 +480,7 @@ class Settings(BaseSettings):
             "Open network records kept per process; "
             "eviction drops the least recently opened one, closing it once idle."
         ),
-        json_schema_extra={"category": "Networks"},
+        json_schema_extra={"scope": "both", "category": "Networks"},
     )
 
     # Worker
@@ -455,7 +490,7 @@ class Settings(BaseSettings):
             "Comma-separated capacities this worker claims, a subset of "
             "'run', 'task' and 'turn'."
         ),
-        json_schema_extra={"category": "Worker"},
+        json_schema_extra={"scope": "both", "category": "Worker"},
     )
     worker_runs: int = Field(
         default=2,
@@ -465,7 +500,7 @@ class Settings(BaseSettings):
             "local or HPC, only launches and polls a compute backend job, so "
             "a server worker can afford more than one. 0 never claims runs."
         ),
-        json_schema_extra={"category": "Worker"},
+        json_schema_extra={"scope": "both", "category": "Worker"},
     )
     worker_tasks: int = Field(
         default=2,
@@ -474,7 +509,7 @@ class Settings(BaseSettings):
             "How many short tasks (workflow clones, network reconciles) one "
             "worker executes at once. 0 never claims tasks."
         ),
-        json_schema_extra={"category": "Worker"},
+        json_schema_extra={"scope": "both", "category": "Worker"},
     )
     worker_turns: int = Field(
         default=4,
@@ -484,7 +519,7 @@ class Settings(BaseSettings):
             "the worker process and mostly wait on the model. 0 never claims "
             "turns."
         ),
-        json_schema_extra={"category": "Worker"},
+        json_schema_extra={"scope": "both", "category": "Worker"},
     )
 
     # Runs
@@ -495,7 +530,7 @@ class Settings(BaseSettings):
             "(the crash net that catches a run whose flow never got to report "
             "its own terminal status)"
         ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     pixi_path: str = Field(
         default="pixi",
@@ -504,7 +539,7 @@ class Settings(BaseSettings):
             "snakemake dry run use in-process. A bare name is resolved via "
             "PATH; a full path bypasses PATH lookup."
         ),
-        json_schema_extra={"category": "Runs"},
+        json_schema_extra={"scope": "both", "category": "Runs"},
     )
     run_max_queue_age: int = Field(
         default=1800,
@@ -512,7 +547,7 @@ class Settings(BaseSettings):
             "Maximum seconds a run may stay QUEUED before the reconcile loop "
             "fails the run with a 'no worker' reason"
         ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     run_max_duration: int = Field(
         default=259200,
@@ -520,7 +555,7 @@ class Settings(BaseSettings):
             "Maximum seconds a run may stay RUNNING before the reconcile loop "
             "stops and fails the run"
         ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     callback_url_allowed_domains: str = Field(
         default="",
@@ -530,7 +565,7 @@ class Settings(BaseSettings):
             "Callbacks are rejected unless the host matches. "
             "Empty disables callbacks entirely."
         ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
 
     @property
@@ -551,33 +586,33 @@ class Settings(BaseSettings):
     store_bucket_endpoint: str | None = Field(
         default=None,
         description="S3 endpoint URL of the shared content store bucket.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     store_bucket_name: str | None = Field(
         default=None,
         description="Name of the shared content store bucket.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     store_bucket_access_key_id: str | None = Field(
         default=None,
         description="Access key id for the shared content store bucket.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     store_bucket_secret_access_key: str | None = Field(
         default=None,
         description="Secret access key for the shared content store bucket.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     store_bucket_region: str = Field(
         default="garage",
         description="Signing region of the shared content store bucket.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     store_presign_seconds: int = Field(
         default=3600,
         ge=60,
         description="Lifetime in seconds of presigned bucket URLs.",
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     store_max_blob_size: int = Field(
         default=5 * 1024**3,
@@ -587,21 +622,18 @@ class Settings(BaseSettings):
             "outputs stay local. The default is the AWS single-PUT limit, "
             "Garage accepts larger values."
         ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
     run_token_grace: int = Field(
         default=3600,
         ge=0,
         description=("Seconds a run bearer token stays valid after its run finishes."),
-        json_schema_extra={"server_only": True, "category": "Runs"},
+        json_schema_extra={"scope": "server", "category": "Runs"},
     )
-    store_upstream: str = Field(
-        default="",
-        description=(
-            "URL of a hosted app whose shared content store this local "
-            "install reads from. Local mode only."
-        ),
-        json_schema_extra={"category": "Runs"},
+    store_upstream: str | None = Field(
+        default=None,
+        description="Retired, renamed to UPSTREAM_URL.",
+        json_schema_extra={"scope": "both", "renamed_to": "upstream_url"},
     )
 
     @property
@@ -620,7 +652,7 @@ class Settings(BaseSettings):
         if self.store_bucket_enabled:
             return urllib.parse.urlparse(self.base_url).netloc
         if self.is_local:
-            return urllib.parse.urlparse(self.store_upstream).netloc
+            return urllib.parse.urlparse(self.upstream_url).netloc
         return ""
 
     def _missing_bucket_settings(self) -> list[str]:
@@ -648,7 +680,7 @@ class Settings(BaseSettings):
             "Path to a YAML file declaring compute backends. Defaults to "
             "backends.yaml under data_dir."
         ),
-        json_schema_extra={"category": "Runs"},
+        json_schema_extra={"scope": "both", "category": "Runs"},
     )
 
     @property
@@ -668,7 +700,7 @@ class Settings(BaseSettings):
             "'microvm' runs each in an ephemeral microVM. Local mode always "
             "resolves to 'unsafe-process' (see resolved_exec_runtime)."
         ),
-        json_schema_extra={"server_only": True, "category": "Execution"},
+        json_schema_extra={"scope": "server", "category": "Execution"},
     )
     exec_host_url: str | None = Field(
         default=None,
@@ -676,7 +708,7 @@ class Settings(BaseSettings):
             "Base URL of the exec host that runs jobs and tool calls. "
             "Required in server mode when EXEC_RUNTIME is not 'disabled'."
         ),
-        json_schema_extra={"server_only": True, "category": "Execution"},
+        json_schema_extra={"scope": "server", "category": "Execution"},
     )
     exec_host_secret: str | None = Field(
         default=None,
@@ -684,7 +716,7 @@ class Settings(BaseSettings):
             "Bearer secret the exec host requires; shared with it. "
             "Required whenever EXEC_HOST_URL is set."
         ),
-        json_schema_extra={"server_only": True, "category": "Execution"},
+        json_schema_extra={"scope": "server", "category": "Execution"},
     )
 
     @property
@@ -703,7 +735,7 @@ class Settings(BaseSettings):
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "both", "category": "Agent"},
     )
     agent_llm_base_url: str = Field(
         default="https://openrouter.ai/api/v1",
@@ -712,33 +744,39 @@ class Settings(BaseSettings):
             "reaches every provider through one key. "
             "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
         ),
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "both", "category": "Agent"},
     )
     agent_turn_timeout: int = Field(
-        default=600,
+        default_factory=_limit_default("agent_turn_timeout"),
         description="Wall clock limit in seconds for one agent turn.",
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "both", "category": "Agent"},
     )
     agent_exec_timeout: int = Field(
-        default=120,
+        default_factory=_limit_default("agent_exec_timeout"),
         description="Wall clock limit in seconds for one execution tool call.",
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "both", "category": "Agent"},
     )
     agent_exec_output_cap: int = Field(
-        default=32768,
+        default_factory=_limit_default("agent_exec_output_cap"),
         description="Max bytes of combined stdout/stderr kept per execution call.",
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "both", "category": "Agent"},
     )
     agent_exec_python: str = Field(
         default="python3",
         description="Interpreter used for the run_python tool.",
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "both", "category": "Agent"},
     )
     agent_dryrun_timeout: int = Field(
         default=300,
         ge=1,
         description="Wall clock limit in seconds for one snakemake dry-run call.",
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "both", "category": "Agent"},
+    )
+    agent_tool_call_budget: int = Field(
+        default_factory=_limit_default("agent_tool_call_budget"),
+        ge=1,
+        description="Max tool calls in one agent turn.",
+        json_schema_extra={"scope": "both", "category": "Agent"},
     )
     agent_subagent_models: dict[str, str] = Field(
         default_factory=dict,
@@ -747,13 +785,13 @@ class Settings(BaseSettings):
             "model instead of the turn's; each id must be in the model catalogue. "
             "Checked at boot."
         ),
-        json_schema_extra={"server_only": True, "category": "Agent"},
+        json_schema_extra={"scope": "server", "category": "Agent"},
     )
     # Redis
     redis_url: str | None = Field(
         default=None,
         description="Redis connection URL for caching (optional)",
-        json_schema_extra={"server_only": True, "category": "Redis"},
+        json_schema_extra={"scope": "server", "category": "Redis"},
     )
     chart_cache_ttl: int = Field(
         default=86400,
@@ -761,7 +799,7 @@ class Settings(BaseSettings):
             "Time-to-live in seconds for the chart render Redis cache entries."
         ),
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Redis",
             "depends_on": "redis_url",
         },
@@ -771,17 +809,17 @@ class Settings(BaseSettings):
     ratelimit_enabled: bool = Field(
         default=True,
         description="Enable per route rate limiting.",
-        json_schema_extra={"server_only": True, "category": "Rate limiting"},
+        json_schema_extra={"scope": "server", "category": "Rate limiting"},
     )
     ratelimit_default: str = Field(
         default="120/minute",
         description="Default per key rate limit applied to all routes",
-        json_schema_extra={"server_only": True, "category": "Rate limiting"},
+        json_schema_extra={"scope": "server", "category": "Rate limiting"},
     )
     ratelimit_login: str = Field(
         default="5/minute;20/hour",
         description="Rate limit for the auth routes (setup, register, login).",
-        json_schema_extra={"server_only": True, "category": "Rate limiting"},
+        json_schema_extra={"scope": "server", "category": "Rate limiting"},
     )
     ratelimit_expensive: str = Field(
         default="60/minute;600/hour",
@@ -789,7 +827,7 @@ class Settings(BaseSettings):
             "Rate limit for the app's expensive synchronous routes "
             "(network export, statistics and chart renders)."
         ),
-        json_schema_extra={"server_only": True, "category": "Rate limiting"},
+        json_schema_extra={"scope": "server", "category": "Rate limiting"},
     )
     trust_cloudflare_ip: bool = Field(
         default=False,
@@ -797,20 +835,20 @@ class Settings(BaseSettings):
             "Trust the CF-Connecting-IP header as the client IP for rate limiting. "
             "Only enable when the app sits behind a Cloudflare tunnel."
         ),
-        json_schema_extra={"server_only": True, "category": "Rate limiting"},
+        json_schema_extra={"scope": "server", "category": "Rate limiting"},
     )
 
     # Email
     smtp_host: str | None = Field(
         default=None,
         description="SMTP server hostname (enables email notifications when set)",
-        json_schema_extra={"server_only": True, "category": "Email"},
+        json_schema_extra={"scope": "server", "category": "Email"},
     )
     smtp_port: int = Field(
         default=587,
         description="SMTP server port",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -819,7 +857,7 @@ class Settings(BaseSettings):
         default=None,
         description="SMTP authentication username",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -828,7 +866,7 @@ class Settings(BaseSettings):
         default=None,
         description="SMTP authentication password",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -837,7 +875,7 @@ class Settings(BaseSettings):
         default=True,
         description="Use TLS/STARTTLS for SMTP connection",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -846,7 +884,7 @@ class Settings(BaseSettings):
         default="noreply@pypsa-app.local",
         description="Sender email address for notifications",
         json_schema_extra={
-            "server_only": True,
+            "scope": "server",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -866,7 +904,7 @@ class Settings(BaseSettings):
             "refuses the flag everywhere: no implicit viewer, no listing, and "
             "responses report it false even where the row still carries it."
         ),
-        json_schema_extra={"server_only": True, "category": "Sharing"},
+        json_schema_extra={"scope": "server", "category": "Sharing"},
     )
     sharing_member_lookup_enabled: bool = Field(
         default=True,
@@ -875,7 +913,7 @@ class Settings(BaseSettings):
             "to add as a member. Off restricts a search to an exact username or "
             "email match."
         ),
-        json_schema_extra={"server_only": True, "category": "Sharing"},
+        json_schema_extra={"scope": "server", "category": "Sharing"},
     )
 
     @model_validator(mode="after")
@@ -919,35 +957,42 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return self
 
-    def _check_store_upstream(self) -> None:
+    def _check_upstream_url(self) -> None:
         """Accept an https URL, or http for a loopback host, as the plugin does."""
-        if not self.store_upstream:
+        if not self.upstream_url:
             return
-        parsed = urllib.parse.urlparse(self.store_upstream)
+        parsed = urllib.parse.urlparse(self.upstream_url)
         host = parsed.hostname
         loopback = host in {"localhost", "127.0.0.1", "::1"}
         if not host or not (
             parsed.scheme == "https" or (parsed.scheme == "http" and loopback)
         ):
             msg = (
-                f"STORE_UPSTREAM {self.store_upstream!r} must be an https:// URL "
+                f"UPSTREAM_URL {self.upstream_url!r} must be an https:// URL "
                 "with a host, or http:// for a loopback host"
             )
             raise ValueError(msg)
 
     @model_validator(mode="after")
+    def refuse_retired_names(self) -> Self:
+        for name, field in type(self).model_fields.items():
+            extra = field.json_schema_extra
+            new = extra.get("renamed_to") if isinstance(extra, dict) else None
+            if new and getattr(self, name) is not None:
+                msg = f"{name.upper()} was renamed to {str(new).upper()}"
+                raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
         # Must run before resolve_database_url, whose assignment would mark
         # database_url as user-set for every local-mode Settings() otherwise.
-        if self.is_local:
-            for field in SERVER_ONLY_FIELDS:
-                if field in self.model_fields_set:
-                    msg = f"{field.upper()} is a server-mode setting and MODE=local"
-                    raise ValueError(msg)
-            self._check_store_upstream()
-        elif self.store_upstream:
-            msg = "`STORE_UPSTREAM` is a local-mode setting"
-            raise ValueError(msg)
+        for field in sorted(self.model_fields_set):
+            scope = FIELD_SCOPES[field]
+            if scope not in ("both", self.mode):
+                msg = f"{field.upper()} is a {scope}-mode setting and MODE={self.mode}"
+                raise ValueError(msg)
+        self._check_upstream_url()
         return self
 
     @model_validator(mode="after")
@@ -1002,16 +1047,28 @@ class Settings(BaseSettings):
         raise ValueError(msg)
 
 
-# Field names that only make sense in server mode, collected from each field's
-# json_schema_extra "server_only" marker. Setting any of them under MODE=local
-# is rejected. Agent LLM fields stay env-settable in server mode only, in local
-# mode they live in the runtime store.
-SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
-    name
-    for name, field in Settings.model_fields.items()
-    if isinstance(field.json_schema_extra, dict)
-    and field.json_schema_extra.get("server_only")
-)
+def _field_scopes() -> dict[str, Scope]:
+    """Collect each field's scope marker, rejecting fields without one."""
+    scopes: dict[str, Scope] = {}
+    for name, field in Settings.model_fields.items():
+        extra = field.json_schema_extra
+        scope = extra.get("scope") if isinstance(extra, dict) else None
+        if scope not in SCOPES:
+            msg = f"Settings.{name} has no valid scope marker, got {scope!r}"
+            raise RuntimeError(msg)
+        scopes[name] = scope
+    return scopes
+
+
+# Which modes may set each field, enforced by validate_mode_matrix.
+FIELD_SCOPES: Mapping[str, Scope] = MappingProxyType(_field_scopes())
+
+
+def out_of_scope_fields(mode: Literal["local", "server"]) -> frozenset[str]:
+    """Fields that must not be set explicitly under this mode."""
+    return frozenset(
+        name for name, scope in FIELD_SCOPES.items() if scope not in ("both", mode)
+    )
 
 
 _installed: Settings | None = None

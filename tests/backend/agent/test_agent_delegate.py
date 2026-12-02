@@ -428,8 +428,9 @@ async def test_children_past_the_default_request_limit_do_not_trip_the_parent() 
 
 
 async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -> None:
-    PROBE.fan = 20  # 20 delegations stay inside TOOL_CALL_BUDGET (25) ...
-    PROBE.looks = 2  # ... while their 40 child tool calls would not
+    settings_override(agent_tool_call_budget=25)
+    PROBE.fan = 20  # fits the budget of 25, the 40 child calls would not
+    PROBE.looks = 2
     PROBE.ping = True  # the parent's next call is checked against the limit
 
     events = await _run(parent="fan_out")

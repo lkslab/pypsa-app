@@ -13,16 +13,25 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
+from pypsa_app.backend.settings import (
+    DERIVED_DATABASE_URL,
+    FIELD_SCOPES,
+    Settings,
+)
 from runner.exechost.settings import ExecHostSettings, VmSettings
 from tools.generate_settings_docs import generate_docs, generate_env
 
 _ENV_VAR_RE = re.compile(r"^(?:# )?([A-Z_][A-Z0-9_]*)=", re.MULTILINE)
 
 
+def _retired(name: str) -> bool:
+    extra = Settings.model_fields[name].json_schema_extra or {}
+    return "renamed_to" in extra
+
+
 def _expected_env_keys() -> set[str]:
     """Every env var name the settings classes render, shared ones once."""
-    keys = {name.upper() for name in Settings.model_fields}
+    keys = {name.upper() for name in Settings.model_fields if not _retired(name)}
     keys |= {
         "EXEC_RUNTIME" if name == "runtime" else f"EXEC_HOST_{name.upper()}"
         for name in ExecHostSettings.model_fields
@@ -81,6 +90,7 @@ def test_every_field_sits_under_its_category_heading() -> None:
         if isinstance(n, ast.AnnAssign)
         and isinstance(n.target, ast.Name)
         and n.target.id in Settings.model_fields
+        and not _retired(n.target.id)
     }
     categories = {
         (f.json_schema_extra or {}).get("category")
@@ -116,3 +126,21 @@ def test_generated_output_carries_the_worker_section() -> None:
         assert f"`{key}`" in docs_text
     assert "Worker" in docs_text
     assert "WORKER_CONCURRENCY" not in env_text
+
+
+def test_docs_mode_column_matches_field_scopes() -> None:
+    rows = {}
+    for line in generate_docs().splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("| `") and len(cells) == 4:
+            rows[cells[0].strip("`")] = cells[3]
+    for name, scope in FIELD_SCOPES.items():
+        if _retired(name):
+            assert name.upper() not in rows
+            continue
+        assert rows.get(name.upper()) == scope, name
+
+
+def test_committed_docs_match_the_generator() -> None:
+    committed = Path(__file__).parents[2] / "docs" / "configuration.md"
+    assert committed.read_text() == generate_docs()

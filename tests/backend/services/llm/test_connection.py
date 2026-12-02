@@ -31,6 +31,21 @@ def test_nothing_resolves_on_an_unconfigured_instance(db: Session) -> None:
     assert resolve_connection(db) is None
 
 
+@pytest.mark.parametrize(
+    "settings_overrides", [{"mode": "local", "agent_llm_api_key": "sk-env"}]
+)
+def test_local_mode_resolves_the_env_key_and_a_saved_key_wins(db: Session) -> None:
+    connection = resolve_connection(db)
+    assert connection is not None
+    assert connection.api_key == "sk-env"
+
+    save_connection(db, {"api_key": "sk-saved"})
+
+    connection = resolve_connection(db)
+    assert connection is not None
+    assert connection.api_key == "sk-saved"
+
+
 def test_save_and_resolve_round_trip_with_the_key_masked(db: Session) -> None:
     save_connection(db, {"base_url": "http://host/v1", "api_key": "sk-secret"})
 

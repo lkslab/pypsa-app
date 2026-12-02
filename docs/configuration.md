@@ -2,13 +2,14 @@
 
 Environment variables for PyPSA App.
 
-The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable that only the exec host reads (`VM_` prefix); `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
+The Mode column reads `both`, `server` or `local` for the app's own settings, the modes that may set the variable (read from the app's own env file); `vm` marks a variable that only the exec host reads (`VM_` prefix); `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
 
 ## Application
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `MODE` | Deployment mode. local is single-user on SQLite, server is multi-user on PostgreSQL. | `local` | both |
+| `UPSTREAM_URL` | URL of the hosted pypsa-app instance this local install consumes services from (today: shared content store reads). | `` | local |
 | `BASE_URL` | Publicly accessible URL of the application | `http://localhost:5173` | server |
 | `DATA_DIR` | File storage directory to store application data and network files | - | both |
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
@@ -88,7 +89,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `STORE_PRESIGN_SECONDS` | Lifetime in seconds of presigned bucket URLs. | `3600` | server |
 | `STORE_MAX_BLOB_SIZE` | Largest blob in bytes the shared content store accepts; larger outputs stay local. The default is the AWS single-PUT limit, Garage accepts larger values. | `5368709120` | server |
 | `RUN_TOKEN_GRACE` | Seconds a run bearer token stays valid after its run finishes. | `3600` | server |
-| `STORE_UPSTREAM` | URL of a hosted app whose shared content store this local install reads from. Local mode only. | `` | both |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
 
 ## Execution
@@ -103,13 +103,14 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
-| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
-| `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
-| `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
-| `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
-| `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
-| `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | server |
+| `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | both |
+| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | both |
+| `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `1800` (local), `600` (server) | both |
+| `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `600` (local), `120` (server) | both |
+| `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `262144` (local), `32768` (server) | both |
+| `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | both |
+| `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | both |
+| `AGENT_TOOL_CALL_BUDGET` | Max tool calls in one agent turn. | `60` (local), `25` (server) | both |
 | `AGENT_SUBAGENT_MODELS` | Model id per subagent name, as JSON. A named subagent runs on that model instead of the turn's; each id must be in the model catalogue. Checked at boot. | - | server |
 
 ## Redis

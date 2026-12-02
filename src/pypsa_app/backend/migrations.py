@@ -157,6 +157,19 @@ def prepare_database() -> None:
     The server lifespan, `register` and every `manage` command call this.
     """
     # The default SQLite file lives here, so the directory must exist first.
-    settings.data_dir_path.mkdir(parents=True, exist_ok=True)
+    data_dir = settings.data_dir_path
+    private = settings.data_dir_private
+    if private:
+        data_dir.parent.mkdir(parents=True, exist_ok=True)
+        data_dir.mkdir(mode=0o700, exist_ok=True)
+        data_dir.chmod(0o700)
+    else:
+        data_dir.mkdir(parents=True, exist_ok=True)
     run_migrations()
+    if private:
+        engine = get_engine()
+        if engine.dialect.name == "sqlite" and engine.url.database:
+            db_file = Path(engine.url.database)
+            if db_file.exists():
+                db_file.chmod(0o600)
     verify_schema(get_engine())

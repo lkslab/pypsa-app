@@ -46,9 +46,10 @@ uv run pypsa-app --info          # version, interpreter, and the data/database e
 
 A registered directory is used in place, never copied (a run on a remote backend writes its
 results back into it, never overwriting a newer local file); a registered network file is read where
-it lies and converted into the app's own record, leaving the original untouched. The only
-settings are `MODE` and `DATA_DIR` (`--data-dir` overrides the latter); everything else is
-server-mode only.
+it lies and converted into the app's own record, leaving the original untouched. Local mode
+reads env vars or a `.env` file (`--data-dir` overrides `DATA_DIR`); the Mode column of
+[docs/configuration.md](docs/configuration.md) lists which settings apply, and a server-only one is
+refused. The data directory and database are private to your user (0700 and 0600).
 
 ## Documentation
 

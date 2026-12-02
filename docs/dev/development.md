@@ -33,9 +33,9 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
   the one way to get a validated, installed `Settings`. Attribute patches
   (`monkeypatch.setattr(settings, ...)`) are held to the patch allowlist in
   `tests/structure/test_patch_allowlist.py`: no new in-tree target outside its `BOUNDARY` stubs.
-- Local mode's env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the
-  both-mode `worker` knobs (the Worker settings: `WORKER_KINDS`, `WORKER_RUNS`,
-  `WORKER_TASKS`, `WORKER_TURNS`); every other setting is server-only and rejected with "is a server-mode setting".
+- Local mode's env surface is the settings whose Mode column in `docs/configuration.md` is `both` or
+  `local`, generated from `FIELD_SCOPES`; any other setting is refused with "`NAME` is a
+  `<scope>`-mode setting and MODE=`local`".
 
 A project binds one registry model, `Project.model_id`, chosen at creation (`ProjectCreate.model`:
 absent binds `settings.default_model`, null binds none) or by the first clone request, whose `workflow`

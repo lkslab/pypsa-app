@@ -60,6 +60,28 @@ def format_val(v: Any) -> str | None:
     return str(v).lower() if isinstance(v, bool) else str(v)
 
 
+def mode_defaults(field: FieldInfo) -> dict[str, Any] | None:
+    """Per-mode values of a mode-aware default factory, else None."""
+    factory = field.default_factory
+    if factory is None or not field.default_factory_takes_validated_data:
+        return None
+    return {mode: factory({"mode": mode}) for mode in ("local", "server")}
+
+
+def default_for_env(field: FieldInfo) -> Any:
+    """The default the env template shows, the server one."""
+    per_mode = mode_defaults(field)
+    return field.default if per_mode is None else per_mode["server"]
+
+
+def default_for_docs(field: FieldInfo) -> str | None:
+    per_mode = mode_defaults(field)
+    if per_mode is None:
+        val = format_val(field.default)
+        return None if val is None else f"`{val}`"
+    return ", ".join(f"`{v}` ({mode})" for mode, v in per_mode.items())
+
+
 def is_commented(field: FieldInfo) -> bool:
     dep = get_extra(field, "depends_on")
     if not dep:
@@ -71,6 +93,8 @@ def is_commented(field: FieldInfo) -> bool:
 def grouped_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
     groups: dict[str, list[tuple[str, FieldInfo]]] = defaultdict(list)
     for name, field in Settings.model_fields.items():
+        if get_extra(field, "renamed_to"):
+            continue
         groups[get_extra(field, "category", "Other")].append((name, field))
     return groups
 
@@ -102,7 +126,7 @@ def render_env_field(
         val: str | None = SERVER_TEMPLATE[field_name]
         prefix = ""
     else:
-        val = format_val(field.default)
+        val = format_val(default_for_env(field))
         if val is None:
             val = get_extra(field, "example")
         prefix = "# " if (force_commented or is_commented(field)) else ""
@@ -120,8 +144,7 @@ def render_doc_section(
         "|----------|-------------|---------|------|",
     ]
     for env_name, field, mode in rows:
-        val = format_val(field.default)
-        default_str = "-" if val is None else f"`{val}`"
+        default_str = default_for_docs(field) or "-"
         lines.append(
             f"| `{env_name}` | {field.description or ''} | {default_str} | {mode} |"
         )
@@ -132,8 +155,9 @@ def render_doc_section(
 def generate_env() -> str:
     lines = [
         "# Copy this file to .env and adjust values as needed.",
-        "# This template configures a server-mode deployment (the compose stack);",
-        "# local mode reads no env file.",
+        "# This template configures a server-mode deployment (the compose stack).",
+        "# Local mode reads the same names from .env or the environment, and",
+        "# docs/configuration.md gives each name's scope.",
         "",
     ]
     for cat, fields in grouped_fields().items():
@@ -156,8 +180,9 @@ def generate_docs() -> str:
         "Environment variables for PyPSA App.",
         "",
         (
-            "The Mode column reads `both` or `server` for the app's own settings "
-            "(read from the app's own env file); `vm` marks a variable that "
+            "The Mode column reads `both`, `server` or `local` for the app's own "
+            "settings, the modes that may set the variable (read from the app's "
+            "own env file); `vm` marks a variable that "
             "only the exec host reads (`VM_` prefix); `exec-host` "
             "marks a variable read by the separate exec host process "
             "(`EXEC_HOST_` prefix), which alone runs jobs and tool calls. "
@@ -170,7 +195,7 @@ def generate_docs() -> str:
             (
                 name.upper(),
                 field,
-                "server" if get_extra(field, "server_only") else "both",
+                get_extra(field, "scope"),
             )
             for name, field in fields
         ]
