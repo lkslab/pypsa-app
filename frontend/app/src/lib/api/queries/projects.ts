@@ -135,6 +135,12 @@ export const workdirDirQuery = (projectId: string | undefined, path: string) =>
     staleTime: 30_000,
   })
 
+/** Poll every 5s while the run is live or a listing holds a filling entry. */
+export const workdirPollInterval = (
+  live: boolean,
+  q: { state: { data?: { entries: { state: string }[] } } },
+) => (live || q.state.data?.entries.some((e) => e.state === "filling") ? 5000 : false)
+
 /**
  * One directory of the project workdir, `""` for the root. The tree mounts one
  * query per expanded directory, so a run page mounting with `live` polls exactly
@@ -150,8 +156,7 @@ export function useWorkdirDir(
   const query = workdirDirQuery(projectId, path)
   return useQuery({
     ...query,
-    refetchInterval: (q) =>
-      live || q.state.data?.entries.some((e) => e.state === "filling") ? 5000 : false,
+    refetchInterval: (q) => workdirPollInterval(live, q),
     ...gated(query, opts),
   })
 }

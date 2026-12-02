@@ -150,7 +150,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   2. `study`
   3. `projects`
   4. `reports`
-  5. `charts | execution`
+  5. `charts`
   6. `map | networks`
   7. `runs`
   8. `monitor_subjects | llm`
@@ -427,6 +427,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `announce.py`: Session frames published from a fresh read, for writers outside the sink.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
+- `exec_view.py`: The exec view a turn executes against.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `files.py`: The agent's file door: implicit small reads and explicit fetches.
 - `fork.py`: Branch a session at an earlier message into a new session on a copied project.
@@ -512,12 +513,6 @@ Sources: one module per chart source, each exposing a `SOURCE` instance that ret
 - `sector_layout.py`: The two-pass layout of a conversion graph that spans several sectors.
 - `statistics.py`: The `statistics` source: any statistics query, as a table in one of six forms.
 - `table.py`: The `table` source: a CSV or NetCDF input file as a cartesian table.
-
-### src/pypsa_app/backend/services/execution
-
-The exec view: what a turn executes against.
-
-- `view.py`: The exec view a turn executes against.
 
 ### src/pypsa_app/backend/services/llm
 

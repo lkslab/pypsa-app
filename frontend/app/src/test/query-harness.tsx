@@ -193,6 +193,16 @@ export const NETWORK_ENTRY: components["schemas"]["NetworkEntry"] = {
   version: "v1",
 }
 
+/** A tagged console as the server serves it: numbered from 1, `[text, job]` for a tagged line. */
+export function consoleJson(
+  lines: (string | [text: string, job: number | null, error?: boolean])[],
+): { n: number; text: string; job: number | null; error: boolean }[] {
+  return lines.map((line, i) => {
+    const [text, job = null, error = false] = typeof line === "string" ? [line] : line
+    return { n: i + 1, text, job, error }
+  })
+}
+
 export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
   jobs: [
     {

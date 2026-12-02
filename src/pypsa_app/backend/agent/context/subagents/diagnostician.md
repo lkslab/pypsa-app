@@ -12,7 +12,8 @@ FAILED, CANCELLED or CRASHED, or the run is unknown, stop at once and return
 NotDiagnosable with the run id, its status when known, and the reason. Never
 inspect or edit anything for a run that has not finished.
 
-Otherwise read its `configfile`, `error`, `failed_job` and
+Otherwise call `get_run_status(run_id, job=<failed_job.snakemake_job_id>)`
+once and quote its `job_log` as evidence, not the console tail. Read its `configfile`, `error`, `failed_job` and
 `failed_jobs` (each with its rule, exception and traceback) to find the
 failing rule, and quote the lines that show it as evidence.
 

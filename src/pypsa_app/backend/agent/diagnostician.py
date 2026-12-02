@@ -46,9 +46,16 @@ diagnostician_toolset: FunctionToolset[SubagentDeps] = FunctionToolset(
 
 
 @effects.tool(diagnostician_toolset, touches=frozenset())
-async def get_run_status(ctx: RunContext[SubagentDeps], run_id: str) -> dict[str, Any]:
-    """A run's status, error and failed jobs with their tracebacks."""
-    return await runs_tools.get_run_status_impl(ctx.deps.turn, run_id, passive=True)
+async def get_run_status(
+    ctx: RunContext[SubagentDeps], run_id: str, job: int | None = None
+) -> dict[str, Any]:
+    """A run's status, error and failed jobs with their tracebacks.
+
+    `job` (a snakemake job id) adds `job_log`, that job's console lines.
+    """
+    return await runs_tools.get_run_status_impl(
+        ctx.deps.turn, run_id, job=job, passive=True
+    )
 
 
 @effects.tool(diagnostician_toolset, touches=frozenset())

@@ -1,4 +1,4 @@
-import { isBoolean, isOneOf, isString, shape } from "@/workspace/scratch"
+import { isBoolean, isOneOf, isString, isStringList, shape } from "@/workspace/scratch"
 
 const CONFIG_LENSES = ["deviations", "raw"] as const
 export type ConfigLens = (typeof CONFIG_LENSES)[number]
@@ -8,20 +8,23 @@ export const CONFIG_SCRATCH = shape(
   { lens: isOneOf(CONFIG_LENSES), compareId: isString },
 )
 
-export const JOBS_SCRATCH = shape(
-  { query: "", dimCached: false },
-  { query: isString, dimCached: isBoolean },
-)
-
-export const EXECUTION_PANELS = ["auto", "closed", "console", "job", "row"] as const
-export type ExecutionPanel = (typeof EXECUTION_PANELS)[number]
+const CONSOLE_MODES = ["auto", "open", "closed"] as const
+const SHEET_TABS = ["", "summary", "data", "log", "command"] as const
 
 export const EXECUTION_SCRATCH = shape(
-  { panel: "auto" as ExecutionPanel, job: "", row: "" },
-  { panel: isOneOf(EXECUTION_PANELS), job: isString, row: isString },
+  {
+    console: "auto" as (typeof CONSOLE_MODES)[number],
+    row: "",
+    sheet: "" as (typeof SHEET_TABS)[number],
+    rules: [] as string[],
+    dimCached: false,
+  },
+  {
+    console: isOneOf(CONSOLE_MODES),
+    row: isString,
+    sheet: isOneOf(SHEET_TABS),
+    rules: isStringList,
+    dimCached: isBoolean,
+  },
 )
-export type ExecutionState = {
-  panel: ExecutionPanel
-  job: string
-  row: string
-}
+export type ExecutionState = typeof EXECUTION_SCRATCH.initial

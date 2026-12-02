@@ -20,7 +20,7 @@ import {
   useRun,
   useRunConfigDeviations,
   useRunJobs,
-  useRunLogText,
+  useRunConsoleLines,
 } from "./runs"
 
 let http: FetchStub
@@ -149,19 +149,24 @@ describe("useCancelRun", () => {
   })
 })
 
-describe("useRunLogText", () => {
-  it("loads the whole log as text once, with no line cap", async () => {
-    const text = Array.from({ length: 6000 }, (_, i) => `line ${i}`).join("\n")
-    http.route("/api/v1/runs/r1/logs", text)
-    const { result } = renderAppHook(() => useRunLogText("r1", true), { stub: http })
+describe("useRunConsoleLines", () => {
+  it("loads the whole tagged console as json, with no line cap", async () => {
+    const lines = Array.from({ length: 6000 }, (_, i) => ({
+      n: i + 1,
+      text: `line ${i}`,
+      job: null,
+      error: false,
+    }))
+    http.route("/api/v1/runs/r1/logs", lines)
+    const { result } = renderAppHook(() => useRunConsoleLines("r1", true), { stub: http })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data).toBe(text)
-    expect(apiRequests(http).at(-1)?.url).toContain("format=text")
+    expect(result.current.data).toEqual(lines)
+    expect(apiRequests(http).at(-1)?.url).toContain("format=json")
   })
 
   it("does not fetch while disabled", () => {
-    renderAppHook(() => useRunLogText("r1", false), { stub: http })
+    renderAppHook(() => useRunConsoleLines("r1", false), { stub: http })
     expect(apiRequests(http)).toHaveLength(0)
   })
 })

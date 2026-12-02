@@ -521,3 +521,43 @@ def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> 
 
     assert res.status_code == 200
     assert res.json() == []
+
+
+def test_jobs_carry_workdir_relative_files_and_edges(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="prepare",
+            status=RunJobStatus.COMPLETED,
+            inputs=["/etc/abs.csv", "../outside.csv", "./raw/in.csv"],
+            outputs=["./results/b.nc", "results/a.nc", "/tmp/abs.out"],
+        )
+    )
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=2,
+            rule="solve",
+            status=RunJobStatus.COMPLETED,
+            inputs=["results/b.nc", "results/a.nc"],
+            outputs=["results/solved.nc"],
+        )
+    )
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}/jobs")
+
+    assert res.status_code == 200
+    first, second = res.json()["jobs"]
+    assert first["inputs"] == ["raw/in.csv"]
+    assert first["outputs"] == ["results/b.nc", "results/a.nc"]
+    assert first["upstream"] == []
+    assert first["upstream_edges"] == []
+    assert second["upstream"] == [1]
+    assert second["upstream_edges"] == [
+        {"job": 1, "path": "results/a.nc"},
+        {"job": 1, "path": "results/b.nc"},
+    ]

@@ -457,7 +457,7 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["agent", "study", "projects", "reports", "charts | execution", "map | networks", "runs", "monitor_subjects | llm", "store"]
+layers = ["agent", "study", "projects", "reports", "charts", "map | networks", "runs", "monitor_subjects | llm", "store"]
 # File-bound charts read their input files through the files door.
 ignore_imports = [
     "pypsa_app.backend.services.charts.inputs.resolve -> pypsa_app.backend.services.projects.workdir",

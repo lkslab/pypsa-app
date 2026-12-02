@@ -370,11 +370,11 @@ describe("workspace page routing", () => {
     const router = renderAt("/projects/A")
 
     await act(async () => {
-      await router.navigate("/projects/A/runs/r9?section=jobs&job=3")
+      await router.navigate("/projects/A/runs/r9?section=execution&job=3")
     })
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/B/runs/r9"))
-    expect(router.state.location.search).toBe("?section=jobs&job=3")
+    expect(router.state.location.search).toBe("?section=execution&job=3")
     await waitFor(() =>
       expect(useTabStore.getState().projects.B?.groups[0].entries.map((e) => e.key)).toEqual([
         "run:r9",

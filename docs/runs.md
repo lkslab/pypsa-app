@@ -64,6 +64,35 @@ stays out of argv. A local install sets `STORE_UPSTREAM` to the URL of a hosted 
 into the run, reads need no credential and the run has no token, so it never writes pointers or
 uploads. With neither, the cache is local only.
 
+## Execution
+
+A run's page has an Execution tab and an Outputs tab. Execution is a depth chart of the run's jobs
+with three tiers of detail, plus a console.
+
+- **Glance.** One row per stage of the workflow (jobs of the same depth), one bar per job. The
+  toolbar filters by rule, dims cached jobs and shows badges; the chart marks failed jobs. Hovering a
+  row label shows the rule's jobs, how many were cached or failed, the longest wall time, peak
+  memory and the rule count.
+- **Peek.** Picking a bar opens a strip under its row with the job's status, rule, wildcards, wall
+  time, threads and peak memory, then its input files, an arrow and its output files as cards. A
+  failed job adds its error line. Details opens the sheet.
+- **Inspect.** The job sheet slides in from the right with Summary (the job's facts and the folded
+  traceback), Data (the same file cards), Log (the job's lines, Copy and a link to the log file)
+  and Command (the shell command). The picked job is part of the page URL, so a link opens the
+  same sheet target.
+- **Console.** The toolbar button shows the line count and opens a bottom panel with the whole
+  console, job numbers in the gutter. Picking a row scopes it to that row's jobs. It starts open
+  while the run is live and closed otherwise.
+
+A file card shows a figure slot, the kind, name and size. A file still on the hub shows Fetch,
+a download in progress shows its progress, and an output a failed job removed says it was not
+produced. Clicking a ready network opens it.
+
+The Outputs tab lists the files the run produced, meaning outputs no later job consumed, grouped
+by stage with the last stage first and networks leading each stage. Each card carries a "job N"
+chip that opens that job's sheet on the Execution tab. The project's full file tree lives on the
+project, not on the run.
+
 ## Capacity
 
 `EXEC_HOST_MAX_VMS` (default 4) caps run and call VMs together on the exec host. When the cap is

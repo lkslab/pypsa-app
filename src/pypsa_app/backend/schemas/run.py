@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from pypsa_app.backend.models import (
     ProjectRole,
@@ -98,6 +98,19 @@ class RunSummary(BaseModel):
     monitored: bool = False
 
 
+class ConsoleLine(BaseModel):
+    """One console line with the Snakemake job it belongs to, if any.
+
+    ``n`` counts from 1 per console; ``error`` marks every line of an
+    ``Error in rule`` block.
+    """
+
+    n: int
+    text: str
+    job: int | None
+    error: bool
+
+
 class RunJobFailure(BaseModel):
     """Summary of a run's earliest failed job, surfaced on ``RunResponse``.
 
@@ -117,6 +130,13 @@ class RunJobFailure(BaseModel):
     scheduler_job_id: str | None = None
     cause_class: RunJobCauseClass | None = None
     cause: str | None = None
+
+
+class JobEdge(BaseModel):
+    """An input edge: the producing job and the file that joins them."""
+
+    job: int
+    path: str
 
 
 class RunJobResponse(BaseModel):
@@ -148,6 +168,14 @@ class RunJobResponse(BaseModel):
     cause_class: RunJobCauseClass | None = None
     cause: str | None = None
     upstream: list[int] = Field(default_factory=list)
+    inputs: list[str] = Field(default_factory=list)
+    outputs: list[str] = Field(default_factory=list)
+    upstream_edges: list[JobEdge] = Field(default_factory=list)
+
+    @field_validator("inputs", "outputs", mode="before")
+    @classmethod
+    def _null_row_list_is_empty(cls, value: Any) -> Any:
+        return [] if value is None else value
 
 
 class RuleAggregate(BaseModel):

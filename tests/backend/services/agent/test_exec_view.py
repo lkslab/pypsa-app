@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
-from pypsa_app.backend.services.execution.view import backends_payload, exec_payload
+from pypsa_app.backend.services.agent.exec_view import backends_payload, exec_payload
 from pypsa_app.backend.settings import settings
 from tests.support.settings import settings_override
 from tests.support.users import admin_user

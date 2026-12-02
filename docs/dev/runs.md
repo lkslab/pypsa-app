@@ -161,27 +161,42 @@ Only the QUEUED insert in `dispatch.py` writes a status elsewhere.
 
 ## Execution tab
 
-The run view's Execution tab replaces the old Logs tab. It is a Gantt-like chart of the run's jobs
-above a log panel. The chart draws from `GET /runs/{id}/jobs` and the pure row model in
-`features/runs/detail/timeline-model.ts`.
+The run view's one Execution tab (the former Jobs tab is gone; `section=jobs` falls back to it) is a
+depth chart of the run's jobs. It draws from `GET /runs/{id}/jobs` and the pure model in
+`features/runs/detail/timeline-model.ts`, the single lane builder (`jobDepths`, `buildRows`,
+`rowAggregate`, `producedFiles`).
 
 Each job gets a depth: 0 when nothing upstream of it is a job of the run, else one more than the
 deepest job it depends on. One row holds the jobs of one depth, so a row is a stage of the
-workflow and its jobs run side by side. A viewer picks a job (one bar) or a row (all jobs of that
-depth), or opens the whole console. Clicking the picked one again closes the panel.
+workflow and its jobs run side by side. Detail comes in three tiers: the chart with its toolbar
+and row hover cards, `JobPeek` under the picked bar's row, and `JobSheet` (Summary, Data, Log,
+Command), plus a bottom console panel.
 
-The panel shows the run's console stream, tagged client-side: `use-run-console.ts` reads the
-Snakemake job id out of each line's prefix and tags the line with it, so a job or row scope is a
-filter over the one stream, with no per-job endpoint. The picked job or row and the panel's state
-(`auto`, `closed`, `console`, `job`, `row`) live in the section's tab scratch (`EXECUTION_SCRATCH`),
-which survives a switch to another section and back and is never a URL field. `auto` opens the
-console for a live run and keeps it closed for a finished one.
+State splits two ways. The job id is the URL field `job` of the Execution section. Console mode,
+picked row, sheet tab, rule filter and dim-cached live in the section's tab scratch
+(`EXECUTION_SCRATCH` in `features/runs/scratch.ts`: `console`, `row`, `sheet`, `rules`,
+`dimCached`), which survives a switch to another section and back. `console` `auto` opens the
+console for a live run and keeps it closed for a finished one. Overview's "Show job" and "Open
+logs" and the Outputs tab's job chip set these fields and switch to the section.
+
+Console lines are tagged server-side. `LineTagger` in `services/runs/logs.py` reads the Snakemake
+block grammar, keeps its state across chunk boundaries and tags each line with its job and whether
+it belongs to an error block. The console endpoint returns the tagged lines with `format=json`
+(`{n, text, job, error}`; the SSE stream emits the same object per line), and `format=text` is
+unchanged. There is no per-job endpoint: the client scopes the tagged lines itself (`scopeLines`).
+`console_lines(run_id, job=, tail=)` serves the agent's `get_run_status(job=)`.
+
+The Outputs tab is `producedFiles` over the same jobs response, rendered as data cards
+(`DataCard`, `useDataFiles`); `useDataFiles` joins each path to its directory listing for the
+file's state.
 
 The dependency edges come from the logger plugin. Its `job_info` event carries `input` and
 `output` path lists, and `SCHEMA_VERSION` is 2. The `RunJob` row keeps them in the JSON columns
 `inputs` and `outputs`. `upstream_ids()` in `services/runs/record.py` derives
 `RunJobResponse.upstream` from them by exact path match: a job's upstream is every job whose
-`outputs` contains one of its `inputs`. Only the ids go to the client, so paths never reach it.
+`outputs` contains one of its `inputs`. The response carries `upstream` (ids), `upstream_edges`
+(`{job, path}`, the id with the joining path), and the job's own `inputs` and `outputs` as
+workdir-relative paths.
 
 An event file written under version 1 has no `input`/`output` and is reported as a schema
 mismatch, not read as a run without edges. The squashed migration was regenerated for the new
