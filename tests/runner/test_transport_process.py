@@ -43,6 +43,11 @@ class TestRun:
             await transport.run("sleep 5", timeout=0.1)
 
 
+class TestUsage:
+    async def test_reports_nothing(self, transport):
+        assert await transport.usage(JOB_ID, "/work") == []
+
+
 class TestWriteFile:
     async def test_creates_parents_and_sets_executable_bit(self, transport, tmp_path):
         path = tmp_path / "nested" / "dir" / "script.sh"

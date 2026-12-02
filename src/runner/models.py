@@ -110,6 +110,19 @@ class ViewRootStatus(BaseModel):
     detail: str | None = None
 
 
+class UsageSample(BaseModel):
+    """A job's cumulative consumption so far, `watermark` growing with it.
+
+    Samples are cumulative per `job_id`, so a consumer stores only the part above
+    the highest watermark it has seen.
+    """
+
+    job_id: str
+    unit: Literal["core_second"]
+    quantity: float
+    watermark: float
+
+
 class HealthResponse(BaseModel):
     """Backend-level health: transport reachability plus the configured runtime.
 

@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import shlex
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -21,6 +22,7 @@ from microsandbox import (
 from runner import control
 from runner.config import RunnerConfig
 from runner.errors import LaunchError, RunnerBusyError
+from runner.models import UsageSample
 from runner.transports import LocalFiles, ProcessTransport
 from runner.vm import MicroVMTransport, VmCap, VmHost
 from runner.vm import host as host_module
@@ -28,6 +30,7 @@ from runner.vm import transport as transport_module
 from runner.vm.host import LABEL_JOB, LABEL_KIND, LABEL_WORKDIR
 from runner.vm.transport import vm_name
 from tests.support.fakes.sdk import FakeImage, FakeSandbox, FakeSandboxSDK
+from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,6 +39,12 @@ if TYPE_CHECKING:
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
+
+
+@pytest.fixture(autouse=True)
+def _real_workdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A spawn writes the run's `vm.json`, so the workdir must exist on disk."""
+    monkeypatch.setattr(sys.modules[__name__], "WORKDIR", str(tmp_path / "project"))
 
 
 class MakeTransport(Protocol):
@@ -621,6 +630,151 @@ class TestRelease:
         [record] = [r for r in caplog.records if r.levelno == logging.WARNING]
         assert record.job_id == JOB_ID
         assert record.exc_info is not None
+
+
+class TestUsage:
+    async def _spawn(self, transport: MicroVMTransport, tmp_path: Path) -> str:
+        workdir = str(tmp_path)
+        await transport.spawn_detached(
+            str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=workdir
+        )
+        return workdir
+
+    async def test_reports_cpus_times_seconds_while_running(
+        self,
+        make_transport: MakeTransport,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        transport = await make_transport()
+        clock = [1000.0]
+        monkeypatch.setattr(transport_module.time, "time", lambda: clock[0])
+        workdir = await self._spawn(transport, tmp_path)
+        cpus = transport._host.settings.resolved_run_cpus
+        clock[0] = 1090.0
+
+        [sample] = await transport.usage(JOB_ID, workdir)
+
+        assert sample == UsageSample(
+            job_id="vm", unit="core_second", quantity=cpus * 90.0, watermark=90.0
+        )
+
+    async def test_is_fixed_after_release(
+        self,
+        make_transport: MakeTransport,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        transport = await make_transport()
+        clock = [1000.0]
+        monkeypatch.setattr(transport_module.time, "time", lambda: clock[0])
+        workdir = await self._spawn(transport, tmp_path)
+        clock[0] = 1060.0
+        await transport.release(JOB_ID, workdir)
+        clock[0] = 5000.0
+
+        [sample] = await transport.usage(JOB_ID, workdir, final=True)
+
+        assert sample.watermark == 60.0
+
+    async def test_first_stop_wins(
+        self,
+        make_transport: MakeTransport,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        transport = await make_transport()
+        clock = [1000.0]
+        monkeypatch.setattr(transport_module.time, "time", lambda: clock[0])
+        workdir = await self._spawn(transport, tmp_path)
+        clock[0] = 1030.0
+        await transport.terminate(JOB_ID, workdir)
+        clock[0] = 1500.0
+        await transport.release(JOB_ID, workdir)
+
+        [sample] = await transport.usage(JOB_ID, workdir)
+
+        assert sample.watermark == 30.0
+
+    async def test_ends_at_the_exit_file_of_a_run_that_exited_on_its_own(
+        self,
+        make_transport: MakeTransport,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        transport = await make_transport()
+        clock = [1000.0]
+        monkeypatch.setattr(transport_module.time, "time", lambda: clock[0])
+        workdir = await self._spawn(transport, tmp_path)
+        exit_file = Path(control.control_file(workdir, JOB_ID, control.EXIT_FILE))
+        exit_file.write_text("0\n")
+        os.utime(exit_file, (1045.0, 1045.0))
+        clock[0] = 9000.0
+
+        [sample] = await transport.usage(JOB_ID, workdir, final=True)
+        await transport.release(JOB_ID, workdir)
+        [after_release] = await transport.usage(JOB_ID, workdir, final=True)
+
+        assert sample.watermark == 45.0
+        assert after_release.watermark == 45.0
+
+    async def test_a_stop_before_the_exit_file_wins(
+        self,
+        make_transport: MakeTransport,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        transport = await make_transport()
+        clock = [1000.0]
+        monkeypatch.setattr(transport_module.time, "time", lambda: clock[0])
+        workdir = await self._spawn(transport, tmp_path)
+        clock[0] = 1020.0
+        await transport.terminate(JOB_ID, workdir)
+        exit_file = Path(control.control_file(workdir, JOB_ID, control.EXIT_FILE))
+        exit_file.write_text("143\n")
+        os.utime(exit_file, (1025.0, 1025.0))
+
+        [sample] = await transport.usage(JOB_ID, workdir)
+
+        assert sample.watermark == 20.0
+
+    async def test_empty_without_a_control_file(
+        self, make_transport: MakeTransport, tmp_path: Path
+    ) -> None:
+        transport = await make_transport()
+
+        assert await transport.usage(JOB_ID, str(tmp_path)) == []
+
+    @pytest.mark.parametrize("content", ["", "{not json", "[1]", "{}"])
+    async def test_corrupt_control_file_raises(
+        self, make_transport: MakeTransport, tmp_path: Path, content: str
+    ) -> None:
+        transport = await make_transport()
+        workdir = await self._spawn(transport, tmp_path)
+        path = control.control_file(workdir, JOB_ID, "vm.json")
+        Path(path).write_text(content)
+
+        with pytest.raises(ValueError, match=r"(?s)."):
+            await transport.usage(JOB_ID, workdir)
+        with pytest.raises(ValueError, match=r"(?s)."):
+            await transport.terminate(JOB_ID, workdir)
+
+    async def test_usage_waits_for_a_rewrite(
+        self, make_transport: MakeTransport, tmp_path: Path
+    ) -> None:
+        transport = await make_transport()
+        workdir = await self._spawn(transport, tmp_path)
+
+        async with transport._span_lock:
+            task = asyncio.create_task(transport.usage(JOB_ID, workdir))
+            await async_wait_for(
+                lambda: True if transport._span_lock._waiters else None,
+                timeout=5,
+                interval=0,
+                message="usage never queued on the span lock",
+            )
+            assert not task.done()
+        assert len(await task) == 1
 
 
 class TestStartSweep:

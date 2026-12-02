@@ -36,6 +36,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableError
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
+from pypsa_app.backend.services.metering.compute import record_run_samples
 from pypsa_app.backend.services.networks.reconcile import reconcile
 from pypsa_app.backend.services.projects.publish import ensure_current, request_publish
 from pypsa_app.backend.services.runs import storage
@@ -422,6 +423,7 @@ async def monitor(
     events_stopped = False
     cancel_requested = False
     stop_deadline: float | None = None
+    last_usage: float | None = None
     while True:
         try:
             status = await backend.status(str(spec.run_id), str(spec.workdir))
@@ -467,6 +469,10 @@ async def monitor(
                 events_seen += parsed
                 events_stopped = events_stopped or mismatch
             apply_backend_status(db, run, status)
+            now = timing.monotonic()
+            if last_usage is None or now - last_usage >= timing.usage_interval:
+                last_usage = now
+                await _record_usage(db, run, backend, spec)
             db.commit()
 
         if (
@@ -481,6 +487,23 @@ async def monitor(
         if stop_deadline is not None and timing.monotonic() >= stop_deadline:
             return MonitorResult(status, events_seen, events_stopped, cancel_requested)
         await timing.sleep(timing.monitor_interval)
+
+
+async def _record_usage(
+    db: Session,
+    run: Run,
+    backend: ComputeBackend,
+    spec: RunSpec,
+    *,
+    final: bool = False,
+) -> None:
+    """Meter the job's cumulative usage into `db`, a backend error only logged."""
+    try:
+        samples = await backend.usage(str(spec.run_id), str(spec.workdir), final=final)
+    except Exception:
+        logger.warning("usage metering failed for run %s", spec.run_id, exc_info=True)
+        return
+    record_run_samples(db, run, samples)
 
 
 def _stop_requested(run_id: uuid.UUID) -> RuntimeError | None:
@@ -766,6 +789,12 @@ async def _epilogue(
         return None
     if outcome.stop_job:
         await _best_effort_cancel(spec, backend)
+    # Before `finalize`, whose pull and teardown outlive what the final sample reads.
+    with new_session() as db:
+        run = db.get(Run, spec.run_id)
+        if run is not None:
+            await _record_usage(db, run, backend, spec, final=True)
+            db.commit()
     return await finalize(spec, backend, outcome)
 
 

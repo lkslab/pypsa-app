@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from runner import control
 
 if TYPE_CHECKING:
-    from runner.models import JobCreate, ViewRootStatus
+    from runner.models import JobCreate, UsageSample, ViewRootStatus
 
 
 @dataclass(frozen=True)
@@ -157,6 +157,20 @@ class Transport(ABC):
         `None` when healthy, else the failing step's text.
         """
         ...
+
+    async def usage(
+        self,
+        job_id: str,  # noqa: ARG002 the default reports nothing
+        workdir: str,  # noqa: ARG002 as above
+        *,
+        final: bool = False,  # noqa: ARG002 as above
+    ) -> list[UsageSample]:
+        """This run's cumulative consumption, `[]` for a transport that meters none.
+
+        `final` marks the poll after the run ended, for transports whose figures
+        settle late.
+        """
+        return []
 
     def vm_health(self) -> VmHealth | None:
         """The `VmHealth` a VM transport reports, `None` for one without VMs."""

@@ -92,16 +92,6 @@ class ToolResult:
 
 
 @dataclass(frozen=True)
-class Usage:
-    """The turn's token counts so far, written to the row."""
-
-    input_tokens: int
-    output_tokens: int
-    cache_read_tokens: int
-    cache_write_tokens: int
-
-
-@dataclass(frozen=True)
 class Failed:
     """Why the turn failed, written to the row at settle. The last one wins."""
 
@@ -174,7 +164,6 @@ class NewPart:
 type TurnSignal = (
     TextDelta
     | ToolResult
-    | Usage
     | Failed
     | MonitorsChanged
     | History
@@ -427,7 +416,7 @@ class TurnSink:
             case Failed():
                 self._failure = signal.failure
                 wire = None
-            case Usage() | History() | DelegationEnd() | TitleProposed():
+            case History() | DelegationEnd() | TitleProposed():
                 wire = None
             case MonitorsChanged():
                 wire = None
@@ -598,11 +587,6 @@ class TurnSink:
                 row.model_messages = signal.messages
             case Compacted():
                 row.compact_summary = signal.summary
-            case Usage():
-                row.input_tokens = signal.input_tokens
-                row.output_tokens = signal.output_tokens
-                row.cache_read_tokens = signal.cache_read_tokens
-                row.cache_write_tokens = signal.cache_write_tokens
             case DelegationEnd():
                 db.add(_run_from(signal, row.session_id, row.id))
                 if signal.study_review is not None:

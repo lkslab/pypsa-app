@@ -27,6 +27,7 @@ from pypsa_app.backend.models.infra import (
     Job,
     RuntimeSetting,
 )
+from pypsa_app.backend.models.metering import LedgerEntry, LedgerKind, Meter
 from pypsa_app.backend.models.networks import (
     NetworkSourceVerdict,
     SourceOrigin,
@@ -85,7 +86,10 @@ __all__ = [
     "FillStatus",
     "Instance",
     "Job",
+    "LedgerEntry",
+    "LedgerKind",
     "MessageStatus",
+    "Meter",
     "MonitorKind",
     "MonitorState",
     "NetworkSourceVerdict",

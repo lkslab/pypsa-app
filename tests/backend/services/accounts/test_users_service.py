@@ -16,9 +16,12 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
+    LedgerEntry,
+    LedgerKind,
     Project,
     ProjectMember,
     ProjectRole,
+    Run,
     User,
     UserRole,
     UserStatus,
@@ -340,6 +343,41 @@ def test_delete_user_removes_row_and_reports_it(db: Session) -> None:
 
     assert result.message == "User alice deleted successfully"
     assert db.get(User, user_id) is None
+
+
+def test_delete_user_with_ledger_rows_is_409_and_the_row_survives(
+    db: Session,
+) -> None:
+    admin = admin_user(db)
+    user = _seed_user(db, "alice", email="alice@example.com")
+    entry = LedgerEntry(user_id=user.id, kind=LedgerKind.GRANT, amount=100)
+    db.add(entry)
+    db.commit()
+    entry_id, user_id = entry.id, user.id
+
+    with pytest.raises(ConflictError) as exc_info:
+        users_service.delete_user(db, user, actor=admin)
+
+    assert exc_info.value.detail == "User has usage history and cannot be deleted"
+    assert db.get(LedgerEntry, entry_id) is not None
+    assert db.get(User, user_id) is not None
+
+
+def test_delete_user_without_ledger_rows_nulls_their_runs_user_id(
+    db: Session,
+) -> None:
+    admin = admin_user(db)
+    user = _seed_user(db, "alice", email="alice@example.com")
+    project = add_project(db, admin)
+    run = Run(id=uuid.uuid4(), project_id=project.id, user_id=user.id, workflow="wf")
+    db.add(run)
+    db.commit()
+    run_id = run.id
+
+    users_service.delete_user(db, user, actor=admin)
+
+    db.expire_all()
+    assert db.get(Run, run_id).user_id is None
 
 
 def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(

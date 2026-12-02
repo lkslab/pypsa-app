@@ -8,7 +8,7 @@ from runner import control
 from runner.transport import CommandResult, Transport, VmHealth
 
 if TYPE_CHECKING:
-    from runner.models import JobCreate
+    from runner.models import JobCreate, UsageSample
 
 
 class FakeTransport(Transport):
@@ -46,6 +46,8 @@ class FakeTransport(Transport):
         self.run_cwds: list[str | None] = []
         self.start_calls = 0
         self.stop_calls = 0
+        self.usage_samples: list[UsageSample] = []
+        self.usage_calls: list[tuple[str, str, bool]] = []
 
     async def start(self) -> None:
         self.start_calls += 1
@@ -149,6 +151,13 @@ class FakeTransport(Transport):
         prefix = path.rstrip("/") + "/"
         for key in [k for k in self.files if k == path or k.startswith(prefix)]:
             del self.files[key]
+
+    async def usage(
+        self, job_id: str, workdir: str, *, final: bool = False
+    ) -> list[UsageSample]:
+        """Answer the samples a test scripted in `usage_samples`."""
+        self.usage_calls.append((job_id, workdir, final))
+        return list(self.usage_samples)
 
     async def probe(self) -> str | None:
         return self.probe_detail

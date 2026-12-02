@@ -335,6 +335,7 @@ class VmHost:
             )
             await self.cap.reserve(name, wait=wait, busy=busy)
             reserved = True
+            boot_started = asyncio.get_running_loop().time()
             sandbox = await _create_sandbox(
                 name,
                 spec,
@@ -351,7 +352,7 @@ class VmHost:
                 self.cap.release(name)
             await remove_shadow_root(shadow_root, name)
             raise
-        return Vm(
+        vm = Vm(
             name,
             sandbox,
             created=True,
@@ -360,6 +361,8 @@ class VmHost:
             labels=labels,
             workdir=workdir,
         )
+        vm.boot_started = boot_started
+        return vm
 
     async def attached(self, kind: str) -> list[Vm]:
         """Every VM labelled `kind`, dead ones included, holding no slot."""

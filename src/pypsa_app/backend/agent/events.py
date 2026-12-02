@@ -21,7 +21,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.messages import (
     ToolCallPart as ModelToolCallPart,
 )
-from pydantic_ai.usage import RunUsage
 
 from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.effects import Effects
@@ -31,7 +30,6 @@ from pypsa_app.backend.services.agent.turn_sink import (
     TextDelta,
     ToolResult,
     TurnSignal,
-    Usage,
 )
 
 TREE_REQUEST_BUDGET = 80
@@ -120,16 +118,6 @@ def ref_parts(effects: Effects | None, content: object) -> list[NewPart]:
     items = placed if isinstance(placed, list) else [content]
     built = (_build_part(effects.part, item) for item in items)
     return [p for p in built if p is not None]
-
-
-def usage_event(usage: RunUsage) -> Usage:
-    """The `Usage` signal yielded once a run ends."""
-    return Usage(
-        usage.input_tokens,
-        usage.output_tokens,
-        usage.cache_read_tokens,
-        usage.cache_write_tokens,
-    )
 
 
 async def stream_nodes(

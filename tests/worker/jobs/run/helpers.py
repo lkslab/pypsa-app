@@ -13,6 +13,7 @@ from pypsa_app.backend.models import (
     Project,
     Run,
     RunStatus,
+    utcnow,
 )
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.workdir.paths import project_dir
@@ -75,6 +76,29 @@ def _queued_run(
 
 async def _execute(run: Run, timing: Timing | None = None):
     return await execute_run(run.id, adoption=False, timing=timing or fast_timing())
+
+
+class _RouteCancelsAfterFirstTick(FakeComputeBackend):
+    """Simulates the cancel route settling the row between two monitor ticks."""
+
+    def __init__(
+        self, statuses: list[JobStatusResponse | Exception], run_id: uuid.UUID
+    ) -> None:
+        super().__init__(statuses)
+        self._run_id = run_id
+        self._cancelled_row = False
+
+    async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        result = await super().status(job_id, workdir)
+        if not self._cancelled_row:
+            with new_session() as db:
+                run = db.get(Run, self._run_id)
+                run.status = RunStatus.CANCELLED
+                run.status_reason = "cancelled by route"
+                run.completed_at = utcnow()
+                db.commit()
+            self._cancelled_row = True
+        return result
 
 
 class _CancelsThenReports(FakeComputeBackend):

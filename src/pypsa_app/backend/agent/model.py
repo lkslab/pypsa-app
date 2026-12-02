@@ -10,6 +10,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.services.metering.llm import MeteringTransport
 
 # The read bound is the longest silence between streamed chunks.
 LLM_REQUEST_TIMEOUT = httpx.Timeout(connect=10.0, read=180.0, write=30.0, pool=10.0)
@@ -24,7 +25,10 @@ def _http_client() -> httpx.AsyncClient:
     loop = asyncio.get_running_loop()
     client = _clients.get(loop)
     if client is None:
-        client = _clients[loop] = httpx.AsyncClient(timeout=LLM_REQUEST_TIMEOUT)
+        client = _clients[loop] = httpx.AsyncClient(
+            timeout=LLM_REQUEST_TIMEOUT,
+            transport=MeteringTransport(httpx.AsyncHTTPTransport()),
+        )
     return client
 
 

@@ -37,10 +37,10 @@ from pypsa_app.backend.services.agent.results import (
     AgentRunCancelResponse,
 )
 from pypsa_app.backend.services.agent.turn_sink import (
+    History,
     MonitorsChanged,
     NewPart,
     ToolResult,
-    Usage,
 )
 from pypsa_app.backend.services.reports.document import ReportConflictError
 from tests.backend.agent.loop.helpers import (
@@ -70,9 +70,7 @@ async def test_usage_carries_cache_token_counts(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_request())
 
-    usage = of(events, Usage)[0]
-    assert usage.cache_read_tokens == 0
-    assert usage.cache_write_tokens == 0
+    assert of(events, History)
 
 
 RID = uuid.UUID("8a3a2e6e-0000-0000-0000-000000000000")

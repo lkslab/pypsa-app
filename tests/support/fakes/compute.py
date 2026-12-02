@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     from runner.contentstore import Store
     from runner.control import Stream
-    from runner.models import JobCreate
+    from runner.models import JobCreate, UsageSample
 
 __all__ = [
     "BlockingCollectBackend",
@@ -62,6 +62,11 @@ class FakeComputeBackend:
     a startup-probe or `/health` test that only cares about health can build
     one with no ``statuses`` at all.
 
+    ``usage()`` walks ``usage_samples``, one list per call, holding on the last
+    entry once exhausted and answering ``[]`` when none is given. An ``Exception``
+    entry is raised. ``usage_calls`` records ``(job_id, workdir, final)`` and
+    ``events`` the order of ``usage`` and ``delete`` calls.
+
     ``collect()`` returns ``collect_result`` verbatim (default: an empty
     ``CollectResult``), mutable on the instance after construction the same
     way ``health_response`` is. An ``Exception`` instance is raised instead
@@ -79,6 +84,7 @@ class FakeComputeBackend:
         collect_result: CollectResult | Exception = CollectResult(),
         *,
         shares_storage: bool = True,
+        usage_samples: list[list[UsageSample] | Exception] = (),  # type: ignore[assignment]
         remote_files: dict[str, bytes] = {},
     ) -> None:
         self._shares_storage = shares_storage
@@ -97,6 +103,9 @@ class FakeComputeBackend:
         self.fetched: list[list[str]] = []
         # When set, `fetch` parks until the event is set.
         self.fetch_gate: asyncio.Event | None = None
+        self.usage_samples = list(usage_samples)
+        self.usage_calls: list[tuple[str, str, bool]] = []
+        self.events: list[str] = []
         self._statuses = statuses
         self._console = list(console)
         self._events = list(events)
@@ -203,7 +212,21 @@ class FakeComputeBackend:
         return JobStatusResponse(job_id=job_id, state="exited", exit_code=None)
 
     async def delete(self, job_id: str, workdir: str) -> None:
+        self.events.append("delete")
         self.deleted.append(job_id)
+
+    async def usage(
+        self, job_id: str, workdir: str, *, final: bool = False
+    ) -> list[UsageSample]:
+        self.events.append("usage-final" if final else "usage")
+        index = min(len(self.usage_calls), len(self.usage_samples) - 1)
+        self.usage_calls.append((job_id, workdir, final))
+        if index < 0:
+            return []
+        entry = self.usage_samples[index]
+        if isinstance(entry, Exception):
+            raise entry
+        return entry
 
     async def health(self) -> HealthResponse:
         self.health_calls += 1

@@ -74,6 +74,8 @@ class Vm:
     ) -> None:
         self.name = name
         self.shadow_root = shadow_root
+        # The loop time the slot was reserved and the boot began, for metering.
+        self.boot_started: float | None = None
         self._handle = handle
         self._created = created
         self._cap = cap

@@ -38,6 +38,7 @@ from pypsa_app.backend.services.agent.turn_sink import (
     TextDelta,
     TurnSink,
 )
+from pypsa_app.backend.services.metering.llm import UsageContext, usage_context
 from pypsa_app.backend.services.projects.publish import ensure_current
 from pypsa_app.backend.services.runs.status import REASON_WORKDIR_UNAVAILABLE
 from runner.calls.runtime import CallSurface
@@ -211,15 +212,19 @@ async def run(
     state: TurnState,
 ) -> Outcome:
     """Run the turn, then its title and compaction, and return its outcome."""
-    try:
-        if await _restore_workdir(turn, sink, state):
-            await _forward(turn, surface, sink, state)
-    except Exception:
-        logger.exception("Turn job failed", extra={"message_id": str(turn.message_id)})
-        state.outcome = "error"
-        sink.put(Failed(MessageFailure(kind="provider", message="Turn failed")))
-    state.answered = True
-    # A drain skips the optional extras, or ends them if it starts meanwhile.
-    if state.outcome == "complete" and not signals.stop.is_set():
-        await _extras_until_stop(turn, state, sink, signals.stop)
+    # The metering hook reads this for every model request.
+    with usage_context(UsageContext(turn.user_id, turn.project_id, turn.message_id)):
+        try:
+            if await _restore_workdir(turn, sink, state):
+                await _forward(turn, surface, sink, state)
+        except Exception:
+            logger.exception(
+                "Turn job failed", extra={"message_id": str(turn.message_id)}
+            )
+            state.outcome = "error"
+            sink.put(Failed(MessageFailure(kind="provider", message="Turn failed")))
+        state.answered = True
+        # A drain skips the optional extras, or ends them if it starts meanwhile.
+        if state.outcome == "complete" and not signals.stop.is_set():
+            await _extras_until_stop(turn, state, sink, signals.stop)
     return state.outcome

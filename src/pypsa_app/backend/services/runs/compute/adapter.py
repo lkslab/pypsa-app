@@ -69,6 +69,7 @@ if TYPE_CHECKING:
         JobCreate,
         JobStatusResponse,
         TailResponse,
+        UsageSample,
     )
     from runner.protocols import JobSurface
     from runner.transports.slurm_ssh import SlurmSshTransport
@@ -254,6 +255,14 @@ class ComputeAdapter:
         with _map_errors():
             await self.start()
             await self._shell.delete(job_id, workdir)
+
+    async def usage(
+        self, job_id: str, workdir: str, *, final: bool = False
+    ) -> list[UsageSample]:
+        require_valid_workdir(workdir)
+        with _map_errors():
+            await self.start()
+            return await self._shell.usage(job_id, workdir, final=final)
 
     async def health(self) -> HealthResponse:
         """The surface's health payload, `degraded` when unreachable, never raises."""

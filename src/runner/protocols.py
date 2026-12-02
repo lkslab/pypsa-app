@@ -7,7 +7,13 @@ from typing import Protocol
 
 from runner.control import Stream
 from runner.envstore import EnvRef
-from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
+from runner.models import (
+    HealthResponse,
+    JobCreate,
+    JobStatusResponse,
+    TailResponse,
+    UsageSample,
+)
 
 
 class JobSurface(Protocol):
@@ -31,6 +37,10 @@ class JobSurface(Protocol):
     async def cancel(self, job_id: str, workdir: str) -> JobStatusResponse: ...
 
     async def delete(self, job_id: str, workdir: str) -> None: ...
+
+    async def usage(
+        self, job_id: str, workdir: str, *, final: bool = False
+    ) -> list[UsageSample]: ...
 
     async def health(self) -> HealthResponse: ...
 

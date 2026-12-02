@@ -24,7 +24,6 @@ from pypsa_app.backend.agent.events import (
     StreamEnd,
     TreeBudgetExceeded,
     stream_nodes,
-    usage_event,
 )
 from pypsa_app.backend.agent.primary import agent
 from pypsa_app.backend.agent.tree import TREE
@@ -203,7 +202,6 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSig
                     # Closing the stream cancels the run and its tool tasks.
                     pump.cancel()
                     await asyncio.gather(pump, return_exceptions=True)
-            usage = run.usage
             result = run.result
             if (
                 budget_message is None
@@ -218,7 +216,6 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSig
                     strip_instructions(run.new_messages()), mode="json"
                 )
             )
-            yield usage_event(usage)
             if budget_message is not None:
                 yield Failed(MessageFailure(kind="budget", message=budget_message))
         except _StreamClosed:

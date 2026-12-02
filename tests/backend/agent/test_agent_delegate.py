@@ -37,7 +37,6 @@ from pypsa_app.backend.services.agent.turn_sink import (
     NewPart,
     ToolResult,
     TurnSignal,
-    Usage,
 )
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
@@ -317,8 +316,7 @@ async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
     assert end.requests == 11
     assert PROBE.salvaged == 1
     assert "partly" in _result(events, "delegate").summary
-    (usage,) = _named(events, Usage)
-    assert usage.input_tokens >= end.input_tokens > 0
+    assert end.input_tokens > 0
 
 
 async def test_a_salvage_without_output_fails_the_delegation() -> None:
@@ -346,7 +344,7 @@ async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
     assert end.error is not None
     assert "Request budget of 5" in end.error
     assert PROBE.salvaged == 0
-    assert _named(events, Usage)
+    assert _named(events, History)
 
 
 async def test_fan_out_never_runs_more_than_four_children_at_once() -> None:

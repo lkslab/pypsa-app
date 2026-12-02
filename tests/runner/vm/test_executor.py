@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import shlex
 import tempfile
 from pathlib import Path
@@ -564,3 +565,59 @@ async def test_drop_past_cap_stops_lines_but_keeps_the_exit_code(
     assert isinstance(result, ExecResult)
     assert result.exit_code == 3
     assert not result.truncated
+
+
+async def test_a_vm_call_result_carries_the_vm_seconds_and_class_cpus(
+    runtime: MicroVMRuntime, started_host: VmHost, workdir: Path
+) -> None:
+    result = await collect(
+        runtime.surface().executor, _call(["echo", "hi"], workdir, job="dryrun")
+    )
+
+    assert result.vm_seconds > 0
+    assert result.vm_cpus == started_host.settings.dryrun_cpus
+
+
+async def test_a_start_failure_result_still_carries_the_vm_metering(
+    runtime: MicroVMRuntime, fake_sdk: FakeSandboxSDK, workdir: Path
+) -> None:
+    fake_sdk.exec_error = MicrosandboxError("no exec")
+
+    result = await collect(runtime.surface().executor, _call(["echo", "hi"], workdir))
+
+    assert result.exit_code == -1
+    assert result.vm_seconds > 0
+    assert result.vm_cpus > 0
+
+
+@pytest.mark.parametrize("exec_fails", [False, True])
+async def test_the_wait_for_a_vm_slot_is_not_billed_as_vm_seconds(
+    runtime: MicroVMRuntime,
+    started_host: VmHost,
+    fake_sdk: FakeSandboxSDK,
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    exec_fails: bool,
+) -> None:
+    wait = 0.4
+    reserve = started_host.cap.reserve
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    waited = 0.0
+
+    async def slow_reserve(*args: Any, **kwargs: Any) -> None:
+        # The slot wait moves the loop clock forward instead of sleeping.
+        nonlocal waited
+        waited = wait
+        await reserve(*args, **kwargs)
+
+    monkeypatch.setattr(loop, "time", lambda: real_time() + waited)
+
+    monkeypatch.setattr(started_host.cap, "reserve", slow_reserve)
+    if exec_fails:
+        fake_sdk.exec_error = MicrosandboxError("no exec")
+
+    result = await collect(runtime.surface().executor, _call(["echo", "hi"], workdir))
+
+    assert 0 < result.vm_seconds < wait

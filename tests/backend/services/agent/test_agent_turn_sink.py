@@ -6,6 +6,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -63,9 +64,13 @@ from pypsa_app.backend.services.agent.turn_sink import (
     TitleProposed,
     ToolResult,
     TurnSink,
-    Usage,
     interrupt_turn,
     place,
+)
+from pypsa_app.backend.services.metering.llm import (
+    MeteringTransport,
+    UsageContext,
+    usage_context,
 )
 from tests.support.agent import session_frames
 from tests.support.agent_monitors import add_run, add_session, arm_run
@@ -108,16 +113,20 @@ def _ref(name: str = "Report") -> ReportRefPart:
     return ReportRefPart(type="report-ref", report_id=REPORT_ID, name=name)
 
 
-def _usage(**fields: int) -> Usage:
-    return Usage(
-        **{
-            "input_tokens": 3,
-            "output_tokens": 4,
-            "cache_read_tokens": 0,
-            "cache_write_tokens": 0,
-        }
-        | fields
-    )
+async def _metered_request(turn: _Turn) -> None:
+    """One model request through the metering hook, as the turn's loop makes it."""
+    usage = {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}
+    body = {"model": "m", "usage": usage}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    transport = MeteringTransport(httpx.MockTransport(handler))
+    ctx = UsageContext(turn.user.id, turn.project.id, turn.id)
+    url = "http://llm.test/v1/chat/completions"
+    async with httpx.AsyncClient(transport=transport) as client:
+        with usage_context(ctx):
+            await client.post(url, json={"model": "m"})
 
 
 class _Turn:
@@ -331,7 +340,7 @@ async def test_usage_history_and_delegations_land_on_the_row_not_the_log(
 ) -> None:
     sink.put(TextDelta("answer"))
     sink.put(History([{"k": 1}]))
-    sink.put(_usage())
+    await _metered_request(turn)
     sink.put(
         DelegationEnd(
             call_id="d1",

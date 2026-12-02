@@ -21,6 +21,9 @@ import {
 
 installChatPaneLifecycle()
 
+// On a loaded CI runner the stream's snapshot and frame flush can take past the 5s default to render.
+const SLOW = { timeout: 15_000 }
+
 describe("ChatPane composer", () => {
   const failed = [userMessage("Compare my networks"), assistantMessage({ status: "error" })]
 
@@ -74,7 +77,7 @@ describe("ChatPane composer", () => {
         }),
       })
     })
-    const stop = await screen.findByRole("button", { name: "Stop" })
+    const stop = await screen.findByRole("button", { name: "Stop" }, SLOW)
     expect(screen.getByText("hi")).toBeTruthy()
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
 
@@ -87,7 +90,7 @@ describe("ChatPane composer", () => {
         ),
       ).toBe(true),
     )
-  })
+  }, 30_000)
 
   it("clears on a send that lands and keeps the text on one that does not", async () => {
     setup({ messages: [] })

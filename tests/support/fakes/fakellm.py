@@ -247,6 +247,10 @@ def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
     return Reply(text="ok", tool_call=None)
 
 
+# The token counts every reply reports, as a real OpenAI-compatible server would.
+USAGE = {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
+
+
 def completion_body(reply: Reply, model: str) -> dict:
     """Render a non-streaming `chat.completion` body for `reply`."""
     message: dict[str, object] = {"role": "assistant", "content": reply.text}
@@ -272,11 +276,17 @@ def completion_body(reply: Reply, model: str) -> dict:
         "created": int(time.time()),
         "model": model,
         "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+        "usage": USAGE,
     }
 
 
-def completion_chunks(reply: Reply, model: str) -> Iterator[str]:
-    """Render `reply` as SSE `data:` lines, ending in `data: [DONE]`."""
+def completion_chunks(
+    reply: Reply, model: str, *, include_usage: bool = False
+) -> Iterator[str]:
+    """Render `reply` as SSE `data:` lines, ending in `data: [DONE]`.
+
+    ``include_usage`` adds the choice-less usage chunk before `[DONE]`, as
+    `stream_options.include_usage` asks of a real server."""
     created = int(time.time())
     base = {
         "id": "chatcmpl-fake",
@@ -322,6 +332,8 @@ def completion_chunks(reply: Reply, model: str) -> Iterator[str]:
         yield chunk({"content": reply.text})
         yield chunk({}, "stop")
 
+    if include_usage:
+        yield f"data: {json.dumps({**base, 'choices': [], 'usage': USAGE})}\n\n"
     yield "data: [DONE]\n\n"
 
 
@@ -393,7 +405,9 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            for piece in completion_chunks(reply, model):
+            options = body.get("stream_options") or {}
+            include_usage = options.get("include_usage") is True
+            for piece in completion_chunks(reply, model, include_usage=include_usage):
                 self.wfile.write(piece.encode("utf-8"))
             return
 

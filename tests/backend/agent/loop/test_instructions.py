@@ -12,9 +12,7 @@ from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
     MonitorContext,
 )
-from pypsa_app.backend.services.agent.turn_sink import (
-    Usage,
-)
+from pypsa_app.backend.services.agent.turn_sink import History
 from tests.backend.agent.loop.helpers import SESSION_ID, _exec_request, _request
 from tests.support.agent import collect_events
 from tests.support.agent_llm import patch_build_model
@@ -156,7 +154,7 @@ async def test_unknown_skill_is_dropped_with_a_warning(
 
     assert "submit_bundle" not in received[0][-1].instructions
     assert "submit_bundle" not in {t.name for t in infos[0].function_tools}
-    assert isinstance(events[-1], Usage)
+    assert isinstance(events[-1], History)
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.session_id == str(SESSION_ID)
     assert record.skill == "gone"

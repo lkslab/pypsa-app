@@ -34,7 +34,13 @@ from runner.exechost.wire import (
     ErrorBody,
     error_body,
 )
-from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
+from runner.models import (
+    HealthResponse,
+    JobCreate,
+    JobStatusResponse,
+    TailResponse,
+    UsageSample,
+)
 from runner.protocols import JobSurface
 from runner.vm import MicroVMRuntime, MicroVMTransport, VmCap, VmHost
 
@@ -200,6 +206,16 @@ def _job_routes(secured: APIRouter) -> None:
         limit: Annotated[int, Query(ge=1)] = 65536,
     ) -> TailResponse:
         return await backend.tail(job_id, workdir, stream, offset, limit)
+
+    @secured.get("/jobs/{job_id}/usage")
+    async def job_usage(
+        job_id: str,
+        workdir: WorkdirQuery,
+        backend: ShellDep,
+        *,
+        final: Annotated[bool, Query()] = False,
+    ) -> list[UsageSample]:
+        return await backend.usage(job_id, workdir, final=final)
 
     @secured.post("/jobs/{job_id}/cancel")
     async def job_cancel(
