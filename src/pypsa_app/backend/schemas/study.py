@@ -18,6 +18,7 @@ __all__ = [
     "ConfigChange",
     "Finding",
     "Invocation",
+    "JsonLike",
     "Justification",
     "Level",
     "RunJobCauseClass",
@@ -41,6 +42,10 @@ StudyVerdict = Literal["pass", "fail", "transient", "infra-error"]
 CONFIG_RUNGS: tuple[Rung, ...] = ("L0", "L1")
 
 _LEVELS: tuple[Level, ...] = get_args(Level)
+
+# A JSON value with a schema every provider accepts: `Any` renders a property
+# without a `type`, which OpenAI's function-schema validation refuses.
+type JsonLike = str | int | float | bool | list[Any] | dict[str, Any] | None
 
 
 class _Strict(BaseModel):
@@ -153,8 +158,8 @@ class ConfigChange(_Strict):
 
     kind: Literal["config"] = "config"
     key: str = Field(min_length=1)
-    value: Any
-    old_value: Any = None
+    value: JsonLike
+    old_value: JsonLike = None
     justified_by: Justification
 
 

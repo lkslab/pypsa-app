@@ -62,10 +62,22 @@ def failure_message(e: Exception) -> str:
         return RATE_LIMITED
     if isinstance(e.body, dict):
         err = e.body.get("error")
-        found = err.get("message") if isinstance(err, dict) else e.body.get("message")
-        if isinstance(found, str) and found.strip():
-            return found.strip()[:MESSAGE_CAP]
+        found = _text(
+            err.get("message") if isinstance(err, dict) else e.body.get("message")
+        )
+        # Some providers put a generic sentence in `message` and the reason in
+        # `detail` (issue 695): show both.
+        detail = _text(err.get("detail")) if isinstance(err, dict) else ""
+        if detail and detail not in found:
+            found = f"{found}: {detail}" if found else detail
+        if found:
+            return found[:MESSAGE_CAP]
     return f"The model provider refused the request (HTTP {e.status_code})."
+
+
+def _text(value: object) -> str:
+    """`value` stripped when it is a string, else empty."""
+    return value.strip() if isinstance(value, str) else ""
 
 
 def to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:

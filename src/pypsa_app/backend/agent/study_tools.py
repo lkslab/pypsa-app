@@ -11,7 +11,7 @@ from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.schemas.agent import STUDY_SKILL
 from pypsa_app.backend.schemas.questions import AskPart, QuestionDraft
-from pypsa_app.backend.schemas.study import Bundle
+from pypsa_app.backend.schemas.study import Bundle, JsonLike
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.agent.turn_sink import MonitorsChanged
@@ -57,7 +57,7 @@ def _fail_lines(verdict: dict[str, Any] | None) -> list[str]:
 
 @effects.tool(toolset, touches=frozenset({"study"}))
 async def settle_spec(
-    ctx: RunContext[TurnDeps], key: str, value: Any, why: str
+    ctx: RunContext[TurnDeps], key: str, value: JsonLike, why: str
 ) -> dict[str, Any]:
     """Settle one specs key the turn the user confirms it.
 

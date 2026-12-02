@@ -114,6 +114,37 @@ async def test_provider_http_error_event_carries_the_providers_message(
     assert of(events, Failed)[0].failure.message == "model not allowed"
 
 
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (
+            {"message": "ChatGPT API error: 400", "detail": "Invalid schema"},
+            "ChatGPT API error: 400: Invalid schema",
+        ),
+        ({"detail": "Invalid schema"}, "Invalid schema"),
+        (
+            {"message": "Invalid schema here", "detail": "Invalid schema"},
+            "Invalid schema here",
+        ),
+        ({"message": "refused", "detail": {"code": 1}}, "refused"),
+        ({"message": "x" * 450, "detail": "y" * 100}, "x" * 450 + ": " + "y" * 48),
+    ],
+)
+async def test_the_providers_detail_is_appended_to_its_message(
+    monkeypatch: pytest.MonkeyPatch,
+    error: dict,
+    expected: str,
+) -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(status_code=400, model_name="gpt", body={"error": error})
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
+    events = await collect_events(_request())
+
+    assert of(events, Failed)[0].failure.message == expected
+
+
 async def test_non_http_provider_failure_event_has_null_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

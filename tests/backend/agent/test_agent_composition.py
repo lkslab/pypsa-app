@@ -5,6 +5,7 @@ from string import Template
 
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.tools import ToolDefinition
 
 from pypsa_app.backend.agent import (
     backends_tools,
@@ -127,9 +128,9 @@ def _full_request(skills: list[str] | None = None) -> TurnInput:
     )
 
 
-async def _registered_tool_names(
+async def _registered_tools(
     monkeypatch: pytest.MonkeyPatch, skills: list[str] | None = None
-) -> set[str]:
+) -> list[ToolDefinition]:
     captured: list[AgentInfo] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -140,9 +141,40 @@ async def _registered_tool_names(
     await collect_events(_full_request(skills))
 
     assert captured, "the model was never called"
-    return {
-        tool.name for tool in (*captured[0].function_tools, *captured[0].output_tools)
-    }
+    return [*captured[0].function_tools, *captured[0].output_tools]
+
+
+async def _registered_tool_names(
+    monkeypatch: pytest.MonkeyPatch, skills: list[str] | None = None
+) -> set[str]:
+    return {tool.name for tool in await _registered_tools(monkeypatch, skills)}
+
+
+# A property schema a provider accepts names its shape in one of these keys;
+# OpenAI refuses one without (issue 695).
+_TYPED_KEYS = {"type", "anyOf", "oneOf", "allOf", "$ref", "enum", "const"}
+
+
+def _untyped_properties(schema: object, path: str) -> list[str]:
+    """Paths of the property schemas under `schema` that name no shape."""
+    if isinstance(schema, list):
+        return [
+            found
+            for i, item in enumerate(schema)
+            for found in _untyped_properties(item, f"{path}[{i}]")
+        ]
+    if not isinstance(schema, dict):
+        return []
+    found: list[str] = []
+    for name, prop in (schema.get("properties") or {}).items():
+        if not isinstance(prop, dict) or not _TYPED_KEYS & prop.keys():
+            found.append(f"{path}.properties.{name}")
+        found.extend(_untyped_properties(prop, f"{path}.properties.{name}"))
+    for name, sub in (schema.get("$defs") or {}).items():
+        found.extend(_untyped_properties(sub, f"{path}.$defs.{name}"))
+    for key in ("anyOf", "oneOf", "allOf"):
+        found.extend(_untyped_properties(schema.get(key), f"{path}.{key}"))
+    return found
 
 
 # --- instructions composition ------------------------------------------------
@@ -452,6 +484,28 @@ async def test_registered_tool_names_are_pinned(
         "delegate",
     }
     assert not names & {"statistics", "query_network", "list_workflow_configs"}
+
+
+async def test_every_tool_parameter_schema_is_typed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = await _registered_tools(monkeypatch, ["study"])
+
+    untyped = [
+        found
+        for tool in tools
+        for found in _untyped_properties(tool.parameters_json_schema, tool.name)
+    ]
+    assert untyped == []
+
+
+def test_untyped_property_is_found_in_defs_and_unions() -> None:
+    schema = {
+        "properties": {"a": {"type": "string"}, "b": {"$ref": "#/$defs/B"}},
+        "$defs": {"B": {"anyOf": [{"properties": {"c": {}}}, {"type": "null"}]}},
+    }
+
+    assert _untyped_properties(schema, "t") == ["t.$defs.B.anyOf[0].properties.c"]
 
 
 def test_promote_network_is_in_no_family() -> None:
