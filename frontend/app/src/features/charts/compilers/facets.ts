@@ -11,7 +11,7 @@ import {
 import { barLayout, barPanel } from "./bar"
 import { durationPanel } from "./duration-curve"
 import { marksOf } from "./duration-marks"
-import { axisScale, type AxisScale } from "./format"
+import { axisScale, type AxisScale } from "../format"
 import { scaleLabel } from "./labels"
 import { houseLegend } from "./legend"
 import { linePanel } from "./line"

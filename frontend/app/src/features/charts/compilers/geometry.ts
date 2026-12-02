@@ -1,8 +1,16 @@
 /** Vector input files: polygons as a choropleth or outline, points as scatter, lines as polylines, over a map frame. */
 import type { LinesSeriesOption, MapSeriesOption, ScatterSeriesOption, SeriesOption } from "echarts"
 import { radiusFor } from "@/components/map"
+import {
+  PIE_MAX_RADIUS_PX,
+  POINT_MIN_RADIUS_PX,
+  lineWidths,
+  nameOf,
+  numberProp,
+  visibleUnit,
+  type Feature,
+} from "../geo-style"
 import { clampHeight } from "./axes"
-import { CAPACITY_MAX_RADIUS_PX } from "./capacity-map"
 import { houseLegend } from "./legend"
 import {
   boundingCoords,
@@ -11,39 +19,16 @@ import {
   geoComponent,
   layoutBox,
   valueScale,
-  visibleUnit,
 } from "./maps"
 import { applyTheme, INK } from "./theme"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, Compiler, GeometryData } from "./types"
 
 const HEIGHT = 480
-/** The smallest radius a point is drawn with. */
-export const POINT_MIN_RADIUS_PX = 3
 const POINT_PX = 8
-const MIN_WIDTH = 1
-const MAX_WIDTH = 6
-const PLAIN_WIDTH = 2
 const TOTAL = "total"
 
-export type Feature = {
-  properties?: Record<string, unknown>
-  geometry?: { type?: string; coordinates?: unknown }
-}
-
 const featuresOf = (data: GeometryData): Feature[] => data.features as Feature[]
-
-/** A feature's `name` property, else `#index`. */
-export function nameOf(feature: Feature, index: number): string {
-  const name = feature.properties?.name
-  return typeof name === "string" || typeof name === "number" ? String(name) : `#${index}`
-}
-
-/** A finite numeric property of a feature, else null. */
-export function numberProp(feature: Feature, property: string | null | undefined): number | null {
-  const raw = property ? feature.properties?.[property] : undefined
-  return typeof raw === "number" && Number.isFinite(raw) ? raw : null
-}
 
 /** The features with a name every one of them can be matched by. */
 function named(features: Feature[]): Feature[] {
@@ -74,17 +59,6 @@ function linesOf(feature: Feature): Pt[][] {
   return (feature.geometry?.type === "MultiLineString" ? c : [c]) as Pt[][]
 }
 
-/** Line width in px by value: linear from 1 to 6 across the values, 2 for a missing value or a single level. */
-export function lineWidths(values: (number | null)[]): (value: number | null) => number {
-  const present = values.filter((v): v is number => v !== null)
-  const low = present.length ? present.reduce((a, b) => Math.min(a, b)) : 0
-  const high = present.length ? present.reduce((a, b) => Math.max(a, b)) : 0
-  return (value) =>
-    value === null || high === low
-      ? PLAIN_WIDTH
-      : MIN_WIDTH + ((value - low) / (high - low)) * (MAX_WIDTH - MIN_WIDTH)
-}
-
 const unitOf = (payload: { unit?: string | null }) => visibleUnit(payload.unit)
 
 export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
@@ -93,7 +67,11 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
   const unit = unitOf(payload)
   const query = definition.source === "geometry" ? definition.query : null
   const features = named(featuresOf(data))
-  const { map: frame, maps: frameMaps, basemap } = frameMap(data)
+  const {
+    map: frame,
+    maps: frameMaps,
+    basemap,
+  } = frameMap({ bbox: data.bbox, context: data.context, key: data.key })
   const maps: NonNullable<Compiled["maps"]> = [
     ...(frameMaps ?? []),
     { key: data.key, geojson: featureCollection(features) },
@@ -160,9 +138,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
     const size = (value: unknown): number => {
       const v = Array.isArray(value) ? Number(value[2]) : 0
       if (!data.value || !(largest > 0)) return POINT_PX
-      return (
-        2 * Math.max(POINT_MIN_RADIUS_PX, radiusFor(Math.abs(v), largest, CAPACITY_MAX_RADIUS_PX))
-      )
+      return 2 * Math.max(POINT_MIN_RADIUS_PX, radiusFor(Math.abs(v), largest, PIE_MAX_RADIUS_PX))
     }
     const legendBlock = data.category
       ? houseLegend(categories, (c) => style.nameFor(c, data.category!), options.width, style.theme)
@@ -227,7 +203,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
   }
 
   const option = applyTheme(
-    { geo: geoComponent(data, frame, style.theme, reserve, pad), ...extra, series },
+    { geo: geoComponent(data.bbox, frame, style.theme, reserve, pad), ...extra, series },
     style.theme,
   )
   return { option, height: options.height ?? clampHeight(HEIGHT) + reserve, maps, basemap }

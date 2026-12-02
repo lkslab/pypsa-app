@@ -1,7 +1,7 @@
 /** Marks on a duration curve: a dashed mean per series, and a labelled line per threshold. */
 import type { LineSeriesOption } from "echarts"
 import type { ChartStyle } from "../style"
-import { formatNumber, formatQuantity } from "./format"
+import { formatNumber, formatQuantity } from "../format"
 import { FONT, INK, textStyle } from "./theme"
 
 /** The marks a chart definition carries; only the statistics variant has them. */

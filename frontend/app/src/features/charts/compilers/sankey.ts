@@ -1,7 +1,7 @@
 /** Sankeys: nodes coloured by their dimension, links by carrier, labelled by display name. */
 import type { SankeySeriesOption } from "echarts"
 import { clampHeight } from "./axes"
-import { formatQuantity } from "./format"
+import { formatQuantity } from "../format"
 import { nameAmountLabel } from "./labels"
 import { SANKEY_SERIES_ID, sankeyReturnsHook } from "./sankey-returns"
 import { applyTheme, FONT, INK, textStyle } from "./theme"

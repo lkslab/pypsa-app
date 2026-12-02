@@ -2,7 +2,7 @@
 import type { LineSeriesOption } from "echarts"
 import type { ChartStyle } from "../style"
 import { DEFAULT_HEIGHT, grid, valueAxis } from "./axes"
-import { axisScale, formatNumber } from "./format"
+import { axisScale, formatNumber } from "../format"
 import { applyMarks, marksOf, type DurationMarks } from "./duration-marks"
 import { houseLegendFor } from "./legend"
 import {

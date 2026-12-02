@@ -12,7 +12,7 @@ import {
   UNIT_BAND,
   valueAxis,
 } from "./axes"
-import { formatNumber, formatQuantity, type AxisScale } from "./format"
+import { formatNumber, formatQuantity, type AxisScale } from "../format"
 import { parseColor } from "@/lib/registry/colour"
 import { applyTheme, FONT, INK, textStyle } from "./theme"
 import { axisTooltip } from "./tooltip"

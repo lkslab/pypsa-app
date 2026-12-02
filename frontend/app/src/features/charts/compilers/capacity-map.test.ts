@@ -16,9 +16,11 @@ describe("compileCapacityMap", () => {
   it("draws a pie per bus on the named basemap, framed on the buses", () => {
     const payload = fixture("capacity_map.capacity_map")
     if (payload.data.kind !== "geo") throw new Error("expected a map")
-    const { option, height } = compileChart(payload, compileOptions(payload, false))
+    const compiled = compileChart(payload, compileOptions(payload, false))
+    const { option, height } = compiled
     const geo = one(option.geo, "geo")
     expect(geo.map).toBe("europe_countries")
+    expect(compiled.basemap).toBe("europe_countries")
     expect(geo.roam).toBe(false)
     expect(geo.itemStyle).toMatchObject({
       areaColor: chartTheme(false).land,
@@ -60,6 +62,38 @@ describe("compileCapacityMap", () => {
     expect(legendLabels(legendOf(option))).toEqual(["Gas", "Wind"])
     expect(height).toBe(480 + 21)
     expect(geo.bottom).toBe(8 + 21)
+  })
+
+  it("frames a network outside Europe on the empty map and names no basemap", () => {
+    const payload = fixture("capacity_map.capacity_map.americas")
+    if (payload.data.kind !== "geo") throw new Error("expected a map")
+    const compiled = compileChart(payload, compileOptions(payload, false))
+    expect(one(compiled.option.geo, "geo").map).toBe("empty")
+    expect(compiled.basemap).toBeUndefined()
+    expect(compiled.maps).toEqual([
+      { key: "empty", geojson: { type: "FeatureCollection", features: [] } },
+    ])
+    expect(seriesOf(compiled.option)).toHaveLength(payload.data.pies.length)
+  })
+
+  it("keeps the Europe basemap for a network spanning the continent", () => {
+    const payload = fixture("capacity_map.capacity_map")
+    if (payload.data.kind !== "geo") throw new Error("expected a map")
+    // PyPSA-Eur's reach: the padded box runs past the basemap's 33 and 72 degrees north
+    const corners: [number, number][] = [
+      [-10, 35],
+      [34, 71],
+      [12, 50],
+    ]
+    const pies = payload.data.pies.map((pie, i) => ({
+      ...pie,
+      lon: corners[i]![0],
+      lat: corners[i]![1],
+    }))
+    const wide = { ...payload, data: { ...payload.data, pies } }
+    const compiled = compileChart(wide, compileOptions(wide, false))
+    expect(one(compiled.option.geo, "geo").map).toBe("europe_countries")
+    expect(compiled.basemap).toBe("europe_countries")
   })
 
   it("compiles the scigrid map with a pie per bus and a legend of every carrier", () => {

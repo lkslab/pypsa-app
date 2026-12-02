@@ -24,7 +24,7 @@ function Category({ item }: { item: LegendItem }) {
   )
 }
 
-/** A pick's text: the name, then a cell's place or a feature's category, and the value. */
+/** A pick's text: the name, then a cell's place, a feature's category or a pie's slices, and the value. */
 export function HoverBody({ hover }: { hover: LayerHover }) {
   return (
     <>
@@ -48,6 +48,22 @@ export function HoverBody({ hover }: { hover: LayerHover }) {
               <Quantity value={hover.value} />
             </div>
           )}
+        </>
+      )}
+      {hover.kind === "pie" && (
+        <>
+          <div className="text-muted-foreground">{hover.where}</div>
+          <div>
+            <Quantity value={hover.total} />
+          </div>
+          {hover.slices.map((slice) => (
+            <div key={slice.item.label} className="flex items-center justify-between gap-3">
+              <Category item={slice.item} />
+              <span>
+                <Quantity value={slice.value} />
+              </span>
+            </div>
+          ))}
         </>
       )}
     </>

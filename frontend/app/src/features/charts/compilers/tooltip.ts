@@ -8,7 +8,7 @@ import { SERIES_ROW_ATTRIBUTE } from "@/components/chart/hover-row"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { ChartStyle } from "../style"
 import { CHANGE, NETWORK, PERCENT } from "./compare"
-import { quantityParts } from "./format"
+import { quantityParts } from "../format"
 import { house } from "./labels"
 import { columnIndex, finite, label, seriesDimension, TOTAL, VALUE, xDimension } from "./series"
 import { tooltipCard } from "./theme"
@@ -18,11 +18,6 @@ export type TooltipParams = DefaultLabelFormatterCallbackParams
 
 export const escapeHtml = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-
-/** A position as degrees east and north. */
-export function formatLonLat(lon: number, lat: number): string {
-  return `${Math.abs(lon).toFixed(2)}°${lon < 0 ? "W" : "E"}, ${Math.abs(lat).toFixed(2)}°${lat < 0 ? "S" : "N"}`
-}
 
 /** The number in bold with the unit beside it; a dash for a missing value. */
 export function formatValue(value: number | null, unit: string | null | undefined): string {

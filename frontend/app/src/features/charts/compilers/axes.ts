@@ -1,7 +1,7 @@
 /** Axes, grid margins, tick formatting and nice bounds shared by the cartesian compilers. */
 import type { GridComponentOption, XAXisComponentOption, YAXisComponentOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
-import type { AxisScale } from "./format"
+import type { AxisScale } from "../format"
 import { house, nameLabel, scaleLabel } from "./labels"
 import { categoryAxisChrome, FONT, valueAxisChrome } from "./theme"
 

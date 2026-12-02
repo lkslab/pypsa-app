@@ -1,7 +1,7 @@
-/** The pill's "Add to map" toggle: places a grid or geometry figure on the project's map board, or takes it off. */
+/** The pill's "Add to map" toggle: places a grid, geometry or capacity-map figure on the project's map board, or takes it off. */
 import { Layers } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import type { InputPayload } from "@/features/charts"
+import type { MapPayload } from "@/features/charts"
 import { useAddBoardEntry, useBoard, useProject, useRemoveBoardEntry } from "@/lib/api/queries"
 import { canEdit } from "@/lib/roles"
 import { markUnseen, tabKey, useTabStore, type TabDescriptor } from "@/workspace"
@@ -24,7 +24,7 @@ export function AddToMap({
   caption,
 }: {
   projectId: string
-  payload: InputPayload
+  payload: MapPayload
   title: string
   /** The surface the figure sits on, written as the entry's origin line. */
   caption: string

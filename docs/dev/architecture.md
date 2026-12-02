@@ -477,7 +477,7 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `limits.py`: The most rows a chart's statistics result may have before it must be narrowed, and the most panels a facet may draw.
 - `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
 - `profile.py`: The record profile: what a record holds, composed from `recordstats` reads.
-- `quantity.py`: Chart quantities as text, the Python mirror of `compilers/format.ts`.
+- `quantity.py`: Chart quantities as text, the Python mirror of `charts/format.ts`.
 - `registry.py`: The source registry: the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache, flattened into the response with its title, directive and lint.
 - `sectors.py`: The sector a carrier belongs to, read off its name, and the sector order.

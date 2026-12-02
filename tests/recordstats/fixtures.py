@@ -537,8 +537,16 @@ def _scaled_ac_dc_meshed(factor: float) -> pypsa.Network:
     return solved(n)
 
 
+def _ac_dc_meshed_americas() -> pypsa.Network:
+    """`ac_dc_meshed` with every bus moved 80 degrees west, to about -81..-70 lon."""
+    n = _loaded("ac_dc_meshed")()
+    n.c.buses.static["x"] = n.c.buses.static["x"] - 80.0
+    return n
+
+
 BUILDERS: dict[str, Callable[[], pypsa.Network]] = {
     "ac_dc_meshed": _loaded("ac_dc_meshed"),
+    "ac_dc_meshed_americas": _ac_dc_meshed_americas,
     "storage_hvdc": _loaded("storage_hvdc"),
     "model_energy": _loaded("model_energy"),
     "sector_coupled": lambda: solved(sector_network(CO2_PRICES[0])),

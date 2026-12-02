@@ -136,7 +136,7 @@ describe("ChartView", () => {
     expect(http.requests.filter((r) => r.path === "/api/v1/charts/render")).toHaveLength(1)
   })
 
-  it("ensures the basemap a geo payload names before the chart draws on it", async () => {
+  it("ensures the basemap the compiled geo chart names before the chart draws on it", async () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", GEO)
 
@@ -162,7 +162,6 @@ describe("ChartView", () => {
       data: {
         ...GEO.data,
         kind: "geo",
-        basemap: "europe_countries",
         pies:
           GEO.data.kind === "geo"
             ? GEO.data.pies.map((pie) => ({

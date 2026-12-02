@@ -22,9 +22,15 @@ from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.boards.merge import fingerprint
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import record_version
 from tests.support.door import add_live_run
-from tests.support.networks import add_project_record, example_network, solved
+from tests.support.networks import (
+    add_project_record,
+    add_record_network,
+    example_network,
+    solved,
+)
 from tests.support.users import add_project, admin_user, editor_access
 from tests.support.workdir import put_file
 
@@ -785,3 +791,55 @@ def test_a_viewer_reads_the_map_but_cannot_add_or_reorder(
     with pytest.raises(ForbiddenError):
         map_scope.order([], access=map_scope.viewer)
     assert map_scope.rows() == []
+
+
+def capacity_map(path: str) -> ChartDefinition:
+    return parse_definition({"source": "capacity_map", "networks": [path]})
+
+
+def add_network(map_scope: MapScope, rel: str = "networks/a.record") -> str:
+    add_record_network(map_scope.project, rel, solved(example_network("ac_dc_meshed")))
+    return rel
+
+
+def test_a_capacity_map_of_a_project_network_goes_on_the_map(
+    map_scope: MapScope,
+) -> None:
+    rel = add_network(map_scope)
+
+    board = map_scope.add(capacity_map(rel), title="Capacity")
+
+    assert [f.title for f in board.figures] == ["Capacity"]
+    assert len(map_scope.rows()) == 1
+
+
+def test_a_capacity_map_of_a_network_the_project_lacks_is_a_404(
+    map_scope: MapScope,
+) -> None:
+    with pytest.raises(NotFoundError):
+        map_scope.add(capacity_map("networks/nope.record"))
+    assert map_scope.rows() == []
+
+
+def test_a_statistics_chart_is_still_refused_on_the_map(
+    map_scope: MapScope, scope: Scope
+) -> None:
+    add_network(map_scope)
+
+    with pytest.raises(UnprocessableError, match="capacity maps"):
+        map_scope.add(scope.figure("balance-week").definition)
+    assert map_scope.rows() == []
+
+
+def test_the_map_version_follows_a_bound_networks_record_version(
+    map_scope: MapScope,
+) -> None:
+    rel = add_network(map_scope)
+    map_scope.add(capacity_map(rel))
+    before = map_scope.board().version
+    assert map_scope.board().version == before
+
+    manifest = project_dir(map_scope.project) / rel / "manifest.json"
+    os.utime(manifest, ns=(1, 1))
+
+    assert map_scope.board().version != before

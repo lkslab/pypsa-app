@@ -1,27 +1,13 @@
 /** Gridded input files: one rectangle per cell on a map frame, coloured by value through the scale. */
 import type { CustomSeriesOption, CustomSeriesRenderItem, VisualMapComponentOption } from "echarts"
-import type { ChartTheme } from "@/lib/registry/chart-tokens"
+import { categoryColors, cellStep, formatLonLat, visibleUnit } from "../geo-style"
 import { clampHeight } from "./axes"
-import { frameMap, geoComponent, pieceScale, valueScale, visibleUnit } from "./maps"
+import { frameMap, geoComponent, pieceScale, valueScale } from "./maps"
 import { applyTheme } from "./theme"
-import { escapeHtml, formatLonLat, formatValue, itemTooltip, numberAt } from "./tooltip"
+import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiler, GridData } from "./types"
 
 const HEIGHT = 480
-
-/** The distance between neighbouring coordinates, the bbox span for a lone one. */
-export function cellStep(coords: number[], span: number): number {
-  return coords.length > 1 ? (coords[coords.length - 1]! - coords[0]!) / (coords.length - 1) : span
-}
-
-/** Each class's colour: its own, else the theme's categorical palette by class index. */
-export function categoryColors(
-  categories: readonly { color?: string | null }[],
-  theme: Pick<ChartTheme, "categorical">,
-): string[] {
-  const palette = theme.categorical
-  return categories.map((category, i) => category.color ?? palette[i % palette.length]!)
-}
 
 export const compileGrid: Compiler<"grid"> = (payload, options) => {
   const { data, definition } = payload
@@ -79,7 +65,7 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
       style: { fill: api.visual("color") as string },
     }
   }
-  const { map, maps, basemap } = frameMap(data)
+  const { map, maps, basemap } = frameMap({ bbox: data.bbox, context: data.context })
   const series: CustomSeriesOption = {
     type: "custom",
     coordinateSystem: "geo",
@@ -91,7 +77,7 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
   }
   const option = applyTheme(
     {
-      geo: geoComponent(fit, map, style.theme, scale.reserve),
+      geo: geoComponent(fit.bbox, map, style.theme, scale.reserve),
       visualMap: scale.visualMap,
       tooltip: itemTooltip((p) => {
         const [lon, lat] = Array.isArray(p.value) ? p.value : []

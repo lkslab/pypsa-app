@@ -4,11 +4,11 @@
 import { lazy, Suspense, useState } from "react"
 import { Map } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import type { InputPayload } from "@/features/charts"
+import type { MapPayload } from "@/features/charts"
 
 const MapDialog = lazy(() => import("./MapDialog"))
 
-export function OpenOnMap({ payload, title }: { payload: InputPayload; title: string }) {
+export function OpenOnMap({ payload, title }: { payload: MapPayload; title: string }) {
   const [open, setOpen] = useState(false)
   return (
     <>

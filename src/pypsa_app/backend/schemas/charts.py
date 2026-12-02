@@ -486,7 +486,7 @@ class CapacityMapChart(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     DESCRIPTION: ClassVar[str] = (
-        "Capacity of one network as a pie per bus on a map of Europe, sliced "
+        "Capacity of one network as a pie per bus on a map, sliced "
         "by carrier. metric picks optimal or installed capacity, carrier "
         "keeps some carriers, bus_carrier picks which buses get pies (AC by "
         "default). Buses without valid coordinates are not drawn."
@@ -829,11 +829,10 @@ class DispatchData(BaseModel):
 
 
 class GeoData(BaseModel):
-    """Pies on a map; `basemap` names the client-side outline to draw under them."""
+    """Pies on a map; the client picks the outline under them from the pies' bounds."""
 
     kind: Literal["geo"] = "geo"
     pies: list[GeoPie]
-    basemap: str
 
 
 type ChartData = Annotated[

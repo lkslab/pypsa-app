@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MapCanvasProps, ScenePick } from "@/components/map"
 import { renderApp, stubFetch } from "@/test/query-harness"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
-import { isInputPayload, type InputPayload } from "@/features/charts"
+import { isMapPayload, type MapPayload } from "@/features/charts"
 import MapDialog from "./MapDialog"
 
 const canvas = vi.hoisted(() => ({ props: null as MapCanvasProps | null }))
@@ -22,9 +22,9 @@ vi.mock("@/components/map", async (importOriginal) => {
   }
 })
 
-function payloadOf(name: string): InputPayload {
+function payloadOf(name: string): MapPayload {
   const payload = fixture(name)
-  if (!isInputPayload(payload)) throw new Error(`${name} is not an input payload`)
+  if (!isMapPayload(payload)) throw new Error(`${name} is not a map payload`)
   return payload
 }
 
@@ -33,7 +33,7 @@ const hover = (picks: ScenePick[] | null) =>
     canvas.props!.onHover(picks && picks[0] ? { pick: picks[0], picks, x: 40, y: 30 } : null)
   })
 
-function open(payload: InputPayload, onOpenChange = vi.fn()) {
+function open(payload: MapPayload, onOpenChange = vi.fn()) {
   const view = renderApp(
     <MapDialog open onOpenChange={onOpenChange} payload={payload} title="Capacity map" />,
     { stub: stubFetch() },
@@ -68,10 +68,10 @@ describe("MapDialog row", () => {
     const { unmount } = open(payloadOf("grid.cells"))
     expect(screen.getByText("Synthetic data")).toHaveAttribute("data-origin")
     unmount()
-    const { credit: _credit, ...rest } = payloadOf("grid.cells") as InputPayload & {
+    const { credit: _credit, ...rest } = payloadOf("grid.cells") as MapPayload & {
       credit?: string
     }
-    open(rest as InputPayload)
+    open(rest as MapPayload)
     expect(screen.queryByText("Synthetic data")).not.toBeInTheDocument()
     expect(screen.getByRole("listitem").querySelector("[data-origin]")).toBeNull()
   })

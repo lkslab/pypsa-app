@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { dirname, join, relative, sep } from "node:path"
+import { dirname, join, posix, relative, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { describe, expect, it } from "vitest"
@@ -255,6 +255,59 @@ describe("parseEdges", () => {
   })
 })
 
+const ANY_SPECIFIER = /\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g
+
+/** Specifiers in `text` that resolve into `features/charts/compilers` or to the `features/charts` barrel, from `@/` or relative paths. */
+export function compilerReaches(rel: string, text: string): string[] {
+  const hits: string[] = []
+  for (const m of text.matchAll(ANY_SPECIFIER)) {
+    const spec = m[1]
+    const target = spec.startsWith("@/")
+      ? spec.slice(2)
+      : spec.startsWith(".")
+        ? posix.join(posix.dirname(rel), spec)
+        : null
+    if (target === null) continue
+    const path = noExt(target)
+    if (
+      under(path, "features/charts/compilers") ||
+      path === "features/charts" ||
+      path === "features/charts/index"
+    ) {
+      hits.push(`${rel}:${lineAt(text, m.index)} -> ${spec}`)
+    }
+  }
+  return hits
+}
+
+describe("compilerReaches", () => {
+  const reach = (text: string) => compilerReaches("features/map/scene.ts", text)
+
+  it("catches static, type-only and dynamic imports of the compilers", () => {
+    expect(reach('import { a } from "@/features/charts/compilers/maps"\n')).toHaveLength(1)
+    expect(reach('import type { A } from "@/features/charts/compilers/types"\n')).toHaveLength(1)
+    expect(reach('const m = await import("@/features/charts/compilers/maps")\n')).toHaveLength(1)
+  })
+
+  it("catches relative paths that resolve into the compilers", () => {
+    expect(reach('import { a } from "../charts/compilers/maps"\n')).toHaveLength(1)
+    expect(reach('import type { A } from "../charts/compilers"\n')).toHaveLength(1)
+    expect(reach('import("../charts/compilers/maps")\n')).toHaveLength(1)
+  })
+
+  it("catches the barrel, exact or via index, and re-exports", () => {
+    expect(reach('import { a } from "@/features/charts"\n')).toHaveLength(1)
+    expect(reach('import { a } from "@/features/charts/index"\n')).toHaveLength(1)
+    expect(reach('export { a } from "../charts"\n')).toHaveLength(1)
+  })
+
+  it("allows the style, geo-style and format modules", () => {
+    expect(reach('import { a } from "@/features/charts/geo-style"\n')).toEqual([])
+    expect(reach('import { a } from "@/features/charts/format"\n')).toEqual([])
+    expect(reach('import { a } from "../charts/style"\n')).toEqual([])
+  })
+})
+
 describe("frontend layers", () => {
   it("classifies every source file", () => {
     expect(sources.filter((f) => layerOf(f) === null)).toEqual([])
@@ -312,6 +365,11 @@ describe("frontend layers", () => {
       .filter((e) => under(e.from, "features/charts") && under(e.to, "features/map"))
       .map((e) => `${e.from}:${e.line} -> @/${e.to}`)
     expect(bad).toEqual([])
+  })
+
+  it("keeps features/map/scene.ts free of the compilers and the charts barrel, even as types and dynamic imports", () => {
+    const rel = "features/map/scene.ts"
+    expect(compilerReaches(rel, readFileSync(join(SRC, rel), "utf8"))).toEqual([])
   })
 
   it("imports kind.ts only from workspace/kinds.ts, and @/workspace as a type from kind.ts", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { carrierColor, carrierName } from "@/lib/registry/carriers"
 import { chartTheme } from "@/lib/registry/chart-tokens"
-import { formatQuantity } from "./format"
+import { formatQuantity } from "../format"
 import { compileChart } from "./index"
 import type { ChartRenderResponse } from "@/lib/api/types"
 import { compileOptions, fixture, seriesOf } from "./test-fixtures"

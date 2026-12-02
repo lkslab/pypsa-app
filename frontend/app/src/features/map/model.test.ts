@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { InputPayload } from "@/features/charts"
+import type { MapPayload } from "@/features/charts"
 import type { Board, BoardFigure, ChartRenderResponse } from "@/lib/api/types"
 import { buildRows, buildScene, hoverBlocks, type LayerRender } from "./model"
 
@@ -42,7 +42,7 @@ const board = (figures: BoardFigure[]): Board => ({
 
 const ready = (name: string): LayerRender => ({
   kind: "ready",
-  payload: fixture(name) as unknown as InputPayload,
+  payload: fixture(name) as unknown as MapPayload,
 })
 
 const figures = NAMES.map((n, i) =>
@@ -158,5 +158,28 @@ describe("hoverBlocks", () => {
     expect(blocks[0].hover.kind).toBe("feature")
     expect(hoverBlocks(out, [{ kind: "shape", id: "e-geometry.choropleth|99999" }])).toEqual([])
     expect(hoverBlocks(out, [{ kind: "shape", id: "nope|0" }])).toEqual([])
+  })
+})
+
+describe("capacity map layer", () => {
+  const name = "capacity_map.capacity_map"
+  const out = buildRows(
+    board([figure(name, "added", null)]),
+    { [`e-${name}`]: ready(name) },
+    [],
+    {},
+    false,
+  )
+
+  it("takes its file from the first network", () => {
+    const def = fixture(name).definition
+    expect(def.source).toBe("capacity_map")
+    expect(out[0]!.file).toBe("networks" in def ? def.networks[0] : undefined)
+  })
+
+  it("prefixes point ids in buildScene", () => {
+    const { scene } = buildScene(out)
+    expect(scene.points.length).toBeGreaterThan(0)
+    expect(scene.points.every((p) => p.id.startsWith(`e-${name}|`))).toBe(true)
   })
 })

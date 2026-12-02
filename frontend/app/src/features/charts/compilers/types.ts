@@ -1,7 +1,8 @@
 /** What every compiler takes and returns, and the payload narrowed per data kind. */
 import type { BarSeriesOption, ECharts, EChartsOption, LineSeriesOption } from "echarts"
-import type { ChartRenderResponse, Schemas } from "@/lib/api/types"
+import type { Schemas } from "@/lib/api/types"
 import type { GeoJson } from "../basemaps"
+import type { ChartPayload } from "../geo-style"
 import type { ChartStyle } from "../style"
 import type { CartesianAxis } from "./axes"
 
@@ -29,11 +30,7 @@ export interface Compiled {
   afterRender?: AfterRender
 }
 
-export type ChartPayload = Pick<
-  ChartRenderResponse,
-  "definition" | "data" | "unit" | "notes" | "carriers" | "networks" | "lint" | "credit"
-> &
-  Partial<Pick<ChartRenderResponse, "reference" | "ordinal">>
+export type { ChartPayload }
 
 export type ChartData = Schemas["ChartData"]
 export type TableData = Schemas["TableData"]

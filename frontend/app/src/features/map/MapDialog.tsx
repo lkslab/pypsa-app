@@ -1,8 +1,8 @@
-/** An input layer on the map: the figure's grid or geometry over the shared basemap, in the pill's fullscreen frame. */
+/** A map layer on the map: the figure's grid, geometry or capacity map over the shared basemap, in the pill's fullscreen frame. */
 import { useMemo, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useIsDark } from "@/lib/theme"
-import type { InputPayload } from "@/features/charts"
+import type { MapPayload } from "@/features/charts"
 import { LayerPanel } from "./LayerPanel"
 import { MapStage } from "./MapStage"
 import type { LayerRow } from "./model"
@@ -10,7 +10,7 @@ import { mapLayer } from "./scene"
 
 const noop = () => {}
 
-function MapBody({ payload, title }: { payload: InputPayload; title: string }) {
+function MapBody({ payload, title }: { payload: MapPayload; title: string }) {
   const isDark = useIsDark()
   const layer = useMemo(() => mapLayer(payload, isDark), [payload, isDark])
   const [opacity, setOpacity] = useState(layer.defaultOpacity)
@@ -55,7 +55,7 @@ export default function MapDialog({
 }: {
   open: boolean
   onOpenChange(open: boolean): void
-  payload: InputPayload
+  payload: MapPayload
   title: string
 }) {
   // The popup takes initial focus, since a button would open its tooltip and eat the first Escape.

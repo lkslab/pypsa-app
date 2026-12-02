@@ -28,10 +28,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-BASEMAP = "europe_countries"
-"""The outline the client draws under the pies, by the id it loads it under."""
-
-
 def _pie(bus: str, lon: float, lat: float, capacity: dict[str, float]) -> GeoPie | None:
     """The pie of `capacity` at a bus, None when no slice is positive."""
     slices = [
@@ -129,7 +125,7 @@ class CapacityMapSource:
         )
         slices = {s.carrier for pie in pies for s in pie.slices}
         return ChartPayload(
-            data=GeoData(pies=pies, basemap=BASEMAP),
+            data=GeoData(pies=pies),
             unit=unit,
             notes=notes,
             carriers=carrier_styles(records, slices),

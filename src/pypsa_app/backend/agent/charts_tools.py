@@ -226,7 +226,8 @@ async def place_charts(
     definitions only. Its entries are the `entry_id`s `get_run_status` lists
     under `compare`.
     `map=True` is the project's shared stack of file-bound grid and geometry
-    layers, shown on the Map tab; it takes those definitions only.
+    layers and capacity maps of the project's networks, shown on the Map tab;
+    it takes those definitions only.
     Each item is a definition or an entry. A definition item carries a
     `definition` (as for create_chart), an optional `caption`, and an optional
     `replace`: the entry id of a figure on the board to swap this one in for

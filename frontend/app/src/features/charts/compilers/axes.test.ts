@@ -12,7 +12,7 @@ import {
   timeAxis,
   valueAxis,
 } from "./axes"
-import { axisScale } from "./format"
+import { axisScale } from "../format"
 
 describe("breakAtHyphens", () => {
   it("breaks a hyphenated word at the hyphen when it would not fit the label width", () => {

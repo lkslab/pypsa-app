@@ -4,14 +4,13 @@ import type {
   GeoComponentOption,
   PiecewiseVisualMapComponentOption,
 } from "echarts"
-import { colorRamp } from "@/components/map"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
-import { mix } from "@/lib/registry/colour"
 import type { GeoJson } from "../basemaps"
-import { formatQuantity } from "./format"
+import { formatQuantity } from "../format"
+import { geoScale, type Bbox, type BandPiece, type ScaleLegend } from "../geo-style"
 import { quantityLabel } from "./labels"
 import { FONT, landStyle, textStyle } from "./theme"
-import type { Compiled, GeometryData, GridData } from "./types"
+import type { Compiled } from "./types"
 
 export const INSET = 8
 /** Room under the plot for the value scale. */
@@ -23,8 +22,6 @@ const PIECE_GAP_PX = 6
 /** The extent of the `europe_countries` basemap as west, south, east, north. */
 const EUROPE: readonly number[] = [-25, 33, 45, 72]
 const EMPTY = "empty"
-
-type Bbox = GridData["bbox"]
 
 const inEurope = ([west, south, east, north]: Bbox): boolean =>
   west >= EUROPE[0]! && south >= EUROPE[1]! && east <= EUROPE[2]! && north <= EUROPE[3]!
@@ -40,17 +37,25 @@ export function featureCollection(features: unknown[]): GeoJson {
   return { type: "FeatureCollection", features } as unknown as GeoJson
 }
 
-/** The map under the data: the context features, else Europe when the bbox lies in it, else nothing. Never tiles. */
-export function frameMap(data: GridData | GeometryData): {
+/**
+ * The map under the data: the context features, else Europe when the data lies in it, else nothing. Never tiles.
+ * `extent` is the unpadded data box the Europe test runs on, the bbox when absent.
+ */
+export function frameMap(frame: {
+  bbox: Bbox
+  extent?: Bbox
+  context?: unknown[] | null
+  key?: string
+}): {
   map: string
   maps: Compiled["maps"]
   basemap?: string
 } {
-  if (data.context && data.context.length > 0) {
-    const key = `ctx-${"key" in data ? data.key : hash(JSON.stringify(data.context))}`
-    return { map: key, maps: [{ key, geojson: featureCollection(data.context) }] }
+  if (frame.context && frame.context.length > 0) {
+    const key = `ctx-${frame.key ?? hash(JSON.stringify(frame.context))}`
+    return { map: key, maps: [{ key, geojson: featureCollection(frame.context) }] }
   }
-  if (inEurope(data.bbox))
+  if (inEurope(frame.extent ?? frame.bbox))
     return { map: "europe_countries", maps: undefined, basemap: "europe_countries" }
   return { map: EMPTY, maps: [{ key: EMPTY, geojson: featureCollection([]) }] }
 }
@@ -67,14 +72,8 @@ export function layoutBox(bottom: number, pad = 0) {
   return { left: edge, right: edge, top: edge, bottom: edge + bottom }
 }
 
-/** The unit as shown: nothing for CF's dimensionless `1` or an empty one. */
-export function visibleUnit(unit: string | null | undefined): string | undefined {
-  const trimmed = unit?.trim()
-  return trimmed && trimmed !== "1" ? trimmed : undefined
-}
-
 export function geoComponent(
-  data: GridData | GeometryData,
+  bbox: Bbox,
   map: string,
   theme: ChartTheme,
   bottom: number,
@@ -84,7 +83,7 @@ export function geoComponent(
   return {
     map,
     roam: false,
-    boundingCoords: boundingCoords(data.bbox),
+    boundingCoords: boundingCoords(bbox),
     ...layoutBox(bottom, pad),
     emphasis: { disabled: true },
     select: { disabled: true },
@@ -103,15 +102,6 @@ export interface ScaleSpec {
   dimension?: number
 }
 
-type BandPiece = {
-  lt?: number
-  gt?: number
-  min?: number
-  max?: number
-  color: string
-  label: string
-}
-
 export interface Scale {
   visualMap: ContinuousVisualMapComponentOption | PiecewiseVisualMapComponentOption
   /** The px the plot gives up under it. */
@@ -120,10 +110,6 @@ export interface Scale {
   colorOf(value: number): string | null
   legend: ScaleLegend
 }
-
-export type ScaleLegend =
-  | { kind: "ramp"; gradient: string; low: number; high: number }
-  | { kind: "bands"; pieces: { color: string; label: string }[] }
 
 /** A vertical piecewise legend in the bottom-left corner, and the room under the plot it takes. */
 export function pieceScale(
@@ -151,74 +137,21 @@ export function pieceScale(
 }
 
 export function valueScale(spec: ScaleSpec): Scale {
-  const { values, bands, range, theme } = spec
-  const unit = visibleUnit(spec.unit)
-  let low = range ? range[0] : values.length ? values.reduce((a, b) => Math.min(a, b)) : 0
-  let high = range ? range[1] : values.length ? values.reduce((a, b) => Math.max(a, b)) : 0
-  const diverging = low < 0 && high > 0
-  if (diverging && !range) {
-    const bound = Math.max(-low, high)
-    low = -bound
-    high = bound
-  }
-  const name = diverging ? "rdbu" : "viridis"
-  const common = {
-    ...(spec.dimension !== undefined && { dimension: spec.dimension }),
-    left: INSET,
-    bottom: INSET,
-    padding: 0,
-    textStyle: textStyle(theme, FONT.text, theme.muted),
-  }
-  if (bands !== undefined && bands !== null) {
-    const edges = Array.isArray(bands)
-      ? bands
-      : Array.from({ length: bands + 1 }, (_, i) =>
-          i === bands ? high : low + ((high - low) * i) / bands,
-        )
-    const colors = colorRamp(name, edges.length - 1)
-    const banded = colors.map((color, i) => ({
-      min: edges[i]!,
-      max: edges[i + 1]!,
-      color,
-      label: `${formatQuantity(edges[i]!, unit)} – ${formatQuantity(edges[i + 1]!, unit)}`,
-    }))
-    // Open-ended end pieces keep values beyond the edges on the end colours, not ECharts' outOfRange grey.
-    const pieces: BandPiece[] =
-      banded.length > 0
-        ? [
-            { lt: edges[0]!, color: colors[0]!, label: `< ${formatQuantity(edges[0]!, unit)}` },
-            ...banded,
-            {
-              gt: edges[edges.length - 1]!,
-              color: colors[colors.length - 1]!,
-              label: `> ${formatQuantity(edges[edges.length - 1]!, unit)}`,
-            },
-          ]
-        : banded
-    return {
-      ...pieceScale(pieces, theme, spec.dimension),
-      colorOf: (value) => {
-        const hit = pieces.find((piece) =>
-          piece.lt !== undefined
-            ? value < piece.lt
-            : piece.gt !== undefined
-              ? value > piece.gt
-              : value >= piece.min! && value <= piece.max!,
-        )
-        return hit?.color ?? colors[colors.length - 1] ?? ""
-      },
-      legend: {
-        kind: "bands",
-        pieces: pieces.map(({ color, label }) => ({ color, label })),
-      },
-    }
+  const { theme } = spec
+  const scale = geoScale(spec)
+  const { unit, low, high, colors, legend, colorOf } = scale
+  if (scale.pieces) {
+    return { ...pieceScale(scale.pieces as BandPiece[], theme, spec.dimension), colorOf, legend }
   }
   const ends = [low, high].map((bound) => formatQuantity(bound, unit))
-  const colors = colorRamp(name, 16)
   return {
     visualMap: {
       type: "continuous",
-      ...common,
+      ...(spec.dimension !== undefined && { dimension: spec.dimension }),
+      left: INSET,
+      bottom: INSET,
+      padding: 0,
+      textStyle: textStyle(theme, FONT.text, theme.muted),
       orient: "horizontal",
       min: low,
       max: high,
@@ -231,18 +164,7 @@ export function valueScale(spec: ScaleSpec): Scale {
       formatter: quantityLabel(unit),
     },
     reserve: SCALE_PX,
-    colorOf: (value) => {
-      if (range && (value < low || value > high)) return null
-      const t = high === low ? 0.5 : Math.min(1, Math.max(0, (value - low) / (high - low)))
-      const at = t * (colors.length - 1)
-      const i = Math.min(colors.length - 2, Math.floor(at))
-      return mix(colors[i]!, colors[i + 1]!, at - i)
-    },
-    legend: {
-      kind: "ramp",
-      gradient: `linear-gradient(to right, ${colors.join(", ")})`,
-      low,
-      high,
-    },
+    colorOf,
+    legend,
   }
 }

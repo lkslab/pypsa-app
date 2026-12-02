@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { colorRamp } from "@/components/map"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { compileChart } from "./index"
-import { categoryColors } from "./grid"
+import { categoryColors } from "../geo-style"
 import { compileOptions, fixture, one, seriesOf } from "./test-fixtures"
 import type { ChartRenderResponse } from "@/lib/api/types"
 

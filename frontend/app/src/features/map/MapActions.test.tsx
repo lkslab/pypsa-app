@@ -113,11 +113,14 @@ beforeEach(() => {
 })
 
 describe("MapActions", () => {
-  it.each(["grid.cells", "geometry.choropleth"])("renders both actions for %s", async (name) => {
-    setup(name)
-    expect(await screen.findByRole("button", { name: "Add to map" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open on map" })).toBeInTheDocument()
-  })
+  it.each(["grid.cells", "geometry.choropleth", "capacity_map.capacity_map"])(
+    "renders both actions for %s",
+    async (name) => {
+      setup(name)
+      expect(await screen.findByRole("button", { name: "Add to map" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Open on map" })).toBeInTheDocument()
+    },
+  )
 
   it("renders nothing for a statistics payload", async () => {
     setup("statistics.bar")

@@ -11,7 +11,7 @@ import {
   timeAxis,
   valueAxis,
 } from "./axes"
-import { axisScale } from "./format"
+import { axisScale } from "../format"
 import { houseLegendFor } from "./legend"
 import {
   align,
