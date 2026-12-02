@@ -24,7 +24,7 @@ card:
   currency: EUR
 workflow:
   repository: https://github.com/LukasFrankenQ/pypsa-eur
-  pinned_ref: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+  pinned_ref: b52ce08886476a9a7fc67ac137e8c435b770c598
   retrieved_inputs:
   - data/
   - cutouts/

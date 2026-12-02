@@ -30,9 +30,9 @@ the question it bears on, never in the opening. Answers arrive next turn as
 Ask 1-5 questions, choices of 2-4 options, no Other, mark default; prefer choice.
 
 The decision tree, in order, loading only what the next step needs:
-1. Pick the model whose context covers the study's geography. Raise a D of
-   `get_data_quality` now if the study rests on that dataset. On a workflow
-   without a profile, skip steps 1, 3 and 4: the model is the checkout's.
+1. The model is the project's, bound at creation: this method scopes a run the
+   app itself solves with it. Raise a D of `get_data_quality` now if the study
+   rests on that dataset. On a workflow without a profile skip steps 1, 3, 4.
 2. Only for a policy-shaped question (targets, mandates, subsidies,
    phase-outs, never "how do I model X"), call `get_policy_coverage` first;
    query a table with `query_policy`, one per call, only once its verdict is
