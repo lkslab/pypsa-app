@@ -19,6 +19,7 @@ from pypsa_app.backend.observability.logging import (
     configure_logging,
 )
 from pypsa_app.backend.settings import Settings
+from tests.support.settings import BUCKET_SETTINGS
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -93,6 +94,7 @@ def test_bootstrap_reinitialises_sentry_with_the_dsn_on_each_call(
     monkeypatch.setattr("sentry_sdk.init", lambda **kwargs: calls.append(kwargs))
     settings = Settings(
         mode="server",
+        **BUCKET_SETTINGS,
         database_url=POSTGRES_URL,
         redis_url=REDIS_URL,
         sentry_dsn="https://key@example.com/1",
@@ -155,13 +157,17 @@ def test_resolved_log_format_defaults_by_mode_and_can_be_overridden() -> None:
     assert Settings().resolved_log_format == "text"
     assert (
         Settings(
-            mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL
+            mode="server",
+            **BUCKET_SETTINGS,
+            database_url=POSTGRES_URL,
+            redis_url=REDIS_URL,
         ).resolved_log_format
         == "json"
     )
     assert (
         Settings(
             mode="server",
+            **BUCKET_SETTINGS,
             database_url=POSTGRES_URL,
             redis_url=REDIS_URL,
             log_format="text",

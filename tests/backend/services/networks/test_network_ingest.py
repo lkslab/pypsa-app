@@ -31,6 +31,7 @@ from pypsa_app.backend.models import (
     Project,
     ProjectRole,
     RunStatus,
+    StorePublishRequest,
 )
 from pypsa_app.backend.services.networks import ingest
 from pypsa_app.backend.services.networks.tables import component_page
@@ -283,6 +284,54 @@ def test_deleting_a_failed_upload_entry_clears_it(
 
     assert res.status_code == 200, res.text
     assert path not in listing(client, project.id)
+
+
+def test_an_upload_and_a_delete_each_request_a_publish(
+    app: FastAPI,
+    sources: dict[str, Path],
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.projects.publish.bucket", lambda: object()
+    )
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+
+    uploaded(client, sources[".nc"], project.id)
+    res = client.delete(
+        f"/projects/{project.id}/networks", params={"path": "networks/grid.record"}
+    )
+
+    assert res.status_code == 200, res.text
+    db.expire_all()
+    causes = db.scalars(
+        select(StorePublishRequest.cause).order_by(StorePublishRequest.created_at)
+    ).all()
+    assert causes == ["upload", "write"]
+
+
+def test_an_upload_requests_its_publish_once_the_record_exists(
+    app: FastAPI,
+    sources: dict[str, Path],
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.projects.publish.bucket", lambda: object()
+    )
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    project_id = project.id
+
+    upload(client, sources[".nc"], str(project_id))
+    db.expire_all()
+    assert db.scalars(select(StorePublishRequest.cause)).all() == []
+
+    settled(client, project_id, "networks/grid.record", "ready")
+
+    db.expire_all()
+    assert db.scalars(select(StorePublishRequest.cause)).all() == ["upload"]
 
 
 def test_a_viewer_cannot_upload(

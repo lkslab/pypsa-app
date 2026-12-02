@@ -509,23 +509,36 @@ def test_a_refused_bucket_put_keeps_the_store_local(
     assert _blob(root, b"first").exists()
 
 
-def test_an_oversized_blob_is_refused_and_stays_local(
-    remote, api, root, tmp_path, run, caplog
+def test_a_cached_output_above_the_part_size_is_published_in_parts(
+    remote, api, tmp_path, run
 ) -> None:
-    api.max_blob_size = 4
-    caplog.set_level(logging.WARNING, logger="test")
+    api.part_size = 4
+    data = b"0123456789"
     out = tmp_path / "out.nc"
-    out.write_bytes(b"payload")
+    out.write_bytes(data)
 
     _store_remote(remote, api, f"{KEY}.nc", out, run)
 
+    digest = _digest(data)
     assert not remote.offline
-    assert not api.calls("PUT", "/s3/")
-    assert f"{KEY}.nc" not in api.pointers
-    assert _blob(root, b"payload").exists()
-    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
-    assert len(warnings) == 1
-    assert "refused" in warnings[0]
+    assert api.chunks[digest][0] == len(data)
+    assert len(api.chunks[digest][1]) == 3
+    assert not api.calls("PUT", f"/s3/{digest}")
+    assert len(api.calls("PUT", "/s3/")) == 3
+    expected = [
+        base64.b64encode(hashlib.sha256(data[i : i + 4]).digest()).decode()
+        for i in (0, 4, 8)
+    ]
+    assert api.checksums == expected
+    assert api.pointers[f"{KEY}.nc"] == [{"path": "", "hash": digest, "size": 10}]
+    fetched = tmp_path / "fetched"
+    StoreClient(api.host, TOKEN).fetch(digest, fetched)
+    assert fetched.read_bytes() == data
+
+    # A second upload of the same blob negotiates present and sends no parts.
+    puts = len(api.calls("PUT", "/s3/"))
+    StoreClient(api.host, TOKEN).upload(digest, len(data), out)
+    assert len(api.calls("PUT", "/s3/")) == puts
 
 
 def test_store_of_present_blob_skips_the_put(remote, api, tmp_path, run) -> None:
@@ -686,7 +699,7 @@ def test_local_disk_errors_are_not_outages(api, tmp_path) -> None:
         client.fetch(digest, tmp_path / "missing-dir" / "x")
     api.upload_body = None
     with pytest.raises(OSError):  # noqa: PT011
-        client._put(f"http://{api.host}/s3/x", _digest(b"x"), 1, tmp_path / "absent")
+        client.upload(_digest(b"x"), 1, tmp_path / "absent")
 
 
 @pytest.mark.parametrize("body", [{"state": "single"}, {"state": "multipart"}])

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.common import FilteredListParams
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.listing import (
@@ -33,6 +33,9 @@ from pypsa_app.backend.models import (
     Project,
     ProjectRole,
     Run,
+    RunJob,
+    RunJobCache,
+    RunJobStatus,
     RunStatus,
     User,
 )
@@ -43,6 +46,7 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunResponse,
     RunSummary,
+    RunWork,
 )
 from pypsa_app.backend.services.access.policy import (
     Access,
@@ -106,6 +110,7 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
         "telemetry_missing": run.telemetry_missing,
         "has_config_snapshot": run.has_config_snapshot,
         "cancelling": run.cancelling,
+        "published": run.published,
     }
 
 
@@ -114,6 +119,29 @@ def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSumm
     so listing a run with many job rows costs no more than one without."""
     return RunSummary(
         **_run_summary_fields(run, resolved_role(access)), monitored=monitored
+    )
+
+
+def _run_work(db: Session, run: Run) -> RunWork:
+    """The run's work summary, counted in one aggregate query."""
+    computed = (
+        RunJob.status == RunJobStatus.COMPLETED
+    ) & RunJob.cache.is_distinct_from(RunJobCache.HIT)
+    total, hits, done = db.execute(
+        select(
+            func.count(),
+            func.count().filter(RunJob.cache == RunJobCache.HIT),
+            func.count().filter(computed),
+        ).where(RunJob.run_id == run.id)
+    ).one()
+    return RunWork(
+        up_to_date=(
+            run.status == RunStatus.COMPLETED
+            and not run.telemetry_missing
+            and total == 0
+        ),
+        jobs_computed=done,
+        cache_hits=hits,
     )
 
 
@@ -138,6 +166,7 @@ def run_response(
             RunJobFailure.model_validate(failed_job) if failed_job is not None else None
         ),
         skipped_paths=run.skipped_paths,
+        work=_run_work(db, run),
     )
 
 

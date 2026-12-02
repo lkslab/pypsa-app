@@ -19,6 +19,7 @@ from pypsa_app.backend.services.networks.scan import (
     scan,
 )
 from pypsa_app.backend.services.networks.verdicts import read_verdicts, set_verdict
+from pypsa_app.backend.services.projects.publish import request_publish
 from pypsa_app.backend.workdir import networks as workdir_networks
 from pypsa_app.backend.workdir import tree as workdir_tree
 from pypsa_app.backend.workdir import uploads as workdir_uploads
@@ -123,5 +124,8 @@ def delete_network(access: Access, path: str) -> MessageResponse:
     # A sweep may have deleted it already.
     with contextlib.suppress(NotFoundError):
         workdir_networks.delete_network_record(project, path)
+    with new_session() as db:
+        request_publish(db, project.id, cause="write")
+        db.commit()
     name = PurePosixPath(path).stem
     return MessageResponse(message=f"Network {name} deleted successfully")

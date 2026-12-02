@@ -65,6 +65,7 @@ export function OverviewTab({
         {failed && (
           <FailureBanner run={run} job={job} onOpenLogs={onOpenSection} onShowJob={onShowJob} />
         )}
+        <WorkSummary run={run} />
         <StatTiles run={run} jobs={jobs} />
         {networks.length > 0 && (
           <div>
@@ -96,5 +97,20 @@ export function OverviewTab({
         )}
       </div>
     </ScrollArea>
+  )
+}
+
+/** What the run did: nothing for an up-to-date run, else the computed and cached job counts.
+ * Renders nothing when both counts are 0 (for example while a run has no completed jobs yet). */
+function WorkSummary({ run }: { run: RunResponse }) {
+  const { up_to_date, jobs_computed, cache_hits } = run.work
+  if (up_to_date) {
+    return <div className="text-sm">Nothing to do: all targets up to date</div>
+  }
+  if (jobs_computed === 0 && cache_hits === 0) return null
+  return (
+    <div className="text-sm">
+      {jobs_computed} computed, {cache_hits} from cache
+    </div>
   )
 }

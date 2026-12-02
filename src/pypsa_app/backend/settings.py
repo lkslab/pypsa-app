@@ -48,7 +48,16 @@ def _limit_default(name: str) -> Any:
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal["run", "clone", "turn", "settle", "delivery", "reconcile", "fill"]
+JobKind = Literal[
+    "run",
+    "clone",
+    "turn",
+    "settle",
+    "delivery",
+    "reconcile",
+    "fill",
+    "publish",
+]
 JOB_KINDS: tuple[JobKind, ...] = (
     "run",
     "clone",
@@ -57,6 +66,7 @@ JOB_KINDS: tuple[JobKind, ...] = (
     "delivery",
     "reconcile",
     "fill",
+    "publish",
 )
 # The lanes an operator names in WORKER_KINDS and caps, each job kind counts under one.
 Capacity = Literal["run", "task", "turn"]
@@ -624,13 +634,13 @@ class Settings(BaseSettings):
         description="Lifetime in seconds of presigned bucket URLs.",
         json_schema_extra={"scope": "server", "category": "Runs"},
     )
-    store_max_blob_size: int = Field(
+    store_part_size: int = Field(
         default=5 * 1024**3,
         ge=1,
         description=(
-            "Largest blob in bytes the shared content store accepts; larger "
-            "outputs stay local. The default is the AWS single-PUT limit, "
-            "Garage accepts larger values."
+            "Largest single object in bytes in the shared content store; the "
+            "store keeps blobs above it as chunks of this size. The default "
+            "is the AWS single-PUT limit, Garage accepts larger values."
         ),
         json_schema_extra={"scope": "server", "category": "Runs"},
     )
@@ -648,8 +658,8 @@ class Settings(BaseSettings):
 
     @property
     def store_bucket_enabled(self) -> bool:
-        """All four bucket coordinates are set."""
-        return not self._missing_bucket_settings()
+        """The bucket exists exactly in server mode, which requires it."""
+        return not self.is_local
 
     @property
     def run_tokens_enabled(self) -> bool:
@@ -679,8 +689,8 @@ class Settings(BaseSettings):
         if self.is_local:  # validate_mode_matrix rejects them with a clearer error
             return self
         missing = self._missing_bucket_settings()
-        if missing and len(missing) < 4:  # noqa: PLR2004
-            msg = f"Partial bucket settings, missing: {', '.join(missing)}"
+        if missing:
+            msg = f"Server mode requires the bucket, missing: {', '.join(missing)}"
             raise ValueError(msg)
         return self
 

@@ -13,6 +13,7 @@ from pypsa_app.backend.settings import (
     out_of_scope_fields,
 )
 from tests.support.knowledge import FIXTURE_TREE
+from tests.support.settings import BUCKET_SETTINGS
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -48,7 +49,7 @@ EXPECTED_SERVER_ONLY = {
     "store_bucket_secret_access_key",
     "store_bucket_region",
     "store_presign_seconds",
-    "store_max_blob_size",
+    "store_part_size",
     "run_token_grace",
     "agent_subagent_models",
     "redis_url",
@@ -137,6 +138,7 @@ def server_kwargs(**overrides: object) -> dict[str, object]:
         "mode": "server",
         "database_url": POSTGRES_URL,
         "redis_url": REDIS_URL,
+        **BUCKET_SETTINGS,
         **overrides,
     }
 
@@ -288,9 +290,7 @@ def test_exec_runtime_is_server_only() -> None:
 
 
 def _server(**overrides: object) -> Settings:
-    return Settings(
-        mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL, **overrides
-    )
+    return Settings(**server_kwargs(**overrides))
 
 
 def test_runs_enabled_local_is_true() -> None:
@@ -366,9 +366,23 @@ BUCKET = {
 }
 
 
+def test_local_mode_without_a_bucket_boots() -> None:
+    assert Settings(mode="local").store_bucket_enabled is False
+
+
+def test_server_mode_without_a_bucket_raises() -> None:
+    with pytest.raises(ValueError, match="STORE_BUCKET_ENDPOINT"):
+        Settings(mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL)
+
+
 def test_partial_bucket_settings_name_the_missing_ones() -> None:
     with pytest.raises(ValueError, match="STORE_BUCKET_NAME") as e:
-        Settings(**server_kwargs(store_bucket_endpoint="http://garage:3900"))
+        Settings(
+            mode="server",
+            database_url=POSTGRES_URL,
+            redis_url=REDIS_URL,
+            store_bucket_endpoint="http://garage:3900",
+        )
     assert "STORE_BUCKET_SECRET_ACCESS_KEY" in str(e.value)
     assert "STORE_BUCKET_ENDPOINT" not in str(e.value).split("missing")[-1]
 
@@ -417,19 +431,16 @@ def test_store_upstream_is_refused_through_the_environment(
         Settings(mode="local")
 
 
-def test_store_bucket_enabled_and_run_tokens_follow_the_full_set() -> None:
-    off = Settings(**server_kwargs())
-    on = Settings(**server_kwargs(**BUCKET))
+def test_store_bucket_enabled_and_run_tokens_follow_server_mode() -> None:
+    off = Settings(mode="local")
+    on = Settings(**server_kwargs())
     assert (off.store_bucket_enabled, off.run_tokens_enabled) == (False, False)
     assert (on.store_bucket_enabled, on.run_tokens_enabled) == (True, True)
 
 
 def test_store_host_per_mode() -> None:
-    on = Settings(
-        **server_kwargs(base_url="https://app.example.org:8443/sub", **BUCKET)
-    )
+    on = Settings(**server_kwargs(base_url="https://app.example.org:8443/sub"))
     assert on.store_host == "app.example.org:8443"
-    assert Settings(**server_kwargs()).store_host == ""
     local = Settings(mode="local", upstream_url="https://hosted.example.org/x")
     assert local.store_host == "hosted.example.org"
     assert Settings(mode="local").store_host == ""
@@ -438,8 +449,8 @@ def test_store_host_per_mode() -> None:
 def test_store_numeric_floors() -> None:
     with pytest.raises(ValueError, match="store_presign_seconds"):
         Settings(**server_kwargs(store_presign_seconds=59))
-    with pytest.raises(ValueError, match="store_max_blob_size"):
-        Settings(**server_kwargs(store_max_blob_size=0))
+    with pytest.raises(ValueError, match="store_part_size"):
+        Settings(**server_kwargs(store_part_size=0))
     with pytest.raises(ValueError, match="run_token_grace"):
         Settings(**server_kwargs(run_token_grace=-1))
 

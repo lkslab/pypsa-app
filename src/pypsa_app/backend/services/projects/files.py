@@ -30,6 +30,7 @@ from pypsa_app.backend.services.projects.fill import (
     usable_backend,
 )
 from pypsa_app.backend.services.projects.project import detached_project
+from pypsa_app.backend.services.projects.publish import request_publish
 from pypsa_app.backend.services.runs.live import (
     RunInProgressError,
     current_run_id,
@@ -641,6 +642,9 @@ async def materialize(
                     running_id=lambda: current_run_id(db, project),
                 )
             )
+    if any(s.state == "fetched" for s in results.values()):
+        request_publish(db, project.id, cause="write")
+        db.commit()
     return _in_request_order(planned, results)
 
 

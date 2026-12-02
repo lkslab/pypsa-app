@@ -93,6 +93,9 @@ class RunSummary(BaseModel):
     has_config_snapshot: bool = False
     # A cancel was requested and the worker has not settled the run yet.
     cancelling: bool = False
+    # Whether the run's changes are in the project snapshot, null for a run that never
+    # touched the workdir.
+    published: bool | None = None
     # Whether the requesting user has an ARMED monitor on this run, stamped
     # by the route/service that resolved it, never read off the ORM row.
     monitored: bool = False
@@ -173,6 +176,16 @@ class RunJobsResponse(BaseModel):
     rulegraph: Any | None = None
 
 
+class RunWork(BaseModel):
+    """What a run did, derived from its job rows."""
+
+    # The run succeeded without any job to execute.
+    up_to_date: bool
+    # Completed jobs that were not served from the cache.
+    jobs_computed: int
+    cache_hits: int
+
+
 class RunResponse(RunSummary):
     """Full run detail returned by the API."""
 
@@ -187,6 +200,7 @@ class RunResponse(RunSummary):
     # Workdir-relative paths a collect found already newer at the hub and left
     # alone. Null until a collect has run, empty once one has and skipped none.
     skipped_paths: list[str] | None = None
+    work: RunWork
 
 
 class ConfigDeviation(BaseModel):

@@ -3502,7 +3502,8 @@
      "budget",
      "provider",
      "timeout",
-     "refused"
+     "refused",
+     "workdir"
     ],
     "type": "string"
    },
@@ -8497,6 +8498,17 @@
       "title": "Project Id",
       "type": "string"
      },
+     "published": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Published"
+     },
      "pull": {
       "anyOf": [
        {
@@ -8599,6 +8611,9 @@
       ],
       "title": "Total Job Count"
      },
+     "work": {
+      "$ref": "#/components/schemas/RunWork"
+     },
      "workflow": {
       "title": "Workflow",
       "type": "string"
@@ -8611,7 +8626,8 @@
      "effective_role",
      "backend",
      "created_at",
-     "workflow"
+     "workflow",
+     "work"
     ],
     "title": "RunResponse",
     "type": "object"
@@ -8747,6 +8763,17 @@
       "title": "Project Id",
       "type": "string"
      },
+     "published": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Published"
+     },
      "started_at": {
       "anyOf": [
        {
@@ -8822,6 +8849,30 @@
      "workflow"
     ],
     "title": "RunSummary",
+    "type": "object"
+   },
+   "RunWork": {
+    "description": "What a run did, derived from its job rows.",
+    "properties": {
+     "cache_hits": {
+      "title": "Cache Hits",
+      "type": "integer"
+     },
+     "jobs_computed": {
+      "title": "Jobs Computed",
+      "type": "integer"
+     },
+     "up_to_date": {
+      "title": "Up To Date",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "up_to_date",
+     "jobs_computed",
+     "cache_hits"
+    ],
+    "title": "RunWork",
     "type": "object"
    },
    "SankeyChart": {
@@ -9110,6 +9161,298 @@
      "member_lookup"
     ],
     "title": "SharingCapabilities",
+    "type": "object"
+   },
+   "SnapshotFile": {
+    "description": "One file of a snapshot with the metadata that restores it.",
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "mode": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mode"
+     },
+     "mtime_ns": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mtime Ns"
+     },
+     "path": {
+      "maxLength": 512,
+      "title": "Path",
+      "type": "string"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "path",
+     "hash",
+     "size"
+    ],
+    "title": "SnapshotFile",
+    "type": "object"
+   },
+   "SnapshotPublish": {
+    "description": "A snapshot proposed as ``version``, the project's current version plus one.",
+    "properties": {
+     "bundle_hash": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bundle Hash"
+     },
+     "cause": {
+      "enum": [
+       "run",
+       "turn",
+       "upload",
+       "write",
+       "backfill"
+      ],
+      "title": "Cause",
+      "type": "string"
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/SnapshotFile"
+      },
+      "title": "Files",
+      "type": "array"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "origin_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Origin Url"
+     },
+     "pinned_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pinned Ref"
+     },
+     "refs_digest": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refs Digest"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "version": {
+      "minimum": 1.0,
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "version",
+     "cause",
+     "files"
+    ],
+    "title": "SnapshotPublish",
+    "type": "object"
+   },
+   "SnapshotPublished": {
+    "description": "The version now current for the request, ``written`` false for a replay.",
+    "properties": {
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "written": {
+      "title": "Written",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "version",
+     "written"
+    ],
+    "title": "SnapshotPublished",
+    "type": "object"
+   },
+   "SnapshotResponse": {
+    "properties": {
+     "bundle_hash": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bundle Hash"
+     },
+     "cause": {
+      "enum": [
+       "run",
+       "turn",
+       "upload",
+       "write",
+       "backfill"
+      ],
+      "title": "Cause",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/SnapshotFile"
+      },
+      "title": "Files",
+      "type": "array"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "origin_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Origin Url"
+     },
+     "pinned_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pinned Ref"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "refs_digest": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refs Digest"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id",
+     "version",
+     "bundle_hash",
+     "refs_digest",
+     "origin_url",
+     "pinned_ref",
+     "run_id",
+     "message_id",
+     "cause",
+     "created_at",
+     "files"
+    ],
+    "title": "SnapshotResponse",
     "type": "object"
    },
    "SnapshotWindow": {
@@ -10352,12 +10695,59 @@
     "title": "TurnStartedResponse",
     "type": "object"
    },
+   "UploadChunked": {
+    "properties": {
+     "part_size": {
+      "title": "Part Size",
+      "type": "integer"
+     },
+     "state": {
+      "const": "chunked",
+      "default": "chunked",
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "part_size"
+    ],
+    "title": "UploadChunked",
+    "type": "object"
+   },
    "UploadComplete": {
+    "description": "Finish an upload; ``parts`` is set for a chunked blob.",
     "properties": {
      "hash": {
       "pattern": "^[0-9a-f]{64}$",
       "title": "Hash",
       "type": "string"
+     },
+     "parts": {
+      "anyOf": [
+       {
+        "items": {
+         "pattern": "^[0-9a-f]{64}$",
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parts"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
      },
      "size": {
       "minimum": 0.0,
@@ -10370,6 +10760,72 @@
      "size"
     ],
     "title": "UploadComplete",
+    "type": "object"
+   },
+   "UploadPartUrls": {
+    "description": "One presigned PUT per part; null where the part is already stored.",
+    "properties": {
+     "urls": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Urls",
+      "type": "array"
+     }
+    },
+    "required": [
+     "urls"
+    ],
+    "title": "UploadPartUrls",
+    "type": "object"
+   },
+   "UploadParts": {
+    "description": "The part hashes of a blob above the part size, in order.",
+    "properties": {
+     "hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Hash",
+      "type": "string"
+     },
+     "parts": {
+      "items": {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": "string"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
+     },
+     "size": {
+      "minimum": 0.0,
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "hash",
+     "size",
+     "parts"
+    ],
+    "title": "UploadParts",
     "type": "object"
    },
    "UploadPresent": {
@@ -10390,6 +10846,18 @@
       "pattern": "^[0-9a-f]{64}$",
       "title": "Hash",
       "type": "string"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
      },
      "size": {
       "minimum": 0.0,
@@ -16923,7 +17391,7 @@
   },
   "/api/v1/store/objects/{digest}": {
    "get": {
-    "description": "Redirect to a presigned GET of a published blob.",
+    "description": "Redirect to a presigned GET of a published blob, or stream a chunked one.",
     "operationId": "get_object_api_v1_store_objects__digest__get",
     "parameters": [
      {
@@ -17054,6 +17522,157 @@
     ]
    }
   },
+  "/api/v1/store/projects/{project_id}/snapshots": {
+   "post": {
+    "description": "Publish the next snapshot of a project.",
+    "operationId": "post_snapshot_api_v1_store_projects__project_id__snapshots_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SnapshotPublish"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SnapshotPublished"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Snapshot",
+    "tags": [
+     "store"
+    ]
+   }
+  },
+  "/api/v1/store/projects/{project_id}/snapshots/current": {
+   "get": {
+    "description": "The project's current snapshot.",
+    "operationId": "get_current_snapshot_api_v1_store_projects__project_id__snapshots_current_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SnapshotResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Current Snapshot",
+    "tags": [
+     "store"
+    ]
+   }
+  },
+  "/api/v1/store/projects/{project_id}/snapshots/{version}": {
+   "get": {
+    "description": "One version of the project's snapshots.",
+    "operationId": "get_snapshot_api_v1_store_projects__project_id__snapshots__version__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "version",
+      "required": true,
+      "schema": {
+       "title": "Version",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SnapshotResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Snapshot",
+    "tags": [
+     "store"
+    ]
+   }
+  },
   "/api/v1/store/uploads": {
    "post": {
     "description": "Negotiate how to upload a blob.",
@@ -17079,6 +17698,9 @@
           },
           {
            "$ref": "#/components/schemas/UploadSingle"
+          },
+          {
+           "$ref": "#/components/schemas/UploadChunked"
           }
          ],
          "title": "Response Post Upload Api V1 Store Uploads Post"
@@ -17106,7 +17728,7 @@
   },
   "/api/v1/store/uploads/complete": {
    "post": {
-    "description": "Finish an upload and verify the stored size.",
+    "description": "Finish an upload and verify the stored size or parts.",
     "operationId": "post_upload_complete_api_v1_store_uploads_complete_post",
     "requestBody": {
      "content": {
@@ -17141,6 +17763,48 @@
      }
     },
     "summary": "Post Upload Complete",
+    "tags": [
+     "store"
+    ]
+   }
+  },
+  "/api/v1/store/uploads/parts": {
+   "post": {
+    "description": "Presigned PUTs for the parts of a chunked blob.",
+    "operationId": "post_upload_parts_api_v1_store_uploads_parts_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UploadParts"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UploadPartUrls"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Upload Parts",
     "tags": [
      "store"
     ]

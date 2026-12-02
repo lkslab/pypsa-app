@@ -57,7 +57,14 @@ takes a job with `jobs.claim_job`, one query on both databases (`FOR UPDATE SKIP
 Postgres, `BEGIN IMMEDIATE` on SQLite) that skips groups already held. The claim sets the kind's
 lease (30 s for a turn, 60 s for a run and a clone), and the worker renews held
 leases every 10 s (every 2 s for in-loop turns); a worker that stops renewing loses
-its jobs to the next claim. Lease writes belong to `backend/jobs.py`. A worker polls for work
+its jobs to the next claim. Lease writes belong to `backend/jobs.py`. A job child reports its
+outcome by exit code (`jobs.Outcome`): 0 settled, 1 failed, 3 snooze. The worker applies it with its
+own instance id. A failed (or crashed) child frees the claim and sets `run_after` to a backoff of
+30 s doubling per attempt up to 10 min, with 10 % jitter; a snoozed child sets `run_after` one lease
+length ahead and gets its attempt back. The claim skips a job until its `run_after`, and a publish request
+sets `run_after` to now on the open row, claimed or not, waking it; a claim clears it and a
+step aside keeps a wake that arrived during the claim. Other enqueues never wake, a second open
+row of a kind and ref is refused. A worker polls for work
 every second. The commit that enqueues a job also nudges the workers, over the Redis pub/sub
 channel `jobs` in server mode and an in-process event in local mode, so the next claim pass starts
 at once. The poll is the source of truth and the nudge a hint: a lost nudge costs at most one
@@ -87,6 +94,33 @@ monitors and enqueue a `delivery` job for each session with a pending wake).
 
 A claimed run is alive: the reconcile sweep (`services/runs/reconcile.py`) reads it as such, and only the run
 job's own `launch` promotes it to RUNNING.
+
+## Snapshot publishing
+
+Seams: `backend/bucket/` (the only boto3 importer; chunk lists, `put_bytes`),
+`services/store/{uploads,pointers,index,snapshots}.py` (the store services and the index objects,
+whose JSON shapes `index.py` pins and [backends.md](../backends.md#the-bucket-layout) repeats),
+`runner/plugin/pypsa_app_snapshot/` (stdlib-only walk, publish and materialise, under the plugins'
+standalone-import test) and `services/projects/publish.py` (`HubStore`, the in-process adapter;
+`request_publish`; `publish_project`; `ensure_current`).
+
+A publish point calls `request_publish(db, project_id, cause=...)` in its own transaction. That inserts a
+`store_publish_requests` row under the project row lock, marks the run unpublished and enqueues a
+`publish` job with `wake=True`. The job (`worker/jobs/publish.py`) takes the workdir lock, walks,
+publishes version `current + 1` and consumes the requests under the row lock. It exits snoozed
+(3) when a run is live on the project and failed (1) on any other error, which backs off without an
+attempts cap. Chunked uploads are `request_upload` then `request_parts` then `complete_upload`.
+`ensure_current` is the one entry that rebuilds a workdir, before a run or turn and at boot via
+`materialise_all`.
+
+The integration stack has a Garage (`compose/garage/`) with a one-shot `garage-init` that drives its
+admin API. `tests/integration/test_snapshots.py` covers rebuild after a wipe, a warm no-op run and a
+bucket outage (`compose_stop("garage")`, `published: false`, 409 `publish_pending`, then recovery).
+
+The dev Garage's `STORE_BUCKET_*` values live in `compose/dev.env`, not `compose/.env`, so the
+production `compose.yaml` still refuses to start without an operator bucket. The Makefile's
+`COMPOSE` and `COMPOSE_STACK` pass `--env-file compose/.env --env-file compose/dev.env`; a direct
+`docker compose` on the dev or test files needs the same two flags.
 
 ## Execution flow
 

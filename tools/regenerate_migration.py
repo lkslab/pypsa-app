@@ -33,6 +33,13 @@ from pypsa_app.backend.settings import current, install_overrides
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ALEMBIC_INI = _REPO_ROOT / "alembic.ini"
+# Dummy bucket, as server mode requires one nothing connects to.
+_DUMMY_BUCKET = {
+    "store_bucket_endpoint": "http://bucket.invalid:3900",
+    "store_bucket_name": "dummy",
+    "store_bucket_access_key_id": "dummy",
+    "store_bucket_secret_access_key": "dummy",
+}
 _DEFAULT_VERSIONS_DIR = _REPO_ROOT / "src/pypsa_app/backend/alembic/versions"
 
 _REVISION_RE = re.compile(r'^revision: str = "(\w+)"', re.MULTILINE)
@@ -131,7 +138,9 @@ def _generate_and_check(versions_dir: Path, next_id: str) -> Path:
         # autogenerate diffs against nothing and emits the whole schema. Server mode
         # is the only one that accepts a database URL.
         install_overrides(
-            mode="server", database_url=f"sqlite:///{Path(tmp) / 'generate.db'}"
+            mode="server",
+            database_url=f"sqlite:///{Path(tmp) / 'generate.db'}",
+            **_DUMMY_BUCKET,
         )
         cfg = Config(str(_ALEMBIC_INI))
         cfg.set_main_option("version_locations", str(versions_dir))
@@ -153,7 +162,9 @@ def _generate_and_check(versions_dir: Path, next_id: str) -> Path:
         # Self-check: apply the fresh revision to a second empty database and
         # verify it reproduces the models exactly.
         install_overrides(
-            mode="server", database_url=f"sqlite:///{Path(tmp) / 'verify.db'}"
+            mode="server",
+            database_url=f"sqlite:///{Path(tmp) / 'verify.db'}",
+            **_DUMMY_BUCKET,
         )
         check_cfg = Config(str(_ALEMBIC_INI))
         check_cfg.set_main_option("version_locations", str(versions_dir))

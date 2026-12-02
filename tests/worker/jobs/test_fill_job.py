@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import claim_job
-from pypsa_app.backend.models import FileFill, Run, RunStatus
+from pypsa_app.backend.models import FileFill, Run, RunStatus, StorePublishRequest
 from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.services.projects import fill as fill_service
 from pypsa_app.backend.services.projects.fill import (
@@ -103,6 +103,20 @@ async def test_every_file_turns_present_before_the_fill_ends(world) -> None:
     assert (project_dir(project) / "b.nc").read_bytes() == b"bb"
     assert sorted(store_links(project_dir(project))) == ["a.nc", "b.nc"]
     assert open_fills(db, project) == []
+
+
+async def test_a_finished_fill_requests_one_publish(world, monkeypatch) -> None:
+    db, project, fake = world
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.projects.publish.bucket", lambda: object()
+    )
+    fill = await start(db, project, fake, {"a.nc": b"aaaa", "b.nc": b"bb"})
+
+    await run_fill(fill.id)
+
+    with new_session() as other:
+        causes = [r.cause for r in other.scalars(sa.select(StorePublishRequest))]
+    assert causes == ["write"]
 
 
 async def test_the_settle_thread_never_touches_the_tick_session(world) -> None:

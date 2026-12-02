@@ -57,6 +57,8 @@ class Job(Base):
     # No foreign key: the reaper deletes instances and their jobs in either order.
     claimed_by: Mapped[uuid.UUID | None] = mapped_column()
     lease_until: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # Not due before this, set by a failed or snoozed child's backoff.
+    run_after: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     cancel_requested: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )

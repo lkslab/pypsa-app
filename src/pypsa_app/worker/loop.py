@@ -8,16 +8,17 @@ and a runner that raises leaves its job row to the reaper.
 
 A renewal that returns None means the job is done (the child is left to exit), the
 lease lapsed on a row still this instance's (re-acquired), or another instance
-re-claimed it (child terminated). A child that exits with its job open has its lease
-released for the next claim, and a failed spawn leaves the lease to expire.
+re-claimed it (child terminated). A child that exits with its job open is settled by
+its exit code (``jobs.Outcome``): failed, or any code but the others, frees the claim
+and holds the job back by its backoff, snooze holds it one lease length and gives the
+attempt back, settled releases the lease. A failed spawn leaves the lease to expire.
 
 ``request_stop`` releases every held lease at once as a handover (the claim's attempt
 is given back), so another worker can adopt within one claim interval. A run child
 stopped this way writes nothing after ``WorkerStopping``, so the adopter resumes from
 the control directory and the run is never cancelled on the backend.
 
-A nudge that lands mid-pass ends the next wait at once, the poll stays the source of
-truth.
+A nudge that lands mid-pass ends the next wait at once.
 """
 
 from __future__ import annotations
@@ -290,6 +291,12 @@ class Worker:
             return jobs.release(db, job_ids, current_instance_id(), handover=handover)
 
     @staticmethod
+    def _step_aside(job_id: uuid.UUID, *, snooze: bool) -> bool:
+        with new_session() as db:
+            apply = jobs.snooze if snooze else jobs.fail
+            return apply(db, job_id, current_instance_id())
+
+    @staticmethod
     def _renew(job_id: uuid.UUID, lease: timedelta) -> bool | None:
         with new_session() as db:
             return jobs.renew(db, job_id, current_instance_id(), lease)
@@ -434,17 +441,26 @@ class Worker:
                 still_open = await asyncio.to_thread(self._holds_open, held)
                 if still_open:
                     logger.info(
-                        "Job child exited with its job open, releasing the lease",
+                        "Job child exited with its job open",
                         extra={
                             "job_id": str(held.job_id),
                             "kind": held.kind,
                             "exit_code": code,
                         },
                     )
-                    await asyncio.to_thread(self._release, [held.job_id])
+                    if code == jobs.Outcome.SETTLED:
+                        await asyncio.to_thread(self._release, [held.job_id])
+                    else:
+                        await asyncio.to_thread(
+                            partial(
+                                self._step_aside,
+                                held.job_id,
+                                snooze=code == jobs.Outcome.SNOOZE,
+                            )
+                        )
             except Exception:
                 logger.warning(
-                    "Releasing an exited child's lease failed",
+                    "Applying an exited child's outcome failed",
                     exc_info=True,
                     extra={"job_id": str(held.job_id), "kind": held.kind},
                 )
@@ -498,6 +514,7 @@ class Worker:
         tasks = self._tasks()
         for task_held in tasks:
             task_held.signals.stop.set()
+        await self._reap()
         held = self._children()
         for item in held:
             self._terminate(item)

@@ -14,12 +14,14 @@ import pytest
 import sqlalchemy as sa
 from moto import mock_aws
 
-from pypsa_app.backend.bucket import bucket as shared_bucket
+from pypsa_app.backend import bucket as bucket_module
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     ComputeBackendRow,
     FileFill,
     Job,
     Project,
+    StorePublishRequest,
 )
 from pypsa_app.backend.services.projects import files, fill
 from pypsa_app.backend.workdir.manifest import (
@@ -130,6 +132,20 @@ async def test_a_remote_file_is_fetched_into_the_store_and_linked(door) -> None:
     assert link.read_bytes() == data
     assert store_links(project_dir(project)) == ["cutouts/a.nc"]
     assert files.index(db, project, "cutouts").entries[0].state == "present"
+
+
+async def test_a_fetched_file_requests_a_publish(door, monkeypatch) -> None:
+    db, project, fake = door
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.projects.publish.bucket", lambda: object()
+    )
+    await index_remote(db, project, fake, {"cutouts/a.nc": b"cutout bytes"})
+
+    await files.materialize(db, project, ["cutouts/a.nc"])
+
+    with new_session() as other:
+        causes = [r.cause for r in other.scalars(sa.select(StorePublishRequest))]
+    assert causes == ["write"]
 
 
 async def test_each_remaining_state(door) -> None:
@@ -913,10 +929,10 @@ def shared(door):
             store_bucket_access_key_id="k",
             store_bucket_secret_access_key="s",
         )
-        shared_bucket.cache_clear()
-        client = shared_bucket()
+        bucket_module.client.reset()
+        client = bucket_module.bucket()
         yield (*door, client)
-        shared_bucket.cache_clear()
+        bucket_module.client.reset()
 
 
 def publish(client, data: bytes) -> str:

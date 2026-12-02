@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import os
+import subprocess
 import sys
 import threading
 import time
 import uuid
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.database import db_now, new_session
 from pypsa_app.backend.models import (
     BackendType,
@@ -29,6 +32,7 @@ from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
 from tests.support.timing import FakeClock, fast_timing
 from tests.support.waiting import async_wait_for
+from tests.worker.jobs.run.helpers import _backend, _queued_run
 from tests.worker.loop.helpers import (
     INTERVAL,
     TIMING,
@@ -190,13 +194,13 @@ async def test_a_kind_capped_at_zero_is_never_claimed(engine_db) -> None:
     assert worker.held == {"run": 0}
 
 
-async def test_a_child_exiting_with_its_job_open_releases_the_lease(
-    engine_db,
-) -> None:
+async def _claimed_then_exits(
+    code: int,
+) -> tuple[uuid.UUID, FakeSpawner, datetime]:
+    """The job, the spawner and the db time just before its child exited."""
     ref = _enqueue("run")
     spawner = FakeSpawner()
     worker = _worker(spawner, caps={"run": 1, "task": 0})
-
     async with _running(worker):
         await async_wait_for(
             lambda: len(spawner.children) == 1 or None,
@@ -204,16 +208,83 @@ async def test_a_child_exiting_with_its_job_open_releases_the_lease(
             interval=0.02,
             message="claimed",
         )
-        spawner.children[0].finish(1)
+        exited_at = _db_now()
+        spawner.children[0].finish(code)
+        await async_wait_for(
+            lambda: _job(ref).claimed_by is None or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the exit is applied",
+        )
+        await _passes(worker, 6)
+    return ref, spawner, exited_at
+
+
+def _due_in(job: Job) -> float:
+    with new_session() as db:
+        return (job.run_after - db.scalar(select(db_now()))).total_seconds()
+
+
+def _db_now() -> datetime:
+    with new_session() as db:
+        return db.scalar(select(db_now()))
+
+
+def _wait_bounds(job: Job, since: datetime) -> tuple[float, float]:
+    """The wait the exit set, bounded from below by `since` and from above by now,
+    so the time the exit took to apply widens neither bound."""
+    return (job.run_after - since).total_seconds(), _due_in(job)
+
+
+async def test_a_failed_child_backs_off_instead_of_being_reclaimed(engine_db) -> None:
+    ref, spawner, exited_at = await _claimed_then_exits(jobs.Outcome.FAILED)
+
+    job = _job(ref)
+    assert (job.claimed_by, job.attempts, job.done_at) == (None, 1, None)
+    at_least, at_most = _wait_bounds(job, exited_at)
+    assert 27 <= at_least
+    assert at_most <= 33
+    assert len(spawner.children) == 1
+
+
+async def test_a_crashed_child_backs_off_like_a_failed_one(engine_db) -> None:
+    ref, spawner, exited_at = await _claimed_then_exits(-9)
+
+    at_least, at_most = _wait_bounds(_job(ref), exited_at)
+    assert 27 <= at_least
+    assert at_most <= 33
+    assert len(spawner.children) == 1
+
+
+async def test_a_snoozed_child_waits_one_lease_and_gets_its_attempt_back(
+    engine_db,
+) -> None:
+    ref, spawner, _ = await _claimed_then_exits(jobs.Outcome.SNOOZE)
+
+    job = _job(ref)
+    assert (job.claimed_by, job.attempts) == (None, 0)
+    lease = jobs.LEASE["run"].total_seconds()
+    assert lease - 3 <= _due_in(job) <= lease
+    assert len(spawner.children) == 1
+
+
+async def test_a_backed_off_job_is_claimed_again_once_woken(engine_db) -> None:
+    ref, spawner, _ = await _claimed_then_exits(jobs.Outcome.FAILED)
+    assert len(spawner.children) == 1
+    worker = _worker(spawner, caps={"run": 1, "task": 0})
+
+    async with _running(worker):
+        with new_session() as db:
+            jobs.enqueue(db, "run", ref, group_key=None, wake=True)
+            db.commit()
         await async_wait_for(
             lambda: len(spawner.children) == 2 or None,
             timeout=5.0,
             interval=0.02,
-            message="re-claimed after release",
+            message="woken job is claimed",
         )
 
     assert [c.attempts for c in spawner.children] == [1, 2]
-    assert {c.ref_id for c in spawner.children} == {ref}
 
 
 async def test_a_child_exiting_with_its_job_done_is_not_reclaimed(engine_db) -> None:
@@ -900,3 +971,83 @@ async def test_the_default_spawner_runs_the_child_module(
         "clone",
         str(job.ref_id),
     ]
+
+
+async def test_a_child_exiting_zero_with_its_job_open_is_released_for_reclaim(
+    engine_db,
+) -> None:
+    ref = _enqueue("run")
+    spawner = FakeSpawner()
+    worker = _worker(spawner, caps={"run": 1, "task": 0})
+
+    async with _running(worker):
+        await async_wait_for(
+            lambda: len(spawner.children) == 1 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="claimed",
+        )
+        spawner.children[0].finish(jobs.Outcome.SETTLED)
+        await async_wait_for(
+            lambda: len(spawner.children) == 2 or None,
+            timeout=5.0,
+            interval=0.02,
+            message="the open job is claimed again without a backoff",
+        )
+
+    assert _job(ref).run_after is None
+
+
+def _child_exit_code(job_kind: str, ref_id: uuid.UUID) -> int:
+    settings = settings_module.current()
+    env = {
+        **os.environ,
+        "MODE": settings.mode,
+        "DATA_DIR": str(settings.data_dir),
+    }
+    return subprocess.run(
+        [sys.executable, "-m", "pypsa_app.worker.child", job_kind, str(ref_id)],
+        env=env,
+        check=False,
+        timeout=120,
+        capture_output=True,
+    ).returncode
+
+
+def test_the_publish_child_exits_snooze_for_a_live_run_and_failed_on_a_raise(
+    store_env,
+) -> None:
+    db, _user, project = store_env
+    if db.get_bind().dialect.name != "sqlite":
+        pytest.skip("the child reads the database from its environment")
+    _queued_run(db, project, _backend(db))
+    db.commit()
+
+    assert _child_exit_code("publish", project.id) == jobs.Outcome.SNOOZE
+    assert _child_exit_code("publish", uuid.uuid4()) == jobs.Outcome.FAILED
+
+
+async def test_stop_applies_the_outcome_of_a_child_that_exited_unreaped(
+    engine_db,
+) -> None:
+    ref = _enqueue("run")
+    spawner = FakeSpawner()
+    worker = _worker(spawner, caps={"run": 1, "task": 0})
+    task = asyncio.create_task(worker.run())
+    await async_wait_for(
+        lambda: len(spawner.children) == 1 or None,
+        timeout=5.0,
+        interval=0.02,
+        message="claimed",
+    )
+
+    exited_at = _db_now()
+    spawner.children[0].finish(jobs.Outcome.FAILED)
+    worker.request_stop()
+    await asyncio.wait_for(task, timeout=5)
+
+    job = _job(ref)
+    assert (job.claimed_by, job.attempts) == (None, 1)
+    at_least, at_most = _wait_bounds(job, exited_at)
+    assert 27 <= at_least
+    assert at_most <= 33

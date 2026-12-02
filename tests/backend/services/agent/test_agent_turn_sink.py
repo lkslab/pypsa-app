@@ -17,6 +17,7 @@ from pypsa_app.backend.models import (
     Job,
     MessageStatus,
     Project,
+    StorePublishRequest,
     Study,
     TitleSource,
     utcnow,
@@ -533,6 +534,28 @@ async def test_the_settled_frame_is_last_and_carries_the_change_card(
     assert last.message.parts.parts == [TextPart(type="text", text="x"), card]
     assert last.message.rating is None
     assert last.message.parts_seq == (await _ids(log, turn))[0][0]
+
+
+async def test_a_turn_end_requests_a_publish_with_its_message_id(
+    turn: _Turn,
+    sink: TurnSink,
+    engine_db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.projects.publish.bucket", lambda: object()
+    )
+    sink.put(TextDelta("x"))
+
+    await sink.finish("complete")
+
+    engine_db.expire_all()
+    [request] = engine_db.scalars(select(StorePublishRequest)).all()
+    assert (request.project_id, request.cause, request.message_id) == (
+        turn.project.id,
+        "turn",
+        turn.id,
+    )
 
 
 async def test_a_title_proposal_writes_the_name_and_publishes_session_then_project(

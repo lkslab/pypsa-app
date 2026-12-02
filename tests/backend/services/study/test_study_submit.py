@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
     Project,
     ProjectRole,
     Run,
+    StorePublishRequest,
     Study,
     StudyRun,
     User,
@@ -30,7 +31,7 @@ from pypsa_app.backend.schemas.study import BundleReview, ReviewFinding
 from pypsa_app.backend.services.agent.turn_actions import submit_session_bundle
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.study.lifecycle import open_study_of
-from pypsa_app.backend.services.study.review import bundle_hash
+from pypsa_app.backend.services.study.review import bundle_hash, fold_for_review
 from pypsa_app.backend.services.study.submit import submit_bundle
 from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
@@ -127,6 +128,21 @@ def _unprofiled(
         invocation=invocation or None,
     )
     return _study(db, tmp_path, doc, workflow_url=FIXTURE_URL, specs=CORE_SPECS)
+
+
+def test_a_review_fold_requests_a_publish_for_its_config_write(
+    db: Session, tmp_path: Path, pixi: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.projects.publish.bucket", lambda: object()
+    )
+    user, project, session, _study_row = _study(db, tmp_path)
+
+    fold = fold_for_review(db, editor_access(project, user), session)
+
+    assert not fold.fails
+    db.expire_all()
+    assert db.scalars(select(StorePublishRequest.cause)).all() == ["write"]
 
 
 async def test_submit_dispatches_a_run_with_the_folded_config(

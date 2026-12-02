@@ -1,16 +1,29 @@
 """Store pointers: the name to blob mapping behind the plugin's lookups."""
 
 import uuid
+from datetime import datetime
 from posixpath import normpath
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
-from pypsa_app.backend.models import StoreName, StorePointer, StoreTier
+from pypsa_app.backend.bucket.client import Bucket, BucketUnavailableError, ChunkList
+from pypsa_app.backend.errors import (
+    ConflictError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
+from pypsa_app.backend.models import (
+    StoreName,
+    StoreNamespace,
+    StorePointer,
+    StoreSnapshot,
+    StoreTier,
+)
 from pypsa_app.backend.schemas.store import PointerResponse, PointerWritten, StoreFile
-from pypsa_app.backend.services.store import access
+from pypsa_app.backend.services.store import access, index
 
 MAX_NAME = 255
 
@@ -45,6 +58,7 @@ def _check_files(name: str, files: list[StoreFile]) -> None:
 
 def _rows(db: Session, name: str) -> list[StorePointer]:
     stmt = select(StorePointer).where(
+        StorePointer.namespace == StoreNamespace.CACHE,
         StorePointer.tier == StoreTier.PUBLIC,
         (StorePointer.key == name)
         | StorePointer.key.startswith(f"{name}/", autoescape=True),
@@ -90,7 +104,7 @@ def write_pointer(
     _check_files(name, files)
     bucket = access.require_bucket()
     for f in files:
-        if bucket.head(f.hash) != f.size:
+        if bucket.head_blob(f.hash) != f.size:
             msg = f"the bucket does not hold {f.hash} at {f.size} bytes"
             raise UnprocessableError(msg)
 
@@ -98,7 +112,7 @@ def write_pointer(
     if existing:
         return PointerWritten(written=_same_or_conflict(name, existing, files))
     db.add(StoreName(tier=StoreTier.PUBLIC, name=name))
-    db.add_all(
+    rows = [
         StorePointer(
             tier=StoreTier.PUBLIC,
             key=name if f.path == "" else f"{name}/{f.path}",
@@ -107,14 +121,42 @@ def write_pointer(
             producer_run_id=run_id,
         )
         for f in files
-    )
+    ]
+    db.add_all(rows)
     try:
-        db.commit()
+        db.flush()
     except IntegrityError:
         # A concurrent writer took the name.
         db.rollback()
         return PointerWritten(written=_same_or_conflict(name, _rows(db, name), files))
+    try:
+        _write_index(bucket, name, files, run_id, rows[0].created_at)
+        db.commit()
+    except UnavailableError:
+        db.rollback()
+        raise
     return PointerWritten(written=True)
+
+
+def _write_index(
+    bucket: Bucket,
+    name: str,
+    files: list[StoreFile],
+    run_id: uuid.UUID,
+    created_at: datetime,
+) -> None:
+    try:
+        index.write_pointer_index(
+            bucket,
+            StoreTier.PUBLIC.value,
+            name,
+            [f.model_dump() for f in files],
+            run_id,
+            created_at,
+        )
+    except BucketUnavailableError as exc:
+        msg = "the bucket is unreachable"
+        raise UnavailableError(msg) from exc
 
 
 def _same_or_conflict(
@@ -127,22 +169,37 @@ def _same_or_conflict(
 
 
 def is_published(db: Session, digest: str) -> bool:
-    """Whether a public pointer names this blob."""
-    return (
-        db.scalar(
-            select(StorePointer.id)
-            .where(StorePointer.tier == StoreTier.PUBLIC, StorePointer.hash == digest)
-            .limit(1)
-        )
-        is not None
+    """Whether a public cache pointer, a snapshot file or a snapshot bundle names it."""
+    public = db.scalar(
+        select(StorePointer.id)
+        .where(StorePointer.tier == StoreTier.PUBLIC, StorePointer.hash == digest)
+        .limit(1)
     )
+    if public is not None:
+        return True
+    bundle = db.scalar(
+        select(StoreSnapshot.id).where(StoreSnapshot.bundle_hash == digest).limit(1)
+    )
+    return bundle is not None
 
 
-def object_redirect_url(db: Session, digest: str) -> str:
-    """A presigned GET for a blob a public pointer names, 404 otherwise."""
+def object_location(db: Session, digest: str) -> str | ChunkList:
+    """Where a blob a public pointer names is read from, 404 otherwise.
+
+    A presigned GET for a single object, the chunk list for a chunked one.
+    """
     named = is_published(db, digest)
     bucket = access.require_bucket()
-    if not named or bucket.head(digest) is None:
+    if not named:
         msg = "no such object"
         raise NotFoundError(msg)
-    return bucket.presign_get(digest)
+    if bucket.head(digest) is not None:
+        return bucket.presign_get(digest)
+    chunks = bucket.chunk_list(digest)
+    if chunks is None:
+        msg = "no such object"
+        raise NotFoundError(msg)
+    if any(bucket.head(part.hash) is None for part in chunks.parts):
+        msg = "a part of the object is missing"
+        raise NotFoundError(msg)
+    return chunks

@@ -1,7 +1,8 @@
 """The per-job child process, ``python -m pypsa_app.worker.child <kind> <ref_id>``.
 
-Exit code 0 means the row is settled or there was nothing to do, and 1 leaves the job
-open for the worker to release.
+The exit code is a ``jobs.Outcome`` the worker applies to the job row: 0 means the row
+is settled or there was nothing to do, 1 failed (retried after its backoff), 3 snooze
+(retried after one lease, without counting the attempt).
 """
 
 from __future__ import annotations

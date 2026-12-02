@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from pypsa_app.backend.boot import check_server_infrastructure
 from pypsa_app.backend.settings import Settings
+from tests.support.settings import BUCKET_SETTINGS
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -16,6 +17,7 @@ def _auth_kwargs(**overrides: object) -> dict[str, object]:
         "mode": "server",
         "database_url": POSTGRES_URL,
         "redis_url": REDIS_URL,
+        **BUCKET_SETTINGS,
     }
     base.update(overrides)
     return base

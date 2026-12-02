@@ -18,7 +18,7 @@ from pypsa_app.backend.observability.tracking import (
 )
 from pypsa_app.backend.settings import Settings
 from pypsa_app.worker.scope import job_scope
-from tests.support.settings import settings_override
+from tests.support.settings import BUCKET_SETTINGS, settings_override
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -26,7 +26,11 @@ REDIS_URL = "redis://localhost:6379/0"
 
 def server_settings(**overrides: object) -> Settings:
     return Settings(
-        mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL, **overrides
+        mode="server",
+        **BUCKET_SETTINGS,
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        **overrides,
     )
 
 

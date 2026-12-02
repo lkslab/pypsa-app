@@ -87,7 +87,7 @@ The Mode column reads `both`, `server` or `local` for the app's own settings, th
 | `STORE_BUCKET_SECRET_ACCESS_KEY` | Secret access key for the shared content store bucket. | - | server |
 | `STORE_BUCKET_REGION` | Signing region of the shared content store bucket. | `garage` | server |
 | `STORE_PRESIGN_SECONDS` | Lifetime in seconds of presigned bucket URLs. | `3600` | server |
-| `STORE_MAX_BLOB_SIZE` | Largest blob in bytes the shared content store accepts; larger outputs stay local. The default is the AWS single-PUT limit, Garage accepts larger values. | `5368709120` | server |
+| `STORE_PART_SIZE` | Largest single object in bytes in the shared content store; the store keeps blobs above it as chunks of this size. The default is the AWS single-PUT limit, Garage accepts larger values. | `5368709120` | server |
 | `RUN_TOKEN_GRACE` | Seconds a run bearer token stays valid after its run finishes. | `3600` | server |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
 

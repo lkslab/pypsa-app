@@ -12,17 +12,23 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.cookies import request_session_id
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnauthenticatedError
+from pypsa_app.backend.errors import (
+    ForbiddenError,
+    NotFoundError,
+    UnauthenticatedError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     ComputeBackendRow,
     Project,
+    ProjectRole,
     Report,
     Run,
     User,
 )
 from pypsa_app.backend.models.base import utcnow
-from pypsa_app.backend.services.access.policy import Access, is_admin
+from pypsa_app.backend.services.access.policy import Access, is_admin, require
 from pypsa_app.backend.services.access.resolve import (
     load_project_for_access,
     resolve_access,
@@ -255,10 +261,69 @@ def require_run_token(
     return grant
 
 
+@dataclass
+class StoreCaller:
+    """Who reaches a store route: a run (token) or a user (session).
+
+    ``project_id`` is the run's project, or the path's project for a session;
+    a session on a route without a project in its path leaves it None.
+    """
+
+    project_id: UUID | None
+    run_id: UUID | None
+    user: User | None
+    access: Access | None = None
+
+
+def require_run_token_or_session(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> StoreCaller:
+    """A run token resolved against the path's project, else a session.
+
+    A token for another project is 403. A session needs viewer on the path's
+    project to read and editor to write.
+    """
+    path_project = request.path_params.get("project_id")
+    path_id = UUID(str(path_project)) if path_project is not None else None
+    if request.headers.get("Authorization"):
+        grant = require_run_token(request, db)
+        if path_id is not None and grant.project_id != path_id:
+            msg = "the run token belongs to another project"
+            raise ForbiddenError(msg)
+        return StoreCaller(grant.project_id, grant.run_id, None)
+    user = require_active(user)
+    if path_id is None:
+        return StoreCaller(None, None, user)
+    access = resolve_body_project(db, user, path_id, request=request)
+    require(
+        access, ProjectRole.VIEWER if request.method == "GET" else ProjectRole.EDITOR
+    )
+    return StoreCaller(path_id, None, user, access)
+
+
+def require_store_upload(
+    request: Request,
+    db: Session,
+    caller: StoreCaller,
+    project_id: UUID | None,
+) -> None:
+    """Let a run through, and a session only for a body project it may edit."""
+    if caller.run_id is not None:
+        return
+    if project_id is None or caller.user is None:
+        msg = "a session upload names its project_id"
+        raise UnprocessableError(msg)
+    access = resolve_body_project(db, caller.user, project_id, request=request)
+    require(access, ProjectRole.EDITOR)
+
+
 __all__ = [
     "Authorized",
     "NetworkPath",
     "RecordDir",
+    "StoreCaller",
     "admin_backend",
     "admin_user",
     "get_active_user",
@@ -271,5 +336,7 @@ __all__ = [
     "require_report",
     "require_run",
     "require_run_token",
+    "require_run_token_or_session",
+    "require_store_upload",
     "resolve_body_project",
 ]

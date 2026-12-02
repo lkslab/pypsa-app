@@ -95,7 +95,7 @@ def test_build_worker_serves_the_task_capacity_kinds() -> None:
     worker = host.build_worker(
         Runtime(log=MemorySessionLog(), exec=None), nudge=MemoryJobNudge()
     )
-    assert worker.kinds == {"clone", "settle", "reconcile", "fill"}
+    assert worker.kinds == {"clone", "settle", "reconcile", "fill", "publish"}
     assert worker.capped == {"task"}
 
 

@@ -28,11 +28,13 @@ from pypsa_app.backend.workdir.paths import (
     read_project_identity,
     session_dir,
     snakemake_cache_dir,
+    snapshot_marker,
     study_run_config_file,
     study_run_configfile,
     write_project_identity,
 )
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
+from runner.plugin.pypsa_app_snapshot.rules import is_excluded
 from tests.support.git import mark_checkout
 from tests.support.settings import settings_override
 from tests.support.users import editor_access
@@ -156,6 +158,14 @@ def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
 
 
 # --- sessions ---------------------------------------------------------------
+
+
+def test_snapshot_marker_lies_under_a_path_snapshots_leave_out(
+    tmp_path: Path,
+) -> None:
+    rel = snapshot_marker(tmp_path).relative_to(tmp_path).as_posix()
+    assert rel == ".pypsa-app/state/snapshot.json"
+    assert is_excluded(rel)
 
 
 def test_session_dir_sits_under_the_app_dir(store_env) -> None:

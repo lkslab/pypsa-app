@@ -87,7 +87,7 @@ def test_apply_fetched_updates_hashes_and_drops_paths(tmp_path: Path) -> None:
     assert [(e.path, e.hash) for e in got.entries] == [("x", "abc")]
 
 
-def test_store_links_drops_a_path_that_became_a_plain_file(
+def test_store_links_finds_links_without_a_file_and_skips_plain_files(
     engine_db, tmp_path: Path
 ) -> None:
     store = tmp_path / "store"
@@ -97,12 +97,29 @@ def test_store_links_drops_a_path_that_became_a_plain_file(
     obj.write_bytes(b"x")
     work = tmp_path / "work"
     work.mkdir()
+    (work / "sub").mkdir()
     (work / "kept").symlink_to(obj)
-    (work / "plain").symlink_to(obj)
-    (work / "elsewhere").symlink_to(tmp_path / "other")
-    manifest.record_store_links(work, ["kept", "plain", "elsewhere", "gone", "kept"])
-    manifest.record_store_links(work, ["kept"])
-    (work / "plain").unlink()
+    (work / "sub" / "deep").symlink_to(obj)
     (work / "plain").write_text("now a file")
+    (work / "elsewhere").symlink_to(tmp_path / "other")
+    (work / "dangling").symlink_to(store / "missing")
 
-    assert manifest.store_links(work) == ["kept"]
+    assert manifest.store_links(work) == ["kept", "sub/deep"]
+
+
+def test_store_links_does_not_enter_the_snapshot_excluded_dirs(
+    engine_db, tmp_path: Path
+) -> None:
+    store = tmp_path / "store"
+    store.mkdir()
+    settings_override(store_dir=str(store), mode="server")
+    obj = store / "obj"
+    obj.write_bytes(b"x")
+    work = tmp_path / "work"
+    for skipped in (".snakemake/conda", ".pypsa-app/state", "sub/.git"):
+        (work / skipped).mkdir(parents=True)
+        (work / skipped / "link").symlink_to(obj)
+    (work / ".snakemake" / "log").mkdir()
+    (work / ".snakemake" / "log" / "link").symlink_to(obj)
+
+    assert manifest.store_links(work) == [".snakemake/log/link"]

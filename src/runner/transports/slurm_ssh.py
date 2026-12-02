@@ -7,6 +7,7 @@ Hub-side paths map onto the workdir's mirror, `<remote_root>/<basename>-<digest>
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import hashlib
 import logging
 import math
@@ -283,6 +284,42 @@ def _protect(pattern: str) -> str:
     return f"{pattern.rstrip('/')}/***" if pattern.endswith("/") else pattern
 
 
+def _escape_pattern(path: str) -> str:
+    """`path` as an rsync pattern matching only itself, as the backend's does."""
+    if not any(char in path for char in "*?["):
+        return path
+    return re.sub(r"([\\*?\[])", r"\\\1", path)
+
+
+def _dangling_link_patterns(
+    workdir: str, skip: Sequence[str] = (), excludes: Sequence[str] = ()
+) -> list[str]:
+    """Root-anchored patterns for dangling links the push must not read, as `--copy-
+    unsafe-links` exits 23 on them."""
+    out: list[str] = []
+    for here, dirs, names in os.walk(workdir):
+        rel_here = Path(here).relative_to(workdir)
+        dirs[:] = [
+            d
+            for d in dirs
+            if d != ".git"
+            and f"/{_escape_pattern((rel_here / d).as_posix())}" not in skip
+            and not any(fnmatch.fnmatchcase(d, p.strip("/")) for p in excludes)
+        ]
+        for name in (*names, *dirs):
+            path = Path(here, name)
+            if not path.is_symlink() or path.exists():
+                continue
+            target = path.readlink()
+            if not target.is_absolute():
+                inside = os.path.normpath(Path(here) / target)
+                if not os.path.relpath(inside, workdir).startswith(".."):
+                    continue
+            rel = path.relative_to(workdir).as_posix()
+            out.append("/" + _escape_pattern(rel))
+    return out
+
+
 def _write_exclude_file(patterns: Sequence[str]) -> Path:
     """`patterns` in a temp file for `--exclude-from`, the caller unlinks it."""
     with tempfile.NamedTemporaryFile("w", suffix=".exclude", delete=False) as handle:
@@ -304,6 +341,7 @@ class SlurmSshTransport(Transport):
         roots: Callable[[str], tuple[str, ...]] | None = None,
         sync_excludes: Sequence[str] = (),
         links: Callable[[str], Sequence[str]] | None = None,
+        push_links: Callable[[str], Sequence[str]] | None = None,
     ) -> None:
         self._session = session
         self._configured_root = remote_root
@@ -313,6 +351,8 @@ class SlurmSshTransport(Transport):
         self._roots = roots
         self._sync_excludes = tuple(sync_excludes)
         self._links = links
+        # The store links stage skips, `links` when absent. The rest go as content.
+        self._push_links = push_links
         # The login node's $HOME, fetched once for every ~-rooted path.
         self._home: str | None = None
 
@@ -522,13 +562,24 @@ class SlurmSshTransport(Transport):
         args = [
             "-a",
             "--delete",
+            # Absolute links go as their referent, git's relative ones stay.
+            "--copy-unsafe-links",
             *[f"--exclude={p}" for p in (*SYNC_EXCLUDES, *self._sync_excludes)],
             # Protect, not exclude: hub files still push, but `--delete`
             # keeps what the cluster made under paths that never pull back.
             *[f"--filter=P {_protect(p)}" for p in spec.keep],
             *[f"--filter=P {_protect(p)}" for p in rules.retrieved_roots],
         ]
-        patterns = (*rules.ignored_paths, *await self._link_patterns(workdir))
+        patterns = (
+            *rules.ignored_paths,
+            *await self._link_patterns(workdir, push=True),
+            *await asyncio.to_thread(
+                _dangling_link_patterns,
+                workdir,
+                rules.ignored_paths,
+                (*SYNC_EXCLUDES, *self._sync_excludes),
+            ),
+        )
         exclude_from = _write_exclude_file(patterns) if patterns else None
         try:
             if exclude_from is not None:
@@ -539,11 +590,14 @@ class SlurmSshTransport(Transport):
             if exclude_from is not None:
                 exclude_from.unlink(missing_ok=True)
 
-    async def _link_patterns(self, workdir: str) -> Sequence[str]:
+    async def _link_patterns(
+        self, workdir: str, *, push: bool = False
+    ) -> Sequence[str]:
         """The hub's store links as rsync patterns, never pushed nor overwritten."""
-        if self._links is None:
+        links = self._push_links if push and self._push_links else self._links
+        if links is None:
             return ()
-        return await asyncio.to_thread(self._links, workdir)
+        return await asyncio.to_thread(links, workdir)
 
     async def _retrieved_roots(self, workdir: str) -> tuple[str, ...]:
         """The cluster-owned roots, from `roots` or else from `rules`."""

@@ -41,7 +41,7 @@ $(if $(filter-out prod dev test,$(SHAPE)),$(error SHAPE must be prod, dev or tes
 #   dev:  prod + compose.dev.yaml             `make dev`, builds pypsa-app:dev
 #   test: dev + compose.test.yaml [+ slurm]   test-stack-*, never the dev stack
 COMPOSE_PROD := docker compose -f compose/compose.yaml $(MICROVM_OVERLAY)
-COMPOSE := $(COMPOSE_PROD) -f compose/compose.dev.yaml
+COMPOSE := $(COMPOSE_PROD) --env-file compose/.env --env-file compose/dev.env -f compose/compose.dev.yaml
 COMPOSE_STACK := $(COMPOSE) -f compose/compose.test.yaml $(SLURM_OVERLAY)
 COMPOSE_SHAPE := $(if $(filter prod,$(SHAPE)),$(COMPOSE_PROD),$(if $(filter test,$(SHAPE)),$(COMPOSE_STACK),$(COMPOSE)))
 
@@ -131,8 +131,12 @@ chart-gallery:
 	@echo "open data/chart-gallery/index.html"
 
 # Prints the compose config for SHAPE and STACK as JSON.
+# The production file requires the operator's bucket, so the render supplies placeholders.
+# Dev and test load the dev Garage from compose/dev.env, so only prod needs placeholders.
 compose-config:
-	@$(COMPOSE_SHAPE) config --format json
+	@$(if $(filter prod,$(SHAPE)),STORE_BUCKET_ENDPOINT=http://bucket.invalid STORE_BUCKET_NAME=bucket \
+	STORE_BUCKET_ACCESS_KEY_ID=key STORE_BUCKET_SECRET_ACCESS_KEY=secret )\
+	$(COMPOSE_SHAPE) config --format json
 
 # Runs every shape, with and without the microvm overlay, through the checker.
 check-compose:

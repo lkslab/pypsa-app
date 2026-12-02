@@ -28,14 +28,14 @@ class TieredStore:
         return True
 
     def has(self, digest: str) -> bool:
-        return self.local.has(digest) or self.bucket.head(digest) is not None
+        return self.local.has(digest) or self.bucket.head_blob(digest) is not None
 
     def holds(self, digest: str) -> bool:
         return self.local.has(digest)
 
     def size(self, digest: str) -> int | None:
         size = self.local.size(digest)
-        return size if size is not None else self.bucket.head(digest)
+        return size if size is not None else self.bucket.head_blob(digest)
 
     def put(self, src: Path, *, move: bool = False, expect: str | None = None) -> str:
         return self.local.put(src, move=move, expect=expect)
@@ -52,7 +52,7 @@ class TieredStore:
         if not isinstance(got, Fill):
             return got
         try:
-            if self.bucket.head(digest) is None or not self._pull(digest):
+            if self.bucket.head_blob(digest) is None or not self._pull(digest):
                 return got
         except BaseException:
             got.close()
@@ -66,7 +66,14 @@ class TieredStore:
         with tempfile.NamedTemporaryFile(dir=scratch, delete=False) as handle:
             dest = Path(handle.name)
         try:
-            self.bucket.download(digest, dest)
+            try:
+                self.bucket.download(digest, dest)
+            except FileNotFoundError:
+                logger.warning(
+                    "Bucket object %s is missing or has a missing part, ignoring it",
+                    digest,
+                )
+                return False
             got = self.local.put(dest, move=True, expect=digest)
         finally:
             with contextlib.suppress(FileNotFoundError):

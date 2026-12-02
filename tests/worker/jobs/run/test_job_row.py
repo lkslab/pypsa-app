@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.runs.compute import BackendBusyError
 from pypsa_app.backend.services.runs.status import (
     REASON_SUBMIT_FAILED,
+    REASON_WORKDIR_UNAVAILABLE,
     transition,
 )
 from pypsa_app.worker.jobs import run as run_job
@@ -490,3 +491,19 @@ def test_drain_jobs_runs_a_queued_run_job_to_completion(
 
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.COMPLETED
+
+
+def test_a_workdir_that_cannot_be_restored_fails_the_run_at_entry(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    run = _queued_run(db, project, _backend(db))
+    monkeypatch.setattr(run_job, "ensure_current", lambda *_a, **_k: 1 / 0)
+
+    assert run_job.entry(run.id) == 0
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.status_reason == REASON_WORKDIR_UNAVAILABLE
+    assert jobs.open_job(db, "run", run.id) is None

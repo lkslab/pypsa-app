@@ -115,17 +115,28 @@ def test_the_revision_reproduces_the_store_pointer_table_and_token_column(
         "size",
         "producer_run_id",
         "created_at",
+        "namespace",
+        "snapshot_id",
+        "mtime_ns",
+        "mode",
     }
     assert "store_token_hash" in {c["name"] for c in inspector.get_columns("runs")}
     unique = {
-        tuple(u["column_names"])
-        for u in inspector.get_unique_constraints("store_pointers")
+        i["name"]: tuple(i["column_names"])
+        for i in inspector.get_indexes("store_pointers")
+        if i["unique"]
     }
-    assert ("tier", "key") in unique
+    assert unique == {
+        "uq_store_pointers_cache_key": ("tier", "key"),
+        "uq_store_pointers_snapshot_path": ("snapshot_id", "key"),
+    }
     assert {
         fk["referred_table"]: fk["options"].get("ondelete")
         for fk in inspector.get_foreign_keys("store_pointers")
-    } == {"runs": "SET NULL"}
+    } == {"runs": "SET NULL", "store_snapshots": "CASCADE"}
+    assert {"store_snapshots", "store_publish_requests"} <= set(
+        inspector.get_table_names()
+    )
 
 
 def test_a_fresh_upgrade_has_no_report_cell_or_report_run_table(

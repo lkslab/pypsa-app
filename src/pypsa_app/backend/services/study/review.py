@@ -11,6 +11,7 @@ from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import ProjectRole, Study
 from pypsa_app.backend.schemas.study import BundleReview
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.projects.publish import request_publish
 from pypsa_app.backend.services.study.gate import gate
 from pypsa_app.backend.services.study.lifecycle import open_study_of
 from pypsa_app.backend.services.study.run_spec import build_run_spec
@@ -89,6 +90,9 @@ def fold_for_review(db: Session, access: Access, session: AgentSession) -> Revie
         return ReviewFold(fails=gated.verdict.fail_lines().splitlines())
     spec = build_run_spec(project_dir(project), gated.profile, gated.bundle)
     study_review_config_file(project, session.id).write_text(spec.config_text)
+    # No run follows a review, so nothing else would publish the written file.
+    request_publish(db, project.id, cause="write")
+    db.commit()
     return ReviewFold(
         targets=spec.targets, configfile=study_review_configfile(session.id)
     )

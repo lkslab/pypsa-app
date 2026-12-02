@@ -7,6 +7,7 @@ Imported by the storage plugin beside `__init__.py`, so it must not import
 from __future__ import annotations
 
 import base64
+import hashlib
 import http.client
 import io
 import json
@@ -14,7 +15,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -23,6 +24,26 @@ if TYPE_CHECKING:
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
 TIMEOUT = 30
 _CHUNK = 1 << 20
+
+
+class _PartReader(io.BufferedIOBase):
+    """A read-only view of `length` bytes of `f` from its current position."""
+
+    def __init__(self, f: BinaryIO, length: int) -> None:
+        self._f = f
+        self._left = length
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int | None = -1) -> bytes:
+        if size is None or size < 0 or size > self._left:
+            size = self._left
+        data = self._f.read(size)
+        self._left -= len(data)
+        return data
+
+
 # Cloudflare refuses the default Python-urllib agent (error 1010).
 USER_AGENT = "snakemake-storage-plugin-pypsa-app"
 
@@ -172,37 +193,87 @@ class StoreClient:
         state = resp.get("state")
         if state == "present":
             return
-        if state != "single":
+        if state == "single":
+            url = resp.get("url")
+            if not isinstance(url, str):
+                msg = "malformed upload response"
+                raise Unreachable(msg)
+            with source.open("rb") as f:
+                self._put(url, digest, size, f)
+            self._complete({"hash": digest, "size": size})
+            return
+        if state != "chunked":
             msg = f"unexpected upload state {state!r}"
             raise Unreachable(msg)
-        url = resp.get("url")
-        if not isinstance(url, str):
+        part_size = resp.get("part_size")
+        if (
+            not isinstance(part_size, int)
+            or isinstance(part_size, bool)
+            or part_size <= 0
+        ):
             msg = "malformed upload response"
             raise Unreachable(msg)
-        self._put(url, digest, size, source)
-        self._request(
+        self._upload_parts(digest, size, source, part_size)
+
+    def _upload_parts(
+        self, digest: str, size: int, source: Path, part_size: int
+    ) -> None:
+        """Hash `source` in parts, PUT the ones the bucket lacks, then complete."""
+        parts: list[tuple[str, int]] = []
+        with source.open("rb") as f:
+            while True:
+                h = hashlib.sha256()
+                n = 0
+                while n < part_size and (chunk := f.read(min(_CHUNK, part_size - n))):
+                    h.update(chunk)
+                    n += len(chunk)
+                if n == 0:
+                    break
+                parts.append((h.hexdigest(), n))
+        hashes = [h for h, _n in parts]
+        urls = self._request(
             "POST",
-            f"{self.base}/uploads/complete",
-            body={"hash": digest, "size": size},
+            f"{self.base}/uploads/parts",
+            body={"hash": digest, "size": size, "parts": hashes},
             auth=True,
-        )
+        ).json()
+        urls = urls.get("urls") if isinstance(urls, dict) else None
+        if not isinstance(urls, list) or len(urls) != len(parts):
+            msg = "malformed upload response"
+            raise Unreachable(msg)
+        with source.open("rb") as f:
+            for (part_hash, part_len), url in zip(parts, urls, strict=True):
+                if url is None:
+                    f.seek(part_len, io.SEEK_CUR)
+                    continue
+                if not isinstance(url, str):
+                    msg = "malformed upload response"
+                    raise Unreachable(msg)
+                self._put(url, part_hash, part_len, _PartReader(f, part_len))
+        self._complete({"hash": digest, "size": size, "parts": hashes})
 
-    def _put(self, url: str, digest: str, size: int, source: Path) -> None:
-        """Stream `source` to a presigned URL that checks its sha256.
+    def _complete(self, body: dict[str, Any]) -> None:
+        self._request("POST", f"{self.base}/uploads/complete", body=body, auth=True)
 
-        The bucket refuses the body when it does not hash to `digest`.
-        """
+    def _put(
+        self,
+        url: str,
+        digest: str,
+        size: int,
+        body: bytes | BinaryIO | io.BufferedIOBase,
+    ) -> None:
+        """PUT `body` to a presigned URL, which refuses a body not hashing to
+        `digest`."""
         checksum = base64.b64encode(bytes.fromhex(digest)).decode()
         headers = {
             "Content-Length": str(size),
             "x-amz-checksum-sha256": checksum,
         }
-        with source.open("rb") as f:
-            try:
-                self._request("PUT", url, body=f, headers=headers)
-            except Refused as e:
-                # A 422 is the store API's refusal; from the bucket it is an outage.
-                raise Unreachable(str(e)) from e
+        try:
+            self._request("PUT", url, body=body, headers=headers)
+        except Refused as e:
+            # A 422 is the store API's refusal, from the bucket it is an outage.
+            raise Unreachable(str(e)) from e
 
     def write_pointer(self, name: str, entries: list[Entry]) -> bool:
         resp = self._request(

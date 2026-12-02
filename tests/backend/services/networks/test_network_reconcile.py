@@ -379,6 +379,22 @@ def test_a_transient_upload_failure_keeps_the_staging_for_the_retry(
     assert verdicts(db, project) == {}
 
 
+def test_a_failed_publish_request_does_not_convert_the_upload_twice(
+    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _db, project, root = env
+    stage_file(project, write_nc(tmp_path / "grid.nc"))
+
+    def boom(*_a, **_k):
+        raise OSError("db gone")
+
+    monkeypatch.setattr(reconcile_module, "request_publish", boom)
+    reconcile(project, quiet=True)
+
+    assert list_staged_uploads(project) == []
+    assert (root / "networks" / "grid.record").is_dir()
+
+
 def test_a_staging_with_no_file_is_swept(env) -> None:
     _db, project, _root = env
     upload_id, path = stage_upload(project, "gone.nc")

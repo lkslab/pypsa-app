@@ -231,6 +231,8 @@ def test_the_error_code_has_exactly_the_nine_members() -> None:
         "PROVISIONING_DISABLED",
         "EMAIL_CONFLICT",
         "FILE_FILLING",
+        "SNAPSHOT_CONFLICT",
+        "PUBLISH_PENDING",
     }
 
 
@@ -271,8 +273,7 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
     survivors = set()
     for cls in classes:
         assert "status_code" not in inspect.signature(cls.__init__).parameters
-        if cls.__module__ == "pypsa_app.backend.errors":
-            assert cls in KINDS
+        if cls.__module__ == "pypsa_app.backend.errors" and cls in KINDS:
             assert "status_code" in cls.__dict__
             assert cls.__bases__ == (DomainError,)
             continue
@@ -294,6 +295,8 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
         "RemoteFileError",
         "LiveRunError",
         "FillingFileError",
+        "SnapshotConflictError",
+        "PublishPendingError",
         "TooLargeFileError",
         "MissingFileError",
         "NoReportTargetError",

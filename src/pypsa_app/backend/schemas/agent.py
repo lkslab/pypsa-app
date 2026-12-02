@@ -166,7 +166,7 @@ class MonitorResponse(BaseModel):
     run_status: RunStatus | None = None
 
 
-type FailureKind = Literal["budget", "provider", "timeout", "refused"]
+type FailureKind = Literal["budget", "provider", "timeout", "refused", "workdir"]
 
 
 class MessageFailure(BaseModel):

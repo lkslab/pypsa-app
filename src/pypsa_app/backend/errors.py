@@ -1,5 +1,6 @@
 """The nine error kinds every client-facing refusal is expressed through."""
 
+import uuid
 from enum import StrEnum
 from typing import Any, ClassVar
 
@@ -24,6 +25,7 @@ __all__ = [
     "GoneError",
     "NotFoundError",
     "PayloadTooLargeError",
+    "PublishPendingError",
     "TooManyRequestsError",
     "UnauthenticatedError",
     "UnavailableError",
@@ -44,6 +46,8 @@ class ErrorCode(StrEnum):
     PROVISIONING_DISABLED = "provisioning_disabled"
     EMAIL_CONFLICT = "email_conflict"
     FILE_FILLING = "file_filling"
+    SNAPSHOT_CONFLICT = "snapshot_conflict"
+    PUBLISH_PENDING = "publish_pending"
 
 
 class DomainError(Exception):
@@ -147,6 +151,19 @@ KINDS: tuple[type[DomainError], ...] = (
     TooManyRequestsError,
     UnavailableError,
 )
+
+
+class PublishPendingError(ConflictError):
+    """A finished run's changes are not in the project snapshot yet."""
+
+    code = ErrorCode.PUBLISH_PENDING
+
+    def __init__(self, detail: str, run_id: uuid.UUID) -> None:
+        super().__init__(detail)
+        self.run_id = run_id
+
+    def extras(self) -> dict[str, Any]:
+        return {"run_id": str(self.run_id)}
 
 
 # `recordstats` errors carry no HTTP status; the handler reads it from here.

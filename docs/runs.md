@@ -64,6 +64,15 @@ stays out of argv. A local install sets `UPSTREAM_URL` to the URL of a hosted ap
 into the run, reads need no credential and the run has no token, so it never writes pointers or
 uploads. With neither, the cache is local only.
 
+## Bucket and snapshots
+
+Server mode requires the bucket (`STORE_BUCKET_*`) and each project is published to it after
+every change, see [workdirs.md](workdirs.md#snapshots). A finished run reports
+`published: false` until its changes are in the snapshot, and a new run on that project answers
+409 `publish_pending` until then. `work` on a run says what it did: `up_to_date` (it succeeded with
+no job to execute), `jobs_computed` and `cache_hits`. The compose `projects` and `store` volumes
+are a cache of the bucket until #790. The dev and test stacks bring their own Garage.
+
 ## Capacity
 
 `EXEC_HOST_MAX_VMS` (default 4) caps run and call VMs together on the exec host. When the cap is

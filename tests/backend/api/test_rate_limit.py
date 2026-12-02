@@ -27,11 +27,12 @@ from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
-from tests.support.settings import settings_override
+from tests.support.settings import BUCKET_ENV, BUCKET_SETTINGS, settings_override
 from tests.support.worker import IdleWorker
 
 _SERVER_ENV = {
     "MODE": "server",
+    **BUCKET_ENV,
     "REDIS_URL": "redis://localhost:6379/0",
     "DATABASE_URL": "postgresql://x/y",
     "AUTH_ENABLED": "true",
@@ -124,6 +125,7 @@ _DETAIL_RE = re.compile(r"Too many requests\. Try again in \d+ seconds\.")
 def _limits_settings(**overrides: object) -> Settings:
     return Settings(
         mode="server",
+        **BUCKET_SETTINGS,
         database_url="postgresql://x/y",
         redis_url="redis://localhost:6379/0",
         auth_enabled=True,

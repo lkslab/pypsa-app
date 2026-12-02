@@ -93,6 +93,7 @@ ALLOWED: dict[str, dict[str, str]] = {
         "results/output.txt": "example workdir file",
         ".git/info/exclude": "workdir runtime file",
         ".pypsa-app/project.json": "workdir runtime file",
+        ".pypsa-app/state": "workdir runtime dir",
         "project.json": "workdir runtime file",
     },
 }

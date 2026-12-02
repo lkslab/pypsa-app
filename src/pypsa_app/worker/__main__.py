@@ -18,6 +18,7 @@ from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.services.agent.session_log import build_session_log
+from pypsa_app.backend.services.projects.publish import materialise_all
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.settings import settings
 from pypsa_app.worker.host import build_worker
@@ -57,6 +58,7 @@ async def serve() -> None:
     jobs_nudge.install(nudge)
     client, surface = await _exec_surface()
     await asyncio.to_thread(_sync_backends)
+    await asyncio.to_thread(materialise_all)
     worker = build_worker(Runtime(log, surface), nudge=nudge)
     liveness.register(sorted(worker.capped))
     heartbeat = asyncio.create_task(liveness.run_heartbeat_loop())

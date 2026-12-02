@@ -182,6 +182,20 @@ async def test_a_provider_failure_settles_error_with_the_failure_on_row_and_fram
     assert last["message"]["failure"]["kind"] == "provider"
 
 
+async def test_a_workdir_that_cannot_be_restored_fails_the_turn_with_its_own_kind(
+    ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turn_job, "ensure_current", lambda _id: 1 / 0)
+    reply = _enqueue(ready, "hello")
+
+    async with _worker(log):
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.ERROR
+    assert row.failure is not None
+    assert row.failure["kind"] == "workdir"
+
+
 async def test_cancel_stops_a_streaming_turn_and_keeps_its_parts(
     ready: Session, log: MemorySessionLog
 ) -> None:

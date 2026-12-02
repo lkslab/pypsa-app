@@ -1,5 +1,6 @@
 """Request and response bodies of the shared store API."""
 
+import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -32,6 +33,8 @@ class PointerWritten(BaseModel):
 class UploadRequest(BaseModel):
     hash: Digest
     size: int = Field(ge=0)
+    # The project a session caller uploads for, a run token carries its own.
+    project_id: uuid.UUID | None = None
 
 
 class UploadPresent(BaseModel):
@@ -43,6 +46,78 @@ class UploadSingle(BaseModel):
     url: str
 
 
-class UploadComplete(BaseModel):
+class UploadChunked(BaseModel):
+    state: Literal["chunked"] = "chunked"
+    part_size: int
+
+
+class UploadParts(BaseModel):
+    """The part hashes of a blob above the part size, in order."""
+
     hash: Digest
     size: int = Field(ge=0)
+    parts: list[Digest]
+    project_id: uuid.UUID | None = None
+
+
+class UploadPartUrls(BaseModel):
+    """One presigned PUT per part; null where the part is already stored."""
+
+    urls: list[str | None]
+
+
+class UploadComplete(BaseModel):
+    """Finish an upload; ``parts`` is set for a chunked blob."""
+
+    hash: Digest
+    size: int = Field(ge=0)
+    parts: list[Digest] | None = None
+    project_id: uuid.UUID | None = None
+
+
+SnapshotCauseName = Literal["run", "turn", "upload", "write", "backfill"]
+
+
+class SnapshotFile(BaseModel):
+    """One file of a snapshot with the metadata that restores it."""
+
+    path: str = Field(max_length=512)
+    hash: Digest
+    size: int = Field(ge=0)
+    mtime_ns: int | None = None
+    mode: int | None = None
+
+
+class SnapshotPublish(BaseModel):
+    """A snapshot proposed as ``version``, the project's current version plus one."""
+
+    version: int = Field(ge=1)
+    bundle_hash: Digest | None = None
+    refs_digest: Digest | None = None
+    origin_url: str | None = None
+    pinned_ref: str | None = None
+    run_id: uuid.UUID | None = None
+    message_id: uuid.UUID | None = None
+    cause: SnapshotCauseName
+    files: list[SnapshotFile]
+
+
+class SnapshotPublished(BaseModel):
+    """The version now current for the request, ``written`` false for a replay."""
+
+    version: int
+    written: bool
+
+
+class SnapshotResponse(BaseModel):
+    project_id: uuid.UUID
+    version: int
+    bundle_hash: str | None
+    refs_digest: str | None
+    origin_url: str | None
+    pinned_ref: str | None
+    run_id: uuid.UUID | None
+    message_id: uuid.UUID | None
+    cause: SnapshotCauseName
+    created_at: datetime
+    files: list[SnapshotFile]
