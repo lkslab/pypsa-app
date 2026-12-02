@@ -71,8 +71,8 @@ policy registry. The cards form a registry: model-free general cards plus one di
 with its manifest and model cards. It ships inside the wheel and the image. The api reads the
 manifests (model listing, project creation, settings validation) and the worker reads the cards.
 
-Each project is bound to one registry model at creation (the projects page has a model select,
-preselecting the instance's `DEFAULT_MODEL`), and the model stays fixed. The knowledge tools are
+Each project is bound to the instance's `DEFAULT_MODEL` at creation, and the Projects page
+`Model` select preselects it. The model is picked in chat, before the first clone (see below). The knowledge tools are
 offered whenever the base is present. In a project bound to a model, the card index lists every
 general card and marks the ones the model has no section for (`[no <model> section]`), and
 reading such a card returns the general concept with a one-line note. A project bound to no model, or a
@@ -80,6 +80,20 @@ chat outside any project, takes the general-only path: the index and `list_topic
 tree, `get_data_quality` and `get_input_figures` say no model is bound, and the study gate stays
 closed. `list_models` returns the registry with each model's card metadata, pinned ref, card
 counts and which one is the default, so the assistant can say which models exist and which fits.
+
+### How a project's model is chosen
+
+A new project's directory is empty until the assistant clones a workflow into it, and the clone
+settles the model:
+
+- **In chat.** With one registered model the assistant clones it at once. With several, it clones
+  at once when your message names a registered model or the bound default clearly fits; otherwise
+  it lists the models with the default marked, asks, and clones once you answer.
+- **Escape hatches.** The clone takes a ref, to check out another branch or commit of a
+  registered model, or a raw http(s) git URL, which binds no model and leaves only the general
+  knowledge.
+- **The rebind window.** The first clone request may change the project's model. After that the
+  model is fixed and a clone naming a different one is refused.
 
 ## Configuration
 

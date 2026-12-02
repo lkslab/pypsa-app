@@ -153,7 +153,7 @@ class Settings(BaseSettings):
         default="pypsa-eur",
         description=(
             "Registry model id a new project is bound to when its creation "
-            "names none, and the chooser's preselection."
+            "names none, and the Projects page model select's preselection."
         ),
         json_schema_extra={"category": "Application"},
     )

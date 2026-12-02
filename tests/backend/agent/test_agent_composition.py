@@ -6,6 +6,7 @@ from string import Template
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from knowledge import KnowledgeError
 from pypsa_app.backend.agent import (
     backends_tools,
     charts_tools,
@@ -59,7 +60,13 @@ from tests.support.agent import (
     tool_names,
 )
 from tests.support.agent_llm import patch_build_model
-from tests.support.knowledge import fixture_knowledge, fixture_policy
+from tests.support.knowledge import (
+    FIXTURE_TREE,
+    fixture_knowledge,
+    fixture_policy,
+    two_model_tree,
+)
+from tests.support.settings import settings_override
 
 MODEL_CONTEXT = (
     "Alpha reads its cutouts from the shared archive.\n\n"
@@ -471,7 +478,7 @@ def test_project_sentence_renders_root_and_workflow_checkout(
 
     assert f"This session works in {project.workdir}" in text
     assert "a checkout of http://repo" in text
-    assert TREE.render("empty-directory") in text
+    assert "clone_workflow" not in text
 
 
 def test_project_sentence_renders_no_checkout_without_a_workflow_url() -> None:
@@ -481,6 +488,79 @@ def test_project_sentence_renders_no_checkout_without_a_workflow_url() -> None:
     text = project_instructions(run_context(deps))
 
     assert "an empty project directory" in text
+
+
+def test_an_uncloned_project_on_one_model_gets_the_clone_now_rule(
+    tmp_path: Path,
+) -> None:
+    settings_override(knowledge_dir=str(FIXTURE_TREE), default_model="alpha")
+    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
+
+    text = project_instructions(run_context(bare_deps(project=project)))
+
+    assert "call `clone_workflow` now" in text
+    assert "- alpha (Alpha" not in text
+
+
+def test_an_uncloned_project_on_several_models_lists_them_and_the_rebind_window(
+    tmp_path: Path,
+) -> None:
+    settings_override(
+        knowledge_dir=str(two_model_tree(tmp_path)), default_model="alpha"
+    )
+    project = ProjectDirInfo(
+        project_id=PROJECT_ID, workdir=str(tmp_path), model_id="alpha"
+    )
+
+    text = project_instructions(run_context(bare_deps(project=project)))
+
+    assert "- alpha (Alpha, default)\n- beta (Beta)" in text
+    assert "bound to alpha" in text
+    assert '"ref"' in text
+    assert '"url"' in text
+    assert "after that the model is fixed" in text
+    assert "call `clone_workflow` now" not in text
+
+
+def test_an_unbound_uncloned_project_names_the_default_a_bare_clone_takes(
+    tmp_path: Path,
+) -> None:
+    settings_override(knowledge_dir=str(two_model_tree(tmp_path)), default_model="beta")
+    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
+
+    text = project_instructions(run_context(bare_deps(project=project)))
+
+    assert "- alpha (Alpha)\n- beta (Beta, default)" in text
+    assert "takes the default `beta`" in text
+
+
+def test_an_uncloned_project_on_a_broken_registry_raises(tmp_path: Path) -> None:
+    root = two_model_tree(tmp_path)
+    settings_override(knowledge_dir=str(root), default_model="alpha")
+    manifest = root / "models" / "beta" / "model.yaml"
+    manifest.write_text(manifest.read_text().replace("id: beta", "id: gamma"))
+    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
+
+    with pytest.raises(KnowledgeError):
+        project_instructions(run_context(bare_deps(project=project)))
+
+
+def test_a_cloned_project_gets_no_choosing_rule(tmp_path: Path) -> None:
+    settings_override(
+        knowledge_dir=str(two_model_tree(tmp_path)), default_model="alpha"
+    )
+    project = ProjectDirInfo(
+        project_id=PROJECT_ID,
+        workdir=str(tmp_path),
+        workflow_url="https://example.org/org/alpha.git",
+        model_id="alpha",
+    )
+
+    text = project_instructions(run_context(bare_deps(project=project)))
+
+    assert TREE.render("choose-model-shared") not in text
+    assert "- beta (Beta)" not in text
+    assert "clone_workflow" not in text
 
 
 def test_project_sentence_renders_the_unprofiled_paragraph(
@@ -846,7 +926,8 @@ async def test_instructions_mention_the_project(tmp_path: Path) -> None:
 
 async def test_instructions_without_exec_config(tmp_path: Path) -> None:
     """Without an exec config the clone guidance stays and workflow lines go."""
-    text = await instructions_text(_project_deps(tmp_path))
+    project = ProjectDirInfo(project_id=PROJECT_ID, workdir=str(tmp_path))
+    text = await instructions_text(bare_deps(project=project))
 
     assert str(tmp_path) in text
     assert "clone_workflow" in text
