@@ -27,6 +27,7 @@ from knowledge import (
 )
 from pypsa_app.backend.agent import effects, family
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.family import model_facing
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.services.charts.presets import PRESETS
 from pypsa_app.backend.services.models import model_listing
@@ -296,19 +297,74 @@ async def get_method(ctx: RunContext[TurnDeps], method_id: str) -> dict[str, Any
 
 
 @effects.tool(toolset, touches=frozenset())
-async def get_data_quality(ctx: RunContext[TurnDeps], country: str) -> dict[str, Any]:
-    """Fetch a country's data-quality scorecard by two-letter ISO code (e.g. DE).
+async def get_data_quality(
+    ctx: RunContext[TurnDeps], country: str, family: str | None = None
+) -> dict[str, Any]:
+    """Read how well the model's input data covers a country (two-letter ISO code).
 
-    Use it before making claims about a country's results, and pass on the
-    weak spots it lists.
+    Without `family`: the grade of each dataset family and the datasets graded
+    D (`absent`), each with its family and what is missing. With `family`: that
+    family's grade and each of its datasets with grade and detail.
+
+    A C is a borrowed number the model routinely runs on: never raise it on its
+    own. Raise a D only when the question rests on that dataset, naming the
+    dataset, not the family. Give no letter grades unless the user asks.
 
     Args:
         country: Two-letter ISO code.
+        family: A family id from the result without it, to see its datasets.
     """
     knowledge = _need_model(ctx.deps, "data-quality scorecards")
-    with family.model_facing():
+    with model_facing():
         card = knowledge.data_quality(country)
-    return card.model_dump(mode="json", exclude_none=True)
+    families = {
+        name: entry if isinstance(entry, dict) else {}
+        for name, entry in card.families.items()
+    }
+    datasets = {
+        name: entry if isinstance(entry, dict) else {}
+        for name, entry in card.datasets.items()
+    }
+    head = {"country": card.country, "name": card.name}
+    if family is None:
+        owner = {
+            dataset: name
+            for name, entry in families.items()
+            for dataset in (entry.get("detail") or {})
+        }
+        return {
+            **head,
+            "families": {name: entry.get("grade") for name, entry in families.items()},
+            "absent": [
+                {
+                    "dataset": dataset,
+                    "family": owner.get(dataset),
+                    "detail": entry.get("detail"),
+                }
+                for dataset, entry in datasets.items()
+                if entry.get("grade") == "D"
+            ],
+        }
+    if family not in families:
+        msg = (
+            f"{card.country} has no data-quality family {family!r}; "
+            f"families: {', '.join(sorted(families))}."
+        )
+        raise ModelRetry(msg)
+    members = families[family].get("detail") or {}
+    return {
+        **head,
+        "family": family,
+        "grade": families[family].get("grade"),
+        "datasets": [
+            {
+                "dataset": dataset,
+                "grade": datasets.get(dataset, {}).get("grade", grade),
+                "detail": datasets.get(dataset, {}).get("detail"),
+            }
+            for dataset, grade in members.items()
+        ],
+    }
 
 
 @effects.tool(toolset, touches=frozenset())
