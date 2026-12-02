@@ -21,9 +21,9 @@ export function ModelSettingsHint({
   className?: string
   variant?: "link" | "button"
 }) {
-  const { canConfigureModels, deploymentMode } = useAuth()
-  if (canConfigureModels) {
-    const target = modelsTarget(deploymentMode)
+  const { modelManagement } = useAuth()
+  if (modelManagement) {
+    const target = modelsTarget(modelManagement)
     const classes = cn(
       variant === "button"
         ? buttonVariants({ variant: "outline", size: "xs" })

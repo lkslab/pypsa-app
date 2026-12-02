@@ -321,8 +321,8 @@ describe("Sidebar footer", SLOW, () => {
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
   })
 
-  it("shows Send feedback in local mode", async () => {
-    routeSession({ mode: "local" })
+  it("shows Send feedback without a feedback inbox", async () => {
+    routeSession({ feedback_inbox: false })
     renderSidebar("/projects")
     expect(
       await screen.findByRole("button", { name: "Send feedback" }, SLOW_FIND),

@@ -5,11 +5,16 @@ thing worth guarding here is that the basemap style URLs it needs for the
 map lens ride along with sane defaults.
 """
 
+import uuid
+
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.version import router as version_router
+from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.settings import Settings
 from tests.support.settings import settings_override
 
@@ -54,3 +59,54 @@ def test_sharing_mirrors_the_settings_in_server_mode(app: FastAPI) -> None:
     body = client.get("/version/").json()
 
     assert body["sharing"] == {"instance_visible": False, "member_lookup": True}
+
+
+def _as_user(app: FastAPI, db: Session, role: UserRole) -> None:
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=UserStatus.ACTIVE
+    )
+    db.add(user)
+    db.commit()
+    app.dependency_overrides[get_current_user_optional] = lambda: user
+
+
+def test_local_mode_capabilities(app: FastAPI, db: Session) -> None:
+    settings_override(mode="local")
+    _as_user(app, db, UserRole.ADMIN)
+
+    body = TestClient(app).get("/version/").json()
+
+    assert body["local_files"] is True
+    assert body["feedback_inbox"] is False
+    assert body["model_management"] == "settings_dialog"
+
+
+def test_server_mode_anonymous_capabilities(app: FastAPI) -> None:
+    settings_override(mode="server")
+    app.dependency_overrides[get_current_user_optional] = lambda: None
+
+    body = TestClient(app).get("/version/").json()
+
+    assert body["local_files"] is False
+    assert body["feedback_inbox"] is True
+    assert body["model_management"] is None
+
+
+def test_server_mode_member_cannot_manage_models(app: FastAPI, db: Session) -> None:
+    settings_override(mode="server")
+    _as_user(app, db, UserRole.MEMBER)
+
+    body = TestClient(app).get("/version/").json()
+
+    assert body["model_management"] is None
+
+
+def test_server_mode_admin_manages_models_on_the_admin_page(
+    app: FastAPI, db: Session
+) -> None:
+    settings_override(mode="server")
+    _as_user(app, db, UserRole.ADMIN)
+
+    body = TestClient(app).get("/version/").json()
+
+    assert body["model_management"] == "admin_page"

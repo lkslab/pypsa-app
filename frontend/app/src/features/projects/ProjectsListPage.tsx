@@ -157,27 +157,25 @@ const projectRowMenu = (p: ProjectResponse) => (
 
 /** The projects manager. A project is the container everything else lives in. */
 export default function ProjectsListPage() {
-  const { deploymentMode } = useAuth()
-  // Local mode shares with no one and every project reads as owned there, so
-  // nothing on this page speaks of roles.
-  const isLocal = deploymentMode === "local"
+  const { authEnabled, localFiles } = useAuth()
+  // Without auth every project reads as owned, so roles are hidden.
 
   const navigate = useNavigate()
   const choice = useModelChoice()
-  const columns = isLocal ? COLUMNS.filter((c) => c.value !== "role") : COLUMNS
+  const columns = authEnabled ? COLUMNS : COLUMNS.filter((c) => c.value !== "role")
 
   return (
     <ListShell
       title="Projects"
       description={
-        isLocal
-          ? "Group networks, runs, reports and chats."
-          : "Group networks, runs, reports and chats, and share them as one."
+        authEnabled
+          ? "Group networks, runs, reports and chats, and share them as one."
+          : "Group networks, runs, reports and chats."
       }
       actions={
         <>
-          {/* Only local mode has a filesystem of the user's to adopt from. */}
-          {isLocal && (
+          {/* Only with local files is there a filesystem of the user's to adopt from. */}
+          {localFiles && (
             <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
               <FolderOpen className="size-4" />
               Import project
@@ -201,7 +199,7 @@ export default function ProjectsListPage() {
           primary={{
             header: "Name",
             sortField: "name",
-            cell: (p) => <ProjectNameCell project={p} showVisibility={!isLocal} />,
+            cell: (p) => <ProjectNameCell project={p} showVisibility={authEnabled} />,
           }}
           rowKey={(p) => p.id}
           onRowClick={(p) => navigate(`/projects/${p.id}`)}

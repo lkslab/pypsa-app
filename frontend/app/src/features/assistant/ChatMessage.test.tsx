@@ -527,15 +527,17 @@ describe("turn thumbs", () => {
     expect(screen.queryByRole("button", { name: "Bad answer" })).not.toBeInTheDocument()
   })
 
-  it("shows thumbs on a complete assistant turn", () => {
+  it("shows thumbs on a complete assistant turn", async () => {
     renderTurn(assistantTurn([{ type: "text", text: "The answer" }]))
 
-    expect(screen.getByRole("button", { name: "Good answer" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Good answer" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Bad answer" })).toBeInTheDocument()
   })
 
-  it("renders no footer at all in local mode for an otherwise-empty complete turn", async () => {
-    renderTurn(assistantTurn([]), { auth: { version: { mode: "local" } } })
+  it("renders no footer at all without a feedback inbox for an otherwise-empty complete turn", async () => {
+    renderTurn(assistantTurn([]), {
+      auth: { version: { feedback_inbox: false } },
+    })
 
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument(),

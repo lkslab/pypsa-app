@@ -37,7 +37,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const networkPath = focused?.kind === "network" ? focused.path : undefined
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { runsEnabled, canAdminister, deploymentMode } = useAuth()
+  const { runsEnabled, canAdminister, localFiles } = useAuth()
   // Same params as the sidebar and the project facet, so this shares their cache entry.
   const { data: projects } = useProjects()
   const activeProjectId = useProjectId()
@@ -52,7 +52,6 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const tabState = useTabStore()
   const [query, setQuery] = useState("")
 
-  const isLocal = deploymentMode === "local"
   const canEditActiveProject = activeProjectRole !== undefined && canEdit(activeProjectRole)
   const ctx: CommandCtx = useMemo(
     () => ({
@@ -60,7 +59,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       runsEnabled,
       canAdminister,
       inWorkspace,
-      isLocal,
+      localFiles,
       canEditActiveProject,
       navigate,
       toggleSidebar,
@@ -72,7 +71,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       runsEnabled,
       canAdminister,
       inWorkspace,
-      isLocal,
+      localFiles,
       canEditActiveProject,
       navigate,
       toggleSidebar,

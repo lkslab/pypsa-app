@@ -26,8 +26,7 @@ import { useTabStore, type TabEntry } from "@/workspace"
 import { NewChatComposer } from "./NewChatComposer"
 
 let agentModels: string[] = ["model-a", "model-b"]
-let canConfigureModels = false
-let deploymentMode: "local" | "server" = "server"
+let modelManagement: "admin_page" | "settings_dialog" | null = null
 let agent: "ready" | "unconfigured" = "ready"
 
 let http: FetchStub
@@ -57,8 +56,12 @@ const mountComposer = async (
       stub: http,
       client,
       auth: {
-        version: { mode: deploymentMode, agent, agent_models: agentModels },
-        me: { ...ME, role: canConfigureModels && deploymentMode === "server" ? "admin" : "member" },
+        version: {
+          agent,
+          agent_models: agentModels,
+          model_management: modelManagement,
+        },
+        me: ME,
       },
     },
   )
@@ -128,8 +131,7 @@ beforeEach(() => {
   client = testQueryClient()
   useDialogStore.setState({ open: null })
   agentModels = ["model-a", "model-b"]
-  canConfigureModels = false
-  deploymentMode = "server"
+  modelManagement = null
   agent = "ready"
   routeCreate()
   http.route("/api/v1/agent/topics", [])
@@ -158,7 +160,7 @@ describe("NewChatComposer", () => {
 
   it("disables the composer with no working model and links an admin to the settings", async () => {
     agent = "unconfigured"
-    canConfigureModels = true
+    modelManagement = "admin_page"
     await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByPlaceholderText("No working model yet")).toBeDisabled()
@@ -168,18 +170,19 @@ describe("NewChatComposer", () => {
     )
   })
 
-  it("points a local-mode user to Settings, and anyone else to an admin", async () => {
+  it("points a user managing models in Settings there, and anyone else to an admin", async () => {
     agent = "unconfigured"
-    deploymentMode = "local"
-    canConfigureModels = true
-    const { unmount } = await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+    modelManagement = "settings_dialog"
+    const { unmount } = await renderComposer({
+      projectId: PROJECT,
+      onStarted: vi.fn(),
+    })
     expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
     await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
     expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })
     unmount()
 
-    deploymentMode = "server"
-    canConfigureModels = false
+    modelManagement = null
     client = testQueryClient()
     await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
     expect(screen.getByText("Ask an admin to enable a model")).toBeTruthy()
@@ -375,8 +378,8 @@ describe("NewChatComposer", () => {
     })
   })
 
-  it("shows the Manage models… footer only when canConfigureModels", async () => {
-    canConfigureModels = true
+  it("shows the Manage models… footer only when models can be managed", async () => {
+    modelManagement = "admin_page"
     await renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     await userEvent.click(screen.getByRole("button", { name: "model-a" }))

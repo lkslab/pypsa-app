@@ -29,7 +29,7 @@ const FULL: CommandCtx = {
   runsEnabled: true,
   canAdminister: true,
   inWorkspace: true,
-  isLocal: true,
+  localFiles: true,
   navigate,
   toggleSidebar,
   selectSession: () => {},
@@ -78,7 +78,7 @@ describe("groupedCommands", () => {
 
   it("offers Import project only in local mode, where the register endpoint exists", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.open")
-    expect(ids(groupedCommands({ ...FULL, isLocal: false }))).not.toContain("create.open")
+    expect(ids(groupedCommands({ ...FULL, localFiles: false }))).not.toContain("create.open")
   })
 
   it("navigates to projects instead of a bare workspace", () => {

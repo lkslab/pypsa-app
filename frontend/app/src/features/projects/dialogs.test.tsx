@@ -82,14 +82,13 @@ describe("EditProjectDialog", () => {
     expect(await screen.findByRole("switch", { name: "Visible to everyone" })).toBeInTheDocument()
   })
 
-  it("offers no instance-visible switch in local mode, since there is no one to share with", async () => {
+  it("offers no instance-visible switch without auth, since there is no one to share with", async () => {
     routeAuth(http, {
       version: {
         ...VERSION,
-        mode: "local",
-        auth_enabled: false,
+        auth: { ...VERSION.auth, enabled: false },
         runs_enabled: true,
-        // The real backend always answers both sharing flags false in local mode.
+        // The real backend always answers both sharing flags false without auth.
         sharing: { instance_visible: false, member_lookup: false },
       },
     })
@@ -209,7 +208,12 @@ const PROJECT = {
  *  plus base.nc and any `extraFiles` named. */
 const localSetup = (extraFiles: string[] = []): FetchStub => {
   routeAuth(http, {
-    version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true },
+    version: {
+      ...VERSION,
+      local_files: true,
+      auth: { ...VERSION.auth, enabled: false },
+      runs_enabled: true,
+    },
   })
   http.route("/api/v1/projects/browse", (request) => {
     const asked = new URL(request.url).searchParams.get("path") ?? HOME
@@ -337,7 +341,12 @@ describe("DeleteProjectDialog on a registered project", () => {
 
   const renderDelete = async (path: string | null) => {
     routeAuth(http, {
-      version: { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true },
+      version: {
+        ...VERSION,
+        local_files: true,
+        auth: { ...VERSION.auth, enabled: false },
+        runs_enabled: true,
+      },
     })
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
     http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {

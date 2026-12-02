@@ -10,6 +10,7 @@
 import { lazy, Suspense, type ReactNode } from "react"
 import { QueryBoundary } from "@/components/QueryBoundary"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { useAuth } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 
 const UploadNetworkDialog = lazy(() =>
@@ -98,6 +99,7 @@ function DialogBoundary({
 export function AppDialogs() {
   const open = useDialogStore((s) => s.open)
   const close = useDialogStore((s) => s.close)
+  const { localFiles } = useAuth()
   const onOpenChange = (o: boolean) => !o && close()
 
   return (
@@ -167,7 +169,7 @@ export function AppDialogs() {
           <BackendAllowlistDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
-      {open?.kind === "open-local" && (
+      {open?.kind === "open-local" && localFiles && (
         <DialogBoundary onOpenChange={onOpenChange}>
           <OpenLocalDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>

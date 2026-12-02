@@ -3,7 +3,7 @@
  * (e.g. `openai/gpt-4o`), used by the models panel's grouping and the chat
  * picker's disambiguation.
  */
-import type { DeploymentMode } from "@/stores/auth"
+import type { ModelManagement } from "@/stores/auth"
 
 /** Everything before the last "/", "" when the id carries no provider prefix. */
 export function splitModelId(id: string): { prefix: string; name: string } {
@@ -39,11 +39,11 @@ export type ModelsTarget =
   | { kind: "link"; to: "/admin/models" }
 
 /**
- * Where "Manage models…" goes. Local mode has no Admin section, so it opens the
- * Settings dialog at Assistant model instead of the admin models page.
+ * Where "Manage models…" goes. The settings dialog opens at Assistant model,
+ * the admin page links to the admin models tab.
  */
-export function modelsTarget(deploymentMode: DeploymentMode): ModelsTarget {
-  return deploymentMode === "local"
+export function modelsTarget(modelManagement: NonNullable<ModelManagement>): ModelsTarget {
+  return modelManagement === "settings_dialog"
     ? { kind: "dialog", section: "assistant-model" }
     : { kind: "link", to: "/admin/models" }
 }

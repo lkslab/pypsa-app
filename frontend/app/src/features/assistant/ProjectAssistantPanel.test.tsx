@@ -104,22 +104,20 @@ afterEach(() => {
 
 interface SetupOptions {
   agent?: "unconfigured" | "ready"
-  mode?: "local" | "server"
+  modelManagement?: "admin_page" | "settings_dialog" | null
   sessions?: ReturnType<typeof session>[]
-  role?: "admin" | "member"
 }
 
-const routes = ({
-  agent = "ready",
-  mode = "server",
-  sessions = [],
-  role = "member",
-}: SetupOptions = {}) => {
-  http.route("/api/v1/version/", { ...VERSION, mode, agent })
+const routes = ({ agent = "ready", modelManagement = null, sessions = [] }: SetupOptions = {}) => {
+  http.route("/api/v1/version/", {
+    ...VERSION,
+    agent,
+    model_management: modelManagement,
+  })
   http.route("/api/v1/auth/me", {
     id: ME,
     username: "alice",
-    role,
+    role: "member",
     status: "active",
     created_at: "2025-01-01T00:00:00Z",
   })
@@ -857,7 +855,7 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("renders the unconfigured gate through Empty for a local-mode user with no sessions, opening Settings", async () => {
-    routes({ agent: "unconfigured", mode: "local" })
+    routes({ agent: "unconfigured", modelManagement: "settings_dialog" })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     expect(await screen.findByText("Configure a model")).toBeInTheDocument()
@@ -871,8 +869,7 @@ describe("ProjectAssistantPanel", () => {
   it("keeps an existing session readable with a disabled composer when unconfigured", async () => {
     routes({
       agent: "unconfigured",
-      mode: "server",
-      role: "admin",
+      modelManagement: "admin_page",
       sessions: [session("s1", "Grid capacity", ALPHA)],
     })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -888,7 +885,7 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("shows the same gate, linked to Admin > Models, for a server admin", async () => {
-    routes({ agent: "unconfigured", mode: "server", role: "admin" })
+    routes({ agent: "unconfigured", modelManagement: "admin_page" })
     renderUi(
       <>
         <ProjectAssistantPanel projectId={ALPHA} />
@@ -905,7 +902,7 @@ describe("ProjectAssistantPanel", () => {
   })
 
   it("shows an unlinked gate for a member on a server", async () => {
-    routes({ agent: "unconfigured", mode: "server" })
+    routes({ agent: "unconfigured" })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     expect(await screen.findByText("Assistant not configured")).toBeInTheDocument()

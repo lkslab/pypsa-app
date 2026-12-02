@@ -1,14 +1,18 @@
 """The bootstrap payload the frontend branches on."""
 
+from typing import Literal
+
 import pypsa
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.__version__ import __version__
+from pypsa_app.backend.models import User, UserStatus
 from pypsa_app.backend.schemas.version import (
     AuthCapabilities,
     SharingCapabilities,
     VersionResponse,
 )
+from pypsa_app.backend.services.access.policy import is_admin
 from pypsa_app.backend.services.accounts.auth import login_capable_user_exists
 from pypsa_app.backend.services.accounts.password_login import password_login_enabled
 from pypsa_app.backend.services.llm import agent_capability
@@ -52,7 +56,19 @@ def _sharing_capabilities() -> SharingCapabilities:
     )
 
 
-def version_response(db: Session) -> VersionResponse:
+def _model_management(
+    user: User | None,
+) -> Literal["admin_page", "settings_dialog"] | None:
+    """Where the user configures models: the admin page, the dialog, or nowhere.
+
+    The admin page exists only while auth is on, which also mounts its router.
+    """
+    if user is None or user.status != UserStatus.ACTIVE or not is_admin(user):
+        return None
+    return "admin_page" if settings.auth_enabled else "settings_dialog"
+
+
+def version_response(db: Session, user: User | None = None) -> VersionResponse:
     """Versions, mode, feature flags and capabilities of this instance."""
     agent = agent_capability(db)
     return VersionResponse(
@@ -65,6 +81,9 @@ def version_response(db: Session) -> VersionResponse:
         agent_models=agent.models,
         auth=_auth_capabilities(db),
         sharing=_sharing_capabilities(),
+        local_files=settings.local_files_enabled,
+        feedback_inbox=settings.feedback_inbox_enabled,
+        model_management=_model_management(user),
         map_style_url=settings.map_style_url,
         map_style_url_dark=settings.map_style_url_dark,
     )

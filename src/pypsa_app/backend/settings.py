@@ -451,6 +451,16 @@ class Settings(BaseSettings):
         return self.mode == "server"
 
     @property
+    def local_files_enabled(self) -> bool:
+        """The app may browse and register directories on the user's disk."""
+        return self.mode == "local"
+
+    @property
+    def feedback_inbox_enabled(self) -> bool:
+        """The app stores feedback and turn ratings."""
+        return self.mode == "server"
+
+    @property
     def oidc_enabled(self) -> bool:
         """OIDC needs an issuer, client id and secret."""
         return bool(

@@ -246,15 +246,18 @@ describe("ChatPane persisted turn states", () => {
     const REFUSAL = "status_code: 400, model_name: gpt-x, body: {'error': 'no such model'}"
     const refusal = { kind: "provider" as const, message: REFUSAL, status: 400 }
 
-    const failTurn = async (role?: "admin") => {
-      setup({ messages: [userMessage("hi"), streamingMessage], role })
+    const failTurn = async (modelManagement?: "admin_page") => {
+      setup({
+        messages: [userMessage("hi"), streamingMessage],
+        modelManagement,
+      })
       await screen.findByRole("button", { name: "Stop" })
       act(() => source().emit(settledFrame("m2", "error", { failure: refusal })))
       await screen.findByText(REFUSAL)
     }
 
     it("shows the provider's message with no Retry and links an admin to the model settings", async () => {
-      await failTurn("admin")
+      await failTurn("admin_page")
 
       expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
       const link = await screen.findByRole("link", { name: "Check model settings" })

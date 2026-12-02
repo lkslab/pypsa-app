@@ -46,5 +46,11 @@ class VersionResponse(BaseModel):
     agent_models: list[str]
     auth: AuthCapabilities
     sharing: SharingCapabilities
+    # The app can browse and register directories on the user's disk.
+    local_files: bool
+    # The app stores feedback and turn ratings.
+    feedback_inbox: bool
+    # Where the current user configures models, None when they may not.
+    model_management: Literal["admin_page", "settings_dialog"] | None
     map_style_url: str
     map_style_url_dark: str
