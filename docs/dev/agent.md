@@ -137,8 +137,8 @@ The registry holds `general/` and `models/`:
 when its tree is absent, and a registry that fails its checks raises at open. A session binds one
 model: the worker's `build_turn_input` opens the handle from the profile's id and puts it on the turn
 (`TurnDeps.knowledge`, with `TurnDeps.policy` beside it), and the study gate opens its own the same
-way. The project's `model_id` (bound at creation, from `ProjectCreate.model` or `default_model`, and
-fixed once cloned) is the one source: a project with none gets the general-only handle, and the
+way. The project's `model_id` (bound at creation, from `ProjectCreate.model` or `default_model`,
+changeable by the first clone request, fixed once cloned) is the one source: a project with none gets the general-only handle, and the
 topic tiles (`GET /agent/topics`) read the general tree with no project. The `knowledge` tools show only when the turn carries a handle, the `policy` tools when the tree
 is present. The app's workflow profiles load from the manifests, lazily and cached per root.
 

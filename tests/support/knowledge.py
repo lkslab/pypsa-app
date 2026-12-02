@@ -1,5 +1,6 @@
 """The fixture knowledge tree and the handles opened over it."""
 
+import shutil
 from pathlib import Path
 
 from knowledge import Knowledge, Policy, Registry, default_root
@@ -23,3 +24,18 @@ def fixture_policy() -> Policy:
     handle = Policy.open(FIXTURE_POLICY)
     assert handle is not None
     return handle
+
+
+def two_model_tree(tmp_path: Path) -> Path:
+    """The fixture tree copied, plus a model beta cloned from alpha's manifest."""
+    root = tmp_path / "knowledge"
+    shutil.copytree(FIXTURE_TREE, root)
+    alpha = (root / "models" / "alpha" / "model.yaml").read_text()
+    beta = root / "models" / "beta"
+    beta.mkdir()
+    (beta / "model.yaml").write_text(
+        alpha.replace("id: alpha", "id: beta")
+        .replace("display_name: Alpha", "display_name: Beta")
+        .replace("alpha.git", "beta.git")
+    )
+    return root

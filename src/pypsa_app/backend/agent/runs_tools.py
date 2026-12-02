@@ -134,7 +134,8 @@ async def clone_workflow(
 
     Pass model for a registry model id, or url for an http(s) git URL, never both.
     Omit both for the project's own model, or the default model on a project that
-    has none yet. The model is fixed by the first clone, a different one is refused.
+    has none yet. ref overrides the checkout's branch or commit. The first clone may
+    change the project's model; after that it is fixed and a different one is refused.
     """
     if model is not None and url is not None:
         return {"error": "pass model or url, not both"}

@@ -485,7 +485,7 @@ close only when the user says they have what they need.
 the study is rows the app manages through the study tools, so direct writes
 under .pypsa-app/ stay off limits.
 
-This session works in /projects/maximal, a checkout of http://repo (pypsa-eur); tool paths are relative to it. If the directory is empty, call clone_workflow. It queues the clone in the background (or tells you one is already running), so carry on with the conversation. Only tools that need the checkout wait for it.
+This session works in /projects/maximal, a checkout of http://repo (pypsa-eur); tool paths are relative to it.
 
 This study is at the pre-bundle stage: work the pre-bundle section of the study method; the stage advances on its own as the session's state changes.
 
