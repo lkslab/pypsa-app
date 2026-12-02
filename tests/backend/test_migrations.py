@@ -260,3 +260,20 @@ def test_startup_boots_over_a_clean_database(
             )
         )
         assert owned is None
+
+
+def test_local_boot_makes_data_dir_and_database_private(tmp_path: Path) -> None:
+    data_dir = tmp_path / "d"
+    settings_override(mode="local", data_dir=str(data_dir))
+    prepare_database()
+    assert (data_dir.stat().st_mode & 0o777) == 0o700
+    assert ((data_dir / "pypsa-app.db").stat().st_mode & 0o777) == 0o600
+
+
+def test_local_boot_tightens_an_existing_data_dir(tmp_path: Path) -> None:
+    data_dir = tmp_path / "d"
+    data_dir.mkdir()
+    data_dir.chmod(0o755)
+    settings_override(mode="local", data_dir=str(data_dir))
+    prepare_database()
+    assert (data_dir.stat().st_mode & 0o777) == 0o700

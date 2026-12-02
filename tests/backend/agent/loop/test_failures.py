@@ -27,6 +27,7 @@ from tests.backend.agent.loop.helpers import (
 from tests.support.agent import collect_events, make_turn, of, tool_calls
 from tests.support.agent_llm import patch_build_model
 from tests.support.agent_services import stub_service
+from tests.support.settings import settings_override
 
 
 async def test_provider_error_becomes_error_event(
@@ -182,6 +183,7 @@ async def test_tool_call_budget_exhausted_yields_budget_error(
     """A model that keeps calling a tool forever hits the per-turn budget
     instead of looping past it, and the stream reports why."""
     _stub_networks(monkeypatch)
+    settings_override(agent_tool_call_budget=5)
 
     async def stream_model(messages, info: AgentInfo):
         yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
@@ -189,16 +191,15 @@ async def test_tool_call_budget_exhausted_yields_budget_error(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     events = await collect_events(_exec_request())
 
-    assert len(tool_calls(events)) == 25
+    assert len(tool_calls(events)) == 5
     error = of(events, Failed)[0]
     assert error == Failed(
         MessageFailure(
-            kind="budget", message="Tool-call budget of 25 exhausted for this turn"
+            kind="budget", message="Tool-call budget of 5 exhausted for this turn"
         )
     )
     assert events[-1] == error
-    # The 25 tool calls the model made before hitting the budget must still
-    # land in history and usage, not vanish with the exhausted run.
+    # Tool calls made before the budget ran out must still land in history and usage.
     [history] = of(events, History)
     assert history.messages
     [usage] = of(events, Usage)

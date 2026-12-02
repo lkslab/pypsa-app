@@ -26,7 +26,7 @@ from pypsa_app.backend.agent.events import (
     stream_nodes,
     usage_event,
 )
-from pypsa_app.backend.agent.primary import TOOL_CALL_BUDGET, agent
+from pypsa_app.backend.agent.primary import agent
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.schemas.agent import MessageFailure
 from pypsa_app.backend.schemas.questions import AskPart
@@ -42,6 +42,7 @@ from pypsa_app.backend.services.agent.turn_sink import (
     NewPart,
     TurnSignal,
 )
+from pypsa_app.backend.settings import settings
 from runner.calls.runtime import CallSurface
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSig
                 model=built,
                 message_history=history,
                 usage_limits=UsageLimits(
-                    tool_calls_limit=TOOL_CALL_BUDGET,
+                    tool_calls_limit=settings.agent_tool_call_budget,
                     # The tree budget is the only request cap across delegations.
                     request_limit=None,
                 ),
@@ -187,7 +188,7 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnSig
                         str(exc)
                         if isinstance(exc, TreeBudgetExceeded)
                         else (
-                            f"Tool-call budget of {TOOL_CALL_BUDGET} "
+                            f"Tool-call budget of {settings.agent_tool_call_budget} "
                             "exhausted for this turn"
                         )
                     )

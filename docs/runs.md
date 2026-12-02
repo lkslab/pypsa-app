@@ -60,7 +60,7 @@ run job's monitor, which fails that run.
 
 Each run's output cache talks to the shared content store at `pypsa-app://<host>`. A hosted app with a
 bucket mints a bearer token per run and passes it through a private (mode 0600) control file, so it
-stays out of argv. A local install sets `STORE_UPSTREAM` to the URL of a hosted app: its host goes
+stays out of argv. A local install sets `UPSTREAM_URL` to the URL of a hosted app: its host goes
 into the run, reads need no credential and the run has no token, so it never writes pointers or
 uploads. With neither, the cache is local only.
 

@@ -97,19 +97,18 @@ settles the model:
 
 ## Configuration
 
-Local mode: the settings page sets the model connection. `KNOWLEDGE_DIR` points the assistant at
-a registry root, from a checkout of the knowledge base, instead of the bundled one.
-
-Server mode: set these env vars, described in [configuration.md](configuration.md). The model
-connection comes from the environment, and the catalogue is then synced at boot. The admin page's
-Models tab lists the catalogue, tests the connection and overrides the environment values; the
-settings page is local mode only.
+The model connection and agent limits below apply in both modes, described in
+[configuration.md](configuration.md). The model connection comes from the environment. In server
+mode the catalogue is then synced at boot, and the admin page's Models tab lists it, tests the
+connection and overrides the environment values. In local mode the settings page sets the
+connection and overrides the environment key. Local defaults for the limits are looser: 60 tool
+calls (`AGENT_TOOL_CALL_BUDGET`), 600 s per exec call, 1800 s per turn and 256 KiB of output.
 
 - `AGENT_LLM_API_KEY` and `AGENT_LLM_BASE_URL` for the model provider.
-- `AGENT_TURN_TIMEOUT` for the limit on one turn.
+- `AGENT_TURN_TIMEOUT` for the limit on one turn, and `AGENT_TOOL_CALL_BUDGET` for its tool calls.
 - `AGENT_EXEC_TIMEOUT`, `AGENT_EXEC_OUTPUT_CAP`, `AGENT_EXEC_PYTHON` and `AGENT_DRYRUN_TIMEOUT` for execution calls.
-- `AGENT_SUBAGENT_MODELS` to run a subagent on another model than the session's; it maps a subagent name to a model id from the catalogue.
-- `KNOWLEDGE_DIR`, as above; in server mode the path must be visible in both the `api` and `worker` containers.
+- `AGENT_SUBAGENT_MODELS` (server mode only) to run a subagent on another model than the session's; it maps a subagent name to a model id from the catalogue.
+- `KNOWLEDGE_DIR` points the assistant at a registry root, from a checkout of the knowledge base, instead of the bundled one; in server mode the path must be visible in both the `api` and `worker` containers.
 
 ### Tracing
 

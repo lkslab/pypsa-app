@@ -6,7 +6,12 @@ import pytest
 from pydantic import ValidationError
 
 from pypsa_app.backend.boot import check_server_infrastructure
-from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
+from pypsa_app.backend.settings import (
+    FIELD_SCOPES,
+    SCOPES,
+    Settings,
+    out_of_scope_fields,
+)
 from tests.support.knowledge import FIXTURE_TREE
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
@@ -45,13 +50,6 @@ EXPECTED_SERVER_ONLY = {
     "store_presign_seconds",
     "store_max_blob_size",
     "run_token_grace",
-    "agent_llm_api_key",
-    "agent_llm_base_url",
-    "agent_turn_timeout",
-    "agent_exec_timeout",
-    "agent_exec_output_cap",
-    "agent_exec_python",
-    "agent_dryrun_timeout",
     "agent_subagent_models",
     "redis_url",
     "chart_cache_ttl",
@@ -72,9 +70,7 @@ EXPECTED_SERVER_ONLY = {
     "sharing_member_lookup_enabled",
 }
 
-# Every field the SERVER_ONLY_FIELDS matrix rejects under MODE=local, minus
-# database_url, which is covered separately since it also has a server-mode
-# format check.
+# Fields rejected under MODE=local, minus database_url, which is tested separately.
 NEWLY_SERVER_ONLY = [
     "base_url",
     "cors_origins",
@@ -87,10 +83,6 @@ NEWLY_SERVER_ONLY = [
     "exec_runtime",
     "exec_host_url",
     "exec_host_secret",
-    "agent_turn_timeout",
-    "agent_exec_timeout",
-    "agent_exec_output_cap",
-    "agent_exec_python",
 ]
 
 NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
@@ -105,23 +97,38 @@ NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
     "exec_runtime": "unsafe-process",
     "exec_host_url": "http://exec-host:8000",
     "exec_host_secret": "s" * 16,
-    "agent_turn_timeout": 60,
-    "agent_exec_timeout": 30,
-    "agent_exec_output_cap": 1024,
-    "agent_exec_python": "python3.13",
 }
 
 
-def test_server_only_fields_match_field_markers() -> None:
-    """SERVER_ONLY_FIELDS is derived from per-field server_only markers."""
-    assert SERVER_ONLY_FIELDS == EXPECTED_SERVER_ONLY
-    marked = {
-        name
-        for name, field in Settings.model_fields.items()
-        if isinstance(field.json_schema_extra, dict)
-        and field.json_schema_extra.get("server_only")
+def test_every_field_carries_a_valid_scope() -> None:
+    for name, field in Settings.model_fields.items():
+        assert isinstance(field.json_schema_extra, dict), name
+        assert field.json_schema_extra.get("scope") in SCOPES, name
+    assert set(FIELD_SCOPES) == set(Settings.model_fields)
+
+
+def test_out_of_scope_fields_match_the_markers() -> None:
+    assert out_of_scope_fields("local") == EXPECTED_SERVER_ONLY
+    assert out_of_scope_fields("local") == {
+        n for n, scope in FIELD_SCOPES.items() if scope == "server"
     }
-    assert marked == EXPECTED_SERVER_ONLY
+    assert out_of_scope_fields("server") == {
+        n for n, scope in FIELD_SCOPES.items() if scope == "local"
+    }
+
+
+def test_server_field_under_local_names_the_field_and_mode() -> None:
+    with pytest.raises(
+        ValueError, match=r"REDIS_URL is a server-mode setting.*MODE=local"
+    ):
+        Settings(redis_url=REDIS_URL)
+
+
+def test_local_field_under_server_names_the_field_and_mode() -> None:
+    with pytest.raises(
+        ValueError, match=r"UPSTREAM_URL is a local-mode setting.*MODE=server"
+    ):
+        Settings(**server_kwargs(upstream_url="https://example.org"))
 
 
 def server_kwargs(**overrides: object) -> dict[str, object]:
@@ -180,8 +187,7 @@ def test_newly_server_only_field_is_rejected_in_local(field: str) -> None:
 
 
 def test_database_url_is_rejected_in_local_even_when_sqlite() -> None:
-    """database_url now lives in SERVER_ONLY_FIELDS, subsuming the old
-    sqlite-only check."""
+    """An explicit database_url is rejected under MODE=local."""
     with pytest.raises(ValueError, match=r"DATABASE_URL.*MODE=local"):
         Settings(database_url="sqlite:////tmp/explicit.db")
 
@@ -224,7 +230,7 @@ def test_ratelimit_active_is_false_in_local() -> None:
 def test_default_model_is_both_modes() -> None:
     """Not in the server-only matrix, so a later server_only marker is a
     deliberate change."""
-    assert "default_model" not in SERVER_ONLY_FIELDS
+    assert "default_model" not in out_of_scope_fields("local")
 
 
 def test_default_model_constructs_in_both_modes() -> None:
@@ -273,7 +279,7 @@ def test_exec_runtime_rejects_gvisor() -> None:
 
 
 def test_exec_runtime_is_server_only() -> None:
-    assert "exec_runtime" in SERVER_ONLY_FIELDS
+    assert "exec_runtime" in out_of_scope_fields("local")
     with pytest.raises(ValueError, match=r"EXEC_RUNTIME.*MODE=local"):
         Settings(exec_runtime="unsafe-process")
 
@@ -345,7 +351,7 @@ def test_a_server_boots_without_any_agent_service_field() -> None:
 
 def test_worker_settings_are_both_modes() -> None:
     for name in ("worker_kinds", "worker_runs", "worker_tasks"):
-        assert name not in SERVER_ONLY_FIELDS
+        assert name not in out_of_scope_fields("local")
     s = Settings(worker_kinds="task", worker_runs=0, worker_tasks=3)
     assert s.mode == "local"
     assert s.worker_kind_set == {"task"}
@@ -373,11 +379,6 @@ def test_bucket_settings_are_rejected_in_local_mode(field: str) -> None:
         Settings(mode="local", **{field: BUCKET[field]})
 
 
-def test_store_upstream_is_rejected_in_server_mode() -> None:
-    with pytest.raises(ValueError, match="STORE_UPSTREAM` is a local-mode setting"):
-        Settings(**server_kwargs(store_upstream="https://app.example.org"))
-
-
 @pytest.mark.parametrize(
     "url",
     [
@@ -388,17 +389,32 @@ def test_store_upstream_is_rejected_in_server_mode() -> None:
         "http://[::1]:8000",
     ],
 )
-def test_store_upstream_accepts_https_or_loopback_http(url: str) -> None:
-    assert Settings(mode="local", store_upstream=url).store_upstream == url
+def test_upstream_url_accepts_https_or_loopback_http(url: str) -> None:
+    assert Settings(mode="local", upstream_url=url).upstream_url == url
 
 
 @pytest.mark.parametrize(
     "url",
     ["hosted.example", "http://hosted.lan:8000", "https://", "ftp://hosted.example"],
 )
-def test_store_upstream_rejects_a_url_the_plugin_would_misuse(url: str) -> None:
-    with pytest.raises(ValueError, match="STORE_UPSTREAM"):
-        Settings(mode="local", store_upstream=url)
+def test_upstream_url_rejects_a_url_the_plugin_would_misuse(url: str) -> None:
+    with pytest.raises(ValueError, match="UPSTREAM_URL"):
+        Settings(mode="local", upstream_url=url)
+
+
+@pytest.mark.parametrize("mode", ["local", "server"])
+def test_store_upstream_is_refused_through_kwargs(mode: str) -> None:
+    kwargs = server_kwargs() if mode == "server" else {"mode": "local"}
+    with pytest.raises(ValueError, match="STORE_UPSTREAM was renamed to UPSTREAM_URL"):
+        Settings(**kwargs, store_upstream="https://hosted.example.org")
+
+
+def test_store_upstream_is_refused_through_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STORE_UPSTREAM", "https://hosted.example.org")
+    with pytest.raises(ValueError, match="STORE_UPSTREAM was renamed to UPSTREAM_URL"):
+        Settings(mode="local")
 
 
 def test_store_bucket_enabled_and_run_tokens_follow_the_full_set() -> None:
@@ -414,7 +430,7 @@ def test_store_host_per_mode() -> None:
     )
     assert on.store_host == "app.example.org:8443"
     assert Settings(**server_kwargs()).store_host == ""
-    local = Settings(mode="local", store_upstream="https://hosted.example.org/x")
+    local = Settings(mode="local", upstream_url="https://hosted.example.org/x")
     assert local.store_host == "hosted.example.org"
     assert Settings(mode="local").store_host == ""
 
@@ -426,3 +442,47 @@ def test_store_numeric_floors() -> None:
         Settings(**server_kwargs(store_max_blob_size=0))
     with pytest.raises(ValueError, match="run_token_grace"):
         Settings(**server_kwargs(run_token_grace=-1))
+
+
+LIMIT_DEFAULTS = {
+    "local": {
+        "agent_tool_call_budget": 60,
+        "agent_exec_timeout": 600,
+        "agent_turn_timeout": 1800,
+        "agent_exec_output_cap": 262144,
+    },
+    "server": {
+        "agent_tool_call_budget": 25,
+        "agent_exec_timeout": 120,
+        "agent_turn_timeout": 600,
+        "agent_exec_output_cap": 32768,
+    },
+}
+
+
+@pytest.mark.parametrize("mode", ["local", "server"])
+def test_agent_limit_defaults_follow_the_mode(mode: str) -> None:
+    kwargs = server_kwargs() if mode == "server" else {}
+    built = Settings(**kwargs)
+    for field, value in LIMIT_DEFAULTS[mode].items():
+        assert getattr(built, field) == value, field
+        assert field not in built.model_fields_set
+
+
+def test_an_explicit_agent_limit_wins_over_the_local_default() -> None:
+    built = Settings(agent_exec_timeout=30, agent_tool_call_budget=5)
+    assert (built.agent_exec_timeout, built.agent_tool_call_budget) == (30, 5)
+    assert built.agent_turn_timeout == 1800
+
+
+def test_local_mode_accepts_the_llm_key_and_base_url() -> None:
+    built = Settings(
+        agent_llm_api_key="sk-local", agent_llm_base_url="http://localhost:11434/v1"
+    )
+    assert built.agent_llm_api_key == "sk-local"
+    assert built.agent_llm_base_url == "http://localhost:11434/v1"
+
+
+def test_tool_call_budget_has_a_floor() -> None:
+    with pytest.raises(ValidationError):
+        Settings(agent_tool_call_budget=0)

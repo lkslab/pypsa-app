@@ -23,8 +23,8 @@ from pypsa_app.backend.services.projects.local import (
     open_network_file as real_open_network_file,
 )
 from pypsa_app.backend.settings import (
-    SERVER_ONLY_FIELDS,
     Settings,
+    out_of_scope_fields,
     settings,
 )
 from pypsa_app.cli import _redact_url, main
@@ -36,7 +36,7 @@ from tests.support.settings import settings_override
 def _isolate_env():
     """Fully restore os.environ, since the command writes to it directly."""
     saved = dict(os.environ)
-    for key in ("MODE", "DATA_DIR", *(f.upper() for f in SERVER_ONLY_FIELDS)):
+    for key in ("MODE", "DATA_DIR", *(f.upper() for f in out_of_scope_fields("local"))):
         os.environ.pop(key, None)
     yield
     os.environ.clear()
@@ -156,7 +156,7 @@ def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):
 def test_sets_no_server_only_env_vars_in_local(cli, tmp_path: Path):
     """The command must not export a var that MODE=local's Settings() rejects."""
     cli("--port", 9000, "--data-dir", tmp_path, "--no-browser")
-    leaked = SERVER_ONLY_FIELDS & {k.lower() for k in os.environ}
+    leaked = out_of_scope_fields("local") & {k.lower() for k in os.environ}
     assert not leaked
 
     # The documented startup path must actually construct without raising.
