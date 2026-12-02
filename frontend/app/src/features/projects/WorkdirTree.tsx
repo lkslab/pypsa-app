@@ -34,7 +34,7 @@ const CHEVRON_SLOT = "size-3 shrink-0"
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/")
 
 /** The door's answer to a download, shown under the row it was asked for. */
-interface Answer {
+export interface Answer {
   path: string
   kind: WorkdirEntry["kind"]
   body: DoorErrorBody
@@ -78,7 +78,7 @@ function answerText(answer: Answer, projectId: string) {
 
 const DOOR_STATES = ["filling", "too_large", "live", "remote"]
 
-function RowAnswer({ answer, projectId }: { answer: Answer; projectId: string }) {
+export function RowAnswer({ answer, projectId }: { answer: Answer; projectId: string }) {
   const destructive = !DOOR_STATES.includes(answer.body.state)
   return (
     <Alert

@@ -10,7 +10,7 @@ import { showDialog } from "@/stores/dialogs"
 import type { RowMenuItem, TabKind } from "@/workspace"
 import { JOB_FIELDS, RUN_FIELDS } from "./fields"
 import { RunStatusGlyph } from "./RunStatusGlyph"
-import { CONFIG_SCRATCH, JOBS_SCRATCH, EXECUTION_SCRATCH } from "./scratch"
+import { CONFIG_SCRATCH, EXECUTION_SCRATCH } from "./scratch"
 
 type RunListItem = RunListResponse["data"][number]
 
@@ -54,16 +54,9 @@ export const RUN_KIND = {
       component: lazy(() => import("./sections").then((m) => ({ default: m.CompareSection }))),
     },
     {
-      id: "jobs",
-      label: "Jobs",
-      fields: JOB_FIELDS,
-      scratch: JOBS_SCRATCH,
-      component: lazy(() => import("./sections").then((m) => ({ default: m.JobsSection }))),
-    },
-    {
       id: "execution",
       label: "Execution",
-      fields: [],
+      fields: JOB_FIELDS,
       scratch: EXECUTION_SCRATCH,
       component: lazy(() => import("./sections").then((m) => ({ default: m.ExecutionSection }))),
     },

@@ -131,6 +131,8 @@ class AgentRunStatusResponse(BaseModel):
     recent_jobs: list[AgentRunJob] = Field(default_factory=list)
     # Last `log_lines` console lines, null when none were asked for.
     log_tail: str | None = None
+    # Null when no job was asked for, "" when it has no lines.
+    job_log: str | None = None
     # False for a UI-started run or one another session dispatched.
     dispatched_by_session: bool
 

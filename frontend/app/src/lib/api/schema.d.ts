@@ -1773,7 +1773,8 @@ export interface paths {
         };
         /**
          * Stream Run Logs
-         * @description Stream the run's console log via SSE, or plain text with ?format=text.
+         * @description Stream the run's console log via SSE of tagged lines, plain text with
+         *     ?format=text, or a one-shot array of tagged lines with ?format=json.
          *
          *     A run that has not launched yet streams an empty file until its row turns terminal
          *     or lines land.
@@ -4039,6 +4040,16 @@ export interface components {
             title: string;
         };
         /**
+         * JobEdge
+         * @description An input edge: the producing job and the file that joins them.
+         */
+        JobEdge: {
+            /** Job */
+            job: number;
+            /** Path */
+            path: string;
+        };
+        /**
          * Join
          * @description A table joined onto the geometry's features by a property.
          */
@@ -5234,6 +5245,8 @@ export interface components {
             error_message?: string | null;
             /** Finished At */
             finished_at?: string | null;
+            /** Inputs */
+            inputs?: string[];
             /** Io In Mb */
             io_in_mb?: number | null;
             /** Io Out Mb */
@@ -5242,6 +5255,8 @@ export interface components {
             log_path?: string | null;
             /** Max Rss Mb */
             max_rss_mb?: number | null;
+            /** Outputs */
+            outputs?: string[];
             /** Reason */
             reason?: string | null;
             /** Resources */
@@ -5265,6 +5280,8 @@ export interface components {
             traceback?: string | null;
             /** Upstream */
             upstream?: number[];
+            /** Upstream Edges */
+            upstream_edges?: components["schemas"]["JobEdge"][];
             /** Wall Seconds */
             wall_seconds?: number | null;
             /** Wildcards */
@@ -9805,8 +9822,8 @@ export interface operations {
     stream_run_logs_api_v1_runs__run_id__logs_get: {
         parameters: {
             query?: {
-                /** @description 'text' for plain text logs */
-                format?: "text" | null;
+                /** @description 'text' for plain text logs, 'json' for a tagged snapshot */
+                format?: ("text" | "json") | null;
             };
             header?: never;
             path: {
@@ -9817,13 +9834,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description SSE of tagged lines, plain text, or a JSON array of lines */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        error: boolean;
+                        job: number | null;
+                        n: number;
+                        text: string;
+                    }[];
                 };
             };
             /** @description Validation Error */

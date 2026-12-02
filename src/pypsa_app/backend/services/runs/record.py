@@ -11,6 +11,7 @@ the jobs API route and ``earliest_failed_job`` for ``RunResponse.failed_job``.
 
 from __future__ import annotations
 
+import posixpath
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -18,7 +19,12 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.models import Run, RunJob, RunJobCache, RunJobStatus
-from pypsa_app.backend.schemas.run import RuleAggregate, RunJobResponse, RunJobsResponse
+from pypsa_app.backend.schemas.run import (
+    JobEdge,
+    RuleAggregate,
+    RunJobResponse,
+    RunJobsResponse,
+)
 from pypsa_app.backend.services.runs.cause import SchedulerVerdict
 from pypsa_app.backend.services.runs.evidence import (
     decide_failure,
@@ -385,33 +391,62 @@ def rule_aggregates(jobs: Sequence[RunJob]) -> list[RuleAggregate]:
     return aggregates
 
 
-def upstream_ids(jobs: Sequence[RunJob]) -> dict[int, list[int]]:
-    """Per job id, the ascending ids of the jobs producing its inputs."""
+def _normalize(path: str) -> str:
+    """``posixpath.normpath`` with the workdir itself (``.``) as ``""``."""
+    normalized = posixpath.normpath(path)
+    return "" if normalized == "." else normalized
+
+
+def upstream_edges(jobs: Sequence[RunJob]) -> dict[int, list[tuple[int, str]]]:
+    """Per job id, sorted (producer id, joining path) pairs on normalized paths."""
     producers: dict[str, set[int]] = {}
     for job in jobs:
         for path in job.outputs or []:
-            producers.setdefault(path, set()).add(job.snakemake_job_id)
+            producers.setdefault(_normalize(path), set()).add(job.snakemake_job_id)
     return {
         job.snakemake_job_id: sorted(
             {
-                producer
-                for path in job.inputs or []
+                (producer, path)
+                for path in map(_normalize, job.inputs or [])
                 for producer in producers.get(path, ())
+                if producer != job.snakemake_job_id
             }
-            - {job.snakemake_job_id}
         )
         for job in jobs
     }
 
 
+def _in_workdir(path: str) -> bool:
+    """A normalized path that is non-empty, relative and inside the workdir."""
+    return (
+        bool(path)
+        and not path.startswith("/")
+        and path != ".."
+        and not path.startswith("../")
+    )
+
+
+def _workdir_relative(paths: Sequence[str] | None) -> list[str]:
+    return [p for p in map(_normalize, paths or []) if _in_workdir(p)]
+
+
 def jobs_response(db: Session, run: Run) -> RunJobsResponse:
     """The `GET /runs/{run_id}/jobs` payload: rows, per-rule aggregates, DAG."""
     jobs = job_rows(db, run.id)
-    upstream = upstream_ids(jobs)
+    edges = upstream_edges(jobs)
     return RunJobsResponse(
         jobs=[
             RunJobResponse.model_validate(job).model_copy(
-                update={"upstream": upstream[job.snakemake_job_id]}
+                update={
+                    "upstream": sorted({j for j, _ in edges[job.snakemake_job_id]}),
+                    "inputs": _workdir_relative(job.inputs),
+                    "outputs": _workdir_relative(job.outputs),
+                    "upstream_edges": [
+                        JobEdge(job=j, path=p)
+                        for j, p in edges[job.snakemake_job_id]
+                        if _in_workdir(p)
+                    ],
+                }
             )
             for job in jobs
         ],
@@ -429,5 +464,5 @@ __all__ = [
     "job_rows",
     "jobs_response",
     "rule_aggregates",
-    "upstream_ids",
+    "upstream_edges",
 ]

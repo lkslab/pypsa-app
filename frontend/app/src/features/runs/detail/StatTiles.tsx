@@ -4,7 +4,7 @@ import type { RunJobsResponse, RunResponse } from "@/lib/api/types"
 import { formatDuration, formatMb, formatSeconds, parseServerDate, percentOf } from "@/lib/format"
 import { useTick } from "@/lib/use-tick"
 import { cn } from "@/lib/utils"
-import { peakMemory, totalCpuSeconds } from "./jobs-model"
+import { peakMemory, totalCpuSeconds } from "./timeline-model"
 
 function Tile({
   label,

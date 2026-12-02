@@ -130,7 +130,7 @@ function SnapshotTurns({ snapshot }: { snapshot: Snapshot }) {
 
 /** A row's detail: the snapshot for a rating, the submit-time context for a
  * report. The Sheet stays mounted through a close so its exit animation
- * plays, same trick as the run Jobs tab's JobDrawer. */
+ * plays, same trick as the run job sheet. */
 function FeedbackDetail({
   feedback,
   onClose,

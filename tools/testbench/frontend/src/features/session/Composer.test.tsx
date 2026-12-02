@@ -22,8 +22,9 @@ beforeEach(() => {
 /** An SSE `Response` from a list of (event, data) frames, for the harness's
  * raw-`Response` route branch. Each frame is enqueued from its own `pull` a
  * tick apart (a real timer, not just a microtask) so a test can observe an
- * intermediate frame's effect before the stream finishes. */
-function sseResponse(frames: { event: string; data: unknown }[]): Response {
+ * intermediate frame's effect before the stream finishes. A `hold` promise
+ * keeps the last frame back until the test resolves it. */
+function sseResponse(frames: { event: string; data: unknown }[], hold?: Promise<void>): Response {
   const encoder = new TextEncoder()
   let index = 0
   const body = new ReadableStream<Uint8Array>({
@@ -34,6 +35,7 @@ function sseResponse(frames: { event: string; data: unknown }[]): Response {
       }
       const { event, data } = frames[index]
       index += 1
+      if (hold && index === frames.length) await hold
       await new Promise((resolve) => setTimeout(resolve, 20))
       controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
     },
@@ -86,14 +88,21 @@ function LocationProbe() {
 describe("Composer", () => {
   it("sends typed text as the user and disables until the stream ends", async () => {
     const user = userEvent.setup()
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
     http.route("/api/sessions/s1/turns", [])
     http.route("/api/personas", [PERSONA])
     http.route(
       "/api/sessions/s1/compose",
-      sseResponse([
-        { event: "message", data: { message_id: "m2" } },
-        { event: "end", data: {} },
-      ]),
+      sseResponse(
+        [
+          { event: "message", data: { message_id: "m2" } },
+          { event: "end", data: {} },
+        ],
+        hold,
+      ),
     )
 
     renderComposer()
@@ -109,6 +118,7 @@ describe("Composer", () => {
       expect(composeRequest?.body).toEqual({ content: "hello there" })
     })
 
+    release()
     await waitFor(() => expect(textarea).not.toBeDisabled())
   })
 

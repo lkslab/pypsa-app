@@ -5,7 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { RunJob, RunResponse } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
 import { formatSeconds } from "@/lib/format"
-import { causeClassBadge, formatWildcards, jobDurationNow, jobLogHref } from "./jobs-model"
+import { causeClassBadge, formatWildcards, jobDurationNow, jobLogHref } from "./timeline-model"
 
 /**
  * Why a run failed, shown on the Overview section. Reads straight off the

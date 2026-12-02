@@ -5,20 +5,21 @@
  * are invisible to tsc, so they are rendered here. RunPage reads its run id and
  * section off its tab, so the harness mounts it inside a live tab.
  */
-import { screen, waitFor } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { useTabStore } from "@/workspace"
 import { describe, expect, it, vi } from "vitest"
 import { DeleteRunConfirm } from "./confirms"
 import { useActiveSessions } from "@/features/assistant"
-import { RUN_JOBS, renderApp } from "@/test/query-harness"
+import { RUN_JOBS, consoleJson, renderApp } from "@/test/query-harness"
 import {
   RUN_ID,
   PROJECT_ID,
   run,
   http,
   loaded,
+  scratchState,
   tabState,
   runTabOpen,
   setup,
@@ -42,6 +43,9 @@ vi.mock("@pierre/diffs/react", () => ({
 }))
 
 installRunPageLifecycle()
+
+// The Sheet asks the viewport for its animations, which jsdom lacks.
+Element.prototype.getAnimations ??= () => []
 
 describe("RunPage", () => {
   it("shows a skeleton while auth is still loading", async () => {
@@ -228,7 +232,7 @@ describe("RunPage", () => {
     expect(screen.getAllByText("–").length).toBeGreaterThan(0)
   })
 
-  it("selects the Jobs tab and opens the job's drawer on Show job", async () => {
+  it("selects Execution with the job in the URL on Show job", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({
       runOverrides: {
@@ -240,21 +244,22 @@ describe("RunPage", () => {
         },
       },
     })
-    // The Jobs tab fetches this on mount, so job 3 must be in the payload, or
-    // the page's own handling for a missing job clears the field being asserted on.
+    // Job 3 must be in the payload, or the page clears the field under test.
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    http.route(`/api/v1/runs/${RUN_ID}/logs`, consoleJson(["line one"]))
     await loaded()
     await userEvent.click(await screen.findByRole("button", { name: /show job/i }))
 
-    // The drawer is a modal, so Base UI marks the rest of the page inert.
-    // Assert on the tab's own state, not the now-hidden tablist.
-    expect(await screen.findByRole("heading", { name: "write_output" })).toBeInTheDocument()
-    expect(tabState()).toMatchObject({ section: "jobs", job: "3" })
+    expect(await screen.findByTestId("job-peek")).toBeInTheDocument()
+    expect(tabState()).toMatchObject({ section: "execution", job: "3" })
+    expect(screen.queryByRole("tab", { name: /^jobs$/i })).toBeNull()
   })
 
   it("lands on Execution from the failure banner's View logs", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runOverrides: { status: "FAILED", error: "workflow could not be parsed" } })
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    http.route(`/api/v1/runs/${RUN_ID}/logs`, consoleJson(["line one"]))
     await loaded()
     await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
 
@@ -283,22 +288,25 @@ describe("RunPage", () => {
         j.snakemake_job_id === 3 ? { ...j, started_at: "2026-01-01T00:00:02Z" } : j,
       ),
     })
-    http.route(`/api/v1/runs/${RUN_ID}/logs`, "line one\nline two")
+    http.route(`/api/v1/runs/${RUN_ID}/logs`, consoleJson(["line one", "line two"]))
     await loaded()
     await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
 
-    expect(await screen.findByRole("button", { name: "Close log" })).toBeInTheDocument()
-    expect(await screen.findByRole("button", { name: /^write_output.*\(job 3\)/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    )
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("tab", { name: "Log", selected: true })).toBeInTheDocument()
+    expect(within(dialog).getByRole("link", { name: /open job log/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: /^write_output.*\(job 3\)/, hidden: true }),
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(tabState()).toMatchObject({ section: "execution", job: "3" })
+    expect(scratchState()).toMatchObject({ execution: { sheet: "log" } })
   })
 
   it("opens the whole-run console from View logs when no job failed", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runOverrides: { status: "FAILED", error: "workflow could not be parsed" } })
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
-    http.route(`/api/v1/runs/${RUN_ID}/logs`, "line one\nline two")
+    http.route(`/api/v1/runs/${RUN_ID}/logs`, consoleJson(["line one", "line two"]))
     await loaded()
     await userEvent.click(await screen.findByRole("button", { name: /view logs/i }))
 
@@ -308,6 +316,9 @@ describe("RunPage", () => {
       "aria-pressed",
       "false",
     )
+    // An empty field is dropped from the stored state.
+    expect(tabState()).toMatchObject({ section: "execution" })
+    expect(tabState().job ?? "").toBe("")
   })
 
   it("reopens the dispatching chat on the session that owns it, without navigating away", async () => {

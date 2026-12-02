@@ -122,6 +122,7 @@ class Script:
 
     child = "fix"  # fix | loop
     live = False  # the child finds a live run
+    job = False  # the child also reads the failed job's lines
     agent = "diagnostician"  # what the parent hands `delegate`
     salvage = "answer"  # answer | text
     returned: Any = None  # what `delegate` handed the parent
@@ -159,6 +160,12 @@ async def _model(
                 )
             }
     elif "delegate" not in names:  # the child, since the parent also has dry_run
+        if SCRIPT.job and returns == 1:
+            args = {"run_id": RUN_ID, "job": 1}
+            yield {0: DeltaToolCall(name="get_run_status", json_args=json.dumps(args))}
+            return
+        if SCRIPT.job and returns > 1:
+            returns -= 1
         if SCRIPT.child == "loop":
             yield {0: DeltaToolCall(name="get_run_status", json_args=STATUS_ARGS)}
         elif returns == 0:
@@ -331,6 +338,26 @@ async def test_child_get_run_status_result_carries_the_run(
     assert '"status": "FAILED"' in status.summary
     call = next(c for c in tool_calls(events) if c.id == status.id)
     assert call.agent == "diagnostician"
+
+
+async def test_child_reads_the_failed_jobs_lines_with_job(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    SCRIPT.job = True
+    _serve_run(monkeypatch)
+    view = stub_service(
+        monkeypatch,
+        turn_actions,
+        "session_run_view",
+        returns=FAILED_RUN.model_copy(update={"job_log": "solve: TimeLimit hit"}),
+    )
+    patch_build_model(monkeypatch, FunctionModel(stream_function=_model))
+
+    events = await _events(_request(workdir), RecordingExecutor())
+
+    assert [kw["job"] for _, kw in view.calls] == [None, 1]
+    assert len(_results(events, "get_run_status")) == 2
+    assert SCRIPT.returned is not None
 
 
 async def test_edit_file_writes_through_the_workdir_service(

@@ -30,14 +30,14 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
     TitlePlan,
 )
+from pypsa_app.backend.services.agent.exec_view import (
+    backends_payload,
+    exec_payload,
+)
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.resume import monitor_context
 from pypsa_app.backend.services.agent.titles import title_plan
 from pypsa_app.backend.services.agent.versions import prompt_text
-from pypsa_app.backend.services.execution.view import (
-    backends_payload,
-    exec_payload,
-)
 from pypsa_app.backend.services.llm import (
     allowed_models,
     resolve_connection,

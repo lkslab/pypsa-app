@@ -243,13 +243,14 @@ def session_run_view(
     run_id: uuid.UUID,
     *,
     log_lines: int,
+    job: int | None = None,
 ) -> AgentRunStatusResponse:
     """Status of a run on the session's project, read from the DB only.
 
     Never calls the backend. A run on another project is a 404, as a missing one is.
     """
     run = get_project_run(db, access.project, run_id, ancestors=True)
-    return build_run_view(run, session_id=session.id, log_lines=log_lines)
+    return build_run_view(run, session_id=session.id, log_lines=log_lines, job=job)
 
 
 async def cancel_session_run_action(

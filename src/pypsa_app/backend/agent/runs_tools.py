@@ -50,6 +50,7 @@ async def get_run_status_impl(
     run_id: str,
     *,
     log_lines: int = 0,
+    job: int | None = None,
     passive: bool = False,
 ) -> dict[str, Any]:
     """Fetch a dispatched run's status from the app's records.
@@ -66,6 +67,7 @@ async def get_run_status_impl(
                 calls.session_of(db, deps),
                 calls.uuid_arg(run_id, "run_id"),
                 log_lines=log_lines,
+                job=job,
             ),
             action="get_run_status",
             write=False,
@@ -266,15 +268,18 @@ async def get_run_status(
     ctx: RunContext[TurnDeps],
     run_id: str,
     log_lines: Annotated[int, Field(ge=0, le=200)] = 0,
+    job: int | None = None,
 ) -> dict[str, Any]:
     """Fetch the status of a dispatched run by its id.
 
     A failed run lists every failed job's exception and traceback. A live run
     also lists its running and recent jobs. `board` lists the run's Inputs
     board as entry_id, title, origin. `log_lines` (0-200) adds the
-    console tail. A watched live run allows one read per turn.
+    console tail. `job` (a snakemake job id) adds `job_log`, that job's last
+    200 console lines, empty when it has none. A watched live run allows one
+    read per turn.
     """
-    return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)
+    return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines, job=job)
 
 
 @effects.tool(toolset, touches=frozenset({"runs"}))

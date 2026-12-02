@@ -124,7 +124,14 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
     assert body["jobs"][1]["cache"] == "STORED"
     assert body["jobs"][1]["reason"] is None
     assert [j["upstream"] for j in body["jobs"]] == [[], [1]]
-    assert all("inputs" not in j and "outputs" not in j for j in body["jobs"])
+    assert body["jobs"][0]["inputs"] == []
+    assert body["jobs"][0]["outputs"] == ["results/a.nc"]
+    assert body["jobs"][1]["inputs"] == ["results/a.nc"]
+    assert all(
+        not p.startswith("/")
+        for j in body["jobs"]
+        for p in (*j["inputs"], *j["outputs"])
+    )
     assert len(body["rules"]) == 1
     assert body["rules"][0]["rule"] == "solve_network"
     assert body["rules"][0]["jobs"] == 2
@@ -159,8 +166,8 @@ def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("text/event-stream")
     body = res.text
-    assert "data: line one\n\n" in body
-    assert "data: line two\n\n" in body
+    assert 'data: {"n":1,"text":"line one","job":null,"error":false}\n\n' in body
+    assert 'data: {"n":2,"text":"line two","job":null,"error":false}\n\n' in body
     assert body.endswith("event: done\ndata: \n\n")
 
 
@@ -176,6 +183,23 @@ def test_run_logs_text_format_returns_the_file_content(
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("text/plain")
     assert res.text == "line one\nline two\n"
+
+
+def test_run_logs_json_format_returns_the_tagged_lines(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    storage.append_console(run.id, "rule a:\n    jobid: 2\nplain\n")
+
+    res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "json"})
+
+    assert res.status_code == 200
+    assert res.json() == [
+        {"n": 1, "text": "rule a:", "job": 2, "error": False},
+        {"n": 2, "text": "    jobid: 2", "job": 2, "error": False},
+        {"n": 3, "text": "plain", "job": None, "error": False},
+    ]
 
 
 def test_run_logs_on_a_running_row_with_an_empty_file_ends_once_flipped_terminal(
