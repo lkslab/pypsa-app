@@ -1,0 +1,264 @@
+driver: |
+  """Extract quantity tables from solved PyPSA-Eur networks.
+
+      python analysis/extract_quantities.py --files 'results/*/networks/solved_*.nc' \
+          --quantities system-cost,electricity-price [--arg key=value ...]
+
+  Opens each file once with xarray (never as a PyPSA network), calls one recipe per
+  quantity, prepends run, weather_year and horizon, and writes the rows to
+  analysis/quantities/<id>.csv, replacing earlier rows of the same run, weather year
+  and horizon. Prints one line per file and quantity, never a series.
+  """
+
+  import argparse
+  import csv
+  import glob
+  import re
+  from pathlib import Path
+
+  import numpy as np
+  import xarray as xr
+
+  OUT = Path("analysis/quantities")
+  PREFIX = ("run", "weather_year", "horizon")
+  PORTS = (0, 1, 2, 3, 4)
+
+
+  def names(ds, component):
+      """The component's names, in the file's order."""
+      coord = f"{component}_i"
+      if coord not in ds.coords:
+          return np.array([], dtype=str)
+      return np.asarray(ds[coord].values).astype(str)
+
+
+  def static(ds, component, attr, default):
+      """A static attribute aligned with names(); `default` where the file omits it."""
+      count = len(names(ds, component))
+      var = f"{component}_{attr}"
+      if var not in ds:
+          return np.full(count, default, dtype=object if isinstance(default, str) else float)
+      values = np.asarray(ds[var].values)
+      return values.astype(str) if isinstance(default, str) else values.astype(float)
+
+
+  def series(ds, component, attr):
+      """A time series as snapshots x names(), 0 for the columns the file omits."""
+      out = np.zeros((ds.sizes["snapshots"], len(names(ds, component))))
+      var = f"{component}_t_{attr}"
+      if var in ds:
+          index = {name: i for i, name in enumerate(names(ds, component))}
+          columns = np.asarray(ds[f"{var}_i"].values).astype(str)
+          out[:, [index[c] for c in columns]] = np.asarray(ds[var].values, dtype=float)
+      return out
+
+
+  def varying(ds, component, attr, default):
+      """An attribute that may be static or a time series, as snapshots x names()."""
+      base = np.broadcast_to(static(ds, component, attr, default), (ds.sizes["snapshots"], len(names(ds, component)))).copy()
+      var = f"{component}_t_{attr}"
+      if var in ds:
+          index = {name: i for i, name in enumerate(names(ds, component))}
+          columns = np.asarray(ds[f"{var}_i"].values).astype(str)
+          base[:, [index[c] for c in columns]] = np.asarray(ds[var].values, dtype=float)
+      return base
+
+
+  def weights(ds, kind="objective"):
+      """The snapshot weights (hours per step) of `kind`: objective, generators, stores."""
+      var = f"snapshots_{kind}"
+      return np.asarray(ds[var].values, dtype=float) if var in ds else np.ones(ds.sizes["snapshots"])
+
+
+  def bus_attr(ds, attr, default):
+      """A bus attribute as {bus: value}."""
+      return dict(zip(names(ds, "buses"), static(ds, "buses", attr, default)))
+
+
+  def country_of(ds):
+      """{bus: country}: the buses' country, else the first two letters of the location."""
+      country = bus_attr(ds, "country", "")
+      location = bus_attr(ds, "location", "")
+      return {
+          bus: country[bus] or (location[bus] or bus)[:2].upper()
+          for bus in names(ds, "buses")
+      }
+
+
+  def _snapshot_year(ds):
+      for var in ("snapshots_snapshot", "snapshots"):
+          if var in ds:
+              value = np.asarray(ds[var].values)[0]
+              match = re.match(r"(\d{4})-", str(value))
+              if match:
+                  return int(match.group(1))
+      return ""
+
+
+  def _describe(path):
+      parts = Path(path).parts
+      run = parts[parts.index("results") + 1] if "results" in parts[:-1] else Path(path).parent.parent.name
+      match = re.search(r"solved_(\d{4})", Path(path).name)
+      return run, (int(match.group(1)) if match else "")
+
+
+  def _write(quantity, rows):
+      columns = [*PREFIX, *COLUMNS[quantity]]
+      path = OUT / f"{quantity}.csv"
+      keys = {tuple(str(row[k]) for k in PREFIX) for row in rows}
+      kept = []
+      if path.exists():
+          with path.open(newline="") as handle:
+              kept = [r for r in csv.DictReader(handle) if tuple(r[k] for k in PREFIX) not in keys]
+      OUT.mkdir(parents=True, exist_ok=True)
+      with path.open("w", newline="") as handle:
+          writer = csv.DictWriter(handle, fieldnames=columns)
+          writer.writeheader()
+          writer.writerows(kept)
+          writer.writerows(rows)
+      return path
+
+
+  def main():
+      parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+      parser.add_argument("--files", nargs="+", required=True, help="paths or globs of solved files")
+      parser.add_argument("--quantities", required=True, help="comma-separated quantity ids")
+      parser.add_argument("--arg", action="append", default=[], help="key=value passed to every recipe")
+      options = parser.parse_args()
+      quantities = [q.strip() for q in options.quantities.split(",") if q.strip()]
+      unknown = [q for q in quantities if q not in COLUMNS]
+      if unknown:
+          parser.error(f"no recipe copied for {', '.join(unknown)}")
+      args = dict(item.split("=", 1) for item in options.arg)
+      files = sorted({f for pattern in options.files for f in (glob.glob(pattern) or [pattern])})
+      collected = {q: [] for q in quantities}
+      for path in files:
+          run, horizon = _describe(path)
+          with xr.open_dataset(path) as ds:
+              weather_year = _snapshot_year(ds)
+              for quantity in quantities:
+                  rows = globals()[quantity.replace("-", "_")](ds, args)
+                  for row in rows:
+                      if list(row) != COLUMNS[quantity]:
+                          raise SystemExit(f"{quantity}: a row has {list(row)}, expected {COLUMNS[quantity]}")
+                      collected[quantity].append({"run": run, "weather_year": weather_year, "horizon": horizon, **row})
+                  print(f"{path}: {quantity} {len(rows)} rows")
+      for quantity, rows in collected.items():
+          print(f"wrote {_write(quantity, rows)} ({len(rows)} rows)")
+      return 0
+recipes:
+- id: optimal-capacity
+  how: p_nom_opt of generators, storage units and links and s_nom_opt of lines, summed by
+    component and carrier; lines without a carrier count as AC.
+  code: |
+    def optimal_capacity(ds, args):
+        """Power capacity after optimisation (MW), summed by component and carrier."""
+        totals = {}
+        for component, attr in (("generators", "p_nom_opt"), ("storage_units", "p_nom_opt"), ("links", "p_nom_opt"), ("lines", "s_nom_opt")):
+            capacity = static(ds, component, attr, 0.0)
+            carrier = static(ds, component, "carrier", "")
+            for name, value in zip(carrier, capacity):
+                if not np.isfinite(value):
+                    continue
+                key = (component, name or ("AC" if component == "lines" else ""))
+                totals[key] = totals.get(key, 0.0) + float(value)
+        return [{"component": c, "carrier": k, "value": v} for (c, k), v in sorted(totals.items())]
+  caveats:
+  - 'A link''s capacity is at its input (bus0): a heat pump''s is electricity in, not heat
+    out.'
+  - Stores are energy capacities (MWh) and are not listed; unbounded assets (infinite capacity,
+    e.g. CO2 sequestration) are left out.
+  - In a myopic pathway each horizon carries the earlier horizons' assets still alive; the
+    table sums all vintages.
+- id: system-cost
+  how: capex = capital_cost x p_nom_opt (s_nom_opt, e_nom_opt) of every asset; opex = snapshot
+    weight x marginal_cost x flow (generators p, storage units p_dispatch, links p0, stores
+    p), summed by component and carrier.
+  code: |
+    def system_cost(ds, args):
+        """Annualised investment (capex) and operating cost (opex) in EUR/a by component and carrier."""
+        w = weights(ds, "objective")
+        totals = {}
+
+        def add(component, carrier, cost, values):
+            for name, value in zip(carrier, values):
+                key = (component, name, cost)
+                totals[key] = totals.get(key, 0.0) + float(value)
+
+        for component, size, flow in (("generators", "p_nom_opt", "p"), ("storage_units", "p_nom_opt", "p_dispatch"), ("links", "p_nom_opt", "p0"), ("lines", "s_nom_opt", None), ("stores", "e_nom_opt", "p")):
+            if not len(names(ds, component)):
+                continue
+            carrier = static(ds, component, "carrier", "")
+            if component == "lines":
+                carrier = np.array([c or "AC" for c in carrier], dtype=object)
+            capital = static(ds, component, "capital_cost", 0.0)
+            built = static(ds, component, size, 0.0)
+            capex = np.multiply(capital, built, out=np.zeros_like(capital), where=capital != 0)
+            add(component, carrier, "capex", capex)
+            if flow is not None:
+                marginal = varying(ds, component, "marginal_cost", 0.0)
+                add(component, carrier, "opex", (w[:, None] * marginal * series(ds, component, flow)).sum(axis=0))
+        return [{"component": c, "carrier": k, "cost": t, "value": v} for (c, k, t), v in sorted(totals.items()) if v]
+  caveats:
+  - Existing assets carry their annuity, so the total is above the solver's objective, which
+    counts extendable assets only; differences between runs are what to compare.
+  - Quadratic marginal costs, spill costs and standing losses are not counted.
+- id: energy-balance
+  how: 'Snapshot-weighted flows at the bus each asset connects to: generators, storage units
+    and stores p (with sign), loads -p, links -p0 to -p4 at bus0 to bus4, lines -p0 and -p1
+    (their losses); grouped by component, carrier and the carrier of the bus.'
+  code: |
+    def energy_balance(ds, args):
+        """Energy supplied (+) and withdrawn (-) at each kind of bus over the year, MWh."""
+        w = weights(ds, "generators")
+        carrier_of = bus_attr(ds, "carrier", "")
+        totals = {}
+
+        def add(component, carrier, buses, flow):
+            energy = (w[:, None] * flow).sum(axis=0)
+            for name, bus, value in zip(carrier, buses, energy):
+                if not bus:
+                    continue
+                key = (component, name, carrier_of.get(bus, ""))
+                totals[key] = totals.get(key, 0.0) + float(value)
+
+        for component in ("generators", "storage_units", "stores"):
+            if len(names(ds, component)):
+                sign = static(ds, component, "sign", 1.0)
+                add(component, static(ds, component, "carrier", ""), static(ds, component, "bus", ""), sign * series(ds, component, "p"))
+        if len(names(ds, "loads")):
+            add("loads", static(ds, "loads", "carrier", ""), static(ds, "loads", "bus", ""), -series(ds, "loads", "p"))
+        for component, ports in (("links", PORTS), ("lines", (0, 1))):
+            if not len(names(ds, component)):
+                continue
+            carrier = static(ds, component, "carrier", "")
+            if component == "lines":
+                carrier = np.array([c or "AC" for c in carrier], dtype=object)
+            for port in ports:
+                if f"{component}_bus{port}" in ds:
+                    add(component, carrier, static(ds, component, f"bus{port}", ""), -series(ds, component, f"p{port}"))
+        return [{"component": c, "carrier": k, "bus_carrier": b, "value": v} for (c, k, b), v in sorted(totals.items()) if v]
+  caveats:
+  - Weighted with the generator snapshot weights (3 h per step at 3-hourly resolution).
+  - 'A link appears once per bus carrier it touches: a CHP shows gas in, electricity and heat
+    out.'
+- id: electricity-price
+  how: Snapshot-weighted mean of buses_t_marginal_price over the buses with carrier AC; country
+    from buses_country, else the first two letters of the location.
+  code: |
+    def electricity_price(ds, args):
+        """Time-weighted mean marginal price of each electricity (AC) bus, EUR/MWh."""
+        w = weights(ds, "objective")
+        price = series(ds, "buses", "marginal_price")
+        mean = (w[:, None] * price).sum(axis=0) / w.sum()
+        carrier = static(ds, "buses", "carrier", "AC")
+        country = country_of(ds)
+        return [
+            {"bus": bus, "country": country[bus], "value": float(value)}
+            for bus, kind, value in zip(names(ds, "buses"), carrier, mean)
+            if kind == "AC"
+        ]
+  caveats:
+  - 'Time-weighted, not load-weighted: what a consumer pays on average is the load-weighted
+    price.'
+  - 'Marginal prices of a linear model: no scarcity pricing, few spikes.'

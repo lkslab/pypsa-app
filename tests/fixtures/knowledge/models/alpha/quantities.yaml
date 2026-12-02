@@ -1,0 +1,13 @@
+driver: |
+  """The fixture driver."""
+
+
+  def main():
+      return 0
+recipes:
+- id: system-cost
+  how: capital cost times capacity
+  code: |
+    def system_cost(ds, args):
+        return [{"component": "generators", "cost": "capex", "value": 1.0}]
+  caveats: [Fixture only.]

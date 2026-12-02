@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "One quantity an answer can need, and the columns of its table.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "definition": {
+          "default": "",
+          "title": "Definition",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "unit",
+        "columns"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The general vocabulary, `general/quantities.yaml`.",
+  "properties": {
+    "quantities": {
+      "items": {
+        "$ref": "#/$defs/Quantity"
+      },
+      "title": "Quantities",
+      "type": "array"
+    }
+  },
+  "required": [
+    "quantities"
+  ],
+  "title": "QuantityFile",
+  "type": "object"
+}

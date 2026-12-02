@@ -758,6 +758,7 @@ The knowledge reader: cards and policy tables as a pure function of a root.
 - `gold_set.py`: Gold case validation and the JSON export the retrieval bench reads.
 - `manifest.py`: One `models/<id>/model.yaml`, strict and schema-checked.
 - `policy.py`: Query the assistant's policy registry, the installed `policy-registry` tables.
+- `quantities.py`: Quantities: the model-free vocabulary of what an answer needs, and per model the recipe that reads each one from its solved files.
 - `registry.py`: Every `models/*/model.yaml` under a root, validated.
 - `runs.py`: Configs and runs of a model: the setups it was run with and their solved files.
 - `schema.py`: JSON Schemas of the cards, manifest and gold files, for editors.

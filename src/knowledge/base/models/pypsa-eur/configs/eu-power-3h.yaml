@@ -56,6 +56,11 @@ horizons:
 - 2040
 carbon: 'Carbon price set in the config: 70, 120, 487 and 700 EUR/t for 2025 to 2040 (2035
   and 2040 copied from the sector-coupled run); no emissions cap.'
+provides:
+- optimal-capacity
+- system-cost
+- energy-balance
+- electricity-price
 limitations:
 - 'The carbon path is borrowed: 2035 and 2040 take the sector-coupled run''s shadow prices.'
 - Prices in 2035 and 2040 sit on two levels, with little in between.

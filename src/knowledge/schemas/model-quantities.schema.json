@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "Recipe": {
+      "additionalProperties": false,
+      "description": "How one model's solved files yield a quantity.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "how": {
+          "title": "How",
+          "type": "string"
+        },
+        "code": {
+          "default": "",
+          "title": "Code",
+          "type": "string"
+        },
+        "caveats": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Caveats",
+          "type": "array"
+        },
+        "requires": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requires",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "how"
+      ],
+      "title": "Recipe",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A model's recipes, `models/<id>/quantities.yaml`.",
+  "properties": {
+    "driver": {
+      "title": "Driver",
+      "type": "string"
+    },
+    "recipes": {
+      "items": {
+        "$ref": "#/$defs/Recipe"
+      },
+      "title": "Recipes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "driver",
+    "recipes"
+  ],
+  "title": "RecipeFile",
+  "type": "object"
+}

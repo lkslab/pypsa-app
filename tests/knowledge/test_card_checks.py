@@ -1,10 +1,10 @@
-"""Citation checks between topics and methods."""
+"""Citation checks between topics and methods, and references between entries."""
 
 import shutil
 from pathlib import Path
 
 from knowledge import Knowledge, Registry, default_root
-from tests.support.card_checks import citation_errors
+from tests.support.card_checks import citation_errors, reference_errors
 from tests.support.knowledge import FIXTURE_TREE, fixture_knowledge
 
 
@@ -37,3 +37,32 @@ def test_an_uncited_method_names_the_method(tmp_path: Path) -> None:
             text.replace("id: dir", "id: orphan", 1)
         )
     assert citation_errors(handle) == ["methods/orphan/alpha: not cited by any topic"]
+
+
+def test_fixture_and_shipped_trees_have_no_reference_errors() -> None:
+    assert reference_errors(fixture_knowledge()) == []
+    assert reference_errors(Registry.open(default_root()).knowledge("pypsa-eur")) == []
+
+
+def test_reference_errors_name_each_broken_reference(tmp_path: Path) -> None:
+    handle = _copy(tmp_path)
+    base = handle.root / "models" / "alpha"
+    config = base / "configs" / "alpha-base.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "provides: [system-cost]", "provides: [system-cost, wind-share, nope]"
+        )
+    )
+    variant = base / "configs" / "alpha-variant.yaml"
+    variant.write_text(
+        variant.read_text().replace("based_on: alpha-base", "based_on: gone")
+    )
+    run = base / "runs" / "alpha-base.yaml"
+    run.write_text(run.read_text().replace("config: alpha-base", "config: gone"))
+
+    assert reference_errors(handle) == [
+        "configs/alpha-base/alpha: provides wind-share, which has no recipe",
+        "configs/alpha-base/alpha: provides nope, not a quantity",
+        "configs/alpha-variant/alpha: based_on gone is not a config",
+        "runs/alpha-base/alpha: config gone is not a config",
+    ]

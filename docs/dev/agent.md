@@ -130,9 +130,10 @@ is a hand edit of that tag, since `exclude-newer` does not cover a git pin.
 
 The registry holds `general/` and `models/`:
 
-- `general/{topics,carriers/<book>,methods}` hold model-free cards: the concept.
+- `general/{topics,carriers/<book>,methods}` hold model-free cards: the concept;
+  `general/quantities.yaml` is the quantity vocabulary.
 - `models/<id>/` holds one model: `model.yaml`, then `topics`, `carriers`, `methods`, `inputs`,
-  `data_quality/countries`, `gold`, `context`, `configs` and `runs`.
+  `data_quality/countries`, `gold`, `context`, `configs`, `runs` and `quantities.yaml`.
 
 `configs/<config>.yaml` and `runs/<run name>.yaml` are strict YAML entries read by
 `src/knowledge/runs.py` (`Knowledge.configs()`, `.config(id)`, `.runs()`, `.run(name)`). A config
@@ -143,6 +144,15 @@ its name is its folder under the checkout's `results/`, with weather year, workf
 and each solved file's path, horizon, size and SHA-256; a config's status is derived from its
 runs. `python -m knowledge.runs --root <checkout> --run <name>` prints a run's `files:` block.
 The manifest and `ModelSummary` do not change.
+
+Quantities are what an answer needs, read by `src/knowledge/quantities.py`. The general
+vocabulary gives each an id, unit and table columns (after `run`, `weather_year`, `horizon`,
+ending in `value`); a model's `quantities.yaml` holds a recipe per id (how, the code of one
+`(ds, args) -> list[dict]` function over a solved file opened with xarray, caveats) and the
+`driver` program that runs recipes over files and writes `analysis/quantities/<id>.csv`.
+`extraction_script` joins the driver and the named recipes; a config's `provides` lists the
+quantity ids its runs yield. The `get_quantity` tool returns a quantity with the bound
+model's recipe.
 
 `src/knowledge/` is the reader. `Registry.open(root)` lists the model ids and
 `.knowledge(id | None)` returns a handle; `Policy.open(root)` is the policy door. Each returns nothing

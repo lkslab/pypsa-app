@@ -1,0 +1,10 @@
+quantities:
+- id: system-cost
+  title: System cost
+  unit: EUR/a
+  columns: [component, cost, value]
+  definition: What the system costs in a year.
+- id: wind-share
+  title: Wind share
+  unit: "1"
+  columns: [value]
