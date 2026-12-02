@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import shlex
 import shutil
 import tempfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,6 +31,7 @@ from microsandbox import (
 
 from runner import control
 from runner.errors import LaunchError, RunnerBusyError
+from runner.models import UsageSample
 from runner.transports.local_files import LocalFiles
 from runner.vm.host import (
     KIND_RUN,
@@ -48,6 +51,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _RUN_PREFIX = "run-"
+# The control file holding a run VM's size and wall-clock span.
+_VM_FILE = "vm.json"
 
 
 def vm_name(job_id: str) -> str:
@@ -77,6 +82,7 @@ class MicroVMTransport(LocalFiles):
         self._host = host
         # Job ids `terminate` saw with no VM yet, so a cancel mid-boot still wins.
         self._cancelled_during_launch: set[str] = set()
+        self._span_lock = asyncio.Lock()
 
     async def start(self) -> None:
         """Reconcile every VM this backend already owns, an error propagating as the
@@ -242,6 +248,7 @@ class MicroVMTransport(LocalFiles):
         await asyncio.to_thread(_make_run_bind_dirs, shadow_root, self._config)
 
         vm: Vm | None
+        started_at = time.time()
         try:
             vm = await self._create_vm(name, job_id, workdir, max_duration, shadow_root)
         except SandboxAlreadyExistsError:
@@ -290,6 +297,77 @@ class MicroVMTransport(LocalFiles):
         except BaseException:
             await asyncio.shield(self._destroy_quietly(vm, job_id, "a failed detach"))
             raise
+        # Only a launched run is metered, a failed launch leaves no span to bill.
+        record = {
+            "cpus": self._host.settings.resolved_run_cpus,
+            "started_at": started_at,
+        }
+        await self.write_file(
+            str(control.control_file(workdir, job_id, _VM_FILE)), json.dumps(record)
+        )
+
+    async def _read_span(self, job_id: str, workdir: str) -> dict[str, float] | None:
+        path = str(control.control_file(workdir, job_id, _VM_FILE))
+        size = await self.file_size(path)
+        if size is None:
+            return None
+        raw = (await self.read_range(path, 0, size)).decode("utf-8")
+        span = json.loads(raw)
+        if not isinstance(span, dict) or "started_at" not in span:
+            msg = f"{_VM_FILE} of run {job_id} is not a span record"
+            raise ValueError(msg)
+        return span
+
+    async def _exited_at(self, job_id: str, workdir: str) -> float | None:
+        """When the wrapper wrote the run's exit file, `None` before it has."""
+        path = Path(control.control_file(workdir, job_id, control.EXIT_FILE))
+        try:
+            stat = await asyncio.to_thread(path.stat)
+        except FileNotFoundError:
+            return None
+        return stat.st_mtime
+
+    async def _mark_stopped(self, job_id: str, workdir: str) -> None:
+        """Stamp the run's `stopped_at`, the first call wins."""
+        async with self._span_lock:
+            span = await self._read_span(job_id, workdir)
+            if span is None or "stopped_at" in span:
+                return
+            span["stopped_at"] = time.time()
+            await self.write_file(
+                str(control.control_file(workdir, job_id, _VM_FILE)), json.dumps(span)
+            )
+
+    async def usage(
+        self,
+        job_id: str,
+        workdir: str,
+        *,
+        final: bool = False,  # noqa: ARG002 the span is exact, `final` changes nothing
+    ) -> list[UsageSample]:
+        """Core-seconds the run's VM held, from the wall clock in its control dir.
+
+        The span ends at the first of a stop and the wrapper's exit file, so a run
+        that exits on its own is not billed until a late `release`.
+        """
+        # The lock keeps the read out of `_mark_stopped`'s truncating rewrite.
+        async with self._span_lock:
+            span = await self._read_span(job_id, workdir)
+        if span is None:
+            return []
+        exited_at = await self._exited_at(job_id, workdir)
+        end = span.get("stopped_at", time.time())
+        if exited_at is not None:
+            end = min(end, exited_at)
+        seconds = max(0.0, end - span["started_at"])
+        return [
+            UsageSample(
+                job_id="vm",
+                unit="core_second",
+                quantity=span["cpus"] * seconds,
+                watermark=seconds,
+            )
+        ]
 
     async def is_alive(self, job_id: str, workdir: str) -> bool:
         vm = await self._host.get(vm_name(job_id))
@@ -300,10 +378,11 @@ class MicroVMTransport(LocalFiles):
     async def terminate(
         self,
         job_id: str,
-        workdir: str,  # noqa: ARG002 unused, the VM name is this transport's handle
+        workdir: str,
         *,
         force: bool = False,
     ) -> bool:
+        await self._mark_stopped(job_id, workdir)
         vm = await self._host.get(vm_name(job_id))
         if vm is not None:
             try:
@@ -325,7 +404,7 @@ class MicroVMTransport(LocalFiles):
     async def release(
         self,
         job_id: str,
-        workdir: str,  # noqa: ARG002 unused, the VM name is this transport's handle
+        workdir: str,
     ) -> None:
         """Destroy the run's VM, if any, and drop its shadow scratch.
 
@@ -333,6 +412,7 @@ class MicroVMTransport(LocalFiles):
         It also clears any `_cancelled_during_launch` tombstone, which bounds that set.
         """
         self._cancelled_during_launch.discard(job_id)
+        await self._mark_stopped(job_id, workdir)
         try:
             vm = await self._host.get(vm_name(job_id))
             if vm is not None:

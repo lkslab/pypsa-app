@@ -18,7 +18,6 @@ from pypsa_app.backend.services.agent.turn_sink import (
     NewPart,
     TextDelta,
     ToolResult,
-    Usage,
 )
 from tests.backend.agent.loop.helpers import _exec_request, _request, _stub_networks
 from tests.support.agent import collect_events, of, tool_calls
@@ -35,8 +34,7 @@ async def test_plain_text_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     text_deltas = of(events, TextDelta)
     assert len(text_deltas) > 1
     assert "".join(d.delta for d in text_deltas) == "Hello there"
-    assert isinstance(events[-1], Usage)
-    assert isinstance(events[-2], History)
+    assert isinstance(events[-1], History)
 
 
 async def test_tool_call_turn_emits_tool_events(
@@ -83,8 +81,7 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return(
     }
     assert "tool-call" in part_kinds
     assert "tool-return" in part_kinds
-    # Emitted right before usage, per the wire contract.
-    assert events.index(history_events[0]) == events.index(of(events, Usage)[0]) - 1
+    assert events[-1] is history_events[0]
 
 
 async def test_recorded_history_carries_no_instructions_but_the_wire_does(

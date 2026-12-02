@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0079
+Revision ID: 0081
 Revises:
-Create Date: 2026-12-01 14:11:47.791980
+Create Date: 2026-12-02 14:33:12.513024
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0079"
+revision: str = "0081"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -352,6 +352,64 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_fills_project_id"), "fills", ["project_id"], unique=False)
+    op.create_table(
+        "ledger",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "kind",
+            sa.Enum(
+                "usage",
+                "grant",
+                "topup",
+                "signup",
+                "purchase",
+                name="ledgerkind",
+                native_enum=False,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column(
+            "meter",
+            sa.Enum(
+                "llm", "compute", "exec", name="meter", native_enum=False, length=32
+            ),
+            nullable=True,
+        ),
+        sa.Column("resource", sa.String(length=255), nullable=True),
+        sa.Column("unit", sa.String(length=32), nullable=True),
+        sa.Column("quantity", sa.Numeric(precision=24, scale=6), nullable=False),
+        sa.Column("unit_price", sa.Numeric(precision=24, scale=9), nullable=False),
+        sa.Column("amount", sa.BigInteger(), nullable=False),
+        sa.Column("source_kind", sa.String(length=32), nullable=True),
+        sa.Column("source_id", sa.String(length=255), nullable=True),
+        sa.Column("source_part", sa.String(length=255), nullable=True),
+        sa.Column("watermark", sa.Numeric(), nullable=True),
+        sa.Column("detail", sa.JSON(), nullable=True),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_ledger_project_id"), "ledger", ["project_id"], unique=False
+    )
+    op.create_index(op.f("ix_ledger_user_id"), "ledger", ["user_id"], unique=False)
+    op.create_index(
+        "uq_ledger_source_watermark",
+        "ledger",
+        ["source_kind", "source_id", "source_part", "watermark"],
+        unique=True,
+        sqlite_where=sa.text("watermark IS NOT NULL"),
+        postgresql_where=sa.text("watermark IS NOT NULL"),
+    )
     op.create_table(
         "network_source_verdicts",
         sa.Column("project_id", sa.Uuid(), nullable=False),
@@ -731,6 +789,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=True),
         sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=True),
         sa.Column("agent_session_id", sa.Uuid(), nullable=True),
         sa.Column("study_id", sa.Uuid(), nullable=True),
         sa.Column(
@@ -783,6 +842,7 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["study_id"], ["studies.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("store_token_hash"),
     )
@@ -792,6 +852,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
     op.create_index(op.f("ix_runs_study_id"), "runs", ["study_id"], unique=False)
+    op.create_index(op.f("ix_runs_user_id"), "runs", ["user_id"], unique=False)
     op.create_table(
         "run_jobs",
         sa.Column("id", sa.Uuid(), nullable=False),

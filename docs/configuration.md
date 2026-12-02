@@ -148,6 +148,15 @@ The Mode column reads `both`, `server` or `local` for the app's own settings, th
 | `SHARING_INSTANCE_VISIBLE_ENABLED` | Allow a project owner to mark their project instance-wide visible, granting every active user an implicit viewer role on it. Off refuses the flag everywhere: no implicit viewer, no listing, and responses report it false even where the row still carries it. | `true` | server |
 | `SHARING_MEMBER_LOOKUP_ENABLED` | Allow substring matching when a project owner searches for a user to add as a member. Off restricts a search to an exact username or email match. | `true` | server |
 
+## Billing
+
+| Variable | Description | Default | Mode |
+|----------|-------------|---------|------|
+| `BILLING_CURRENCY` | Currency code the usage ledger and its prices are denominated in. | `EUR` | both |
+| `BILLING_LLM_PRICES` | LLM price per model id, as JSON, in the billing currency per million tokens: {"model-id": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}}. A model without an entry is metered at zero. | - | both |
+| `BILLING_EXEC_CPU_HOUR_RATE` | Price of one exec-host cpu-hour in the billing currency, for run VMs, tool calls and dry runs alike. | `0` | both |
+| `BILLING_BACKEND_CORE_HOUR_RATES` | Price of one core-hour per compute backend name, as JSON, in the billing currency. A backend without an entry is metered at zero. | - | both |
+
 ## VM host
 
 | Variable | Description | Default | Mode |

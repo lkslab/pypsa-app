@@ -38,13 +38,14 @@ from runner.transports.mirror_hashes import (
     parse_memo,
     parse_pointers,
 )
+from runner.transports.sacct import SACCT_FIELDS, parse_sacct
 from runner.transports.ssh import DEFAULT_RUN_TIMEOUT, PROBE_TIMEOUT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from runner.contentstore import Store
-    from runner.models import JobCreate
+    from runner.models import JobCreate, UsageSample
     from runner.transports.ssh import SshSession
 
 __all__ = [
@@ -162,6 +163,8 @@ _TIMEOUT_EXIT = 124
 _KILL_AFTER = 30
 _SSH_MARGIN = 60.0
 _SINFO_TIMEOUT = 15.0
+# How long a job's `sacct` answer is reused.
+SACCT_INTERVAL = 120.0
 
 _RESOURCE_KEYS = {"slurm_partition": "partition", "slurm_account": "account"}
 _BARE_WORD = re.compile(r"[A-Za-z0-9_.-]+")
@@ -355,6 +358,7 @@ class SlurmSshTransport(Transport):
         self._push_links = push_links
         # The login node's $HOME, fetched once for every ~-rooted path.
         self._home: str | None = None
+        self._usage_memo: dict[str, tuple[float, list[UsageSample]]] = {}
 
     @property
     def session(self) -> SshSession:
@@ -524,6 +528,42 @@ class SlurmSshTransport(Transport):
             check=False,
         )
         return result.exit_status == 0
+
+    async def usage(
+        self, job_id: str, workdir: str, *, final: bool = False
+    ) -> list[UsageSample]:
+        """The run's allocations from `sacct`, named by the scheduler's WorkDir."""
+        memo = self._usage_memo.get(job_id)
+        now = time.monotonic()
+        if not final and memo is not None and now - memo[0] < SACCT_INTERVAL:
+            return memo[1]
+        mirror = await self.mirror(workdir)
+        marker = await self._remote(
+            str(control.control_file(workdir, job_id, control.RUN_SCRIPT))
+        )
+        spec_user = self._session.target.user
+        user = '"$USER"' if spec_user is None else shlex.quote(spec_user)
+        # No launch marker means no jobs, so the mirror's other runs are not billed.
+        result = await self._session.run(
+            f"readlink -f {shlex.quote(mirror)}; "
+            f"m=$(stat -c %Y {shlex.quote(marker)} 2>/dev/null) || exit 0; "
+            f"sacct --user={user} "
+            "--starttime=$(date -d @$m +%Y-%m-%dT%H:%M:%S 2>/dev/null "
+            "|| date -r $m +%Y-%m-%dT%H:%M:%S) "
+            f"-X -n -P -o {SACCT_FIELDS}",
+            check=False,
+        )
+        if result.exit_status != 0:
+            logger.warning(
+                "sacct failed for job %s: %s",
+                job_id,
+                result.stderr.strip(),
+            )
+            return []
+        resolved, _, text = result.stdout.partition("\n")
+        samples = parse_sacct(text, resolved.strip())
+        self._usage_memo[job_id] = (now, samples)
+        return samples
 
     async def release(self, job_id: str, workdir: str) -> None:
         """A login-node run holds nothing to release."""

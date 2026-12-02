@@ -15,7 +15,6 @@ from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_sink import (
     Failed,
     History,
-    Usage,
 )
 from tests.backend.agent.loop.helpers import (
     MONITOR_ID,
@@ -174,7 +173,7 @@ async def test_run_config_monitor_halts_and_hides_every_tool(
         "config.yaml. Tell the user what is running and end your reply."
     ) in instructions
     assert len(tool_calls(events)) == 1
-    assert isinstance(events[-1], Usage)
+    assert isinstance(events[-1], History)
 
 
 async def test_tool_call_budget_exhausted_yields_budget_error(
@@ -202,8 +201,7 @@ async def test_tool_call_budget_exhausted_yields_budget_error(
     # Tool calls made before the budget ran out must still land in history and usage.
     [history] = of(events, History)
     assert history.messages
-    [usage] = of(events, Usage)
-    assert events.index(history) < events.index(usage) < events.index(error)
+    assert events.index(history) < events.index(error)
 
 
 async def test_tree_request_budget_exhausted_yields_budget_error(
@@ -222,7 +220,7 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
 
     failed = of(events, Failed)[0]
     error = failed.failure
-    assert events.index(of(events, Usage)[0]) < events.index(failed)
+    assert events.index(of(events, History)[0]) < events.index(failed)
     assert error.kind == "budget"
     assert "Request budget of 3" in error.message
     assert events[-1] == failed

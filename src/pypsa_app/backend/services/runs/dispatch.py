@@ -45,7 +45,7 @@ from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import StudyRun
+    from pypsa_app.backend.models import StudyRun, User
     from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
@@ -127,6 +127,7 @@ def resolve_run_target(
 def _insert_run(
     db: Session,
     *,
+    user: User,
     project: Project,
     backend: ComputeBackendRow,
     params: RunCreateParams,
@@ -145,6 +146,7 @@ def _insert_run(
         id=params.run_id or uuid.uuid4(),
         backend_id=backend.id,
         project_id=project.id,
+        user_id=user.id,
         agent_session_id=params.agent_session_id,
         workflow=params.workflow,
         configfile=params.configfile,
@@ -213,6 +215,7 @@ async def dispatch_run(
     run = await run_in_threadpool(
         _insert_run,
         db,
+        user=user,
         project=project,
         backend=backend,
         params=replace(params, pull=pull),

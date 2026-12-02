@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
-from pydantic import Field, PrivateAttr, SecretStr, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from knowledge import Registry, default_root
@@ -77,6 +77,18 @@ DB_POOL_SIZE = 20
 DB_MAX_OVERFLOW = 30
 DB_POOL_TIMEOUT = 30
 DB_POOL_RECYCLE = 3600
+
+
+class LlmPrice(BaseModel):
+    """One model's price in the billing currency per million tokens.
+
+    Defined here, not in ``schemas``, because settings imports no backend module.
+    """
+
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cache_read: float = Field(default=0, ge=0)
+    cache_write: float = Field(default=0, ge=0)
 
 
 class Settings(BaseSettings):
@@ -934,6 +946,39 @@ class Settings(BaseSettings):
             "email match."
         ),
         json_schema_extra={"scope": "server", "category": "Sharing"},
+    )
+
+    # Billing
+    billing_currency: str = Field(
+        default="EUR",
+        description="Currency code the usage ledger and its prices are denominated in.",
+        json_schema_extra={"scope": "both", "category": "Billing"},
+    )
+    billing_llm_prices: dict[str, LlmPrice] = Field(
+        default_factory=dict,
+        description=(
+            "LLM price per model id, as JSON, in the billing currency per million "
+            'tokens: {"model-id": {"input": 3, "output": 15, "cache_read": 0.3, '
+            '"cache_write": 3.75}}. A model without an entry is metered at zero.'
+        ),
+        json_schema_extra={"scope": "both", "category": "Billing"},
+    )
+    billing_exec_cpu_hour_rate: float = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Price of one exec-host cpu-hour in the billing currency, for run VMs, "
+            "tool calls and dry runs alike."
+        ),
+        json_schema_extra={"scope": "both", "category": "Billing"},
+    )
+    billing_backend_core_hour_rates: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "Price of one core-hour per compute backend name, as JSON, in the "
+            "billing currency. A backend without an entry is metered at zero."
+        ),
+        json_schema_extra={"scope": "both", "category": "Billing"},
     )
 
     @model_validator(mode="after")

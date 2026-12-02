@@ -19,7 +19,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from pypsa_app.backend.services.agent.turn_sink import Failed, Usage
+from pypsa_app.backend.services.agent.turn_sink import Failed, History
 from pypsa_app.backend.settings import install_overrides
 from tests.support.agent import collect_events, make_turn
 from tests.support.agent_llm import patch_build_model
@@ -196,7 +196,7 @@ async def test_env_unset_configures_nothing_and_leaves_no_recording_span(
     patch_build_model(monkeypatch, FunctionModel(stream_function=capturing))
     events = await _drain(_request())
 
-    assert isinstance(events[-1], Usage)
+    assert isinstance(events[-1], History)
     assert captured["recording"] is False
 
 

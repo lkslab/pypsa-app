@@ -214,6 +214,18 @@ exit 0
 """
 
 
+def _sacct_script(directory: Path) -> str:
+    log_path = shlex.quote(str(directory / "calls.log"))
+    answer = shlex.quote(str(directory / "sacct.txt"))
+    fail = shlex.quote(str(directory / "sacct.fail"))
+    return f"""#!/bin/bash
+printf '%s\\n' "sacct $*" >> {log_path}
+[ -f {fail} ] && exit 1
+[ -f {answer} ] && cat {answer}
+exit 0
+"""
+
+
 def _write_executable(path: Path, content: str) -> None:
     path.write_text(content)
     mode = path.stat().st_mode
@@ -226,6 +238,8 @@ def write_slurm_shims(directory: Path) -> Path:
     `ssh` (the remote command it was handed), `scancel`, `squeue` and `sinfo`
     append their argv, one call per line, to `<directory>/calls.log`.
     `squeue` then prints `<directory>/squeue.txt` when it exists, else nothing.
+    `sacct` logs its argv, then prints `<directory>/sacct.txt` when it exists and
+    exits 1 when `sacct.fail` exists.
     `srun` logs its args the same way, drops leading `--` options and `exec`s
     the rest.
     """
@@ -234,6 +248,7 @@ def write_slurm_shims(directory: Path) -> Path:
     _write_executable(directory / "scancel", _log_script("scancel", directory))
     _write_executable(directory / "sinfo", _log_script("sinfo", directory))
     _write_executable(directory / "squeue", _squeue_script(directory))
+    _write_executable(directory / "sacct", _sacct_script(directory))
     _write_executable(directory / "srun", _srun_script(directory))
     _write_executable(directory / "timeout", _TIMEOUT_SCRIPT)
     return directory

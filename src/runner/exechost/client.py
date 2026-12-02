@@ -17,7 +17,13 @@ from runner.exechost.wire import (
     ErrorBody,
     exception_for,
 )
-from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
+from runner.models import (
+    HealthResponse,
+    JobCreate,
+    JobStatusResponse,
+    TailResponse,
+    UsageSample,
+)
 
 # Job-surface calls answer at once; a stalled host must not wedge their callers.
 _JOB_TIMEOUT = httpx.Timeout(10.0, read=30.0)
@@ -137,6 +143,16 @@ class ExecHostClient:
             },
         )
         return TailResponse.model_validate(response.json())
+
+    async def usage(
+        self, job_id: str, workdir: str, *, final: bool = False
+    ) -> list[UsageSample]:
+        response = await self._request(
+            "GET",
+            f"/jobs/{job_id}/usage",
+            params={"workdir": workdir, "final": final},
+        )
+        return [UsageSample.model_validate(item) for item in response.json()]
 
     async def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         response = await self._request(

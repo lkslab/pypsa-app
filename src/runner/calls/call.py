@@ -46,6 +46,9 @@ class ExecResult(BaseModel):
     timed_out: bool
     # set only when the per-line or backlog cap killed the run, unlike `truncated`
     line_truncated: bool = False
+    # Boot start to destroy of the call's VM and its class cpus, zero without a VM.
+    vm_seconds: float = 0.0
+    vm_cpus: int = 0
 
 
 async def collect(executor: "Executor", call: Call) -> ExecResult:

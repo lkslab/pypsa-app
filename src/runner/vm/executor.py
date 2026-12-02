@@ -15,6 +15,7 @@ import logging
 import shlex
 import tempfile
 from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
@@ -31,6 +32,7 @@ from runner.errors import VmBusyError, VmStartError
 from runner.vm.handle import Vm, VmExec, remove_shadow_root
 from runner.vm.host import KIND_CALL, LABEL_KIND, VmHost
 from runner.vm.mounts import call_volumes, make_app_dir_shadow
+from runner.vm.spec import vm_spec
 from runner.vm.stream import (
     StreamOutcome,
     cancel_pump,
@@ -100,6 +102,14 @@ def _put_stdin(shadow_root: Path, stdin: str) -> None:
         handle.write(stdin)
 
 
+@dataclass
+class _VmSpan:
+    """What a call's VM cost: its class cpus, and the seconds once it is destroyed."""
+
+    cpus: int = 0
+    seconds: float = 0.0
+
+
 def _start_failed(error: MicrosandboxError) -> ExecResult:
     """The result reported when the VM booted but its command would not start."""
     return ExecResult(
@@ -134,13 +144,18 @@ class MicroVMExecutor:
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         name: str,
         stdin: str | None,
-    ) -> AsyncIterator[Vm]:
+    ) -> AsyncIterator[tuple[Vm, _VmSpan]]:
         """Boot the call's VM and destroy it on exit, a boot failure being a
         `VmStartError`.
 
         The slot and the shadow scratch belong to the `Vm`, so `destroy` releases both.
+        The span's `seconds` is set once the VM is destroyed, from the slot reservation
+        (boot start) on, so the wait for a slot is not counted.
         """
         host = self._host
+        span = _VmSpan(
+            cpus=vm_spec(host.settings, job, host.image, max_vms=host.cap.max_vms).cpus
+        )
         shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
         try:
             views = None
@@ -162,7 +177,7 @@ class MicroVMExecutor:
             await remove_shadow_root(shadow_root, name)
             raise
         loop = asyncio.get_running_loop()
-        started = loop.time()
+        requested = loop.time()
         try:
             vm = await host.create(
                 name,
@@ -184,10 +199,10 @@ class MicroVMExecutor:
             raise VmStartError(msg) from None
         logger.info(
             "VM booted",
-            extra={"vm": name, "boot_seconds": round(loop.time() - started, 3)},
+            extra={"vm": name, "boot_seconds": round(loop.time() - requested, 3)},
         )
         try:
-            yield vm
+            yield vm, span
         finally:
             try:
                 await vm.destroy(force=True)
@@ -195,6 +210,8 @@ class MicroVMExecutor:
                 logger.warning(
                     "failed to destroy VM", exc_info=True, extra={"vm": name}
                 )
+            assert vm.boot_started is not None  # noqa: S101 set by `host.create`
+            span.seconds = loop.time() - vm.boot_started
 
     async def _start_exec(self, vm: Vm, call: Call) -> VmExec | ExecResult:
         """Start `call`'s command in `vm`, or the result for a start failure."""
@@ -258,7 +275,7 @@ class MicroVMExecutor:
                 timeout,
                 f"{call.job}-{uuid4().hex[:12]}",
                 call.stdin,
-            ) as vm,
+            ) as (vm, span),
         ):
             try:
                 started = await self._start_exec(vm, call)
@@ -292,8 +309,9 @@ class MicroVMExecutor:
                 if pump is not None:
                     await cancel_pump(pump)
 
+        metering = {"vm_seconds": span.seconds, "vm_cpus": span.cpus}
         if start_failure is not None:
-            yield start_failure
+            yield start_failure.model_copy(update=metering)
             return
 
         stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
@@ -306,4 +324,5 @@ class MicroVMExecutor:
             truncated=outcome.truncated or stderr_truncated,
             timed_out=outcome.timed_out,
             line_truncated=outcome.truncated,
+            **metering,
         )

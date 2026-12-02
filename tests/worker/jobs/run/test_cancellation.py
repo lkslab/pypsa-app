@@ -46,6 +46,7 @@ from tests.worker.jobs.run.helpers import (
     _make_clone_dir,
     _project,
     _queued_run,
+    _RouteCancelsAfterFirstTick,
     _row_at_collect,
     _running_run,
 )
@@ -78,29 +79,6 @@ async def test_row_already_cancelled_before_launch_returns_without_callback(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
     assert row.status_reason == "already settled"
-
-
-class _RouteCancelsAfterFirstTick(FakeComputeBackend):
-    """Simulates the cancel route settling the row between two monitor ticks."""
-
-    def __init__(
-        self, statuses: list[JobStatusResponse | Exception], run_id: uuid.UUID
-    ) -> None:
-        super().__init__(statuses)
-        self._run_id = run_id
-        self._cancelled_row = False
-
-    async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
-        result = await super().status(job_id, workdir)
-        if not self._cancelled_row:
-            with new_session() as db:
-                run = db.get(Run, self._run_id)
-                run.status = RunStatus.CANCELLED
-                run.status_reason = "cancelled by route"
-                run.completed_at = utcnow()
-                db.commit()
-            self._cancelled_row = True
-        return result
 
 
 async def test_row_cancelled_by_route_mid_monitor_does_not_double_fire(

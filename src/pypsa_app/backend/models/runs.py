@@ -215,6 +215,10 @@ class Run(Base):
         nullable=False,
     )
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
+    # Who dispatched the run, nulled when that user is deleted.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     # Set when an agent turn created the run, so the run links back to its chat.
     agent_session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_sessions.id", ondelete="SET NULL"),

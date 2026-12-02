@@ -4,6 +4,7 @@ The `_impl` functions are the bodies the diagnostician subagent narrows.
 """
 
 import re
+import uuid
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -17,6 +18,7 @@ from pypsa_app.backend.agent.deps import Exec, TurnDeps
 from pypsa_app.backend.errors import ErrorCode
 from pypsa_app.backend.services.agent import files as agent_files
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.metering.exec_calls import record_exec_call
 from pypsa_app.backend.services.projects.workdir import write_workdir_file
 from pypsa_app.backend.utils.uploads import max_upload_bytes
 from runner.calls.call import Call, ExecResult, JobClass, collect
@@ -106,6 +108,7 @@ async def _run_exec(
         )
     except ExecutorError as e:
         return {"error": e.detail}
+    await record_exec_call(job, result, str(uuid.uuid4()))
     return _exec_result(result)
 
 

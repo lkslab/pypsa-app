@@ -23,7 +23,7 @@ from runner.errors import (
 )
 from runner.exechost.app import create_app
 from runner.exechost.client import ExecHostClient
-from runner.models import JobCreate
+from runner.models import JobCreate, UsageSample
 from runner.transport import CommandResult
 from tests.runner.exechost.helpers import (
     SECRET,
@@ -389,3 +389,15 @@ async def test_stream_sends_the_call_as_the_body_with_stdin(tmp_path: Path) -> N
 
     assert items[0] == "piped"
     assert isinstance(items[-1], ExecResult)
+
+
+async def test_usage_round_trips_through_the_route(tmp_path: Path) -> None:
+    transport = FakeTransport()
+    transport.usage_samples = [
+        UsageSample(job_id="vm", unit="core_second", quantity=12.0, watermark=3.0)
+    ]
+    async with _client(tmp_path, transport) as client:
+        samples = await client.usage("job-1", workdir(tmp_path), final=True)
+
+    assert samples == transport.usage_samples
+    assert transport.usage_calls == [("job-1", workdir(tmp_path), True)]

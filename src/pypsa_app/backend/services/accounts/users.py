@@ -3,7 +3,7 @@
 import logging
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from pypsa_app.backend.listing import (
 )
 from pypsa_app.backend.models import (
     ComputeBackendRow,
+    LedgerEntry,
     ProjectMember,
     ProjectRole,
     User,
@@ -260,6 +261,10 @@ def delete_user(db: Session, user: User, *, actor: User) -> MessageResponse:
     if user.id == actor.id:
         msg = "Cannot delete yourself"
         raise UnprocessableError(msg)
+
+    if db.scalar(select(exists().where(LedgerEntry.user_id == user.id))):
+        msg = "User has usage history and cannot be deleted"
+        raise ConflictError(msg)
 
     still_owned = _sole_owned_project_count(db, user)
     if still_owned:

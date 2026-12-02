@@ -338,6 +338,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `base.py`: The declarative base and the column helpers every table module shares.
 - `boards.py`: Board entries: the figures a user pinned or hid on a record's board.
 - `infra.py`: The job queue, worker instances and runtime settings.
+- `metering.py`: The usage ledger.
 - `networks.py`: Conversion verdicts on a project's network source files.
 - `projects.py`: Projects and their members.
 - `reports.py`: Reports.
@@ -543,6 +544,16 @@ Nothing here is per-metric. A new engine metric reaches the map without a change
 - `geo.py`: The map's payload, one bus carrier's locations, branches, units and conversions.
 - `snapshots.py`: The whole snapshot axis the map's time strip scrubs over.
 - `values.py`: One map source's numbers: a statistic (`s:<metric>`) or an attribute.
+
+### src/pypsa_app/backend/services/metering
+
+Usage metering, the ledger, its queries and the unit prices.
+
+- `compute.py`: Run compute samples as ledger rows.
+- `exec_calls.py`: The exec-call meter, one ledger row per tool call or dry run on the exec host.
+- `ledger.py`: Writing and reading the usage ledger.
+- `llm.py`: The LLM meter, an HTTP transport under the model that writes one ledger row per chat completion request, and adds its tokens to the turn's message row.
+- `prices.py`: Unit prices from the billing settings, in micro-units of the billing currency.
 
 ### src/pypsa_app/backend/services/networks
 
@@ -839,6 +850,7 @@ The microVM transport lives in `runner.vm`, outside this package, so importing t
 - `local_files.py`: Host-side files, commands and the launch window shared by local transports.
 - `mirror_hashes.py`: Which tier serves a mirror file's hash: blob, pointer, memo, then `sha256sum`.
 - `process.py`: Transport that runs commands and touches files on the local machine.
+- `sacct.py`: Parse `sacct -P` output into the run's cumulative `UsageSample`s.
 - `slurm_envs.py`: `RemoteEnvStore`: the cluster pixi envs, installed over a `SlurmSshTransport`.
 - `slurm_ssh.py`: `SlurmSshTransport`: a slurm-ssh login node as a runner `Transport`.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh login node.

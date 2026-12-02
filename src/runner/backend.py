@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from runner.config import RunnerConfig
     from runner.control import Stream
     from runner.envstore import EnvRef, EnvSurface
-    from runner.models import JobCreate
+    from runner.models import JobCreate, UsageSample
     from runner.transport import Transport
 
 logger = logging.getLogger(__name__)
@@ -418,6 +418,12 @@ class ShellBackend:
             logger.warning(
                 "Failed to remove storage prefix for job %s", job_id, exc_info=True
             )
+
+    async def usage(
+        self, job_id: str, workdir: str, *, final: bool = False
+    ) -> list[UsageSample]:
+        """What this run has consumed so far, as its transport meters it."""
+        return await self._transport.usage(job_id, workdir, final=final)
 
     async def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         """Terminate the run, escalating to a forced kill if needed.

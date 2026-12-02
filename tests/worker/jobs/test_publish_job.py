@@ -151,6 +151,7 @@ def test_the_insert_refuses_an_unpublished_run_under_the_project_lock(world) -> 
     with pytest.raises(PublishPendingError) as err:
         _insert_run(
             db,
+            user=_user(db),
             project=project,
             backend=backend,
             params=RunCreateParams(workflow="w"),

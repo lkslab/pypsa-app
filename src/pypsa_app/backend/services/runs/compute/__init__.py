@@ -144,9 +144,9 @@ class Mirror(Protocol):
 class ComputeBackend(JobSurface, Mirror, Protocol):
     """Where a run's job executes, in-process or over SSH.
 
-    Every `JobSurface` verb, async, plus the three `Mirror` verbs that reach the
-    run's outputs. `create` answers `(status, created)`, `created` false when the
-    job id already existed.
+    Every `JobSurface` verb, `usage` included, async, plus the three `Mirror` verbs
+    that reach the run's outputs. `create` answers `(status, created)`, `created`
+    false when the job id already existed.
     """
 
 

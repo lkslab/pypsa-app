@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai import ModelRetry
+from sqlalchemy import select
 
 from pypsa_app.backend import boot
 from pypsa_app.backend.agent import calls, exec_tools
@@ -13,15 +14,23 @@ from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.tree import TREE
 from pypsa_app.backend.errors import UnavailableError
-from pypsa_app.backend.models import Project, ProjectRole, RunStatus
+from pypsa_app.backend.models import (
+    LedgerEntry,
+    Meter,
+    Project,
+    ProjectRole,
+    RunStatus,
+)
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
     MonitorContext,
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.metering.llm import UsageContext, usage_context
 from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.workdir import tree
+from runner.calls.call import ExecResult
 from runner.errors import EnvInstallError
 from tests.support.agent import (
     EXEC_TOOLS,
@@ -844,3 +853,87 @@ async def test_fetch_files_reports_filling_with_progress_above_the_threshold(
 
     assert "out: filling, 2 files, 6 bytes" in result
     assert "/6 bytes" in result
+
+
+def _vm_result(seconds: float = 10.0, cpus: int = 2) -> ExecResult:
+    return ExecResult(
+        stdout="",
+        stderr="",
+        exit_code=0,
+        truncated=False,
+        timed_out=False,
+        vm_seconds=seconds,
+        vm_cpus=cpus,
+    )
+
+
+def _exec_rows(db) -> list[LedgerEntry]:
+    db.expire_all()
+    return list(db.scalars(select(LedgerEntry)))
+
+
+def _context(deps: TurnDeps) -> UsageContext:
+    return UsageContext(deps.user_id, deps.project_id, None)
+
+
+async def test_a_tool_call_in_a_usage_context_writes_one_exec_row(
+    deps: TurnDeps, engine_db
+) -> None:
+    settings_override(billing_exec_cpu_hour_rate=3.6)
+    deps.exec = replace(deps.exec, executor=RecordingExecutor(result=_vm_result()))
+
+    with usage_context(_context(deps)):
+        await exec_tools.run_python(run_context(deps), "print(1)")
+
+    (row,) = _exec_rows(engine_db)
+    assert (row.meter, row.resource, row.unit) == (Meter.EXEC, "tool", "core_second")
+    assert row.quantity == 20
+    assert row.unit_price == 1000
+    assert row.source_kind == "exec_call"
+    assert row.user_id == deps.user_id
+
+
+async def test_a_dry_run_writes_a_dryrun_row(deps: TurnDeps, engine_db) -> None:
+    settings_override(billing_exec_cpu_hour_rate=3.6)
+    deps.exec = replace(deps.exec, executor=RecordingExecutor(result=_vm_result()))
+
+    with usage_context(_context(deps)):
+        await exec_tools.dry_run_impl(deps)
+
+    (row,) = _exec_rows(engine_db)
+    assert (row.meter, row.resource) == (Meter.EXEC, "dryrun")
+
+
+async def test_the_default_rate_writes_a_zero_priced_row(
+    deps: TurnDeps, engine_db
+) -> None:
+    settings_override(billing_exec_cpu_hour_rate=0.0)
+    deps.exec = replace(deps.exec, executor=RecordingExecutor(result=_vm_result()))
+
+    with usage_context(_context(deps)):
+        await exec_tools.run_python(run_context(deps), "print(1)")
+
+    (row,) = _exec_rows(engine_db)
+    assert row.quantity == 20
+    assert row.unit_price == 0
+    assert row.amount == 0
+
+
+async def test_an_unsafe_process_call_writes_no_row(deps: TurnDeps, engine_db) -> None:
+    settings_override(billing_exec_cpu_hour_rate=3.6)
+
+    with usage_context(_context(deps)):
+        await exec_tools.run_python(run_context(deps), "print(1)")
+
+    assert _exec_rows(engine_db) == []
+
+
+async def test_a_call_outside_a_usage_context_writes_no_row(
+    deps: TurnDeps, engine_db
+) -> None:
+    settings_override(billing_exec_cpu_hour_rate=3.6)
+    deps.exec = replace(deps.exec, executor=RecordingExecutor(result=_vm_result()))
+
+    await exec_tools.run_python(run_context(deps), "print(1)")
+
+    assert _exec_rows(engine_db) == []
