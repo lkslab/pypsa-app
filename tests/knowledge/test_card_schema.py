@@ -15,6 +15,8 @@ KINDS = {
     "manifest",
     "config",
     "run",
+    "general-quantities",
+    "model-quantities",
 }
 
 

@@ -47,6 +47,11 @@ horizons:
 carbon: Emissions cap on the budget path 64.8, 45, 25, 10, 5 and 0 % of 1990; the carbon price
   is the cap's shadow price (15, 85, 487, 700, 487, 468 EUR/t for 2025 to 2050 in the 2013
   weather year).
+provides:
+- optimal-capacity
+- system-cost
+- energy-balance
+- electricity-price
 limitations:
 - 2025 is a free investment step on top of the existing fleet, not a back-cast of today's
   system.

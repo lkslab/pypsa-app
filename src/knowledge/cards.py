@@ -18,6 +18,8 @@ A root holds the general cards every model shares and one directory per model:
     models/<id>/gold/<card kind>.yaml           GoldCase
     models/<id>/configs/<config>.yaml           ConfigEntry, read by `knowledge.runs`
     models/<id>/runs/<run name>.yaml            RunEntry, read by `knowledge.runs`
+    general/quantities.yaml                     QuantityFile, by `knowledge.quantities`
+    models/<id>/quantities.yaml                 RecipeFile, by `knowledge.quantities`
     models/<id>/context/*.md                    free notes, in file-name order
     policy/                                     CSV tables, read by `knowledge.policy`
 
@@ -41,6 +43,7 @@ from knowledge.errors import KnowledgeError
 
 if TYPE_CHECKING:
     from knowledge.gold import GoldCase
+    from knowledge.quantities import Quantity, Recipe, RecipeFile
     from knowledge.runs import ConfigEntry, RunEntry
 
 CarrierBook = Literal["generation_conversion", "demand"]
@@ -480,6 +483,60 @@ class Knowledge:
         from knowledge.runs import RunEntry  # noqa: PLC0415
 
         return self._entry(RunEntry, "runs", self._entry_path("runs", name))
+
+    def quantities(self) -> "list[Quantity]":
+        """The general quantity vocabulary, in file order; empty without a file."""
+        from knowledge.quantities import QuantityFile  # noqa: PLC0415
+
+        path = self.root / "general" / "quantities.yaml"
+        if not path.is_file():
+            return []
+        doc = _read(path, "general", "quantities")
+        return _parse(QuantityFile, doc, "general/quantities").quantities
+
+    def recipes(self) -> "list[Recipe]":
+        """The model's recipes, each for a quantity of the vocabulary."""
+        found = self._recipe_file()
+        if found is None:
+            return []
+        known = {q.id for q in self.quantities()}
+        for recipe in found.recipes:
+            if recipe.id not in known:
+                msg = (
+                    f"The knowledge card 'models/{self.model}/quantities' has a recipe "
+                    f"for '{recipe.id}', which general/quantities.yaml does not define"
+                )
+                raise KnowledgeError(msg)
+        return found.recipes
+
+    def quantity(self, slug: str) -> "tuple[Quantity, Recipe | None]":
+        """One quantity and the bound model's recipe for it, `None` without one."""
+        quantity = next((q for q in self.quantities() if q.id == slug), None)
+        if quantity is None:
+            msg = f"No quantity '{slug}' in general/quantities.yaml"
+            raise KnowledgeError(msg)
+        recipe = next((r for r in self.recipes() if r.id == slug), None)
+        return quantity, recipe
+
+    def driver(self) -> str:
+        """The model's program that runs recipes over solved files."""
+        found = self._recipe_file()
+        if found is None:
+            msg = f"{self.model or 'No model'} has no quantity recipes"
+            raise KnowledgeError(msg)
+        return found.driver
+
+    def _recipe_file(self) -> "RecipeFile | None":
+        from knowledge.quantities import RecipeFile  # noqa: PLC0415
+
+        base = self._model_dir()
+        path = None if base is None else base / "quantities.yaml"
+        if path is None or not path.is_file():
+            return None
+        label = f"models/{self.model}/quantities"
+        return _parse(
+            RecipeFile, _read(path, "models", f"{self.model}/quantities"), label
+        )
 
     def _entries(self, kind: str) -> list[Path]:
         base = self._model_dir(kind)

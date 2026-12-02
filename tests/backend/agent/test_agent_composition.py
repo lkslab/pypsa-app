@@ -435,6 +435,7 @@ async def test_registered_tool_names_are_pinned(
         # knowledge
         "get_carrier",
         "get_data_quality",
+        "get_quantity",
         "get_input_figures",
         "list_models",
         "get_method",
@@ -850,6 +851,7 @@ KNOWLEDGE_TOOLS = {
     "get_carrier",
     "get_data_quality",
     "get_method",
+    "get_quantity",
     "get_topic_card",
     "list_carriers",
     "list_topics",

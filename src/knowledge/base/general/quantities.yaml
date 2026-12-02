@@ -1,0 +1,41 @@
+quantities:
+- id: optimal-capacity
+  title: Optimal capacity
+  unit: MW
+  columns:
+  - component
+  - carrier
+  - value
+  definition: The power capacity of each technology once the model has decided what to build,
+    existing and new together, summed by kind of asset and carrier.
+- id: system-cost
+  title: System cost
+  unit: EUR/a
+  columns:
+  - component
+  - carrier
+  - cost
+  - value
+  definition: 'What the energy system costs in a year: the annualised investment of every
+    asset, existing and new (cost = capex), and the operating cost (cost = opex), by kind
+    of asset and carrier.'
+- id: energy-balance
+  title: Energy balance
+  unit: MWh/a
+  columns:
+  - component
+  - carrier
+  - bus_carrier
+  - value
+  definition: Energy supplied (positive) and withdrawn (negative) over the year at each kind
+    of energy carrier (bus_carrier), by kind of asset and carrier; each bus_carrier sums to
+    about zero.
+- id: electricity-price
+  title: Electricity price
+  unit: EUR/MWh
+  columns:
+  - bus
+  - country
+  - value
+  definition: The time-weighted mean of the wholesale electricity price at each electricity
+    node, with the node's country.
