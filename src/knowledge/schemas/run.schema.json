@@ -1,0 +1,115 @@
+{
+  "$defs": {
+    "RunFile": {
+      "additionalProperties": false,
+      "description": "One solved file of a run, relative to the checkout root.",
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "horizon": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Horizon"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "sha256"
+      ],
+      "title": "RunFile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One execution of a config: its weather year, state and solved files.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "config": {
+      "title": "Config",
+      "type": "string"
+    },
+    "weather_year": {
+      "title": "Weather Year",
+      "type": "integer"
+    },
+    "workflow_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Workflow Ref"
+    },
+    "status": {
+      "enum": [
+        "solved",
+        "solving",
+        "proposed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "solved": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Solved"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/RunFile"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "known_issues": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Known Issues",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "config",
+    "weather_year",
+    "status"
+  ],
+  "title": "RunEntry",
+  "type": "object"
+}

@@ -1,0 +1,26 @@
+id: eu-power-3h
+config: eu-power-3h
+weather_year: 2013
+workflow_ref: b52ce08886476a9a7fc67ac137e8c435b770c598
+status: solved
+solved: 2026-11-30
+files:
+- path: results/eu-power-3h/networks/solved_2025.nc
+  horizon: 2025
+  size: 134720963
+  sha256: 6e98a03c281e6e3e8a90eea33e4b0649d69de970dbb592059c9d52a1e843acd1
+- path: results/eu-power-3h/networks/solved_2030.nc
+  horizon: 2030
+  size: 143647330
+  sha256: 49e48531ef2d371bda6304746385070df7481f8d7149e90187641e724c682859
+- path: results/eu-power-3h/networks/solved_2035.nc
+  horizon: 2035
+  size: 143183043
+  sha256: 137ec12e15582a2dca7737f7d00d1638a141ee72f3e8372699ccfca6a3c9519a
+- path: results/eu-power-3h/networks/solved_2040.nc
+  horizon: 2040
+  size: 149035808
+  sha256: 6eba68b6dd44f8ef9939268f1a723f1f9d447c2d1292c68937a75ffeba1b4952
+known_issues:
+- 2025 and 2030 were solved at fork commit dcde9e23, 2035 and 2040 at b52ce088 (the one commit
+  between them is titled for sector-coupled networks).

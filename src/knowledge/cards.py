@@ -16,6 +16,8 @@ A root holds the general cards every model shares and one directory per model:
     models/<id>/data_quality/countries/<ISO2>.yaml
                                                 DataQuality
     models/<id>/gold/<card kind>.yaml           GoldCase
+    models/<id>/configs/<config>.yaml           ConfigEntry, read by `knowledge.runs`
+    models/<id>/runs/<run name>.yaml            RunEntry, read by `knowledge.runs`
     models/<id>/context/*.md                    free notes, in file-name order
     policy/                                     CSV tables, read by `knowledge.policy`
 
@@ -39,6 +41,7 @@ from knowledge.errors import KnowledgeError
 
 if TYPE_CHECKING:
     from knowledge.gold import GoldCase
+    from knowledge.runs import ConfigEntry, RunEntry
 
 CarrierBook = Literal["generation_conversion", "demand"]
 CARRIER_BOOKS: tuple[CarrierBook, ...] = get_args(CarrierBook)
@@ -438,6 +441,69 @@ class Knowledge:
             _read(path, "data_quality", code),
             f"data_quality/{code}",
         )
+
+    def configs(self) -> "list[ConfigEntry]":
+        """Every config entry of the model as written, sorted by id."""
+        from knowledge.runs import ConfigEntry  # noqa: PLC0415
+
+        return [
+            self._entry(ConfigEntry, "configs", path)
+            for path in self._entries("configs")
+        ]
+
+    def config(self, slug: str) -> "ConfigEntry":
+        """One config, a variation with the fields it leaves None from its root."""
+        from knowledge.runs import ConfigEntry  # noqa: PLC0415
+
+        entry = self._entry(ConfigEntry, "configs", self._entry_path("configs", slug))
+        if entry.based_on is None:
+            return entry
+        parent = self._entry(
+            ConfigEntry, "configs", self._entry_path("configs", entry.based_on)
+        )
+        if parent.based_on is not None:
+            msg = (
+                f"The config '{slug}' is based on '{entry.based_on}', which is "
+                "itself a variation; base it on a root config"
+            )
+            raise KnowledgeError(msg)
+        return entry.resolved(parent)
+
+    def runs(self) -> "list[RunEntry]":
+        """Every run entry of the model, sorted by name."""
+        from knowledge.runs import RunEntry  # noqa: PLC0415
+
+        return [self._entry(RunEntry, "runs", path) for path in self._entries("runs")]
+
+    def run(self, name: str) -> "RunEntry":
+        """One run entry by its name, the folder under the checkout's `results/`."""
+        from knowledge.runs import RunEntry  # noqa: PLC0415
+
+        return self._entry(RunEntry, "runs", self._entry_path("runs", name))
+
+    def _entries(self, kind: str) -> list[Path]:
+        base = self._model_dir(kind)
+        return [] if base is None else sorted(base.glob("*.yaml"))
+
+    def _entry_path(self, kind: str, slug: str) -> Path:
+        base = self._model_dir(kind)
+        path = None if base is None else _first(base, base / f"{slug}.yaml")
+        if path is None:
+            noun = kind.removesuffix("s")
+            msg = f"No {noun} '{slug}' in {self.model or 'no model'}"
+            raise KnowledgeError(msg)
+        return path
+
+    def _entry[E: _Card](self, cls: type[E], kind: str, path: Path) -> E:
+        label = f"{kind}/{path.stem}"
+        entry = _parse(cls, _read(path, kind, path.stem), label)
+        if entry.id != path.stem:  # type: ignore[attr-defined]
+            msg = (
+                f"The knowledge card '{label}' has id "
+                f"'{entry.id}', not '{path.stem}'"  # type: ignore[attr-defined]
+            )
+            raise KnowledgeError(msg)
+        return entry
 
     def gold_cases(self) -> "list[GoldCase]":
         """The gold cases of the model and of `general/gold`, sorted by id."""

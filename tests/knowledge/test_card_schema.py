@@ -13,6 +13,8 @@ KINDS = {
     "model-methods",
     "gold",
     "manifest",
+    "config",
+    "run",
 }
 
 

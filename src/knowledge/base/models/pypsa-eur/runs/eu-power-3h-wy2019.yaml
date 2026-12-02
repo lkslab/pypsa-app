@@ -1,0 +1,27 @@
+id: eu-power-3h-wy2019
+config: eu-power-3h
+weather_year: 2019
+workflow_ref: b52ce08886476a9a7fc67ac137e8c435b770c598
+status: solved
+solved: 2026-12-01
+files:
+- path: results/eu-power-3h-wy2019/networks/solved_2025.nc
+  horizon: 2025
+  size: 135233674
+  sha256: c68f6579133af286f95ed6c03b3c46b1eee667bd0c952c70ee94ca65fb13a176
+- path: results/eu-power-3h-wy2019/networks/solved_2030.nc
+  horizon: 2030
+  size: 144111181
+  sha256: 94e79cf746787356f44cbcf57c47f8eba1bc099aca5966c187f7299dcbb8b4b9
+- path: results/eu-power-3h-wy2019/networks/solved_2035.nc
+  horizon: 2035
+  size: 145230487
+  sha256: 827994ce64bc8d1d8a008d150d62f3afcf1d51fde666663176546b0b6f35c3d4
+- path: results/eu-power-3h-wy2019/networks/solved_2040.nc
+  horizon: 2040
+  size: 150559879
+  sha256: f6b4ca83847957019d28f9bd1591873bdf1834248377b755ced73e2a3499ec39
+known_issues:
+- 'Each weather year is its own pathway: the fleet built in earlier horizons follows that
+  year''s weather, so a difference to the 2013 run mixes weather and investment.'
+- Regions are the 2013 run's 120, read from its busmap.

@@ -1,0 +1,65 @@
+id: eu-power-3h
+title: Europe, power only, myopic pathway 2025-2040
+description: The electricity system alone (34 countries, 120 regions) solved as a myopic pathway
+  2025 to 2040 at 3-hourly resolution under a carbon price set in the config.
+config:
+  run:
+    name: eu-power-3h
+    disable_progressbar: true
+  foresight: myopic
+  planning_horizons:
+  - 2025
+  - 2030
+  - 2035
+  - 2040
+  sector:
+    enabled: false
+  clustering:
+    cluster_network:
+      n_clusters: 120
+    temporal:
+      averaging: 3h
+  costs:
+    emission_prices:
+      enable: true
+      co2:
+        2025: 70
+        2030: 120
+        2035: 487
+        2040: 700
+  co2_budget:
+    relative: false
+    upper: null
+    lower: null
+  electricity:
+    transmission_limit:
+      2025: v1.0
+      2030: v1.25
+      2035: vopt
+      2040: vopt
+  solving:
+    solver_options:
+      gurobi-default:
+        threads: 16
+    mem_mb: 120000
+    runtime: 24h
+countries: 34
+regions: 120
+resolution: 3-hourly
+sectors:
+- power
+foresight: myopic
+horizons:
+- 2025
+- 2030
+- 2035
+- 2040
+carbon: 'Carbon price set in the config: 70, 120, 487 and 700 EUR/t for 2025 to 2040 (2035
+  and 2040 copied from the sector-coupled run); no emissions cap.'
+limitations:
+- 'The carbon path is borrowed: 2035 and 2040 take the sector-coupled run''s shadow prices.'
+- Prices in 2035 and 2040 sit on two levels, with little in between.
+- Germany builds little and imports over a quarter of its electricity (2030).
+- 'There is no gas price: a power-only model has no gas bus; fuel costs come from the cost tables.'
+estimate:
+  cpu_hours: 30
