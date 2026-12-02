@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
-    FILE_VARIANTS,
     MAX_NETWORKS,
     CompareChart,
 )
@@ -53,7 +52,7 @@ def test_every_source_and_form_is_covered() -> None:
     assert {(c.source, c.form) for c in BENCH_CASES} == {
         (source_of(variant), form)
         for variant in CHART_VARIANTS
-        if variant not in FILE_VARIANTS and variant is not CompareChart
+        if "files" not in variant.model_fields and variant is not CompareChart
         for form in variant.FORMS
     } - {("attribute", "heatmap")}
 

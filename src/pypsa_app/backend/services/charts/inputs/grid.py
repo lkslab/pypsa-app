@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa_app.backend.schemas.chart_inputs import Bbox, GridClass, GridQuery
+    from pypsa_app.backend.services.charts.bind import Bound
 
 MAX_GRID_CELLS = 40_000
 _SPACING_TOLERANCE = 0.01
@@ -279,19 +280,15 @@ class GridSource:
     """A NetCDF variable as a coloured cell grid."""
 
     name: Final = "grid"
+    binds: Final = "files"
 
     def __init__(self, max_cells: int = MAX_GRID_CELLS) -> None:
         self.max_cells = max_cells
 
-    def render(
-        self,
-        definition: GridChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],
-    ) -> ChartPayload:
+    def render(self, definition: GridChart, bound: Bound) -> ChartPayload:
         """Read, reduce, frame, mask and coarsen the bound variable."""
         query = definition.query
-        resolved = dict(zip(network_ids, records, strict=True))
+        resolved = bound.locals
         path = local_path(resolved, definition.files[0])
         if path.suffix.lower() in RASTER:
             return self._render_raster(definition, path, resolved)

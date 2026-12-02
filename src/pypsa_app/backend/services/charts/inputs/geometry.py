@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pypsa_app.backend.schemas.chart_inputs import Bbox, Join
+    from pypsa_app.backend.services.charts.bind import Bound
 
 MAX_VERTICES = 100_000
 _PIXELS = 1000
@@ -208,16 +209,12 @@ class GeometrySource:
     """Vector features of an input file, drawn as polygons, points or lines."""
 
     name: Final = "geometry"
+    binds: Final = "files"
 
-    def render(
-        self,
-        definition: GeometryChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],
-    ) -> ChartPayload:
+    def render(self, definition: GeometryChart, bound: Bound) -> ChartPayload:
         """Read, join, clip, thin and simplify the bound features."""
         query = definition.query
-        resolved = dict(zip(network_ids, records, strict=True))
+        resolved = bound.locals
         path = local_path(resolved, definition.files[0])
         features = read_vector(path, lon=query.lon, lat=query.lat, wkt=query.wkt)
         features = features[~features.geometry.is_empty & features.geometry.notna()]

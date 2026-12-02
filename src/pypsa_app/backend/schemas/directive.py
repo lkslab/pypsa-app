@@ -12,8 +12,6 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.schemas.charts import is_file_bound
-
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from uuid import UUID
@@ -170,10 +168,11 @@ def chart_directive(
         "source": definition.source,
         "form": definition.form,
     }
-    if is_file_bound(definition):
-        attrs["files"] = _json(definition.files)
+    files = getattr(definition, "files", None)
+    if files:
+        attrs["files"] = _json(files)
     else:
-        attrs["networks"] = _json(definition.networks)
+        attrs["networks"] = _json(getattr(definition, "networks", []))
     query = definition.query.model_dump(mode="json", exclude_unset=True)
     if query:
         attrs["query"] = _json(query)

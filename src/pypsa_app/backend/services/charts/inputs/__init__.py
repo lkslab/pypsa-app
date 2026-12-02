@@ -1,1 +1,1 @@
-"""Readers and the window shared by the file-bound chart sources."""
+"""The file-bound chart sources, their readers, window and describe."""

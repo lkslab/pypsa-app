@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.schemas.charts import is_file_bound
 from pypsa_app.backend.services.charts.currency import letter_currency, letter_notes
+from pypsa_app.backend.services.charts.inputs import geometry, grid, table
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
@@ -13,19 +13,14 @@ from pypsa_app.backend.services.charts.sources import (
     conversion_graph,
     cost_treemap,
     dispatch,
-    geometry,
-    grid,
     sankey,
     statistics,
-    table,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
-
     from pypsa_app.backend.schemas.charts import ChartDefinition, ChartPayload
-    from pypsa_app.backend.services.charts.source import ChartSource
+    from pypsa_app.backend.services.charts.bind import Bound
+    from pypsa_app.backend.services.charts.source import Binds, ChartSource
 
 _BUILTIN: tuple[ChartSource[Any], ...] = (
     statistics.SOURCE,
@@ -44,15 +39,18 @@ _BUILTIN: tuple[ChartSource[Any], ...] = (
 SOURCES: dict[str, ChartSource[Any]] = {source.name: source for source in _BUILTIN}
 
 
-def render_definition(
-    definition: ChartDefinition,
-    records: Sequence[Path],
-    network_ids: Sequence[str],
-) -> ChartPayload:
-    """Draw the validated `definition` over `records`, aligned with `network_ids`."""
-    payload = SOURCES[definition.source].render(definition, records, network_ids)
-    if is_file_bound(definition):
+def binding_of(definition: ChartDefinition) -> Binds:
+    """What the definition's source binds: network records or run files."""
+    return SOURCES[definition.source].binds
+
+
+def render_definition(definition: ChartDefinition, bound: Bound) -> ChartPayload:
+    """Draw the validated `definition` over `bound`."""
+    source = SOURCES[definition.source]
+    payload = source.render(definition, bound)
+    if source.binds != "records":
         return payload
+    records = list(bound.locals.values())
     return payload.model_copy(
         update={
             "unit": letter_currency(payload.unit, records),

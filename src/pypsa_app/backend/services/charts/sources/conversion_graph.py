@@ -39,8 +39,9 @@ from pypsa_app.backend.services.charts.sources.sector_layout import (
 from recordstats import open_record
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
+
+    from pypsa_app.backend.services.charts.bind import Bound
 
 _EFFICIENCIES = ("efficiency", "efficiency2", "efficiency3", "efficiency4")
 _MIN_BUS_CARRIERS = 2
@@ -380,14 +381,15 @@ class ConversionGraphSource:
     """Carrier topology of one network as a laid-out graph."""
 
     name: Final = "conversion_graph"
+    binds: Final = "records"
 
     def render(
         self,
         definition: ConversionGraphChart,  # noqa: ARG002
-        records: Sequence[Path],
-        network_ids: Sequence[str],  # noqa: ARG002
+        bound: Bound,
     ) -> ChartPayload:
         """Read the topology and lay out the graph."""
+        records = list(bound.locals.values())
         found, notes = topology(records[0])
         data, cap_notes = graph_data(found)
         names = {

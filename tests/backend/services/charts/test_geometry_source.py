@@ -10,7 +10,7 @@ import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.chart_inputs import GeometryData
-from pypsa_app.backend.services.charts.sources.geometry import (
+from pypsa_app.backend.services.charts.inputs.geometry import (
     MAX_VERTICES,
     _cap_points,
 )

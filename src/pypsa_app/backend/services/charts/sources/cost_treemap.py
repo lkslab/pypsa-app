@@ -24,10 +24,9 @@ from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.quantity import format_quantity
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
-
     import pandas as pd
+
+    from pypsa_app.backend.services.charts.bind import Bound
 
 ROOT = "system_cost"
 
@@ -67,14 +66,16 @@ class CostTreemapSource:
     """System cost of one network as a tree."""
 
     name: Final = "cost_treemap"
+    binds: Final = "records"
 
     def render(
         self,
         definition: CostTreemapChart,  # noqa: ARG002
-        records: Sequence[Path],
-        network_ids: Sequence[str],
+        bound: Bound,
     ) -> ChartPayload:
         """Compute the cost by (bus_carrier, carrier) and return it as the tree."""
+        network_ids = list(bound.locals)
+        records = list(bound.locals.values())
         frame, unit = pair_frame(
             "system_cost", ("bus_carrier", "carrier"), records, network_ids
         )

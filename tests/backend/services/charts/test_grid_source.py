@@ -15,7 +15,8 @@ from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.chart_inputs import GridData, GridQuery
 from pypsa_app.backend.schemas.charts import GridChart
 from pypsa_app.backend.services.charts.definition import parse_definition
-from pypsa_app.backend.services.charts.sources.grid import GridSource
+from pypsa_app.backend.services.charts.inputs.grid import GridSource
+from tests.backend.services.charts.helpers import bound_over
 from tests.backend.services.charts.inputs import (
     render_file_chart,
     square,
@@ -285,7 +286,9 @@ def _capped_raster(path: Path, query: dict[str, Any], max_cells: int) -> ChartPa
         {"source": "grid", "query": query, "files": [path.name]}
     )
     assert isinstance(definition, GridChart)
-    return GridSource(max_cells=max_cells).render(definition, [path], [path.name])
+    return GridSource(max_cells=max_cells).render(
+        definition, bound_over("files", {path.name: path})
+    )
 
 
 def _ramp(rows: int = 3, cols: int = 4) -> np.ndarray:

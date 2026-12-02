@@ -17,6 +17,7 @@ from pypsa_app.backend.services.charts.sources.compare_scorecard import (
 )
 from pypsa_app.backend.workdir.record import write_network_record
 from recordstats import StatisticsQuery, compute_statistics
+from tests.backend.services.charts.helpers import bound_over
 from tests.recordstats.fixtures import group_of
 from tests.recordstats.networks import solved
 from tests.recordstats.sector_networks import sector_network
@@ -38,7 +39,9 @@ def scorecard(
 ) -> ChartPayload:
     raw = {"source": "compare", "form": "scorecard", "networks": list(ids), **fields}
     definition = parse_definition(CompareChart.model_validate(raw))
-    return render_definition(definition, list(records), list(ids))
+    return render_definition(
+        definition, bound_over("records", dict(zip(ids, records, strict=True)))
+    )
 
 
 def frame(payload: ChartPayload) -> pd.DataFrame:

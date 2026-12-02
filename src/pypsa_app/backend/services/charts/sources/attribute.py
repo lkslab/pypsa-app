@@ -19,8 +19,8 @@ from recordstats import Step, open_record
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from pathlib import Path
 
+    from pypsa_app.backend.services.charts.bind import Bound
     from recordstats import RecordReader
 
 MEMBER = "member"
@@ -231,14 +231,11 @@ class AttributeSource:
     """A component attribute over members or time, as a table."""
 
     name: Final = "attribute"
+    binds: Final = "records"
 
-    def render(
-        self,
-        definition: AttributeChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],  # noqa: ARG002
-    ) -> ChartPayload:
+    def render(self, definition: AttributeChart, bound: Bound) -> ChartPayload:
         """Build the attribute frame from the one record and return it as the table."""
+        records = list(bound.locals.values())
         params, form = definition.query, definition.form
         with open_record(records[0]) as reader:
             frame, enc, unit = _attribute_frame(reader, params, form)

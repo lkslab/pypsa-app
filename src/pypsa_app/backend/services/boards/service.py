@@ -6,6 +6,7 @@ Writes need the editor role and touch only `board_entries`.
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -21,23 +22,21 @@ from pypsa_app.backend.schemas.boards import (
     PlacedEntry,
     PlaceEntry,
 )
-from pypsa_app.backend.schemas.charts import (
-    CapacityMapChart,
-    CompareChart,
-    is_file_bound,
-)
+from pypsa_app.backend.schemas.charts import CapacityMapChart, CompareChart
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.boards.compare import run_members
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
+from pypsa_app.backend.services.charts.bind import bind, bind_all
 from pypsa_app.backend.services.charts.compare_catalogue import (
     ComparedMember,
     compare_catalogue,
 )
-from pypsa_app.backend.services.charts.definition import bound_files, parse_definition
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.profile import (
     network_catalogue,
     record_profile,
 )
+from pypsa_app.backend.services.charts.registry import binding_of
 from pypsa_app.backend.services.charts.render import render_chart_response
 from pypsa_app.backend.services.networks.records import (
     network_name,
@@ -80,7 +79,7 @@ class _Resolved(NamedTuple):
     scope_id: str
     entries: list[CatalogueEntry]
     name: str
-    version: Callable[[], str]
+    own_version: Callable[[], str]
 
 
 def _resolve(
@@ -112,7 +111,7 @@ def _resolve(
             project_id,
             [],
             "Map",
-            lambda: _files_version(db, access.project, "map", project_id),
+            lambda: "",
         )
     run = _project_run(db, access.project, scope_id)
     run_id = str(run.id)
@@ -122,14 +121,23 @@ def _resolve(
             run_id,
             compare_catalogue(found),
             run_label(run),
-            lambda: _compare_version(db, access.project, run_id, [m.id for m in found]),
+            lambda: _members_version(access.project, [m.id for m in found]),
         )
     return _Resolved(
         run_id,
         [],
         run_label(run),
-        lambda: _files_version(db, access.project, "run", run_id),
+        lambda: "",
     )
+
+
+def _members_version(project: Project, member_ids: list[str]) -> str:
+    """The members' record versions, `missing` for one that is no record."""
+    seen = []
+    for member in sorted(member_ids):
+        record = optional_network(project, member)
+        seen.append((member, "missing" if record is None else record_version(record)))
+    return json.dumps(seen)
 
 
 def _project_run(db: Session, project: Project, scope_id: str) -> Run:
@@ -143,62 +151,6 @@ def _project_run(db: Session, project: Project, scope_id: str) -> Run:
         msg = f"Run {scope_id!r} not found."
         raise NotFoundError(msg)
     return run
-
-
-def _files_version(
-    db: Session, project: Project, kind: ScopeKind, scope_id: str
-) -> str:
-    """A digest over every file a board's figures read.
-
-    It also covers every network a capacity map binds.
-    """
-    rows = db.scalars(
-        select(BoardEntry).where(
-            BoardEntry.project_id == project.id,
-            BoardEntry.scope_kind == kind,
-            BoardEntry.scope_id == scope_id,
-        )
-    )
-    definitions = [
-        parse_definition(row.definition) for row in rows if row.definition is not None
-    ]
-    paths = {path for d in definitions for path in bound_files(d)}
-    states = files.peek(db, project, sorted(paths))
-    seen: list[tuple[object, ...]] = sorted(
-        (s.path, s.state, s.size, s.mtime_ns) for s in states
-    )
-    networks = {
-        n for d in definitions if isinstance(d, CapacityMapChart) for n in d.networks
-    }
-    for n in sorted(networks):
-        record = optional_network(project, n)
-        seen.append((n, None if record is None else record_version(record)))
-    return hashlib.sha256(repr(seen).encode()).hexdigest()
-
-
-def _compare_version(
-    db: Session, project: Project, run_id: str, member_ids: list[str]
-) -> str:
-    """A digest over the member versions and the networks compare definitions bind."""
-    rows = db.scalars(
-        select(BoardEntry).where(
-            BoardEntry.project_id == project.id,
-            BoardEntry.scope_kind == "compare",
-            BoardEntry.scope_id == run_id,
-        )
-    )
-    ids = set(member_ids)
-    for row in rows:
-        if row.definition is not None:
-            definition = parse_definition(row.definition)
-            if isinstance(definition, CompareChart):
-                ids.update(definition.networks)
-    seen = []
-    for network in sorted(ids):
-        record = optional_network(project, network)
-        version = "missing" if record is None else record_version(record)
-        seen.append((network, version))
-    return hashlib.sha256(repr(seen).encode()).hexdigest()
 
 
 class _Scope:
@@ -219,7 +171,8 @@ class _Scope:
         self.scope_id = resolved.scope_id
         self.entries: list[CatalogueEntry] = resolved.entries
         self.name = resolved.name
-        self.version = resolved.version
+        self.own_version = resolved.own_version
+        self.project = access.project
         self.catalogue = {e.slug: e for e in self.entries if e.definition is not None}
 
     def rows(self) -> list[BoardEntry]:
@@ -255,8 +208,24 @@ class _Scope:
         self.db.flush()
         return row
 
+    def version(self, rows: list[BoardEntry]) -> str:
+        """The scope's own version and each placed entry's bound version."""
+        placed = {
+            str(row.id): parse_definition(row.definition)
+            for row in rows
+            if row.definition is not None
+        }
+        bounds = bind_all(self.db, self.project, list(placed.values()))
+        entries = sorted(
+            [row_id, "unbound" if bound is None else bound.version]
+            for row_id, bound in zip(placed, bounds, strict=True)
+        )
+        payload = json.dumps([self.own_version(), entries])
+        return hashlib.sha256(payload.encode()).hexdigest()
+
     def board(self) -> Board:
-        figures, hidden = merge(self.entries, self.rows())
+        rows = self.rows()
+        figures, hidden = merge(self.entries, rows)
         skipped = sorted(
             (e for e in self.entries if e.skipped is not None),
             key=lambda e: e.skipped != "UNSOLVED",
@@ -265,7 +234,7 @@ class _Scope:
             scope_kind=self.kind,
             scope_id=self.scope_id,
             name=self.name,
-            version=self.version(),
+            version=self.version(rows),
             figures=figures,
             hidden=hidden,
             skipped=skipped,
@@ -301,14 +270,14 @@ def _placed(figure: BoardFigure, *, existing: bool) -> PlacedEntry:
 def _check_network_item(
     scope: _Scope, access: Access, index: int, item: PlaceDefinition
 ) -> None:
-    if is_file_bound(item.definition):
+    if binding_of(item.definition) != "records":
         msg = (
             f"Item {index} is file-bound; a network board draws network charts. "
             "Place input figures with run= on the run's board."
         )
         raise UnprocessableError(msg)
-    render_chart_response(access.project, item.definition)
-    if scope.scope_id not in item.definition.networks:
+    render_chart_response(scope.db, access.project, item.definition)
+    if scope.scope_id not in bind(scope.db, access.project, item.definition).paths:
         msg = f"Item {index} does not draw the network {scope.scope_id!r}."
         raise UnprocessableError(msg)
 
@@ -317,11 +286,11 @@ def _check_run_item(
     scope: _Scope, access: Access, index: int, item: PlaceDefinition
 ) -> None:
     """A run board takes only file-bound figures whose files the project has."""
-    if not is_file_bound(item.definition):
+    if binding_of(item.definition) != "files":
         msg = f"Item {index} is network-bound; a run board takes file-bound charts."
         raise UnprocessableError(msg)
-    paths = bound_files(item.definition)
-    for state in files.peek(scope.db, access.project, paths):
+    paths = bind(scope.db, access.project, item.definition).paths
+    for state in files.peek(scope.db, access.project, list(paths)):
         if state.state == "missing":
             msg = f"Item {index}: the project has no file {state.path!r}."
             raise NotFoundError(msg)
@@ -337,9 +306,12 @@ def _check_map_item(
     definition = item.definition
     if isinstance(definition, CapacityMapChart):
         require_network(access.project, definition.networks[0])
-        render_chart_response(access.project, definition)
+        render_chart_response(scope.db, access.project, definition)
         return
-    if not is_file_bound(definition) or definition.source not in {"grid", "geometry"}:
+    if binding_of(definition) != "files" or definition.source not in {
+        "grid",
+        "geometry",
+    }:
         msg = (
             f"Item {index} is not a map layer; a map board takes only grid and "
             "geometry charts of input files and capacity maps, not tables or other "
@@ -349,7 +321,9 @@ def _check_map_item(
     _check_run_item(scope, access, index, item)
 
 
-def _check_compare_item(access: Access, index: int, item: PlaceDefinition) -> None:
+def _check_compare_item(
+    scope: _Scope, access: Access, index: int, item: PlaceDefinition
+) -> None:
     """A compare board takes compare-source charts over solved records."""
     definition = item.definition
     if not isinstance(definition, CompareChart):
@@ -360,7 +334,7 @@ def _check_compare_item(access: Access, index: int, item: PlaceDefinition) -> No
         if not record_profile(record).solved:
             msg = f"Item {index}: the network {network!r} is not solved."
             raise UnprocessableError(msg)
-    render_chart_response(access.project, definition)
+    render_chart_response(scope.db, access.project, definition)
 
 
 def _check_entry(scope: _Scope, index: int, item: PlaceEntry) -> None:
@@ -393,7 +367,7 @@ def _validate(scope: _Scope, access: Access, items: list[PlaceItem]) -> None:
         if scope.kind == "map":
             _check_map_item(scope, access, index, item)
         elif scope.kind == "compare":
-            _check_compare_item(access, index, item)
+            _check_compare_item(scope, access, index, item)
         elif scope.kind == "run":
             _check_run_item(scope, access, index, item)
         else:

@@ -26,12 +26,12 @@ from pypsa_app.backend.services.charts.inputs.readers import (
 from pypsa_app.backend.services.charts.limits import require_within_row_limit
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
     import xarray as xr
 
     from pypsa_app.backend.schemas.chart_inputs import TableQuery
+    from pypsa_app.backend.services.charts.bind import Bound
 
 
 def _columns(frame: pd.DataFrame) -> str:
@@ -111,21 +111,15 @@ class TableSource:
     """A file's table columns as bars, lines, areas or a heatmap."""
 
     name: Final = "table"
+    binds: Final = "files"
 
-    def render(
-        self,
-        definition: TableChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],
-    ) -> ChartPayload:
+    def render(self, definition: TableChart, bound: Bound) -> ChartPayload:
         """Read, reduce, filter and aggregate the bound file into a table."""
         query, facet = definition.query, definition.facet
         if definition.form == "heatmap" and query.series is None:
             msg = "a heatmap needs a series: name the column on its rows"
             raise UnprocessableError(msg)
-        path = local_path(
-            dict(zip(network_ids, records, strict=True)), definition.files[0]
-        )
+        path = local_path(bound.locals, definition.files[0])
         if query.variable is not None and path.suffix.lower() not in NETCDF:
             msg = "`variable` names a NetCDF variable; a CSV plots its `value` column"
             raise UnprocessableError(msg)

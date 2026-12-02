@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pypsa_app.backend.schemas.charts import DispatchQuery
+    from pypsa_app.backend.services.charts.bind import Bound
     from recordstats import RecordReader, SnapshotWindow
 
 Form = Literal["storage", "generator"]
@@ -357,14 +358,11 @@ class DispatchSource:
     """One carrier's dispatch, read through `recordstats`."""
 
     name: Final = "dispatch"
+    binds: Final = "records"
 
-    def render(
-        self,
-        definition: DispatchChart,
-        records: Sequence[Path],
-        network_ids: Sequence[str],  # noqa: ARG002
-    ) -> ChartPayload:
+    def render(self, definition: DispatchChart, bound: Bound) -> ChartPayload:
         """Resolve the carrier and read its dispatch."""
+        records = list(bound.locals.values())
         with open_record(records[0]) as reader:
             return _chart_payload(
                 reader, records[:1], definition.query, definition.form

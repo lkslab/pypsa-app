@@ -4,6 +4,7 @@ order, the relative modes, the notes and the payload fields.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -12,11 +13,16 @@ import pytest
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import ChartPayload, CompareChart
 from pypsa_app.backend.services.charts.definition import parse_definition
-from pypsa_app.backend.services.charts.registry import SOURCES, render_definition
+from pypsa_app.backend.services.charts.registry import (
+    SOURCES,
+    binding_of,
+    render_definition,
+)
 from pypsa_app.backend.services.charts.render import chart_lint
 from pypsa_app.backend.services.charts.sectors import SECTORS
 from pypsa_app.backend.services.charts.sources.compare import waterfall_crosses_zero
 from pypsa_app.backend.workdir.record import convert_to_record
+from tests.backend.services.charts.helpers import bound_over
 from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
@@ -31,7 +37,9 @@ pytestmark = group_of("scenarios")
 def render(ids: Sequence[str], records: Sequence[Path], **fields: Any) -> ChartPayload:
     raw = {"source": "compare", "networks": list(ids), **fields}
     definition = parse_definition(CompareChart.model_validate(raw))
-    return render_definition(definition, list(records), list(ids))
+    return render_definition(
+        definition, bound_over("records", dict(zip(ids, records, strict=True)))
+    )
 
 
 def frame(payload: ChartPayload) -> pd.DataFrame:
@@ -454,7 +462,9 @@ def test_the_lint_names_the_members_the_reference_and_a_refused_form(
         "query": {"relative": "percent_change"},
     }
     definition = parse_definition(raw)
-    payload = render_definition(definition, list(f.records), list(f.networks))
+    payload = render_definition(
+        definition, bound_over("records", dict(zip(f.networks, f.records, strict=True)))
+    )
     lint = chart_lint(definition, payload)
     [note] = [n for n in lint.notes if n.startswith("compare: ")]
     prefix = f"compare: {len(f.networks)} members, reference {f.networks[0]}; "
@@ -471,3 +481,10 @@ def test_the_scorecard_refuses_a_query_it_ignores(
     query = {field: value.get(field, True if field == "storage" else "AC")}
     with pytest.raises(UnprocessableError, match="reads fixed indicators"):
         render(f.networks, f.records, form="scorecard", query=query)
+
+
+@pytest.mark.parametrize("name", list(SOURCES))
+def test_binding_of_follows_the_source(name: str) -> None:
+    definition: Any = SimpleNamespace(source=name)
+    expected = "files" if name in {"grid", "geometry", "table"} else "records"
+    assert binding_of(definition) == expected

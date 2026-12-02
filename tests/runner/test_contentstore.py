@@ -9,7 +9,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from runner.contentstore import BUSY, DirectoryStore, Fill, is_digest
+from runner.contentstore import (
+    BUSY,
+    DirectoryStore,
+    Fill,
+    is_digest,
+    stream_digest,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -140,3 +146,27 @@ def test_begin_without_waiting_answers_busy_while_another_holds_the_claim(store)
     again = store.begin(HELLO, wait=False)
     assert isinstance(again, Fill)
     again.close()
+
+
+def test_stream_digest_matches_sha256_across_chunks(tmp_path: Path) -> None:
+    data = b"x" * ((1 << 20) * 2 + 7)
+    with _src(tmp_path, data).open("rb") as f:
+        assert stream_digest(f) == hashlib.sha256(data).hexdigest()
+
+
+def test_stream_digest_passes_bytes_to_sink_unchanged(tmp_path: Path) -> None:
+    data = bytes(range(256)) * 9000
+    got = bytearray()
+    with _src(tmp_path, data).open("rb") as f:
+        digest = stream_digest(f, got.extend)
+    assert bytes(got) == data
+    assert digest == hashlib.sha256(data).hexdigest()
+
+
+def test_put_copy_stores_same_bytes_and_digest(
+    store: DirectoryStore, tmp_path: Path
+) -> None:
+    data = b"payload" * 1000
+    digest = store.put(_src(tmp_path, data))
+    assert digest == hashlib.sha256(data).hexdigest()
+    assert store.local_path(digest).read_bytes() == data

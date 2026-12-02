@@ -13,6 +13,7 @@ from pypsa_app.backend.services.charts.catalogue import ENTRIES, catalogue
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.registry import render_definition
+from tests.backend.services.charts.helpers import bound_over
 from tests.recordstats.fixtures import group_of
 from tests.support.catalogue import MONDAY, bus, make
 
@@ -228,7 +229,7 @@ def test_every_drawn_definition_renders(
         if entry.definition is None:
             continue
         definition = parse_definition(entry.definition.model_dump(mode="json"))
-        render_definition(definition, [member.record], [member.id])
+        render_definition(definition, bound_over("records", {member.id: member.record}))
 
 
 def test_dispatch_slugs_sit_before_the_capacity_map() -> None:

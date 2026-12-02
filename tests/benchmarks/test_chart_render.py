@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend.services.charts import cache as chart_cache
+from pypsa_app.backend.services.charts.bind import Bound
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.render import render_cached
 from pypsa_app.backend.services.charts.sources import statistics as statistics_source
@@ -52,8 +53,13 @@ def _definition(case: BenchCase, ids: list[str]) -> ChartDefinition:
     return parse_definition(raw)
 
 
+def _cached(definition: ChartDefinition, records: list[Path], ids: list[str]) -> Any:
+    bound = Bound("records", tuple(ids), "bench", dict(zip(ids, records, strict=True)))
+    return render_cached(definition, bound)
+
+
 def _render(case: BenchCase, path: Path) -> Any:
-    return render_cached(_definition(case, ["bench"]), [path], ["bench"])
+    return _cached(_definition(case, ["bench"]), [path], ["bench"])
 
 
 @pytest.mark.parametrize("case", BENCH_CASES, ids=lambda c: c.name)
@@ -77,7 +83,7 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
     check_budget(
         measure(
             f"multi.statistics_bar.{k}.{scale}",
-            lambda: render_cached(_definition(_MULTI, ids), [path] * k, ids),
+            lambda: _cached(_definition(_MULTI, ids), [path] * k, ids),
             setup=chart_cache.lru.reset,
             repeat=_REPEAT[scale],
         )
@@ -86,7 +92,7 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
 
 def _facet_render(k: int, path: Path) -> Any:
     ids = [f"net{i}" for i in range(k)]
-    return render_cached(_definition(_FACET, ids), [path] * k, ids)
+    return _cached(_definition(_FACET, ids), [path] * k, ids)
 
 
 @pytest.mark.parametrize("k", FACET_KS)
