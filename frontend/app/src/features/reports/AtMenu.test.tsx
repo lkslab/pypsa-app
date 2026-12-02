@@ -90,6 +90,7 @@ const RUN_CO2: RunResponse = {
   cancelling: false,
   monitored: false,
   keep: [],
+  work: { up_to_date: false, jobs_computed: 0, cache_hits: 0 },
 }
 
 const RUN_OTHER: RunResponse = {

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import boto3
 import pytest
 import requests
+from botocore.exceptions import ClientError
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from moto import mock_aws
@@ -24,6 +26,7 @@ from pypsa_app.backend.models.base import utcnow
 from pypsa_app.backend.services.runs.tokens import mint_run_token
 from pypsa_app.backend.services.store import access
 from tests.support.settings import settings_override
+from tests.support.users import anonymous
 
 NAME = "store"
 
@@ -257,6 +260,69 @@ def test_conflicting_rewrite_is_409_and_identical_is_not_written(
     assert client.get(url).json()["files"] == [_file(a, sa)]
 
 
+def test_pointer_write_leaves_an_index_object(
+    client: TestClient, bkt: Bucket, auth: dict[str, str], run: Run
+) -> None:
+    a, sa = _put_blob(bkt, b"a")
+    b, sb = _put_blob(bkt, b"bb")
+    files = [_file(a, sa, "x/a.txt"), _file(b, sb, "b.txt")]
+
+    put = client.put("/store/pointers/tree", json={"files": files}, headers=auth)
+
+    assert put.status_code == 200
+    raw = bkt.get_bytes("index/pointers/public/tree.json")
+    assert raw is not None
+    doc = json.loads(raw)
+    assert doc["run_id"] == str(run.id)
+    assert doc["created_at"]
+    assert sorted(doc["files"], key=lambda f: f["path"]) == sorted(
+        files, key=lambda f: f["path"]
+    )
+
+
+def test_identical_rewrite_leaves_the_index_unchanged(
+    client: TestClient, bkt: Bucket, auth: dict[str, str]
+) -> None:
+    a, sa = _put_blob(bkt, b"a")
+    url = "/store/pointers/k.nc"
+    body = {"files": [_file(a, sa)]}
+    client.put(url, json=body, headers=auth)
+    key = "index/pointers/public/k.nc.json"
+    before = boto3.client("s3", region_name="us-east-1").head_object(
+        Bucket=NAME, Key=key
+    )
+
+    again = client.put(url, json=body, headers=auth)
+
+    after = boto3.client("s3", region_name="us-east-1").head_object(
+        Bucket=NAME, Key=key
+    )
+    assert again.json() == {"written": False}
+    assert after["ETag"] == before["ETag"]
+    assert after["LastModified"] == before["LastModified"]
+
+
+def test_bucket_failure_on_the_index_rolls_back_with_503(
+    client: TestClient,
+    bkt: Bucket,
+    auth: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a, sa = _put_blob(bkt, b"a")
+
+    def boom(**_: object) -> None:
+        raise ClientError({"Error": {"Code": "500"}}, "PutObject")
+
+    monkeypatch.setattr(bkt._client, "put_object", boom)
+
+    put = client.put(
+        "/store/pointers/k.nc", json={"files": [_file(a, sa)]}, headers=auth
+    )
+
+    assert put.status_code == 503
+    assert client.get("/store/pointers/k.nc").status_code == 404
+
+
 def test_object_redirects_for_a_named_hash_without_a_credential(
     client: TestClient, bkt: Bucket, auth: dict[str, str]
 ) -> None:
@@ -284,7 +350,8 @@ def test_upload_present(client: TestClient, bkt: Bucket, auth: dict[str, str]) -
     assert r.json() == {"state": "present"}
 
 
-def test_upload_needs_a_token(client: TestClient) -> None:
+def test_upload_needs_a_token(app: FastAPI, client: TestClient) -> None:
+    anonymous(app)
     r = client.post("/store/uploads", json={"hash": "a" * 64, "size": 1})
     assert r.status_code == 401
 
@@ -304,16 +371,185 @@ def test_upload_single_signs_the_checksum(
     assert "x-amz-checksum-sha256" in query["X-Amz-SignedHeaders"][0].split(";")
 
 
-def test_upload_over_the_cap_is_422(client: TestClient, auth: dict[str, str]) -> None:
+PART = 10
+
+
+@pytest.fixture
+def small_parts(client: TestClient, auth: dict[str, str]) -> None:
     settings_override(
         mode="server",
         database_url="postgresql://x/y",
         redis_url="redis://localhost:6379/0",
-        store_max_blob_size=10,
+        store_part_size=PART,
     )
+
+
+def _put_parts(
+    client: TestClient, auth: dict[str, str], data: bytes, *, skip: int | None = None
+) -> tuple[str, list[str]]:
+    """Negotiate and upload the parts of `data`, leaving out part `skip`."""
+    digest = hashlib.sha256(data).hexdigest()
+    pieces = [data[i : i + PART] for i in range(0, len(data), PART)]
+    hashes = [hashlib.sha256(p).hexdigest() for p in pieces]
+    r = client.post(
+        "/store/uploads/parts",
+        json={"hash": digest, "size": len(data), "parts": hashes},
+        headers=auth,
+    )
+    assert r.status_code == 200
+    for i, (url, piece, h) in enumerate(zip(r.json()["urls"], pieces, hashes)):
+        if url is None or i == skip:
+            continue
+        checksum = base64.b64encode(bytes.fromhex(h)).decode()
+        put = requests.put(
+            url, data=piece, headers={"x-amz-checksum-sha256": checksum}, timeout=30
+        )
+        assert put.status_code == 200
+    return digest, hashes
+
+
+def _complete(
+    client: TestClient, auth: dict[str, str], digest: str, size: int, parts: list[str]
+) -> requests.Response:
+    return client.post(
+        "/store/uploads/complete",
+        json={"hash": digest, "size": size, "parts": parts},
+        headers=auth,
+    )
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_upload_over_the_part_size_negotiates_chunked(
+    client: TestClient, auth: dict[str, str]
+) -> None:
     r = client.post("/store/uploads", json={"hash": "c" * 64, "size": 11}, headers=auth)
+    assert r.status_code == 200
+    assert r.json() == {"state": "chunked", "part_size": PART}
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_wrong_part_count_is_422(client: TestClient, auth: dict[str, str]) -> None:
+    r = client.post(
+        "/store/uploads/parts",
+        json={"hash": "c" * 64, "size": 25, "parts": ["a" * 64, "b" * 64]},
+        headers=auth,
+    )
     assert r.status_code == 422
-    assert "larger than the shared store accepts" in r.text
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_completion_with_a_missing_part_is_422(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    data = bytes(range(25))
+    digest, hashes = _put_parts(client, auth, data, skip=1)
+    assert _complete(client, auth, digest, len(data), hashes).status_code == 422
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_completion_with_a_short_middle_part_is_422(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    # The middle part is short, so the sizes sum right but the blob is not chunked.
+    pieces = [b"a" * 10, b"b" * 5, b"c" * 10]
+    hashes = [hashlib.sha256(p).hexdigest() for p in pieces]
+    digest = hashlib.sha256(b"".join(pieces)).hexdigest()
+    r = client.post(
+        "/store/uploads/parts",
+        json={"hash": digest, "size": 25, "parts": hashes},
+        headers=auth,
+    )
+    for url, piece, h in zip(r.json()["urls"], pieces, hashes):
+        checksum = base64.b64encode(bytes.fromhex(h)).decode()
+        requests.put(
+            url, data=piece, headers={"x-amz-checksum-sha256": checksum}, timeout=30
+        )
+    assert _complete(client, auth, digest, 25, hashes).status_code == 422
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_completion_with_parts_of_other_bytes_is_422(
+    client: TestClient, auth: dict[str, str], bkt: Bucket
+) -> None:
+    claimed = hashlib.sha256(bytes(range(25))).hexdigest()
+    _, other = _put_parts(client, auth, bytes(range(1, 26)))
+
+    done = _complete(client, auth, claimed, 25, other)
+    again = client.post(
+        "/store/uploads", json={"hash": claimed, "size": 25}, headers=auth
+    )
+
+    assert done.status_code == 422
+    assert bkt.chunk_list(claimed) is None
+    assert again.json() == {"state": "chunked", "part_size": PART}
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_completed_chunked_blob_is_present_and_streams(
+    client: TestClient, auth: dict[str, str], db: Session, bkt: Bucket
+) -> None:
+    data = bytes(range(25))
+    digest, hashes = _put_parts(client, auth, data)
+
+    done = _complete(client, auth, digest, len(data), hashes)
+    again = client.post(
+        "/store/uploads", json={"hash": digest, "size": len(data)}, headers=auth
+    )
+    reparts = client.post(
+        "/store/uploads/parts",
+        json={"hash": digest, "size": len(data), "parts": hashes},
+        headers=auth,
+    )
+
+    assert done.json() == {"state": "present"}
+    assert again.json() == {"state": "present"}
+    assert reparts.json() == {"urls": [None, None, None]}
+    _publish(client, auth, digest, len(data))
+    got = client.get(f"/store/objects/{digest}")
+    assert got.status_code == 200
+    assert got.content == data
+    assert got.headers["content-length"] == str(len(data))
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_completing_over_an_existing_chunked_blob_keeps_its_chunk_list(
+    client: TestClient, auth: dict[str, str], bkt: Bucket
+) -> None:
+    data = bytes(range(25))
+    digest, hashes = _put_parts(client, auth, data)
+    assert _complete(client, auth, digest, len(data), hashes).status_code == 200
+    before = bkt.chunk_list(digest)
+
+    _, other = _put_parts(client, auth, bytes(range(1, 26)))
+    done = _complete(client, auth, digest, len(data), other)
+
+    assert done.json() == {"state": "present"}
+    assert bkt.chunk_list(digest) == before
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_chunked_blob_with_a_missing_part_is_404(
+    client: TestClient, auth: dict[str, str], bkt: Bucket
+) -> None:
+    data = bytes(range(25))
+    digest, hashes = _put_parts(client, auth, data)
+    _complete(client, auth, digest, len(data), hashes)
+    _publish(client, auth, digest, len(data))
+    bkt.delete(hashes[1])
+
+    assert client.get(f"/store/objects/{digest}").status_code == 404
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_parts_for_a_single_part_size_are_422(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    r = client.post(
+        "/store/uploads/parts",
+        json={"hash": "c" * 64, "size": PART, "parts": ["a" * 64]},
+        headers=auth,
+    )
+    assert r.status_code == 422
 
 
 def test_single_put_with_the_checksum_lands_and_completes(

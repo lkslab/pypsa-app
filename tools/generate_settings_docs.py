@@ -30,6 +30,10 @@ SERVER_TEMPLATE: dict[str, str] = {
     "data_dir": "/var/lib/pypsa-app",
     "database_url": "postgresql://pypsa_app:changeme@localhost:5432/pypsa_app",
     "redis_url": "redis://localhost:6379/0",
+    "store_bucket_endpoint": "http://localhost:3900",
+    "store_bucket_name": "pypsa-app",
+    "store_bucket_access_key_id": "changeme",
+    "store_bucket_secret_access_key": "changeme",
 }
 
 DOCKER_VARS = """

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Protocol
 
@@ -29,7 +30,7 @@ from pypsa_app.backend.process_state import Holder
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.git import ls_files
 from pypsa_app.backend.workdir.layout import escape_pattern
-from pypsa_app.backend.workdir.manifest import store_links
+from pypsa_app.backend.workdir.manifest import link_hash, read_manifest, store_links
 from pypsa_app.backend.workdir.paths import read_project_identity
 from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from pypsa_app.backend.workflows.profile import profile_for_project
@@ -230,9 +231,22 @@ def mirror_rules(workdir: str) -> MirrorRules:
     return MirrorRules(retrieved_roots=roots, ignored_paths=tuple(ignored))
 
 
-def store_link_patterns(workdir: str) -> list[str]:
-    """The workdir's store links as root-anchored rsync patterns."""
-    return [f"/{escape_pattern(path)}" for path in store_links(Path(workdir))]
+def store_link_patterns(workdir: str, *, filled_only: bool = False) -> list[str]:
+    """The workdir's store links as root-anchored rsync patterns.
+
+    With `filled_only`, only the links the manifest names with the link's own hash,
+    the fill links; every other link is hub-authored and pushed as content.
+    """
+    root = Path(workdir)
+    paths = store_links(root)
+    if filled_only:
+        named = {e.path: e.hash for e in read_manifest(root).entries}
+        paths = [
+            p
+            for p in paths
+            if (h := link_hash(root / p)) is not None and named.get(p) == h
+        ]
+    return [f"/{escape_pattern(path)}" for path in paths]
 
 
 def slurm_transport(spec: SlurmSshBackendSpec) -> SlurmSshTransport:
@@ -259,6 +273,7 @@ def slurm_transport(spec: SlurmSshBackendSpec) -> SlurmSshTransport:
         rules=mirror_rules,
         roots=retrieved_roots,
         links=store_link_patterns,
+        push_links=partial(store_link_patterns, filled_only=True),
         # Converted records are hub-side state at any depth, rebuilt on pull.
         sync_excludes=(f"*{RECORD_SUFFIX}/",),
     )

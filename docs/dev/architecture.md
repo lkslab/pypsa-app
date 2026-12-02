@@ -157,6 +157,9 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   9. `store`
 - Ignored imports:
   - `pypsa_app.backend.services.charts.inputs.resolve -> pypsa_app.backend.services.projects.workdir`
+  - `pypsa_app.backend.services.networks.reconcile -> pypsa_app.backend.services.projects.publish`
+  - `pypsa_app.backend.services.networks.records -> pypsa_app.backend.services.projects.publish`
+  - `pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.publish`
 
 ## Rules
 
@@ -203,7 +206,7 @@ PyPSA App
 - `errors.py`: The nine error kinds every client-facing refusal is expressed through.
 - `infrastructure.py`: Server-mode infrastructure check, shared by the api boot and the worker.
 - `inloop.py`: The in-loop job contract and `drive`, which runs and settles one job.
-- `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
+- `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, fail, snooze, done, cancel, pruning.
 - `jobs_nudge.py`: Wakeup hints for the worker loop, sent when a commit enqueues a job.
 - `liveness.py`: Which api instances are alive: registration and heartbeat.
 - `main.py`: The ASGI application factory.
@@ -339,7 +342,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `projects.py`: Projects and their members.
 - `reports.py`: Reports.
 - `runs.py`: Runs, their snakemake jobs and the compute backends they target.
-- `store.py`: The shared content store's pointer table.
+- `store.py`: The shared content store: pointers, snapshot headers and publish requests.
 - `study.py`: Agent studies and the runs that settle them.
 
 ### src/pypsa_app/backend/observability
@@ -567,6 +570,7 @@ Project lifecycle: listing, creation, deletion, membership, workflow and the loc
 - `local.py`: The local-mode doors: adopt a directory or open one network file as a project.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
 - `project.py`: Project creation, update and the response shapes a route returns.
+- `publish.py`: The hub as a publishing site: request rows, an in-process store, one publish.
 - `workdir.py`: A project's workdir over HTTP: the listing, one file, and an upload.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
@@ -616,7 +620,9 @@ The protocol's vocabulary is runner's own pydantic models (`JobCreate`, `JobStat
 The shared content store: pointers into the bucket and upload negotiation.
 
 - `access.py`: The bucket as the store services see it.
+- `index.py`: Index objects the hub writes into the bucket next to the database rows.
 - `pointers.py`: Store pointers: the name to blob mapping behind the plugin's lookups.
+- `snapshots.py`: Snapshots: versioned file sets of a project's workdir, held as pointer rows.
 - `uploads.py`: Upload negotiation: presigned PUTs bound to the claimed sha256.
 
 ### src/pypsa_app/backend/services/study
@@ -668,7 +674,7 @@ A git-excluded `.pypsa-app/` inside the workdir holds `.pypsa-app/project.json` 
 - `git.py`: Read-only git access to a project's workflow clone.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.
 - `layout.py`: The workflow's declared layout: a root ``workdir-layout.yaml`` (``pull``, ``keep``).
-- `manifest.py`: The per-project manifest of backend-only files and the list of store links.
+- `manifest.py`: The per-project manifest of backend-only files and the walk for store links.
 - `networks.py`: Records and the sources they convert from, as the workdir holds them.
 - `paths.py`: The project root, the app-owned dir and the files the app keeps under it.
 - `record.py`: The app's write-side door to `datarecord`.
@@ -708,6 +714,7 @@ A job kind counts under the cap of its carrier, the capacity it rides on.
 - `clone.py`: The `clone` job entry: one project's workflow clone, settled on the project row.
 - `delivery.py`: The `delivery` job: the in-loop runner that wakes a session on its monitors.
 - `fill.py`: The `fill` job entry: one fills row run through the fetch engine.
+- `publish.py`: The `publish` job entry: snapshot a project until no request is left.
 - `reconcile.py`: The `reconcile` job entry: one project's network lifecycle pass.
 - `run.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `settle.py`: The body of a claimed ``settle`` job, writing a study run's verdict.
@@ -786,6 +793,19 @@ Only this process holds `/dev/kvm`.
 The standalone logger plugin's source files, as package data.
 
 `runner.events` imports the package's `events.py`, which runs the handler `__init__`, so `snakemake-interface-logger-plugins` is a core dependency. Snakemake itself loads the deployed copy under the workflow's pixi environment, as a package because `snakemake_interface_common` skips flat modules on `PYTHONPATH`.
+
+### src/runner/plugin/pypsa_app_snapshot
+
+Walk, publish and materialise a project's workdir as a versioned snapshot.
+
+Standard library only, so it can ship beside the plugins. Do not import `pypsa_app` or `runner` here; modules import each other relatively.
+
+- `client.py`: The store contract of the snapshot library and its HTTP implementation.
+- `gitbundle.py`: The workdir's git state as one bundle, and its restoration from one.
+- `materialise.py`: Rebuild a workdir from a snapshot, linking blobs into a shared tier.
+- `publish.py`: Publish a workdir as the next snapshot version.
+- `rules.py`: Which paths a snapshot leaves out and which materialise copies rather than links.
+- `walk.py`: List a workdir as snapshot rows, rehashing only what changed since the last walk.
 
 ### src/runner/plugin/snakemake_logger_plugin_pypsa_app
 

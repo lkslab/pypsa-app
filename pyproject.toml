@@ -458,9 +458,14 @@ name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
 layers = ["agent", "study", "projects", "reports", "charts | execution", "map | networks", "runs", "monitor_subjects | llm", "store"]
-# File-bound charts read their input files through the files door.
+# File-bound charts read their input files through the files door. Network uploads
+# and deletes ask the project's publish site for a snapshot, and a run create
+# rebuilds a cold workdir from its snapshot.
 ignore_imports = [
     "pypsa_app.backend.services.charts.inputs.resolve -> pypsa_app.backend.services.projects.workdir",
+    "pypsa_app.backend.services.networks.reconcile -> pypsa_app.backend.services.projects.publish",
+    "pypsa_app.backend.services.networks.records -> pypsa_app.backend.services.projects.publish",
+    "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.publish",
 ]
 
 [tool.ruff]
@@ -550,6 +555,7 @@ ignore = [
 # Relative imports are the only form that resolves both in-repo and deployed.
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
 "src/runner/plugin/snakemake_storage_plugin_pypsa_app/*.py" = ['TID252']
+"src/runner/plugin/pypsa_app_snapshot/*.py" = ['TID252'] # standalone, imports itself relatively
 "src/recordstats/**" = ['TID251'] # lifts the datarecord ban
 "src/pypsa_app/backend/workdir/record.py" = ['TID251'] # lifts the datarecord ban
 "src/pypsa_app/backend/workdir/git.py" = ['TID251'] # lifts the run_git ban

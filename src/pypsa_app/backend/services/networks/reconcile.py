@@ -31,6 +31,7 @@ from pypsa_app.backend.services.networks.verdicts import (
     read_verdicts,
     set_verdict,
 )
+from pypsa_app.backend.services.projects.publish import request_publish
 from pypsa_app.backend.services.runs.live import (
     RunInProgressError,
     live_run,
@@ -489,8 +490,13 @@ def _reconcile_upload(
             _final_failure(project, rel, claim, detail)
             drop = True
     else:
+        # The staging goes first, so a failed request cannot make the next pass
+        # convert the upload again.
         _clear(project, rel)
         drop = True
+        with new_session() as db:
+            request_publish(db, project.id, cause="upload")
+            db.commit()
     finally:
         if drop:
             workdir_uploads.drop_staged_upload(project, upload.upload_id)

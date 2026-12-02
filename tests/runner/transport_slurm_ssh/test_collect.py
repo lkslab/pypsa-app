@@ -18,6 +18,7 @@ from runner.models import JobCreate
 from runner.transports.slurm_ssh import (
     MirrorRules,
     SlurmSshTransport,
+    _dangling_link_patterns,
 )
 from tests.runner.transport_slurm_ssh.helpers import JOB_ID, _rctl, needs_gnu_rsync
 
@@ -302,7 +303,8 @@ async def test_push_keeps_the_mirrors_file_under_a_hub_store_link(
     (mirror / "resources").mkdir(parents=True)
     (mirror / "resources" / "x.nc").write_bytes(b"real bytes")
     (workdir / "resources").mkdir()
-    (workdir / "resources" / "x.nc").symlink_to(workdir / "missing-store-object")
+    (workdir / "store-object").write_bytes(b"hub bytes")
+    (workdir / "resources" / "x.nc").symlink_to(workdir / "store-object")
 
     await transport.stage(JOB_ID, str(workdir), JobCreate(workdir_path=str(workdir)))
 
@@ -332,3 +334,106 @@ async def test_collect_leaves_a_hub_store_link_a_symlink(
 
     assert link.is_symlink()
     assert obj.read_bytes() == b"old"
+
+
+async def test_push_sends_a_link_outside_the_fill_set_as_its_content(
+    make_transport: Callable[..., SlurmSshTransport], workdir: Path, tmp_path: Path
+) -> None:
+    transport = make_transport(
+        links=lambda _w: ["/up.csv", "/fill.nc"],
+        push_links=lambda _w: ["/fill.nc"],
+    )
+    mirror = Path(await transport.mirror(str(workdir)))
+    mirror.mkdir(parents=True, exist_ok=True)
+    (mirror / "fill.nc").write_bytes(b"cluster bytes")
+    obj = tmp_path / "store-object"
+    obj.write_bytes(b"uploaded")
+    (workdir / "up.csv").symlink_to(obj)
+    (workdir / "fill.nc").symlink_to(obj)
+
+    await transport.stage(JOB_ID, str(workdir), JobCreate(workdir_path=str(workdir)))
+
+    assert (mirror / "up.csv").read_bytes() == b"uploaded"
+    assert not (mirror / "up.csv").is_symlink()
+    assert (mirror / "fill.nc").read_bytes() == b"cluster bytes"
+
+
+async def test_push_keeps_a_relative_link_as_a_link(
+    make_transport: Callable[..., SlurmSshTransport], workdir: Path
+) -> None:
+    transport = make_transport()
+    mirror = Path(await transport.mirror(str(workdir)))
+    (workdir / "real.txt").write_text("x")
+    (workdir / "rel").symlink_to("real.txt")
+
+    await transport.stage(JOB_ID, str(workdir), JobCreate(workdir_path=str(workdir)))
+
+    assert (mirror / "rel").is_symlink()
+
+
+@needs_gnu_rsync
+async def test_push_survives_a_dangling_absolute_link(
+    make_transport: Callable[..., SlurmSshTransport], workdir: Path, tmp_path: Path
+) -> None:
+    transport = make_transport()
+    mirror = Path(await transport.mirror(str(workdir)))
+    (workdir / "kept.txt").write_text("x")
+    (workdir / "sub").mkdir()
+    (workdir / "sub" / "gone.nc").symlink_to(tmp_path / "missing-store-object")
+
+    await transport.stage(JOB_ID, str(workdir), JobCreate(workdir_path=str(workdir)))
+
+    assert (mirror / "kept.txt").read_text() == "x"
+    assert not (mirror / "sub" / "gone.nc").exists()
+    assert not (mirror / "sub" / "gone.nc").is_symlink()
+
+
+@needs_gnu_rsync
+async def test_regenerated_mirror_file_survives_the_stage_after_its_link_is_evicted(
+    make_transport: Callable[..., SlurmSshTransport], workdir: Path
+) -> None:
+    # Collect skipped the stale link, index then evicted it: the hub has no
+    # out.nc and only the mirror holds the regenerated file, under a retrieved root.
+    transport = make_transport(
+        rules=lambda _w: MirrorRules(retrieved_roots=("/resources",)),
+        links=lambda _w: [],
+        push_links=lambda _w: [],
+    )
+    mirror = Path(await transport.mirror(str(workdir)))
+    (mirror / "resources").mkdir(parents=True)
+    (mirror / "resources" / "out.nc").write_bytes(b"regenerated")
+    (workdir / "resources").mkdir()
+    assert not (workdir / "resources" / "out.nc").exists()
+
+    await transport.stage(JOB_ID, str(workdir), JobCreate(workdir_path=str(workdir)))
+
+    assert (mirror / "resources" / "out.nc").read_bytes() == b"regenerated"
+
+
+def test_dangling_patterns_cover_nested_wildcard_and_dir_links(tmp_path: Path) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "gone.nc").symlink_to(tmp_path / "missing")
+    (tmp_path / "w[1].nc").symlink_to(tmp_path / "missing")
+    (tmp_path / "dir").symlink_to(tmp_path / "missing-dir", target_is_directory=True)
+    (tmp_path / "ok.nc").symlink_to(tmp_path / "sub")
+
+    got = _dangling_link_patterns(str(tmp_path))
+
+    assert sorted(got) == ["/dir", "/sub/gone.nc", "/w\\[1].nc"]
+
+
+def test_dangling_patterns_do_not_enter_git_or_skipped_dirs(tmp_path: Path) -> None:
+    for name in (".git", "skipped", "cache"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "gone").symlink_to(tmp_path / "missing")
+
+    got = _dangling_link_patterns(str(tmp_path), skip=["/skipped"], excludes=["cache"])
+
+    assert got == []
+
+
+def test_dangling_patterns_keep_a_relative_link_inside_the_tree(tmp_path: Path) -> None:
+    (tmp_path / "rel").symlink_to("later.txt")
+    (tmp_path / "out").symlink_to("../elsewhere")
+
+    assert _dangling_link_patterns(str(tmp_path)) == ["/out"]

@@ -92,6 +92,7 @@ def upgrade() -> None:
         ),
         sa.Column("claimed_by", sa.Uuid(), nullable=True),
         sa.Column("lease_until", sa.TIMESTAMP(), nullable=True),
+        sa.Column("run_after", sa.TIMESTAMP(), nullable=True),
         sa.Column(
             "cancel_requested", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
@@ -130,6 +131,7 @@ def upgrade() -> None:
         sa.Column("workflow_ref", sa.Text(), nullable=True),
         sa.Column("workflow_error", sa.Text(), nullable=True),
         sa.Column("workflow_sha", sa.String(length=40), nullable=True),
+        sa.Column("snapshot_version", sa.Integer(), nullable=True),
         sa.Column(
             "instance_visible", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
@@ -747,6 +749,7 @@ def upgrade() -> None:
         sa.Column("store_token_hash", sa.String(length=64), nullable=True),
         sa.Column("git_sha", sa.String(length=40), nullable=True),
         sa.Column("git_dirty", sa.Boolean(), nullable=True),
+        sa.Column("published", sa.Boolean(), nullable=True),
         sa.Column(
             "status",
             sa.Enum(
@@ -858,28 +861,79 @@ def upgrade() -> None:
     op.create_index(op.f("ix_run_jobs_rule"), "run_jobs", ["rule"], unique=False)
     op.create_index(op.f("ix_run_jobs_run_id"), "run_jobs", ["run_id"], unique=False)
     op.create_table(
-        "store_pointers",
+        "store_publish_requests",
         sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column(
-            "tier",
-            sa.Enum("public", name="storetier", native_enum=False, length=32),
+            "cause",
+            sa.Enum(
+                "run",
+                "turn",
+                "upload",
+                "write",
+                "backfill",
+                name="snapshotcause",
+                native_enum=False,
+                length=32,
+            ),
             nullable=False,
         ),
-        sa.Column("key", sa.String(length=512), nullable=False),
-        sa.Column("hash", sa.String(length=64), nullable=False),
-        sa.Column("size", sa.BigInteger(), nullable=False),
-        sa.Column("producer_run_id", sa.Uuid(), nullable=True),
+        sa.Column("run_id", sa.Uuid(), nullable=True),
+        sa.Column("message_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(["producer_run_id"], ["runs.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("tier", "key", name="uq_store_pointers_tier_key"),
     )
-    op.create_index("ix_store_pointers_hash", "store_pointers", ["hash"], unique=False)
+    op.create_index(
+        op.f("ix_store_publish_requests_project_id"),
+        "store_publish_requests",
+        ["project_id"],
+        unique=False,
+    )
+    op.create_table(
+        "store_snapshots",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.Column("bundle_hash", sa.String(length=64), nullable=True),
+        sa.Column("refs_digest", sa.String(length=64), nullable=True),
+        sa.Column("origin_url", sa.Text(), nullable=True),
+        sa.Column("pinned_ref", sa.Text(), nullable=True),
+        sa.Column("run_id", sa.Uuid(), nullable=True),
+        sa.Column("message_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "cause",
+            sa.Enum(
+                "run",
+                "turn",
+                "upload",
+                "write",
+                "backfill",
+                name="snapshotcause",
+                native_enum=False,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "project_id", "version", name="uq_store_snapshots_project_version"
+        ),
+    )
     op.create_table(
         "study_runs",
         sa.Column("run_id", sa.Uuid(), nullable=False),
@@ -914,6 +968,58 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_study_runs_study_id"), "study_runs", ["study_id"], unique=False
+    )
+    op.create_table(
+        "store_pointers",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "tier",
+            sa.Enum("public", name="storetier", native_enum=False, length=32),
+            nullable=False,
+        ),
+        sa.Column(
+            "namespace",
+            sa.Enum(
+                "cache", "snapshot", name="storenamespace", native_enum=False, length=32
+            ),
+            server_default="cache",
+            nullable=False,
+        ),
+        sa.Column("snapshot_id", sa.Uuid(), nullable=True),
+        sa.Column("key", sa.String(length=512), nullable=False),
+        sa.Column("hash", sa.String(length=64), nullable=False),
+        sa.Column("size", sa.BigInteger(), nullable=False),
+        sa.Column("mtime_ns", sa.BigInteger(), nullable=True),
+        sa.Column("mode", sa.Integer(), nullable=True),
+        sa.Column("producer_run_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["producer_run_id"], ["runs.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["snapshot_id"], ["store_snapshots.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_store_pointers_hash", "store_pointers", ["hash"], unique=False)
+    op.create_index(
+        "uq_store_pointers_cache_key",
+        "store_pointers",
+        ["tier", "key"],
+        unique=True,
+        sqlite_where=sa.text("namespace = 'cache'"),
+        postgresql_where=sa.text("namespace = 'cache'"),
+    )
+    op.create_index(
+        "uq_store_pointers_snapshot_path",
+        "store_pointers",
+        ["snapshot_id", "key"],
+        unique=True,
+        sqlite_where=sa.text("namespace = 'snapshot'"),
+        postgresql_where=sa.text("namespace = 'snapshot'"),
     )
 
     if op.get_bind().dialect.name != "sqlite":

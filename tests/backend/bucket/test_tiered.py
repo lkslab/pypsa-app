@@ -12,6 +12,7 @@ from moto import mock_aws
 from pypsa_app.backend.bucket.client import Bucket
 from pypsa_app.backend.bucket.tiered import TieredStore
 from runner.contentstore import BUSY, DirectoryStore, Fill
+from tests.support.bucket import put_chunked
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -136,3 +137,36 @@ def test_put_stays_local(
     assert local.has(digest)
     assert bucket.head(digest) is None
     assert tiered.tmp_dir() == local.tmp_dir()
+
+
+def test_a_chunked_blob_reassembles_through_the_store_to_its_hash(
+    tiered: TieredStore, bucket: Bucket
+) -> None:
+    parts = [b"aaaa", b"bbbb", b"cc"]
+    digest = put_chunked(bucket, parts)
+    assert tiered.size(digest) == 10
+    assert tiered.local_path(digest).read_bytes() == b"aaaabbbbcc"
+    assert tiered.holds(digest)
+
+
+def test_reassembly_rejects_a_part_with_corrupted_bytes(
+    tiered: TieredStore, bucket: Bucket
+) -> None:
+    parts = [b"aaaa", b"bbbb", b"cc"]
+    digest = put_chunked(bucket, parts)
+    bucket.put_bytes(f"objects/{hashlib.sha256(parts[1]).hexdigest()}", b"bbXb")
+    assert isinstance(tiered.begin(digest), Fill)
+    assert not tiered.holds(digest)
+
+
+def test_a_missing_part_falls_back_like_a_corrupted_one(
+    tiered: TieredStore, bucket: Bucket
+) -> None:
+    parts = [b"aaaa", b"bbbb", b"cc"]
+    digest = put_chunked(bucket, parts)
+    bucket.delete(hashlib.sha256(parts[1]).hexdigest())
+    got = tiered.begin(digest)
+    assert isinstance(got, Fill)
+    got.close()
+    assert not tiered.holds(digest)
+    assert not list(tiered.tmp_dir().glob("*"))

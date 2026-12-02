@@ -1,5 +1,6 @@
 """Run routes: creation, backend allowlist, callbacks, layout and snakemake args."""
 
+import shutil
 import uuid
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.bucket.client import BucketUnavailableError
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
@@ -26,6 +28,7 @@ from tests.backend.api.routes.runs.helpers import (
     add_pinned_project,
     add_run,
 )
+from tests.support.git import mark_checkout
 from tests.support.settings import settings_override
 from tests.support.users import (
     add_member,
@@ -207,6 +210,114 @@ def test_create_by_editor_succeeds(app: FastAPI, db: Session, tmp_path: Path) ->
 
     assert res.status_code == 201, res.text
     assert res.json()["effective_role"] == "editor"
+
+
+def _cold_editor_post(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> tuple[Project, TestClient]:
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    project.snapshot_version = 3
+    db.commit()
+    shutil.rmtree(project_dir(project))
+    add_local_backend(app, db)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+    return project, TestClient(app)
+
+
+def test_create_accepts_a_cold_workdir_that_has_a_snapshot(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The api rebuilds a cold workdir before it reads the layout and config."""
+    ensured: list[uuid.UUID] = []
+    holder: list[Project] = []
+
+    def restore(project_id: uuid.UUID) -> None:
+        ensured.append(project_id)
+        mark_checkout(project_dir(holder[0]))
+
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.runs.dispatch.ensure_current", restore
+    )
+    project, client = _cold_editor_post(app, db, tmp_path)
+    holder.append(project)
+
+    res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
+
+    assert res.status_code == 201, res.text
+    assert ensured == [project.id]
+
+
+def test_create_refuses_when_ensure_current_leaves_the_workdir_cold(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ensure_current may return without restoring, e.g. while another run is live."""
+    monkeypatch.setattr(
+        "pypsa_app.backend.services.runs.dispatch.ensure_current", lambda _id: None
+    )
+    project, client = _cold_editor_post(app, db, tmp_path)
+
+    res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
+
+    assert res.status_code == 409, res.text
+    assert res.json()["code"] == "workflow_not_ready"
+
+
+def test_create_answers_503_when_the_workdir_cannot_be_restored(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_id: uuid.UUID) -> None:
+        raise BucketUnavailableError("bucket down")
+
+    monkeypatch.setattr("pypsa_app.backend.services.runs.dispatch.ensure_current", fail)
+    project, client = _cold_editor_post(app, db, tmp_path)
+
+    res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
+
+    assert res.status_code == 503, res.text
+
+
+def test_create_refuses_a_cold_workdir_without_a_snapshot(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    shutil.rmtree(project_dir(project))
+    add_local_backend(app, db)
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 409, res.text
+    assert res.json()["code"] == "workflow_not_ready"
+
+
+def test_create_is_refused_while_an_earlier_run_is_unpublished(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+    pending = add_run(db, project)
+    pending.published = False
+    editor = add_user(db)
+    add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+
+    assert res.status_code == 409
+    assert res.json()["code"] == "publish_pending"
+    assert res.json()["run_id"] == str(pending.id)
+    assert db.scalar(select(Run).where(Run.id != pending.id)) is None
 
 
 def test_create_stores_and_echoes_pull(

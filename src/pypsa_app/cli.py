@@ -272,5 +272,44 @@ def disable_password_login() -> None:
     _set_password_login_override(enabled=False)
 
 
+@manage.command("publish-all")
+def publish_all() -> None:
+    """Publish every provisioned project's workdir as a snapshot (server mode)."""
+    import sqlalchemy as sa  # noqa: PLC0415
+
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+    from pypsa_app.backend.models import Project  # noqa: PLC0415
+    from pypsa_app.backend.services.projects import publish  # noqa: PLC0415
+    from pypsa_app.backend.settings import settings  # noqa: PLC0415
+    from pypsa_app.backend.workdir.paths import project_dir  # noqa: PLC0415
+
+    if not settings.store_bucket_enabled:
+        msg = "publish-all needs MODE=server"
+        raise click.UsageError(msg)
+    _prepare_db()
+    with new_session() as db:
+        projects = [
+            (p.id, project_dir(p))
+            for p in db.scalars(sa.select(Project).where(Project.path.is_(None)))
+        ]
+    failed = 0
+    for project_id, workdir in projects:
+        if not workdir.is_dir():
+            continue
+        try:
+            result = publish.publish_project(project_id, cause="backfill")
+        except Exception as exc:  # noqa: BLE001 one project's failure must not stop the rest
+            failed += 1
+            click.echo(f"{project_id}: failed: {exc}")
+            continue
+        if result.written:
+            click.echo(f"{project_id}: published version {result.version}")
+        else:
+            click.echo(f"{project_id}: unchanged")
+    if failed:
+        msg = f"{failed} of {len(projects)} projects failed"
+        raise click.ClickException(msg)
+
+
 if __name__ == "__main__":
     main()

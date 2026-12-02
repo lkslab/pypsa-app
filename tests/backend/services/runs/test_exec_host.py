@@ -13,7 +13,7 @@ from pypsa_app.backend.services.runs.exec_host import (
 )
 from pypsa_app.backend.settings import Settings
 from runner.models import HealthResponse
-from tests.support.settings import settings_override
+from tests.support.settings import BUCKET_SETTINGS, settings_override
 
 EXEC_HOST_URL = "http://exec-host:8000"
 
@@ -21,6 +21,7 @@ EXEC_HOST_URL = "http://exec-host:8000"
 def _server_settings(**overrides: object) -> Settings:
     return Settings(
         mode="server",
+        **BUCKET_SETTINGS,
         database_url="postgresql://x/y",
         redis_url="redis://localhost:6379/0",
         exec_host_url=EXEC_HOST_URL,
@@ -100,6 +101,7 @@ async def test_probe_non_json_body_reports_no_health() -> None:
 async def test_verify_noop_without_an_exec_host() -> None:
     settings = Settings(
         mode="server",
+        **BUCKET_SETTINGS,
         database_url="postgresql://x/y",
         redis_url="redis://localhost:6379/0",
     )

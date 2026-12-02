@@ -1893,7 +1893,7 @@ export interface paths {
         };
         /**
          * Get Object
-         * @description Redirect to a presigned GET of a published blob.
+         * @description Redirect to a presigned GET of a published blob, or stream a chunked one.
          */
         get: operations["get_object_api_v1_store_objects__digest__get"];
         put?: never;
@@ -1921,6 +1921,66 @@ export interface paths {
          * @description Record a pointer for a run, first writer wins.
          */
         put: operations["put_pointer_api_v1_store_pointers__name__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/projects/{project_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Snapshot
+         * @description Publish the next snapshot of a project.
+         */
+        post: operations["post_snapshot_api_v1_store_projects__project_id__snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/projects/{project_id}/snapshots/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Current Snapshot
+         * @description The project's current snapshot.
+         */
+        get: operations["get_current_snapshot_api_v1_store_projects__project_id__snapshots_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/projects/{project_id}/snapshots/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Snapshot
+         * @description One version of the project's snapshots.
+         */
+        get: operations["get_snapshot_api_v1_store_projects__project_id__snapshots__version__get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1959,9 +2019,29 @@ export interface paths {
         put?: never;
         /**
          * Post Upload Complete
-         * @description Finish an upload and verify the stored size.
+         * @description Finish an upload and verify the stored size or parts.
          */
         post: operations["post_upload_complete_api_v1_store_uploads_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/uploads/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Upload Parts
+         * @description Presigned PUTs for the parts of a chunked blob.
+         */
+        post: operations["post_upload_parts_api_v1_store_uploads_parts_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3370,7 +3450,7 @@ export interface components {
             x?: string | null;
         };
         /** @enum {string} */
-        FailureKind: "budget" | "provider" | "timeout" | "refused";
+        FailureKind: "budget" | "provider" | "timeout" | "refused" | "workdir";
         /**
          * FeedbackAdminResponse
          * @description One feedback row as the admin listing sees it, with the rater's
@@ -5314,6 +5394,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Published */
+            published?: boolean | null;
             /** Pull */
             pull?: string[] | null;
             /** Skipped Paths */
@@ -5331,6 +5413,7 @@ export interface components {
             telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
+            work: components["schemas"]["RunWork"];
             /** Workflow */
             workflow: string;
         };
@@ -5392,6 +5475,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Published */
+            published?: boolean | null;
             /** Started At */
             started_at?: string | null;
             status: components["schemas"]["RunStatus"];
@@ -5405,6 +5490,18 @@ export interface components {
             total_job_count?: number | null;
             /** Workflow */
             workflow: string;
+        };
+        /**
+         * RunWork
+         * @description What a run did, derived from its job rows.
+         */
+        RunWork: {
+            /** Cache Hits */
+            cache_hits: number;
+            /** Jobs Computed */
+            jobs_computed: number;
+            /** Up To Date */
+            up_to_date: boolean;
         };
         /**
          * SankeyChart
@@ -5549,6 +5646,93 @@ export interface components {
             instance_visible: boolean;
             /** Member Lookup */
             member_lookup: boolean;
+        };
+        /**
+         * SnapshotFile
+         * @description One file of a snapshot with the metadata that restores it.
+         */
+        SnapshotFile: {
+            /** Hash */
+            hash: string;
+            /** Mode */
+            mode?: number | null;
+            /** Mtime Ns */
+            mtime_ns?: number | null;
+            /** Path */
+            path: string;
+            /** Size */
+            size: number;
+        };
+        /**
+         * SnapshotPublish
+         * @description A snapshot proposed as ``version``, the project's current version plus one.
+         */
+        SnapshotPublish: {
+            /** Bundle Hash */
+            bundle_hash?: string | null;
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "run" | "turn" | "upload" | "write" | "backfill";
+            /** Files */
+            files: components["schemas"]["SnapshotFile"][];
+            /** Message Id */
+            message_id?: string | null;
+            /** Origin Url */
+            origin_url?: string | null;
+            /** Pinned Ref */
+            pinned_ref?: string | null;
+            /** Refs Digest */
+            refs_digest?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * SnapshotPublished
+         * @description The version now current for the request, ``written`` false for a replay.
+         */
+        SnapshotPublished: {
+            /** Version */
+            version: number;
+            /** Written */
+            written: boolean;
+        };
+        /** SnapshotResponse */
+        SnapshotResponse: {
+            /** Bundle Hash */
+            bundle_hash: string | null;
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "run" | "turn" | "upload" | "write" | "backfill";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Files */
+            files: components["schemas"]["SnapshotFile"][];
+            /** Message Id */
+            message_id: string | null;
+            /** Origin Url */
+            origin_url: string | null;
+            /** Pinned Ref */
+            pinned_ref: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Refs Digest */
+            refs_digest: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Version */
+            version: number;
         };
         /**
          * SnapshotWindow
@@ -6025,10 +6209,50 @@ export interface components {
              */
             message_id: string;
         };
-        /** UploadComplete */
+        /** UploadChunked */
+        UploadChunked: {
+            /** Part Size */
+            part_size: number;
+            /**
+             * State
+             * @default chunked
+             * @constant
+             */
+            state: "chunked";
+        };
+        /**
+         * UploadComplete
+         * @description Finish an upload; ``parts`` is set for a chunked blob.
+         */
         UploadComplete: {
             /** Hash */
             hash: string;
+            /** Parts */
+            parts?: string[] | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Size */
+            size: number;
+        };
+        /**
+         * UploadPartUrls
+         * @description One presigned PUT per part; null where the part is already stored.
+         */
+        UploadPartUrls: {
+            /** Urls */
+            urls: (string | null)[];
+        };
+        /**
+         * UploadParts
+         * @description The part hashes of a blob above the part size, in order.
+         */
+        UploadParts: {
+            /** Hash */
+            hash: string;
+            /** Parts */
+            parts: string[];
+            /** Project Id */
+            project_id?: string | null;
             /** Size */
             size: number;
         };
@@ -6045,6 +6269,8 @@ export interface components {
         UploadRequest: {
             /** Hash */
             hash: string;
+            /** Project Id */
+            project_id?: string | null;
             /** Size */
             size: number;
         };
@@ -9887,6 +10113,104 @@ export interface operations {
             };
         };
     };
+    post_snapshot_api_v1_store_projects__project_id__snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotPublish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotPublished"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_current_snapshot_api_v1_store_projects__project_id__snapshots_current_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_snapshot_api_v1_store_projects__project_id__snapshots__version__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_upload_api_v1_store_uploads_post: {
         parameters: {
             query?: never;
@@ -9906,7 +10230,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UploadPresent"] | components["schemas"]["UploadSingle"];
+                    "application/json": components["schemas"]["UploadPresent"] | components["schemas"]["UploadSingle"] | components["schemas"]["UploadChunked"];
                 };
             };
             /** @description Validation Error */
@@ -9940,6 +10264,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UploadPresent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_upload_parts_api_v1_store_uploads_parts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadParts"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadPartUrls"];
                 };
             };
             /** @description Validation Error */

@@ -38,7 +38,7 @@ from tests.support.app import (
     paths,
 )
 from tests.support.fakes.fakellm_endpoint import FakeEndpoint
-from tests.support.settings import settings_override
+from tests.support.settings import BUCKET_ENV, settings_override
 from tests.support.waiting import wait_for
 from tests.support.worker import IdleWorker
 
@@ -135,9 +135,9 @@ def test_runs_are_absent_without_a_configured_backend() -> None:
     )
 
 
-def test_store_routes_are_absent_without_bucket_settings() -> None:
+def test_store_routes_are_absent_in_local_mode() -> None:
     assert not any(
-        p.startswith(f"{API_V1_PREFIX}/store") for p in paths(build_authenticated())
+        p.startswith(f"{API_V1_PREFIX}/store") for p in paths(build(mode="local"))
     )
 
 
@@ -407,6 +407,7 @@ def test_local_lifespan_runs_the_worker_loop_and_stops_it(engine_db) -> None:
             "turn",
             "delivery",
             "fill",
+            "publish",
         }
         checks = client.get("/health").json()["checks"]
         assert checks["worker"]["status"] == "healthy"
@@ -469,6 +470,7 @@ def test_server_mode_api_import_leaves_agent_and_worker_loop_unloaded(
     )
     env = os.environ | {
         "MODE": "server",
+        **BUCKET_ENV,
         "DATABASE_URL": POSTGRES_URL,
         "REDIS_URL": REDIS_URL,
     }

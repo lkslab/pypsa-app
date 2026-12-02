@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -435,3 +435,113 @@ def test_one_open_delivery_per_session(engine_db) -> None:
     with pytest.raises(IntegrityError):
         engine_db.commit()
     engine_db.rollback()
+
+
+def _row(db: Session, job_id: uuid.UUID) -> Job:
+    db.rollback()
+    row = db.get(Job, job_id)
+    db.expunge(row)
+    db.rollback()
+    return row
+
+
+def _in(db: Session, when) -> float:
+    seconds = (when - db.scalar(select(db_now()))).total_seconds()
+    db.rollback()
+    return seconds
+
+
+def test_a_job_with_a_future_run_after_is_not_claimable_until_it_passes(
+    engine_db,
+) -> None:
+    job = _enqueue(engine_db)
+    engine_db.execute(
+        update(Job).where(Job.id == job.id).values(run_after=db_now(timedelta(hours=1)))
+    )
+    engine_db.commit()
+    assert _claim(engine_db) is None
+
+    engine_db.execute(
+        update(Job)
+        .where(Job.id == job.id)
+        .values(run_after=db_now(timedelta(seconds=-1)))
+    )
+    engine_db.commit()
+    assert _claim(engine_db) is not None
+
+
+@pytest.mark.parametrize("kind", ["publish", "run", "fill"])
+def test_backoff_doubles_from_thirty_seconds_and_caps_at_ten_minutes(kind) -> None:
+    for attempts, base in [(1, 30), (2, 60), (3, 120), (5, 480), (6, 600), (12, 600)]:
+        for _ in range(50):
+            wait = jobs.backoff(kind, attempts).total_seconds()
+            assert base * 0.9 <= wait <= base * 1.1
+
+
+def test_fail_frees_the_claim_and_holds_the_job_back_by_its_backoff(engine_db) -> None:
+    _enqueue(engine_db)
+    claimed = _claim(engine_db)
+
+    assert jobs.fail(engine_db, claimed.id, WORKER)
+
+    row = _row(engine_db, claimed.id)
+    assert (row.claimed_by, row.attempts, row.done_at) == (None, 1, None)
+    assert 25 < _in(engine_db, row.run_after) <= 34
+    assert _claim(engine_db, OTHER) is None
+
+
+def test_fail_by_another_instance_changes_nothing(engine_db) -> None:
+    _enqueue(engine_db)
+    claimed = _claim(engine_db)
+
+    assert not jobs.fail(engine_db, claimed.id, OTHER)
+
+    row = _row(engine_db, claimed.id)
+    assert (row.claimed_by, row.run_after) == (WORKER, None)
+
+
+def test_snooze_waits_one_lease_and_gives_the_attempt_back(engine_db) -> None:
+    _enqueue(engine_db)
+    claimed = _claim(engine_db)
+
+    assert jobs.snooze(engine_db, claimed.id, WORKER)
+
+    row = _row(engine_db, claimed.id)
+    assert (row.claimed_by, row.attempts) == (None, 0)
+    lease = LEASE.total_seconds()
+    assert lease - 5 < _in(engine_db, row.run_after) <= lease
+    assert _claim(engine_db, OTHER) is None
+
+
+def test_enqueue_of_an_open_unclaimed_job_wakes_it_instead_of_inserting(
+    engine_db,
+) -> None:
+    job = _enqueue(engine_db)
+    _claim(engine_db)
+    jobs.fail(engine_db, job.id, WORKER)
+    assert _in(engine_db, _row(engine_db, job.id).run_after) > 20
+
+    again = jobs.enqueue(engine_db, "run", job.ref_id, group_key=None, wake=True)
+    engine_db.commit()
+
+    assert again.id == job.id
+    assert _in(engine_db, _row(engine_db, job.id).run_after) <= 0
+    assert engine_db.scalar(select(func.count(Job.id))) == 1
+    engine_db.rollback()
+    assert _claim(engine_db, OTHER) is not None
+
+
+def test_wake_of_a_claimed_open_job_is_kept_when_the_claim_steps_aside(
+    engine_db,
+) -> None:
+    job = _enqueue(engine_db)
+    claimed = _claim(engine_db)
+
+    jobs.enqueue(engine_db, "run", job.ref_id, group_key=None, wake=True)
+    engine_db.commit()
+    assert _in(engine_db, _row(engine_db, job.id).run_after) <= 0
+
+    assert jobs.snooze(engine_db, claimed.id, WORKER)
+    assert _in(engine_db, _row(engine_db, job.id).run_after) <= 0
+    assert _claim(engine_db, OTHER) is not None
+    assert _row(engine_db, job.id).run_after is None

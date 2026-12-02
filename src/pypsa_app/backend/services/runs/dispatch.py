@@ -12,12 +12,25 @@ import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.errors import ConflictError, UnprocessableError
-from pypsa_app.backend.models import ComputeBackendRow, ProjectRole, Run, RunStatus
+from pypsa_app.backend.errors import (
+    ConflictError,
+    PublishPendingError,
+    UnavailableError,
+    UnprocessableError,
+)
+from pypsa_app.backend.models import (
+    ComputeBackendRow,
+    Project,
+    ProjectRole,
+    Run,
+    RunStatus,
+)
 from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.projects.publish import ensure_current
 from pypsa_app.backend.services.runs.access import (
     get_user_backends,
     select_backend,
@@ -32,7 +45,7 @@ from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project, StudyRun
+    from pypsa_app.backend.models import StudyRun
     from pypsa_app.backend.services.access.policy import Access
 
 logger = logging.getLogger(__name__)
@@ -56,6 +69,19 @@ class RunCreateParams:
     study_run: StudyRun | None = None
 
 
+def refuse_unpublished(db: Session, project: Project) -> None:
+    """Refuse while an earlier run's changes are not in the bucket yet."""
+    unpublished = db.scalar(
+        select(Run.id)
+        .where(Run.project_id == project.id, Run.published.is_(False))
+        .order_by(Run.created_at)
+        .limit(1)
+    )
+    if unpublished is not None:
+        msg = "an earlier run's changes are not published yet, try again shortly"
+        raise PublishPendingError(msg, unpublished)
+
+
 def resolve_run_target(
     db: Session,
     *,
@@ -75,6 +101,7 @@ def resolve_run_target(
     """
     require(access, ProjectRole.EDITOR)
     user, project = access.user, access.project
+    refuse_unpublished(db, project)
     backend = select_backend(
         get_user_backends(user, db), backend_id=backend_id, name=backend_name
     )
@@ -88,7 +115,11 @@ def resolve_run_target(
             raise ConflictError(msg)
         return backend, project.path
 
-    if project.workflow_url is None or not has_workflow(project):
+    # A snapshot is the source of truth, so a cold workdir is rebuilt before the run.
+    restorable = (
+        project.snapshot_version is not None and project.workflow_sha is not None
+    )
+    if project.workflow_url is None or not (restorable or has_workflow(project)):
         raise WorkflowNotReadyError
     return backend, project.workflow_url
 
@@ -102,7 +133,14 @@ def _insert_run(
     config_snapshot: str | None,
     keep: list[str],
 ) -> Run:
-    """Blocking insert of the QUEUED row and the job that will execute it."""
+    """Blocking insert of the QUEUED row and its job, refusing while unpublished under
+    the project row lock."""
+    db.scalar(select(Project.id).where(Project.id == project.id).with_for_update())
+    try:
+        refuse_unpublished(db, project)
+    except PublishPendingError:
+        db.rollback()
+        raise
     run = Run(
         id=params.run_id or uuid.uuid4(),
         backend_id=backend.id,
@@ -143,6 +181,19 @@ async def dispatch_run(
     except SnakemakeArgsError as e:
         raise UnprocessableError(str(e)) from e
     check_callback_domain(params.callback_url)
+    # The layout and config snapshot below read the workdir, which may be cold.
+    if not has_workflow(project):
+        try:
+            await run_in_threadpool(ensure_current, project.id)
+        except Exception as exc:
+            logger.exception(
+                "Restoring the workdir failed", extra={"project_id": str(project.id)}
+            )
+            msg = "The project's workdir could not be restored, try again shortly."
+            raise UnavailableError(msg) from exc
+        # It may return without restoring, so the layout read below can be empty.
+        if not has_workflow(project):
+            raise WorkflowNotReadyError
     # Read before the row exists, so a malformed file refuses the create.
     layout = await run_in_threadpool(read_workflow_layout, project)
     pull = params.pull

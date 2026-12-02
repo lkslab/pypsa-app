@@ -61,9 +61,14 @@ def store_dir() -> Path:
     return settings.store_path
 
 
+def local_store() -> DirectoryStore:
+    """The hub's local tier under `store_dir()`."""
+    return DirectoryStore(Path(tier_root(str(store_dir()))))
+
+
 def content_store() -> Store:
     """The hub's content-addressed store, tiered over the bucket when one is set."""
-    local = DirectoryStore(Path(tier_root(str(store_dir()))))
+    local = local_store()
     shared = bucket()
     return local if shared is None else TieredStore(local, shared)
 
@@ -72,6 +77,11 @@ def snakemake_cache_dir() -> Path:
     """The app-wide snakemake cache root (not created here), dot-prefixed so it never
     collides with a project dir."""
     return settings.projects_path / SNAKEMAKE_CACHE_DIRNAME
+
+
+def workdir_locks_dir() -> Path:
+    """The dir of the per-project workdir lock files on sqlite (not created here)."""
+    return settings.projects_path / ".locks"
 
 
 def is_checkout(path: Path) -> bool:
@@ -145,6 +155,15 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
         if not best_effort:
             raise
         logger.warning("Could not write %s", exclude, exc_info=True)
+
+
+# Machine-local snapshot bookkeeping inside the app dir, never published.
+SNAPSHOT_STATE_DIR = f"{APP_DIR}/state"
+
+
+def snapshot_marker(workdir: Path) -> Path:
+    """The file naming the snapshot version `workdir` was last materialised at."""
+    return workdir / SNAPSHOT_STATE_DIR / "snapshot.json"
 
 
 def app_dir(project: Project) -> Path:

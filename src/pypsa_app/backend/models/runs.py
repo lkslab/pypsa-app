@@ -260,6 +260,9 @@ class Run(Base):
     git_sha: Mapped[str | None] = mapped_column(String(40))
     # Whether the checked-out workflow tree had uncommitted changes at run time.
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)
+    # None when there is nothing to publish, False while pending, True once the
+    # snapshot landed.
+    published: Mapped[bool | None] = mapped_column(Boolean)
     status: Mapped[RunStatus] = mapped_column(
         str_enum(RunStatus),
         default=RunStatus.QUEUED,

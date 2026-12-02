@@ -28,13 +28,13 @@ from pypsa_app.backend.models import (
     Project,
 )
 from pypsa_app.backend.services.projects.file_state import FileState
+from pypsa_app.backend.services.projects.publish import request_publish
 from pypsa_app.backend.services.runs.compute import resolve_backend
 from pypsa_app.backend.services.runs.live import current_run_id
 from pypsa_app.backend.utils.errors import sanitize_error
 from pypsa_app.backend.workdir.manifest import (
     apply_fetched,
     read_manifest,
-    record_store_links,
 )
 from pypsa_app.backend.workdir.paths import content_store, project_dir
 from pypsa_app.backend.workdir.tree import resolve_visible
@@ -179,7 +179,6 @@ def settle_one(
     """Link one arrived file, record it and write its hash into the manifest."""
     workdir = project_dir(project)
     _link(project, entry.path, store, digest)
-    record_store_links(workdir, [entry.path])
     if entry.hash != digest:
         apply_fetched(workdir, {entry.path: digest}, [])
     header = read_manifest(workdir).sources.get(entry.source)
@@ -466,6 +465,11 @@ async def run_fill(
             _finish(db, fill, "failed", f"Backend not found: {fill.source}")
             return
         base = ticker.latest
+        settled: list[FileState] = []
+
+        def tracked(*args: Any, **kwargs: Any) -> FileState:
+            settled.append(settle(*args, **kwargs))
+            return settled[-1]
 
         async def progress(n: int) -> None:
             await ticker.progress(base + n)
@@ -480,7 +484,7 @@ async def run_fill(
                 running_id=lambda: current_run_id(db, project),
                 on_progress=progress,
                 should_stop=ticker.stopped,
-                settle=settle,
+                settle=tracked,
             )
         )
         watcher = asyncio.ensure_future(ticker.watch(engine))
@@ -491,6 +495,8 @@ async def run_fill(
             watcher.cancel()
             await asyncio.gather(engine, watcher, return_exceptions=True)
         fill.bytes_done = ticker.latest
+        if settled:
+            request_publish(db, project.id, cause="write")
         if engine.cancelled() or ticker.cancelled:
             _finish(db, fill, "cancelled", None)
         elif (exc := engine.exception()) is not None:

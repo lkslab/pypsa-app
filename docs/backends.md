@@ -295,14 +295,20 @@ relative POSIX paths without `..`. Hashes are lowercase hex sha256.
 | `GET /store/pointers/{name}` | `200 {"files": [{"path", "hash", "size"}], "created_at"}`, or `404`. A file is one entry with path `""`, a tree one entry per file. |
 | `PUT /store/pointers/{name}` | Bearer. Body `{"files": [...]}`. `200 {"written": bool}`; `401` on a missing, unknown or expired token; `422` when a hash is absent from the bucket or its size differs; `409` when the name exists with other files (first writer wins, an identical rewrite gives `written=false`). |
 | `GET /store/objects/{hash}` | `307` with `Location` a presigned GET when a public pointer names the hash and the bucket holds it, else `404`. |
-| `POST /store/uploads` | Bearer. Body `{"hash", "size"}`. `{"state": "present"}` when the bucket holds an object of that size, or `{"state": "single", "url"}`; `422` when the size is over `STORE_MAX_BLOB_SIZE`. |
+| `POST /store/uploads` | Bearer or session. Body `{"hash", "size"}`. `{"state": "present"}` when the bucket holds the blob, `{"state": "single", "url"}` for a blob up to `STORE_PART_SIZE`, or `{"state": "chunked", "part_size"}` above it. |
+| `POST /store/uploads/parts` | Bearer or session. Body `{"hash", "size", "parts": ["<sha256>", ...]}`. `{"urls": [url | null]}`, one presigned PUT per part, `null` where the part is already in the bucket. |
 | `POST /store/uploads/complete` | Bearer. Body `{"hash", "size"}`. `200 {"state": "present"}`; `422`, with the object deleted, when the bucket's size differs. |
 
-Every upload is one presigned PUT, capped at `STORE_MAX_BLOB_SIZE` bytes (default 5 GiB, the AWS
-single-PUT limit; Garage accepts larger values). The URL signs `x-amz-checksum-sha256`, so the
-PUT must send that header with the base64 of the raw sha256 digest, and the bucket refuses bytes
-that do not hash to the name they are stored under. The bucket must enforce the header: Garage
-≥ 1.0 and AWS S3 do. Pointer writes record the writing run and the tier `public`.
+A blob up to `STORE_PART_SIZE` bytes (default 5 GiB, the AWS single-PUT limit) is one presigned
+PUT to `objects/<sha256>`. A larger blob is chunked in two steps: the first call answers
+`chunked{part_size}`, the client hashes each part, and `POST /store/uploads/parts` returns a presigned PUT
+for each part. A presigned PUT needs the part's checksum up front, which is why negotiation takes
+two steps. Each part is an ordinary `objects/<part sha256>` blob, and `complete` verifies the parts,
+streams them once to check that they join to the blob's sha256, and writes the chunk list. Until #643, `GET /store/objects/{hash}` streams a chunked blob through
+the api instead of redirecting. Each URL signs `x-amz-checksum-sha256`, so the PUT must send that
+header with the base64 of the raw sha256 digest, and the bucket refuses bytes that do not hash to
+the name they are stored under. The bucket must enforce the header: Garage ≥ 1.0 and AWS S3 do.
+Pointer writes record the writing run and the tier `public`.
 
 The storage plugin (standard library only) talks to these routes when the query
 carries a host, `pypsa-app://<host>/<key><ext>`. The base URL is `https://<host>/api/v1/store`,
@@ -313,8 +319,61 @@ pointer. Any failure there is a miss and the job rebuilds. `store_object()` stor
 with a token (`SNAKEMAKE_STORAGE_PYPSA_APP_TOKEN`) uploads each blob and writes the pointer. The
 first unreachable answer (a connection error, a timeout, a 5xx or any unexpected status) logs one
 warning and the plugin stays local-only for the rest of the run; a PUT the bucket refuses counts as
-one. A `422`, such as a blob over `STORE_MAX_BLOB_SIZE`, keeps that output local with a warning
+one. A `422` keeps that output local with a warning
 and the plugin stays online. It uploads nothing it fetched from a mirror.
+
+#### Cluster stage and tier links (bridge until #805)
+
+Outputs under a cluster's `.cache` tier are links, and so are the files the hub materialises from a
+snapshot. The stage (push) rule is hash-aware. A tier link is skipped only when the mirror
+manifest names its path with the link's own hash, read from the link target name with no hashing:
+the cluster already holds those bytes. Every other tier link is pushed as content, because stage
+adds `--copy-unsafe-links`, which sends absolute links as their referent and leaves git's relative
+symlinks alone. Collect still excludes every tier link. At the run-end index step the hub evicts a
+tier link whose hash equals the entry's previous hash when that entry's hash changes or the entry
+disappears, so a stale fill link never survives an index and a differing hash always means the hub
+authored the file. This is a bridge: #805 deletes the link patterns, the eviction, the rsync flag
+and the fill job.
+
+#### The bucket layout
+
+The bucket is the source of truth for project content and the cache, and every key is a content
+hash or a version, so nothing is ever overwritten with different bytes. Phase 4's `reindex`
+rebuilds the database from the two index objects below.
+
+- `objects/<sha256>`: a single blob, or one part of a chunked blob.
+- `chunks/<sha256>`: the chunk list of a blob above `STORE_PART_SIZE`, keyed by the whole blob's
+  hash: `{"size": <int>, "part_size": <int>, "parts": [{"hash": "<sha256>", "size": <int>}]}`.
+- `projects/<project_id>/snapshots/<version:010d>.json`: the snapshot index of one version.
+- `index/pointers/<tier>/<key>.json`: the cache pointer index of one name.
+
+Both index objects are canonical JSON: keys sorted, no whitespace, files ordered by path, so equal
+content gives equal bytes. Timestamps are ISO 8601.
+
+Pointer index, `index/pointers/<tier>/<key>.json`:
+
+```json
+{"tier": "public", "key": "<name>", "run_id": "<uuid>" | null,
+ "created_at": "<iso8601>",
+ "files": [{"path": "<relpath or ''>", "hash": "<sha256>", "size": <int>}]}
+```
+
+Snapshot index, `projects/<project_id>/snapshots/<version:010d>.json`:
+
+```json
+{"project_id": "<uuid>", "version": <int>, "bundle_hash": "<sha256>" | null,
+ "refs_digest": "<sha256>" | null, "origin_url": "<str>" | null,
+ "pinned_ref": "<str>" | null, "run_id": "<uuid>" | null,
+ "message_id": "<uuid>" | null, "cause": "run|turn|upload|write|backfill",
+ "created_at": "<iso8601>",
+ "files": [{"path": "<relpath>", "hash": "<sha256>", "size": <int>,
+            "mtime_ns": <int> | null, "mode": <int> | null}]}
+```
+
+`bundle_hash` names the git bundle blob that carries the workdir's `.git` history, with
+`refs_digest` fingerprinting its refs. The dev and test stacks run a single-node Garage
+(`compose/garage/`) as this bucket, set up by the one-shot `garage-init` service. Production names
+its own through `STORE_BUCKET_*`, which server mode requires.
 
 #### The output cache dedup pass
 

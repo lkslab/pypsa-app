@@ -35,3 +35,14 @@ is not isolated between users: any run can write the first-writer-wins public
 pointer for a cache key, and other users' runs then reuse it. Blob hashes are
 verified on read, but the name-to-blob mapping is trusted, so a poisoned key
 serves its blob to every later run that asks for that name.
+
+## Bucket credentials and snapshots
+
+Only the api and worker hold `STORE_BUCKET_*`, and the exec host never does (`make check-compose`
+guards the split). A run VM and the model's code reach the bucket only through presigned URLs and
+the run token routes. A snapshot is trusted data: a user with write access to a project publishes
+files and a git bundle that the next workdir rebuild materialises on the hub, so project write
+access already implies that content. Object names are content hashes the hub verifies on upload
+(`x-amz-checksum-sha256`) and the materialiser re-checks, so a bucket cannot serve other bytes
+under a name unnoticed. Anyone with bucket access can still read every project's content and delete
+objects, which makes the bucket as sensitive as the database.

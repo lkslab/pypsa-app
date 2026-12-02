@@ -46,6 +46,7 @@ from pypsa_app.backend.services.agent.session_view import message_frame, session
 from pypsa_app.backend.services.agent.skills import record_loads
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.titles import apply_title
+from pypsa_app.backend.services.projects.publish import request_publish
 from pypsa_app.backend.services.study.review import store_review
 from pypsa_app.backend.workdir.git import (
     anchor_ref,
@@ -289,6 +290,22 @@ def _dump(parts: Sequence[MessagePart]) -> dict[str, Any]:
     return AgentMessageParts(parts=list(parts)).model_dump(mode="json")
 
 
+def _request_turn_publish(db: Session, row: AgentMessage) -> None:
+    """Ask for the turn's workdir changes to be snapshotted, never failing the turn."""
+    session = db.get(AgentSession, row.session_id)
+    if session is None:
+        return
+    try:
+        with db.begin_nested():
+            request_publish(db, session.project_id, cause="turn", message_id=row.id)
+    except Exception:
+        logger.warning(
+            "Failed to request a publish for the agent turn",
+            extra={"message_id": str(row.id)},
+            exc_info=True,
+        )
+
+
 def finalize_row(
     db: Session,
     row: AgentMessage,
@@ -311,6 +328,7 @@ def finalize_row(
         )
     if card is not None:
         parts = [*parts, card]
+    _request_turn_publish(db, row)
     # Sessions here do not autoflush, and the guarded UPDATE must land last.
     db.flush()
     return settle_message(

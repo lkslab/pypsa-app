@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     ForeignKey,
+    Integer,
     String,
     Text,
 )
@@ -70,6 +71,9 @@ class Project(Base):
 
     # Immutable commit the diff story measures against, read from origin/HEAD.
     workflow_sha: Mapped[str | None] = mapped_column(String(40))
+
+    # Latest published snapshot version, null until the first publish.
+    snapshot_version: Mapped[int | None] = mapped_column(Integer)
 
     # When true, active users without a membership row get implicit VIEWER access.
     instance_visible: Mapped[bool] = mapped_column(

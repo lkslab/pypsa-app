@@ -100,6 +100,7 @@ def stage_upload_file(
         )
         workdir_uploads.finish_staged_upload(path)
         enqueue_reconcile(db, project.id)
+        db.commit()
     except Exception:
         workdir_uploads.drop_staged_upload(project, upload_id)
         raise
@@ -121,6 +122,7 @@ def stage_upload_url(db: Session, access: Access, url: str) -> NetworkEntry:
     upload_id, _path = workdir_uploads.stage_upload(project, name, url=url)
     try:
         enqueue_reconcile(db, project.id)
+        db.commit()
     except Exception:
         workdir_uploads.drop_staged_upload(project, upload_id)
         raise

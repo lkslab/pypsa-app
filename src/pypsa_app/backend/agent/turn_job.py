@@ -38,6 +38,8 @@ from pypsa_app.backend.services.agent.turn_sink import (
     TextDelta,
     TurnSink,
 )
+from pypsa_app.backend.services.projects.publish import ensure_current
+from pypsa_app.backend.services.runs.status import REASON_WORKDIR_UNAVAILABLE
 from runner.calls.runtime import CallSurface
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,23 @@ class TurnState:
         self.text: list[str] = []
         # The turn's new messages, from its `history` event.
         self.messages: list[dict[str, Any]] | None = None
+
+
+async def _restore_workdir(turn: TurnInput, sink: TurnSink, state: TurnState) -> bool:
+    """Rebuild a cold or stale workdir before the turn reads it, else fail the turn."""
+    try:
+        await asyncio.to_thread(ensure_current, turn.project_id)
+    except Exception:
+        logger.exception(
+            "Restoring the workdir failed",
+            extra={"message_id": str(turn.message_id)},
+        )
+        state.outcome = "error"
+        sink.put(
+            Failed(MessageFailure(kind="workdir", message=REASON_WORKDIR_UNAVAILABLE))
+        )
+        return False
+    return True
 
 
 async def _forward(
@@ -193,7 +212,8 @@ async def run(
 ) -> Outcome:
     """Run the turn, then its title and compaction, and return its outcome."""
     try:
-        await _forward(turn, surface, sink, state)
+        if await _restore_workdir(turn, sink, state):
+            await _forward(turn, surface, sink, state)
     except Exception:
         logger.exception("Turn job failed", extra={"message_id": str(turn.message_id)})
         state.outcome = "error"

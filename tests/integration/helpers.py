@@ -197,6 +197,30 @@ def service_shell(service: str, script: str, *args: str, stdin: str = "") -> str
     return done.stdout
 
 
+def _compose_service(verb: str, service: str) -> None:
+    """`docker compose <verb> <service>` against the running stack's project."""
+    containers = subprocess.run(
+        [
+            "docker", "ps", "-aq",
+            "--filter", f"label=com.docker.compose.project={COMPOSE_PROJECT}",
+            "--filter", f"label=com.docker.compose.service={service}",
+        ],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    assert len(containers) == 1, f"{service}: {containers}"
+    subprocess.run(["docker", verb, containers[0]], capture_output=True, check=True)
+
+
+def compose_stop(service: str) -> None:
+    """Stop the stack's `service` container, leaving it defined."""
+    _compose_service("stop", service)
+
+
+def compose_start(service: str) -> None:
+    """Start the stack's stopped `service` container again."""
+    _compose_service("start", service)
+
+
 def assert_stored_in_tier(
     service: str, root: str, outputs: list[str], old_caches: list[str]
 ) -> None:

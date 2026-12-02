@@ -16,6 +16,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Run,
     RunJob,
+    RunJobCache,
     RunJobCauseClass,
     RunJobStatus,
     RunStatus,
@@ -481,9 +482,11 @@ def _run_with_job_rows(db: Session, status: RunStatus = RunStatus.FAILED) -> Run
     return run
 
 
-@pytest.mark.parametrize("suffix", ["", "/jobs"])
+# The detail adds one aggregate count for the work summary beside the
+# earliest-failed-job read; both are single-row whatever the job count.
+@pytest.mark.parametrize(("suffix", "reads"), [("", 2), ("/jobs", 1)])
 def test_detail_and_jobs_read_the_job_rows_once(
-    app: FastAPI, db: Session, suffix: str
+    app: FastAPI, db: Session, suffix: str, reads: int
 ) -> None:
     run = _run_with_job_rows(db)
 
@@ -491,7 +494,7 @@ def test_detail_and_jobs_read_the_job_rows_once(
         res = TestClient(app).get(f"/runs/{run.id}{suffix}")
 
     assert res.status_code == 200
-    assert len(statements.touching("run_jobs")) == 1
+    assert len(statements.touching("run_jobs")) == reads
 
 
 @pytest.mark.parametrize(
@@ -521,3 +524,68 @@ def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> 
 
     assert res.status_code == 200
     assert res.json() == []
+
+
+# ---------------------------------------------------------------------------
+# Run work summary
+# ---------------------------------------------------------------------------
+
+
+def test_run_work_zero_job_success_is_up_to_date(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+
+    work = TestClient(app).get(f"/runs/{run.id}").json()["work"]
+
+    assert work == {"up_to_date": True, "jobs_computed": 0, "cache_hits": 0}
+
+
+def test_run_work_counts_hits_and_computed_apart(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    for job_id, status, cache in [
+        (1, RunJobStatus.COMPLETED, None),
+        (2, RunJobStatus.COMPLETED, RunJobCache.STORED),
+        (3, RunJobStatus.COMPLETED, RunJobCache.HIT),
+        (4, RunJobStatus.RUNNING, None),
+    ]:
+        db.add(
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=job_id,
+                rule="r",
+                status=status,
+                cache=cache,
+            )
+        )
+    db.commit()
+
+    work = TestClient(app).get(f"/runs/{run.id}").json()["work"]
+
+    assert work == {"up_to_date": False, "jobs_computed": 2, "cache_hits": 1}
+
+
+def test_run_work_is_not_up_to_date_for_a_failed_run_without_jobs(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    run.status = RunStatus.FAILED
+    db.commit()
+
+    work = TestClient(app).get(f"/runs/{run.id}").json()["work"]
+
+    assert work["up_to_date"] is False
+
+
+def test_run_work_is_not_up_to_date_when_telemetry_is_missing(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    run.telemetry_missing = True
+    db.commit()
+
+    work = TestClient(app).get(f"/runs/{run.id}").json()["work"]
+
+    assert work["up_to_date"] is False

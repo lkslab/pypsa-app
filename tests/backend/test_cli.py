@@ -29,7 +29,7 @@ from pypsa_app.backend.settings import (
 )
 from pypsa_app.cli import _redact_url, main
 from tests.support.git import mark_checkout
-from tests.support.settings import settings_override
+from tests.support.settings import BUCKET_ENV, settings_override
 
 
 @pytest.fixture(autouse=True)
@@ -112,7 +112,7 @@ def test_bare_invocation_serves_and_opens_browser_in_local(cli):
 
 
 def test_server_mode_binds_all_interfaces_and_opens_no_browser(cli):
-    os.environ["MODE"] = "server"
+    os.environ.update(MODE="server", **BUCKET_ENV)
     calls = cli()
     assert calls.uvicorn.call_args.kwargs["host"] == "0.0.0.0"
     assert browser_url(calls) is None
@@ -132,7 +132,7 @@ def test_no_browser_flag_suppresses_the_browser(cli):
 
 
 def test_explicit_host_wins_over_server_mode(cli):
-    os.environ["MODE"] = "server"
+    os.environ.update(MODE="server", **BUCKET_ENV)
     calls = cli("--host", "192.0.2.10")
     assert calls.uvicorn.call_args.kwargs["host"] == "192.0.2.10"
 
@@ -200,7 +200,7 @@ def test_info_shows_not_set_for_an_unset_key(cli):
 
 
 def test_database_password_is_masked_in_banner_and_info(cli):
-    os.environ["MODE"] = "server"
+    os.environ.update(MODE="server", **BUCKET_ENV)
     os.environ["DATABASE_URL"] = "postgresql://u:secret@h/db"
     for args in (["--no-browser"], ["--info"]):
         output = cli(*args).result.output
@@ -336,7 +336,7 @@ def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path)
 
 
 def test_target_in_server_mode_is_a_usage_error(cli, tmp_path: Path):
-    os.environ["MODE"] = "server"
+    os.environ.update(MODE="server", **BUCKET_ENV)
     workdir = tmp_path / "study"
     mark_checkout(workdir)
     calls = cli(workdir, exit_code=2)
@@ -350,7 +350,9 @@ def dotenv_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A cwd whose `.env` sets MODE=server, read the way the app reads it."""
     monkeypatch.setitem(Settings.model_config, "env_file", ".env")
     with CliRunner().isolated_filesystem(temp_dir=tmp_path) as cwd:
-        Path(cwd, ".env").write_text("MODE=server\n")
+        Path(cwd, ".env").write_text(
+            "MODE=server\n" + "".join(f"{k}={v}\n" for k, v in BUCKET_ENV.items())
+        )
         yield Path(cwd)
 
 

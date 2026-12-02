@@ -1,9 +1,19 @@
 # Development overlay on compose.yaml, run through `make dev` or directly with:
 #   mkdir -p data/projects data-exec/guest-image data-exec/runner
-#   docker compose -f compose/compose.yaml -f compose/compose.dev.yaml up --build
+#   docker compose --env-file compose/.env --env-file compose/dev.env \
+#     -f compose/compose.yaml -f compose/compose.dev.yaml up --build
 # The bind directories must exist first, or Docker creates them as root.
 
 x-dev-image: &dev-image pypsa-app:dev
+
+# The dev Garage, from compose/dev.env (not compose/.env, which the production file also
+# loads and which would satisfy its required STORE_BUCKET_* guard). Not secrets.
+x-dev-bucket: &dev-bucket
+  STORE_BUCKET_ENDPOINT: ${STORE_BUCKET_ENDPOINT:?run with --env-file compose/.env --env-file compose/dev.env}
+  STORE_BUCKET_NAME: ${STORE_BUCKET_NAME:?}
+  STORE_BUCKET_ACCESS_KEY_ID: ${STORE_BUCKET_ACCESS_KEY_ID:?}
+  STORE_BUCKET_SECRET_ACCESS_KEY: ${STORE_BUCKET_SECRET_ACCESS_KEY:?}
+  STORE_BUCKET_REGION: ${STORE_BUCKET_REGION:-garage}
 
 services:
   api:
@@ -17,10 +27,14 @@ services:
         # Set by `make dev`, empty so `down` and `logs` work without it.
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     command: ["pypsa-app", "--reload"]
+    environment: *dev-bucket
     volumes:
     - ../src:/app/src
     # Replaces the projects volume.
     - ../data/projects:/data/projects
+    depends_on:
+      garage-init:
+        condition: service_completed_successfully
 
   worker:
     image: *dev-image
@@ -28,9 +42,13 @@ services:
     pull_policy: never
     # Keep --sigint-timeout just under stop_grace_period.
     command: ["watchfiles", "--filter", "python", "--sigint-timeout", "25", "python -m pypsa_app.worker", "/app/src"]
+    environment: *dev-bucket
     volumes:
     - ../src:/app/src
     - ../data/projects:/data/projects
+    depends_on:
+      garage-init:
+        condition: service_completed_successfully
 
   exec-host:
     image: *dev-image
@@ -45,3 +63,36 @@ services:
     # Replaces the runner volume so CI can cache the pixi store.
     - ../data-exec/runner:/data/runner
     - ../data-exec/guest-image:/data/guest-image:ro
+
+  # S3 bucket for the content store, a single node with the dev credentials above.
+  garage:
+    image: dxflrs/garage:v1.1.0@sha256:fdb8272fcbe643eef830ee17874d5d4ed623a86501f1acbac8012583113b1c26
+    restart: unless-stopped
+    volumes:
+    - ./garage/garage.toml:/etc/garage.toml:ro
+    - garage:/var/lib/garage
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Assigns the layout, creates the bucket and imports the key, then exits.
+  garage-init:
+    image: *dev-image
+    pull_policy: never
+    restart: "no"
+    entrypoint: ["sh", "/init.sh"]
+    environment:
+      GARAGE_ADMIN_TOKEN: dev-garage-admin-token-not-for-production
+      STORE_BUCKET_NAME: ${STORE_BUCKET_NAME:?}
+      STORE_BUCKET_ACCESS_KEY_ID: ${STORE_BUCKET_ACCESS_KEY_ID:?}
+      STORE_BUCKET_SECRET_ACCESS_KEY: ${STORE_BUCKET_SECRET_ACCESS_KEY:?}
+    volumes:
+    - ./garage/init.sh:/init.sh:ro
+    depends_on:
+      garage:
+        condition: service_healthy
+
+volumes:
+  garage:

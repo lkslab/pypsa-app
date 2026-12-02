@@ -38,11 +38,14 @@ class FakeStoreApi(urllib.request.BaseHandler):
     # Ahead of the stock HTTPHandler, which would open a real connection.
     handler_order = 100
 
-    def __init__(self, token: str = "run-token", max_blob_size: int = 1 << 30) -> None:
+    def __init__(self, token: str = "run-token", part_size: int = 1 << 30) -> None:
         self.host = "127.0.0.1:8000"
         self.token = token
-        self.max_blob_size = max_blob_size
+        self.part_size = part_size
+        # Single objects and parts by sha256.
         self.blobs: dict[str, bytes] = {}
+        # Chunked blobs: digest to (size, part hashes).
+        self.chunks: dict[str, tuple[int, list[str]]] = {}
         self.pointers: dict[str, list[dict[str, Any]]] = {}
         # (method, path, Authorization header or None)
         self.requests: list[tuple[str, str, str | None]] = []
@@ -57,10 +60,30 @@ class FakeStoreApi(urllib.request.BaseHandler):
         self.checksums: list[str | None] = []
         # Replaces the body of a non-"present" POST /uploads answer.
         self.upload_body: dict[str, Any] | None = None
+        # Snapshots by project id: version-ordered headers with their files.
+        self.snapshots: dict[str, list[dict[str, Any]]] = {}
 
     def published(self, digest: str) -> bool:
         """Whether a pointer names the blob, as the real server's public tier does."""
-        return any(f["hash"] == digest for fs in self.pointers.values() for f in fs)
+        files = [f for fs in self.pointers.values() for f in fs]
+        files += [f for ss in self.snapshots.values() for s in ss for f in s["files"]]
+        bundles = [s["bundle_hash"] for ss in self.snapshots.values() for s in ss]
+        return digest in bundles or any(f["hash"] == digest for f in files)
+
+    def blob_size(self, digest: str) -> int | None:
+        """The size of a single or chunked blob, None when absent."""
+        if digest in self.blobs:
+            return len(self.blobs[digest])
+        if digest in self.chunks:
+            return self.chunks[digest][0]
+        return None
+
+    def blob_bytes(self, digest: str) -> bytes | None:
+        if digest in self.blobs:
+            return self.blobs[digest]
+        if digest in self.chunks:
+            return b"".join(self.blobs[h] for h in self.chunks[digest][1])
+        return None
 
     def add_file(self, name: str, data: bytes, path: str = "") -> str:
         digest = hashlib.sha256(data).hexdigest()
@@ -149,16 +172,24 @@ class FakeStoreApi(urllib.request.BaseHandler):
             )
         if method == "GET" and rest.startswith("objects/"):
             digest = rest.removeprefix("objects/")
-            if digest not in self.blobs or not self.published(digest):
+            if self.blob_size(digest) is None or not self.published(digest):
                 return self._reply(req, 404)
+            if digest in self.chunks:
+                return self._reply(req, 200, raw=self.blob_bytes(digest))
             location = f"http://{self.host}/s3/{digest}"
             return self._reply(req, 307, headers={"Location": location})
         if method in ("PUT", "POST") and auth != f"Bearer {self.token}":
             return self._reply(req, 401, {"detail": "token"})
+        if rest.startswith("projects/"):
+            if auth != f"Bearer {self.token}":
+                return self._reply(req, 401, {"detail": "token"})
+            return self._snapshots(req, method, rest.removeprefix("projects/"), body)
         if method == "PUT" and rest.startswith("pointers/"):
             return self._put_pointer(req, rest.removeprefix("pointers/"), body)
         if method == "POST" and rest == "uploads":
             return self._upload(req, json.loads(body))
+        if method == "POST" and rest == "uploads/parts":
+            return self._parts(req, json.loads(body))
         if method == "POST" and rest == "uploads/complete":
             return self._complete(req, json.loads(body))
         return self._reply(req, 404)
@@ -168,7 +199,7 @@ class FakeStoreApi(urllib.request.BaseHandler):
     ) -> addinfourl:
         files = json.loads(body)["files"]
         for f in files:
-            if len(self.blobs.get(f["hash"], b"")) != f["size"]:
+            if self.blob_size(f["hash"]) != f["size"]:
                 return self._reply(req, 422, {"detail": "blob"})
         if name in self.pointers:
             if _as_set(self.pointers[name]) == _as_set(files):
@@ -179,20 +210,94 @@ class FakeStoreApi(urllib.request.BaseHandler):
 
     def _upload(self, req: urllib.request.Request, body: dict) -> addinfourl:
         digest, size = body["hash"], body["size"]
-        if digest in self.blobs and len(self.blobs[digest]) == size:
+        stored = self.blob_size(digest)
+        if stored == size:
             return self._reply(req, 200, {"state": "present"})
-        if digest in self.blobs and self.published(digest):
+        if stored is not None and self.published(digest):
             return self._reply(req, 422, {"detail": "published at another size"})
         if self.upload_body is not None:
             return self._reply(req, 200, self.upload_body)
-        if size > self.max_blob_size:
-            return self._reply(req, 422, {"detail": "larger than the store accepts"})
+        if size > self.part_size:
+            return self._reply(
+                req, 200, {"state": "chunked", "part_size": self.part_size}
+            )
         url = f"http://{self.host}/s3/{digest}"
         return self._reply(req, 200, {"state": "single", "url": url})
 
+    def _parts(self, req: urllib.request.Request, body: dict) -> addinfourl:
+        if len(body["parts"]) != -(-body["size"] // self.part_size):
+            return self._reply(req, 422, {"detail": "part count"})
+        urls = [
+            None if h in self.blobs else f"http://{self.host}/s3/{h}"
+            for h in body["parts"]
+        ]
+        return self._reply(req, 200, {"urls": urls})
+
     def _complete(self, req: urllib.request.Request, body: dict) -> addinfourl:
-        if len(self.blobs.get(body["hash"], b"")) != body["size"]:
-            if not self.published(body["hash"]):
-                self.blobs.pop(body["hash"], None)
+        digest, size, parts = body["hash"], body["size"], body.get("parts")
+        if parts is not None:
+            sizes = [len(self.blobs.get(h, b"")) for h in parts]
+            full = all(n == self.part_size for n in sizes[:-1])
+            if (
+                any(h not in self.blobs for h in parts)
+                or not full
+                or sum(sizes) != size
+                or hashlib.sha256(b"".join(self.blobs[h] for h in parts)).hexdigest()
+                != digest
+            ):
+                return self._reply(req, 422)
+            if self.blob_size(digest) != size:
+                self.chunks[digest] = (size, list(parts))
+            return self._reply(req, 200, {"state": "present"})
+        if self.blob_size(digest) != size:
+            if not self.published(digest):
+                self.blobs.pop(digest, None)
             return self._reply(req, 422)
         return self._reply(req, 200, {"state": "present"})
+
+    def _snapshots(
+        self, req: urllib.request.Request, method: str, rest: str, body: bytes
+    ) -> addinfourl:
+        project, _, tail = rest.partition("/snapshots")
+        tail = tail.removeprefix("/")
+        history = self.snapshots.setdefault(project, [])
+        if method == "POST" and not tail:
+            return self._publish_snapshot(req, history, json.loads(body))
+        if method != "GET":
+            return self._reply(req, 404)
+        if tail == "current":
+            found = history[-1] if history else None
+        else:
+            found = next((s for s in history if str(s["version"]) == tail), None)
+        if found is None:
+            return self._reply(req, 404)
+        return self._reply(req, 200, {"project_id": project, **found})
+
+    def _publish_snapshot(
+        self, req: urllib.request.Request, history: list[dict[str, Any]], body: dict
+    ) -> addinfourl:
+        version = body["version"]
+        for f in body["files"]:
+            if self.blob_size(f["hash"]) != f["size"]:
+                return self._reply(req, 422, {"detail": "blob"})
+        same = next((s for s in history if s["version"] == version), None)
+        if same is not None:
+            if _snapshot_key(same) == _snapshot_key(body):
+                return self._reply(req, 200, {"version": version, "written": False})
+            return self._reply(req, 409, {"code": "snapshot_conflict"})
+        if version != len(history) + 1:
+            return self._reply(req, 409, {"code": "snapshot_conflict"})
+        if history and _snapshot_key(history[-1]) == _snapshot_key(body):
+            return self._reply(
+                req, 200, {"version": history[-1]["version"], "written": False}
+            )
+        history.append({**body, "created_at": "2026-01-01T00:00:00Z"})
+        return self._reply(req, 200, {"version": version, "written": True})
+
+
+def _snapshot_key(snapshot: dict[str, Any]) -> tuple[Any, frozenset]:
+    files = frozenset(
+        (f["path"], f["hash"], f["size"], f.get("mtime_ns"), f.get("mode"))
+        for f in snapshot["files"]
+    )
+    return snapshot.get("refs_digest"), files

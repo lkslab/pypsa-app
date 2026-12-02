@@ -52,7 +52,6 @@ _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
 _LAYOUT_LITERALS = (".pypsa-app", ".record", "project.json", "manifest.json")
 _APP_DIR_IMPORT = "runner.control.APP_DIR"
 _APP_DIR_IMPORT_ALLOWED = "pypsa_app/backend/services/runs/compute/"
-_LAYOUT_LITERAL_ALLOWED_FILES: frozenset[str] = frozenset()
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:
@@ -106,8 +105,7 @@ def app_layout_offenders(root: Path) -> dict[str, set[str]]:
         hits: set[str] = set()
         if not rel.startswith(_APP_DIR_IMPORT_ALLOWED) and _imports_app_dir(path):
             hits.add("APP_DIR")
-        if rel not in _LAYOUT_LITERAL_ALLOWED_FILES:
-            hits |= _layout_literals(path)
+        hits |= _layout_literals(path)
         if hits:
             found[rel] = hits
     return found
@@ -324,6 +322,7 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
 
 _PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app"
 _STORAGE_PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_storage_plugin_pypsa_app"
+_SNAPSHOT_DIR = RUNNER_ROOT / "plugin" / "pypsa_app_snapshot"
 
 
 def _non_standalone_imports(package_dir: Path) -> dict[str, set[str]]:
@@ -348,7 +347,7 @@ def _non_standalone_imports(package_dir: Path) -> dict[str, set[str]]:
 
 def test_plugin_package_is_standalone(tmp_path: Path) -> None:
     """Plugin files import only the stdlib, the Snakemake interfaces and each other."""
-    for package_dir in (_PLUGIN_DIR, _STORAGE_PLUGIN_DIR):
+    for package_dir in (_PLUGIN_DIR, _STORAGE_PLUGIN_DIR, _SNAPSHOT_DIR):
         assert list(package_dir.glob("*.py"))
         assert not _non_standalone_imports(package_dir)
 

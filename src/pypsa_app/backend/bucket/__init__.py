@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from functools import cache
-
 from pypsa_app.backend import settings
 from pypsa_app.backend.bucket.client import Bucket
+from pypsa_app.backend.process_state import Holder
+
+client: Holder[Bucket | None] = Holder(lambda: Bucket.from_settings(settings.current()))
 
 
-@cache
 def bucket() -> Bucket | None:
-    """The process-cached bucket client, None when no bucket is configured."""
-    return Bucket.from_settings(settings.current())
+    """The process-wide bucket client, None when no bucket is configured."""
+    return client.current()
 
 
-__all__ = ["Bucket", "bucket"]
+__all__ = ["Bucket", "bucket", "client"]

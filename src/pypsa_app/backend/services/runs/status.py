@@ -39,6 +39,9 @@ REASON_NO_WORKER = "No worker picked up the run within the allowed queue time"
 REASON_TIMED_OUT = "The run exceeded the maximum allowed duration and was stopped"
 REASON_WORKER_LOST = "The worker executing the run stopped responding"
 REASON_PREPARATION_FAILED = "The workflow directory could not be prepared"
+REASON_WORKDIR_UNAVAILABLE = (
+    "The project files could not be restored from the store, try again later"
+)
 REASON_NONZERO_EXIT = "snakemake exited with code {code}"
 REASON_PROCESS_DIED = "The snakemake process ended without reporting an exit code"
 REASON_JOB_UNKNOWN = "The execution backend no longer knows the job"
@@ -145,6 +148,7 @@ __all__ = [
     "REASON_PROCESS_DIED",
     "REASON_SUBMIT_FAILED",
     "REASON_TIMED_OUT",
+    "REASON_WORKDIR_UNAVAILABLE",
     "REASON_WORKER_LOST",
     "TERMINAL_STATUSES",
     "Transitioned",

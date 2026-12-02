@@ -23,6 +23,12 @@ services:
       # Absolute in-container mount path, shared with the worker.
       PROJECTS_ROOT: /data/projects
       STORE_DIR: /data/store
+      # The shared content store bucket, required, every project is a snapshot in it.
+      STORE_BUCKET_ENDPOINT: ${STORE_BUCKET_ENDPOINT:?}
+      STORE_BUCKET_NAME: ${STORE_BUCKET_NAME:?}
+      STORE_BUCKET_ACCESS_KEY_ID: ${STORE_BUCKET_ACCESS_KEY_ID:?}
+      STORE_BUCKET_SECRET_ACCESS_KEY: ${STORE_BUCKET_SECRET_ACCESS_KEY:?}
+      STORE_BUCKET_REGION: ${STORE_BUCKET_REGION:-garage}
     ports:
     - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
     volumes:
@@ -64,6 +70,12 @@ services:
       BASE_URL: http://localhost:${APP_PORT:-8000}
       PROJECTS_ROOT: /data/projects
       STORE_DIR: /data/store
+      # The shared content store bucket, required, every project is a snapshot in it.
+      STORE_BUCKET_ENDPOINT: ${STORE_BUCKET_ENDPOINT:?}
+      STORE_BUCKET_NAME: ${STORE_BUCKET_NAME:?}
+      STORE_BUCKET_ACCESS_KEY_ID: ${STORE_BUCKET_ACCESS_KEY_ID:?}
+      STORE_BUCKET_SECRET_ACCESS_KEY: ${STORE_BUCKET_SECRET_ACCESS_KEY:?}
+      STORE_BUCKET_REGION: ${STORE_BUCKET_REGION:-garage}
       # Workflow runs this worker executes at once, an HPC run only submits and polls.
       WORKER_RUNS: "10"
       # Runs execute here, so the worker needs the api's backends file or every
@@ -152,7 +164,10 @@ services:
 volumes:
   postgres_data:
   data:
+  # A cache of the bucket until #790, see `store`.
   projects:
-  # The run-files store, one path in api, worker and exec host.
+  # The run-files store, one path in api, worker and exec host. Like `projects`,
+  # it is a cache of the bucket (rebuilt from the project snapshots), not the
+  # source of truth. It stays a shared volume until #790.
   store:
   runner:

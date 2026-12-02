@@ -1,30 +1,26 @@
-"""The per-project manifest of backend-only files and the list of store links.
-
-The one module that spells the layout names under the app dir for both files.
-"""
+"""The per-project manifest of backend-only files and the walk for store links."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import logging
+import os
 import uuid
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Protocol
+from pathlib import Path
+from typing import Protocol
 
 from pydantic import BaseModel, Field, ValidationError
 
 from pypsa_app.backend.workdir.paths import store_dir
 from runner.control import APP_DIR
 from runner.mirrorfiles import MirrorEntry
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from runner.plugin.pypsa_app_snapshot.rules import is_excluded
 
 logger = logging.getLogger(__name__)
 
 MANIFEST_FILE = "files.json"
-STORE_LINKS_FILE = "store-links.txt"
 
 
 class ManifestEntry(MirrorEntry):
@@ -53,10 +49,6 @@ class Manifest(BaseModel):
 
 def _manifest_path(workdir: Path) -> Path:
     return workdir / APP_DIR / MANIFEST_FILE
-
-
-def _links_path(workdir: Path) -> Path:
-    return workdir / APP_DIR / STORE_LINKS_FILE
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -90,8 +82,34 @@ def _read_strict(workdir: Path) -> Manifest:
         return Manifest()
 
 
-def _write_manifest(workdir: Path, data: Manifest) -> None:
+def link_hash(path: Path) -> str | None:
+    """The hash a tier link names, read from its target's file name, never hashed."""
+    try:
+        target = path.readlink()
+    except OSError:
+        return None
+    if not target.is_absolute():
+        target = path.parent / target
+    parent = target.parent.resolve()
+    return target.name if parent.is_relative_to(store_dir().resolve()) else None
+
+
+def _evict_stale_links(workdir: Path, previous: Manifest, data: Manifest) -> None:
+    """Remove hub tier links that hold an entry's previous hash once it changed or
+    went. A bridge until #805."""
+    now = {e.path: e.hash for e in data.entries}
+    for entry in previous.entries:
+        if entry.hash is None or now.get(entry.path) == entry.hash:
+            continue
+        path = workdir / entry.path
+        if path.is_symlink() and link_hash(path) == entry.hash:
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
+def _write_manifest(workdir: Path, data: Manifest, previous: Manifest) -> None:
     _write_atomic(_manifest_path(workdir), data.model_dump_json())
+    _evict_stale_links(workdir, previous, data)
 
 
 def replace_source(
@@ -108,6 +126,7 @@ def replace_source(
     With `refresh` the header keeps its run id and index time and gets `refreshed_at`.
     """
     current = _read_strict(workdir)
+    previous = current.model_copy(deep=True)
     new = [ManifestEntry(**e.model_dump(), source=source) for e in entries]
     taken = {e.path for e in new}
     kept = [e for e in current.entries if e.source != source and e.path not in taken]
@@ -120,7 +139,7 @@ def replace_source(
         header = SourceHeader(run_id=run_id, indexed_at=now)
     current.sources[source] = header
     current.entries = [*kept, *new]
-    _write_manifest(workdir, current)
+    _write_manifest(workdir, current, previous)
 
 
 class _Indexer(Protocol):
@@ -155,44 +174,36 @@ def apply_fetched(workdir: Path, hashes: dict[str, str], gone: list[str]) -> Non
     A path without an entry is left alone.
     """
     current = _read_strict(workdir)
+    previous = current.model_copy(deep=True)
     dropped = set(gone)
     current.entries = [e for e in current.entries if e.path not in dropped]
     for entry in current.entries:
         if entry.path in hashes:
             entry.hash = hashes[entry.path]
-    _write_manifest(workdir, current)
+    _write_manifest(workdir, current, previous)
 
 
-def _listed(workdir: Path, *, strict: bool = False) -> list[str]:
-    try:
-        text = _links_path(workdir).read_text()
-    except FileNotFoundError:
-        return []
-    except OSError:
-        if strict:
-            raise
-        return []
-    return [line for line in text.splitlines() if line]
-
-
-def record_store_links(workdir: Path, rels: list[str]) -> None:
-    """Add workdir-relative store symlinks to the list, each once, in one write."""
-    listed = _listed(workdir, strict=True)
-    new = [rel for rel in dict.fromkeys(rels) if rel not in listed]
-    if not new:
-        return
-    _write_atomic(_links_path(workdir), "\n".join([*listed, *new]) + "\n")
+_SKIP_DIRS = frozenset({".git", ".pixi"})
 
 
 def store_links(workdir: Path) -> list[str]:
-    """The listed paths that are still symlinks resolving under the store."""
+    """The workdir-relative symlinks resolving under the store, sorted, skipping
+    `.git`, `.pixi` and snapshot-excluded dirs."""
     root = store_dir().resolve()
     out: list[str] = []
-    for rel in _listed(workdir):
-        path = workdir / rel
-        try:
-            if path.is_symlink() and path.resolve(strict=True).is_relative_to(root):
-                out.append(rel)
-        except OSError:
-            continue
-    return out
+    for here, dirs, names in os.walk(workdir):
+        here_rel = Path(here).relative_to(workdir).as_posix()
+        dirs[:] = [
+            d
+            for d in dirs
+            if d not in _SKIP_DIRS
+            and not is_excluded(d if here_rel == "." else f"{here_rel}/{d}")
+        ]
+        for name in [*names, *(d for d in dirs if Path(here, d).is_symlink())]:
+            path = Path(here, name)
+            try:
+                if path.is_symlink() and path.resolve(strict=True).is_relative_to(root):
+                    out.append(path.relative_to(workdir).as_posix())
+            except OSError:
+                continue
+    return sorted(out)

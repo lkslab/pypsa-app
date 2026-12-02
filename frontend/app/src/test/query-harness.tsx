@@ -182,6 +182,7 @@ export const RUN: components["schemas"]["RunResponse"] = {
   cancelling: false,
   monitored: false,
   keep: [],
+  work: { up_to_date: false, jobs_computed: 0, cache_hits: 0 },
 }
 
 /** A ready, workflow-produced network listing entry. Spread over it for a variant. */

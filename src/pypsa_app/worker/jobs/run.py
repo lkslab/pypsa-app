@@ -21,9 +21,11 @@ import contextlib
 import dataclasses
 import logging
 import signal
+import time
 import uuid  # noqa: TC003 RunSpec is a dataclass, its hints resolve at runtime
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
@@ -35,6 +37,7 @@ from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableErro
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services.networks.reconcile import reconcile
+from pypsa_app.backend.services.projects.publish import ensure_current, request_publish
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
@@ -51,6 +54,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_PREPARATION_FAILED,
     REASON_PROCESS_DIED,
     REASON_SUBMIT_FAILED,
+    REASON_WORKDIR_UNAVAILABLE,
     REASON_WORKER_LOST,
     TERMINAL_STATUSES,
     apply_backend_status,
@@ -63,7 +67,7 @@ from pypsa_app.backend.workdir.paths import exclude_app_dir, is_checkout, projec
 from pypsa_app.worker.jobs.attempts import open_attempts
 from pypsa_app.worker.scope import job_scope
 from pypsa_app.worker.timing import REAL, Timing
-from runner.events import SCHEMA_VERSION, parse_events
+from runner.events import SCHEMA_VERSION, Progress, parse_events
 from runner.models import JobCreate
 
 if TYPE_CHECKING:
@@ -734,6 +738,9 @@ async def finalize(
                 and run.status is not RunStatus.CANCELLED
             ):
                 run.telemetry_missing = outcome.telemetry_missing
+            # In the terminal's transaction, also when `won` is None as the workdir
+            # changed all the same.
+            request_publish(db, run.project_id, cause="run", run_id=spec.run_id)
             db.commit()
             settled = run.status
             pending = won.callback if won else None
@@ -863,6 +870,58 @@ async def _execute(run_id: uuid.UUID, *, adoption: bool) -> None:
     await execute_run(run_id, adoption=adoption)
 
 
+_PROGRESS_INTERVAL = 1.0
+
+
+def _restore_workdir(run_id: uuid.UUID) -> bool:
+    """Rebuild a cold or stale workdir, reporting progress as run events, False when
+    the store could not be read."""
+    with new_session() as db:
+        run = db.get(Run, run_id)
+        if run is None:
+            return True
+        project_id = run.project_id
+    last = 0.0
+    reported = False
+
+    def progress(done: int, total: int) -> None:
+        nonlocal last, reported
+        now = time.monotonic()
+        if now - last < _PROGRESS_INTERVAL:
+            return
+        last = now
+        reported = True
+        with new_session() as db:
+            row = db.get(Run, run_id)
+            if row is not None:
+                event = Progress(ts=datetime.now(UTC), done=done, total=total)
+                apply_events(db, row, [event])
+                db.commit()
+
+    try:
+        ensure_current(project_id, progress=progress, own_run=run_id)
+    except Exception:
+        logger.exception("Restoring the workdir failed", extra={"run_id": str(run_id)})
+        with stop_deferred():
+            with new_session() as db:
+                won = transition(
+                    db, run_id, RunStatus.FAILED, reason=REASON_WORKDIR_UNAVAILABLE
+                )
+                jobs.mark_done(db, "run", run_id)
+                db.commit()
+                pending = won.callback if won else None
+            send_pending(pending)
+        return False
+    if reported:
+        with new_session() as db:
+            row = db.get(Run, run_id)
+            if row is not None:
+                row.jobs_finished = None
+                row.total_job_count = None
+                db.commit()
+    return True
+
+
 def entry(run_id: uuid.UUID) -> int:
     """The `run` child: close a settled run, give up past the cap, else run it."""
     with new_session() as db:
@@ -884,6 +943,9 @@ def entry(run_id: uuid.UUID) -> int:
                 db.commit()
                 pending = won.callback if won else None
             send_pending(pending)
+        return 0
+    # An adopted run is already writing the workdir, which a rebuild would wipe.
+    if status is not RunStatus.RUNNING and not _restore_workdir(run_id):
         return 0
     # A FAILED or CRASHED row is settled, which is this job's outcome.
     with contextlib.suppress(WorkflowFailedError):

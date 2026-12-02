@@ -13,7 +13,9 @@ from typing import Any
 
 EXEC_HOST = "exec-host"
 CORE_SERVICES = frozenset({"api", "worker", "exec-host", "postgres", "redis"})
-TEST_SERVICES = frozenset({"dex", "fakellm", "gitserver", "slurm"})
+TEST_SERVICES = frozenset(
+    {"dex", "fakellm", "garage", "garage-init", "gitserver", "slurm"}
+)
 RUNNER_VOLUME = "runner"
 EXEC_ONLY_ENV = re.compile(r"^(VM_|KVM_GID$)")
 EXEC_HOST_FORBIDDEN_ENV = (

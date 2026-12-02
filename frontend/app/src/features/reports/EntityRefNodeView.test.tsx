@@ -52,6 +52,7 @@ describe("EntityRefNodeView", () => {
       cancelling: false,
       monitored: false,
       keep: [],
+      work: { up_to_date: false, jobs_computed: 0, cache_hits: 0 },
       configfile: "config/test/config.validator.yaml",
     })
 
@@ -87,6 +88,7 @@ describe("EntityRefNodeView", () => {
       cancelling: false,
       monitored: false,
       keep: [],
+      work: { up_to_date: false, jobs_computed: 0, cache_hits: 0 },
       configfile: "config/test/config.validator.yaml",
     })
 

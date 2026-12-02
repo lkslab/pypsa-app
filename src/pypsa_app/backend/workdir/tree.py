@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Literal, NamedTuple
 
@@ -26,6 +27,7 @@ from pypsa_app.backend.workdir.layout import (
 from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
     has_workflow,
+    local_store,
     project_dir,
     snakemake_cache_dir,
     store_dir,
@@ -298,12 +300,13 @@ def write_workdir_file(
     rel_path: str,
     chunks: Iterable[bytes],
     max_bytes: int,
+    *,
+    tiered: bool = False,
 ) -> WorkdirEntry:
-    """Stream chunks to a key inside the workdir, creating parent dirs.
+    """Stream chunks to a key inside the workdir, or with `tiered` into the local tier.
 
-    Needs the checkout, since a write into an empty dir would block the clone. An
-    existing symlink key is unlinked first, so the write never goes through it into
-    the shared cache.
+    An existing symlink key is replaced, so a write never goes through it into
+    the cache.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.
@@ -315,6 +318,9 @@ def write_workdir_file(
     path.parent.mkdir(parents=True, exist_ok=True)
     guest_stat = read_guest_stat(path)
     is_pseudo_symlink = guest_stat is not None and stat.S_ISLNK(guest_stat.mode)
+    if tiered:
+        size = _write_into_tier(path, chunks, max_bytes)
+        return WorkdirEntry(path.name, rel.as_posix(), "file", size)
     if path.is_symlink() or is_pseudo_symlink:
         path.unlink()
     try:
@@ -323,6 +329,27 @@ def write_workdir_file(
         path.unlink(missing_ok=True)
         raise
     return WorkdirEntry(path.name, rel.as_posix(), "file", size)
+
+
+def _write_into_tier(path: Path, chunks: Iterable[bytes], max_bytes: int) -> int:
+    """Stream into the local tier and point `path` at the object."""
+    tier = local_store()
+    scratch = tier.tmp_dir()
+    scratch.mkdir(parents=True, exist_ok=True)
+    staged = scratch / f"upload-{uuid.uuid4().hex}"
+    try:
+        size = stream_to_file_with_limit(chunks, staged, max_bytes)
+        digest = tier.put(staged, move=True, expect=None)
+    finally:
+        staged.unlink(missing_ok=True)
+    link = path.with_name(f".{path.name}.{uuid.uuid4().hex}.lnk")
+    link.symlink_to(tier.local_path(digest).resolve())
+    try:
+        link.replace(path)
+    except OSError:
+        link.unlink(missing_ok=True)
+        raise
+    return size
 
 
 def top_level_symlinks(project: Project) -> list[str]:

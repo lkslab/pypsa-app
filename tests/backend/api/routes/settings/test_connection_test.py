@@ -11,6 +11,7 @@ from pypsa_app.backend.settings import Settings
 from tests.backend.api.routes.settings.helpers import API
 from tests.support.agent_llm import seed_agent_models
 from tests.support.fakes.fakellm_endpoint import FakeEndpoint
+from tests.support.settings import BUCKET_SETTINGS
 
 # Nothing listens on port 1, so a connection to it is refused.
 UNREACHABLE_URL = "http://127.0.0.1:1/v1"
@@ -345,7 +346,12 @@ def test_put_attaches_a_key_rejected_test(
 
 def test_router_present_in_server_mode() -> None:
     app = create_app(
-        Settings(mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL)
+        Settings(
+            mode="server",
+            **BUCKET_SETTINGS,
+            database_url=POSTGRES_URL,
+            redis_url=REDIS_URL,
+        )
     )
 
     assert f"{API}/settings/agent-llm" in set(app.openapi()["paths"])

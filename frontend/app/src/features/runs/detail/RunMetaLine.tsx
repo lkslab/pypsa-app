@@ -51,6 +51,14 @@ export function RunMetaLine({
           edited inputs
         </Badge>
       )}
+      {run.published === false && (
+        <Badge
+          variant="warning"
+          title="this run's changes are not in the project snapshot yet; the publish is pending"
+        >
+          outputs not yet published
+        </Badge>
+      )}
       {run.telemetry_missing && (
         <Badge
           variant="warning"
