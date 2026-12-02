@@ -29,6 +29,30 @@ def test_every_card_kind_parses_for_the_model(model: str):
 
 
 @pytest.mark.parametrize("model", MODELS)
+def test_run_files_sit_where_the_workflow_writes_solved_networks(model: str):
+    template = Registry.open(default_root()).manifest(model).workflow.run.verify
+    handle = real_knowledge(model)
+
+    for run in handle.runs():
+        assert run.files or run.status != "solved", run.id
+        for file in run.files:
+            assert file.path == template["solved"].format(
+                run_dir=f"{run.id}/", planning_horizons=file.horizon
+            ), run.id
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_every_run_names_a_config_that_resolves(model: str):
+    handle = real_knowledge(model)
+    configs = {config.id for config in handle.configs()}
+
+    for run in handle.runs():
+        assert run.config in configs, run.id
+    for config in configs:
+        handle.config(config)
+
+
+@pytest.mark.parametrize("model", MODELS)
 def test_the_handle_carries_the_manifest_pin(model: str):
     registry = Registry.open(default_root())
 

@@ -132,7 +132,17 @@ The registry holds `general/` and `models/`:
 
 - `general/{topics,carriers/<book>,methods}` hold model-free cards: the concept.
 - `models/<id>/` holds one model: `model.yaml`, then `topics`, `carriers`, `methods`, `inputs`,
-  `data_quality/countries`, `gold` and `context`.
+  `data_quality/countries`, `gold`, `context`, `configs` and `runs`.
+
+`configs/<config>.yaml` and `runs/<run name>.yaml` are strict YAML entries read by
+`src/knowledge/runs.py` (`Knowledge.configs()`, `.config(id)`, `.runs()`, `.run(name)`). A config
+is a model setup: a root carries the config mapping as run and its summary (countries, regions,
+resolution, sectors, foresight, horizons, carbon), a variation names `based_on` a root and its
+`changes` and inherits every summary field it leaves unset. A run is one execution of a config:
+its name is its folder under the checkout's `results/`, with weather year, workflow ref, status
+and each solved file's path, horizon, size and SHA-256; a config's status is derived from its
+runs. `python -m knowledge.runs --root <checkout> --run <name>` prints a run's `files:` block.
+The manifest and `ModelSummary` do not change.
 
 `src/knowledge/` is the reader. `Registry.open(root)` lists the model ids and
 `.knowledge(id | None)` returns a handle; `Policy.open(root)` is the policy door. Each returns nothing

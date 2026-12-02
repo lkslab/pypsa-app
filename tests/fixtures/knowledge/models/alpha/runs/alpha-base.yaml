@@ -1,0 +1,12 @@
+id: alpha-base
+config: alpha-base
+weather_year: 2013
+workflow_ref: ee7c6d86e475ee17a6af6d49ebf5ba8118b16723
+status: solved
+solved: 2026-12-01
+files:
+- path: results/alpha-base/networks/solved_2030.nc
+  horizon: 2030
+  size: 3
+  sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+known_issues: [One horizon only.]

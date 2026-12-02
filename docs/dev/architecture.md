@@ -759,6 +759,7 @@ The knowledge reader: cards and policy tables as a pure function of a root.
 - `manifest.py`: One `models/<id>/model.yaml`, strict and schema-checked.
 - `policy.py`: Query the assistant's policy registry, the installed `policy-registry` tables.
 - `registry.py`: Every `models/*/model.yaml` under a root, validated.
+- `runs.py`: Configs and runs of a model: the setups it was run with and their solved files.
 - `schema.py`: JSON Schemas of the cards, manifest and gold files, for editors.
 
 ## src/runner
