@@ -3538,11 +3538,9 @@ export interface components {
         };
         /**
          * GeoData
-         * @description Pies on a map; `basemap` names the client-side outline to draw under them.
+         * @description Pies on a map; the client picks the outline under them from the pies' bounds.
          */
         GeoData: {
-            /** Basemap */
-            basemap: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}

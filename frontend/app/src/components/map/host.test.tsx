@@ -565,6 +565,19 @@ describe("useMapHost interleaving", () => {
     expect(hostLog.at(-1)!.beforeId).toBe("place")
   })
 
+  it("skips symbol layers that sit below geometry layers", () => {
+    fake.styleLayers = [
+      { id: "background", type: "background" },
+      { id: "water_name", type: "symbol" },
+      { id: "road", type: "line" },
+      { id: "boundary", type: "line" },
+      { id: "place", type: "symbol" },
+    ]
+    render(<Probe interleaved />)
+    act(() => fake.emit("style.load"))
+    expect(hostLog.at(-1)!.beforeId).toBe("place")
+  })
+
   it("resolves at once when the style is already loaded", () => {
     fake.styleLayers = STYLE
     fake.styleLoaded = true

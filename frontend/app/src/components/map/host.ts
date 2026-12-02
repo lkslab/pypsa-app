@@ -16,6 +16,18 @@ interface MapView {
   bounds: Bounds
 }
 
+/**
+ * maplibre 6 dropped `Map.transform`, which deck's interleaved overlay still reads every frame; without it each
+ * draw throws and no layer paints. The painter holds the same transform the frame renders with.
+ */
+export function exposeTransform(map: MaplibreMap) {
+  if ("transform" in map) return
+  Object.defineProperty(map, "transform", {
+    configurable: true,
+    get: () => (map as unknown as { painter: { transform: unknown } }).painter.transform,
+  })
+}
+
 export interface MapHost {
   containerRef: RefObject<HTMLDivElement | null>
   mapRef: RefObject<MaplibreMap | null>
@@ -96,6 +108,7 @@ export function useMapHost(args: {
         interleaved: interleavedRef.current,
         layers: [],
       })
+      exposeTransform(map)
       map.addControl(overlay)
     } catch (error: unknown) {
       console.error("Failed to build the map", error)
@@ -132,13 +145,15 @@ export function useMapHost(args: {
     mapRef.current.setStyle(style, interleavedRef.current ? { diff: false } : undefined)
   }, [ready, style])
 
-  // Interleaved deck layers sit under the first symbol layer, and `none` has none.
+  // Interleaved deck layers sit under the labels: the first symbol layer after the last geometry layer, so no
+  // road or border paints over them (a dark style has water labels below its roads). `none` has no symbols.
   useEffect(() => {
     if (!ready || !mapRef.current || !interleavedRef.current) return
     const map = mapRef.current
     const resolve = () => {
-      const symbol = map.getStyle().layers.find((l) => l.type === "symbol")
-      setBeforeId(symbol?.id ?? null)
+      const layers = map.getStyle().layers
+      const lastGeometry = layers.findLastIndex((l) => l.type !== "symbol")
+      setBeforeId(layers.slice(lastGeometry + 1).find((l) => l.type === "symbol")?.id ?? null)
     }
     map.on("style.load", resolve)
     if (map.isStyleLoaded()) resolve()

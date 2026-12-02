@@ -3,6 +3,7 @@
  */
 import type { EChartsOption, MarkLineComponentOption, TooltipComponentOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
+import { MARK_STROKE_PX } from "../geo-style"
 
 /** The chart face, single-quoted because the SSR gallery writes it into a double-quoted SVG attribute. */
 export const CHART_FONT = "'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif"
@@ -13,7 +14,7 @@ export const FONT = { text: 11, amount: 9.5, credit: 8.5, emphasis: 500 } as con
 /** The ink chrome: stroke widths and lengths in px, the corner radius, and the stack fill opacity. */
 export const INK = {
   outline: 1.4,
-  mark: 1.15,
+  mark: MARK_STROKE_PX,
   seam: 0.86,
   edge: 1.5,
   radius: 2,

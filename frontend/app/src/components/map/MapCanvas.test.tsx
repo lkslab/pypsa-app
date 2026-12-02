@@ -355,13 +355,24 @@ describe("MapCanvas interleaving", () => {
     for (const l of layers) expect(l.props.beforeId).toBe("place")
   })
 
+  it("draws interleaved layers without depth testing", () => {
+    canvas({ interleaved: true, scene: { ...EMPTY, points: [POINT] } })
+    const layers = fake.overlayProps.layers as {
+      props: { parameters?: unknown }
+    }[]
+    expect(layers.length).toBeGreaterThan(0)
+    for (const l of layers)
+      expect(l.props.parameters).toMatchObject({ depthCompare: "always", depthWriteEnabled: false })
+  })
+
   it("leaves layers untouched when not interleaved", () => {
     canvas({ scene: { ...EMPTY, points: [POINT] } })
     act(() => fake.emit("style.load"))
     const layers = fake.overlayProps.layers as {
-      props: { beforeId?: string }
+      props: { beforeId?: string; parameters?: unknown }
     }[]
     for (const l of layers) expect(l.props.beforeId).toBeUndefined()
+    for (const l of layers) expect(l.props.parameters).not.toHaveProperty("depthCompare")
   })
 })
 

@@ -133,6 +133,14 @@
       }
     },
     {
+      // The scene converter reads the charts style modules directly: the charts barrel pulls in the
+      // compilers, which the scene must not depend on (src/test/structure/layers.test.ts).
+      "files": ["src/features/map/scene.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": "off"
+      }
+    },
+    {
       // Stock shadcn exports the useSidebar hook beside the components, and
       // the shell needs it to close the mobile sheet when a dialog opens.
       "files": ["src/components/ui/sidebar.tsx"],

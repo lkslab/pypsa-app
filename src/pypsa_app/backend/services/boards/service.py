@@ -21,7 +21,11 @@ from pypsa_app.backend.schemas.boards import (
     PlacedEntry,
     PlaceEntry,
 )
-from pypsa_app.backend.schemas.charts import CompareChart, is_file_bound
+from pypsa_app.backend.schemas.charts import (
+    CapacityMapChart,
+    CompareChart,
+    is_file_bound,
+)
 from pypsa_app.backend.services.access.policy import require
 from pypsa_app.backend.services.boards.compare import run_members
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
@@ -144,7 +148,10 @@ def _project_run(db: Session, project: Project, scope_id: str) -> Run:
 def _files_version(
     db: Session, project: Project, kind: ScopeKind, scope_id: str
 ) -> str:
-    """A digest over the state of every file a file-bound board's figures read."""
+    """A digest over every file a board's figures read.
+
+    It also covers every network a capacity map binds.
+    """
     rows = db.scalars(
         select(BoardEntry).where(
             BoardEntry.project_id == project.id,
@@ -152,14 +159,20 @@ def _files_version(
             BoardEntry.scope_id == scope_id,
         )
     )
-    paths = {
-        path
-        for row in rows
-        if row.definition is not None
-        for path in bound_files(parse_definition(row.definition))
-    }
+    definitions = [
+        parse_definition(row.definition) for row in rows if row.definition is not None
+    ]
+    paths = {path for d in definitions for path in bound_files(d)}
     states = files.peek(db, project, sorted(paths))
-    seen = sorted((s.path, s.state, s.size, s.mtime_ns) for s in states)
+    seen: list[tuple[object, ...]] = sorted(
+        (s.path, s.state, s.size, s.mtime_ns) for s in states
+    )
+    networks = {
+        n for d in definitions if isinstance(d, CapacityMapChart) for n in d.networks
+    }
+    for n in sorted(networks):
+        record = optional_network(project, n)
+        seen.append((n, None if record is None else record_version(record)))
     return hashlib.sha256(repr(seen).encode()).hexdigest()
 
 
@@ -317,12 +330,20 @@ def _check_run_item(
 def _check_map_item(
     scope: _Scope, access: Access, index: int, item: PlaceDefinition
 ) -> None:
-    """A map board takes only grid and geometry charts whose files the project has."""
+    """A map board takes grid and geometry charts of project files.
+
+    It also takes capacity maps of project networks.
+    """
     definition = item.definition
+    if isinstance(definition, CapacityMapChart):
+        require_network(access.project, definition.networks[0])
+        render_chart_response(access.project, definition)
+        return
     if not is_file_bound(definition) or definition.source not in {"grid", "geometry"}:
         msg = (
             f"Item {index} is not a map layer; a map board takes only grid and "
-            "geometry charts of input files, not tables or network charts."
+            "geometry charts of input files and capacity maps, not tables or other "
+            "network charts."
         )
         raise UnprocessableError(msg)
     _check_run_item(scope, access, index, item)

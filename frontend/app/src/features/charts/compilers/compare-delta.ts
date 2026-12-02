@@ -19,7 +19,7 @@ import {
   type CompareKnobs,
 } from "./compare"
 import { compileFacets } from "./facets"
-import { axisScale } from "./format"
+import { axisScale } from "../format"
 import { quantityLabel } from "./labels"
 import { columnIndex, finite, label, TOTAL, VALUE, type Row } from "./series"
 import { applyTheme, FONT, groundStrip, INK, textStyle } from "./theme"

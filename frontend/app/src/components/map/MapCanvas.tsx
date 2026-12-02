@@ -137,11 +137,14 @@ export function MapCanvas(props: MapCanvasProps) {
   }, [scene, host.zoom, isDark, generation])
   const beforeId = host.beforeId
   const layers = useMemo(() => {
-    // `beforeId` is read by deck's maplibre integration but missing from deck's layer prop types.
     const all = [...baseLayers, ...glyphLayers]
-    return interleaved && beforeId
-      ? all.map((l) => l.clone({ beforeId } as Parameters<typeof l.clone>[0]))
-      : all
+    if (!interleaved) return all
+    // Interleaved layers share maplibre's depth buffer, which would cut flat 2D layers through with the basemap's
+    // roads and labels; draw them in list order instead. `beforeId` is read by deck's maplibre integration but missing from deck's layer prop types.
+    const flat = { parameters: { depthCompare: "always", depthWriteEnabled: false } }
+    return all.map((l) =>
+      l.clone({ ...flat, ...(beforeId ? { beforeId } : {}) } as Parameters<typeof l.clone>[0]),
+    )
   }, [baseLayers, glyphLayers, interleaved, beforeId])
 
   const onClick = useCallback<ClickHandler>(

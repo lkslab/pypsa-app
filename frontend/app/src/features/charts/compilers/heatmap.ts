@@ -12,7 +12,7 @@ import {
   type Cell,
 } from "./series"
 import { applyTheme, categoryAxisChrome, FONT, ramp, textStyle } from "./theme"
-import { formatQuantity } from "./format"
+import { formatQuantity } from "../format"
 import { nameLabel, quantityLabel } from "./labels"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
 import type { Compiled, CompileOptions, TablePayload } from "./types"

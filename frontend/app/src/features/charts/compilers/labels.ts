@@ -1,5 +1,5 @@
 /** Label factories, so the gallery can tell a house formatter from a bespoke one. */
-import { formatNumber, formatQuantity, formatShare, type AxisScale } from "./format"
+import { formatNumber, formatQuantity, formatShare, type AxisScale } from "../format"
 
 const HOUSE = Symbol("house formatter")
 

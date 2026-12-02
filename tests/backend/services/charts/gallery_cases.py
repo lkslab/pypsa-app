@@ -195,6 +195,13 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         "capacity_map.capacity_map", "capacity_map", "capacity_map", "ac_dc_meshed", {}
     ),
     GalleryCase(
+        "capacity_map.capacity_map.americas",
+        "capacity_map",
+        "capacity_map",
+        "ac_dc_meshed_americas",
+        {},
+    ),
+    GalleryCase(
         "capacity_map.capacity_map.scigrid",
         "capacity_map",
         "capacity_map",

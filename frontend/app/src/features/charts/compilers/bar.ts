@@ -14,7 +14,7 @@ import {
   tiltInset,
   valueAxis,
 } from "./axes"
-import { axisScale, type AxisScale } from "./format"
+import { axisScale, type AxisScale } from "../format"
 import { quantityLabel, scaleLabel } from "./labels"
 import { houseLegendFor } from "./legend"
 import {

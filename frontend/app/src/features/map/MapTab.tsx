@@ -1,10 +1,10 @@
-/** The project's Map tab: the board's input layers stacked over the shared basemap. */
+/** The project's Map tab: the board's layers stacked over the shared basemap. */
 import { useEffect, useMemo, useState } from "react"
 import { useQueries } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
-import { fileStateText, type InputPayload } from "@/features/charts"
+import { fileStateText, type MapPayload } from "@/features/charts"
 import {
   chartRenderQuery,
   fileState,
@@ -64,7 +64,7 @@ export default function MapTab() {
     })),
     combine: (results) =>
       results.map((r): LayerRender => {
-        if (r.data) return { kind: "ready", payload: r.data as unknown as InputPayload }
+        if (r.data) return { kind: "ready", payload: r.data as unknown as MapPayload }
         if (r.error) {
           const state = fileState(r.error)
           return {

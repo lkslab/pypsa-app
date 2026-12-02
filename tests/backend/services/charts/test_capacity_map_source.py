@@ -11,7 +11,6 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services.charts.sources.capacity_map import BASEMAP
 from pypsa_app.backend.services.map.catalog import BRANCH_COMPONENTS, statistic_query
 from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.workdir.record import write_network_record
@@ -178,12 +177,12 @@ def test_a_store_counts_as_the_engine_reports_it(tmp_path: Path) -> None:
     assert not any("store" in n for n in spec["notes"])
 
 
-def test_the_payload_names_the_basemap_and_embeds_no_geojson(
+def test_the_payload_names_no_basemap_and_embeds_no_geojson(
     stats_fixtures: FixtureStore,
 ) -> None:
     spec = render(stats_fixtures, "ac_dc_meshed")
     assert spec["data"]["kind"] == "geo"
-    assert spec["data"]["basemap"] == BASEMAP == "europe_countries"
+    assert "basemap" not in spec["data"]
     places = map_places(stats_fixtures.get("ac_dc_meshed").records[0])
     for pie in spec["data"]["pies"]:
         assert (pie["lon"], pie["lat"]) == places[pie["bus"]]

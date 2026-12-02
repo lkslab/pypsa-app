@@ -1,4 +1,4 @@
-/** An input file's payload as a map-engine scene: one raster for a grid, shapes for a geometry, with its legend and hover text. */
+/** An input file's or a capacity map's payload as a map-engine scene: a raster, shapes or pies, with its legend and hover text. */
 import {
   radiusFor,
   type Bounds,
@@ -6,29 +6,33 @@ import {
   type Rgb,
   type Scene,
   type ScenePick,
+  type ScenePoint,
   type SceneShape,
 } from "@/components/map"
 import {
-  INK,
+  MARK_STROKE_PX,
   POINT_MIN_RADIUS_PX,
   categoryColors,
   cellStep,
-  chartStyle,
   formatLonLat,
-  formatQuantity,
+  geoScale,
   lineWidths,
   nameOf,
   numberProp,
-  quantityParts,
-  valueScale,
+  pieBbox,
+  pieRadius,
   visibleUnit,
-  type ChartStyle,
   type Feature,
-  type InputPayload,
-  type PayloadOf,
-  type Scale,
-} from "@/features/charts"
+  type GeoPayload,
+  type GeoScale,
+  type GeometryPayload,
+  type GridPayload,
+} from "@/features/charts/geo-style"
+import { formatQuantity, quantityParts } from "@/features/charts/format"
+import { chartStyle, type ChartStyle } from "@/features/charts/style"
 import { parseColor } from "@/lib/registry/colour"
+
+type MapPayload = GridPayload | GeometryPayload | GeoPayload
 
 export interface LegendItem {
   color: string
@@ -69,9 +73,16 @@ export type LayerHover =
       category: LegendItem | null
       value: HoverValue | null
     }
+  | {
+      kind: "pie"
+      name: string
+      where: string
+      total: HoverValue
+      slices: { item: LegendItem; value: HoverValue }[]
+    }
 
-export interface InputLayer {
-  /** One raster (grid) or the shapes (geometry); points, lines and hidden are empty. */
+export interface MapLayer {
+  /** One raster (grid), the shapes (geometry) or the pies as points (capacity map) */
   scene: Scene
   /** The fit target. */
   bounds: Bounds
@@ -96,7 +107,7 @@ const emptyScene = (): Scene => ({
   hidden: new Set(),
 })
 
-const legendScale = (scale: Scale, unit: string | undefined): LayerLegend["scale"] =>
+const legendScale = (scale: GeoScale, unit: string | undefined): LayerLegend["scale"] =>
   scale.legend.kind === "bands"
     ? { kind: "bands", pieces: scale.legend.pieces }
     : {
@@ -109,7 +120,7 @@ const legendScale = (scale: Scale, unit: string | undefined): LayerLegend["scale
 /** A step in degrees, up to three decimals. */
 const degrees = (step: number): string => String(Number(Math.abs(step).toFixed(3)))
 
-function gridLayer(payload: PayloadOf<"grid">, style: ChartStyle): InputLayer {
+function gridLayer(payload: GridPayload, style: ChartStyle): MapLayer {
   const { data, definition } = payload
   const unit = visibleUnit(payload.unit)
   const query = definition.source === "grid" ? definition.query : null
@@ -145,13 +156,11 @@ function gridLayer(payload: PayloadOf<"grid">, style: ChartStyle): InputLayer {
   }))
   const scale = categories
     ? null
-    : valueScale({
+    : geoScale({
         values,
         unit,
         bands: query?.bands,
         range: query?.range,
-        theme: style.theme,
-        dimension: 2,
       })
   const categoryAt = (value: number): LegendItem => {
     const item = items[Math.round(value)]
@@ -203,7 +212,7 @@ function gridLayer(payload: PayloadOf<"grid">, style: ChartStyle): InputLayer {
   }
 }
 
-function geometryLayer(payload: PayloadOf<"geometry">, style: ChartStyle): InputLayer {
+function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
   const { data, definition } = payload
   const unit = visibleUnit(payload.unit)
   const query = definition.source === "geometry" ? definition.query : null
@@ -231,12 +240,11 @@ function geometryLayer(payload: PayloadOf<"geometry">, style: ChartStyle): Input
   if (data.geometry === "polygon") {
     defaultOpacity = POLYGON_OPACITY
     if (data.value) {
-      const scale = valueScale({
+      const scale = geoScale({
         values: present,
         unit,
         bands: query?.bands,
         range: query?.range,
-        theme: style.theme,
       })
       const colorOf = scale.colorOf
       const fillOf = (value: number | null) => {
@@ -256,7 +264,7 @@ function geometryLayer(payload: PayloadOf<"geometry">, style: ChartStyle): Input
       shapeOf = () => ({
         fill: null,
         stroke: ink,
-        widthPx: INK.mark,
+        widthPx: MARK_STROKE_PX,
         radiusPx: 0,
       })
     }
@@ -324,21 +332,81 @@ function geometryLayer(payload: PayloadOf<"geometry">, style: ChartStyle): Input
   }
 }
 
-export function inputLayer(payload: InputPayload, style: ChartStyle): InputLayer {
-  return payload.data.kind === "grid"
-    ? gridLayer(payload as PayloadOf<"grid">, style)
-    : geometryLayer(payload as PayloadOf<"geometry">, style)
+function geoLayer(payload: GeoPayload, style: ChartStyle): MapLayer {
+  const { data } = payload
+  const unit = visibleUnit(payload.unit)
+  const totals = data.pies.map((pie) => pie.slices.reduce((sum, slice) => sum + slice.value, 0))
+  const largest = Math.max(...totals)
+  const rgb = (color: string): Rgb => parseColor(color) ?? WHITE
+  const surface = rgb(style.theme.surface)
+  const item = (carrier: string): LegendItem => ({
+    color: style.colorFor(carrier, "carrier"),
+    label: style.nameFor(carrier, "carrier"),
+  })
+  const points: ScenePoint[] = data.pies.map((pie, i) => ({
+    id: pie.bus,
+    position: [pie.lon, pie.lat],
+    radiusPx: pieRadius(totals[i]!, largest),
+    fill: surface,
+    wedges: pie.slices.map((slice) => ({
+      value: slice.value,
+      color: rgb(style.colorFor(slice.carrier, "carrier")),
+    })),
+    alpha: 1,
+    ring: false,
+  }))
+  const carriers = [...new Set(data.pies.flatMap((pie) => pie.slices.map((s) => s.carrier)))]
+  const [west, south, east, north] = pieBbox(data.pies)
+  return {
+    scene: { ...emptyScene(), points },
+    bounds: { west, south, east, north },
+    legend: {
+      name: "Capacity",
+      unit,
+      scale: { kind: "categories", items: carriers.map(item) },
+      hint: null,
+    },
+    defaultOpacity: 1,
+    hover(pick) {
+      if (pick.kind !== "point") return null
+      const i = data.pies.findIndex((pie) => pie.bus === pick.id)
+      const pie = data.pies[i]
+      if (!pie) return null
+      return {
+        kind: "pie",
+        name: pie.bus,
+        where: formatLonLat(pie.lon, pie.lat),
+        total: hoverValue(totals[i]!, unit),
+        slices: pie.slices.map((slice) => ({
+          item: item(slice.carrier),
+          value: hoverValue(slice.value, unit),
+        })),
+      }
+    },
+  }
 }
 
-/** `scene` with `alpha` on every raster and shape; the pixel buffers are shared. */
+export function inputLayer(payload: MapPayload, style: ChartStyle): MapLayer {
+  switch (payload.data.kind) {
+    case "grid":
+      return gridLayer(payload as GridPayload, style)
+    case "geometry":
+      return geometryLayer(payload as GeometryPayload, style)
+    default:
+      return geoLayer(payload as GeoPayload, style)
+  }
+}
+
+/** `scene` with `alpha` on every raster, shape and point; the pixel buffers are shared. */
 export function withOpacity(scene: Scene, alpha: number): Scene {
   return {
     ...scene,
     rasters: scene.rasters.map((raster) => ({ ...raster, alpha })),
     shapes: scene.shapes.map((shape) => ({ ...shape, alpha })),
+    points: scene.points.map((point) => ({ ...point, alpha })),
   }
 }
 
-/** An input payload as a layer, styled as the chart renders it. */
-export const mapLayer = (payload: InputPayload, isDark: boolean): InputLayer =>
+/** A map payload as a layer, styled as the chart renders it. */
+export const mapLayer = (payload: MapPayload, isDark: boolean): MapLayer =>
   inputLayer(payload, chartStyle(payload, isDark))

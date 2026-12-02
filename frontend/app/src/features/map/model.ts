@@ -1,10 +1,10 @@
-import type { InputPayload } from "@/features/charts"
+import type { MapPayload } from "@/features/charts"
 import type { Bounds, Scene, ScenePick } from "@/components/map"
 import type { Board, BoardFigure } from "@/lib/api/types"
-import { mapLayer, withOpacity, type InputLayer, type LayerHover, type LayerLegend } from "./scene"
+import { mapLayer, withOpacity, type MapLayer, type LayerHover, type LayerLegend } from "./scene"
 
 export type LayerRender =
-  | { kind: "ready"; payload: InputPayload }
+  | { kind: "ready"; payload: MapPayload }
   | { kind: "state"; text: string; code?: string }
   | { kind: "pending" }
 
@@ -17,7 +17,7 @@ export interface LayerRow {
   opacity: number
   legend: LayerLegend | null
   stateText: string | null
-  layer: InputLayer | null
+  layer: MapLayer | null
 }
 
 export interface HoverBlock {
@@ -30,6 +30,7 @@ export interface HoverBlock {
 const SEPARATOR = "|"
 
 const fileOf = ({ definition }: BoardFigure): string => {
+  if (definition.source === "capacity_map") return definition.networks[0] ?? ""
   if (definition.source !== "grid" && definition.source !== "geometry")
     throw new Error(`map layer with source ${definition.source}`)
   return definition.files[0] ?? ""
@@ -88,6 +89,7 @@ export function buildScene(rows: LayerRow[]): {
     const prefix = `${row.entryId}${SEPARATOR}`
     scene.rasters.push(...layer.rasters.map((r) => ({ ...r, id: prefix + r.id })))
     scene.shapes.push(...layer.shapes.map((s) => ({ ...s, id: prefix + s.id })))
+    scene.points.push(...layer.points.map((p) => ({ ...p, id: prefix + p.id })))
     const b = row.layer.bounds
     bounds = bounds
       ? {

@@ -3891,12 +3891,8 @@
     "type": "object"
    },
    "GeoData": {
-    "description": "Pies on a map; `basemap` names the client-side outline to draw under them.",
+    "description": "Pies on a map; the client picks the outline under them from the pies' bounds.",
     "properties": {
-     "basemap": {
-      "title": "Basemap",
-      "type": "string"
-     },
      "kind": {
       "const": "geo",
       "default": "geo",
@@ -3912,8 +3908,7 @@
      }
     },
     "required": [
-     "pies",
-     "basemap"
+     "pies"
     ],
     "title": "GeoData",
     "type": "object"

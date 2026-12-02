@@ -1,4 +1,4 @@
-"""Chart quantities as text, the Python mirror of `compilers/format.ts`.
+"""Chart quantities as text, the Python mirror of `charts/format.ts`.
 
 Both read `tests/fixtures/quantities.json`, so change a table here and there together.
 """

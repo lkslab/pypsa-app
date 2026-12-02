@@ -1,25 +1,27 @@
 import { describe, expect, it } from "vitest"
 import { radiusFor } from "@/components/map"
+import { isMapPayload, type MapPayload } from "@/features/charts"
+import { INK } from "@/features/charts/compilers/theme"
+import { valueScale } from "@/features/charts/compilers/maps"
+import type { PayloadOf } from "@/features/charts/compilers/types"
 import {
-  INK,
+  PIE_MAX_RADIUS_PX,
   POINT_MIN_RADIUS_PX,
-  isInputPayload,
+  formatLonLat,
   lineWidths,
-  valueScale,
-  type InputPayload,
-  type PayloadOf,
-} from "@/features/charts"
+  pieBbox,
+} from "@/features/charts/geo-style"
 import { parseColor } from "@/lib/registry/colour"
 import { compileOptions, fixture } from "@/features/charts/compilers/test-fixtures"
 import { inputLayer, withOpacity } from "./scene"
 
-function payloadOf(name: string): InputPayload {
+function payloadOf(name: string): MapPayload {
   const payload = fixture(name)
-  if (!isInputPayload(payload)) throw new Error(`${name} is not an input payload`)
+  if (!isMapPayload(payload)) throw new Error(`${name} is not a map payload`)
   return payload
 }
 
-const styleFor = (payload: InputPayload) => compileOptions(payload, false).style
+const styleFor = (payload: MapPayload) => compileOptions(payload, false).style
 
 function grid(edit?: (p: PayloadOf<"grid">) => PayloadOf<"grid">) {
   const base = payloadOf("grid.cells") as PayloadOf<"grid">
@@ -260,5 +262,69 @@ describe("Scale.colorOf", () => {
     expect(scale.colorOf(5)).toBe(first)
     expect(scale.colorOf(5.1)).toBe(second)
     expect(scale.colorOf(11)).toBe(above)
+  })
+})
+
+describe("inputLayer capacity map", () => {
+  const payload = payloadOf("capacity_map.capacity_map") as PayloadOf<"geo">
+  const style = styleFor(payload)
+  const layer = inputLayer(payload, style)
+  const totals = payload.data.pies.map((p) => p.slices.reduce((s, x) => s + x.value, 0))
+
+  it("emits one point per pie with carrier-coloured wedges and nothing else", () => {
+    const { points, rasters, shapes } = layer.scene
+    expect(points).toHaveLength(payload.data.pies.length)
+    expect(rasters).toEqual([])
+    expect(shapes).toEqual([])
+    points.forEach((point, i) => {
+      const pie = payload.data.pies[i]!
+      expect(point).toMatchObject({
+        id: pie.bus,
+        position: [pie.lon, pie.lat],
+        alpha: 1,
+        ring: false,
+        fill: parseColor(style.theme.surface),
+      })
+      expect(point.wedges).toEqual(
+        pie.slices.map((s) => ({
+          value: s.value,
+          color: parseColor(style.colorFor(s.carrier, "carrier")),
+        })),
+      )
+    })
+    expect(Math.max(...points.map((p) => p.radiusPx))).toBe(PIE_MAX_RADIUS_PX)
+    expect(points[totals.indexOf(Math.max(...totals))]!.radiusPx).toBe(PIE_MAX_RADIUS_PX)
+  })
+
+  it("frames the buses and lists each carrier once", () => {
+    const [west, south, east, north] = pieBbox(payload.data.pies)
+    expect(layer.bounds).toEqual({ west, south, east, north })
+    expect(layer.defaultOpacity).toBe(1)
+    const carriers = [...new Set(payload.data.pies.flatMap((p) => p.slices.map((s) => s.carrier)))]
+    expect(layer.legend.unit).toBe(payload.unit === null ? undefined : payload.unit)
+    expect(layer.legend.scale).toEqual({
+      kind: "categories",
+      items: carriers.map((c) => ({
+        color: style.colorFor(c, "carrier"),
+        label: style.nameFor(c, "carrier"),
+      })),
+    })
+  })
+
+  it("lists every slice on hover and gives null for an unknown id", () => {
+    const pie = payload.data.pies[0]!
+    const hover = layer.hover({ kind: "point", id: pie.bus })
+    if (hover?.kind !== "pie") throw new Error("expected a pie hover")
+    expect(hover.name).toBe(pie.bus)
+    expect(hover.where).toBe(formatLonLat(pie.lon, pie.lat))
+    expect(hover.slices).toHaveLength(pie.slices.length)
+    expect(hover.slices.map((s) => s.item.label)).toEqual(
+      pie.slices.map((s) => style.nameFor(s.carrier, "carrier")),
+    )
+    expect(layer.hover({ kind: "point", id: "no-such-bus" })).toBeNull()
+  })
+
+  it("applies opacity to points", () => {
+    expect(withOpacity(layer.scene, 0.3).points.every((p) => p.alpha === 0.3)).toBe(true)
   })
 })
