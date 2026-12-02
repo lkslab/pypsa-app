@@ -31,7 +31,6 @@ import { PluginKey } from "@tiptap/pm/state"
 import type { Transaction } from "@tiptap/pm/state"
 import { Markdown } from "@tiptap/markdown"
 import { Placeholder } from "@tiptap/extensions"
-import { Image } from "@tiptap/extension-image"
 import { TableKit } from "@tiptap/extension-table"
 import { StarterKit } from "@tiptap/starter-kit"
 import { ReactRenderer } from "@tiptap/react"
@@ -46,6 +45,7 @@ import { SLASH_ITEMS, type SlashItem } from "../slash-items"
 import { CalloutNode } from "./callout"
 import { ReportCodeBlock } from "./code-block"
 import { ENTITY_REF_NAME, EntityRefNode } from "./entity-ref-node"
+import { ReportImage } from "./image-node"
 import { ChartDirective } from "./chart-node"
 import { CodeHighlight } from "./highlight"
 import { OpaqueBlock } from "./opaque-block"
@@ -68,7 +68,7 @@ export function reportExtensions(
     ReportCodeBlock,
     CodeHighlight,
     TableKit,
-    Image,
+    ReportImage.configure({ projectId: opts.projectId }),
     CalloutNode,
     ChartDirective.configure({ projectId: opts.projectId, getReportName: opts.getReportName }),
     RowContainer,

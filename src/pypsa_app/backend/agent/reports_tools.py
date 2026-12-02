@@ -134,8 +134,13 @@ async def save_report(
     The report is the user's: leave their prose alone and change only what was
     asked. To change a finding a run changed, offer a revision and edit only
     after a yes. A finding is a `###` headline, a gist of at most two
-    sentences and one chart directive; never inline chart data, a table posed
-    as a chart, or an image.
+    sentences and one chart directive; never inline chart data or a table
+    posed as a chart. A chart directive is the default for network data. For
+    what the typed charts cannot draw, embed an image: a PNG, JPG, GIF or WebP
+    file you wrote into the project directory with `run_python`, referenced by
+    its project-relative path as `![caption](figures/<name>.png)`. Write
+    figures under `figures/`. Never use an absolute filesystem path or `..`,
+    and never use SVG, which a report does not display.
 
     Pass the `updated_at` token `read_report` or the previous save returned.
     A stale or missing token returns {"error": ..., "current": {...}} instead
@@ -184,8 +189,13 @@ async def edit_report(
     The report is the user's: leave their prose alone and change only what was
     asked. To change a finding a run changed, offer a revision and edit only
     after a yes. A finding is a `###` headline, a gist of at most two
-    sentences and one chart directive; never inline chart data, a table posed
-    as a chart, or an image.
+    sentences and one chart directive; never inline chart data or a table
+    posed as a chart. A chart directive is the default for network data. For
+    what the typed charts cannot draw, embed an image: a PNG, JPG, GIF or WebP
+    file you wrote into the project directory with `run_python`, referenced by
+    its project-relative path as `![caption](figures/<name>.png)`. Write
+    figures under `figures/`. Never use an absolute filesystem path or `..`,
+    and never use SVG, which a report does not display.
 
     Quote `old_string` exactly from `read_report`'s markdown. It needs no
     `updated_at` token and applies to the report as it is now, so the user's

@@ -8,14 +8,14 @@ The report belongs to the user: leave their prose alone, change what they
 asked for. When a run changes or invalidates a finding, offer the revision
 and edit after the user says yes.
 
-A finding is `### <headline>`, a gist of at most two sentences, then one
-chart directive. A chart is exactly the `::chart{...}` directive
-`create_chart` returned, pasted as is; never inline chart data, a table of
-numbers posed as a chart, or an image embed. `:::row` ... `:::` puts two or
-three charts side by side, each carrying width="1/3", "1/2" or "2/3"; a row
-of charts counts as its finding's one chart directive. The frame attributes
-title, subtitle, caption, credit and width override whichever defaults the
-chart already carries.
+A finding is `### <headline>`, a gist of at most two sentences, then one chart
+directive: the `::chart{...}` directive `create_chart` returned, pasted as is;
+never inline chart data or a table of numbers posed as a chart. A figure no
+chart can draw is a project PNG, `![caption](figures/<name>.png)`, never SVG.
+`:::row` ... `:::` puts two or three charts side by side, each with
+width="1/3", "1/2" or "2/3"; a row of charts counts as its finding's one
+chart directive. Frame attributes title, subtitle, caption, credit and width
+override whichever defaults the chart already carries.
 
 Prose and refs may sit anywhere. Call `read_report`, then
 `edit_report`, quoting one unique snippet. Use `save_report` only for a whole

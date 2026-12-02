@@ -389,6 +389,59 @@ def test_workdir_lists_and_downloads_files(local_app: TestClient) -> None:
     assert dl.content == b"a,b\n1,2\n"
 
 
+PNG = b"\x89PNG\r\n\x1a\nfake"
+
+
+def test_workdir_image_is_served_inline(local_app: TestClient) -> None:
+    project_id = create_project_full(local_app)
+    _write_workdir_file(project_id, "figures/plot.png", PNG)
+
+    res = local_app.get(f"{API}/projects/{project_id}/workdir/figures/plot.png")
+
+    assert res.status_code == 200, res.text
+    assert res.content == PNG
+    assert res.headers["content-type"] == "image/png"
+    assert res.headers["content-disposition"] == "inline; filename*=UTF-8''plot.png"
+    assert res.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("name", ["figures/plot.svg", "results/output.csv"])
+def test_non_raster_workdir_files_stay_attachments(
+    local_app: TestClient, name: str
+) -> None:
+    project_id = create_project_full(local_app)
+    _write_workdir_file(project_id, name, b"<svg><script>x</script></svg>")
+
+    res = local_app.get(f"{API}/projects/{project_id}/workdir/{name}")
+
+    assert res.status_code == 200, res.text
+    assert res.headers["content-type"] == "application/octet-stream"
+    assert res.headers["content-disposition"].startswith("attachment;")
+
+
+def test_missing_workdir_image_is_a_404(local_app: TestClient) -> None:
+    project_id = create_project_full(local_app)
+    _materialize_workspace(project_id)
+
+    res = local_app.get(
+        f"{API}/projects/{project_id}/workdir/figures/gone.png", headers=JSON
+    )
+
+    assert res.status_code == 404
+
+
+def test_image_traversal_is_refused(local_app: TestClient) -> None:
+    project_id = create_project_full(local_app)
+    _materialize_workspace(project_id)
+
+    res = local_app.get(
+        f"{API}/projects/{project_id}/workdir/%2e%2e%2f%2e%2e%2fsecret.png",
+        headers=JSON,
+    )
+
+    assert res.status_code == 403
+
+
 def test_upload_lands_at_relative_path(local_app: TestClient) -> None:
     project_id = create_project_full(local_app)
     _materialize_workspace(project_id)

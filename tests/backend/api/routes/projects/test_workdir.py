@@ -26,6 +26,7 @@ from tests.support.users import (
     add_project,
     add_user,
     admin_user,
+    anonymous,
     authenticate_as,
 )
 
@@ -76,6 +77,34 @@ def test_read_only_user_can_browse_public_project_workdir(
     body = res.json()
     assert body["path"] == "results"
     assert "results/out.csv" in [e["path"] for e in body["entries"]]
+
+
+def _project_with_image(db: Session) -> Project:
+    project = add_project(db, add_user(db))
+    dest = project_dir(project) / "figures" / "plot.png"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b"\x89PNG")
+    return project
+
+
+def test_a_workdir_image_is_401_when_anonymous(app: FastAPI, db: Session) -> None:
+    project = _project_with_image(db)
+    anonymous(app)
+
+    res = TestClient(app).get(f"/projects/{project.id}/workdir/figures/plot.png")
+
+    assert res.status_code == 401
+
+
+def test_a_workdir_image_of_a_strangers_project_is_404(
+    app: FastAPI, db: Session
+) -> None:
+    project = _project_with_image(db)
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get(f"/projects/{project.id}/workdir/figures/plot.png")
+
+    assert res.status_code == 404
 
 
 def test_read_only_user_cannot_upload_to_public_project(

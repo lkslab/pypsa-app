@@ -43,6 +43,14 @@ bundle, it asks for your confirmation the same way.
 Beside a reply, the assistant may point at one figure that carries the reply's point, and never
 twice at the same one in a session. Say "no charts" and it stops for the rest of the session.
 
+A report can carry a figure the typed charts cannot draw. Ask the assistant for one and it
+writes the image into the project with Python, under `figures/`, and embeds it as
+`![caption](figures/plot.png)`; you can write the same line for any image in the project. A
+relative path resolves against the report's project directory, and the image displays inline
+under the project's access rules. PNG, JPEG, GIF and WebP display; an SVG still downloads,
+and an absolute `https://` image renders as before. A missing file shows as a broken image
+with its caption.
+
 Files that live only on a compute cluster are visible to the assistant. It reads one of
 up to 1 MiB without asking, fetching it to the project on the way. Larger files and whole
 directories it fetches on purpose with `fetch_files`; a big fetch runs in the background

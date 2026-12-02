@@ -245,8 +245,10 @@ async def download_project_workdir_file(
 ) -> StreamingResponse:
     """Download a workdir file, or display inline with ?format=text.
 
-    A directory downloads as a zip once every file in it is on the hub. A file that
-    lives only on a compute backend is fetched first when small. Otherwise the answer
+    A PNG, JPEG, GIF or WebP image is served inline with its image type, so a
+    report can embed it by relative path. A directory downloads as a zip once
+    every file in it is on the hub. A file that lives only on a compute backend
+    is fetched first when small. Otherwise the answer
     is an error body with `state`, `size` and `source`: 409 remote, live or filling,
     413 too_large, 404 missing. For a directory `size` is the sum.
     """

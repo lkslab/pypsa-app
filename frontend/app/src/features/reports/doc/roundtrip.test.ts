@@ -84,6 +84,13 @@ describe("prose round trip", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
+  it("a relative workdir image keeps its path as written", () => {
+    const md = "![caption](figures/x.png)"
+    const editor = newReportEditor({ content: md, editable: true, projectId: "p1" })
+    expect(editorMarkdown(editor)).toBe(md)
+    editor.destroy()
+  })
+
   it("a link", () => {
     const md = "See [the docs](https://example.com) for more."
     expect(roundtrip(md)).toBe(md)

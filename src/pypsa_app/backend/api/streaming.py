@@ -87,13 +87,26 @@ def directory_download_response(archive: "WorkdirArchive") -> StreamingResponse:
     )
 
 
+# A fixed map rather than `mimetypes`, whose registry varies by host. SVG is
+# left out on purpose: served inline from the app origin, its script would run.
+INLINE_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+
+
 def file_download_response(
     file_path: Path, rel_path: str, output_format: Literal["text"] | None
 ) -> StreamingResponse:
     """Stream a workdir file as an attachment, or inline with ?format=text.
 
-    Shared by the project workdir and run output download routes so both
-    sanitize the filename and set the disposition the same way.
+    Raster images (`INLINE_IMAGE_TYPES`) are always served inline with their
+    image type, so a report can embed them. Shared by the project workdir and
+    run output download routes so both sanitize the filename and set the
+    disposition the same way.
     """
     if not file_path.is_file():
         msg = "File not found"
@@ -107,6 +120,13 @@ def file_download_response(
     filename = urllib.parse.quote(
         re.sub(r'[\x00-\x1f\x7f"\\;]', "_", rel_path.rsplit("/", 1)[-1])
     )
+    image_type = INLINE_IMAGE_TYPES.get(file_path.suffix.lower())
+    if image_type is not None:
+        return StreamingResponse(
+            iter_file(file_path),
+            media_type=image_type,
+            headers={"Content-Disposition": f"inline; filename*=UTF-8''{filename}"},
+        )
     return StreamingResponse(
         iter_file(file_path),
         media_type="application/octet-stream",
