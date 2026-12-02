@@ -38,8 +38,10 @@ def _setup(db: Session) -> tuple[AgentSession, Project]:
     return add_session(db, user, project), project
 
 
-def _view(run: Run, session: AgentSession, log_lines: int = 0) -> dict[str, Any]:
-    view = build_run_view(run, session_id=session.id, log_lines=log_lines)
+def _view(
+    run: Run, session: AgentSession, log_lines: int = 0, job: int | None = None
+) -> dict[str, Any]:
+    view = build_run_view(run, session_id=session.id, log_lines=log_lines, job=job)
     return view.model_dump(mode="json")
 
 
@@ -85,6 +87,7 @@ def test_the_view_reads_the_row(engine_db: Session) -> None:
         "running_jobs": [],
         "recent_jobs": [],
         "log_tail": None,
+        "job_log": None,
         "dispatched_by_session": True,
         "ref": f':run{{id="{run.id}"}}',
     }
@@ -250,6 +253,39 @@ def test_the_view_tails_the_console_when_asked(
     assert _view(run, session)["log_tail"] is None
     tail = _view(run, session, log_lines=3)["log_tail"]
     assert tail.splitlines() == ["line 7", "line 8", "line 9"]
+
+
+def test_the_view_carries_one_jobs_lines_when_asked(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    settings_override(mode="server", data_dir=str(tmp_path))
+    session, project = _setup(engine_db)
+    run = _run(engine_db, session, project, status=RunStatus.FAILED)
+    storage.append_console(
+        run.id,
+        "rule a:\n    jobid: 1\nrule b:\n    jobid: 2\nJob 2: b\nFinished jobid: 1\n",
+    )
+
+    assert _view(run, session)["job_log"] is None
+    assert _view(run, session, job=1)["job_log"] == (
+        "rule a:\n    jobid: 1\nFinished jobid: 1"
+    )
+    assert _view(run, session, job=2)["job_log"] == ("rule b:\n    jobid: 2\nJob 2: b")
+    assert _view(run, session, job=9)["job_log"] == ""
+
+
+def test_the_jobs_lines_are_capped_to_the_last_200(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    settings_override(mode="server", data_dir=str(tmp_path))
+    session, project = _setup(engine_db)
+    run = _run(engine_db, session, project, status=RunStatus.FAILED)
+    storage.append_console(run.id, "".join(f"Job 1: step {i}\n" for i in range(250)))
+
+    lines = _view(run, session, job=1)["job_log"].splitlines()
+
+    assert len(lines) == 200
+    assert lines[-1] == "Job 1: step 249"
 
 
 def test_a_run_another_session_or_the_ui_started_is_not_dispatched_by_this_one(

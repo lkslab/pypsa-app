@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import Project, Run, RunJobStatus
 from pypsa_app.backend.services.agent.results import AgentRunJob, AgentRunStatusResponse
-from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs import logs, storage
 from pypsa_app.backend.services.runs.failures import status_failed_jobs
 
 RECENT_JOBS = 10
 LOG_TAIL_WINDOW_BYTES = 64 * 1024
+JOB_LOG_LINES = 200
 
 
 MAX_ANCESTOR_STEPS = 32
@@ -59,9 +60,9 @@ def _on_project_or_ancestor(
 
 
 def build_run_view(
-    run: Run, *, session_id: uuid.UUID, log_lines: int
+    run: Run, *, session_id: uuid.UUID, log_lines: int, job: int | None = None
 ) -> AgentRunStatusResponse:
-    """The run's status with its running and recent jobs and an optional log tail."""
+    """The run's status, its running and recent jobs, a log tail or job log."""
     running = sorted(
         [job for job in run.jobs if job.status == RunJobStatus.RUNNING],
         key=lambda job: (job.started_at is None, job.started_at, job.snakemake_job_id),
@@ -83,6 +84,10 @@ def build_run_view(
     if log_lines > 0:
         text = storage.read_console_tail(run.id, LOG_TAIL_WINDOW_BYTES)
         log_tail = "\n".join(text.splitlines()[-log_lines:])
+    job_log = None
+    if job is not None:
+        tagged = logs.console_lines(run.id, job=job, tail=JOB_LOG_LINES)
+        job_log = "\n".join(line.text for line in tagged)
     failed_jobs = status_failed_jobs(run)
     return AgentRunStatusResponse(
         run_id=run.id,
@@ -101,5 +106,6 @@ def build_run_view(
         running_jobs=[AgentRunJob.model_validate(job) for job in running],
         recent_jobs=[AgentRunJob.model_validate(job) for job in done[:RECENT_JOBS]],
         log_tail=log_tail,
+        job_log=job_log,
         dispatched_by_session=run.agent_session_id == session_id,
     )

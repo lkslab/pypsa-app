@@ -1,59 +1,74 @@
-import { ExternalLink } from "lucide-react"
-import { Link } from "react-router"
-import { Button } from "@/components/ui/button"
+import { useMemo } from "react"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { DetailSkeleton } from "@/components/skeletons"
-import { WorkdirTree } from "@/features/projects"
-import { useProjectNetworks } from "@/lib/api/queries"
-import { tabHref } from "@/workspace"
+import { useRunJobs } from "@/lib/api/queries"
+import type { RunJob } from "@/lib/api/types"
+import { DataCard } from "./DataCard"
+import { useDataFiles } from "./data-card-model"
+import { buildRows, producedFiles } from "./timeline-model"
 
+/** A network before its listing says so: a .nc under a networks/ directory. */
+const looksLikeNetwork = (path: string) => path.endsWith(".nc") && path.includes("/networks/")
+
+/** The run's produced files from the job graph, last stage first, networks leading each stage. */
 export function OutputsTab({
   projectId,
   runId,
   live,
+  onOpenJob,
 }: {
   projectId: string
   runId: string
   live: boolean
+  onOpenJob: (snakemakeJobId: number) => void
 }) {
-  const { data: listing, isPending } = useProjectNetworks(projectId)
+  const { data, isPending } = useRunJobs(runId, live)
+  const jobs: RunJob[] = useMemo(() => data?.jobs ?? [], [data])
+  const stages = useMemo(() => producedFiles(jobs), [jobs])
+  const paths = useMemo(() => stages.flatMap((s) => s.paths.map((p) => p.path)), [stages])
+  const files = useDataFiles(projectId, paths, { jobs, live })
+  const fileByPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files])
+  const labels = useMemo(() => new Map(buildRows(jobs).map((r) => [r.depth, r.label])), [jobs])
+
   if (isPending) return <DetailSkeleton />
-  const networks = (listing?.data ?? []).filter((n) => n.run_id === runId && n.state === "ready")
+  if (stages.length === 0) {
+    return (
+      <div className="p-4 text-sm text-muted-foreground">
+        {live ? "No output files yet." : "This run produced no output files."}
+      </div>
+    )
+  }
   return (
     <ScrollArea className="h-full">
-      <div className="flex flex-col gap-4 p-4">
-        {networks.length > 0 && (
-          <div>
-            <div className="mb-2 text-sm font-medium">Networks from this run</div>
-            <div className="flex flex-col gap-1">
-              {networks.map((n) => (
-                <div
-                  key={n.path}
-                  className="flex items-center gap-2 border-b py-1.5 last:border-b-0"
-                >
-                  <span className="truncate">{n.name}</span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="ml-auto h-7"
-                    render={<Link to={tabHref({ kind: "network", path: n.path, projectId })} />}
-                  >
-                    <ExternalLink className="size-3.5" />
-                    Open
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        <div>
-          {/* The tree lists the project's files as they are now, not this run's. */}
-          <div className="mb-2 text-sm font-medium">
-            Project files{" "}
-            <span className="font-normal text-muted-foreground">current files of the project</span>
-          </div>
-          <WorkdirTree projectId={projectId} live={live} />
-        </div>
+      <div className="flex flex-col gap-6 p-4">
+        {stages.map((stage) => {
+          const cards = stage.paths
+            .map((p) => fileByPath.get(p.path)!)
+            .sort(
+              (a, b) =>
+                Number(b.kind === "network" || looksLikeNetwork(b.path)) -
+                  Number(a.kind === "network" || looksLikeNetwork(a.path)) ||
+                a.path.localeCompare(b.path),
+            )
+          return (
+            <section key={stage.depth}>
+              <h3 className="mb-2 font-mono text-sm font-medium">{labels.get(stage.depth)}</h3>
+              <div className="flex flex-wrap gap-3">
+                {cards.map((file) => (
+                  // The peek's card width.
+                  <div key={file.path} className="w-40 shrink-0">
+                    <DataCard
+                      file={file}
+                      runId={runId}
+                      projectId={projectId}
+                      onOpenProducer={onOpenJob}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )
+        })}
       </div>
     </ScrollArea>
   )

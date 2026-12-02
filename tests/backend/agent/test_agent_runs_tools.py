@@ -221,7 +221,7 @@ async def test_get_run_status_passes_through_fields(
     result = await runs_tools.get_run_status(run_context(deps), run_id)
 
     assert view.args[3] == uuid.UUID(run_id)
-    assert view.kwargs == {"log_lines": 0}
+    assert view.kwargs == {"log_lines": 0, "job": None}
     assert result["status"] == "running"
     assert result["jobs_finished"] == 2
     assert result["total_job_count"] == 10
@@ -375,7 +375,17 @@ async def test_get_run_status_forwards_log_lines(
 
     await runs_tools.get_run_status(run_context(deps), run_id, log_lines=40)
 
-    assert view.kwargs == {"log_lines": 40}
+    assert view.kwargs == {"log_lines": 40, "job": None}
+
+
+async def test_get_run_status_forwards_job(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = _view(monkeypatch, status="FAILED")
+
+    await runs_tools.get_run_status(run_context(deps), RUN_ID, job=7)
+
+    assert view.kwargs == {"log_lines": 0, "job": 7}
 
 
 async def test_get_run_status_noncanonical_id_still_matches_the_monitor(

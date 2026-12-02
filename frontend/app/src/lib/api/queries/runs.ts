@@ -29,7 +29,7 @@ export const runKeys = {
   detail: (id: string | undefined) => ["run", id] as const,
   jobs: (id: string | undefined) => ["run", id, "jobs"] as const,
   config: (id: string | undefined) => ["run", id, "config"] as const,
-  logText: (id: string | undefined) => ["run", id, "log-text"] as const,
+  consoleLines: (id: string | undefined) => ["run", id, "console-lines"] as const,
   configDeviations: (id: string | undefined) => ["run", id, "config-deviations"] as const,
 }
 
@@ -77,7 +77,11 @@ export function useProjectRuns(projectId: string | undefined, opts?: ReadOptions
       sort_dir: "desc",
       filter_q: projectId ? projectFilterQ(projectId) : undefined,
     },
-    { ...opts, enabled: !!projectId && (opts?.enabled ?? true), keepPrevious: false },
+    {
+      ...opts,
+      enabled: !!projectId && (opts?.enabled ?? true),
+      keepPrevious: false,
+    },
   )
 }
 
@@ -85,7 +89,12 @@ export const runQuery = (id: string | undefined) =>
   queryOptions({
     queryKey: runKeys.detail(id),
     queryFn: async ({ signal }) =>
-      unwrap(await api.GET("/api/v1/runs/{run_id}", { signal, params: { path: { run_id: id! } } })),
+      unwrap(
+        await api.GET("/api/v1/runs/{run_id}", {
+          signal,
+          params: { path: { run_id: id! } },
+        }),
+      ),
     enabled: !!id,
   })
 
@@ -140,7 +149,10 @@ export const runJobsQuery = (id: string | undefined) =>
     queryKey: runKeys.jobs(id),
     queryFn: async ({ signal }) =>
       unwrap(
-        await api.GET("/api/v1/runs/{run_id}/jobs", { signal, params: { path: { run_id: id! } } }),
+        await api.GET("/api/v1/runs/{run_id}/jobs", {
+          signal,
+          params: { path: { run_id: id! } },
+        }),
       ),
     enabled: !!id,
     staleTime: 5000,
@@ -164,25 +176,24 @@ export function useRunJobs(id: string | undefined, live: boolean, opts?: ReadOpt
   return query
 }
 
-/** A finished run's whole console log, dropped from the cache on close because it can be large. */
-export const runLogTextQuery = (id: string | undefined) =>
+/** A finished run's whole console as server-tagged lines, dropped from the cache on close because it can be large. */
+export const runConsoleLinesQuery = (id: string | undefined) =>
   queryOptions({
-    queryKey: runKeys.logText(id),
+    queryKey: runKeys.consoleLines(id),
     queryFn: async ({ signal }) =>
       unwrap(
         await api.GET("/api/v1/runs/{run_id}/logs", {
           signal,
-          params: { path: { run_id: id! }, query: { format: "text" } },
-          parseAs: "text",
+          params: { path: { run_id: id! }, query: { format: "json" } },
         }),
-      ) as unknown as string,
+      ),
     enabled: !!id,
     staleTime: Infinity,
     gcTime: 0,
   })
 
-export function useRunLogText(id: string | undefined, enabled: boolean) {
-  const query = runLogTextQuery(id)
+export function useRunConsoleLines(id: string | undefined, enabled: boolean) {
+  const query = runConsoleLinesQuery(id)
   return useQuery({ ...query, enabled: !!id && enabled })
 }
 
@@ -247,7 +258,11 @@ export function useCancelRun() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) =>
-      unwrap(await api.POST("/api/v1/runs/{run_id}/cancel", { params: { path: { run_id: id } } })),
+      unwrap(
+        await api.POST("/api/v1/runs/{run_id}/cancel", {
+          params: { path: { run_id: id } },
+        }),
+      ),
     onSuccess: (_data, id) => {
       // The run's status flips in the same view the cancel button lives in.
       invalidateRunLists(qc)
@@ -264,9 +279,15 @@ export function useDeleteRun() {
     mutationFn: async ({ id, admin }: { id: string; admin?: boolean }) =>
       admin
         ? unwrap(
-            await api.DELETE("/api/v1/admin/runs/{run_id}", { params: { path: { run_id: id } } }),
+            await api.DELETE("/api/v1/admin/runs/{run_id}", {
+              params: { path: { run_id: id } },
+            }),
           )
-        : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
+        : unwrap(
+            await api.DELETE("/api/v1/runs/{run_id}", {
+              params: { path: { run_id: id } },
+            }),
+          ),
     onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
       invalidateRunLists(qc)
@@ -289,7 +310,11 @@ export function isTerminalRun(status: string) {
  * the Runs badge and the completion notices all subscribe to a single query
  * rather than each polling their own.
  */
-const SHELL_RUNS: RunListParams = { limit: 50, sort_by: "created_at", sort_dir: "desc" }
+const SHELL_RUNS: RunListParams = {
+  limit: 50,
+  sort_by: "created_at",
+  sort_dir: "desc",
+}
 
 export function useActiveRunSummaries(opts?: ReadOptions) {
   return useRuns(SHELL_RUNS, opts).data?.data

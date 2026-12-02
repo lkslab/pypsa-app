@@ -473,7 +473,7 @@ describe("redirect", () => {
       projects: {
         A: {
           groups: [
-            { id: "g1", entries: [entry(run("A"), { section: "jobs" })], activeKey: "run:r9" },
+            { id: "g1", entries: [entry(run("A"), { section: "execution" })], activeKey: "run:r9" },
           ],
           focusedGroupId: "g1",
         },
@@ -492,7 +492,10 @@ describe("redirect", () => {
 
   it("relocate removes the entry and sets a replace redirect carrying the fields", () => {
     store().relocate("g1", "run:r9", "B")
-    expect(store().redirect).toEqual({ href: "/projects/B/runs/r9?section=jobs", replace: true })
+    expect(store().redirect).toEqual({
+      href: "/projects/B/runs/r9?section=execution",
+      replace: true,
+    })
     expect(groupsOf(store())[0].entries).toEqual([])
   })
 

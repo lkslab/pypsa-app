@@ -457,7 +457,7 @@ ignore_imports = [
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["agent", "study", "projects", "reports", "charts | execution", "map | networks", "runs", "monitor_subjects | llm", "store"]
+layers = ["agent", "study", "projects", "reports", "charts", "map | networks", "runs", "monitor_subjects | llm", "store"]
 # File-bound charts read their input files through the files door. Network uploads
 # and deletes ask the project's publish site for a snapshot, and a run create
 # rebuilds a cold workdir from its snapshot.

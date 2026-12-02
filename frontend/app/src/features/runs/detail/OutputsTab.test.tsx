@@ -1,9 +1,9 @@
-/** The outputs tab: the networks a run produced and the project workdir tree. */
-import { screen, waitFor } from "@testing-library/react"
+/** The outputs tab: the files a run produced, by stage. */
+import { screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import {
-  RUN_ID,
   PROJECT_ID,
+  RUN_ID,
   http,
   loaded,
   setup,
@@ -12,86 +12,106 @@ import {
 
 installRunPageLifecycle()
 
+const job = (
+  id: number,
+  rule: string,
+  upstream: number[],
+  inputs: string[],
+  outputs: string[],
+) => ({
+  snakemake_job_id: id,
+  rule,
+  status: "COMPLETED",
+  wildcards: {},
+  upstream,
+  inputs,
+  outputs,
+})
+
+const JOBS = {
+  jobs: [
+    job(1, "prepare", [], [], ["results/mid.nc", "results/prep.csv"]),
+    job(2, "solve", [1], ["results/mid.nc"], ["results/solved.csv", "results/base.record"]),
+  ],
+  rules: [],
+  rulegraph: null,
+}
+
+function routeAll() {
+  http.route(`/api/v1/runs/${RUN_ID}/jobs`, () => JOBS)
+  http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
+    data: [
+      {
+        path: "results/base.record",
+        name: "Base",
+        state: "ready",
+        origin: "workflow",
+        run_id: RUN_ID,
+        version: "v1",
+      },
+    ],
+  })
+  http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [], stale: false })
+}
+
+async function openOutputs() {
+  const { default: userEvent } = await import("@testing-library/user-event")
+  setup({ runOverrides: { status: "COMPLETED" } })
+  routeAll()
+  await loaded()
+  await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
+  return userEvent
+}
+
 describe("RunPage outputs tab", () => {
-  it("lists the networks this run produced, and the project workdir tree", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { status: "COMPLETED" } })
-    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
-      data: [
-        {
-          path: "results/networks/base.record",
-          name: "Base",
-          state: "ready",
-          origin: "workflow",
-          run_id: RUN_ID,
-          version: "v1",
-        },
-        {
-          path: "networks/other.record",
-          name: "Other",
-          state: "ready",
-          origin: "upload",
-          version: "v1",
-        },
-      ],
-    })
-    // The workdir root is fetched when the outputs section mounts.
-    http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, {
-      path: "",
-      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048, state: "present" }],
-      stale: false,
-    })
-
-    await loaded()
-    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
-
-    expect(await screen.findByText("Networks from this run")).toBeInTheDocument()
-    expect(await screen.findByText("Base")).toBeInTheDocument()
-    expect(screen.queryByText("Other")).not.toBeInTheDocument()
-    // The produced file shows in the tree with a download, and no promote step.
-    expect(await screen.findByText("base.nc")).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /actions for base\.nc/i }))
-    expect(await screen.findByRole("menuitem", { name: /download/i })).toBeInTheDocument()
-    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
-    // The tree mounted at the workdir root, not at some remembered directory.
-    const workdirCalls = http.requests.filter(
-      (r) => r.path === `/api/v1/projects/${PROJECT_ID}/workdir`,
-    )
-    expect(workdirCalls.length).toBeGreaterThan(0)
-    expect(workdirCalls.every((r) => (new URL(r.url).searchParams.get("path") ?? "") === "")).toBe(
-      true,
-    )
+  it("omits files a later job consumed and shows the last stage first", async () => {
+    await openOutputs()
+    const headings = await screen.findAllByRole("heading", { level: 3 })
+    expect(headings.map((h) => h.textContent)).toEqual(["solve", "prepare"])
+    expect(screen.queryByText("mid.nc")).not.toBeInTheDocument()
+    expect(screen.getByText("prep.csv")).toBeInTheDocument()
   })
 
-  it("shows no networks section for a run that produced none", async () => {
+  it("leads a stage with its networks", async () => {
+    await openOutputs()
+    const stage = (await screen.findByRole("heading", { name: "solve" })).closest("section")!
+    const names = within(stage)
+      .getAllByText(/^(base\.record|solved\.csv)$/)
+      .map((n) => n.textContent)
+    expect(names).toEqual(["base.record", "solved.csv"])
+  })
+
+  it("opens the producer's sheet from the job chip", async () => {
+    const userEvent = await openOutputs()
+    const stage = (await screen.findByRole("heading", { name: "prepare" })).closest("section")!
+    await userEvent.click(within(stage).getByRole("button", { name: /job 1/i }))
+    expect(await screen.findByRole("tab", { name: "Summary", selected: true })).toBeInTheDocument()
+    expect(await screen.findByRole("dialog")).toHaveTextContent("#1")
+  })
+
+  it("shows an empty state for a run without jobs", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runOverrides: { status: "COMPLETED" } })
     http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
-    http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [], stale: false })
-
     await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
-
-    await screen.findByText("Project files")
-    expect(screen.queryByText("Networks from this run")).not.toBeInTheDocument()
+    expect(await screen.findByText(/no output files/i)).toBeInTheDocument()
+    expect(screen.queryByText("Project files")).not.toBeInTheDocument()
   })
 
-  it("shows a skeleton until the network list resolves", async () => {
+  it("shows a failed producer's file as not produced when its directory is absent", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { status: "COMPLETED" } })
-    let release: () => void = () => {}
-    const gate = new Promise<void>((resolve) => (release = resolve))
-    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, async () => {
-      await gate
-      return { data: [] }
-    })
-
+    setup({ runOverrides: { status: "FAILED" } })
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, () => ({
+      jobs: [{ ...job(1, "prepare", [], [], ["results/prep.csv"]), status: "FAILED" }],
+      rules: [],
+      rulegraph: null,
+    }))
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
+    http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { detail: "File not found: results" }, 404)
     await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
-
-    await waitFor(() => expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull())
-    expect(screen.queryByText("Project files")).not.toBeInTheDocument()
-    release()
-    expect(await screen.findByText("Project files")).toBeInTheDocument()
+    expect(await screen.findByText("not produced")).toBeInTheDocument()
+    expect(screen.queryByText(/page not found/i)).not.toBeInTheDocument()
   })
 })

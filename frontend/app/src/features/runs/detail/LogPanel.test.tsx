@@ -47,13 +47,29 @@ describe("LogPanel", () => {
     expect(screen.getByText(/1,200 earlier lines dropped/)).toBeInTheDocument()
   })
 
-  it("links the job's own log only when a path is given", () => {
-    const { rerender } = render(panel())
-    expect(screen.queryByRole("link", { name: /open job log/i })).toBeNull()
-    rerender(panel({ jobLogPath: "logs/solve.log" }))
-    expect(screen.getByRole("link", { name: /open job log/i })).toHaveAttribute(
-      "href",
-      "/api/v1/runs/r1/outputs/logs/solve.log?format=text",
+  it("marks the picked job's lines in the gutter and no others", () => {
+    const lines: TaggedLine[] = [...LINES, { n: 6, text: "elsewhere", job: 8, error: false }]
+    render(panel({ lines, pickedJob: 7 }))
+    const marked = (text: string) => screen.getByText(text).closest("[data-line]")
+    expect(marked("rule solve:")).toHaveAttribute("data-picked", "true")
+    expect(marked("Error in rule solve:")).toHaveAttribute("data-picked", "true")
+    expect(marked("elsewhere")).not.toHaveAttribute("data-picked")
+  })
+
+  it("scrolls the first marked line into view when a job is picked", () => {
+    const offset = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(300)
+    render(
+      panel({ lines: [{ n: 1, text: "setup", job: null, error: false }, ...LINES], pickedJob: 7 }),
+    )
+    const scroller = screen.getByText("rule solve:").closest("[data-line]")!.parentElement!
+    expect(scroller.scrollTop).toBe(292)
+    offset.mockRestore()
+  })
+
+  it("marks nothing without a picked job", () => {
+    render(panel())
+    expect(screen.getByText("rule solve:").closest("[data-line]")).not.toHaveAttribute(
+      "data-picked",
     )
   })
 
@@ -80,8 +96,12 @@ describe("LogPanel", () => {
 
   it("styles error lines as errors and leaves others plain", () => {
     render(panel())
-    expect(screen.getByText("Error in rule solve:")).toHaveClass("text-destructive")
-    expect(screen.getByText("rule solve:")).not.toHaveClass("text-destructive")
+    expect(screen.getByText("Error in rule solve:").closest("[data-line]")).toHaveClass(
+      "text-destructive",
+    )
+    expect(screen.getByText("rule solve:").closest("[data-line]")).not.toHaveClass(
+      "text-destructive",
+    )
   })
 
   it("says so when there is nothing to show", () => {

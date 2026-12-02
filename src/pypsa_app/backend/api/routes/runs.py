@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi import Path as PathParam
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -37,7 +37,11 @@ from pypsa_app.backend.services.runs.dispatch import (
     dispatch_run,
     resolve_run_target,
 )
-from pypsa_app.backend.services.runs.logs import console_sse, console_text
+from pypsa_app.backend.services.runs.logs import (
+    console_json_bytes,
+    console_sse,
+    console_text,
+)
 from pypsa_app.backend.services.runs.queries import list_runs_page, run_response
 from pypsa_app.backend.services.runs.record import jobs_response
 
@@ -149,20 +153,51 @@ def get_run_config_deviations(
     return run_config_deviations(auth.model)
 
 
-@router.get("/{run_id}/logs")
+@router.get(
+    "/{run_id}/logs",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "SSE of tagged lines, plain text, or a JSON array of lines",
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "n": {"type": "integer"},
+                                "text": {"type": "string"},
+                                "job": {"type": ["integer", "null"]},
+                                "error": {"type": "boolean"},
+                            },
+                            "required": ["n", "text", "job", "error"],
+                        },
+                    }
+                },
+            },
+        }
+    },
+)
 async def stream_run_logs(
     auth: Annotated[Authorized[Run], Depends(require_run)],
     output_format: Annotated[
-        Literal["text"] | None,
-        Query(alias="format", description="'text' for plain text logs"),
+        Literal["text", "json"] | None,
+        Query(
+            alias="format",
+            description="'text' for plain text logs, 'json' for a tagged snapshot",
+        ),
     ] = None,
-) -> StreamingResponse:
-    """Stream the run's console log via SSE, or plain text with ?format=text.
+) -> Response:
+    """Stream the run's console log via SSE of tagged lines, plain text with
+    ?format=text, or a one-shot array of tagged lines with ?format=json.
 
     A run that has not launched yet streams an empty file until its row turns terminal
     or lines land.
     """
     run_id = auth.model.id
+    if output_format == "json":
+        return Response(await console_json_bytes(run_id), media_type="application/json")
     if output_format == "text":
         return StreamingResponse(console_text(run_id), media_type="text/plain")
     return StreamingResponse(console_sse(run_id), media_type="text/event-stream")

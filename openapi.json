@@ -4924,6 +4924,25 @@
     "title": "HiddenFigure",
     "type": "object"
    },
+   "JobEdge": {
+    "description": "An input edge: the producing job and the file that joins them.",
+    "properties": {
+     "job": {
+      "title": "Job",
+      "type": "integer"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job",
+     "path"
+    ],
+    "title": "JobEdge",
+    "type": "object"
+   },
    "Join": {
     "additionalProperties": false,
     "description": "A table joined onto the geometry's features by a property.",
@@ -7992,6 +8011,13 @@
       ],
       "title": "Finished At"
      },
+     "inputs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Inputs",
+      "type": "array"
+     },
      "io_in_mb": {
       "anyOf": [
        {
@@ -8035,6 +8061,13 @@
        }
       ],
       "title": "Max Rss Mb"
+     },
+     "outputs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Outputs",
+      "type": "array"
      },
      "reason": {
       "anyOf": [
@@ -8131,6 +8164,13 @@
        "type": "integer"
       },
       "title": "Upstream",
+      "type": "array"
+     },
+     "upstream_edges": {
+      "items": {
+       "$ref": "#/components/schemas/JobEdge"
+      },
+      "title": "Upstream Edges",
       "type": "array"
      },
      "wall_seconds": {
@@ -17066,7 +17106,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream the run's console log via SSE, or plain text with ?format=text.\n\nA run that has not launched yet streams an empty file until its row turns terminal\nor lines land.",
+    "description": "Stream the run's console log via SSE of tagged lines, plain text with\n?format=text, or a one-shot array of tagged lines with ?format=json.\n\nA run that has not launched yet streams an empty file until its row turns terminal\nor lines land.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -17082,21 +17122,24 @@
       }
      },
      {
-      "description": "'text' for plain text logs",
+      "description": "'text' for plain text logs, 'json' for a tagged snapshot",
       "in": "query",
       "name": "format",
       "required": false,
       "schema": {
        "anyOf": [
         {
-         "const": "text",
+         "enum": [
+          "text",
+          "json"
+         ],
          "type": "string"
         },
         {
          "type": "null"
         }
        ],
-       "description": "'text' for plain text logs",
+       "description": "'text' for plain text logs, 'json' for a tagged snapshot",
        "title": "Format"
       }
      }
@@ -17105,10 +17148,38 @@
      "200": {
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "items": {
+          "properties": {
+           "error": {
+            "type": "boolean"
+           },
+           "job": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "n": {
+            "type": "integer"
+           },
+           "text": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "n",
+           "text",
+           "job",
+           "error"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        }
        }
       },
-      "description": "Successful Response"
+      "description": "SSE of tagged lines, plain text, or a JSON array of lines"
      },
      "422": {
       "content": {

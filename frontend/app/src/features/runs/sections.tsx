@@ -14,7 +14,6 @@ import { runLabel } from "@/lib/run-label"
 import { withCaption } from "@/lib/directive"
 import { useScratch, useTabEntry, useTabField } from "@/workspace"
 import { ConfigTab } from "./detail/ConfigTab"
-import { JobsTab } from "./detail/JobsTab"
 import { ExecutionTab } from "./detail/ExecutionTab"
 import { OutputsTab } from "./detail/OutputsTab"
 import { OverviewTab } from "./detail/OverviewTab"
@@ -29,32 +28,43 @@ export function OverviewSection({ entity: run }: { entity: RunResponse }) {
       run={run}
       projectName={project?.name}
       onOpenSection={() => {
-        // Open the console on the failed job's log, else on the whole console.
-        setExecution(
-          run.failed_job
-            ? { panel: "job", job: String(run.failed_job.snakemake_job_id), row: "" }
-            : { panel: "console", job: "", row: "" },
-        )
-        setFields({ section: "execution" })
+        // Open the failed job's log in the sheet, else the whole console.
+        if (run.failed_job) {
+          setExecution({ sheet: "log", row: "" })
+          setFields({ section: "execution", job: String(run.failed_job.snakemake_job_id) })
+        } else {
+          setExecution({ console: "open", sheet: "", row: "" })
+          setFields({ section: "execution", job: "" })
+        }
       }}
-      onShowJob={(snakemakeJobId) => setFields({ section: "jobs", job: String(snakemakeJobId) })}
+      onShowJob={(snakemakeJobId) => {
+        setExecution({ sheet: "", row: "" })
+        setFields({ section: "execution", job: String(snakemakeJobId) })
+      }}
     />
   )
 }
 
-export function JobsSection({ entity: run }: { entity: RunResponse }) {
-  // The job a viewer asked to see, e.g. from the failure banner's "Show job".
-  const [selectedJob, setSelectedJob] = useTabField("job")
-  return <JobsTab run={run} selectedJob={selectedJob} onSelectJob={setSelectedJob} />
-}
-
 export function ExecutionSection({ entity: run }: { entity: RunResponse }) {
+  const [job, setJob] = useTabField("job")
   const [state, setState] = useScratch("execution")
-  return <ExecutionTab run={run} state={state} onChange={setState} />
+  return <ExecutionTab run={run} job={job} onJob={setJob} state={state} onChange={setState} />
 }
 
 export function OutputsSection({ entity: run }: { entity: RunResponse }) {
-  return <OutputsTab projectId={run.project_id} runId={run.id} live={!isTerminalRun(run.status)} />
+  const { setFields } = useTabEntry()
+  const [, setExecution] = useScratch("execution")
+  return (
+    <OutputsTab
+      projectId={run.project_id}
+      runId={run.id}
+      live={!isTerminalRun(run.status)}
+      onOpenJob={(snakemakeJobId) => {
+        setExecution({ sheet: "summary", row: "" })
+        setFields({ section: "execution", job: String(snakemakeJobId) })
+      }}
+    />
+  )
 }
 
 export function ConfigSection({ entity: run }: { entity: RunResponse }) {

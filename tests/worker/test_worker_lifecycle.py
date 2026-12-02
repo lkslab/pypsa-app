@@ -203,8 +203,8 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         message_id = await post_message(client, session_id, "!skill study\n!hold 60")
         await _streaming(a, session_id)
         # The sink persists the whole list per flush, the open text included.
-        kept = await async_wait_for(
-            lambda: parts if (parts := _row(message_id).parts).get("parts") else None,
+        await async_wait_for(
+            lambda: _row(message_id).parts.get("parts") or None,
             timeout=WAIT,
             interval=0.05,
             message="the flushed parts never reached the row",
@@ -223,6 +223,9 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
             await asyncio.gather(*turns, return_exceptions=True)
         assert status_of(message_id) == MessageStatus.STREAMING
         assert _done_at("turn", message_id) is None
+        # Taken after the kill: the text streams on until then.
+        kept = _row(message_id).parts
+        assert kept.get("parts")
 
         await async_wait_for(
             lambda: _lease_lapsed("turn", message_id) or None,

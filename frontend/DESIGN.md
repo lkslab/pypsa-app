@@ -55,8 +55,8 @@ defines or exemplifies it.
   the active section's `Toolbar` (`workspace/Toolbar.tsx`, left and right clusters, `px-3 py-1.5`) > body,
   assembled by `workspace/TabPage.tsx` from the kind's descriptor. A section has its own toolbar, body and
   the `section` URL field; anything that switches rendering inside a section is a toolbar control
-  (`features/runs/detail/ConfigTab.tsx`), never a second bar; one item's detail is a drawer addressed in
-  the URL (`features/runs/detail/JobDrawer.tsx`); the tab strip names the entity, so no pane repeats it.
+  (`features/runs/detail/ConfigTab.tsx`), never a second bar; one item's detail is a sheet addressed in
+  the URL (`features/runs/detail/JobSheet.tsx`); the tab strip names the entity, so no pane repeats it.
 - Settings is a dialog, not a page: a section list
   in a 14rem column (`grid-cols-settings`) beside a scrolling pane (`features/settings/SettingsDialog.tsx`,
   panes in `panes.tsx`).
@@ -128,7 +128,7 @@ defines or exemplifies it.
   goes in `DialogBody` (`components/DialogBody.tsx`), which scrolls and shows hairlines only on overflow.
   Tabs in a dialog sit under the header with one footer below them (`features/projects/dialogs.tsx`).
   Sheets float inset from the edge, header ruled off, actions pinned at the bottom
-  (`features/runs/detail/JobDrawer.tsx`).
+  (`features/runs/detail/JobSheet.tsx`).
 - Dialog footer: Cancel, then the verb + noun primary, right-aligned; stacked primary-on-top on phones.
   Escape hatches and status ("GitHub issue instead", "3 selected") sit left via `md:mr-auto`.
 

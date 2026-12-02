@@ -37,7 +37,7 @@ from pypsa_app.backend.services.runs.record import (
     failed_jobs_of,
     job_rows,
     rule_aggregates,
-    upstream_ids,
+    upstream_edges,
 )
 from pypsa_app.backend.services.study.settle import settle_study_run
 from runner.events import (
@@ -946,6 +946,13 @@ def _edge_job(
     )
 
 
+def upstream_ids(jobs: list[RunJob]) -> dict[int, list[int]]:
+    return {
+        jobid: sorted({producer for producer, _ in edges})
+        for jobid, edges in upstream_edges(jobs).items()
+    }
+
+
 class TestUpstreamIds:
     def test_shared_path_gives_the_producer(self) -> None:
         jobs = [_edge_job(1, outputs=["a"]), _edge_job(2, inputs=["a"])]
@@ -961,6 +968,10 @@ class TestUpstreamIds:
             _edge_job(1, outputs=["a"]),
         ]
         assert upstream_ids(jobs)[5] == [1, 3]
+
+    def test_edges_join_and_report_normalized_paths(self) -> None:
+        jobs = [_edge_job(1, outputs=["./x"]), _edge_job(2, inputs=["d/../x"])]
+        assert upstream_edges(jobs)[2] == [(1, "x")]
 
     def test_row_without_lists_has_no_edges(self) -> None:
         assert upstream_ids([_edge_job(1)]) == {1: []}
@@ -1382,3 +1393,13 @@ def test_diagnosis_admits_every_cause_class() -> None:
             }
         )
         assert diagnosis.cause_class == RunJobCauseClass(cause_class)
+
+
+class TestUpstreamEdges:
+    def test_edge_names_the_joining_path_sorted_and_without_self(self) -> None:
+        jobs = [
+            _edge_job(3, inputs=["b", "a", "own"], outputs=["own"]),
+            _edge_job(2, outputs=["b"]),
+            _edge_job(1, outputs=["a"]),
+        ]
+        assert upstream_edges(jobs)[3] == [(1, "a"), (2, "b")]

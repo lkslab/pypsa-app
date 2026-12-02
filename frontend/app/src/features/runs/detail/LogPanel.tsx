@@ -3,7 +3,6 @@ import { ArrowDownToLine, Copy, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { copyToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
-import { jobLogHref } from "./jobs-model"
 import type { TaggedLine } from "./timeline-model"
 
 interface LogPanelProps {
@@ -14,11 +13,11 @@ interface LogPanelProps {
   live: boolean
   dropped: number
   streamLabel: string | null
-  jobLogPath?: string | null
+  pickedJob?: number | null
   onClose(): void
 }
 
-/** The console log for one scope, opened on demand under the timeline. */
+/** The console in the bottom panel; the gutter marks the picked job's lines. */
 export function LogPanel({
   runId,
   title,
@@ -27,7 +26,7 @@ export function LogPanel({
   live,
   dropped,
   streamLabel,
-  jobLogPath,
+  pickedJob,
   onClose,
 }: LogPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -39,6 +38,21 @@ export function LogPanel({
     if (!el) return
     following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
   }
+
+  // Opening on a picked job puts its first marked line in view, once per job.
+  const scrolledFor = useRef<number | null>(null)
+  useEffect(() => {
+    if (pickedJob == null) {
+      scrolledFor.current = null
+      return
+    }
+    const el = scrollRef.current
+    const first = el?.querySelector<HTMLElement>('[data-picked="true"]')
+    if (!el || !first || scrolledFor.current === pickedJob) return
+    scrolledFor.current = pickedJob
+    following.current = false
+    el.scrollTop = Math.max(0, first.offsetTop - 8)
+  }, [lines, pickedJob])
 
   useEffect(() => {
     if (live && following.current && scrollRef.current) {
@@ -55,18 +69,10 @@ export function LogPanel({
           {lines.length} of {total} lines
         </span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {jobLogPath && (
-            <Button
-              variant="link"
-              size="xs"
-              render={<a href={jobLogHref(runId, jobLogPath)} target="_blank" rel="noopener" />}
-            >
-              Open job log
-            </Button>
-          )}
           <Button
             variant="outline"
             size="xs"
+            className="max-md:min-h-11 max-md:min-w-11"
             aria-label="Copy"
             title="Copy"
             onClick={() => copyToClipboard(lines.map((l) => l.text).join("\n"))}
@@ -77,6 +83,7 @@ export function LogPanel({
           <Button
             variant="outline"
             size="xs"
+            className="max-md:min-h-11 max-md:min-w-11"
             aria-label="Download"
             title="Download"
             render={
@@ -86,7 +93,13 @@ export function LogPanel({
             <ArrowDownToLine className="size-3" />
             <span className="hidden md:inline">Download</span>
           </Button>
-          <Button variant="outline" size="icon-xs" aria-label="Close log" onClick={onClose}>
+          <Button
+            variant="outline"
+            size="icon-xs"
+            className="max-md:size-11"
+            aria-label="Close log"
+            onClick={onClose}
+          >
             <XIcon className="size-3" />
           </Button>
         </div>
@@ -108,11 +121,23 @@ export function LogPanel({
             {total === 0 ? "No log output yet." : "No lines for this scope."}
           </div>
         ) : (
-          lines.map((l) => (
-            <div key={l.n} className={cn(l.error && "text-destructive")}>
-              {l.text}
-            </div>
-          ))
+          lines.map((l) => {
+            const picked = pickedJob != null && l.job === pickedJob
+            return (
+              <div
+                key={l.n}
+                data-line=""
+                data-picked={picked ? "true" : undefined}
+                className={cn("flex", l.error && "text-destructive")}
+              >
+                <span
+                  aria-hidden
+                  className={cn("mr-2 w-0.5 shrink-0 self-stretch", picked && "bg-primary")}
+                />
+                <span>{l.text}</span>
+              </div>
+            )
+          })
         )}
       </div>
     </div>

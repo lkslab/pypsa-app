@@ -9,6 +9,7 @@ import { useLastSettingsSection } from "@/features/settings"
 import { useDialogStore } from "@/stores/dialogs"
 import { DEFAULT_FRAME, useTabStore } from "@/workspace"
 import {
+  consoleJson,
   editorTabStrip,
   EMPTY_CONTENTS,
   EMPTY_MAP_GEO,
@@ -565,19 +566,21 @@ describe("AppRoutes run page", () => {
     expect(screen.getByTestId("navtype").textContent).toBe("REPLACE")
   })
 
-  it("opens the job drawer for ?section=jobs&job=1", async () => {
+  it("resolves ?section=jobs&job=1 to the Execution tab with the job picked", async () => {
     setup(`/projects/p1/runs/${RUN_ID}?section=jobs&job=1`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, status: "COMPLETED" })
       h.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+      h.route(`/api/v1/runs/${RUN_ID}/logs`, consoleJson(["line one"]))
       h.route("/api/v1/projects/p1/contents", {
         ...EMPTY_CONTENTS,
         runs: [runRef({ status: "COMPLETED" })],
       })
     })
 
-    // Job 1's rule as the opened drawer's sheet title.
-    expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
+    expect(await screen.findByTestId("job-peek")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: /execution/i })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByRole("tab", { name: /^jobs$/i })).toBeNull()
   })
 
   it("renders no breadcrumb on a desktop workspace, the tab strip is the header", async () => {

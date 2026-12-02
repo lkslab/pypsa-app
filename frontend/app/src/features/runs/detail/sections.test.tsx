@@ -47,19 +47,11 @@ describe("RunPage sections", () => {
     expect(screen.queryByText("Bundle")).not.toBeInTheDocument()
   })
 
-  it("renders the section tabs, Jobs after Overview, in order", async () => {
+  it("renders the section tabs in order", async () => {
     setup()
     await loaded()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs).toEqual([
-      "Overview",
-      "Inputs",
-      "Compare",
-      "Jobs",
-      "Execution",
-      "Outputs",
-      "Config",
-    ])
+    expect(tabs).toEqual(["Overview", "Inputs", "Compare", "Execution", "Outputs", "Config"])
     expect(screen.queryByRole("tab", { name: /workflow/i })).not.toBeInTheDocument()
   })
 
