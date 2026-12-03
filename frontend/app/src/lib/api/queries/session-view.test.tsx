@@ -55,6 +55,7 @@ const view = (extra: Partial<AgentSessionView> = {}): AgentSessionView => ({
   updated_at: "2026-01-01T00:00:00Z",
   seq: "0",
   skills: [],
+  cost: { amount: 0, currency: "EUR", unpriced: [] },
   monitors: [],
   messages: [row("m1")],
   ...extra,

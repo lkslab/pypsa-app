@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from starlette.concurrency import run_in_threadpool
@@ -11,10 +12,12 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionSummary,
     AgentSessionView,
 )
+from pypsa_app.backend.schemas.cost import CostBlock
 from pypsa_app.backend.schemas.session_events import MessageFrame, SessionFrame
 from pypsa_app.backend.services.agent.feedback import ratings_for_session
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.versions import active_messages, version_fields
+from pypsa_app.backend.services.metering import session_cost
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,6 +47,7 @@ def _view_fields(db: Session, user: User, session: AgentSession) -> dict[str, An
         "updated_at": session.updated_at,
         "monitors": active_monitors(db, [session.id]).get(session.id, []),
         "messages": message_responses(db, user, session),
+        "cost": CostBlock.model_validate(asdict(session_cost(db, session.id))),
     }
 
 

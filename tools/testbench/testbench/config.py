@@ -35,10 +35,9 @@ class BenchConfig(BaseSettings):
     sim_api_key: str | None = None
     # The sim user's sampling temperature; unset leaves the endpoint's default.
     sim_temperature: float | None = None
-    # A batch-wide cap on what its runs may cost on a metered backend, in
-    # EUR, at `core_hour_eur` per core-hour (z3: 4.3 ct). Unset, no cap.
+    # A batch-wide cap on what its runs may cost, in EUR, as the app's
+    # ledger charged it. Unset, no cap.
     budget_eur: float | None = None
-    core_hour_eur: float = 0.043
     # The review's judge; unset, the sim model on the sim endpoint.
     judge_model: str | None = None
     # Under the testbench project itself (`tools/testbench/results`), whatever the
@@ -96,6 +95,11 @@ class BenchConfig(BaseSettings):
             msg = "app_user, app_email and app_password must all be set or all unset"
             raise ValueError(msg)
         return self
+
+    def priced_models(self) -> tuple[str, ...]:
+        """The models the console prices: the sim's and the judge's, once each."""
+        judge = self.judge_model or self.sim_model
+        return tuple(dict.fromkeys((self.sim_model, judge)))
 
     @property
     def assistant_model_list(self) -> list[str]:

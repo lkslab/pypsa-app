@@ -15,10 +15,15 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 # Runs the script and a deadline watchdog in one process group. The watchdog
-# ignores TERM so its group-wide TERM does not stop it before the KILL.
+# ignores TERM so its group-wide TERM does not stop it before the KILL. The
+# script runs in the foreground: bash then holds the TERM trap until it exits,
+# whereas a trap interrupting `wait` can lose the exit status and hang the next
+# `wait` forever. A terminate signals the whole group, so the trap only records
+# it. It goes in before anything is spawned, as an earlier TERM would kill the
+# supervisor and leave the watchdog running until the deadline.
 _SUPERVISOR = """
-bash "$1" &
-run=$!
+termed=
+trap 'termed=1' TERM
 (
   trap '' TERM
   sleep "$2"
@@ -27,16 +32,12 @@ run=$!
   kill -KILL 0
 ) &
 dog=$!
-termed=
-trap 'termed=1; kill -TERM "$run" 2>/dev/null' TERM
-wait "$run"
-status=$?
-while kill -0 "$run" 2>/dev/null; do
-  wait "$run"
+if [ -z "$termed" ]; then
+  bash "$1"
   status=$?
-done
-wait "$run"
-status=$?
+else
+  status=143
+fi
 kill -STOP "$dog" 2>/dev/null
 pkill -KILL -P "$dog" 2>/dev/null
 kill -KILL "$dog" 2>/dev/null

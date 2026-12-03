@@ -459,7 +459,9 @@ def _run_failing_regression(
         lambda: [p.model_copy(update={"tier": "regression"}) for p in real()],
     )
     if gate:
-        TriggerStore(BenchConfig().db_path).put_settings(Settings(k=1, threshold=1.0))
+        TriggerStore(BenchConfig().db_path).put_settings(
+            Settings(k=1, threshold=1.0), BenchConfig().priced_models()
+        )
     fake = FakeApp()
     session_id = uuid4()
     fake.queue_session_id(session_id)
@@ -968,11 +970,14 @@ def _run_chat(
     extra: list[str],
     replies: list[str],
     trials: int = 1,
+    assistant_cost: int | None = None,
 ) -> int:
     config = _config()
     for _ in range(trials):
         session_id = uuid4()
         fake.queue_session_id(session_id)
+        if assistant_cost is not None:
+            fake.set_session_cost(session_id, assistant_cost)
         fake.script(session_id, [FakeTurn(text="Cheapest plants run first.")])
     client = AppClient(config, transport=fake.transport)
     return main(
@@ -1085,7 +1090,7 @@ def test_a_run_records_its_interview_in_the_store(tmp_path: Path) -> None:
 
 def _put_prices(prices: dict[str, ModelPrice]) -> None:
     store = TriggerStore(BenchConfig().db_path)
-    store.put_settings(Settings(prices=prices))
+    store.put_settings(Settings(prices=prices), BenchConfig().priced_models())
 
 
 def _price(rate: float) -> ModelPrice:
@@ -1135,12 +1140,11 @@ def test_a_priced_run_records_judge_tokens_and_the_summed_cost(
     tmp_path: Path,
 ) -> None:
     sim_model = BenchConfig().sim_model
-    prices = {"gpt-test": _price(1000.0), sim_model: _price(1000.0)}
-    _put_prices(prices)
-    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+    _put_prices({"gpt-test": _price(1000.0), sim_model: _price(1000.0)})
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"], assistant_cost=1_500_000)
 
     manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
-    assert set(manifest["prices"]) == set(prices)
+    assert set(manifest["prices"]) == {sim_model}
     store = BatchStore(BenchConfig().db_path)
     try:
         [row] = store.rows("pin")
@@ -1149,7 +1153,7 @@ def test_a_priced_run_records_judge_tokens_and_the_summed_cost(
     assert row.judge_tokens.input > 0
     assert row.cost_parts is not None
     parts = row.cost_parts
-    assert parts.assistant is not None
+    assert parts.assistant == pytest.approx(1.5)
     assert parts.sim is not None
     assert parts.judge is not None
     assert parts.unpriced == []
@@ -1159,11 +1163,36 @@ def test_a_priced_run_records_judge_tokens_and_the_summed_cost(
     assert "unpriced: none" in (tmp_path / "pin" / "digest.md").read_text()
 
 
+def test_an_instance_billing_in_another_currency_refuses_the_batch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeApp()
+    fake.currency = "USD"
+    code = _run_chat(tmp_path, fake, [], ["hello", "DONE"])
+
+    assert code == 2
+    assert (
+        "instance bills in USD, the testbench's eur columns and caps need EUR"
+        in capsys.readouterr().err
+    )
+    store = BatchStore(BenchConfig().db_path)
+    try:
+        assert store.rows("pin") == []
+    finally:
+        store.close()
+
+
+def test_the_manifest_records_the_instance_currency(tmp_path: Path) -> None:
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+    manifest = json.loads((tmp_path / "pin" / "manifest.json").read_text())
+    assert manifest["currency"] == "EUR"
+
+
 def test_an_unpriced_sim_model_leaves_its_part_empty_and_the_digest_names_it(
     tmp_path: Path,
 ) -> None:
     _put_prices({"gpt-test": _price(1000.0)})
-    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"])
+    _run_chat(tmp_path, FakeApp(), [], ["hello", "DONE"], assistant_cost=1_000_000)
 
     sim_model = BenchConfig().sim_model
     store = BatchStore(BenchConfig().db_path)

@@ -71,6 +71,24 @@ All settings are environment variables with the `TESTBENCH_` prefix, loaded by `
 
 Auth (`app_user`/`app_email`/`app_password`) is all-or-nothing: a partial set raises at load.
 
+### Cost
+
+The app's ledger supplies the assistant's and the run's compute cost; the testbench reads
+those amounts from the session view and the run status and prices none of it itself. Set the
+assistant model prices and the backend core-hour rate in the app's billing settings
+(`PYPSA_APP_BILLING_*`). You set the sim and judge token rates on the console's Triggers page
+(Settings): one row per configured sim and judge model (one row when they are the same model),
+four rates each, in EUR per million tokens. The batch records what was charged on its
+manifest, so there is no what-if override.
+
+- `TESTBENCH_CORE_HOUR_EUR` is gone: compute cost is the app's ledger amount, priced by the
+  backend's core-hour rate in the app's billing settings.
+- A resource with a zero price (a model, or a backend core-hour rate) makes the EUR cap inert
+  for it and appears in the digest's unpriced line.
+- The testbench refuses a batch against an instance whose billing currency is not EUR.
+- With gating on, the testbench account's wallet needs its hard limit off, or a monthly credit
+  sized for the schedules; otherwise the app refuses a batch as `budget` without a named cause.
+
 ## Deployment
 
 `testbench serve` can run as a shared console (for example testbench.pypsa.org) next to a

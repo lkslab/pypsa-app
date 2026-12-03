@@ -14,6 +14,7 @@ from pydantic_ai.models.function import FunctionModel
 import testbench.evals.base as base_module
 from testbench.client import AppClient, TokenTotals
 from testbench.config import BenchConfig
+from testbench.evals.budget import Budget
 from testbench.evals.interview import Interview
 from testbench.evals.personas import Persona
 from testbench.evals.sim import SimUser
@@ -168,6 +169,80 @@ async def test_happy_path_completes_with_pass_verdict_and_recorded_checks() -> N
     assert interview.dialog[0] == ("user", "I need a capacity study.")
     assert interview.dialog[-1] == ("user", "DONE")
     assert any(role == "consultant" for role, _ in interview.dialog)
+
+
+async def test_interview_records_the_assistant_and_run_cost_from_the_app() -> None:
+    fake = FakeApp()
+    config = _config()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    run_id = uuid4()
+    fake.runs[run_id] = "complete"
+    fake.set_session_cost(session_id, 2_500_000, unpriced=["gpt-test"])
+    fake.set_run_cost(run_id, 400_000)
+    fake.script(
+        session_id,
+        [
+            FakeTurn(text="Let's scope your study."),
+            FakeTurn(text="Bundle ready.", tool_calls=["submit_bundle"]),
+        ],
+    )
+
+    interview = _interview(
+        _cand(), fake, ["I need a capacity study.", "CONFIRMED", "DONE"], config
+    )
+    task = asyncio.ensure_future(interview.run())
+    await _wait_until(lambda: _check_calls(fake) >= 2)
+    fake.release_resume(
+        session_id,
+        FakeTurn(
+            text="The run passed - here are your results.",
+            event="Bundle verdict: pass",
+            run_ids=[run_id],
+        ),
+    )
+    outcome = await asyncio.wait_for(task, timeout=5.0)
+
+    assert outcome.assistant_cost is not None
+    assert outcome.assistant_cost.eur == pytest.approx(2.5)
+    assert outcome.assistant_cost.unpriced == ["gpt-test"]
+    assert outcome.runs[0].cost is not None
+    assert outcome.runs[0].eur == pytest.approx(0.4)
+
+
+async def test_a_settled_run_over_the_cap_exhausts_the_budget() -> None:
+    fake = FakeApp()
+    config = _config()
+    session_id = uuid4()
+    fake.queue_session_id(session_id)
+    run_id = uuid4()
+    fake.runs[run_id] = "complete"
+    fake.set_run_cost(run_id, 400_000)
+    fake.script(
+        session_id,
+        [
+            FakeTurn(text="Let's scope your study."),
+            FakeTurn(text="Bundle ready.", tool_calls=["submit_bundle"]),
+        ],
+    )
+
+    interview = _interview(
+        _cand(), fake, ["I need a capacity study.", "CONFIRMED", "DONE"], config
+    )
+    interview.budget = Budget(interview.client, cap_eur=0.1)
+    task = asyncio.ensure_future(interview.run())
+    await _wait_until(lambda: _check_calls(fake) >= 2)
+    fake.release_resume(
+        session_id,
+        FakeTurn(
+            text="The run passed - here are your results.",
+            event="Bundle verdict: pass",
+            run_ids=[run_id],
+        ),
+    )
+    await asyncio.wait_for(task, timeout=5.0)
+
+    assert interview.budget.exhausted()
 
 
 async def test_until_bundle_completes_at_the_submitting_turn() -> None:

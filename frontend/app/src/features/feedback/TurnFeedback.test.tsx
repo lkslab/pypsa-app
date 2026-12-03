@@ -59,6 +59,7 @@ function sessionView(rating: 1 | -1 | null): AgentSessionView {
     created_at: "2026-08-17T09:00:00Z",
     updated_at: "2026-08-17T09:00:00Z",
     seq: "0",
+    cost: { amount: 0, currency: "EUR", unpriced: [] },
     monitors: [],
     messages: [agentMessage(rating)],
   }

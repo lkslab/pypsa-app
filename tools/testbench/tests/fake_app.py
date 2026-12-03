@@ -235,6 +235,10 @@ class FakeApp:
         self.agent_state = "ready"
         self.agent_models: list[str] = ["gpt-test"]
         self.app_version: str | None = None
+        self.currency = "EUR"
+        # Per session or run: the `cost` block its body carries.
+        self.session_costs: dict[UUID, dict[str, Any]] = {}
+        self.run_costs: dict[UUID, dict[str, Any]] = {}
         # Popped per version read: a str or None is served, an int is a failure status.
         self.version_queue: list[str | int | None] = []
         # When set, every session reports this model whatever was asked.
@@ -356,6 +360,25 @@ class FakeApp:
     def set_run_status(self, run_id: UUID, status: str) -> None:
         """Make `run_id`'s run detail endpoint report `status`."""
         self.runs[run_id] = status
+
+    def set_session_cost(
+        self, session_id: UUID, amount: int, unpriced: list[str] | None = None
+    ) -> None:
+        """Make the session view carry a `cost` block of `amount` micro-units."""
+        self.session_costs[session_id] = self._cost_block(amount, unpriced)
+
+    def set_run_cost(
+        self, run_id: UUID, amount: int, unpriced: list[str] | None = None
+    ) -> None:
+        """Make the run status carry a `cost` block of `amount` micro-units."""
+        self.run_costs[run_id] = self._cost_block(amount, unpriced)
+
+    def _cost_block(self, amount: int, unpriced: list[str] | None) -> dict[str, Any]:
+        return {
+            "amount": amount,
+            "currency": self.currency,
+            "unpriced": unpriced or [],
+        }
 
     async def handler(self, request: httpx.Request) -> httpx.Response:
         method = request.method
@@ -515,6 +538,7 @@ class FakeApp:
             json={
                 "agent": self.agent_state,
                 "agent_models": self.agent_models,
+                "currency": self.currency,
                 **({"version": version} if version else {}),
             },
         )
@@ -764,7 +788,10 @@ class FakeApp:
         status = self.runs.get(run_id)
         if status is None:
             return httpx.Response(404, json={"detail": "Run not found"})
-        return httpx.Response(200, json={"id": str(run_id), "status": status})
+        cost = self.run_costs.get(run_id) or self._cost_block(0, None)
+        return httpx.Response(
+            200, json={"id": str(run_id), "status": status, "cost": cost}
+        )
 
     def _live_message_id(self, session_id: UUID) -> str | None:
         for row in self.messages.get(session_id, []):
@@ -790,6 +817,7 @@ class FakeApp:
             "monitors": [],
             "messages": [dict(row) for row in self.messages.get(session_id, [])],
             "seq": "0-0",
+            "cost": self.session_costs.get(session_id) or self._cost_block(0, None),
         }
 
     def _get_session(self, session_id: UUID) -> httpx.Response:

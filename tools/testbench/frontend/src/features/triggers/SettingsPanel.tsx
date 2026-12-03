@@ -1,9 +1,8 @@
-/** The pass^k settings and the per-model price table. */
+/** The pass^k settings and the sim and judge token rates. */
 import { useState, type FormEvent } from "react"
-import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { ApiError, type ModelPrice, type Settings } from "@/lib/api/client"
+import { ApiError, type ModelPrice, type SettingsOut } from "@/lib/api/client"
 import { useSaveSettings, useSettings } from "@/lib/api/queries"
 import { numberOrNull } from "@/lib/utils"
 
@@ -20,47 +19,52 @@ export function SettingsPanel() {
   return <SettingsForm settings={data} />
 }
 
-function SettingsForm({ settings }: { settings: Settings }) {
+type Rates = Record<(typeof PRICE_FIELDS)[number][0], string>
+
+const ROLE_LABELS: Record<string, string> = { sim: "Sim", judge: "Judge" }
+
+function roleLabel(roles: string[] | undefined): string {
+  const names = (roles ?? []).map((role) => ROLE_LABELS[role] ?? role)
+  return names.length > 1 ? `${names[0]} and ${names.slice(1).join(" and ").toLowerCase()}` : (names[0] ?? "")
+}
+
+/** The parsed rates of one row: null when every cell is empty (no rate
+ *  set), undefined while only some are filled or a cell is unparsable. */
+function parseRates(rates: Rates): ModelPrice | null | undefined {
+  if (PRICE_FIELDS.every(([field]) => rates[field].trim() === "")) return null
+  const parsed = PRICE_FIELDS.map(([field]) => [field, rates[field].trim() === "" ? Number.NaN : Number(rates[field])] as const)
+  if (parsed.some(([, value]) => Number.isNaN(value))) return undefined
+  return Object.fromEntries(parsed) as ModelPrice
+}
+
+function SettingsForm({ settings }: { settings: SettingsOut }) {
   const save = useSaveSettings()
   const [k, setK] = useState(settings.k?.toString() ?? "")
   const [threshold, setThreshold] = useState(settings.threshold?.toString() ?? "")
-  const [prices, setPrices] = useState<Record<string, ModelPrice>>(settings.prices ?? {})
-  const [newModel, setNewModel] = useState("")
+  const [cells, setCells] = useState<Record<string, Rates>>(() =>
+    Object.fromEntries(
+      Object.entries(settings.prices ?? {}).map(([model, price]) => [
+        model,
+        Object.fromEntries(PRICE_FIELDS.map(([field]) => [field, price ? String(price[field]) : ""])) as Rates,
+      ]),
+    ),
+  )
+  const [attempted, setAttempted] = useState(false)
 
-  // Cells whose text is empty or unparsable, keyed "model\u0000field".
-  const [badCells, setBadCells] = useState<Set<string>>(new Set())
+  const setCell = (model: string, field: keyof ModelPrice, text: string) =>
+    setCells((prev) => ({ ...prev, [model]: { ...prev[model], [field]: text } }))
 
-  const setPrice = (model: string, field: keyof ModelPrice, text: string) => {
-    const value = text.trim() === "" ? Number.NaN : Number.parseFloat(text)
-    const cell = `${model}\u0000${field}`
-    setBadCells((prev) => {
-      const next = new Set(prev)
-      if (Number.isNaN(value)) next.add(cell)
-      else next.delete(cell)
-      return next
-    })
-    if (!Number.isNaN(value)) setPrices((prev) => ({ ...prev, [model]: { ...prev[model], [field]: value } }))
-  }
-
-  const addModel = () => {
-    const model = newModel.trim()
-    if (!model || model in prices) return
-    setPrices((prev) => ({ ...prev, [model]: { input: 0, output: 0, cache_read: 0, cache_write: 0 } }))
-    setNewModel("")
-  }
-
-  const removeModel = (model: string) => {
-    setPrices((prev) => Object.fromEntries(Object.entries(prev).filter(([name]) => name !== model)))
-    setBadCells((prev) => new Set([...prev].filter((cell) => !cell.startsWith(`${model}\u0000`))))
-  }
+  const parsed = Object.fromEntries(Object.entries(cells).map(([model, rates]) => [model, parseRates(rates)]))
+  const incomplete = Object.values(parsed).some((price) => price === undefined)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (badCells.size > 0) return
+    setAttempted(true)
+    if (incomplete) return
     save.mutate({
       k: numberOrNull(k, (s) => Number.parseInt(s, 10)),
       threshold: numberOrNull(threshold, Number.parseFloat),
-      prices,
+      prices: parsed as Record<string, ModelPrice | null>,
     })
   }
 
@@ -93,19 +97,21 @@ function SettingsForm({ settings }: { settings: Settings }) {
       <table className="w-max text-sm">
         <thead className="text-xs text-muted-foreground">
           <tr>
-            <th className="min-w-48 py-1 pr-2 pl-0 text-left font-medium whitespace-nowrap">Model (EUR per million tokens)</th>
+            <th className="min-w-48 py-1 pr-2 pl-0 text-left font-medium whitespace-nowrap">Rates (EUR per million tokens)</th>
             {PRICE_FIELDS.map(([, label]) => (
               <th key={label} className="px-2 py-1 text-left font-medium">
                 {label}
               </th>
             ))}
-            <th className="w-8" />
           </tr>
         </thead>
         <tbody>
-          {Object.entries(prices).map(([model, price]) => (
+          {Object.entries(cells).map(([model, rates]) => (
             <tr key={model}>
-              <td className="min-w-48 py-1 pr-2 pl-0 font-mono text-xs whitespace-nowrap">{model}</td>
+              <td className="min-w-48 py-1 pr-2 pl-0 whitespace-nowrap">
+                <span className="block text-xs font-medium">{roleLabel(settings.price_roles?.[model])}</span>
+                <span className="font-mono text-xs text-muted-foreground">{model}</span>
+              </td>
               {PRICE_FIELDS.map(([field, label]) => (
                 <td key={field} className="px-2 py-1">
                   <Input
@@ -115,43 +121,19 @@ function SettingsForm({ settings }: { settings: Settings }) {
                     step="any"
                     className="w-28"
                     title={label}
-                    defaultValue={price[field]}
-                    onChange={(e) => setPrice(model, field, e.target.value)}
+                    value={rates[field]}
+                    onChange={(e) => setCell(model, field, e.target.value)}
                   />
                 </td>
               ))}
-              <td className="py-1 pr-1 pl-0">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Remove ${model} price`}
-                  onClick={() => removeModel(model)}
-                >
-                  <Trash2 />
-                </Button>
-              </td>
             </tr>
           ))}
         </tbody>
       </table>
       </div>
-      <div className="flex items-center gap-2">
-        <Input
-          aria-label="New model name"
-          placeholder="model name"
-          className="h-7 w-48 px-3 py-0 font-mono text-xs md:text-xs"
-          value={newModel}
-          onChange={(e) => setNewModel(e.target.value)}
-        />
-        <Button type="button" variant="outline" size="sm" onClick={addModel} disabled={!newModel.trim()}>
-          <Plus />
-          Add model
-        </Button>
-      </div>
-      {badCells.size > 0 && (
+      {attempted && incomplete && (
         <p role="alert" className="text-sm text-destructive">
-          Fill in every price before saving.
+          Fill in every price of a row, or leave the whole row empty.
         </p>
       )}
       {save.isError && (

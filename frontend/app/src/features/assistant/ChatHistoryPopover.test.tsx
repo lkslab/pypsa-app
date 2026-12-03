@@ -46,6 +46,7 @@ const view = (s: ReturnType<typeof session>): AgentSessionView => ({
   seq: "0",
   monitors: [],
   messages: [],
+  cost: { amount: 0, currency: "EUR", unpriced: [] },
 })
 
 const viewPath = (id: string) => `/api/v1/agent/sessions/${id}`

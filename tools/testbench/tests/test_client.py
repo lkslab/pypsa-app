@@ -12,6 +12,7 @@ import pytest
 
 from testbench.client import (
     AppClient,
+    AppCost,
     AppError,
     ResumeTimeout,
     TaskFailed,
@@ -19,6 +20,7 @@ from testbench.client import (
     TurnInProgress,
     TurnTimeout,
     _find_resume,
+    cost_of,
 )
 from testbench.config import BenchConfig
 from tests.fake_app import FakeApp, FakeTurn, chart_part, chart_ref_part
@@ -807,3 +809,17 @@ async def test_upload_network_resends_the_whole_file_after_a_relogin(
     assert _logins(fake) == before + 1
     assert len(fake.uploads) == 1
     assert payload in fake.last_request_body
+
+
+def test_cost_of_reads_the_cost_block_and_converts_to_eur() -> None:
+    view = {
+        "messages": [],
+        "cost": {"amount": 1_500_000, "currency": "EUR", "unpriced": ["gpt-x"]},
+    }
+    cost = cost_of(view)
+    assert cost == AppCost(amount=1_500_000, currency="EUR", unpriced=["gpt-x"])
+    assert cost.eur == pytest.approx(1.5)
+
+
+def test_cost_of_is_none_when_the_app_sends_no_block() -> None:
+    assert cost_of({"messages": []}) is None

@@ -510,6 +510,8 @@ export interface components {
             token_cap?: number | null;
             /** Eur Cap */
             eur_cap?: number | null;
+            /** Currency */
+            currency?: string | null;
             /** App Repo */
             app_repo?: string | null;
             app?: components["schemas"]["AppFingerprint"] | null;
@@ -787,7 +789,25 @@ export interface components {
             threshold?: number | null;
             /** Prices */
             prices?: {
-                [key: string]: components["schemas"]["ModelPrice"];
+                [key: string]: components["schemas"]["ModelPrice"] | null;
+            };
+        };
+        /**
+         * SettingsOut
+         * @description `Settings` as the console reads it, with the roles each priced model plays.
+         */
+        SettingsOut: {
+            /** K */
+            k?: number | null;
+            /** Threshold */
+            threshold?: number | null;
+            /** Prices */
+            prices?: {
+                [key: string]: components["schemas"]["ModelPrice"] | null;
+            };
+            /** Price Roles */
+            price_roles?: {
+                [key: string]: string[];
             };
         };
         /**
@@ -1336,7 +1356,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Settings"];
+                    "application/json": components["schemas"]["SettingsOut"];
                 };
             };
         };
@@ -1360,7 +1380,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Settings"];
+                    "application/json": components["schemas"]["SettingsOut"];
                 };
             };
             /** @description Validation Error */

@@ -5,6 +5,7 @@ Read-only reporting on the runs table; deletion lives in ``control.py``.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
+from pypsa_app.backend.schemas.cost import CostBlock
 from pypsa_app.backend.schemas.run import (
     RunJobFailure,
     RunListMeta,
@@ -54,6 +56,7 @@ from pypsa_app.backend.services.access.policy import (
     resolved_role,
     visible_projects_clause,
 )
+from pypsa_app.backend.services.metering import run_cost
 from pypsa_app.backend.services.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.services.runs import record
 from pypsa_app.backend.services.runs.callback import redacted_callback_url
@@ -157,6 +160,7 @@ def run_response(
     return RunResponse(
         **_run_summary_fields(run, role),
         monitored=monitored,
+        cost=CostBlock.model_validate(asdict(run_cost(db, run.id))),
         snakemake_args=run.snakemake_args,
         pull=run.pull,
         keep=run.keep or [],

@@ -18,6 +18,7 @@ from pypsa_app.backend.schemas.agent import (
     MonitorResponse,
     TextPart,
 )
+from pypsa_app.backend.schemas.cost import CostBlock
 from pypsa_app.backend.schemas.session_events import (
     WIRE_FRAME,
     MessageFrame,
@@ -129,6 +130,7 @@ def test_session_view_drops_a_skill_the_tree_no_longer_carries() -> None:
         updated_at=_NOW,
         monitors=[_monitor()],
         messages=[_message()],
+        cost=CostBlock(amount=0, currency="EUR", unpriced=[]),
         seq="0-0",
     )
     assert view.skills == ["study"]

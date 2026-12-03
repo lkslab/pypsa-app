@@ -97,6 +97,7 @@ const view = (
   seq: "0",
   monitors: [],
   messages,
+  cost: { amount: 0, currency: "EUR", unpriced: [] },
 })
 
 const settledMessages = (): TestMessage[] => [

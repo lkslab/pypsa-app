@@ -202,14 +202,30 @@ def test_head_names_the_unpriced_models_or_says_none() -> None:
     from testbench.evals.pricing import ModelPrice
 
     manifest = _manifest()
-    assert "unpriced: asst-1, sim-1, judge-1" in build(manifest, [_row("a")])
+    assert "unpriced: judge-1, sim-1" in build(manifest, [_row("a")])
 
     price = ModelPrice(input=1, output=1, cache_read=1, cache_write=1)
-    manifest.prices = {"asst-1": price, "sim-1": price}
+    manifest.prices = {"sim-1": price}
     assert "unpriced: judge-1" in build(manifest, [_row("a")])
 
     manifest.prices["judge-1"] = price
     assert "unpriced: none" in build(manifest, [_row("a")])
+
+
+def test_unpriced_line_unions_app_reported_names_and_a_missing_judge_rate() -> None:
+    from testbench.evals.pricing import CostParts, ModelPrice
+
+    price = ModelPrice(input=1, output=1, cache_read=1, cache_write=1)
+    manifest = _manifest()
+    manifest.prices = {"sim-1": price}
+    rows = [
+        _row("a").model_copy(update={"cost_parts": CostParts(unpriced=["gpt-x"])}),
+        _row("b", reused=True).model_copy(
+            update={"cost_parts": CostParts(unpriced=["backend-a", "gpt-x"])}
+        ),
+        _row("c"),
+    ]
+    assert "unpriced: backend-a, gpt-x, judge-1" in build(manifest, rows)
 
 
 def _aa_rows() -> list[TrialRow]:

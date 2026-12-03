@@ -10,7 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import LedgerEntry, LedgerKind, Meter
+from pypsa_app.backend.models import AgentMessage, LedgerEntry, LedgerKind, Meter
+from pypsa_app.backend.settings import current
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,15 @@ class UsageTotal:
     unit: str | None
     quantity: Decimal
     amount: int
+
+
+@dataclass(frozen=True)
+class Cost:
+    """Spend over a set of usage rows, in micro-units of the billing currency."""
+
+    amount: int
+    currency: str
+    unpriced: list[str]
 
 
 def _amount(quantity: Decimal, unit_price: Decimal) -> int:
@@ -180,3 +190,54 @@ def usage(
         )
         for uid, pid, m, res, u, qty, amt in db.execute(query)
     ]
+
+
+def _cost(db: Session, *conditions: Any) -> Cost:
+    rows = (
+        LedgerEntry.kind == LedgerKind.USAGE,
+        *conditions,
+    )
+    total = db.scalar(select(func.sum(LedgerEntry.amount)).where(*rows))
+    unpriced = db.scalars(
+        select(LedgerEntry.resource)
+        .where(
+            *rows,
+            LedgerEntry.meter.in_((Meter.LLM, Meter.COMPUTE)),
+            LedgerEntry.unit_price == 0,
+            LedgerEntry.quantity > 0,
+            LedgerEntry.resource.is_not(None),
+        )
+        .distinct()
+        .order_by(LedgerEntry.resource)
+    ).all()
+    return Cost(
+        amount=-int(total or 0),
+        currency=current().billing_currency,
+        unpriced=[r for r in unpriced if r is not None],
+    )
+
+
+def session_cost(db: Session, session_id: uuid.UUID) -> Cost:
+    """LLM spend on the session's messages, regenerated versions included."""
+    message_ids = [
+        str(i)
+        for i in db.scalars(
+            select(AgentMessage.id).where(AgentMessage.session_id == session_id)
+        )
+    ]
+    return _cost(
+        db,
+        LedgerEntry.meter == Meter.LLM,
+        LedgerEntry.source_kind == "message",
+        LedgerEntry.source_id.in_(message_ids),
+    )
+
+
+def run_cost(db: Session, run_id: uuid.UUID | str) -> Cost:
+    """Compute and exec spend charged to the run."""
+    return _cost(
+        db,
+        LedgerEntry.meter.in_((Meter.COMPUTE, Meter.EXEC)),
+        LedgerEntry.source_kind == "run",
+        LedgerEntry.source_id == str(run_id),
+    )

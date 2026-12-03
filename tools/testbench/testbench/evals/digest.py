@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from testbench.evals.gate import GateResult, counted
 from testbench.evals.pins import Pins
-from testbench.evals.pricing import unpriced_models
+from testbench.evals.pricing import unpriced_local
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -277,6 +277,16 @@ def _render(head: list[str], table: list[str], cut: int = 0) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _unpriced(manifest: BatchManifest, rows: list[TrialRow]) -> list[str]:
+    """The resources without a price: the console's missing sim and judge rates
+    and what the app reported across the batch's rows, reused ones included."""
+    names = set(unpriced_local(pins_of(manifest), manifest.prices))
+    for row in rows:
+        if row.cost_parts is not None:
+            names.update(row.cost_parts.unpriced)
+    return sorted(names)
+
+
 def build(manifest: BatchManifest, rows: list[TrialRow], gate: GateResult) -> str:
     """The digest of one batch's rows, shrunk to `BUDGET` in a fixed order:
     failed names become counts, passing cases leave the table, then the table
@@ -287,8 +297,7 @@ def build(manifest: BatchManifest, rows: list[TrialRow], gate: GateResult) -> st
         "",
         "pins: " + " ".join(f"{n}={v}" for n, v in _pins(manifest)),
         f"trials: {len(rows)}",
-        "unpriced: "
-        + (", ".join(unpriced_models(pins_of(manifest), manifest.prices)) or "none"),
+        "unpriced: " + (", ".join(_unpriced(manifest, rows)) or "none"),
         _gate_line(gate),
     ]
     if manifest.commit_drift is not None:

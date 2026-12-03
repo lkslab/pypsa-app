@@ -381,6 +381,7 @@ Pydantic schemas for API request/response models.
 - `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
 - `common.py`: Common response schemas shared across routes
 - `compare_rules.py`: The compare variant's rules over its own fields.
+- `cost.py`: The cost block the session view and the run status carry.
 - `directive.py`: The report directive grammar: attributes, leaf lines and inline refs.
 - `exec.py`: Models for per-call execution: exec limits, records and the project payload.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.

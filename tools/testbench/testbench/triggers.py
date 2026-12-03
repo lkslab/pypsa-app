@@ -15,10 +15,12 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, Field, TypeAdapter, model_validator
 
-from testbench.evals.pricing import PriceTable
+from testbench.evals.pricing import ModelPrice
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from testbench.config import BenchConfig
 
 _MEMORY_PATH = ":memory:"
 _SEEDED = "triggers_seeded"
@@ -38,7 +40,9 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 _NEW_COLUMNS = {"pr_number": "INTEGER"}
 
-_PRICES: TypeAdapter[PriceTable] = TypeAdapter(PriceTable)
+_PRICES: TypeAdapter[dict[str, ModelPrice | None]] = TypeAdapter(
+    dict[str, ModelPrice | None]
+)
 _FIELDS = [
     "name",
     "kind",
@@ -104,7 +108,24 @@ class Trigger(TriggerIn):
 class Settings(BaseModel):
     k: int | None = Field(default=None, ge=1)
     threshold: float | None = Field(default=None, ge=0, le=1)
-    prices: PriceTable = Field(default_factory=dict)
+    prices: dict[str, ModelPrice | None] = Field(default_factory=dict)
+
+
+class SettingsOut(Settings):
+    """`Settings` as the console reads it, with the roles each priced model plays."""
+
+    price_roles: dict[str, list[str]] = Field(default_factory=dict)
+
+
+def price_roles(config: BenchConfig) -> dict[str, list[str]]:
+    """Each priced model with the roles (sim, judge) it fills."""
+    roles: dict[str, list[str]] = {}
+    for role, model in (
+        ("sim", config.sim_model),
+        ("judge", config.judge_model or config.sim_model),
+    ):
+        roles.setdefault(model, []).append(role)
+    return roles
 
 
 _SEEDS = (
@@ -234,23 +255,27 @@ class TriggerStore:
             )
         return True
 
-    def settings(self) -> Settings:
+    def settings(self, models: tuple[str, ...]) -> Settings:
+        """The settings with `prices` holding exactly `models`, None when unset."""
         with self._lock:
             raws = self._conn.execute("SELECT key, value FROM settings").fetchall()
         stored = {raw["key"]: raw["value"] for raw in raws}
-        return Settings.model_validate(
-            {
-                key: json.loads(stored[key])
-                for key in Settings.model_fields
-                if key in stored
-            }
-        )
+        values = {
+            key: json.loads(stored[key])
+            for key in Settings.model_fields
+            if key in stored and key != "prices"
+        }
+        held = _PRICES.validate_json(stored.get("prices", "{}"))
+        values["prices"] = {model: held.get(model) for model in models}
+        return Settings.model_validate(values)
 
-    def put_settings(self, value: Settings) -> None:
+    def put_settings(self, value: Settings, models: tuple[str, ...]) -> None:
+        """Write `value`, keeping only the prices of `models`."""
+        prices = {model: value.prices.get(model) for model in models}
         pairs = {
             "k": json.dumps(value.k),
             "threshold": json.dumps(value.threshold),
-            "prices": _PRICES.dump_json(value.prices).decode(),
+            "prices": _PRICES.dump_json(prices).decode(),
         }
         with self._lock, self._conn:
             self._conn.executemany(

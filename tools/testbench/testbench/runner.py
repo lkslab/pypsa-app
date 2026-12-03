@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from testbench.batches import BatchRow, BatchState, BatchStore
     from testbench.client import AppClient
     from testbench.config import BenchConfig
-    from testbench.triggers import Trigger, TriggerStore
+    from testbench.triggers import Settings, Trigger, TriggerStore
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +152,9 @@ class BatchRunner:
         self._current: str | None = None
         self._process: BatchProcess | None = None
         self._cancel_requested = False
+
+    def _settings(self) -> Settings:
+        return self._triggers.settings(self._config.priced_models())
 
     def _record(
         self,
@@ -301,7 +304,7 @@ class BatchRunner:
             await self._run_pr(row, trigger)
             return
         try:
-            argv = build_argv(trigger, batch, self._config, self._triggers.settings())
+            argv = build_argv(trigger, batch, self._config, self._settings())
         except Exception as exc:
             logger.exception("batch %s could not start", batch)
             self._record(row, "failed", reason=f"could not start: {exc}")
@@ -383,7 +386,7 @@ class BatchRunner:
                 trigger,
                 row.batch,
                 self._config,
-                self._triggers.settings(),
+                self._settings(),
                 row.pr_sha,
             )
             result = await self._execute(row, argv, env=pr_env(self._config, worktree))

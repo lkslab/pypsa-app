@@ -27,6 +27,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionView,
     MonitorResponse,
 )
+from pypsa_app.backend.schemas.cost import CostBlock
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from tests.backend.api.routes.agent.helpers import (
     AGENT_PREFIX,
@@ -276,6 +277,7 @@ def test_agent_session_view_explicit_monitors_kwarg_survives_validation() -> Non
         created_at=datetime.now(UTC),
         updated_at=datetime.now(UTC),
         monitors=[monitor],
+        cost=CostBlock(amount=0, currency="EUR", unpriced=[]),
     )
 
     assert response.monitors == [monitor]

@@ -8,7 +8,7 @@ import { TriggersPage } from "./TriggersPage"
 
 type Trigger = components["schemas"]["Trigger"]
 type BatchRow = components["schemas"]["BatchRow"]
-type Settings = components["schemas"]["Settings"]
+type Settings = components["schemas"]["SettingsOut"]
 
 const TRIGGER: Trigger = {
   id: 1,
@@ -75,7 +75,11 @@ const PR_BATCH: BatchRow = { ...batch("b-pr", "finished"), trigger_id: 3, pr_num
 const SETTINGS: Settings = {
   k: 3,
   threshold: 0.9,
-  prices: { "claude-sonnet-4-5": { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 } },
+  prices: {
+    "claude-sonnet-4-5": { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 },
+    "claude-opus-4-5": null,
+  },
+  price_roles: { "claude-sonnet-4-5": ["sim"], "claude-opus-4-5": ["judge"] },
 }
 
 let http: FetchStub
@@ -139,12 +143,33 @@ describe("TriggersPage", () => {
     expect(screen.queryByRole("button", { name: "Cancel batch b-f" })).not.toBeInTheDocument()
   })
 
+  it("shows exactly the sim and judge price rows and no add or remove control", async () => {
+    renderPage()
+    await screen.findByLabelText("claude-sonnet-4-5 output")
+    expect(screen.getByText("Sim")).toBeInTheDocument()
+    expect(screen.getByText("Judge")).toBeInTheDocument()
+    expect(screen.getAllByLabelText(/ (input|output|cache-read|cache-write)$/)).toHaveLength(8)
+    expect(screen.queryByLabelText("New model name")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /add model|remove/i })).not.toBeInTheDocument()
+  })
+
+  it("labels one shared row with both roles", async () => {
+    http.route("/api/settings", { ...SETTINGS, prices: { m: null }, price_roles: { m: ["sim", "judge"] } })
+    renderPage()
+    await screen.findByLabelText("m output")
+    expect(screen.getByText("Sim and judge")).toBeInTheDocument()
+    expect(screen.getAllByLabelText(/^m /)).toHaveLength(4)
+  })
+
   it("PUTs the price table when the settings are saved", async () => {
     http.route("/api/settings", SETTINGS)
     renderPage()
     const input = await screen.findByLabelText("claude-sonnet-4-5 output")
     await userEvent.clear(input)
     await userEvent.type(input, "20")
+    for (const field of ["input", "output", "cache-read", "cache-write"]) {
+      await userEvent.type(screen.getByLabelText(`claude-opus-4-5 ${field}`), "1")
+    }
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }))
     await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
     const put = http.requests.find((r) => r.method === "PUT")!
@@ -152,7 +177,10 @@ describe("TriggersPage", () => {
     expect(put.body).toEqual({
       k: 3,
       threshold: 0.9,
-      prices: { "claude-sonnet-4-5": { input: 3, output: 20, cache_read: 0.3, cache_write: 3.75 } },
+      prices: {
+        "claude-sonnet-4-5": { input: 3, output: 20, cache_read: 0.3, cache_write: 3.75 },
+        "claude-opus-4-5": { input: 1, output: 1, cache_read: 1, cache_write: 1 },
+      },
     })
   })
 
@@ -173,12 +201,36 @@ describe("TriggersPage", () => {
     expect(screen.queryByText("Loading batches…")).not.toBeInTheDocument()
   })
 
-  it("blocks saving while a price cell is empty", async () => {
+  it("saves k and threshold with an untouched empty price row as null", async () => {
+    http.route("/api/settings", SETTINGS)
+    renderPage()
+    const k = await screen.findByLabelText(/^k /)
+    await userEvent.clear(k)
+    await userEvent.type(k, "5")
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }))
+    await waitFor(() => expect(http.requests.some((r) => r.method === "PUT")).toBe(true))
+    expect(http.requests.find((r) => r.method === "PUT")!.body).toEqual({
+      k: 5,
+      threshold: 0.9,
+      prices: {
+        "claude-sonnet-4-5": { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 },
+        "claude-opus-4-5": null,
+      },
+    })
+  })
+
+  it("blocks saving while a price row is partly filled", async () => {
     renderPage()
     const input = await screen.findByLabelText("claude-sonnet-4-5 output")
-    await userEvent.clear(input)
+    await userEvent.type(screen.getByLabelText("claude-opus-4-5 input"), "1")
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }))
     expect(await screen.findByText(/price/i, { selector: "[role=alert]" })).toBeInTheDocument()
+    expect(http.requests.some((r) => r.method === "PUT")).toBe(false)
+    for (const field of ["output", "cache-read", "cache-write"]) {
+      await userEvent.type(screen.getByLabelText(`claude-opus-4-5 ${field}`), "1")
+    }
+    await userEvent.clear(input)
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }))
     expect(http.requests.some((r) => r.method === "PUT")).toBe(false)
     await userEvent.type(input, "20")
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }))

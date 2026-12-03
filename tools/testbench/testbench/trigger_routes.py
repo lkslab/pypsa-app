@@ -8,7 +8,13 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from testbench.batches import BatchRow  # noqa: TC001 - FastAPI reads annotations
 from testbench.cron import next_fire, parse_cron
-from testbench.triggers import Settings, Trigger, TriggerIn  # noqa: TC001
+from testbench.triggers import (
+    Settings,
+    SettingsOut,
+    Trigger,
+    TriggerIn,
+    price_roles,
+)
 
 _NOT_FOUND = 404
 _CONFLICT = 409
@@ -99,12 +105,20 @@ async def cancel_batch(request: Request, batch: str) -> BatchRow:
     return row
 
 
+def _settings_out(request: Request) -> SettingsOut:
+    config = request.app.state.config
+    settings = request.app.state.triggers.settings(config.priced_models())
+    return SettingsOut(**settings.model_dump(), price_roles=price_roles(config))
+
+
 @router.get("/api/settings")
-async def get_settings(request: Request) -> Settings:
-    return request.app.state.triggers.settings()  # type: ignore[no-any-return]
+async def get_settings(request: Request) -> SettingsOut:
+    return _settings_out(request)
 
 
 @router.put("/api/settings")
-async def put_settings(request: Request, data: Settings) -> Settings:
-    request.app.state.triggers.put_settings(data)
-    return request.app.state.triggers.settings()  # type: ignore[no-any-return]
+async def put_settings(request: Request, data: Settings) -> SettingsOut:
+    request.app.state.triggers.put_settings(
+        data, request.app.state.config.priced_models()
+    )
+    return _settings_out(request)

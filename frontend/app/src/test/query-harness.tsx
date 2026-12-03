@@ -125,6 +125,7 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
   version: "1.0.0",
   pypsa_version: "1.0.0",
   mode: "server",
+  currency: "EUR",
   auth_enabled: true,
   runs_enabled: false,
   agent: "ready" as const,
@@ -187,6 +188,7 @@ export const RUN: components["schemas"]["RunResponse"] = {
   cancelling: false,
   monitored: false,
   keep: [],
+  cost: { amount: 0, currency: "EUR", unpriced: [] },
   work: { up_to_date: false, jobs_computed: 0, cache_hits: 0 },
 }
 

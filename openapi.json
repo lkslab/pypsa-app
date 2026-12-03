@@ -1040,6 +1040,9 @@
    "AgentSessionView": {
     "description": "One session in full: its fields, monitors, messages and the log head.",
     "properties": {
+     "cost": {
+      "$ref": "#/components/schemas/CostBlock"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -1133,6 +1136,7 @@
      "project_id",
      "created_at",
      "updated_at",
+     "cost",
      "seq"
     ],
     "title": "AgentSessionView",
@@ -3279,6 +3283,33 @@
     "description": "The graph takes no query fields.",
     "properties": {},
     "title": "ConversionGraphQuery",
+    "type": "object"
+   },
+   "CostBlock": {
+    "description": "Spend read from the ledger, in micro-units of the instance currency.",
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "unpriced": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unpriced",
+      "type": "array"
+     }
+    },
+    "required": [
+     "amount",
+     "currency",
+     "unpriced"
+    ],
+    "title": "CostBlock",
     "type": "object"
    },
    "CostTreemapChart": {
@@ -8796,6 +8827,9 @@
       ],
       "title": "Configfile"
      },
+     "cost": {
+      "$ref": "#/components/schemas/CostBlock"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -9026,6 +9060,7 @@
      "backend",
      "created_at",
      "workflow",
+     "cost",
      "work"
     ],
     "title": "RunResponse",
@@ -11715,6 +11750,10 @@
       "title": "Billing",
       "type": "boolean"
      },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
      "feedback_inbox": {
       "title": "Feedback Inbox",
       "type": "boolean"
@@ -11778,6 +11817,7 @@
      "version",
      "pypsa_version",
      "mode",
+     "currency",
      "auth_enabled",
      "runs_enabled",
      "agent",

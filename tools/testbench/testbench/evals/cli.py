@@ -122,9 +122,9 @@ class _Plan:
     review: bool = False
     # Draws per study persona that carries `variants`.
     variants: int = 1
-    # The batch's core-hour cap on a metered backend; None keeps no ledger.
+    # The batch's cap on its runs' cost as the app's ledger charged it; None
+    # keeps no ledger.
     cap_eur: float | None = None
-    core_hour_eur: float = 0.043
     # Where each interview is recorded; None records nothing.
     store: BatchStore | None = None
     # With `--reuse`: a trial recorded at or after this is not run again.
@@ -486,7 +486,7 @@ async def _run_one(
         outcome = interview.skipped("app commit changed")
         outcome.status = "infra"
     elif isinstance(interview, Interview) and capped:
-        outcome = interview.skipped("core-hour cap reached before the interview")
+        outcome = interview.skipped("run cost cap reached before the interview")
     elif crossed is not None:
         outcome = interview.skipped(f"{crossed} cap reached before the interview")
     else:
@@ -594,17 +594,33 @@ def _read_settings(config: BenchConfig) -> Settings:
     """The console store's settings as they are now."""
     triggers = TriggerStore(config.db_path)
     try:
-        return triggers.settings()
+        return triggers.settings(config.priced_models())
     finally:
         triggers.close()
 
 
 def _read_prices(config: BenchConfig) -> dict[str, ModelPrice]:
     """The price table the console store holds, read once at batch start."""
-    return _read_settings(config).prices
+    prices = _read_settings(config).prices
+    return {model: rate for model, rate in prices.items() if rate is not None}
 
 
-async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
+class ForeignCurrencyError(Exception):
+    """The instance bills in a currency the eur columns and caps cannot hold."""
+
+
+def _require_eur(currency: str | None) -> None:
+    """Refuse the batch when the instance bills in anything but EUR, letting an older
+    app without the field through."""
+    if currency not in (None, "EUR"):
+        msg = (
+            f"instance bills in {currency}, the testbench's eur columns and "
+            "caps need EUR"
+        )
+        raise ForeignCurrencyError(msg)
+
+
+async def _drive(  # noqa: PLR0913, PLR0915 - the batch's fixed inputs and steps
     chosen: list[Persona],
     config: BenchConfig,
     plan: _Plan,
@@ -624,7 +640,7 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
     session expires.
     A launched instance has no assistant yet: its provider is configured
     here, from `TESTBENCH_ASSISTANT_*`, before the first turn. With a cap, the
-    batch's core-hour ledger is built on the same client and handed back
+    batch's run-cost ledger is built on the same client and handed back
     beside the outcomes. After login the pins are resolved once and written
     into `manifest`, which every trial's key and model check then read.
     """
@@ -633,7 +649,7 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
     def _ledger(active: AppClient) -> Budget | None:
         if plan.cap_eur is None:
             return None
-        return Budget(active, cap_eur=plan.cap_eur, core_hour_eur=plan.core_hour_eur)
+        return Budget(active, cap_eur=plan.cap_eur)
 
     async def _prepare(active: AppClient) -> None:
         await active.login()
@@ -673,7 +689,10 @@ async def _drive(  # noqa: PLR0913 - the batch's fixed inputs
         manifest.sim_model = pins.sim_model
         manifest.judge_model = pins.judge_model
         manifest.testbench_version = pins.testbench_version
+        currency = version.get("currency")
+        manifest.currency = currency if isinstance(currency, str) else None
         write_manifest(plan.results_dir, manifest)
+        _require_eur(manifest.currency)
         return pins
 
     async def _run(active: AppClient) -> tuple[list[Outcome], Budget | None]:
@@ -858,7 +877,7 @@ def _sweep_settings(
 ) -> tuple[list[Persona], BenchConfig, float | None]:
     """The randomised sweep's knobs: the study templates drawn `--variants`
     times (a seeded draw's opener quoting its tile's sentence from the
-    frontend registry), the sim temperature and the core-hour cap, each
+    frontend registry), the sim temperature and the run cost cap, each
     from its flag, else the config."""
     seeds = tile_seeds(config.app_repo_path)
     drawn = [
@@ -877,7 +896,6 @@ def _attach_cost(summary: Summary, budget: Budget | None, results_dir: Path) -> 
         return
     spend = budget.spend()
     summary.cost = CostTotals(
-        core_hours=spend.core_hours,
         eur=spend.eur,
         cap_eur=spend.cap_eur,
         exhausted=budget.exhausted(),
@@ -900,7 +918,7 @@ def _gate_of(config: BenchConfig, rows: list[TrialRow]) -> GateResult:
     return regression_gate(rows, settings.k, settings.threshold)
 
 
-def _cmd_run(
+def _cmd_run(  # noqa: PLR0911, PLR0915 - one flow from flags to the written report
     args: argparse.Namespace, client: AppClient | None, sim: SimUser | None
 ) -> int:
     config = _load_config()
@@ -950,7 +968,6 @@ def _cmd_run(
         review=args.review,
         variants=args.variants,
         cap_eur=cap_eur,
-        core_hour_eur=config.core_hour_eur,
         caps=BatchCaps(args.token_cap, args.eur_cap),
     )
     assistant = assistant_settings(config) if instance is not None else None
@@ -998,6 +1015,8 @@ def _cmd_run(
                 ),
             )
         )
+    except ForeignCurrencyError as exc:
+        return _error(str(exc))
     finally:
         if stack is not None and not args.keep_up:
             stack.stop()
@@ -1217,7 +1236,8 @@ def _add_batch_flags(run: argparse.ArgumentParser) -> None:
         type=float,
         default=None,
         help="per-batch cap on the finished interviews' cost_eur; unlike "
-        "--budget-eur, which caps core-hours. Once crossed, no new interview starts",
+        "--budget-eur, which caps the runs' cost. Once crossed, no new interview "
+        "starts",
     )
     run.add_argument(
         "--tier",
@@ -1228,7 +1248,7 @@ def _add_batch_flags(run: argparse.ArgumentParser) -> None:
         "--budget-eur",
         type=float,
         default=None,
-        help="cap on the batch's run cost at TESTBENCH_CORE_HOUR_EUR per core-hour "
+        help="cap on the runs' cost as the app's ledger charged it "
         "(overrides TESTBENCH_BUDGET_EUR); runs are cancelled once it is reached",
     )
 
