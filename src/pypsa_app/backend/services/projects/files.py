@@ -43,7 +43,12 @@ from pypsa_app.backend.workdir.manifest import (
     read_manifest,
 )
 from pypsa_app.backend.workdir.paths import content_store, project_dir
-from pypsa_app.backend.workdir.tree import list_workdir, walk_visible
+from pypsa_app.backend.workdir.tree import (
+    is_lazy_link,
+    list_workdir,
+    visible_stat,
+    walk_visible,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -300,14 +305,25 @@ class Ready:
 def _hub_states(project: Project, path: str, hub: Path) -> list[FileState]:
     """The `present` states of a hub path: the file, or each file under a directory."""
     if not hub.is_dir():
-        return [FileState(path, "present", size=hub.stat().st_size)]
-    listed = walk_visible(project, path)
+        return [FileState(path, "present", size=visible_stat(project, path, hub)[0])]
+    listed = walk_visible(project, path, fetch=False)
     if not listed:
         return [FileState(path, "present")]
     return [
-        FileState(posixpath.join(path, rel), "present", size=target.stat().st_size)
+        FileState(
+            posixpath.join(path, rel),
+            "present",
+            size=visible_stat(project, posixpath.join(path, rel), target)[0],
+        )
         for rel, target in listed
     ]
+
+
+def _file_size(project: Project, path: str, hub: Path) -> int | None:
+    """The size of a hub file, lazy blob included, None for anything else."""
+    if hub.is_file() or is_lazy_link(hub):
+        return visible_stat(project, path, hub)[0]
+    return None
 
 
 def _classify(
@@ -326,8 +342,9 @@ def _classify(
     hub = on_hub(project, path)
     if file_only:
         if hub is not None:
-            if hub.is_file():
-                return [FileState(path, "present", size=hub.stat().st_size)]
+            if hub.is_file() or is_lazy_link(hub):
+                size = visible_stat(project, path, hub)[0]
+                return [FileState(path, "present", size=size)]
             return [FileState(path, "missing")]
         if path not in files:
             return [FileState(path, "missing")]
@@ -344,8 +361,13 @@ def _classify(
     for entry in sorted(beneath, key=lambda e: e.path):
         placed = on_hub(project, entry.path)
         if placed is not None:
-            size = placed.stat().st_size if placed.is_file() else None
-            out.append(FileState(entry.path, "present", size=size))
+            out.append(
+                FileState(
+                    entry.path,
+                    "present",
+                    size=_file_size(project, entry.path, placed),
+                )
+            )
         elif entry.hash and store.holds(entry.hash):
             out.append(Ready(entry, entry.hash))
         else:
@@ -565,7 +587,9 @@ def _stamped(project: Project, state: FileState) -> FileState:
         return state
     hub = on_hub(project, state.path)
     try:
-        mtime_ns = hub.stat().st_mtime_ns if hub is not None else None
+        mtime_ns = (
+            visible_stat(project, state.path, hub)[1] if hub is not None else None
+        )
     except FileNotFoundError:
         return FileState(state.path, "missing")
     return replace(state, mtime_ns=mtime_ns)

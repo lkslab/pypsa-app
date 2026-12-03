@@ -26,7 +26,11 @@ from pypsa_app.backend.workdir.record import (
     read_stamp,
     record_version,
 )
-from pypsa_app.backend.workdir.tree import resolve_visible
+from pypsa_app.backend.workdir.tree import (
+    dangling_tier_link,
+    resolve_visible,
+    visible_stat,
+)
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -94,9 +98,8 @@ def _scan_dir(
                     )
                 else:
                     _scan_dir(path, f"{rel}/", scan)
-            elif (
-                Path(child.name).suffix.lower() in SUPPORTED_SOURCE_SUFFIXES
-                and child.is_file()
+            elif Path(child.name).suffix.lower() in SUPPORTED_SOURCE_SUFFIXES and (
+                child.is_file() or dangling_tier_link(Path(child.path))
             ):
                 candidates.append(rel)
         except OSError:
@@ -114,10 +117,11 @@ def scan_networks(project: Project) -> NetworkScan:
     candidates: list[str] = []
     if root.is_dir():
         _scan_dir(root, "", (records, candidates))
-    stats: dict[str, os.stat_result] = {}
+    stats: dict[str, tuple[int, int]] = {}
     for rel in candidates:
         try:
-            stats[rel] = resolve_visible(project, rel, must_exist=True).stat()
+            target = resolve_visible(project, rel, must_exist=True, fetch=False)
+            stats[rel] = visible_stat(project, rel, target)
         except (NotFoundError, ForbiddenError, OSError):
             continue
     ranked = sorted(
@@ -128,9 +132,7 @@ def scan_networks(project: Project) -> NetworkScan:
         ),
     )
     sources = [
-        ScannedSource(
-            rel, stats[rel].st_size, stats[rel].st_mtime_ns, record_rel_for(rel)
-        )
+        ScannedSource(rel, stats[rel][0], stats[rel][1], record_rel_for(rel))
         for rel in ranked
     ]
     records.sort(key=lambda record: record.path)
@@ -140,7 +142,7 @@ def scan_networks(project: Project) -> NetworkScan:
 def network_record_dir(project: Project, rel: str) -> Path:
     """The record directory at project path `rel`, or `NotFoundError`."""
     try:
-        path = resolve_visible(project, rel, must_exist=True)
+        path = resolve_visible(project, rel, must_exist=True, fetch=False)
     except (NotFoundError, ForbiddenError, OSError) as exc:
         msg = "Network not found"
         raise NotFoundError(msg) from exc

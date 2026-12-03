@@ -12,6 +12,7 @@ from importlib import resources
 
 LOGGER_PACKAGE = "snakemake_logger_plugin_pypsa_app"
 STORAGE_PACKAGE = "snakemake_storage_plugin_pypsa_app"
+SNAPSHOT_PACKAGE = "pypsa_app_snapshot"
 
 
 def plugin_files(package: str) -> dict[str, str]:

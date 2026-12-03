@@ -9,10 +9,10 @@ import pytest
 from microsandbox import HostPermissions, MountKind
 
 from runner import control
-from runner.caching import objects_path, tier_root
 from runner.calls.policy import MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
+from runner.sitetier import objects_path, tier_root
 from runner.vm import mounts
 from tests.support.git import mark_checkout
 
@@ -217,7 +217,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=str(tmp_path / "shared"),
+            site_tier=str(tmp_path / "shared"),
             shadow_root=tmp_path / "shadow",
         )
         assert len(volumes) == 7
@@ -237,7 +237,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=None,
+            site_tier=None,
             shadow_root=tmp_path / "shadow",
         )
         assert len(volumes) == 5
@@ -253,7 +253,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=None,
+            site_tier=None,
             shadow_root=tmp_path / "shadow",
             legacy_cache_dir=str(legacy),
         )
@@ -268,7 +268,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=None,
+            site_tier=None,
             shadow_root=tmp_path / "shadow",
             legacy_cache_dir=str(tmp_path / "legacy"),
         )
@@ -283,7 +283,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=None,
+            site_tier=None,
             shadow_root=tmp_path / "shadow",
         )
         envs = volumes[f"{tmp_path}/pixi/envs"]
@@ -301,7 +301,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=str(tmp_path / "shared"),
+            site_tier=str(tmp_path / "shared"),
             shadow_root=tmp_path / "shadow",
         )
         for mount in volumes.values():
@@ -318,7 +318,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=None,
+            site_tier=None,
             shadow_root=tmp_path / "shadow",
         )
         git_mount = volumes[f"{WORKDIR}/.git"]
@@ -338,7 +338,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=None,
+            site_tier=None,
             shadow_root=shadow_root,
         )
         app_dir_key = f"{WORKDIR}/{control.APP_DIR}"
@@ -362,7 +362,7 @@ class TestRunVolumes:
             JOB_ID,
             pixi=settings.pixi_layout,
             settings=settings,
-            cache_dir=None,
+            site_tier=None,
             shadow_root=tmp_path / "shadow",
         )
 
@@ -757,7 +757,7 @@ def test_every_job_class_table_binds_host_path_to_itself_with_mirror(
     vm = vm_settings(
         pixi_dir=str(tmp_path / "pixi"),
         download_cache_dir=str(tmp_path / "downloads"),
-        cache_dir=str(tmp_path / "cache"),
+        site_tier=str(tmp_path / "cache"),
     )
 
     for job in ("tool", "dryrun", "install"):
@@ -864,7 +864,7 @@ def test_dryrun_volumes_every_bind_is_mirror(
     vm = vm_settings(
         pixi_dir=str(tmp_path / "pixi"),
         download_cache_dir=str(tmp_path / "downloads"),
-        cache_dir=str(tmp_path / "cache"),
+        site_tier=str(tmp_path / "cache"),
     )
 
     volumes = mounts.dryrun_volumes(cwd, shadow_root, pixi=vm.pixi_layout, settings=vm)

@@ -12,6 +12,9 @@ services:
       context: ../tests/integration/fixtures/slurm
     hostname: slurm
     init: true
+    environment:
+      # The entrypoint forwards the BASE_URL loopback port to the api.
+      APP_PORT: ${APP_PORT:-8000}
     restart: unless-stopped
     # slurmd's cgroup v2 init cannot be disabled in Ubuntu 24.04's slurm build,
     # and an unprivileged container's cgroup2 mount is read-only (see the

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import posixpath
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -95,7 +96,9 @@ async def workdir_file(db: Session, project: Project, path: str) -> Path:
     await asyncio.to_thread(_refuse_escape, project, path)
     state = await files.materialize_file(db, project, path)
     files.raise_unless_servable(state)
-    return await asyncio.to_thread(resolve_workdir_file, project, path)
+    return await asyncio.to_thread(
+        functools.partial(resolve_workdir_file, project, path)
+    )
 
 
 _BLOCKING_ORDER = ("live", "too_large", "filling", "remote")
@@ -138,7 +141,9 @@ async def workdir_download(
     states = await files.materialize(db, project, [wanted])
     if len(states) == 1 and states[0].path == wanted:
         files.raise_unless_servable(states[0])
-        target = await asyncio.to_thread(resolve_workdir_file, project, wanted)
+        target = await asyncio.to_thread(
+            functools.partial(resolve_workdir_file, project, wanted)
+        )
         if target.is_file():
             return target
     else:

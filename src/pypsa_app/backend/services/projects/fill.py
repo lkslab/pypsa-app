@@ -61,7 +61,7 @@ _TICK_S = 1.0
 
 def on_hub(project: Project, path: str) -> Path | None:
     try:
-        return resolve_visible(project, path, must_exist=True)
+        return resolve_visible(project, path, must_exist=True, fetch=False)
     except NotFoundError:
         return None
 

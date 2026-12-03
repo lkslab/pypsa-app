@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
+    ProposalState,
     contained_path,
     require_valid_workdir,
 )
@@ -50,6 +51,14 @@ class HubMirror:
     ) -> CollectResult:
         """A local run already executes at the hub, nothing to pull."""
         return CollectResult()
+
+    async def deliver_proposal(
+        self,
+        job_id: str,  # noqa: ARG002 matches Mirror interface
+        workdir: str,  # noqa: ARG002 matches Mirror interface
+    ) -> ProposalState:
+        """A hub run proposes nothing from a cluster."""
+        return "none"
 
     @property
     def shares_storage(self) -> bool:

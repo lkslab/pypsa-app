@@ -162,11 +162,11 @@ async def test_mints_one_token_and_stores_only_its_hash(db: Session) -> None:
     await _execute(run)
 
     spec = fake.created[0][1]
-    assert spec.cache_host == "app.example"
-    assert spec.cache_token
+    assert spec.store_host == "app.example"
+    assert spec.store_token
     db.expire_all()
     row = db.get(Run, run.id)
-    assert row.store_token_hash == hashlib.sha256(spec.cache_token.encode()).hexdigest()
+    assert row.store_token_hash == hashlib.sha256(spec.store_token.encode()).hexdigest()
 
 
 async def test_a_row_that_already_has_a_hash_is_not_re_minted(db: Session) -> None:
@@ -179,7 +179,7 @@ async def test_a_row_that_already_has_a_hash_is_not_re_minted(db: Session) -> No
 
     await _execute(run)
 
-    assert fake.created[0][1].cache_token is None
+    assert fake.created[0][1].store_token is None
     db.expire_all()
     assert db.get(Run, run.id).store_token_hash == "a" * 64
 
@@ -197,8 +197,8 @@ async def test_no_token_when_tokens_are_disabled_but_the_upstream_host_is_passed
     await _execute(run)
 
     spec = fake.created[0][1]
-    assert spec.cache_host == "hosted.example"
-    assert spec.cache_token is None
+    assert spec.store_host == "hosted.example"
+    assert spec.store_token is None
     db.expire_all()
     assert db.get(Run, run.id).store_token_hash is None
 

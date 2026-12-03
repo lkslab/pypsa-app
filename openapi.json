@@ -9676,8 +9676,20 @@
     "type": "object"
    },
    "SnapshotPublish": {
-    "description": "A snapshot proposed as ``version``, the project's current version plus one.",
+    "description": "A snapshot request, exactly one of ``version`` and ``base_version``.\n\n``version`` is the exact next version. ``base_version`` is a proposal the hub\nmerges by path ownership, 0 meaning from nothing.",
     "properties": {
+     "base_version": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Version"
+     },
      "bundle_hash": {
       "anyOf": [
        {
@@ -9767,13 +9779,19 @@
       "title": "Run Id"
      },
      "version": {
-      "minimum": 1.0,
-      "title": "Version",
-      "type": "integer"
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
      }
     },
     "required": [
-     "version",
      "cause",
      "files"
     ],
@@ -9783,6 +9801,11 @@
    "SnapshotPublished": {
     "description": "The version now current for the request, ``written`` false for a replay.",
     "properties": {
+     "merged": {
+      "default": false,
+      "title": "Merged",
+      "type": "boolean"
+     },
      "version": {
       "title": "Version",
       "type": "integer"
@@ -9801,6 +9824,10 @@
    },
    "SnapshotResponse": {
     "properties": {
+     "base_version": {
+      "title": "Base Version",
+      "type": "integer"
+     },
      "bundle_hash": {
       "anyOf": [
        {
@@ -9909,6 +9936,7 @@
      "refs_digest",
      "origin_url",
      "pinned_ref",
+     "base_version",
      "run_id",
      "message_id",
      "cause",
@@ -18383,7 +18411,7 @@
   },
   "/api/v1/store/projects/{project_id}/snapshots": {
    "post": {
-    "description": "Publish the next snapshot of a project.",
+    "description": "Publish the next snapshot of a project, or merge a site's proposal.",
     "operationId": "post_snapshot_api_v1_store_projects__project_id__snapshots_post",
     "parameters": [
      {

@@ -89,42 +89,54 @@ def test_two_requests_coalesce_into_one_version(world) -> None:
     assert db.get(Run, run.id).published is True
 
 
-def test_a_competing_version_is_reread_and_published_after(
-    world, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _site_adds(bkt: Bucket, project: Project, name: str, data: bytes) -> None:
+    """A site's commit of ``name`` on top of the current snapshot, as version 2."""
+    digest = hashlib.sha256(data).hexdigest()
+    bkt.put_bytes(f"objects/{digest}", data)
+    with new_session() as other:
+        files = [
+            SnapshotFile(path=f.path, hash=f.hash, size=f.size)
+            for f in current_files(other, project.id).values()
+        ]
+        files.append(SnapshotFile(path=name, hash=digest, size=len(data)))
+        snapshots.publish_snapshot(
+            other,
+            bkt,
+            project.id,
+            SnapshotPublish(version=2, cause="run", files=files),
+        )
+
+
+def test_a_publish_behind_current_merges_and_leaves_the_marker(world) -> None:
     db, project, bkt = world
     put_file(project, "a.txt", b"mine")
     hub.request_publish(db, project.id, cause="write")
     db.commit()
-    real = hub.publish
-    bases: list[int | None] = []
-
-    def raced(workdir, tier, store, *, base, producer):
-        bases.append(None if base is None else base.header.version)
-        if len(bases) == 1:
-            theirs = b"theirs"
-            digest = hashlib.sha256(theirs).hexdigest()
-            bkt.put_bytes(f"objects/{digest}", theirs)
-            with new_session() as other:
-                snapshots.publish_snapshot(
-                    other,
-                    bkt,
-                    project.id,
-                    SnapshotPublish(
-                        version=1,
-                        cause="write",
-                        files=[SnapshotFile(path="theirs.txt", hash=digest, size=6)],
-                    ),
-                )
-        return real(workdir, tier, store, base=base, producer=producer)
-
-    monkeypatch.setattr(hub, "publish", raced)
+    hub.publish_project(project.id)
+    _site_adds(bkt, project, "run.txt", b"theirs")
+    put_file(project, "a.txt", b"mine, edited")
+    hub.request_publish(db, project.id, cause="write")
+    db.commit()
 
     result = hub.publish_project(project.id)
 
-    assert bases == [None, 1]
-    assert (result.version, result.written) == (2, True)
-    assert sorted(current_files(db, project.id)) == ["a.txt"]
+    assert (result.version, result.written, result.merged) == (3, True, True)
+    files = current_files(db, project.id)
+    assert sorted(files) == ["a.txt", "run.txt"]
+    assert files["a.txt"].hash == hashlib.sha256(b"mine, edited").hexdigest()
+    assert hub._marker_version(project_dir(project)) == 1
+
+
+def test_a_publish_at_current_writes_the_marker(world) -> None:
+    db, project, _ = world
+    put_file(project, "a.txt", b"mine")
+    hub.request_publish(db, project.id, cause="write")
+    db.commit()
+
+    result = hub.publish_project(project.id)
+
+    assert (result.version, result.merged) == (1, False)
+    assert hub._marker_version(project_dir(project)) == 1
 
 
 def test_an_unchanged_tree_publishes_nothing(world) -> None:

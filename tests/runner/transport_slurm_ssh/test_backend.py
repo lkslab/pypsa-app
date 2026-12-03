@@ -36,7 +36,7 @@ def shell(
     config = RunnerConfig(
         local_runtime="slurm",
         pixi_path=str(pixi_dir / "pixi"),
-        cache_dir=str(remote_root / ".cache"),
+        site_tier=str(remote_root / ".cache"),
         launch_timeout=10.0,
     )
     return ShellBackend(make_transport(), config)

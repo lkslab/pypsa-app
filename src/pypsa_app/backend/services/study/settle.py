@@ -20,7 +20,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.study import Finding, StudyVerdict, Verdict
 from pypsa_app.backend.services.runs.record import earliest_failed_job
-from pypsa_app.backend.workdir.tree import resolve_workdir_file
+from pypsa_app.backend.workdir.tree import is_lazy_link, resolve_workdir_file
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,8 @@ def _one_fail(code: str, msg: str) -> Verdict:
 def _is_file(project: Project, relpath: str) -> bool:
     """Whether `relpath` resolves to a file inside the project workdir."""
     try:
-        return resolve_workdir_file(project, relpath).is_file()
+        path = resolve_workdir_file(project, relpath, fetch=False)
+        return path.is_file() or is_lazy_link(path)
     except (NotFoundError, ForbiddenError):
         return False
 

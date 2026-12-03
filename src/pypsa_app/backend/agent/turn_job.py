@@ -64,9 +64,11 @@ class TurnState:
 
 
 async def _restore_workdir(turn: TurnInput, sink: TurnSink, state: TurnState) -> bool:
-    """Rebuild a cold or stale workdir before the turn reads it, else fail the turn."""
+    """Rebuild a cold or stale workdir before the turn reads it, else fail the turn.
+
+    Eager: a VM view skips dangling links, so lazy rows must be real files."""
     try:
-        await asyncio.to_thread(ensure_current, turn.project_id)
+        await asyncio.to_thread(ensure_current, turn.project_id, eager=True)
     except Exception:
         logger.exception(
             "Restoring the workdir failed",

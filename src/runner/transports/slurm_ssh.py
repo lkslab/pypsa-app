@@ -21,7 +21,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import yaml
 from pydantic import BaseModel
@@ -152,6 +152,8 @@ _PROFILE_FILES = ("config.v8+.yaml", "config.yaml")
 _PROFILE_MISSING_EXIT = 3
 
 _PUSH_TIMEOUT = 3600.0
+# Propose walks the tree, then deliver is capped at 900 seconds by the script.
+_DELIVER_TIMEOUT = 3600.0
 _PULL_TIMEOUT = 3600.0
 _SKIPPED_PATH_RE = re.compile(r"^(?P<path>.+) is newer$", re.MULTILINE)
 # An `--itemize-changes` line for a file the pull transferred.
@@ -191,6 +193,9 @@ class MirrorRules:
     retrieved_roots: tuple[str, ...] = ()
     # Root-anchored, rsync-escaped hub paths under those roots the push never carries.
     ignored_paths: tuple[str, ...] = ()
+
+
+ProposalState = Literal["delivered", "pending", "none"]
 
 
 class CollectResult(BaseModel):
@@ -594,6 +599,9 @@ class SlurmSshTransport(Transport):
         # The push excludes `.pypsa-app/`, and GNU rsync creates only the
         # destination's last path segment, so the control dir is made here.
         await self._session.run(f"mkdir -p {shlex.quote(mirror)} {shlex.quote(rctl)}")
+        if spec.site_store is not None:
+            # The cluster materialises the project itself, nothing is pushed.
+            return
         rules = (
             MirrorRules()
             if self._rules is None
@@ -629,6 +637,30 @@ class SlurmSshTransport(Transport):
         finally:
             if exclude_from is not None:
                 exclude_from.unlink(missing_ok=True)
+
+    async def deliver_proposal(self, job_id: str, workdir: str) -> ProposalState:
+        """Run the run's `proposal.sh` once and report where its proposal stands.
+
+        `none` when the script is absent, Snakemake never ran. `delivered` when
+        `delivered.json` exists, `pending` while only `proposal.json` does.
+        """
+        rctl = await self._remote(str(control.control_dir(workdir, job_id)))
+        script = shlex.quote(f"{rctl}/{control.PROPOSAL_SCRIPT}")
+        delivered = shlex.quote(f"{rctl}/{control.DELIVERED_FILE}")
+        state = await self._session.run(
+            f"if [ ! -e {script} ]; then echo none; "
+            f"elif [ -e {delivered} ]; then echo delivered; else echo run; fi",
+            check=False,
+            timeout=DEFAULT_RUN_TIMEOUT,
+        )
+        answer = state.stdout.strip()
+        if answer in ("none", "delivered"):
+            return answer  # type: ignore[return-value]
+        await self._session.run(f"bash {script}", check=False, timeout=_DELIVER_TIMEOUT)
+        landed = await self._session.run(
+            f"[ -e {delivered} ]", check=False, timeout=DEFAULT_RUN_TIMEOUT
+        )
+        return "delivered" if landed.exit_status == 0 else "pending"
 
     async def _link_patterns(
         self, workdir: str, *, push: bool = False

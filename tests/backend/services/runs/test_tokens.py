@@ -83,3 +83,21 @@ def test_two_runs_get_distinct_tokens(db: Session) -> None:
     first, second = _run(db), _run(db)
 
     assert mint_run_token(db, first.id) != mint_run_token(db, second.id)
+
+
+def test_an_unpublished_run_keeps_its_token_past_the_grace(db: Session) -> None:
+    done = utcnow()
+    run = _run(db, RunStatus.COMPLETED, completed_at=done, published=False)
+    token = mint_run_token(db, run.id)
+
+    settings_override(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+        run_token_grace=60,
+    )
+
+    assert resolve_run_token(db, token, now=done + timedelta(seconds=600))
+    run.published = True
+    db.commit()
+    assert resolve_run_token(db, token, now=done + timedelta(seconds=600)) is None

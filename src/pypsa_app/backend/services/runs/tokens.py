@@ -42,12 +42,13 @@ def resolve_run_token(db: Session, token: str, *, now: datetime) -> RunGrant | N
     """The grant for a token, or None when it is unknown or expired.
 
     A token lives while its run is not terminal and for ``run_token_grace``
-    seconds after the run completes.
+    seconds after the run completes. A run whose snapshot is still unpublished
+    keeps its token, so a late retry of the proposal still lands.
     """
     run = db.scalar(select(Run).where(Run.store_token_hash == _digest(token)))
     if run is None:
         return None
-    if run.status in TERMINAL_STATUSES:
+    if run.status in TERMINAL_STATUSES and run.published is not False:
         if run.completed_at is None:
             return None
         if run.completed_at + timedelta(seconds=settings.run_token_grace) < now:

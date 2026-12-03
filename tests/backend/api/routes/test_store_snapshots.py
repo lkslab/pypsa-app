@@ -22,8 +22,10 @@ from pypsa_app.backend.models import (
     RunStatus,
     StoreSnapshot,
 )
+from pypsa_app.backend.schemas.store import SnapshotPublish
 from pypsa_app.backend.services.runs.tokens import mint_run_token
 from pypsa_app.backend.services.store import access
+from pypsa_app.backend.services.store.snapshots import commit_proposal
 from tests.support.users import add_member, add_user, authenticate_as
 
 NAME = "store"
@@ -128,7 +130,7 @@ def test_first_publish_creates_version_one_rows_and_index(
     res = client.post(_url(project), json=_body(1, files), headers=auth)
 
     assert res.status_code == 200
-    assert res.json() == {"version": 1, "written": True}
+    assert res.json() == {"version": 1, "written": True, "merged": False}
     db.expire_all()
     assert db.get(Project, project.id).snapshot_version == 1
     header = db.scalar(select(StoreSnapshot))
@@ -173,8 +175,8 @@ def test_identical_republish_is_not_written(
     same_version = client.post(_url(project), json=body, headers=auth)
     next_version = client.post(_url(project), json={**body, "version": 2}, headers=auth)
 
-    assert same_version.json() == {"version": 1, "written": False}
-    assert next_version.json() == {"version": 1, "written": False}
+    assert same_version.json() == {"version": 1, "written": False, "merged": False}
+    assert next_version.json() == {"version": 1, "written": False, "merged": False}
     assert client.get(_url(project, "/2"), headers=auth).status_code == 404
 
 
@@ -242,7 +244,7 @@ def test_an_editor_session_publishes(
 
     res = client.post(_url(project), json=_body(1, [_entry("a", b"a")]))
 
-    assert res.json() == {"version": 1, "written": True}
+    assert res.json() == {"version": 1, "written": True, "merged": False}
 
 
 def test_an_editor_session_uploads_with_a_body_project(
@@ -320,3 +322,205 @@ def test_an_unreachable_bucket_during_blob_checks_is_503(
     res = client.post(_url(project), json=_body(1, [entry]), headers=auth)
 
     assert res.status_code == 503
+
+
+def _run_auth(db: Session, project: Project) -> tuple[dict[str, str], uuid.UUID]:
+    headers = _token(db, project)
+    run = db.scalars(select(Run).order_by(Run.created_at.desc())).first()
+    run.published = False
+    db.commit()
+    return headers, run.id
+
+
+def _proposal(
+    base: int, run_id: uuid.UUID | None, files: list[dict[str, object]], **kw: object
+) -> dict:
+    body = _body(0, files, run_id=None if run_id is None else str(run_id), **kw)
+    del body["version"]
+    return {**body, "base_version": base, "cause": "run"}
+
+
+def _seed(
+    client: TestClient, project: Project, auth: dict[str, str], files: list
+) -> None:
+    res = client.post(_url(project), json=_body(1, files), headers=auth)
+    assert res.json()["written"] is True
+
+
+def _paths(
+    client: TestClient, project: Project, auth: dict[str, str]
+) -> dict[str, str]:
+    cur = client.get(_url(project, "/current"), headers=auth).json()
+    return {f["path"]: f["hash"] for f in cur["files"]}
+
+
+def test_a_proposal_on_current_commits_the_rows_as_sent(
+    client: TestClient, bkt: Bucket, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+    files = [_entry("a", b"a")]
+
+    res = client.post(_url(project), json=_proposal(0, run_id, files), headers=auth)
+
+    assert res.json() == {"version": 1, "written": True, "merged": False}
+    assert _paths(client, project, auth) == {"a": files[0]["hash"]}
+    db.expire_all()
+    header = db.scalar(select(StoreSnapshot))
+    assert (header.base_version, header.run_id) == (0, run_id)
+    doc = json.loads(bkt.get_bytes(f"projects/{project.id}/snapshots/0000000001.json"))
+    assert (doc["base_version"], doc["run_id"]) == (0, str(run_id))
+    assert db.get(Run, run_id).published is True
+
+
+def test_a_changed_path_wins_and_an_untouched_path_takes_current(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+    a, b = _entry("a", b"a"), _entry("b", b"b")
+    _seed(client, project, auth, [a, b])
+    hub_b = _entry("b", b"hub-b")
+    client.post(_url(project), json=_body(2, [a, hub_b]), headers=auth)
+    new_a = _entry("a", b"run-a")
+
+    res = client.post(
+        _url(project), json=_proposal(1, run_id, [new_a, b]), headers=auth
+    )
+
+    assert res.json() == {"version": 3, "written": True, "merged": True}
+    assert _paths(client, project, auth) == {"a": new_a["hash"], "b": hub_b["hash"]}
+    db.expire_all()
+    assert (
+        db.scalar(select(StoreSnapshot).where(StoreSnapshot.version == 3)).base_version
+        == 1
+    )
+
+
+def test_an_added_path_wins(client: TestClient, db: Session, project: Project) -> None:
+    auth, run_id = _run_auth(db, project)
+    a = _entry("a", b"a")
+    _seed(client, project, auth, [a])
+    client.post(_url(project), json=_body(2, [a, _entry("h", b"h")]), headers=auth)
+    new = _entry("n", b"n")
+
+    client.post(_url(project), json=_proposal(1, run_id, [a, new]), headers=auth)
+
+    assert set(_paths(client, project, auth)) == {"a", "h", "n"}
+
+
+def test_a_deletion_holds_when_the_hub_left_the_path_and_yields_otherwise(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+    a, b = _entry("a", b"a"), _entry("b", b"b")
+    _seed(client, project, auth, [a, b])
+    hub_b = _entry("b", b"hub-b")
+    client.post(_url(project), json=_body(2, [a, hub_b]), headers=auth)
+
+    client.post(_url(project), json=_proposal(1, run_id, []), headers=auth)
+
+    assert _paths(client, project, auth) == {"b": hub_b["hash"]}
+
+
+def test_a_deletion_of_an_untouched_path_is_dropped(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+    a, b = _entry("a", b"a"), _entry("b", b"b")
+    _seed(client, project, auth, [a, b])
+    hub_c = _entry("c", b"c")
+    client.post(_url(project), json=_body(2, [a, b, hub_c]), headers=auth)
+
+    client.post(_url(project), json=_proposal(1, run_id, [a]), headers=auth)
+
+    assert set(_paths(client, project, auth)) == {"a", "c"}
+
+
+def test_a_proposal_with_a_missing_blob_is_422(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+    ghost = {"path": "g", "hash": "c" * 64, "size": 3, "mtime_ns": 1, "mode": 420}
+
+    res = client.post(_url(project), json=_proposal(0, run_id, [ghost]), headers=auth)
+
+    assert res.status_code == 422
+
+
+def test_a_replay_answers_not_written(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+    body = _proposal(0, run_id, [_entry("a", b"a")])
+    client.post(_url(project), json=body, headers=auth)
+
+    res = client.post(_url(project), json=body, headers=auth)
+
+    assert res.json() == {"version": 1, "written": False, "merged": False}
+
+
+def test_a_noop_proposal_flips_published_without_a_version(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+    a = _entry("a", b"a")
+    _seed(client, project, auth, [a])
+    seeded = db.scalar(select(StoreSnapshot))
+    body = _proposal(1, run_id, [a], refs_digest=seeded.refs_digest)
+
+    res = client.post(_url(project), json=body, headers=auth)
+
+    assert res.json()["written"] is False
+    assert res.json()["version"] == 1
+    db.expire_all()
+    assert db.get(Run, run_id).published is True
+    assert client.get(_url(project, "/2"), headers=auth).status_code == 404
+
+
+def test_a_base_ahead_of_current_is_422(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _run_auth(db, project)
+
+    res = client.post(_url(project), json=_proposal(4, run_id, []), headers=auth)
+
+    assert res.status_code == 422
+
+
+def test_a_token_of_another_run_is_403(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, _ = _run_auth(db, project)
+
+    res = client.post(_url(project), json=_proposal(0, uuid.uuid4(), []), headers=auth)
+
+    assert res.status_code == 403
+
+
+def test_both_version_and_base_version_is_422(
+    client: TestClient, project: Project, auth: dict[str, str]
+) -> None:
+    res = client.post(
+        _url(project), json={**_body(1, []), "base_version": 0}, headers=auth
+    )
+
+    assert res.status_code == 422
+
+
+def test_a_proposal_does_not_flag_a_run_of_another_project(
+    db: Session, bkt: Bucket, project: Project
+) -> None:
+    other = Project(name=f"o-{uuid.uuid4().hex[:8]}", workflow_sha="sha1")
+    db.add(other)
+    db.commit()
+    foreign = Run(
+        id=uuid.uuid4(), project_id=other.id, workflow="wf", status=RunStatus.RUNNING
+    )
+    foreign.published = False
+    db.add(foreign)
+    db.commit()
+    body = SnapshotPublish.model_validate(_proposal(0, foreign.id, [_entry("a", b"a")]))
+
+    commit_proposal(db, bkt, project.id, body, caller_run_id=None)
+
+    db.expire_all()
+    assert db.get(Run, foreign.id).published is False

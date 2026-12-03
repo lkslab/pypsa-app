@@ -6,7 +6,7 @@ import os
 import stat
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NamedTuple
 
 from pypsa_app.backend.errors import (
     ForbiddenError,
@@ -32,9 +32,11 @@ from pypsa_app.backend.workdir.paths import (
     snakemake_cache_dir,
     store_dir,
 )
+from runner.plugin.pypsa_app_snapshot.walk import load_state
+from runner.sitetier import tier_root
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from pypsa_app.backend.models import Project
 
@@ -104,6 +106,48 @@ def _is_link_root(target: Path) -> bool:
     )
 
 
+def _tier_blob_digest(target: Path) -> str | None:
+    """The digest of `target` when it sits under the hub tier's `objects/`."""
+    objects = (Path(tier_root(str(store_dir()))) / "objects").resolve()
+    return target.name if target.parent.parent == objects else None
+
+
+_tier_fetcher: Callable[[str, int | None], Path] | None = None
+
+
+def register_tier_fetcher(fetch: Callable[[str, int | None], Path]) -> None:
+    """Install the function that downloads a missing tier blob, set by the service
+    layer, which this package may not import."""
+    global _tier_fetcher  # noqa: PLW0603
+    _tier_fetcher = fetch
+
+
+def is_lazy_link(target: Path) -> bool:
+    """Whether `target` is a blob of the hub tier that is not fetched yet."""
+    return not target.exists() and _tier_blob_digest(target) is not None
+
+
+def visible_stat(project: Project, rel_path: str, target: Path) -> tuple[int, int]:
+    """The (size, mtime_ns) of a resolved file, from the walk state for a lazy blob."""
+    try:
+        st = target.stat()
+    except FileNotFoundError:
+        if not is_lazy_link(target):
+            raise
+        entry = load_state(project_dir(project))[1].get(rel_path)
+        if entry is None:
+            raise
+        return entry[1], entry[2]
+    return st.st_size, st.st_mtime_ns
+
+
+def _fetch_if_lazy(target: Path) -> None:
+    """Fetch a missing tier blob from the shared store when a fetcher is installed."""
+    digest = _tier_blob_digest(target)
+    if digest is not None and _tier_fetcher is not None:
+        _tier_fetcher(digest, None)
+
+
 def _resolve_guest_target(leaf: Path, raw_target: str) -> Path:
     """Resolve a pseudo-symlink's target text against its own dir. Pure path math."""
     target_path = Path(raw_target)
@@ -143,12 +187,18 @@ def _resolve_pseudo_symlink(
     raise NotFoundError(msg)
 
 
-def resolve_visible(project: Project, rel_path: str, *, must_exist: bool) -> Path:
+def resolve_visible(
+    project: Project, rel_path: str, *, must_exist: bool, fetch: bool = True
+) -> Path:
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
     The sanctioned symlinks, a leaf into `snakemake_cache_dir()` or `store_dir()`,
     return their resolved target so a later symlink flip cannot retarget an open.
     Every other symlink is re-checked for dot segments.
+
+    A link to a tier blob not fetched yet is downloaded first, since the caller reads
+    the bytes. With `fetch=False` it counts as existing and returns the dangling
+    target, for callers that need only existence, size, mtime or the digest.
     """
     root = project_dir(project)
     candidate = root / rel_path
@@ -168,7 +218,9 @@ def resolve_visible(project: Project, rel_path: str, *, must_exist: bool) -> Pat
     target = leaf.resolve()
     if target != leaf:
         if _is_link_root(target):
-            if must_exist and not target.exists():
+            if must_exist and fetch and not target.exists():
+                _fetch_if_lazy(target)
+            if must_exist and not target.exists() and not is_lazy_link(target):
                 msg = f"File not found: {leaf.name}"
                 raise NotFoundError(msg)
             return target
@@ -212,6 +264,11 @@ def _entry_size(root: Path, child: os.DirEntry[str]) -> int:
         return 0
 
 
+def dangling_tier_link(leaf: Path) -> bool:
+    """Whether `leaf` is a link to a blob of the hub tier that is not fetched yet."""
+    return _tier_blob_digest(leaf.resolve()) is not None
+
+
 def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     """The direct children of one workdir directory, dirs first, with dot-prefixed names
     hidden.
@@ -222,12 +279,13 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     root = project_dir(project)
     if rel_path == "" and not root.is_dir():
         return []
-    target = resolve_visible(project, rel_path, must_exist=True)
+    target = resolve_visible(project, rel_path, must_exist=True, fetch=False)
     if not target.is_dir():
         msg = f"Not a directory: {target.name}"
         raise NotFoundError(msg)
     rel = Path(rel_path)
     entries = []
+    state: dict[str, list[Any]] | None = None
     with os.scandir(target) as children:
         for child in children:
             if child.name.startswith("."):
@@ -240,6 +298,12 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
                     entries.append(
                         WorkdirEntry(child.name, path, "file", _entry_size(root, child))
                     )
+                elif child.is_symlink() and dangling_tier_link(Path(child.path)):
+                    if state is None:
+                        state = load_state(root)[1]
+                    entry = state.get(path)
+                    size = entry[1] if entry else None
+                    entries.append(WorkdirEntry(child.name, path, "file", size))
             except OSError:
                 # A live run can remove an entry between the scandir and the stat.
                 continue
@@ -247,8 +311,13 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
     return entries
 
 
-def walk_visible(project: Project, rel_dir: str) -> list[tuple[str, Path]]:
+def walk_visible(
+    project: Project, rel_dir: str, *, fetch: bool = True
+) -> list[tuple[str, Path]]:
     """The visible files beneath a workdir directory, as (path relative to it, target).
+
+    A lazy tier blob is downloaded, for the archive that reads it; with `fetch=False`
+    it is kept as its dangling target.
 
     Follows the sanctioned links into the cache and the store, skips dot segments and
     anything containment refuses, and visits each real directory once.
@@ -258,7 +327,7 @@ def walk_visible(project: Project, rel_dir: str) -> list[tuple[str, Path]]:
 
     def walk(rel: str) -> None:
         try:
-            real = resolve_visible(project, rel, must_exist=True)
+            real = resolve_visible(project, rel, must_exist=True, fetch=False)
         except (NotFoundError, ForbiddenError, FileNotFoundError):
             return
         if real in seen:
@@ -273,10 +342,12 @@ def walk_visible(project: Project, rel_dir: str) -> list[tuple[str, Path]]:
                 walk(child.path)
                 continue
             try:
-                target = resolve_visible(project, child.path, must_exist=True)
+                target = resolve_visible(
+                    project, child.path, must_exist=True, fetch=fetch
+                )
             except (NotFoundError, ForbiddenError, FileNotFoundError):
                 continue
-            if target.is_file():
+            if target.is_file() or is_lazy_link(target):
                 out.append(
                     (Path(child.path).relative_to(rel_dir or ".").as_posix(), target)
                 )
@@ -285,9 +356,12 @@ def walk_visible(project: Project, rel_dir: str) -> list[tuple[str, Path]]:
     return out
 
 
-def resolve_workdir_file(project: Project, rel_path: str) -> Path:
-    """Resolve a key to an existing file inside the workdir."""
-    return resolve_visible(project, rel_path, must_exist=True)
+def resolve_workdir_file(
+    project: Project, rel_path: str, *, fetch: bool = True
+) -> Path:
+    """Resolve a key to an existing file inside the workdir, fetching a lazy blob unless
+    `fetch` is False."""
+    return resolve_visible(project, rel_path, must_exist=True, fetch=fetch)
 
 
 def open_workdir_file(project: Project, rel_path: str) -> BinaryIO:

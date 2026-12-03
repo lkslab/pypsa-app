@@ -118,9 +118,17 @@ def post_snapshot(
     project_id: UUID,
     body: SnapshotPublish,
     db: Annotated[Session, Depends(get_db)],
-    caller: Annotated[StoreCaller, Depends(require_run_token_or_session)],  # noqa: ARG001 the gate
+    caller: Annotated[StoreCaller, Depends(require_run_token_or_session)],
 ) -> SnapshotPublished:
-    """Publish the next snapshot of a project."""
+    """Publish the next snapshot of a project, or merge a site's proposal."""
+    if body.base_version is not None:
+        return store.commit_proposal(
+            db,
+            access.require_bucket(),
+            project_id,
+            body,
+            caller_run_id=caller.run_id,
+        )
     return store.publish_snapshot(db, access.require_bucket(), project_id, body)
 
 

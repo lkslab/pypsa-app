@@ -1,6 +1,6 @@
 # Architecture
 
-Generated from module docstrings and feature-barrel comments; regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`.
+Generated from module docstrings and feature-barrel comments; regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`. Terms such as store, site tier, snapshot and proposal are defined in [the glossary](../glossary.md).
 
 ## Import contracts
 
@@ -110,7 +110,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.calls`, `runner.contentstore`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.local`, `runner.mirrorfiles`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.runstate`, `runner.snakemake_args`, `runner.wrapper`
+- Open surface: `runner.calls`, `runner.contentstore`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.local`, `runner.mirrorfiles`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.runstate`, `runner.sitetier`, `runner.snakemake_args`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
   - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
@@ -742,6 +742,7 @@ A job kind counts under the cap of its carrier, the capacity it rides on.
 - `clone.py`: The `clone` job entry: one project's workflow clone, settled on the project row.
 - `delivery.py`: The `delivery` job: the in-loop runner that wakes a session on its monitors.
 - `fill.py`: The `fill` job entry: one fills row run through the fetch engine.
+- `proposal.py`: The `proposal` job entry: re-deliver a cluster run's undelivered proposal.
 - `publish.py`: The `publish` job entry: snapshot a project until no request is left.
 - `reconcile.py`: The `reconcile` job entry: one project's network lifecycle pass.
 - `run.py`: The body of a claimed ``run`` job, local or HPC alike.
@@ -774,7 +775,6 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 VM host checks, guest image resolution, the batch wrapper script, the logger plugin, the control-file layout, and the process and microVM runtimes a compute backend builds `ShellBackend` from.
 
 - `backend.py`: `ShellBackend`, runner's whole orchestration, over a `Transport`.
-- `caching.py`: Snakemake's between-workflow cache layout, built into the wrapper script.
 - `config.py`: runner's one config model.
 - `contentstore.py`: Content-addressed file store: objects keyed by the SHA-256 of their bytes.
 - `control.py`: The control-directory path contract every run's files live under.
@@ -788,6 +788,7 @@ VM host checks, guest image resolution, the batch wrapper script, the logger plu
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.
 - `runstate.py`: A run's state from the facts probed in its control directory.
+- `sitetier.py`: Snakemake's between-workflow cache layout, built into the wrapper script.
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
@@ -830,11 +831,13 @@ Walk, publish and materialise a project's workdir as a versioned snapshot.
 
 Standard library only, so it can ship beside the plugins. Do not import `pypsa_app` or `runner` here; modules import each other relatively.
 
+- `__main__.py`: `python -m pypsa_app_snapshot materialise|propose|deliver`.
 - `client.py`: The store contract of the snapshot library and its HTTP implementation.
 - `gitbundle.py`: The workdir's git state as one bundle, and its restoration from one.
 - `materialise.py`: Rebuild a workdir from a snapshot, linking blobs into a shared tier.
 - `publish.py`: Publish a workdir as the next snapshot version.
 - `rules.py`: Which paths a snapshot leaves out and which materialise copies rather than links.
+- `site.py`: The cluster-side steps around a run: materialise, propose and deliver.
 - `walk.py`: List a workdir as snapshot rows, rehashing only what changed since the last walk.
 
 ### src/runner/plugin/snakemake_logger_plugin_pypsa_app

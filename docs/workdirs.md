@@ -21,13 +21,16 @@ are:
   exclude lines);
 - the idempotent `.pypsa-app/` and `*.record/` lines in `.git/info/exclude`;
 - after a run on a remote backend, the files that run produced, pulled newer-local-wins and never
-  deleting anything local.
+  deleting anything local. This is the local-mode path: with a bucket configured, a cluster run
+  proposes its tree to the hub instead (see [backends.md](backends.md#with-a-bucket-configured)).
 
 Delete removes the rows and the `.pypsa-app/` dir inside a registered directory, nothing else.
 Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to the same project
 row on re-registration.
 
 ## Snapshots
+
+The terms used here (store, bucket, snapshot, version) are defined in the [glossary](glossary.md).
 
 In server mode every provisioned project is a versioned snapshot in the bucket, and the workdir is
 a cache of it. A snapshot lists each file by path, content hash, size, mtime and mode, plus a git
@@ -55,6 +58,13 @@ answers 409 `publish_pending`, and the response carries that run's id. Publish n
 it backs off from 30 s doubling to 10 min with no attempts cap, because a bucket outage must cost
 delay, never compute. It snoozes instead while a run is live on the project, and a new request
 wakes a waiting job at once.
+
+**Cluster runs.** A `slurm-ssh` run proposes its own tree. The hub merges the proposal by path
+ownership: the run's paths win, every other path keeps the hub's current content. Rows for blobs of
+at least `STORE_LAZY_MIN_BYTES` (16 MiB) stay lazy on the hub, and the files API fetches the blob
+from the bucket when one is opened. A run whose proposal is not yet delivered has
+`Run.published` `false`, blocks a new run on the project like any pending publish, and a
+`proposal` worker job retries the delivery with the same backoff.
 
 **Rebuilding.** Before a run or a turn, and at worker boot, a cold or stale workdir is rebuilt
 from its snapshot (`ensure_current`): git-tracked files, everything under `.snakemake/` and

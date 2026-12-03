@@ -252,7 +252,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
 
     `build_shared` has no inputs and no params, so its provenance hash is the
     same for every project that clones this workflow, and runner's
-    `cache_dir` is a host-persisted, never-reset directory shared by every
+    `site_tier` is a host-persisted, never-reset directory shared by every
     project and every test in this suite. So the first run below only proves
     that `build_shared` is cache-classified at all (`cache` is `"STORED"` the
     very first time anything ever populates the shared cache, `"HIT"`
@@ -261,7 +261,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     outcome. By the time it starts, the first run above has already left
     `build_shared` cached one way or another, so it always symlinks the file
     back rather than rebuilding it, reporting `cache == "HIT"`, which proves
-    runner's `cache_dir` is shared across projects rather than
+    runner's `site_tier` is shared across projects rather than
     per-project. `build_shared_run` covers the `run:` job case, where the
     cache hit itself must create `results/shared-run/nested/`, a parent
     directory nothing else makes in the fresh workdir. `per_sample` is not a

@@ -53,7 +53,7 @@ class RunnerConfig(BaseModel):
         le=30,
         description="Seconds between the wrapper's heartbeat touches.",
     )
-    cache_dir: str | None = Field(
+    site_tier: str | None = Field(
         default=None,
         description=(
             "Absolute path to the shared output cache's tier root and local "
@@ -79,17 +79,17 @@ class RunnerConfig(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _require_cache_dir_absolute(self) -> RunnerConfig:
+    def _require_site_tier_absolute(self) -> RunnerConfig:
         if (
-            self.cache_dir is not None
-            and not PurePosixPath(self.cache_dir).is_absolute()
+            self.site_tier is not None
+            and not PurePosixPath(self.site_tier).is_absolute()
             and not (
                 self.local_runtime == "slurm"
-                and (self.cache_dir == "~" or self.cache_dir.startswith("~/"))
+                and (self.site_tier == "~" or self.site_tier.startswith("~/"))
             )
         ):
             msg = (
-                "cache_dir must be an absolute path "
+                "site_tier must be an absolute path "
                 "(or ~-rooted when local_runtime is 'slurm')"
             )
             raise ValueError(msg)

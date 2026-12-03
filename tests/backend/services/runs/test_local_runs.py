@@ -38,7 +38,12 @@ from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import install_overrides
 from pypsa_app.backend.workdir.paths import project_dir, store_dir
-from runner.caching import cache_query, objects_path, storage_prefix_path, tier_root
+from runner.sitetier import (
+    objects_path,
+    output_cache_url,
+    storage_prefix_path,
+    tier_root,
+)
 from tests.support.events import TS, job_finished, job_info, job_started
 from tests.support.git import git
 from tests.support.jobs import drain_jobs
@@ -248,7 +253,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     assert row.status is RunStatus.COMPLETED
 
     argv = argv_log.read_text().splitlines()
-    cache_dir = tier_root(str(store_dir()))
+    site_tier = tier_root(str(store_dir()))
     job_id = res.json()["id"]
     # The wrapper's own `--unlock` invocation runs first and logs its own
     # argv (just `--unlock --configfile ...`, no cache flags), so the main
@@ -257,14 +262,14 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     assert argv[cache_index : cache_index + 3] == [
         "--cache",
         "--local-storage-prefix",
-        storage_prefix_path(cache_dir, job_id),
+        storage_prefix_path(site_tier, job_id),
     ]
     assert cache_index < argv.index("--configfile", cache_index)
-    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_query('')}"
-    assert Path(objects_path(cache_dir)).is_dir()
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_url('')}"
+    assert Path(objects_path(site_tier)).is_dir()
     # The wrapper removes its own per-job storage subdirectory once the run
     # exits, so only the shared parent survives.
-    assert not Path(storage_prefix_path(cache_dir, job_id)).exists()
+    assert not Path(storage_prefix_path(site_tier, job_id)).exists()
 
 
 def test_registered_project_run_shares_the_app_wide_cache(
@@ -291,7 +296,7 @@ def test_registered_project_run_shares_the_app_wide_cache(
 
     argv = argv_log.read_text().splitlines()
     assert "--cache" in argv
-    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_query('')}"
+    assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_url('')}"
 
 
 def test_local_run_with_an_upstream_gets_its_host_and_no_token(

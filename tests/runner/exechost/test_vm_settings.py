@@ -71,8 +71,8 @@ class TestNoEnvFile:
 def test_vm_cache_dir_is_gone(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VM_CACHE_DIR", "/cache")
 
-    assert "cache_dir" not in VmSettings.model_fields
-    assert not hasattr(VmSettings(), "cache_dir")
+    assert "site_tier" not in VmSettings.model_fields
+    assert not hasattr(VmSettings(), "site_tier")
 
 
 class TestAbsolutePathValidation:

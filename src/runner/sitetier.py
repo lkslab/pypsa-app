@@ -22,7 +22,7 @@ OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
 SNAKEMAKE_CACHE_DIRNAME = ".snakemake-cache"
 
 
-def cache_query(host: str) -> str:
+def output_cache_url(host: str) -> str:
     """The `pypsa-app` storage plugin's query prefix for the store at `host`.
 
     The plugin appends `/<key><ext>`. An empty `host` keeps the bare scheme.
@@ -40,9 +40,9 @@ def objects_path(root: str) -> str:
     return str(PurePosixPath(root) / OBJECTS_SUBDIR)
 
 
-def storage_prefix_path(cache_dir: str, job_id: str) -> str:
+def storage_prefix_path(site_tier: str, job_id: str) -> str:
     """The local-storage-prefix directory for one run, keyed by `job_id`."""
-    return str(PurePosixPath(cache_dir) / STORAGE_SUBDIR / job_id)
+    return str(PurePosixPath(site_tier) / STORAGE_SUBDIR / job_id)
 
 
 def tier_args(root: str, job_id: str) -> list[str]:

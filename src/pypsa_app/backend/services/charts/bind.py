@@ -63,12 +63,15 @@ def _combine(paths: Sequence[str], versions: Sequence[str]) -> str:
 
 
 def _content_hash(local: Path, entry: ManifestEntry | None) -> str:
-    """The sha256 of hub file `local`: manifest hash, store name, memo, else read."""
+    """The sha256 of hub file `local`: store name, manifest hash, memo, else read.
+
+    A store name needs no stat, so a lazy tier link binds without a fetch.
+    """
+    if is_digest(local.name):
+        return local.name
     stat = local.stat()
     if entry is not None and entry.hash and entry.size == stat.st_size:
         return entry.hash
-    if is_digest(local.name):
-        return local.name
     key = f"filehash:{local}:{stat.st_size}:{stat.st_mtime_ns}"
     memo = get_cache_service()
     hit = memo.get(key)
@@ -124,7 +127,7 @@ def _bind_files(
     union = list(dict.fromkeys(p for paths in path_lists for p in paths))
     states = {s.path: s for s in files.peek(db, project, union)} if union else {}
     present = {
-        p: resolve_workdir_file(project, p)
+        p: resolve_workdir_file(project, p, fetch=False)
         for p in union
         if states[p].state == "present"
     }

@@ -63,6 +63,8 @@ class StoreSnapshot(Base):
     refs_digest: Mapped[str | None] = mapped_column(String(64))
     origin_url: Mapped[str | None] = mapped_column(Text)
     pinned_ref: Mapped[str | None] = mapped_column(Text)
+    # The version the proposing site started from.
+    base_version: Mapped[int] = mapped_column(Integer, nullable=False)
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("runs.id", ondelete="SET NULL")
     )

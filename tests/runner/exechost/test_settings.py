@@ -62,7 +62,7 @@ def test_runner_config_falls_back_to_the_legacy_cache_without_a_store() -> None:
 
     config = settings.runner_config(VmSettings(store_dir=None))
 
-    assert config.cache_dir == "/work/.snakemake-cache"
+    assert config.site_tier == "/work/.snakemake-cache"
     assert settings.legacy_cache_dir == "/work/.snakemake-cache"
     assert config.local_runtime == "unsafe-process"
     assert not hasattr(config, "vm")
@@ -70,14 +70,14 @@ def test_runner_config_falls_back_to_the_legacy_cache_without_a_store() -> None:
     assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
 
 
-def test_runner_config_cache_dir_is_the_vm_store_tier() -> None:
+def test_runner_config_site_tier_is_the_vm_store_tier() -> None:
     settings = ExecHostSettings(
         secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
     )
 
     config = settings.runner_config(VmSettings(store_dir="/store"))
 
-    assert config.cache_dir == "/store/tier"
+    assert config.site_tier == "/store/tier"
 
 
 def test_runner_config_carries_the_vm_install_timeout() -> None:

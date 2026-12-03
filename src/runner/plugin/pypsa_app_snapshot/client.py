@@ -59,10 +59,6 @@ class StoreError(Exception):
     """The store did not answer as the contract says."""
 
 
-class SnapshotConflict(StoreError):  # noqa: N818
-    """The proposed version is taken by other content or is not the next one."""
-
-
 class BlobMissing(StoreError):  # noqa: N818
     """The store holds no blob for the hash."""
 
@@ -78,7 +74,8 @@ class FileRow:
 
 @dataclass(frozen=True)
 class Header:
-    version: int
+    version: int | None
+    base_version: int
     bundle_hash: str | None = None
     refs_digest: str | None = None
     origin_url: str | None = None
@@ -115,7 +112,9 @@ class SnapshotStore(Protocol):
         size: int,
         parts: list[str] | None,
     ) -> None: ...
-    def publish(self, header: Header, files: list[FileRow]) -> tuple[int, bool]: ...
+    def publish(
+        self, header: Header, files: list[FileRow]
+    ) -> tuple[int, bool, bool]: ...
     def snapshot(self, version: int | None) -> Snapshot | None: ...
     def fetch(self, digest: str, dest: Path) -> None: ...
 
@@ -295,23 +294,26 @@ class HttpStore:
             body["parts"] = parts
         self._request("POST", f"{self.base}/uploads/complete", body)
 
-    def publish(self, header: Header, files: list[FileRow]) -> tuple[int, bool]:
+    def publish(self, header: Header, files: list[FileRow]) -> tuple[int, bool, bool]:
+        """Propose ``files`` from ``header.base_version``; the hub merges and answers
+        ``(version, written, merged)``."""
         body = {
-            **asdict(header),
+            **{k: v for k, v in asdict(header).items() if k != "version"},
             "files": [asdict(f) for f in files],
         }
-        status, payload = self._request(
+        _status, payload = self._request(
             "POST",
             f"{self.base}/projects/{self.project_id}/snapshots",
             body,
-            (HTTPStatus.OK, HTTPStatus.CONFLICT),
+            (HTTPStatus.OK,),
         )
-        if status == HTTPStatus.CONFLICT:
-            msg = f"version {header.version} is taken or not the next one"
-            raise SnapshotConflict(msg)
         resp = self._json(payload)
         try:
-            return int(resp["version"]), bool(resp["written"])
+            return (
+                int(resp["version"]),
+                bool(resp["written"]),
+                bool(resp["merged"]),
+            )
         except (KeyError, TypeError, ValueError) as e:
             msg = "malformed publish response"
             raise StoreError(msg) from e
@@ -327,8 +329,10 @@ class HttpStore:
             return None
         resp = self._json(payload)
         try:
+            version = int(resp["version"])
             header = Header(
-                version=int(resp["version"]),
+                version=version,
+                base_version=int(resp["base_version"]),
                 bundle_hash=resp.get("bundle_hash"),
                 refs_digest=resp.get("refs_digest"),
                 origin_url=resp.get("origin_url"),

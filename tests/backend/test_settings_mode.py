@@ -49,6 +49,8 @@ EXPECTED_SERVER_ONLY = {
     "store_bucket_region",
     "store_presign_seconds",
     "store_part_size",
+    "store_lazy_min_bytes",
+    "store_exclude",
     "run_token_grace",
     "agent_subagent_models",
     "redis_url",

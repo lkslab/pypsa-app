@@ -33,8 +33,8 @@ from pypsa_app.backend.workdir.paths import (
     study_run_configfile,
     write_project_identity,
 )
-from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.plugin.pypsa_app_snapshot.rules import is_excluded
+from runner.sitetier import SNAKEMAKE_CACHE_DIRNAME
 from tests.support.git import mark_checkout
 from tests.support.settings import settings_override
 from tests.support.users import editor_access

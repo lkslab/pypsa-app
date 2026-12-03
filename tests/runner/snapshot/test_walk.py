@@ -181,3 +181,22 @@ def test_the_racy_cutoff_comes_from_the_filesystem_clock(
     walk(work, tier)
     saved = json.loads((work / ".pypsa-app/state/walk.json").read_text())
     assert saved["written_ns"] < 3 * 10**18
+
+
+def test_walk_skips_the_run_control_directories(tmp_path: Path) -> None:
+    put(tmp_path, "a.txt", b"a")
+    put(tmp_path, ".pypsa-app/runs/x/store-token", b"secret")
+
+    rows = walk(tmp_path, tmp_path / "tier")
+
+    assert [r.path for r in rows] == ["a.txt"]
+
+
+def test_walk_exclude_patterns_drop_the_paths_under_them(tmp_path: Path) -> None:
+    put(tmp_path, "a.txt", b"a")
+    put(tmp_path, "r/one.record/data.bin", b"1")
+    put(tmp_path, "r/two.txt", b"2")
+
+    rows = walk(tmp_path, tmp_path / "tier", exclude=("*.record",))
+
+    assert [r.path for r in rows] == ["a.txt", "r/two.txt"]

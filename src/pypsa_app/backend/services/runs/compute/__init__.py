@@ -43,6 +43,7 @@ from runner.transports.slurm_ssh import (
     MirrorRules,
     ProfileError,
     ProfileResources,
+    ProposalState,
     SlurmSshTransport,
 )
 from runner.transports.ssh import SshSession, SshTarget, ssh_control_root
@@ -59,6 +60,7 @@ __all__ = [
     "ComputeBackend",
     "Mirror",
     "ProfileError",
+    "ProposalState",
     "compute_backend_for",
     "contained_path",
     "mirror_rules",
@@ -98,6 +100,10 @@ class Mirror(Protocol):
         `pull` is a list of rsync filter patterns, workdir-relative, or `None`
         to pull everything the backend allows.
         """
+        ...
+
+    async def deliver_proposal(self, job_id: str, workdir: str) -> ProposalState:
+        """Run the run's site proposal to the hub once and report where it stands."""
         ...
 
     @property

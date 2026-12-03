@@ -114,7 +114,8 @@ and `WORKER_TASKS` short `task` jobs at once (default 2 each; 0 never claims tha
 live job: a second run, or a workflow clone, on the same project waits QUEUED.
 
 Compute backends themselves (`compose/backends.yaml`, `slurm-ssh`) are covered in
-[backends.md](backends.md).
+[backends.md](backends.md), and the terms they use (store, site tier, snapshot, proposal) in the
+[glossary](glossary.md).
 
 ## Input charts
 

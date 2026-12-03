@@ -15,7 +15,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs import compute
-from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
+from pypsa_app.backend.services.runs.compute import (
+    CollectResult,
+    ProposalState,
+    contained_path,
+)
 from runner.mirrorfiles import FetchOutcome, FetchRequest, MirrorEntry
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
@@ -125,6 +129,10 @@ class FakeComputeBackend:
         self.created_keep: list[list[str]] = []
         # Every (job_id, workdir, pull) a collect call was made with, in order.
         self.collected: list[tuple[str, str, list[str] | None]] = []
+        # What `deliver_proposal` answers or raises, and the calls it recorded.
+        self.proposal_state: ProposalState | Exception = "none"
+        self.proposals: list[tuple[str, str]] = []
+        self.index_calls = 0
         # Every (stream, offset) a tail call was made with, in order, so a
         # test can assert an offset actually carried forward across ticks.
         self.tail_calls: list[tuple[Stream, int]] = []
@@ -237,6 +245,7 @@ class FakeComputeBackend:
         return self._shares_storage
 
     async def index(self, workdir: str, *, hash_budget: float) -> list[MirrorEntry]:
+        self.index_calls += 1
         entries: list[MirrorEntry] = []
         dirs: set[str] = set()
         for path, data in self.remote_files.items():
@@ -321,6 +330,12 @@ class FakeComputeBackend:
         if isinstance(self.collect_result, Exception):
             raise self.collect_result
         return self.collect_result
+
+    async def deliver_proposal(self, job_id: str, workdir: str) -> ProposalState:
+        self.proposals.append((job_id, workdir))
+        if isinstance(self.proposal_state, Exception):
+            raise self.proposal_state
+        return self.proposal_state
 
 
 class BlockingCollectBackend(FakeComputeBackend):

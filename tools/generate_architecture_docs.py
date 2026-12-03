@@ -46,7 +46,9 @@ STRUCTURE_HELPERS = ("__init__.py", "walker.py")
 
 REGEN_NOTE = (
     "Generated from module docstrings and feature-barrel comments; "
-    "regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`."
+    "regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`. "
+    "Terms such as store, site tier, snapshot and proposal are defined in "
+    "[the glossary](../glossary.md)."
 )
 
 _BLOCK_COMMENT_RE = re.compile(r"\A/\*\*(.*?)\*/", re.DOTALL)

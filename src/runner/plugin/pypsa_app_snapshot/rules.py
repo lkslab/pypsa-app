@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 from posixpath import basename
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _SNAKEMAKE = (
     "conda",
@@ -19,6 +24,7 @@ EXCLUDED = (
     ".git",
     ".pixi",
     ".pypsa-app/state",
+    ".pypsa-app/runs",
     *(f".snakemake/{name}" for name in _SNAKEMAKE),
 )
 
@@ -29,6 +35,16 @@ OLD_MTIME_NS = 946684800 * 10**9
 def is_excluded(path: str) -> bool:
     """Whether the workdir-relative `path` is an excluded path or lies under one."""
     return any(path == ex or path.startswith(f"{ex}/") for ex in EXCLUDED)
+
+
+def matches_any(path: str, patterns: Sequence[str]) -> bool:
+    """Whether a pattern matches ``path`` or one of its leading directories."""
+    parts = path.split("/")
+    return any(
+        fnmatchcase("/".join(parts[:i]), pattern)
+        for pattern in patterns
+        for i in range(1, len(parts) + 1)
+    )
 
 
 def is_copied(path: str, tracked: set[str]) -> bool:

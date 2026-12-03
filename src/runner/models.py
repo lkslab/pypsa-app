@@ -34,6 +34,16 @@ def vm_headroom_mib(slots: int) -> int:
 _HOST_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?")
 
 
+class SiteStore(BaseModel):
+    """What the cluster's site step needs of the project: its id and path patterns."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    exclude: list[str] = []
+    lazy: list[str] = []
+
+
 class JobCreate(BaseModel):
     """One run's launch parameters, handed to `ShellBackend.create`."""
 
@@ -46,15 +56,18 @@ class JobCreate(BaseModel):
     # Workflow-declared cache patterns a mirroring transport's push must protect.
     keep: list[str] = []
     # host[:port] of the shared store the run's plugin talks to, empty for none.
-    cache_host: str = ""
+    store_host: str = ""
     # The run's bearer token for pointer writes, written to a private control file.
-    cache_token: str | None = None
+    store_token: str | None = None
+    # Set when a bucket backs the project: the cluster materialises before the
+    # run and proposes its outputs after it, instead of a mirror push and pull.
+    site_store: SiteStore | None = None
 
-    @field_validator("cache_host")
+    @field_validator("store_host")
     @classmethod
-    def _validate_cache_host(cls, v: str) -> str:
+    def _validate_store_host(cls, v: str) -> str:
         if v and not _HOST_RE.fullmatch(v):
-            msg = f"cache_host must be host[:port]: {v!r}"
+            msg = f"store_host must be host[:port]: {v!r}"
             raise ValueError(msg)
         return v
 

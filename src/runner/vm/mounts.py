@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING
 from microsandbox import HostPermissions, MountConfig, MountKind
 
 from runner import control
-from runner.caching import objects_path, tier_root
 from runner.calls.policy import LIVE_WRITABLE_DIRS, MountPolicy
 from runner.control import APP_DIR
 from runner.errors import ExecutorError
+from runner.sitetier import objects_path, tier_root
 
 if TYPE_CHECKING:
     from runner.calls.call import JobClass
@@ -180,7 +180,7 @@ def run_volumes(
     *,
     pixi: PixiLayout,
     settings: VmSettings,
-    cache_dir: str | None,
+    site_tier: str | None,
     shadow_root: Path,
     legacy_cache_dir: str | None = None,
 ) -> dict[str, MountConfig]:
@@ -203,9 +203,9 @@ def run_volumes(
         host_permissions=HostPermissions.MIRROR,
     )
     volumes.update(env_store_mounts(pixi.envs_dir, settings.cache_quota_mib))
-    if cache_dir is not None:
+    if site_tier is not None:
         # One bind, so the plugin's renames out of `tmp` stay on one filesystem.
-        volumes[cache_dir] = cache_mount(cache_dir, settings.cache_quota_mib)
+        volumes[site_tier] = cache_mount(site_tier, settings.cache_quota_mib)
     if legacy_cache_dir is not None:
         legacy_output = str(Path(legacy_cache_dir) / LEGACY_OUTPUT_CACHE_SUBDIR)
         if Path(legacy_output).is_dir():

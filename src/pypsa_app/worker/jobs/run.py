@@ -35,10 +35,21 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableError
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP
-from pypsa_app.backend.models import ComputeBackendRow, Meter, Run, RunStatus
+from pypsa_app.backend.models import (
+    ComputeBackendRow,
+    Meter,
+    Run,
+    RunStatus,
+    StorePublishRequest,
+)
 from pypsa_app.backend.services.metering.compute import record_run_samples, run_meter
 from pypsa_app.backend.services.networks.reconcile import reconcile
-from pypsa_app.backend.services.projects.publish import ensure_current, request_publish
+from pypsa_app.backend.services.projects.publish import (
+    ensure_current,
+    publish_project,
+    request_publish,
+    settle_run_version,
+)
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.budget import SoftWarning, enforce_wallet
 from pypsa_app.backend.services.runs.callback import send_pending
@@ -67,11 +78,12 @@ from pypsa_app.backend.services.runs.tokens import mint_run_token
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.manifest import index_source
 from pypsa_app.backend.workdir.paths import exclude_app_dir, is_checkout, project_dir
+from pypsa_app.backend.workdir.record import RECORD_SUFFIX
 from pypsa_app.worker.jobs.attempts import open_attempts
 from pypsa_app.worker.scope import job_scope
 from pypsa_app.worker.timing import REAL, Timing
 from runner.events import SCHEMA_VERSION, Progress, parse_events
-from runner.models import JobCreate
+from runner.models import JobCreate, SiteStore
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -79,7 +91,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.services.runs.compute import ComputeBackend
+    from pypsa_app.backend.services.runs.compute import ComputeBackend, ProposalState
     from runner.control import Stream
     from runner.models import JobStatusResponse
 
@@ -192,6 +204,13 @@ class RunSpec:
     keep: list[str]
     # The run's plaintext bearer token, None for a run without store writes.
     store_token: str | None = None
+    # The site step proposes the snapshot, so the hub neither collects nor indexes it.
+    store_mode: bool = False
+
+
+def _store_mode(*, shares_storage: bool) -> bool:
+    """Whether the run's outputs reach the hub as a proposal from its site."""
+    return settings.store_bucket_enabled and not shares_storage
 
 
 def _convert_stop(exc: BaseException) -> BaseException:
@@ -262,8 +281,17 @@ def _job_create(spec: RunSpec) -> JobCreate:
         snakemake_args=spec.snakemake_args,
         max_duration_seconds=settings.run_max_duration,
         keep=spec.keep,
-        cache_host=settings.store_host,
-        cache_token=spec.store_token,
+        store_host=settings.store_host,
+        store_token=spec.store_token,
+        site_store=(
+            SiteStore(
+                project_id=str(spec.project_id),
+                exclude=settings.store_exclude,
+                lazy=[f"*{RECORD_SUFFIX}"],
+            )
+            if spec.store_mode
+            else None
+        ),
     )
 
 
@@ -728,6 +756,56 @@ async def _write_manifest(spec: RunSpec, backend: ComputeBackend) -> None:
         logger.warning("Indexing run %s's files failed", spec.run_id, exc_info=True)
 
 
+async def _deliver_proposal(spec: RunSpec, backend: ComputeBackend) -> ProposalState:
+    """Deliver the site's proposal and settle the hub's view of a delivered one.
+
+    Any error reads as pending, so the `proposal` job retries it.
+    """
+    try:
+        state = await backend.deliver_proposal(str(spec.run_id), str(spec.workdir))
+    except Exception:
+        logger.warning(
+            "Delivering run %s's proposal failed", spec.run_id, exc_info=True
+        )
+        return "pending"
+    if state == "delivered":
+        try:
+            await asyncio.to_thread(settle_run_version, spec.run_id)
+        except Exception:
+            logger.warning(
+                "Settling run %s's version failed", spec.run_id, exc_info=True
+            )
+    return state
+
+
+async def _pull(
+    spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
+) -> tuple[_Outcome, list[str] | None, str | None]:
+    """Collect, index and convert a run's outputs, returning the outcome a pull failure
+    amends, the skipped paths and the failure."""
+    pull_failure: str | None = None
+    skipped_paths: list[str] | None = None
+    try:
+        collect_result = await backend.collect(
+            str(spec.run_id), str(spec.workdir), spec.pull
+        )
+        skipped_paths = collect_result.skipped_paths
+    except DomainError as exc:
+        logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
+        pull_failure = f"pull failed: {exc.detail}"
+        if outcome.status is RunStatus.COMPLETED:
+            outcome = replace(outcome, status=RunStatus.FAILED, reason=pull_failure)
+        else:
+            reason = (
+                f"{outcome.reason}; {pull_failure}" if outcome.reason else pull_failure
+            )
+            outcome = replace(outcome, reason=reason)
+    if not backend.shares_storage:
+        await _write_manifest(spec, backend)
+    await asyncio.to_thread(_convert_outputs, spec)
+    return outcome, skipped_paths, pull_failure
+
+
 async def finalize(
     spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
 ) -> RunStatus | None:
@@ -743,30 +821,11 @@ async def finalize(
     """
     pull_failure: str | None = None
     skipped_paths: list[str] | None = None
-    if outcome.pull:
-        try:
-            collect_result = await backend.collect(
-                str(spec.run_id), str(spec.workdir), spec.pull
-            )
-            skipped_paths = collect_result.skipped_paths
-        except DomainError as exc:
-            logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
-            pull_failure = f"pull failed: {exc.detail}"
-            if outcome.status is RunStatus.COMPLETED:
-                outcome = replace(outcome, status=RunStatus.FAILED, reason=pull_failure)
-            else:
-                reason = (
-                    f"{outcome.reason}; {pull_failure}"
-                    if outcome.reason
-                    else pull_failure
-                )
-                outcome = replace(outcome, reason=reason)
-
-    if outcome.pull and not backend.shares_storage:
-        await _write_manifest(spec, backend)
-
-    if outcome.pull:
-        await asyncio.to_thread(_convert_outputs, spec)
+    proposal: ProposalState | None = None
+    if outcome.pull and spec.store_mode:
+        proposal = await _deliver_proposal(spec, backend)
+    elif outcome.pull:
+        outcome, skipped_paths, pull_failure = await _pull(spec, backend, outcome)
 
     with stop_deferred():
         with new_session() as db:
@@ -790,7 +849,17 @@ async def finalize(
                 run.telemetry_missing = outcome.telemetry_missing
             # In the terminal's transaction, also when `won` is None as the workdir
             # changed all the same.
-            request_publish(db, run.project_id, cause="run", run_id=spec.run_id)
+            if not spec.store_mode:
+                request_publish(db, run.project_id, cause="run", run_id=spec.run_id)
+            elif proposal == "pending":
+                run.published = False
+                jobs.enqueue(
+                    db,
+                    "proposal",
+                    spec.run_id,
+                    group_key=f"project:{run.project_id}",
+                    wake=True,
+                )
             db.commit()
             settled = run.status
             pending = won.callback if won else None
@@ -842,6 +911,9 @@ async def _supervise(
     """
     phase = _Phase.MONITOR if adoption else _Phase.PREPARE
     exc: BaseException | None = None
+    spec = dataclasses.replace(
+        spec, store_mode=_store_mode(shares_storage=backend.shares_storage)
+    )
     try:
         if adoption:
             result = await monitor(
@@ -933,7 +1005,7 @@ async def _execute(run_id: uuid.UUID, *, adoption: bool) -> None:
 _PROGRESS_INTERVAL = 1.0
 
 
-def _restore_workdir(run_id: uuid.UUID) -> bool:
+def _restore_workdir(run_id: uuid.UUID, *, eager: bool, store_mode: bool) -> bool:
     """Rebuild a cold or stale workdir, reporting progress as run events, False when
     the store could not be read."""
     with new_session() as db:
@@ -941,6 +1013,15 @@ def _restore_workdir(run_id: uuid.UUID) -> bool:
         if run is None:
             return True
         project_id = run.project_id
+        unpublished = run.project is not None and (
+            run.project.snapshot_version is None
+            or db.scalar(
+                select(StorePublishRequest.id)
+                .where(StorePublishRequest.project_id == project_id)
+                .limit(1)
+            )
+            is not None
+        )
     last = 0.0
     reported = False
 
@@ -959,7 +1040,10 @@ def _restore_workdir(run_id: uuid.UUID) -> bool:
                 db.commit()
 
     try:
-        ensure_current(project_id, progress=progress, own_run=run_id)
+        if store_mode and unpublished:
+            # So agent edits and uploads reach the version the cluster materialises.
+            publish_project(project_id)
+        ensure_current(project_id, progress=progress, own_run=run_id, eager=eager)
     except Exception:
         logger.exception("Restoring the workdir failed", extra={"run_id": str(run_id)})
         with stop_deferred():
@@ -980,6 +1064,20 @@ def _restore_workdir(run_id: uuid.UUID) -> bool:
                 row.total_job_count = None
                 db.commit()
     return True
+
+
+def _shares_storage(run_id: uuid.UUID) -> bool:
+    """Whether the run's backend works in the hub's own workdir, True when it cannot be
+    resolved, which `execute_run` reports."""
+    try:
+        with new_session() as db:
+            run = db.get(Run, run_id)
+            backend_id = None if run is None else run.backend_id
+        if backend_id is None:
+            return True
+        return _resolve_backend(backend_id).shares_storage
+    except (RunNotFoundError, UnavailableError):
+        return True
 
 
 def entry(run_id: uuid.UUID) -> int:
@@ -1005,8 +1103,14 @@ def entry(run_id: uuid.UUID) -> int:
             send_pending(pending)
         return 0
     # An adopted run is already writing the workdir, which a rebuild would wipe.
-    if status is not RunStatus.RUNNING and not _restore_workdir(run_id):
-        return 0
+    if status is not RunStatus.RUNNING:
+        shares_storage = _shares_storage(run_id)
+        if not _restore_workdir(
+            run_id,
+            eager=shares_storage,
+            store_mode=_store_mode(shares_storage=shares_storage),
+        ):
+            return 0
     # A FAILED or CRASHED row is settled, which is this job's outcome.
     with contextlib.suppress(WorkflowFailedError):
         asyncio.run(_execute(run_id, adoption=status is RunStatus.RUNNING))
