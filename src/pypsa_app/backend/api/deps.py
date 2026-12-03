@@ -261,6 +261,9 @@ def require_run_token(
     return grant
 
 
+FOREIGN_PROJECT_MSG = "the run token belongs to another project"
+
+
 @dataclass
 class StoreCaller:
     """Who reaches a store route: a run (token) or a user (session).
@@ -290,8 +293,7 @@ def require_run_token_or_session(
     if request.headers.get("Authorization"):
         grant = require_run_token(request, db)
         if path_id is not None and grant.project_id != path_id:
-            msg = "the run token belongs to another project"
-            raise ForbiddenError(msg)
+            raise ForbiddenError(FOREIGN_PROJECT_MSG)
         return StoreCaller(grant.project_id, grant.run_id, None)
     user = require_active(user)
     if path_id is None:
@@ -309,8 +311,13 @@ def require_store_upload(
     caller: StoreCaller,
     project_id: UUID | None,
 ) -> None:
-    """Let a run through, and a session only for a body project it may edit."""
+    """Let a session through only for a body project it may edit.
+
+    A run passes unless its body names a project other than the token's (403).
+    """
     if caller.run_id is not None:
+        if project_id is not None and project_id != caller.project_id:
+            raise ForbiddenError(FOREIGN_PROJECT_MSG)
         return
     if project_id is None or caller.user is None:
         msg = "a session upload names its project_id"
