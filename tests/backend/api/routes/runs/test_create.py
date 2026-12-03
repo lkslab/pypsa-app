@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
+from pypsa_app.backend.services.metering import update_wallet
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.backend.api.routes.runs.helpers import (
     _add_hpc_backend,
@@ -589,3 +590,53 @@ def test_create_on_a_backend_it_cannot_build_is_503(
     with new_session() as session:
         row = session.scalar(select(Run).where(Run.backend_id == backend.id))
         assert row is None
+
+
+# --- the budget gate -------------------------------------------------------
+
+
+def _gated_run(app: FastAPI, db: Session, tmp_path: Path, **settings: object):
+    settings_override(mode="server", **settings)
+    add_local_backend(app, db)
+    user = add_user(db)
+    project = add_pinned_project(db, user, str(tmp_path / "no-such-origin"))
+    add_member(db, project, user, ProjectRole.EDITOR)
+    authenticate_as(app, user)
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+    return user, res
+
+
+def test_a_hard_wallet_at_zero_is_refused_with_402(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _, res = _gated_run(app, db, tmp_path, billing_enabled=True)
+    assert res.status_code == 402, res.text
+    assert res.json()["code"] == "budget_exhausted"
+    assert "0" in res.json()["detail"]
+    assert "balance" in res.json()["detail"]
+    assert db.scalar(select(Run.id)) is None
+
+
+def test_a_soft_wallet_at_zero_dispatches(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    settings_override(mode="server", billing_enabled=True)
+    add_local_backend(app, db)
+    user = add_user(db)
+    update_wallet(db, user.id, {"hard_limit": False})
+    project = add_pinned_project(db, user, str(tmp_path / "no-such-origin"))
+    add_member(db, project, user, ProjectRole.EDITOR)
+    authenticate_as(app, user)
+    res = TestClient(app).post(
+        "/runs/", headers=JSON, json={"project_id": str(project.id)}
+    )
+    assert res.status_code == 201, res.text
+
+
+def test_a_run_dispatches_with_gating_off(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _, res = _gated_run(app, db, tmp_path, billing_enabled=False)
+    assert res.status_code == 201, res.text

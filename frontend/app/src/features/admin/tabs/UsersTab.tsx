@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Trash2,
   User as UserIcon,
+  Wallet,
   X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -25,6 +26,7 @@ import type { ListColumn } from "@/components/list-controls"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
+import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import type { UserResponse } from "@/lib/api/types"
 import {
@@ -81,6 +83,7 @@ export function UsersTab() {
   const approveUser = useApproveUser()
   const disableUser = useDisableUser()
   const enableUser = useEnableUser()
+  const billing = useAuth().version?.billing ?? false
 
   return (
     <ListPage
@@ -152,6 +155,14 @@ export function UsersTab() {
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
+              {billing && (
+                <DropdownMenuItem
+                  onClick={() => showDialog({ kind: "user-wallet", id: u.id, label: u.username })}
+                >
+                  <Wallet className="size-4" />
+                  Wallet
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onClick={() => showDialog({ kind: "reset-password", id: u.id, label: u.username })}
               >

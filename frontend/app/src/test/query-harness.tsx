@@ -131,6 +131,7 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
   agent_models: [],
   local_files: false,
   feedback_inbox: true,
+  billing: false,
   model_management: null,
   pixi_available: true,
   auth: {

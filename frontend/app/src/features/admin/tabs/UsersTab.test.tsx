@@ -2,7 +2,7 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
-import { apiRequests, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
+import { apiRequests, renderApp, routeAuth, stubFetch, type FetchStub } from "@/test/query-harness"
 import { UsersTab } from "./UsersTab"
 
 let http: FetchStub
@@ -21,7 +21,12 @@ const user = (status: "pending" | "active" | "disabled", role: "admin" | "member
   last_login: null,
 })
 
-const setup = (status: "pending" | "active" | "disabled", role: "admin" | "member" = "member") => {
+const setup = (
+  status: "pending" | "active" | "disabled",
+  role: "admin" | "member" = "member",
+  billing = false,
+) => {
+  routeAuth(http, { version: { billing } })
   const row = user(status, role)
   for (const action of ["approve", "disable", "enable"])
     http.route(`/api/v1/admin/users/u1/${action}`, row, 200)
@@ -76,6 +81,19 @@ describe("UsersTab", () => {
     expect(screen.queryByRole("menuitem", { name: /disable/i })).not.toBeInTheDocument()
     await userEvent.click(enable)
     await waitFor(() => expect(posted("/api/v1/admin/users/u1/enable")).toBeDefined())
+  })
+
+  it("hides the Wallet item while billing is off", async () => {
+    setup("active")
+    await openMenu()
+    await screen.findByRole("menuitem", { name: /reset password/i })
+    expect(screen.queryByRole("menuitem", { name: /wallet/i })).not.toBeInTheDocument()
+  })
+
+  it("offers the Wallet item when billing is on", async () => {
+    setup("active", "member", true)
+    await openMenu()
+    expect(await screen.findByRole("menuitem", { name: /wallet/i })).toBeInTheDocument()
   })
 
   it("shows the status badge", async () => {

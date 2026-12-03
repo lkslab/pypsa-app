@@ -156,6 +156,8 @@ The Mode column reads `both`, `server` or `local` for the app's own settings, th
 | `BILLING_LLM_PRICES` | LLM price per model id, as JSON, in the billing currency per million tokens: {"model-id": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}}. A model without an entry is metered at zero. | - | both |
 | `BILLING_EXEC_CPU_HOUR_RATE` | Price of one exec-host cpu-hour in the billing currency, for run VMs, tool calls and dry runs alike. | `0` | both |
 | `BILLING_BACKEND_CORE_HOUR_RATES` | Price of one core-hour per compute backend name, as JSON, in the billing currency. A backend without an entry is metered at zero. | - | both |
+| `BILLING_ENABLED` | Gate turns and run dispatch on each user's wallet balance, and top wallets up monthly. Off leaves usage metered but never refused. | `false` | server |
+| `BILLING_DEFAULT_MONTHLY_CREDIT` | Monthly credit in the billing currency that seeds each new wallet. Unset gives new wallets no monthly credit. | - | server |
 
 ## VM host
 

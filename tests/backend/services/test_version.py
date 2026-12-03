@@ -55,3 +55,11 @@ def test_pixi_available_follows_pixi_path(db: Session, tmp_path: Path) -> None:
 
     settings_override(mode="local", pixi_path=str(tmp_path / "no-pixi"))
     assert version_response(db).pixi_available is False
+
+
+def test_billing_follows_the_setting(db: Session) -> None:
+    settings_override(mode="server", billing_enabled=False)
+    assert version_response(db).billing is False
+
+    settings_override(mode="server", billing_enabled=True)
+    assert version_response(db).billing is True

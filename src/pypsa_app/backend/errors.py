@@ -18,6 +18,7 @@ from recordstats import (
 __all__ = [
     "KINDS",
     "RECORDSTATS_STATUS",
+    "BudgetExhaustedError",
     "ConflictError",
     "DomainError",
     "ErrorCode",
@@ -25,6 +26,7 @@ __all__ = [
     "GoneError",
     "NotFoundError",
     "PayloadTooLargeError",
+    "PaymentRequiredError",
     "PublishPendingError",
     "TooManyRequestsError",
     "UnauthenticatedError",
@@ -48,10 +50,11 @@ class ErrorCode(StrEnum):
     FILE_FILLING = "file_filling"
     SNAPSHOT_CONFLICT = "snapshot_conflict"
     PUBLISH_PENDING = "publish_pending"
+    BUDGET_EXHAUSTED = "budget_exhausted"
 
 
 class DomainError(Exception):
-    """A refusal the client should see, one of the nine kinds below.
+    """A refusal the client should see, one of the ten kinds below.
 
     A kind fixes `status_code`. A subclass sets `code` where a client branches
     on the refusal and overrides `extras()` to add keys to the body.
@@ -111,6 +114,12 @@ class GoneError(DomainError):
     status_code = 410
 
 
+class PaymentRequiredError(DomainError):
+    """The caller's budget does not cover the request."""
+
+    status_code = 402
+
+
 class PayloadTooLargeError(DomainError):
     """A streamed upload exceeded the configured size limit."""
 
@@ -146,11 +155,18 @@ KINDS: tuple[type[DomainError], ...] = (
     NotFoundError,
     ConflictError,
     GoneError,
+    PaymentRequiredError,
     PayloadTooLargeError,
     UnprocessableError,
     TooManyRequestsError,
     UnavailableError,
 )
+
+
+class BudgetExhaustedError(PaymentRequiredError):
+    """A hard-limit wallet has no credit left."""
+
+    code = ErrorCode.BUDGET_EXHAUSTED
 
 
 class PublishPendingError(ConflictError):

@@ -32,6 +32,8 @@ export type DialogRequest =
   | { kind: "delete-session"; id: string; label: string; admin?: boolean }
   | { kind: "create-user" }
   | { kind: "reset-password"; id: string; label: string }
+  /** Admin-only, billing on: a user's balance, monthly credit, limit and grants. */
+  | { kind: "user-wallet"; id: string; label: string }
   /** Admin-only: edit which users may use a compute backend. */
   | { kind: "backend-allowlist"; id: string; label: string }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */

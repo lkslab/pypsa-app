@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import BackendType, Meter, Run
+from pypsa_app.backend.models import BackendType, ComputeBackendRow, Meter, Run
 from pypsa_app.backend.services.metering import prices
 from pypsa_app.backend.services.metering.ledger import record_sample
 from runner.models import UsageSample
@@ -13,6 +13,13 @@ from runner.models import UsageSample
 logger = logging.getLogger(__name__)
 
 EXEC_RESOURCE = "run"
+
+
+def run_meter(backend: ComputeBackendRow | None) -> Meter:
+    """The meter a run on ``backend`` bills: Slurm is `compute`, else `exec`."""
+    if backend is not None and backend.type is BackendType.SLURM_SSH:
+        return Meter.COMPUTE
+    return Meter.EXEC
 
 
 def record_run_samples(db: Session, run: Run, samples: list[UsageSample]) -> int:
@@ -26,11 +33,12 @@ def record_run_samples(db: Session, run: Run, samples: list[UsageSample]) -> int
             logger.warning("run %s has no user, its usage is not metered", run.id)
         return 0
     backend = run.backend
-    if backend is not None and backend.type is BackendType.SLURM_SSH:
-        meter, resource = Meter.COMPUTE, backend.name
+    meter = run_meter(backend)
+    if backend is not None and meter is Meter.COMPUTE:
+        resource = backend.name
         unit_price = prices.backend_unit_price(backend.name)
     else:
-        meter, resource = Meter.EXEC, EXEC_RESOURCE
+        resource = EXEC_RESOURCE
         unit_price = prices.exec_unit_price()
     written = 0
     for sample in samples:

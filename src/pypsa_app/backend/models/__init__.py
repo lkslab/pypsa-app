@@ -65,6 +65,7 @@ from pypsa_app.backend.models.store import (
     StoreTier,
 )
 from pypsa_app.backend.models.study import Study, StudyRun
+from pypsa_app.backend.models.wallets import HolderKind, Wallet
 
 __all__ = [
     "DEFAULT_SESSION_NAME",
@@ -84,6 +85,7 @@ __all__ = [
     "Feedback",
     "FileFill",
     "FillStatus",
+    "HolderKind",
     "Instance",
     "Job",
     "LedgerEntry",
@@ -119,6 +121,7 @@ __all__ = [
     "UserRole",
     "UserStatus",
     "VerdictKind",
+    "Wallet",
     "backend_allowlist",
     "str_enum",
     "utcnow",

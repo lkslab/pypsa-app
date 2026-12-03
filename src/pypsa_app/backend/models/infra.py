@@ -62,6 +62,8 @@ class Job(Base):
     cancel_requested: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
+    # Why the flag was set, so the worker that settles a held run can record it.
+    cancel_reason: Mapped[str | None] = mapped_column(String)
     attempts: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )

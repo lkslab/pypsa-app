@@ -215,13 +215,15 @@ def mark_done(db: Session, kind: JobKind, ref_id: uuid.UUID) -> bool:
     return bool(result.rowcount)  # type: ignore[attr-defined]
 
 
-def request_cancel(db: Session, kind: JobKind, ref_id: uuid.UUID) -> CancelTarget:
-    """Flag the open job row for cancellation. The caller commits."""
+def request_cancel(
+    db: Session, kind: JobKind, ref_id: uuid.UUID, *, reason: str | None = None
+) -> CancelTarget:
+    """Flag the open job row for cancellation with `reason`. The caller commits."""
     held = and_(Job.claimed_by.is_not(None), Job.lease_until > db_now())
     row = db.execute(
         update(Job)
         .where(Job.kind == kind, Job.ref_id == ref_id, Job.done_at.is_(None))
-        .values(cancel_requested=True)
+        .values(cancel_requested=True, cancel_reason=reason)
         .returning(held)
         .execution_options(synchronize_session=False)
     ).first()

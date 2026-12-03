@@ -11170,6 +11170,10 @@
       "title": "Auth Enabled",
       "type": "boolean"
      },
+     "billing": {
+      "title": "Billing",
+      "type": "boolean"
+     },
      "feedback_inbox": {
       "title": "Feedback Inbox",
       "type": "boolean"
@@ -11243,10 +11247,112 @@
      "feedback_inbox",
      "model_management",
      "pixi_available",
+     "billing",
      "map_style_url",
      "map_style_url_dark"
     ],
     "title": "VersionResponse",
+    "type": "object"
+   },
+   "WalletGrant": {
+    "properties": {
+     "amount": {
+      "exclusiveMinimum": 0.0,
+      "title": "Amount",
+      "type": "integer"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "amount"
+    ],
+    "title": "WalletGrant",
+    "type": "object"
+   },
+   "WalletResponse": {
+    "properties": {
+     "balance": {
+      "title": "Balance",
+      "type": "integer"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "hard_limit": {
+      "title": "Hard Limit",
+      "type": "boolean"
+     },
+     "holder_kind": {
+      "title": "Holder Kind",
+      "type": "string"
+     },
+     "monthly_credit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Monthly Credit"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id",
+     "holder_kind",
+     "balance",
+     "monthly_credit",
+     "hard_limit",
+     "currency"
+    ],
+    "title": "WalletResponse",
+    "type": "object"
+   },
+   "WalletUpdate": {
+    "properties": {
+     "hard_limit": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hard Limit"
+     },
+     "monthly_credit": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Monthly Credit"
+     }
+    },
+    "title": "WalletUpdate",
     "type": "object"
    },
    "WireFrame": {
@@ -12797,6 +12903,162 @@
      }
     },
     "summary": "Update User Role",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/users/{user_id}/wallet": {
+   "get": {
+    "description": "A user's wallet, created on first read.",
+    "operationId": "get_user_wallet_api_v1_admin_users__user_id__wallet_get",
+    "parameters": [
+     {
+      "description": "User UUID",
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "description": "User UUID",
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WalletResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get User Wallet",
+    "tags": [
+     "admin"
+    ]
+   },
+   "patch": {
+    "description": "Set the monthly credit and hard limit the client sent.",
+    "operationId": "update_user_wallet_api_v1_admin_users__user_id__wallet_patch",
+    "parameters": [
+     {
+      "description": "User UUID",
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "description": "User UUID",
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WalletUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WalletResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update User Wallet",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/users/{user_id}/wallet/grants": {
+   "post": {
+    "description": "Credit the user's wallet.",
+    "operationId": "grant_user_credit_api_v1_admin_users__user_id__wallet_grants_post",
+    "parameters": [
+     {
+      "description": "User UUID",
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "description": "User UUID",
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WalletGrant"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WalletResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Grant User Credit",
     "tags": [
      "admin"
     ]

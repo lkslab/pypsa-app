@@ -190,3 +190,22 @@ def test_a_turn_over_an_unjudged_non_network_file_begins_and_queues_the_verdict(
     assert drain_jobs(kinds=("reconcile",)) == 1
     verdicts = read_verdicts(engine_db, project)
     assert verdicts["notes.nc"].kind == "not_network"
+
+
+def test_a_hard_wallet_at_zero_settles_the_turn_with_a_budget_failure(
+    engine_db: Session,
+) -> None:
+    _ready(engine_db)
+    settings_override(mode="server", billing_enabled=True)
+    message = _queued(engine_db)
+
+    refused = begin_turn(message.id)
+
+    assert isinstance(refused, TurnRefused)
+    assert "balance" in refused.detail
+    row = _row(engine_db, message)
+    assert row.status == MessageStatus.ERROR
+    assert row.failure is not None
+    assert row.failure["kind"] == "budget"
+    assert row.failure["message"] == refused.detail
+    assert _job_done(engine_db, message)

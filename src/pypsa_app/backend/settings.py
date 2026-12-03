@@ -982,6 +982,24 @@ class Settings(BaseSettings):
         json_schema_extra={"scope": "both", "category": "Billing"},
     )
 
+    billing_enabled: bool = Field(
+        default=False,
+        description=(
+            "Gate turns and run dispatch on each user's wallet balance, and top "
+            "wallets up monthly. Off leaves usage metered but never refused."
+        ),
+        json_schema_extra={"scope": "server", "category": "Billing"},
+    )
+    billing_default_monthly_credit: float | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Monthly credit in the billing currency that seeds each new wallet. "
+            "Unset gives new wallets no monthly credit."
+        ),
+        json_schema_extra={"scope": "server", "category": "Billing"},
+    )
+
     @model_validator(mode="after")
     def validate_worker_kinds(self) -> Self:
         unknown = sorted(set(self._parse_worker_kinds()) - set(WORKER_KIND_NAMES))

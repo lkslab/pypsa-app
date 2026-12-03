@@ -35,16 +35,18 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableError
 from pypsa_app.backend.jobs import RUN_ATTEMPTS_CAP
-from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
-from pypsa_app.backend.services.metering.compute import record_run_samples
+from pypsa_app.backend.models import ComputeBackendRow, Meter, Run, RunStatus
+from pypsa_app.backend.services.metering.compute import record_run_samples, run_meter
 from pypsa_app.backend.services.networks.reconcile import reconcile
 from pypsa_app.backend.services.projects.publish import ensure_current, request_publish
 from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.budget import SoftWarning, enforce_wallet
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
     resolve_backend,
 )
+from pypsa_app.backend.services.runs.control import stop_job
 from pypsa_app.backend.services.runs.job_logs import enrich_failed_jobs
 from pypsa_app.backend.services.runs.record import apply_events
 from pypsa_app.backend.services.runs.status import (
@@ -424,6 +426,7 @@ async def monitor(
     cancel_requested = False
     stop_deadline: float | None = None
     last_usage: float | None = None
+    soft_warning = SoftWarning()
     while True:
         try:
             status = await backend.status(str(spec.run_id), str(spec.workdir))
@@ -470,9 +473,9 @@ async def monitor(
                 events_stopped = events_stopped or mismatch
             apply_backend_status(db, run, status)
             now = timing.monotonic()
-            if last_usage is None or now - last_usage >= timing.usage_interval:
+            if last_usage is None or now - last_usage >= _usage_interval(run, timing):
                 last_usage = now
-                await _record_usage(db, run, backend, spec)
+                await _meter_and_enforce(db, run, backend, spec, soft_warning)
             db.commit()
 
         if (
@@ -487,6 +490,30 @@ async def monitor(
         if stop_deadline is not None and timing.monotonic() >= stop_deadline:
             return MonitorResult(status, events_seen, events_stopped, cancel_requested)
         await timing.sleep(timing.monitor_interval)
+
+
+def _usage_interval(run: Run, timing: Timing) -> float:
+    """Slurm's `sacct` is memoised for 120 s, so it is polled less often."""
+    if run_meter(run.backend) is Meter.COMPUTE:
+        return timing.slurm_usage_interval
+    return timing.usage_interval
+
+
+async def _meter_and_enforce(
+    db: Session,
+    run: Run,
+    backend: ComputeBackend,
+    spec: RunSpec,
+    soft_warning: SoftWarning,
+) -> None:
+    """Meter and commit the usage, then cancel the owner's runs if overdrawn."""
+    await _record_usage(db, run, backend, spec)
+    db.commit()
+    if settings.billing_enabled and run.user_id is not None:
+        for settled in enforce_wallet(db, run.user_id, soft_warning):
+            await stop_job(settled.run_id)
+            if settled.callback is not None:
+                send_pending(settled.callback)
 
 
 async def _record_usage(
@@ -795,6 +822,10 @@ async def _epilogue(
         if run is not None:
             await _record_usage(db, run, backend, spec, final=True)
             db.commit()
+        if outcome.status is RunStatus.CANCELLED and outcome.reason is None:
+            job = jobs.open_job(db, "run", spec.run_id)
+            if job is not None and job.cancel_reason is not None:
+                outcome = replace(outcome, reason=job.cancel_reason)
     return await finalize(spec, backend, outcome)
 
 

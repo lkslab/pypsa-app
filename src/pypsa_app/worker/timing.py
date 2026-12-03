@@ -35,8 +35,10 @@ class Timing:
     # A child whose job finished gets this long to exit while it sends its callback.
     done_grace: float = 30.0
     monitor_interval: float = 2.0
-    # Slurm memoises `sacct` for 120 s, and a poll per tick would write a row a tick.
+    # A poll per tick would write a ledger row a tick.
     usage_interval: float = 30.0
+    # Slurm memoises `sacct` for 120 s, so polling faster only repeats its answer.
+    slurm_usage_interval: float = 120.0
     launch_retry_seconds: float = 5.0
     busy_poll_seconds: float = 10.0
     settled_exit_timeout: float = 5.0

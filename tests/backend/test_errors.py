@@ -145,7 +145,7 @@ def test_a_missing_attribute_maps_to_404() -> None:
     assert recordstats_status(AttributeNotFoundError("no such attribute")) == 404
 
 
-_STATUS = [401, 403, 404, 409, 410, 413, 422, 429, 503]
+_STATUS = [401, 403, 404, 409, 410, 402, 413, 422, 429, 503]
 
 
 @pytest.mark.parametrize("index", range(len(KINDS)))
@@ -233,6 +233,7 @@ def test_the_error_code_has_exactly_the_nine_members() -> None:
         "FILE_FILLING",
         "SNAPSHOT_CONFLICT",
         "PUBLISH_PENDING",
+        "BUDGET_EXHAUSTED",
     }
 
 
@@ -263,7 +264,7 @@ def _import_everything() -> None:
             importlib.import_module(info.name)
 
 
-def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
+def test_the_error_class_tree_is_the_ten_kinds_plus_the_survivors() -> None:
     _import_everything()
     classes = [
         c for c in _all_subclasses(DomainError) if c.__module__.startswith("pypsa_app.")
@@ -297,6 +298,7 @@ def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
         "FillingFileError",
         "SnapshotConflictError",
         "PublishPendingError",
+        "BudgetExhaustedError",
         "TooLargeFileError",
         "MissingFileError",
         "NoReportTargetError",

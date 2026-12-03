@@ -54,5 +54,7 @@ class VersionResponse(BaseModel):
     model_management: Literal["admin_page", "settings_dialog"] | None
     # False when jobs run in-process and `PIXI_PATH` resolves to nothing.
     pixi_available: bool
+    # Usage is gated on wallets, so wallet controls apply.
+    billing: bool
     map_style_url: str
     map_style_url_dark: str

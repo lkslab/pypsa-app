@@ -392,6 +392,50 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
+    "/api/v1/admin/users/{user_id}/wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get User Wallet
+         * @description A user's wallet, created on first read.
+         */
+        get: operations["get_user_wallet_api_v1_admin_users__user_id__wallet_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update User Wallet
+         * @description Set the monthly credit and hard limit the client sent.
+         */
+        patch: operations["update_user_wallet_api_v1_admin_users__user_id__wallet_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/wallet/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Grant User Credit
+         * @description Credit the user's wallet.
+         */
+        post: operations["grant_user_credit_api_v1_admin_users__user_id__wallet_grants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/": {
         parameters: {
             query?: never;
@@ -6407,6 +6451,8 @@ export interface components {
             auth: components["schemas"]["AuthCapabilities"];
             /** Auth Enabled */
             auth_enabled: boolean;
+            /** Billing */
+            billing: boolean;
             /** Feedback Inbox */
             feedback_inbox: boolean;
             /** Local Files */
@@ -6431,6 +6477,38 @@ export interface components {
             sharing: components["schemas"]["SharingCapabilities"];
             /** Version */
             version: string;
+        };
+        /** WalletGrant */
+        WalletGrant: {
+            /** Amount */
+            amount: number;
+            /** Note */
+            note?: string | null;
+        };
+        /** WalletResponse */
+        WalletResponse: {
+            /** Balance */
+            balance: number;
+            /** Currency */
+            currency: string;
+            /** Hard Limit */
+            hard_limit: boolean;
+            /** Holder Kind */
+            holder_kind: string;
+            /** Monthly Credit */
+            monthly_credit: number | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** WalletUpdate */
+        WalletUpdate: {
+            /** Hard Limit */
+            hard_limit?: boolean | null;
+            /** Monthly Credit */
+            monthly_credit?: number | null;
         };
         WireFrame: components["schemas"]["MessageFrame"] | components["schemas"]["TextDeltaFrame"] | components["schemas"]["PartFrame"] | components["schemas"]["ToolResultFrame"] | components["schemas"]["SessionFrame"] | components["schemas"]["ProjectFrame"] | components["schemas"]["MonitorsFrame"];
         /**
@@ -7199,6 +7277,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_user_wallet_api_v1_admin_users__user_id__wallet_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User UUID */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_user_wallet_api_v1_admin_users__user_id__wallet_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User UUID */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WalletUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_user_credit_api_v1_admin_users__user_id__wallet_grants_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User UUID */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WalletGrant"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletResponse"];
                 };
             };
             /** @description Validation Error */

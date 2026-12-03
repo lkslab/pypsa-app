@@ -1,11 +1,12 @@
 """The periodic tick: reap and prune, sweep stuck runs, evaluate monitors.
 
 Each ``Worker`` (``worker/loop.py``) runs one tick per interval, runs enabled or not.
-Three phases run in order, each isolated in its own try/except so one failure never
+Four phases run in order, each isolated in its own try/except so one failure never
 skips the next. Phase 0 runs the reaper. Phase 1 runs ``sweep_stuck_runs`` and fires its
 callbacks, skipped when runs are disabled. Phase 2 runs ``evaluate_armed``, which
-also enqueues the ``delivery`` jobs the worker serves. ``TickHealth``'s counter moves at
-most once per tick however many of the three tries raised.
+also enqueues the ``delivery`` jobs the worker serves. Phase 3 tops up wallets whose
+month is behind, when billing is on. ``TickHealth``'s counter moves at most once per
+tick however many of the four tries raised.
 
 This module, not ``services/runs/reconcile.py``, imports the agent services, which keeps
 ``sweep_stuck_runs`` off the agent import graph and breaks the reconcile-imports-agent
@@ -19,12 +20,15 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import utcnow
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.services.agent.announce import announce_monitors
 from pypsa_app.backend.services.agent.monitors import evaluate_armed
+from pypsa_app.backend.services.metering import top_up_due
 from pypsa_app.backend.services.runs.callback import send_async
 from pypsa_app.backend.services.runs.reconcile import sweep_stuck_runs
+from pypsa_app.backend.settings import current
 from pypsa_app.worker.reaper import reap
 
 if TYPE_CHECKING:
@@ -93,6 +97,15 @@ class TickPhases:
     sweep_stuck_runs: Callable[[], Awaitable[list[PendingCallback]]]
     evaluate_armed: Callable[[], Iterable[uuid.UUID]]
     announce_monitors: Callable[[SessionLog, uuid.UUID], Awaitable[None]]
+    top_up_wallets: Callable[[], object]
+
+
+def top_up_wallets() -> int:
+    """Top up due wallets, lock-free as ``top_up_due`` writes one row per month."""
+    if not current().billing_enabled:
+        return 0
+    with new_session() as db:
+        return top_up_due(db, utcnow())
 
 
 REAL_PHASES = TickPhases(
@@ -100,6 +113,7 @@ REAL_PHASES = TickPhases(
     sweep_stuck_runs=sweep_stuck_runs,
     evaluate_armed=evaluate_armed,
     announce_monitors=announce_monitors,
+    top_up_wallets=top_up_wallets,
 )
 
 
@@ -128,6 +142,15 @@ async def _evaluate_phase(phases: TickPhases, log: SessionLog) -> Exception | No
     try:
         for session_id in await asyncio.to_thread(phases.evaluate_armed):
             await phases.announce_monitors(log, session_id)
+    except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
+        return exc
+    return None
+
+
+async def _top_up_phase(phases: TickPhases) -> Exception | None:
+    """Phase 3: top up wallets whose month is behind."""
+    try:
+        await asyncio.to_thread(phases.top_up_wallets)
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
         return exc
     return None
@@ -173,9 +196,14 @@ async def tick_once(
     reap_exc = await _reap_phase(phases)
     reconcile_exc = await _reconcile_phase(phases, track) if reconcile else None
     evaluate_exc = await _evaluate_phase(phases, log)
+    top_up_exc = await _top_up_phase(phases)
 
     last_exc = next(
-        (exc for exc in (evaluate_exc, reconcile_exc, reap_exc) if exc is not None),
+        (
+            exc
+            for exc in (top_up_exc, evaluate_exc, reconcile_exc, reap_exc)
+            if exc is not None
+        ),
         None,
     )
     _record_tick(health, last_exc)

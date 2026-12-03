@@ -14,11 +14,12 @@ from sqlalchemy import update
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import BudgetExhaustedError, DomainError
 from pypsa_app.backend.models import (
     OPEN_STATUSES,
     AgentMessage,
     MessageStatus,
+    Meter,
     ProjectRole,
     User,
 )
@@ -31,6 +32,7 @@ from pypsa_app.backend.services.access.resolve import (
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
 from pypsa_app.backend.services.agent.turn_sink import interrupt_turn
+from pypsa_app.backend.services.metering import admit
 from pypsa_app.backend.services.networks.scan import ready_networks
 
 if TYPE_CHECKING:
@@ -51,13 +53,17 @@ class TurnRefused:
 
 
 def _refuse(
-    db: Session, message_id: uuid.UUID, session_id: uuid.UUID, detail: str
+    db: Session,
+    message_id: uuid.UUID,
+    session_id: uuid.UUID,
+    detail: str,
+    kind: str = "refused",
 ) -> TurnRefused:
     settle_message(
         db,
         message_id,
         MessageStatus.ERROR,
-        failure=MessageFailure(kind="refused", message=detail).model_dump(mode="json"),
+        failure=MessageFailure(kind=kind, message=detail).model_dump(mode="json"),
     )
     jobs.mark_done(db, "turn", message_id)
     db.commit()
@@ -92,8 +98,10 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
                 write=True,
             )
             require(access, ProjectRole.EDITOR)
+            admit(db, access.user, Meter.LLM)
         except DomainError as e:
-            return _refuse(db, message_id, session.id, e.detail)
+            kind = "budget" if isinstance(e, BudgetExhaustedError) else "refused"
+            return _refuse(db, message_id, session.id, e.detail, kind=kind)
 
         # The scan commits on its own connection, which would wait on the claim's SQLite
         # write lock.
