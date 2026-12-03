@@ -86,6 +86,7 @@ def version_response(db: Session, user: User | None = None) -> VersionResponse:
         feedback_inbox=settings.feedback_inbox_enabled,
         model_management=_model_management(user),
         pixi_available=not in_process_pixi_missing(settings),
+        billing=settings.billing_enabled,
         map_style_url=settings.map_style_url,
         map_style_url_dark=settings.map_style_url_dark,
     )

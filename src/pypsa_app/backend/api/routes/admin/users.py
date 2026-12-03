@@ -22,9 +22,15 @@ from pypsa_app.backend.schemas.auth import (
     UserRoleUpdate,
 )
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
+from pypsa_app.backend.schemas.wallets import WalletGrant, WalletResponse, WalletUpdate
 from pypsa_app.backend.services.accounts import users as users_service
 from pypsa_app.backend.services.accounts.email import send_account_approved_email
 from pypsa_app.backend.services.accounts.users import user_response
+from pypsa_app.backend.services.metering import (
+    grant_credit,
+    patch_wallet,
+    wallet_response,
+)
 
 router = APIRouter()
 
@@ -130,3 +136,35 @@ def delete_user(
 ) -> MessageResponse:
     """Delete a user."""
     return users_service.delete_user(db, user, actor=admin)
+
+
+@router.get("/users/{user_id}/wallet")
+def get_user_wallet(
+    user: Annotated[User, Depends(admin_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> WalletResponse:
+    """A user's wallet, created on first read."""
+    return wallet_response(db, user.id)
+
+
+@router.patch("/users/{user_id}/wallet")
+def update_user_wallet(
+    body: WalletUpdate,
+    user: Annotated[User, Depends(admin_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> WalletResponse:
+    """Set the monthly credit and hard limit the client sent."""
+    return patch_wallet(db, user.id, body.model_dump(exclude_unset=True))
+
+
+@router.post("/users/{user_id}/wallet/grants")
+def grant_user_credit(
+    body: WalletGrant,
+    user: Annotated[User, Depends(admin_user)],
+    admin: Annotated[User, Depends(get_active_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> WalletResponse:
+    """Credit the user's wallet."""
+    return grant_credit(
+        db, user.id, body.amount, actor_id=admin.id, note=body.note or ""
+    )

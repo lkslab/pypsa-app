@@ -52,6 +52,9 @@ const DeleteSessionConfirm = lazy(() =>
 const CreateUserDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.CreateUserDialog })),
 )
+const UserWalletDialog = lazy(() =>
+  import("@/features/admin/dialogs").then((m) => ({ default: m.UserWalletDialog })),
+)
 const ResetPasswordDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.ResetPasswordDialog })),
 )
@@ -162,6 +165,11 @@ export function AppDialogs() {
       {open?.kind === "reset-password" && (
         <DialogBoundary onOpenChange={onOpenChange}>
           <ResetPasswordDialog request={open} onOpenChange={onOpenChange} />
+        </DialogBoundary>
+      )}
+      {open?.kind === "user-wallet" && (
+        <DialogBoundary onOpenChange={onOpenChange}>
+          <UserWalletDialog request={open} onOpenChange={onOpenChange} />
         </DialogBoundary>
       )}
       {open?.kind === "backend-allowlist" && (

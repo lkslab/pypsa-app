@@ -30,6 +30,7 @@ from pypsa_app.backend.models import (
     AgentMonitor,
     Instance,
     Job,
+    LedgerEntry,
     MessageStatus,
     MonitorKind,
     MonitorState,
@@ -39,6 +40,7 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
+from pypsa_app.backend.services.metering import update_wallet
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.worker import tick
@@ -331,3 +333,21 @@ def test_a_held_monitors_lock_makes_the_evaluate_pass_a_no_op(
     engine_db.expire_all()
     assert engine_db.get(AgentMonitor, monitor_id).state == MonitorState.FIRED
     assert jobs.open_job(engine_db, "delivery", session_id) is not None
+
+
+def test_two_replicas_topping_up_write_one_row_per_wallet(engine_db: Session) -> None:
+    settings_override(mode="server", billing_enabled=True)
+    user = add_user(engine_db)
+    update_wallet(engine_db, user.id, {"monthly_credit": 5_000_000})
+
+    async def _both() -> None:
+        await asyncio.gather(
+            asyncio.to_thread(tick.top_up_wallets),
+            asyncio.to_thread(tick.top_up_wallets),
+        )
+
+    asyncio.run(_both())
+
+    engine_db.expire_all()
+    rows = engine_db.scalars(select(LedgerEntry)).all()
+    assert [r.amount for r in rows] == [5_000_000]

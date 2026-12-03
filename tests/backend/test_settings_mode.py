@@ -68,6 +68,8 @@ EXPECTED_SERVER_ONLY = {
     "sentry_environment",
     "sharing_instance_visible_enabled",
     "sharing_member_lookup_enabled",
+    "billing_enabled",
+    "billing_default_monthly_credit",
 }
 
 # Fields rejected under MODE=local, minus database_url, which is tested separately.

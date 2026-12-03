@@ -349,6 +349,7 @@ SQLAlchemy tables, their enums and the declarative base, one module per domain.
 - `runs.py`: Runs, their snakemake jobs and the compute backends they target.
 - `store.py`: The shared content store: pointers, snapshot headers and publish requests.
 - `study.py`: Agent studies and the runs that settle them.
+- `wallets.py`: Wallets, the credit rules behind a user's ledger balance.
 
 ### src/pypsa_app/backend/observability
 
@@ -392,6 +393,7 @@ Pydantic schemas for API request/response models.
 - `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
 - `turn.py`: Turn shapes the turn input carries in process, not a wire request.
 - `version.py`: Version response schemas
+- `wallets.py`: Wallet schemas. Money is integer micro-units of the billing currency.
 
 ### src/pypsa_app/backend/services
 
@@ -563,6 +565,7 @@ Usage metering, the ledger, its queries and the unit prices.
 - `ledger.py`: Writing and reading the usage ledger.
 - `llm.py`: The LLM meter, an HTTP transport under the model that writes one ledger row per chat completion request, and adds its tokens to the turn's message row.
 - `prices.py`: Unit prices from the billing settings, in micro-units of the billing currency.
+- `wallets.py`: Wallets, monthly top-ups and the budget gate over the ledger balance.
 
 ### src/pypsa_app/backend/services/networks
 
@@ -607,6 +610,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `access.py`: Which compute backends a user may run on, and which one a run request picks.
 - `backend_sync.py`: Sync the configured backends (the backends file and the local sentinel) into `ComputeBackendRow`s.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
+- `budget.py`: Cancelling a user's runs when their hard wallet is overdrawn.
 - `callback.py`: Notifying an external system that a run changed status.
 - `cause.py`: Cause extraction and classification for a failed job.
 - `config_deviations.py`: Which knobs a config changes against the workflow default, as a semantic diff.

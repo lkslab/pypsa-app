@@ -242,6 +242,13 @@ def test_request_cancel_reports_held_only_for_live_lease(engine_db) -> None:
     assert jobs.request_cancel(engine_db, "run", job.ref_id) == (False, False)
 
 
+def test_request_cancel_stores_the_reason(engine_db) -> None:
+    job = _enqueue(engine_db)
+    jobs.request_cancel(engine_db, "run", job.ref_id, reason="budget")
+    engine_db.commit()
+    assert jobs.open_job(engine_db, "run", job.ref_id).cancel_reason == "budget"
+
+
 def test_one_open_row_per_kind_and_ref(engine_db) -> None:
     job = _enqueue(engine_db)
     jobs.enqueue(engine_db, "run", job.ref_id, group_key=None)

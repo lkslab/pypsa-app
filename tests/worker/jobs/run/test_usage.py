@@ -16,7 +16,9 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
+from pypsa_app.backend.services.metering import update_wallet
 from pypsa_app.backend.services.metering.compute import record_run_samples
+from pypsa_app.backend.services.runs.status import REASON_BUDGET
 from runner.models import JobStatusResponse, UsageSample
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.settings import settings_override
@@ -173,7 +175,7 @@ async def test_the_final_sample_is_taken_on_cancel(db: Session) -> None:
 
 
 async def test_usage_is_polled_at_most_every_interval(db: Session) -> None:
-    run = _run(db)
+    run = _run(db, backend_type=BackendType.LOCAL)
     clock = FakeClock()
     fake = FakeComputeBackend(
         [RUNNING, RUNNING, RUNNING, RUNNING, EXITED], usage_samples=[[_sample(1)]]
@@ -205,3 +207,77 @@ async def test_a_usage_error_leaves_the_run_succeeding(
     assert db.get(Run, run.id).status is RunStatus.COMPLETED
     assert "usage" in caplog.text
     assert _rows(db) == []
+
+
+def _overdraw_setup(db: Session, *, hard: bool) -> tuple[Run, Run, FakeComputeBackend]:
+    """A running and a queued run of one user whose first sample overdraws."""
+    settings_override(
+        mode="server",
+        billing_enabled=True,
+        billing_default_monthly_credit=None,
+        billing_backend_core_hour_rates={},
+    )
+    run = _run(db)
+    settings_override(billing_backend_core_hour_rates={run.backend.name: 3.6})
+    update_wallet(db, run.user_id, {"hard_limit": hard})
+    sibling = _queued_run(db, _project(db), run.backend, user_id=run.user_id)
+    fake = FakeComputeBackend(
+        [RUNNING, RUNNING, RUNNING, EXITED], usage_samples=[[_sample(10)]]
+    )
+    install_fake_backend(fake)
+    return run, sibling, fake
+
+
+async def test_a_hard_wallet_overdrawn_by_a_sample_cancels_the_users_runs(
+    db: Session,
+) -> None:
+    run, sibling, _ = _overdraw_setup(db, hard=True)
+
+    await _execute(run)
+
+    db.expire_all()
+    for row in (db.get(Run, run.id), db.get(Run, sibling.id)):
+        assert row.status is RunStatus.CANCELLED
+        assert row.status_reason == REASON_BUDGET
+
+
+async def test_a_budget_cancel_stops_the_backend_job_of_a_settled_run(
+    db: Session,
+) -> None:
+    run, sibling, fake = _overdraw_setup(db, hard=True)
+
+    await _execute(run)
+
+    assert str(sibling.id) in fake.cancelled
+
+
+async def test_a_soft_wallet_overdrawn_keeps_running(
+    db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    run, sibling, _ = _overdraw_setup(db, hard=False)
+
+    await _execute(run)
+
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.COMPLETED
+    assert db.get(Run, sibling.id).status is RunStatus.QUEUED
+    assert "soft wallet" in caplog.text
+
+
+async def test_a_slurm_backend_meters_on_the_slurm_interval(db: Session) -> None:
+    run = _run(db)
+    clock = FakeClock()
+    fake = FakeComputeBackend([RUNNING] * 4 + [EXITED], usage_samples=[[_sample(1)]])
+    install_fake_backend(fake)
+
+    await _execute(
+        run,
+        fast_timing(
+            clock,
+            monitor_interval=10.0,
+            usage_interval=5.0,
+            slurm_usage_interval=25.0,
+        ),
+    )
+
+    assert len([call for call in fake.usage_calls if not call[2]]) == 2

@@ -139,3 +139,23 @@ def test_an_admin_gets_404_for_an_invented_user_or_backend_id(app: FastAPI) -> N
 
     assert client.get(f"/admin/users/{uuid.uuid4()}").status_code == 404
     assert client.get(f"/admin/backends/{uuid.uuid4()}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "body"),
+    [
+        ("GET", "wallet", None),
+        ("PATCH", "wallet", {"hard_limit": False}),
+        ("POST", "wallet/grants", {"amount": 1}),
+    ],
+)
+def test_wallet_routes_are_403_for_a_member(
+    method: str, suffix: str, body: dict | None, app: FastAPI, real_user_id: uuid.UUID
+) -> None:
+    as_plain_user(app)
+
+    res = TestClient(app).request(
+        method, f"/admin/users/{real_user_id}/{suffix}", json=body
+    )
+
+    assert res.status_code == 403

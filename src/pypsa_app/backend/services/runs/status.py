@@ -35,6 +35,7 @@ TERMINAL_STATUSES = frozenset(
 )
 
 # Client-facing reasons for forced terminals, shown as-is so they carry no paths.
+REASON_BUDGET = "Budget exhausted: the wallet balance went below zero"
 REASON_NO_WORKER = "No worker picked up the run within the allowed queue time"
 REASON_TIMED_OUT = "The run exceeded the maximum allowed duration and was stopped"
 REASON_WORKER_LOST = "The worker executing the run stopped responding"
@@ -141,6 +142,7 @@ def apply_backend_status(db: Session, run: Run, status: JobStatusResponse) -> No
 __all__ = [
     "REASON_ADOPTION_FAILED",
     "REASON_BACKEND_UNREACHABLE",
+    "REASON_BUDGET",
     "REASON_JOB_UNKNOWN",
     "REASON_NONZERO_EXIT",
     "REASON_NO_WORKER",

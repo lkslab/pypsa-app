@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0081
+Revision ID: 0083
 Revises:
-Create Date: 2026-12-02 14:33:12.513024
+Create Date: 2026-12-02 20:28:53.968487
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0081"
+revision: str = "0083"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -96,6 +96,7 @@ def upgrade() -> None:
         sa.Column(
             "cancel_requested", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
+        sa.Column("cancel_reason", sa.String(), nullable=True),
         sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
         sa.Column("done_at", sa.TIMESTAMP(), nullable=True),
         sa.PrimaryKeyConstraint("id"),
@@ -494,6 +495,28 @@ def upgrade() -> None:
     )
     op.create_index(
         "uq_reports_project_slug", "reports", ["project_id", "slug"], unique=True
+    )
+    op.create_table(
+        "wallets",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column(
+            "holder_kind",
+            sa.Enum("user", name="holderkind", native_enum=False, length=32),
+            nullable=False,
+        ),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("monthly_credit", sa.BigInteger(), nullable=True),
+        sa.Column("hard_limit", sa.Boolean(), server_default=sa.true(), nullable=False),
+        sa.Column("topup_month", sa.Date(), nullable=True),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("user_id"),
     )
     op.create_table(
         "agent_messages",

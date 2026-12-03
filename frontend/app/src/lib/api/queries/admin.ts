@@ -15,6 +15,8 @@ import type {
   UserListParams,
   UserListResponse,
   UserRole,
+  WalletResponse,
+  WalletUpdate,
 } from "../types"
 import type { paths } from "../schema"
 import { showApiError, type ReadOptions } from "./shared"
@@ -25,6 +27,7 @@ export const adminKeys = {
   runs: () => ["admin", "runs"],
   runList: (params: RunListParams) => ["admin", "runs", params],
   users: () => ["admin", "users"],
+  wallet: (userId: string) => ["admin", "wallet", userId],
   userList: (params: UserListParams) => ["admin", "users", params],
   backends: () => ["admin", "backends"],
   sessions: () => ["admin", "sessions"],
@@ -262,6 +265,59 @@ export function useAdminDeleteSession() {
     onSuccess: () => {
       toast.success("Session deleted")
       qc.invalidateQueries({ queryKey: adminKeys.sessions() })
+    },
+    onError: showApiError,
+  })
+}
+
+export const adminWalletQuery = (userId: string) =>
+  queryOptions({
+    queryKey: adminKeys.wallet(userId),
+    queryFn: async ({ signal }): Promise<WalletResponse> =>
+      unwrap(
+        await api.GET("/api/v1/admin/users/{user_id}/wallet", {
+          signal,
+          params: { path: { user_id: userId } },
+        }),
+      ),
+  })
+
+export function useAdminWallet(userId: string) {
+  return useQuery(adminWalletQuery(userId))
+}
+
+export function useUpdateWallet(userId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: WalletUpdate) =>
+      unwrap(
+        await api.PATCH("/api/v1/admin/users/{user_id}/wallet", {
+          params: { path: { user_id: userId } },
+          body,
+        }),
+      ),
+    onSuccess: (wallet) => {
+      toast.success("Wallet updated")
+      qc.setQueryData(adminKeys.wallet(userId), wallet)
+    },
+    onError: showApiError,
+  })
+}
+
+/** `amount` is in micro-units of the billing currency. */
+export function useGrantCredit(userId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: { amount: number; note: string | null }) =>
+      unwrap(
+        await api.POST("/api/v1/admin/users/{user_id}/wallet/grants", {
+          params: { path: { user_id: userId } },
+          body,
+        }),
+      ),
+    onSuccess: (wallet) => {
+      toast.success("Credit granted")
+      qc.setQueryData(adminKeys.wallet(userId), wallet)
     },
     onError: showApiError,
   })

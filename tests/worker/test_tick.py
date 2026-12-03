@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
     ComputeBackendRow,
+    LedgerEntry,
     MonitorKind,
     MonitorState,
     Project,
@@ -36,6 +37,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
+from pypsa_app.backend.services.metering import update_wallet
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_sync import LOCAL_BACKEND_NAME
 from pypsa_app.worker import tick
@@ -474,3 +476,71 @@ async def test_the_tick_passes_the_log_to_the_evaluate_phase(db: Session) -> Non
     )
 
     assert seen == [(log, session_id)]
+
+
+# --- wallet top-up phase ------------------------------------------------------
+
+
+async def test_tick_runs_the_top_up_phase_last(db: Session) -> None:
+    calls: list[str] = []
+    phases = replace(
+        tick.REAL_PHASES,
+        reap=lambda: calls.append("reap"),
+        top_up_wallets=lambda: calls.append("top_up"),
+    )
+
+    await _ticks(phases=phases)
+
+    assert calls[0] == "reap"
+    assert calls[-1] == "top_up"
+
+
+async def test_failed_top_up_counts_once_and_the_other_phases_still_run(
+    db: Session,
+) -> None:
+    calls: list[str] = []
+
+    def _top_up() -> None:
+        msg = "boom-top-up"
+        raise RuntimeError(msg)
+
+    phases = replace(
+        tick.REAL_PHASES,
+        reap=lambda: calls.append("reap"),
+        top_up_wallets=_top_up,
+        evaluate_armed=lambda: calls.append("evaluate") or set(),
+    )
+    health = tick.TickHealth()
+
+    await _ticks(health=health, phases=phases)
+
+    assert calls == ["reap", "evaluate"]
+    assert health.consecutive_failures == 1
+
+
+def _wallet_due(db: Session, *, billing: bool) -> None:
+    """A wallet with a credit whose month has never been topped up."""
+    settings_override(mode="server", billing_enabled=billing)
+    user = add_user(db)
+    update_wallet(db, user.id, {"monthly_credit": 5_000_000})
+
+
+def _ledger_rows(db: Session) -> int:
+    db.expire_all()
+    return db.scalar(select(func.count()).select_from(LedgerEntry)) or 0
+
+
+def test_real_top_up_is_inert_with_billing_off(db: Session) -> None:
+    _wallet_due(db, billing=False)
+
+    tick.top_up_wallets()
+
+    assert _ledger_rows(db) == 0
+
+
+def test_real_top_up_writes_the_month_when_billing_is_on(db: Session) -> None:
+    _wallet_due(db, billing=True)
+
+    tick.top_up_wallets()
+
+    assert _ledger_rows(db) == 1

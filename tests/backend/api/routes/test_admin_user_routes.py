@@ -16,6 +16,8 @@ from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.settings import current
+from tests.support.settings import settings_override
 from tests.support.users import add_user, admin_user, authenticate_as
 
 GOOD_PASSWORD = "correct-horse"
@@ -485,3 +487,67 @@ def test_user_list_carries_no_permissions_key(app: FastAPI) -> None:
 
     assert body["data"]
     assert all("permissions" not in user for user in body["data"])
+
+
+def test_reading_a_wallet_creates_it_with_the_default_credit(
+    app: FastAPI, db: Session
+) -> None:
+    settings_override(mode="server", billing_default_monthly_credit=5)
+    target = add_user(db)
+
+    res = TestClient(app).get(f"/admin/users/{target.id}/wallet")
+
+    assert res.status_code == 200
+    assert res.json() == {
+        "user_id": str(target.id),
+        "holder_kind": "user",
+        "balance": 5_000_000,
+        "monthly_credit": 5_000_000,
+        "hard_limit": True,
+        "currency": current().billing_currency,
+    }
+
+
+def test_patching_a_wallet_sets_and_clears_credit_and_flips_the_limit(
+    app: FastAPI, db: Session
+) -> None:
+    settings_override(mode="server", billing_default_monthly_credit=None)
+    target = add_user(db)
+    client = TestClient(app)
+    url = f"/admin/users/{target.id}/wallet"
+
+    set_ = client.patch(url, json={"monthly_credit": 2_000_000, "hard_limit": False})
+    untouched = client.patch(url, json={"hard_limit": True})
+    cleared = client.patch(url, json={"monthly_credit": None})
+
+    assert (set_.json()["monthly_credit"], set_.json()["hard_limit"]) == (
+        2_000_000,
+        False,
+    )
+    assert untouched.json()["monthly_credit"] == 2_000_000
+    assert untouched.json()["hard_limit"] is True
+    assert cleared.json()["monthly_credit"] is None
+    assert cleared.json()["hard_limit"] is True
+
+
+def test_a_grant_raises_the_balance(app: FastAPI, db: Session) -> None:
+    settings_override(mode="server", billing_default_monthly_credit=None)
+    target = add_user(db)
+
+    res = TestClient(app).post(
+        f"/admin/users/{target.id}/wallet/grants",
+        json={"amount": 3_000_000, "note": "welcome"},
+    )
+
+    assert res.status_code == 200
+    assert res.json()["balance"] == 3_000_000
+
+
+def test_a_grant_must_be_positive(app: FastAPI, db: Session) -> None:
+    target = add_user(db)
+
+    res = TestClient(app).post(
+        f"/admin/users/{target.id}/wallet/grants", json={"amount": 0}
+    )
+
+    assert res.status_code == 422
