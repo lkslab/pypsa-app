@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -23,6 +23,7 @@ __all__ = [
     "EntityRef",
     "ParsedLeaf",
     "chart_directive",
+    "definition_payload",
     "directive_networks",
     "entity_ref",
     "format_attrs",
@@ -155,6 +156,18 @@ def _json(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
+def definition_payload(
+    definition: ChartDefinition, mode: Literal["json", "python"] = "json"
+) -> dict[str, Any]:
+    """`definition` dumped with `query` and `marks` as set."""
+    payload = definition.model_dump(mode=mode)
+    for name in ("query", "marks"):
+        value = getattr(definition, name, None)
+        if value is not None and name in payload:
+            payload[name] = value.model_dump(mode=mode, exclude_unset=True)
+    return payload
+
+
 def chart_directive(
     definition: ChartDefinition, frame: Mapping[str, str] | None = None
 ) -> str:
@@ -173,7 +186,8 @@ def chart_directive(
         attrs["files"] = _json(files)
     else:
         attrs["networks"] = _json(getattr(definition, "networks", []))
-    query = definition.query.model_dump(mode="json", exclude_unset=True)
+    payload = definition_payload(definition)
+    query = payload["query"]
     if query:
         attrs["query"] = _json(query)
     facet = getattr(definition, "facet", None)
@@ -182,9 +196,8 @@ def chart_directive(
     fold = getattr(definition, "fold", None)
     if fold:
         attrs["fold"] = str(fold)
-    marks = getattr(definition, "marks", None)
-    if marks is not None:
-        attrs["marks"] = _json(marks.model_dump(mode="json", exclude_unset=True))
+    if payload.get("marks") is not None:
+        attrs["marks"] = _json(payload["marks"])
     for name in _FRAME_ATTRS:
         value = (frame or {}).get(name)
         if value:

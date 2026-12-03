@@ -10,7 +10,10 @@
   ],
   "encoding": {
    "facet": "scenario",
+   "layout": "overlay",
+   "reference_lines": [],
    "series": "technology",
+   "series_specs": {},
    "time": false,
    "x": "year"
   },
@@ -148,9 +151,11 @@
  },
  "directive": "::chart{source=\"table\" form=\"stacked_bar\" files='[\"costs.csv\"]' query='{\"unit\":\"EUR/kW\",\"x\":\"year\",\"series\":\"technology\",\"value\":\"cost\"}' facet=\"scenario\"}",
  "lint": {
-  "facet": null,
-  "notes": [],
-  "panels": 1,
+  "facet": "scenario",
+  "notes": [
+   "2 panels by scenario (at most 9); each panel: x=year, series=technology"
+  ],
+  "panels": 2,
   "points": 18,
   "series": "technology",
   "series_count": 3,

@@ -7,10 +7,20 @@ from typing import TYPE_CHECKING, Final, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import ChartPayload, DispatchChart, DispatchData
+from pypsa_app.backend.schemas.charts import (
+    ChartLint,
+    ChartPayload,
+    DispatchChart,
+    Encoding,
+    ReferenceLine,
+    SeriesSpec,
+    TableData,
+)
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.limits import require_within_row_limit
+from pypsa_app.backend.services.charts.lint import table_lint
 from pypsa_app.backend.services.charts.quantity import format_number, format_quantity
+from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.utils.serializers import clean_float
 from recordstats import (
     StatisticsFilters,
@@ -36,6 +46,9 @@ GENERATOR_COMPONENTS: Final = ["Generator"]
 DEFAULT_POWER_UNIT: Final = "MW"
 DEFAULT_ENERGY_UNIT: Final = "MWh"
 HOURS_PER_DAY: Final = 24.0
+DISCHARGE: Final = "Discharge"
+CHARGE: Final = "Charge"
+STATE_OF_CHARGE: Final = "State of charge"
 
 
 def _statistic(
@@ -269,6 +282,93 @@ def _readout(
     return ", ".join(parts) or None
 
 
+def _table(
+    form: Form,
+    carrier: str,
+    snapshots: list[pd.Timestamp],
+    values: dict[str, list[float | None] | None],
+    power: tuple[float | None, str],
+    energy: tuple[float | None, str | None],
+    layout: str | None,
+) -> TableData:
+    """The long-form table, its series specs and its capacity lines."""
+    power_capacity, power_unit = power
+    energy_capacity, energy_unit = energy
+    discharge, charge, output, soc = (
+        values["discharge"],
+        values["charge"],
+        values["output"],
+        values["soc"],
+    )
+    columns = (
+        {"Output": output or []}
+        if form == "generator"
+        else {
+            DISCHARGE: discharge or [],
+            CHARGE: charge or [],
+            STATE_OF_CHARGE: soc or [None] * len(snapshots),
+        }
+    )
+    stamps = [t.isoformat() for t in snapshots]
+    rows: list[list[str | float | None]] = [
+        [stamp, name, column[i]]
+        for i, stamp in enumerate(stamps)
+        for name, column in columns.items()
+    ]
+    specs = {
+        name: SeriesSpec(axis="primary", unit=power_unit, carrier=carrier)
+        for name in columns
+        if name != STATE_OF_CHARGE
+    }
+    lines: list[ReferenceLine] = []
+    first = next(iter(columns))
+    if form == "generator":
+        if power_capacity is not None:
+            lines.append(
+                ReferenceLine(
+                    value=power_capacity,
+                    label=f"capacity {format_quantity(power_capacity, power_unit)}",
+                    series=first,
+                )
+            )
+    else:
+        specs[STATE_OF_CHARGE] = SeriesSpec(
+            axis="secondary", unit=energy_unit, carrier=carrier
+        )
+        if power_capacity is not None:
+            label = format_quantity(power_capacity, power_unit)
+            lines.append(
+                ReferenceLine(value=power_capacity, label=f"+{label}", series=first)
+            )
+            lines.append(
+                ReferenceLine(
+                    value=-power_capacity, label=f"\u2212{label}", series=first
+                )
+            )
+        if energy_capacity is not None:
+            lines.append(
+                ReferenceLine(
+                    value=energy_capacity,
+                    axis="secondary",
+                    label=format_quantity(energy_capacity, energy_unit),
+                    series=STATE_OF_CHARGE,
+                )
+            )
+    layout = "stacked" if form == "storage" and layout != "single" else "overlay"
+    return TableData(
+        columns=["snapshot", "series", "value"],
+        rows=rows,
+        encoding=Encoding(
+            x="snapshot",
+            series="series",
+            time=True,
+            layout=layout,
+            series_specs=specs,
+            reference_lines=lines,
+        ),
+    )
+
+
 def _chart_payload(
     reader: RecordReader,
     records: Sequence[Path],
@@ -297,7 +397,7 @@ def _chart_payload(
         raise UnprocessableError(msg)
 
     snapshots, supply, withdrawal = _power(records, carrier, form, query.window)
-    require_within_row_limit(len(snapshots) * (1 if form == "generator" else 2))
+    require_within_row_limit(len(snapshots) * (1 if form == "generator" else 3))
     if not (supply.fillna(0.0) != 0).any() and not (withdrawal.fillna(0.0) != 0).any():
         msg = f"carrier {carrier!r} never operates in the window"
         raise UnprocessableError(msg)
@@ -332,19 +432,14 @@ def _chart_payload(
     )
     if readout:
         notes.append(readout)
-    data = DispatchData(
-        form=form,
-        layout=query.layout or "stacked",
-        carrier=carrier,
-        snapshots=[t.isoformat() for t in snapshots],
-        discharge=discharge,
-        charge=charge,
-        output=output,
-        state_of_charge=soc,
-        power_capacity=power_capacity,
-        energy_capacity=energy_capacity,
-        power_unit=power_unit,
-        energy_unit=energy_unit,
+    data = _table(
+        form,
+        carrier,
+        snapshots,
+        {"discharge": discharge, "charge": charge, "output": output, "soc": soc},
+        (power_capacity, power_unit),
+        (energy_capacity, energy_unit),
+        query.layout,
     )
     return ChartPayload(
         data=data,
@@ -367,6 +462,18 @@ class DispatchSource:
             return _chart_payload(
                 reader, records[:1], definition.query, definition.form
             )
+
+    def title(self, definition: DispatchChart) -> str:
+        """`"Battery dispatch"`: the carrier's name, else just `"Dispatch"`."""
+        carrier = definition.query.carrier
+        return default_title(definition, suffix="dispatch" if carrier else None)
+
+    def lint(self, definition: DispatchChart, payload: ChartPayload) -> ChartLint:  # noqa: ARG002
+        """What the payload draws, counted as its kind."""
+        return table_lint(payload)
+
+    def check(self, definition: DispatchChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = DispatchSource()

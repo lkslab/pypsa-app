@@ -6,6 +6,7 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { chartDirective } from "@/features/charts/attrs"
 import { fixture, networkDefinition } from "@/features/charts/compilers/test-fixtures"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
 import {
@@ -43,14 +44,13 @@ const PROJECT_ID = "44444444-4444-4444-8444-444444444444"
 const PROJECT_RECORD = { ...PROJECT, id: PROJECT_ID }
 const NET = "results/networks/base.record"
 const DEFINITION: ChartPart["definition"] = networkDefinition("statistics.bar", [NET])
-const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' query='{"metric":"installed_capacity"}'}`
+const DIRECTIVE = chartDirective(DEFINITION)
 
 const PART: ChartPart = {
   type: "chart",
   project_id: PROJECT_ID,
   definition: DEFINITION,
   title: "Capacity by carrier",
-  directive: DIRECTIVE,
 }
 
 const RENDERED: ChartRenderResponse = {
@@ -78,7 +78,7 @@ vi.mock("@/features/map/MapDialog", () => ({ default: () => null }))
 
 describe("ChatChart", () => {
   it("offers Open on map and Add to map for an input payload, neither for a statistics one", async () => {
-    const grid = { ...fixture("grid.cells"), definition: DEFINITION, directive: DIRECTIVE }
+    const grid = { ...fixture("grid.cells"), definition: DEFINITION }
     const { unmount } = mount(grid)
     expect(await screen.findByRole("button", { name: "Open on map" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add to map" })).toBeInTheDocument()

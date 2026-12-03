@@ -1,7 +1,11 @@
 /** `tests/fixtures/directives.json`, the cases pytest reads too: both grammars must agree on every one. */
 import { describe, expect, it } from "vitest"
+import { chartDirective } from "@/features/charts/attrs"
+import type { ChartDefinition } from "@/lib/api/types"
 import { chartLine, chartLineAttrs, chartNodeAttrs } from "@/features/reports/doc/chart-node"
 import directives from "@fixtures/directives.json"
+import chartPartDefinitions from "@fixtures/chart_part_definitions.json"
+
 import {
   formatAttrs,
   formatEntityRef,
@@ -18,7 +22,7 @@ interface Fixtures {
   leaves: { line: string; name: string; attrs: Attrs; canonical: string }[]
   refs: { text: string; kind: string; id: string; canonical: string }[]
   literals: string[]
-  charts: { line: string; attrs: Attrs }[]
+  charts: { line: string; attrs: Attrs; definition: Record<string, unknown>; frame: Attrs }[]
 }
 
 // The inferred JSON type unions every case's attr keys as optional undefined; this is the shape the cases have.
@@ -72,6 +76,14 @@ describe("chart lines", () => {
   it.each(fixtures.charts)("the backend's line is the editor's: $line", ({ line, attrs }) => {
     expect(parseLeafLine(line)?.attrs).toEqual(attrs)
     expect(reserialized(line)).toBe(line)
+  })
+
+  // The definitions are what the backend sends in a `ChartPart` (`chart_part_definitions.json`).
+  it.each(fixtures.charts)("chartDirective writes the backend's line: $line", (c) => {
+    const definition = (chartPartDefinitions as Record<string, unknown>)[
+      c.line
+    ] as unknown as ChartDefinition
+    expect(chartDirective(definition, c.frame)).toBe(c.line)
   })
 
   it("covers the gallery fixtures", () => {

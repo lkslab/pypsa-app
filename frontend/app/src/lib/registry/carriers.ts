@@ -187,3 +187,10 @@ export function useCarrierColors(projectId: string | undefined, path: string | u
     }
   }, [network, table, isDark])
 }
+
+const NOTE_REF = /\{(carrier|bus_carrier):([^{}]+)\}/g
+
+/** `note` with its `{carrier:<id>}` and `{bus_carrier:<id>}` tokens replaced by `label(id, dimension)`. */
+export function labelNote(note: string, label: (id: string, dimension: string) => string): string {
+  return note.replace(NOTE_REF, (_, dimension: string, id: string) => label(id, dimension))
+}

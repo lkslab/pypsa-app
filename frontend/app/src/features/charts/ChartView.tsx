@@ -118,24 +118,25 @@ export function ChartView({
   const onChartRef = useRef(onChart)
   onChartRef.current = onChart
 
+  const style = useMemo(() => (data ? chartStyle(data, isDark) : null), [data, isDark])
   const { compiled, compileError } = useMemo<{
     compiled: Compiled | null
     compileError: string | null
   }>(() => {
-    if (!data || width === undefined) return { compiled: null, compileError: null }
+    if (!data || !style || width === undefined) return { compiled: null, compileError: null }
     try {
       return {
         compiled: compileChart(data, {
           width,
           isDark,
-          style: chartStyle(data, isDark),
+          style,
         }),
         compileError: null,
       }
     } catch (err) {
       return { compiled: null, compileError: errorText(err) }
     }
-  }, [data, isDark, width])
+  }, [data, isDark, style, width])
   const { ready: basemapReady, error: basemapError } = useBasemap(compiled?.basemap ?? null)
   const { ready: mapsReady, error: mapsError } = useMaps(compiled?.maps)
   const ready = basemapReady && mapsReady
@@ -171,7 +172,7 @@ export function ChartView({
           <EChart option={compiled.option} afterRender={compiled.afterRender} onInit={setChart} />
         </div>
       )}
-      {!failure && <ChartNotes notes={data?.notes} />}
+      {!failure && <ChartNotes notes={data?.notes} label={style?.nameFor} />}
     </div>
   )
 }

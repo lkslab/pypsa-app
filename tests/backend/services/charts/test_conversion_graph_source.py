@@ -48,7 +48,7 @@ def test_every_bus_carrier_is_a_hub(tmp_path: Path) -> None:
     assert ("storage", "battery") in nodes
     # transmission links touch one bus carrier only
     assert ("link", "H2 pipeline") not in nodes
-    assert any("H2 pipeline" in note for note in spec["notes"])
+    assert any("{carrier:H2 pipeline}" in note for note in spec["notes"])
     names = {n["name"] for n in data["nodes"]}
     assert len(names) == len(data["nodes"])
     assert {n["id"] for n in data["nodes"]} <= set(spec["carriers"]) | hubs

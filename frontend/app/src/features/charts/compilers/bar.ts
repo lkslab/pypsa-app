@@ -92,7 +92,7 @@ const NET = "Net"
 /** The px a diamond's label keeps from the edge of the widest bar. */
 const CLEAR = 4
 
-/** One marker per x at its net total, a diamond only where negatives pull the stack below its sum; elsewhere a transparent point, as zero opacity would blank its label too. */
+/** One marker per x at its net total, a diamond only where negatives pull the stack below its sum, else transparent so its label stays. */
 function netMarker(
   groups: { frame: Frame }[],
   enc: Encoding,
@@ -176,7 +176,7 @@ function valueLabels(
   })
 }
 
-/** One bar panel over `enc.x` with one series per `enc.series` value; without a series column the bars share one colour, or take their carrier's colour when the category is a carrier. */
+/** One bar panel over `enc.x`, a series per `enc.series` value. */
 export function barPanel(
   frame: Frame,
   enc: Encoding,

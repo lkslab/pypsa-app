@@ -2,8 +2,10 @@ import type { EChartsOption } from "echarts"
 import { describe, expect, it } from "vitest"
 import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
+import { mix } from "@/lib/registry/colour"
 import { CHART_FONT } from "../compilers/theme"
 import { compileChart } from "../compilers"
+import { LABEL_INK_MIX, REPEAT_SHADE } from "../compilers/line"
 import { formatQuantity } from "../format"
 import { GRAPH_SECTORS_ID } from "../compilers/graph-sectors"
 import { SANKEY_RETURNS_ID } from "../compilers/sankey-returns"
@@ -73,9 +75,12 @@ describe("gallery fixtures", () => {
         const carriers = Object.keys(payload.carriers ?? {}).map((id) =>
           style.colorFor(id, "carrier"),
         )
-        const own =
-          "carrier" in payload.data ? [style.colorFor(String(payload.data.carrier), "carrier")] : []
-        expect(colourViolations(option, theme, [...carriers, ...own])).toEqual([])
+        // A carrier's repeat areas and reference labels are its colour stepped toward black or the ink.
+        const derived = carriers.flatMap((colour) => [
+          mix(colour, "#000000", REPEAT_SHADE),
+          mix(colour, theme.ink, LABEL_INK_MIX),
+        ])
+        expect(colourViolations(option, theme, [...carriers, ...derived])).toEqual([])
       }
     })
 

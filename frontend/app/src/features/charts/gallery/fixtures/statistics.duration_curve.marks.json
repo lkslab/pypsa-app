@@ -8,7 +8,32 @@
   ],
   "encoding": {
    "facet": null,
+   "layout": "overlay",
+   "reference_lines": [
+    {
+     "axis": "primary",
+     "label": null,
+     "series": null,
+     "share": null,
+     "value": "mean"
+    },
+    {
+     "axis": "primary",
+     "label": null,
+     "series": null,
+     "share": "above",
+     "value": 100.0
+    },
+    {
+     "axis": "primary",
+     "label": null,
+     "series": null,
+     "share": "below",
+     "value": 10.0
+    }
+   ],
    "series": null,
+   "series_specs": {},
    "time": true,
    "x": "step"
   },

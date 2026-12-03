@@ -18,6 +18,12 @@ const AXIS_NAME_MARGIN = 44
 export const UNIT_BAND = 36
 /** The slot of a chart whose height the data does not set. */
 export const DEFAULT_HEIGHT = 360
+/** The band under the plots a time zoom slider sits in. */
+export const SLIDER_PX = 40
+/** The room the bottom plot's time labels take between it and the slider. */
+export const TIME_LABELS_PX = 24
+/** The gap between stacked plots, for the lower plot's unit name. */
+export const PANEL_GAP_PX = 28
 export const MIN_HEIGHT = 240
 export const MAX_HEIGHT = 960
 const LABEL_FONT = FONT.text

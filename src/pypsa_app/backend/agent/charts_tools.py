@@ -23,6 +23,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartDefinition,
     ChartVariant,
 )
+from pypsa_app.backend.schemas.directive import definition_payload
 from pypsa_app.backend.services import boards
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import source_of
@@ -169,10 +170,12 @@ async def create_chart(
         return await calls.error_result(ctx.deps, e)
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
-    shown = rendered.model_dump(
-        mode="json", include={"definition", "directive", "title", "lint"}
-    )
-    return {**shown, "project_id": ctx.deps.project.project_id}
+    shown = rendered.model_dump(mode="json", include={"directive", "title", "lint"})
+    return {
+        **shown,
+        "definition": definition_payload(rendered.definition),
+        "project_id": ctx.deps.project.project_id,
+    }
 
 
 @effects.tool(toolset, touches=frozenset())

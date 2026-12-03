@@ -413,7 +413,7 @@
  "lint": {
   "facet": null,
   "notes": [
-   "transmission links between one bus carrier left out: Battery charger, Battery discharger"
+   "transmission links between one bus carrier left out: battery charger, battery discharger"
   ],
   "panels": 1,
   "points": 27,
@@ -429,7 +429,7 @@
   }
  ],
  "notes": [
-  "transmission links between one bus carrier left out: Battery charger, Battery discharger"
+  "transmission links between one bus carrier left out: {carrier:battery charger}, {carrier:battery discharger}"
  ],
  "ordinal": false,
  "reference": null,

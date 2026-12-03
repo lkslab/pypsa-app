@@ -1,7 +1,57 @@
 import { describe, expect, it } from "vitest"
 import { chartTheme } from "@/lib/registry/chart-tokens"
+import { luminance, mix, parseColor } from "@/lib/registry/colour"
 import { compileChart } from "./index"
-import { compileOptions, fixture, one, seriesOf } from "./test-fixtures"
+import { compileLine, LABEL_INK_MIX } from "./line"
+import {
+  compileOptions,
+  fixture,
+  gridsOf,
+  list,
+  one,
+  seriesOf,
+  tableFixture,
+  xAxesOf,
+  yAxesOf,
+} from "./test-fixtures"
+import type { Encoding, TablePayload } from "./types"
+
+/** A time table of `points` snapshots with a series per name, on the attribute line fixture's frame. */
+function timeTable(
+  names: string[],
+  patch: Partial<Encoding>,
+  points = 4,
+  unit = "MW",
+): TablePayload {
+  const base = tableFixture("attribute.line")
+  const rows = names.flatMap((name) =>
+    Array.from({ length: points }, (_, i): [string, string, number] => [
+      new Date(Date.UTC(2015, 0, 1, i)).toISOString().slice(0, 19),
+      name,
+      10 + i,
+    ]),
+  )
+  return {
+    ...base,
+    unit,
+    data: {
+      ...base.data,
+      columns: ["step", "name", "value"],
+      rows,
+      encoding: { ...base.data.encoding, series: "name", ...patch },
+    },
+  }
+}
+
+const compile = (payload: TablePayload, isDark = false) =>
+  compileChart(payload, compileOptions(payload, isDark))
+const lineSeries = (payload: TablePayload) => {
+  const series = seriesOf(compile(payload).option)
+  return series.map((entry) => {
+    if (entry.type !== "line") throw new Error("expected a line series")
+    return entry
+  })
+}
 
 describe("compileLine", () => {
   it("draws a time x as iso pairs on a time axis", () => {
@@ -41,5 +91,224 @@ describe("compileLine", () => {
     expect(series.areaStyle?.color).toBe(series.itemStyle?.color)
     expect(series.areaStyle?.opacity).toBe(0.88)
     expect(series.lineStyle).toMatchObject({ color: theme.surface, width: 0.86 })
+  })
+
+  it("puts secondary series on a right axis named with their unit", () => {
+    const payload = timeTable(["power", "soc"], {
+      series_specs: {
+        power: { axis: "primary" },
+        soc: { axis: "secondary", unit: "MWh" },
+      },
+    })
+    const { option } = compile(payload)
+    const [power, soc] = lineSeries(payload)
+    expect(power.yAxisIndex ?? 0).toBe(0)
+    expect(soc.yAxisIndex).toBe(1)
+    const [, right] = yAxesOf(option)
+    expect(right.name).toBe("MWh")
+    expect(right.position).toBe("right")
+    expect(right.splitLine).toEqual({ show: false })
+    expect(gridsOf(option)).toHaveLength(1)
+  })
+
+  it("colours a series by its carrier", () => {
+    const payload = timeTable(["power"], {
+      series_specs: { power: { axis: "primary", carrier: "solar" } },
+    })
+    const plain = timeTable(["power"], {})
+    expect(lineSeries(payload)[0].lineStyle?.color).not.toBe(lineSeries(plain)[0].lineStyle?.color)
+  })
+
+  it("stacks the layout into two grids with linked x axes", () => {
+    const payload = timeTable(["power", "soc"], {
+      layout: "stacked",
+      series_specs: { soc: { axis: "secondary", unit: "MWh" } },
+    })
+    const { option, height } = compile(payload)
+    expect(gridsOf(option)).toHaveLength(2)
+    const x = xAxesOf(option)
+    expect(x).toHaveLength(2)
+    expect(x[0].axisLabel?.show).toBe(false)
+    expect(x[1].gridIndex).toBe(1)
+    expect(yAxesOf(option)[1].gridIndex).toBe(1)
+    expect(option.axisPointer).toEqual({ link: [{ xAxisIndex: "all" }] })
+    const [, soc] = lineSeries(payload)
+    expect(soc).toMatchObject({ xAxisIndex: 1, yAxisIndex: 1 })
+    expect(height).toBeGreaterThan(360 + 150)
+  })
+
+  it("hangs a secondary reference line on a secondary series", () => {
+    const payload = timeTable(["power", "soc"], {
+      series_specs: { soc: { axis: "secondary", unit: "MWh" } },
+      reference_lines: [{ value: 90, axis: "secondary", label: "capacity", series: "soc" }],
+    })
+    const [power, soc] = lineSeries(payload)
+    expect(power.markLine).toBeUndefined()
+    const data = soc.markLine?.data
+    expect(data).toHaveLength(1)
+    expect(data?.[0]).toMatchObject({ yAxis: 90, lineStyle: { type: "dashed" } })
+  })
+
+  it("widens the axis to cover a reference value above the data and skips mean lines", () => {
+    const payload = timeTable(["power"], {
+      reference_lines: [
+        { value: 500, axis: "primary" },
+        { value: "mean", axis: "primary" },
+      ],
+    })
+    const { option } = compile(payload)
+    const [axis] = yAxesOf(option)
+    expect(Number(axis.max)).toBeGreaterThanOrEqual(500)
+    expect(lineSeries(payload)[0].markLine?.data).toHaveLength(1)
+  })
+
+  it("stacks areas on the primary axis only", () => {
+    const payload = timeTable(["a", "b", "soc"], {
+      series_specs: { soc: { axis: "secondary", unit: "MWh" } },
+    })
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    const [a, , soc] = seriesOf(option).map((entry) => {
+      if (entry.type !== "line") throw new Error("expected a line series")
+      return entry
+    })
+    expect(a.stack).toBe("total")
+    expect(a.areaStyle).toBeDefined()
+    expect(soc.stack).toBeUndefined()
+    expect(soc.areaStyle).toBeUndefined()
+  })
+
+  it("sizes a stacked area axis to each sign's own stack", () => {
+    const base = timeTable(["discharge", "charge"], {
+      reference_lines: [{ value: 100, axis: "primary", series: "discharge" }],
+    })
+    const stamp = (i: number) => new Date(Date.UTC(2015, 0, 1, i)).toISOString().slice(0, 19)
+    const payload: TablePayload = {
+      ...base,
+      data: {
+        ...base.data,
+        rows: [
+          [stamp(0), "discharge", 100],
+          [stamp(0), "charge", 0],
+          [stamp(1), "discharge", 0],
+          [stamp(1), "charge", -5],
+        ],
+      },
+    }
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    const [axis] = yAxesOf(option)
+    expect(Number(axis.max)).toBeGreaterThanOrEqual(100)
+    expect(Number(axis.min)).toBeLessThanOrEqual(-5)
+    expect(Number(axis.min)).toBeGreaterThan(-100)
+  })
+
+  it("adds the zoom past 500 time points and not below", () => {
+    const long = compile(timeTable(["power"], {}, 501))
+    expect(list(long.option.dataZoom).map((zoom) => zoom.type)).toEqual(["slider", "inside"])
+    const [series] = seriesOf(long.option)
+    expect(series.type === "line" && series.sampling).toBe("lttb")
+    const short = compile(timeTable(["power"], {}, 500))
+    expect(short.option.dataZoom).toBeUndefined()
+    expect(long.height).toBeGreaterThan(short.height)
+  })
+
+  it("draws a dispatch table as stacked areas", () => {
+    const payload = timeTable(["power"], {})
+    const dispatch = {
+      ...payload,
+      definition: fixture("dispatch.generator").definition,
+    }
+    const [series] = seriesOf(compile(dispatch).option)
+    expect(series.type === "line" && series.stack).toBe("total")
+  })
+
+  it.each([false, true])(
+    "draws a carrier's repeat area darker than the first (dark=%s)",
+    (dark) => {
+      const carrier = { axis: "primary" as const, carrier: "solar" }
+      const payload = timeTable(["Discharge", "Charge"], {
+        series_specs: { Discharge: carrier, Charge: carrier },
+      })
+      const { option } = compileLine(payload, compileOptions(payload, dark), { area: true })
+      const [first, repeat] = seriesOf(option).map((entry) => {
+        if (entry.type !== "line") throw new Error("expected a line series")
+        return luminance(parseColor(String(entry.itemStyle?.color))!)
+      })
+      expect(first! - repeat!).toBeGreaterThan(0.05)
+    },
+  )
+
+  it("keeps two carriers that share a colour at that colour", () => {
+    const payload = {
+      ...timeTable(["solar", "wind"], {
+        series_specs: {
+          solar: { axis: "primary" as const, carrier: "solar" },
+          wind: { axis: "primary" as const, carrier: "wind" },
+        },
+      }),
+      carriers: { solar: { color: "#336699" }, wind: { color: "#336699" } },
+    }
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    const colours = seriesOf(option).map((entry) => entry.type === "line" && entry.itemStyle?.color)
+    expect(colours).toEqual(["#336699", "#336699"])
+  })
+
+  it("tells a carrier's areas and its secondary line apart", () => {
+    const carrier = { axis: "primary" as const, carrier: "solar" }
+    const payload = timeTable(["Discharge", "Charge", "soc"], {
+      layout: "stacked",
+      series_specs: {
+        Discharge: carrier,
+        Charge: carrier,
+        soc: { axis: "secondary", unit: "MWh", carrier: "solar" },
+      },
+    })
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    const [discharge, charge, soc] = seriesOf(option).map((entry) => {
+      if (entry.type !== "line") throw new Error("expected a line series")
+      return entry
+    })
+    const colours = [discharge, charge, soc].map((entry) => entry.itemStyle?.color)
+    expect(new Set(colours).size).toBe(3)
+    expect(charge.areaStyle?.color).toBe(charge.itemStyle?.color)
+    expect(soc.itemStyle?.color).toBe(chartTheme(false).ink)
+  })
+
+  it("draws the upper stacked grid's x spine muted, the lower's in ink", () => {
+    const payload = timeTable(["power", "soc"], {
+      layout: "stacked",
+      series_specs: { soc: { axis: "secondary", unit: "MWh" } },
+    })
+    const [upper, lower] = xAxesOf(compile(payload).option)
+    const theme = chartTheme(false)
+    expect(upper.axisLine?.show).toBe(true)
+    expect(upper.axisLine?.lineStyle?.color).toBe(theme.steel)
+    expect(lower.axisLine?.lineStyle?.color).toBe(theme.ink)
+  })
+
+  it("keeps the stacked grids apart by more than a tick label and an axis name", () => {
+    const payload = timeTable(["power", "soc"], {
+      layout: "stacked",
+      series_specs: { soc: { axis: "secondary", unit: "MWh" } },
+    })
+    const [upper, lower] = gridsOf(compile(payload).option)
+    expect(Number(lower.top) - (Number(upper.top) + Number(upper.height))).toBeGreaterThanOrEqual(
+      44,
+    )
+  })
+
+  it("draws a reference label darker than its line, keeping the halo", () => {
+    const payload = timeTable(["power"], {
+      series_specs: { power: { axis: "primary", carrier: "solar" } },
+      reference_lines: [{ value: 20, axis: "primary", label: "capacity", series: "power" }],
+    })
+    const [series] = lineSeries(payload)
+    const mark = series.markLine?.data?.[0] as {
+      lineStyle: { color: string }
+      label: { color: string; textBorderColor: string; textBorderWidth: number }
+    }
+    expect(mark.label.color).not.toBe(mark.lineStyle.color)
+    expect(mark.label.color).toBe(mix(mark.lineStyle.color, chartTheme(false).ink, LABEL_INK_MIX))
+    expect(mark.label.textBorderColor).toBe(chartTheme(false).surface)
+    expect(mark.label.textBorderWidth).toBeGreaterThan(0)
   })
 })

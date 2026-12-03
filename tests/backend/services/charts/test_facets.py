@@ -11,7 +11,7 @@ from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import ChartPayload, StatisticsChart
 from pypsa_app.backend.services.charts.encoding import assign_encoding, table_data
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
-from pypsa_app.backend.services.charts.render import chart_lint
+from pypsa_app.backend.services.charts.registry import lint_of
 from recordstats import StatisticsParams
 from tests.backend.services.charts.helpers import synthetic
 
@@ -66,7 +66,9 @@ def test_the_facet_column_stays_in_the_table_and_the_encoding() -> None:
     )
     table = table_data(frame, enc)
     assert table.columns == ["bus", "carrier", "value"]
-    assert table.encoding.model_dump() == {
+    assert table.encoding.model_dump(
+        exclude={"series_specs", "reference_lines", "layout"}
+    ) == {
         "x": "carrier",
         "series": None,
         "time": False,
@@ -86,7 +88,7 @@ def test_the_lint_counts_panels_series_and_rows_from_the_table() -> None:
         networks=["n"],
         facet="bus",
     )
-    lint = chart_lint(definition, ChartPayload(data=table_data(frame, enc), unit="MW"))
+    lint = lint_of(definition, ChartPayload(data=table_data(frame, enc), unit="MW"))
     assert (lint.x, lint.series, lint.facet) == ("carrier", None, "bus")
     assert (lint.panels, lint.series_count, lint.points) == (3, 1, 6)
     assert lint.notes == [

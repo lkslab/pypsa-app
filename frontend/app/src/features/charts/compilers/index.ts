@@ -9,7 +9,6 @@ import { ENERGY_BALANCE, type CompareKnobs } from "./compare"
 import { compileCapacityMap } from "./capacity-map"
 import { compileConversionGraph } from "./conversion-graph"
 import { compileCostTreemap } from "./cost-treemap"
-import { compileDispatch } from "./dispatch"
 import { compileDurationCurve } from "./duration-curve"
 import { compileFacets, isFacetForm } from "./facets"
 import { compileGeometry } from "./geometry"
@@ -57,6 +56,7 @@ function compileTable(payload: TablePayload, options: CompileOptions): Compiled 
   if (definition.source === "compare")
     return compileCompare(payload, definition.query ?? DEFAULT_KNOBS, options)
   const { form } = definition
+  if (definition.source === "dispatch") return compileLine(payload, options, { area: true })
   if (payload.data.encoding.facet && isFacetForm(form)) return compileFacets(payload, options, form)
   switch (form) {
     case "bar":
@@ -91,7 +91,5 @@ export function compileChart(payload: ChartPayload, options: CompileOptions): Co
       return compileGrid({ ...payload, data }, options)
     case "geometry":
       return compileGeometry({ ...payload, data }, options)
-    case "dispatch":
-      return compileDispatch({ ...payload, data }, options)
   }
 }

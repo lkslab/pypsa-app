@@ -1,21 +1,28 @@
 """Agent chat schemas. Message parts are a discriminated union like report blocks."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal, Self, get_args
+from typing import Annotated, Any, Literal, Self, cast, get_args
 from uuid import UUID
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    GetJsonSchemaHandler,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
     field_validator,
+    model_serializer,
     model_validator,
 )
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
 from pypsa_app.backend.schemas.boards import ScopeKind
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.directive import definition_payload
 from pypsa_app.backend.schemas.questions import AnswerPart, AskPart, QuestionAnswer
 from pypsa_app.backend.schemas.study import BundleReview, Stage
 
@@ -92,7 +99,24 @@ class ChartPart(BaseModel):
     project_id: UUID
     definition: ChartDefinition
     title: str
-    directive: str
+
+    @model_serializer(mode="wrap")
+    def _dump(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        """Dump the definition's `query` and `marks` as set."""
+        dumped: dict[str, Any] = handler(self)
+        mode: Literal["json", "python"] = "python" if info.mode == "python" else "json"
+        dumped["definition"] = definition_payload(self.definition, mode)
+        return dumped
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        """Keep the model's schema, not the serializer's `dict` return annotation."""
+        plain = {k: v for k, v in core_schema.items() if k != "serialization"}
+        return handler(cast("CoreSchema", plain))
 
 
 class ReportRefPart(BaseModel):

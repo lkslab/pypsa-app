@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
+    ChartLint,
     ChartPayload,
     SankeyChart,
     SankeyData,
@@ -20,8 +21,10 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
-from pypsa_app.backend.services.charts.display_names import display_name
+from pypsa_app.backend.services.charts.lint import sankey_lint
+from pypsa_app.backend.services.charts.notes import carrier_ref
 from pypsa_app.backend.services.charts.quantity import format_quantity
+from pypsa_app.backend.services.charts.titles import default_title
 from recordstats import COMPONENTS, is_mass_unit, open_record
 
 if TYPE_CHECKING:
@@ -99,12 +102,12 @@ def break_cycles(
     merge by adding their values. Values equal to nine significant digits tie
     and ties go to the edge names, so float noise below that does not decide;
     the links and returns sort the same way. Nodes in `bus_carriers` are named
-    as bus carriers in the notes, the others as carriers.
+    as bus carriers in the notes, the others as carriers (tokens the client labels).
     """
     kept = list(edges)
 
     def shown(node: str) -> str:
-        return display_name(node, "bus_carrier" if node in bus_carriers else "carrier")
+        return carrier_ref(node, "bus_carrier" if node in bus_carriers else "carrier")
 
     returns: list[Edge] = []
     notes: list[str] = []
@@ -271,7 +274,7 @@ class SankeySource:
         notes: list[str] = []
         if mass:
             listed = ", ".join(
-                f"{display_name(c, 'bus_carrier')} ({u})"
+                f"{carrier_ref(c, 'bus_carrier')} ({u})"
                 for c, u in sorted(mass.items())
             )
             notes.append(f"mass carriers left out, not energy: {listed}")
@@ -312,6 +315,17 @@ class SankeySource:
             notes=[*notes, *loop_notes],
             carriers=carrier_styles(records, {value for _, value in keys.values()}),
         )
+
+    def title(self, definition: SankeyChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: SankeyChart, payload: ChartPayload) -> ChartLint:  # noqa: ARG002
+        """What the payload draws, counted as its kind."""
+        return sankey_lint(payload)
+
+    def check(self, definition: SankeyChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = SankeySource()

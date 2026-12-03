@@ -13,12 +13,15 @@ from typing import TYPE_CHECKING, Final
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     CapacityMapChart,
+    ChartLint,
     ChartPayload,
     GeoData,
     GeoPie,
     PieSlice,
 )
 from pypsa_app.backend.services.charts.carriers import carrier_styles
+from pypsa_app.backend.services.charts.lint import geo_lint
+from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.services.map.carriers import resolve_bus_carrier
 from pypsa_app.backend.services.map.catalog import BRANCH_COMPONENTS, statistic_query
 from recordstats import open_record
@@ -126,6 +129,17 @@ class CapacityMapSource:
             notes=notes,
             carriers=carrier_styles(records, slices),
         )
+
+    def title(self, definition: CapacityMapChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: CapacityMapChart, payload: ChartPayload) -> ChartLint:  # noqa: ARG002
+        """What the payload draws, counted as its kind."""
+        return geo_lint(payload)
+
+    def check(self, definition: CapacityMapChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = CapacityMapSource()

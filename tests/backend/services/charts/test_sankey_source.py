@@ -189,7 +189,7 @@ def test_cycle_returns_the_weakest_edge_and_keeps_every_flow() -> None:
     assert not any("back to" in e.target for e in [*kept, *returns])
     assert sum(e.value for e in [*kept, *returns]) == sum(e.value for e in edges)
     assert len(notes) == 1
-    assert "C -> A" in notes[0]
+    assert "{carrier:c} -> {carrier:a}" in notes[0]
     assert notes[0].endswith(", drawn as a return pipe below the diagram")
 
 
@@ -229,8 +229,8 @@ def test_loop_note_amount_is_compact() -> None:
 def test_loop_note_names_bus_carriers_as_bus_carriers() -> None:
     edges = [Edge("AC", "b", 2.0, "x"), Edge("b", "AC", 1.0, "x")]
     _kept, _returns, notes = break_cycles(edges, "MWh", frozenset({"AC"}))
-    assert "Electricity" in notes[0]
-    assert "AC" not in notes[0]
+    assert "{bus_carrier:AC}" in notes[0]
+    assert "{carrier:b}" in notes[0]
 
 
 def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:

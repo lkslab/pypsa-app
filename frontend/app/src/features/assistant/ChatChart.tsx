@@ -10,7 +10,12 @@ import { useContext, useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import type { ECharts } from "@/components/chart"
-import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, ChartView } from "@/features/charts"
+import {
+  CHART_PILL_HOVER_REVEAL_CLASSES,
+  ChartPill,
+  ChartView,
+  chartDirective,
+} from "@/features/charts"
 import type { ChartPart, ChartRenderResponse } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
 import { MapActions } from "@/features/map"
@@ -25,8 +30,9 @@ export function ChatChart({ part }: { part: ChartPart }) {
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(resetTimer.current), [])
 
+  const directive = chartDirective(part.definition)
   const copyDirective = async () => {
-    if (await copyToClipboard(part.directive, null)) {
+    if (await copyToClipboard(directive, null)) {
       setCopied(true)
       clearTimeout(resetTimer.current)
       resetTimer.current = setTimeout(() => setCopied(false), 1500)
@@ -59,7 +65,7 @@ export function ChatChart({ part }: { part: ChartPart }) {
               >
                 {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
               </IconButton>
-              {projectId && <AddToReportMenu projectId={projectId} block={part.directive} />}
+              {projectId && <AddToReportMenu projectId={projectId} block={directive} />}
             </>
           ),
         }}

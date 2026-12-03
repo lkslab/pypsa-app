@@ -1,6 +1,7 @@
 /**
  * A chart node's attrs read as a definition and a frame, mirroring the backend's `chart_directive`.
  */
+import { formatLeafLine } from "@/lib/directive"
 import type { ChartDefinition } from "@/lib/api/types"
 
 /** The editorial attrs around a chart; none is part of what is drawn. */
@@ -87,4 +88,31 @@ export function definitionFromAttrs(attrs: Record<string, string | null | undefi
     ...(marks ? { marks } : {}),
   } as ChartDefinition
   return { definition, problem: null, frame }
+}
+
+/**
+ * The canonical `::chart{...}` line that draws `definition`, the mirror of the backend's `chart_directive`.
+ * `networks` (`files` on a file-bound variant), `query` and `marks` are compact JSON.
+ */
+export function chartDirective(definition: ChartDefinition, frame?: ChartFrameAttrs): string {
+  const d = definition as unknown as Record<string, unknown>
+  const has = (v: unknown) => (Array.isArray(v) ? v.length > 0 : Boolean(v))
+  const named: Record<string, string | undefined> = {
+    source: definition.source,
+    form: definition.form,
+  }
+  if (has(d.files)) named.files = JSON.stringify(d.files)
+  else named.networks = JSON.stringify(d.networks ?? [])
+  const query = (d.query ?? {}) as Record<string, unknown>
+  if (Object.keys(query).length) named.query = JSON.stringify(query)
+  if (d.facet) named.facet = String(d.facet)
+  if (d.fold) named.fold = String(d.fold)
+  if (d.marks != null) named.marks = JSON.stringify(d.marks)
+  for (const key of FRAME_KEYS) if (frame?.[key]) named[key] = frame[key]
+  const attrs: Record<string, string> = {}
+  for (const key of CHART_ATTRS) {
+    const value = named[key]
+    if (value) attrs[key] = value
+  }
+  return formatLeafLine("chart", attrs)
 }

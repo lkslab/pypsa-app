@@ -4,10 +4,12 @@ the data kind each source draws.
 
 from __future__ import annotations
 
+import inspect
 import json
 from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
+from pydantic import ValidationError
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
@@ -16,7 +18,7 @@ from pypsa_app.backend.schemas.charts import (
     AttributeChart,
     ChartPayload,
     CompareChart,
-    DispatchData,
+    Encoding,
     FormRule,
     GeometryData,
     GridData,
@@ -34,10 +36,13 @@ from pypsa_app.backend.services.charts.definition import (
     parse_definition,
     source_of,
 )
-from pypsa_app.backend.services.charts.registry import render_definition
+from pypsa_app.backend.services.charts.registry import (
+    lint_of,
+    render_definition,
+    title_of,
+)
 from pypsa_app.backend.services.charts.render import (
     cache_dump,
-    chart_lint,
     chart_response,
 )
 from pypsa_app.backend.services.charts.titles import default_title
@@ -289,21 +294,25 @@ def test_a_facet_on_a_non_faceting_form_names_the_faceting_forms() -> None:
     with pytest.raises(UnprocessableError) as raised:
         _parse("statistics", "heatmap", CAPACITY, ["a"], "network")
     assert raised.value.detail == (
-        "source 'statistics' form 'heatmap' draws no facets; facets work on "
-        "statistics's forms ['bar', 'stacked_bar', 'line', 'area', 'duration_curve']"
+        "invalid chart definition: source 'statistics' form 'heatmap' draws no "
+        "facets; facets work on statistics's forms "
+        "['bar', 'stacked_bar', 'line', 'area', 'duration_curve']"
     )
 
 
-def test_the_facet_rules_run_on_a_validated_definition() -> None:
-    definition = StatisticsChart(
-        source="statistics",
-        form="heatmap",
-        query=StatisticsParams(metric="prices"),
-        networks=["a"],
-        facet="carrier",
-    )
-    with pytest.raises(UnprocessableError, match=r"form 'heatmap' draws no facets"):
-        parse_definition(definition)
+def test_the_form_rules_refuse_at_construction() -> None:
+    with pytest.raises(ValidationError, match=r"form 'heatmap' draws no facets"):
+        StatisticsChart(
+            source="statistics",
+            form="heatmap",
+            query=StatisticsParams(metric="prices"),
+            networks=["a"],
+            facet="carrier",
+        )
+
+
+def test_parse_definition_holds_no_isinstance() -> None:
+    assert "isinstance(" not in inspect.getsource(parse_definition)
 
 
 def test_a_facet_on_attribute_is_an_unknown_field() -> None:
@@ -364,7 +373,7 @@ def test_the_lint_carries_panels_facet_and_the_note(
     payload = render_definition(
         definition, bound_over("records", dict(zip(f.networks, f.records, strict=True)))
     )
-    lint = chart_lint(definition, payload)
+    lint = lint_of(definition, payload)
     assert (lint.x, lint.series, lint.facet, lint.panels) == (
         "carrier",
         None,
@@ -381,7 +390,7 @@ def test_the_lint_carries_panels_facet_and_the_note(
     assert lint.unit == payload.unit
 
     plain = _parse("statistics", "bar", CAPACITY, [f.networks[0]])
-    plain_lint = chart_lint(
+    plain_lint = lint_of(
         plain,
         render_definition(plain, bound_over("records", {f.networks[0]: f.records[0]})),
     )
@@ -402,7 +411,7 @@ def test_the_compare_lint_counts_facet_panels(stats_fixtures: FixtureStore) -> N
     payload = render_definition(
         definition, bound_over("records", dict(zip(f.networks, f.records, strict=True)))
     )
-    lint = chart_lint(definition, payload)
+    lint = lint_of(definition, payload)
     assert isinstance(payload.data, TableData)
     assert lint.facet == "carrier"
     assert lint.panels == len(
@@ -444,7 +453,7 @@ def test_default_titles(source: str, form: str | None, query: dict, title: str) 
     definition = _parse(
         source, form, query, ["a", "b"] if source == "compare" else ["a"]
     )
-    assert default_title(definition) == title
+    assert title_of(definition) == title
 
 
 _TABLE_COLUMNS = {
@@ -452,6 +461,8 @@ _TABLE_COLUMNS = {
     ("attribute", "bar"): ["member", "value"],
     ("attribute", "line"): ["step", "value"],
     ("attribute", "heatmap"): ["step", "member", "value"],
+    ("dispatch", "storage"): ["snapshot", "series", "value"],
+    ("dispatch", "generator"): ["snapshot", "series", "value"],
 }
 _KINDS = {
     "statistics": "table",
@@ -461,7 +472,7 @@ _KINDS = {
     "conversion_graph": "graph",
     "capacity_map": "geo",
     "compare": "table",
-    "dispatch": "dispatch",
+    "dispatch": "table",
 }
 
 
@@ -638,8 +649,12 @@ def test_the_lint_counts_grid_cells_and_geometry_features() -> None:
         factor=1,
         bbox=(0, 0, 1, 1),
     )
-    lint = chart_lint(parse_definition(GRID), ChartPayload(data=grid, unit="K"))
+    lint = lint_of(parse_definition(GRID), ChartPayload(data=grid, unit="K"))
     assert (lint.series_count, lint.points, lint.unit) == (1, 3, "K")
+
+    tokens = ["mass carriers left out: {bus_carrier:co2} (t), {carrier:H2 pipeline}"]
+    lint = lint_of(parse_definition(GRID), ChartPayload(data=grid, notes=tokens))
+    assert lint.notes == ["mass carriers left out: co2 (t), H2 pipeline"]
 
     def feature(kind: str) -> dict[str, Any]:
         return {"type": "Feature", "geometry": None, "properties": {"kind": kind}}
@@ -654,15 +669,15 @@ def test_the_lint_counts_grid_cells_and_geometry_features() -> None:
     )
     raw = {"source": "geometry", "form": "points", "files": ["a.geojson"]}
     definition = parse_definition({**raw, "query": {"category": "kind"}})
-    lint = chart_lint(definition, ChartPayload(data=geometry))
+    lint = lint_of(definition, ChartPayload(data=geometry))
     assert (lint.series_count, lint.points) == (2, 3)
     plain = geometry.model_copy(update={"category": None})
-    lint = chart_lint(definition, ChartPayload(data=plain))
+    lint = lint_of(definition, ChartPayload(data=plain))
     assert (lint.series_count, lint.points) == (1, 3)
     bare = geometry.model_copy(
         update={"features": [{"type": "Feature", "geometry": None, "properties": None}]}
     )
-    lint = chart_lint(definition, ChartPayload(data=bare))
+    lint = lint_of(definition, ChartPayload(data=bare))
     assert (lint.series_count, lint.points) == (1, 1)
 
 
@@ -720,7 +735,8 @@ def test_layout_on_the_generator_form_is_refused() -> None:
     with pytest.raises(UnprocessableError) as err:
         parse_definition(_dispatch("generator", layout="single"))
     assert str(err.value) == (
-        "form 'generator' takes no layout; layout works on the forms ['storage']"
+        "invalid chart definition: form 'generator' takes no layout; layout "
+        "works on the forms ['storage']"
     )
     assert parse_definition(_dispatch("storage", layout="single")).query.layout
 
@@ -732,36 +748,15 @@ def test_dispatch_takes_one_network_and_known_query_keys() -> None:
         parse_definition(_dispatch("storage", period="2030"))
 
 
-@pytest.mark.parametrize(
-    ("form", "layout", "series", "panels"),
-    [
-        ("storage", None, "power, state of charge", 2),
-        ("storage", "stacked", "power, state of charge", 2),
-        ("storage", "single", "power, state of charge", 1),
-        ("generator", None, "output", 1),
-    ],
-)
-def test_the_dispatch_lint(
-    form: str, layout: str | None, series: str, panels: int
-) -> None:
-    query = {} if layout is None else {"layout": layout}
-    definition = parse_definition(_dispatch(form, **query))
-    data = DispatchData(
-        form=form,  # type: ignore[arg-type]
-        layout=layout or "stacked",  # type: ignore[arg-type]
-        carrier="battery",
-        snapshots=["2030-01-01T00:00:00", "2030-01-01T01:00:00", "2030-01-01T02:00:00"],
-        discharge=[1.0, None, 0.0],
-        charge=[0.0, -1.0, None],
-        output=[1.0, 2.0, 3.0],
-        state_of_charge=None,
-        power_capacity=None,
-        energy_capacity=None,
-        power_unit="MW",
-        energy_unit=None,
+def test_the_dispatch_lint_counts_it_as_a_table() -> None:
+    definition = parse_definition(_dispatch("storage"))
+    stamps = ["2030-01-01T00:00:00", "2030-01-01T01:00:00"]
+    data = TableData(
+        columns=["snapshot", "series", "value"],
+        rows=[[t, name, 1.0] for t in stamps for name in ("Discharge", "Charge")],
+        encoding=Encoding(x="snapshot", series="series", time=True),
     )
-    lint = chart_lint(definition, ChartPayload(data=data, unit="MW"))
-    assert lint.series == series
-    assert lint.series_count == len(series.split(", "))
-    assert lint.points == 3
-    assert lint.panels == panels
+    lint = lint_of(definition, ChartPayload(data=data, unit="MW"))
+    assert (lint.x, lint.series, lint.series_count) == ("snapshot", "series", 2)
+    assert lint.points == 4
+    assert lint.panels == 1

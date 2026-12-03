@@ -92,7 +92,7 @@ def _call(call_id: str = "c1", **fields: Any) -> NewPart:
     )
 
 
-def _chart(directive: str = "::chart{a}", title: str = "Capacity") -> ChartPart:
+def _chart(title: str = "Capacity", networks: tuple[str, ...] = ("n1",)) -> ChartPart:
     return ChartPart.model_validate(
         {
             "type": "chart",
@@ -101,10 +101,9 @@ def _chart(directive: str = "::chart{a}", title: str = "Capacity") -> ChartPart:
                 "source": "statistics",
                 "form": "bar",
                 "query": {"metric": "optimal_capacity"},
-                "networks": ["n1"],
+                "networks": list(networks),
             },
             "title": title,
-            "directive": directive,
         }
     )
 
@@ -219,7 +218,7 @@ def test_place_is_the_identity_rule() -> None:
 
     assert place(parts, _chart(title="Again")) == 0
     assert place(parts, _ref("Renamed")) == 1
-    assert place(parts, _chart("::chart{b}")) == 3
+    assert place(parts, _chart(networks=("n2",))) == 3
     assert place(parts, TextPart(type="text", text="y")) == 3
 
 
@@ -268,7 +267,7 @@ async def test_a_part_after_text_starts_a_new_text_part(
     await sink.aclose()
 
 
-async def test_a_second_chart_with_the_same_directive_replaces_in_place(
+async def test_a_second_chart_with_the_same_definition_replaces_in_place(
     turn: _Turn, sink: TurnSink, log: MemorySessionLog, engine_db: Session
 ) -> None:
     sink.put(NewPart(_chart()))

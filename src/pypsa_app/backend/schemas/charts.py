@@ -24,6 +24,7 @@ from pypsa_app.backend.schemas.chart_inputs import (
     normalized_path,
     refuse_duplicate_files,
 )
+from pypsa_app.backend.schemas.compare_rules import check_compare_rules
 from recordstats import Metric, SnapshotWindow, StatisticsParams
 
 MAX_NETWORKS = 8
@@ -56,7 +57,6 @@ __all__ = [
     "CostTreemapChart",
     "CostTreemapQuery",
     "DispatchChart",
-    "DispatchData",
     "DispatchQuery",
     "Encoding",
     "FormRule",
@@ -213,6 +213,25 @@ class DurationMarks(BaseModel):
     )
 
 
+def _refuse_off_form(
+    definition: "StatisticsChart | CompareChart | DispatchChart | TableChart",
+    knob: Literal["facets", "marks", "layout"],
+    name: str,
+) -> None:
+    """Raise `ValueError` when the form has no `knob`, naming the forms that do."""
+    if getattr(definition.FORMS[definition.form], knob):
+        return
+    allowed = [n for n, rule in definition.FORMS.items() if getattr(rule, knob)]
+    if knob == "facets":
+        msg = (
+            f"source {definition.source!r} form {definition.form!r} draws no "
+            f"facets; facets work on {definition.source}'s forms {allowed}"
+        )
+    else:
+        msg = f"form {definition.form!r} {name}; {knob} works on the forms {allowed}"
+    raise ValueError(msg)
+
+
 class StatisticsChart(BaseModel):
     """Any statistic, drawn as one of six cartesian forms over up to eight networks."""
 
@@ -272,6 +291,14 @@ class StatisticsChart(BaseModel):
         description="Mean line and threshold shares on a duration_curve; drawn "
         "by the frontend. Refused on other forms.",
     )
+
+    @model_validator(mode="after")
+    def _check_facet_and_marks(self) -> Self:
+        if self.facet is not None:
+            _refuse_off_form(self, "facets", "")
+        if self.marks is not None:
+            _refuse_off_form(self, "marks", "draws no marks")
+        return self
 
 
 Sector = Literal[
@@ -384,6 +411,13 @@ class CompareChart(BaseModel):
         "into one `Other`.",
     )
 
+    @model_validator(mode="after")
+    def _check_facet_and_compare_rules(self) -> Self:
+        if self.facet is not None:
+            _refuse_off_form(self, "facets", "")
+        check_compare_rules(self)
+        return self
+
 
 class AttributeChart(BaseModel):
     """A component attribute of one network, over its members or over time."""
@@ -441,6 +475,12 @@ class DispatchChart(BaseModel):
     form: Literal["storage", "generator"] = "storage"
     query: DispatchQuery
     networks: list[str] = Field(min_length=1, max_length=1)
+
+    @model_validator(mode="after")
+    def _check_layout(self) -> Self:
+        if self.query.layout is not None:
+            _refuse_off_form(self, "layout", "takes no layout")
+        return self
 
 
 class SankeyChart(BaseModel):
@@ -634,6 +674,12 @@ class TableChart(BaseModel):
         description="Split into small multiples, one panel per value of a column.",
     )
 
+    @model_validator(mode="after")
+    def _check_facet(self) -> Self:
+        if self.facet is not None:
+            _refuse_off_form(self, "facets", "")
+        return self
+
 
 # The `type` statement gives the union one `ChartDefinition` component.
 type ChartDefinition = Annotated[
@@ -688,15 +734,40 @@ class CarrierStyle(BaseModel):
     nice_name: str | None = None
 
 
+class SeriesSpec(BaseModel):
+    """One series' axis, unit and colouring carrier."""
+
+    axis: Literal["primary", "secondary"] = "primary"
+    unit: str | None = None
+    carrier: str | None = None
+
+
+class ReferenceLine(BaseModel):
+    """A horizontal line on a table chart, `"mean"` computed by the client."""
+
+    value: float | Literal["mean"]
+    axis: Literal["primary", "secondary"] = "primary"
+    label: str | None = None
+    share: Literal["above", "below"] | None = None
+    series: str | None = None
+
+
 class Encoding(BaseModel):
     """Which table column sits on x, which splits series, whether x is time, and
     which column splits the chart into panels.
+
+    `series_specs` is keyed by series value, `reference_lines` draws on the
+    plot, and `layout` "stacked" puts primary-axis series in an upper grid and
+    secondary-axis series in a lower one sharing x.
     """
 
     x: str | None = None
     series: str | None = None
     time: bool = False
     facet: str | None = None
+    series_specs: dict[str, SeriesSpec] = Field(default_factory=dict)
+    reference_lines: list[ReferenceLine] = Field(default_factory=list)
+    layout: Literal["overlay", "stacked"] = "overlay"
 
 
 class TableData(BaseModel):
@@ -819,34 +890,6 @@ class GeoPie(BaseModel):
     slices: list[PieSlice]
 
 
-class DispatchData(BaseModel):
-    """Dispatch of one carrier in columns as long as `snapshots`, non-finite values
-    `null`; the other form's columns are `[]`.
-    """
-
-    kind: Literal["dispatch"] = "dispatch"
-    form: Literal["storage", "generator"]
-    layout: Literal["stacked", "single"]
-    carrier: str
-    snapshots: list[str] = Field(description="ISO timestamps.")
-    discharge: list[float | None] = Field(
-        description="Storage: supply per snapshot, >= 0."
-    )
-    charge: list[float | None] = Field(
-        description="Storage: withdrawal per snapshot, <= 0."
-    )
-    output: list[float | None] = Field(description="Generator: supply per snapshot.")
-    state_of_charge: list[float | None] | None = None
-    power_capacity: float | None = Field(
-        default=None, description="MW; storage, StorageUnit only."
-    )
-    energy_capacity: float | None = Field(
-        default=None, description="MWh; storage only."
-    )
-    power_unit: str
-    energy_unit: str | None = None
-
-
 class GeoData(BaseModel):
     """Pies on a map; the client picks the outline under them from the pies' bounds."""
 
@@ -855,14 +898,7 @@ class GeoData(BaseModel):
 
 
 type ChartData = Annotated[
-    TableData
-    | SankeyData
-    | TreeData
-    | GraphData
-    | GeoData
-    | GridData
-    | GeometryData
-    | DispatchData,
+    TableData | SankeyData | TreeData | GraphData | GeoData | GridData | GeometryData,
     Discriminator("kind"),
 ]
 

@@ -10,7 +10,10 @@
   ],
   "encoding": {
    "facet": null,
+   "layout": "overlay",
+   "reference_lines": [],
    "series": "sector",
+   "series_specs": {},
    "time": false,
    "x": "network"
   },

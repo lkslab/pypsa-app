@@ -24,6 +24,7 @@ __all__ = [
     "TIME_COLUMNS",
     "VALUE",
     "assign_encoding",
+    "check_facet_column",
     "fold_series",
     "table_data",
     "zero_noise",
@@ -35,6 +36,16 @@ TIME_COLUMNS = ("snapshot", "step")
 _STRUCTURAL = ("network", "period", "scenario")
 VALUE = "value"
 _NOISE_RELATIVE = 1e-9
+
+
+def check_facet_column(facet: str | None) -> None:
+    """Refuse a facet that is the measured number or a time column."""
+    if facet == VALUE:
+        msg = f"facet {facet!r} is the measured number, not a dimension to split by"
+        raise UnprocessableError(msg)
+    if facet in TIME_COLUMNS:
+        msg = f"facet {facet!r} is a time column; chart time on x instead"
+        raise UnprocessableError(msg)
 
 
 def assign_encoding(
