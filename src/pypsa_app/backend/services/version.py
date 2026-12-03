@@ -16,6 +16,7 @@ from pypsa_app.backend.services.access.policy import is_admin
 from pypsa_app.backend.services.accounts.auth import login_capable_user_exists
 from pypsa_app.backend.services.accounts.password_login import password_login_enabled
 from pypsa_app.backend.services.llm import agent_capability
+from pypsa_app.backend.services.runs.exec_host import in_process_pixi_missing
 from pypsa_app.backend.settings import settings
 
 
@@ -84,6 +85,7 @@ def version_response(db: Session, user: User | None = None) -> VersionResponse:
         local_files=settings.local_files_enabled,
         feedback_inbox=settings.feedback_inbox_enabled,
         model_management=_model_management(user),
+        pixi_available=not in_process_pixi_missing(settings),
         map_style_url=settings.map_style_url,
         map_style_url_dark=settings.map_style_url_dark,
     )

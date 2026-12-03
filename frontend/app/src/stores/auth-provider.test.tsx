@@ -218,11 +218,24 @@ describe("AuthProvider capabilities", () => {
 
 describe("AuthProvider server capabilities", () => {
   function Flags() {
-    const { authEnabled, localFiles, feedbackInbox, modelManagement, canConfigureModels } =
-      useAuth()
+    const {
+      authEnabled,
+      localFiles,
+      feedbackInbox,
+      modelManagement,
+      canConfigureModels,
+      pixiAvailable,
+    } = useAuth()
     return (
       <span data-testid="flags">
-        {[authEnabled, localFiles, feedbackInbox, modelManagement, canConfigureModels]
+        {[
+          authEnabled,
+          localFiles,
+          feedbackInbox,
+          modelManagement,
+          canConfigureModels,
+          pixiAvailable,
+        ]
           .map(String)
           .join(":")}
       </span>
@@ -238,18 +251,19 @@ describe("AuthProvider server capabilities", () => {
         local_files: true,
         feedback_inbox: false,
         model_management: "settings_dialog",
+        pixi_available: false,
       },
       200,
     )
     renderApp(<Flags />, { stub: http })
-    await waitFor(() => expect(flags()).toBe("false:true:false:settings_dialog:true"))
+    await waitFor(() => expect(flags()).toBe("false:true:false:settings_dialog:true:false"))
   })
 
   it("carries no capabilities when the payload omits them", async () => {
     http.route("/api/v1/version/", versionWith({ enabled: true, setup_required: false }), 200)
     http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     renderApp(<Flags />, { stub: http })
-    await waitFor(() => expect(flags()).toBe("true:false:false:null:false"))
+    await waitFor(() => expect(flags()).toBe("true:false:false:null:false:true"))
   })
 })
 

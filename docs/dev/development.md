@@ -1,6 +1,21 @@
 # Development
 
-Recipes: packaging, migrations, configuration, the frontend gates.
+Recipes: the developer loop, packaging, migrations, configuration, the frontend gates.
+
+## Developer loop
+
+`make local` is the loop for assistant and context work. It runs the app in local mode with
+`--reload` on SQLite, plus the vite dev server, with no Docker. Open
+[`http://localhost:5173`](http://localhost:5173), where vite proxies `/api` to the app on
+`127.0.0.1:8000`. Backend edits under `src` restart the app and frontend edits hot-reload. Ctrl-C
+stops both.
+
+State lives in the gitignored `.local-data/` (`LOCAL_DATA_DIR=<dir> make local` picks another one),
+apart from the compose stack's `data/`. Delete the directory to start from an empty database. The
+env surface is the settings whose Mode column in [configuration.md](../configuration.md) reads
+`both` or `local`, read from the environment or the root `.env`.
+
+`make dev` is the compose stack (Postgres, Redis, worker, exec host) for server-mode work.
 
 ## Pinned trees and packaging
 

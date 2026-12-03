@@ -47,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localFiles: version?.local_files ?? false,
     feedbackInbox: version?.feedback_inbox ?? false,
     modelManagement,
+    pixiAvailable: version?.pixi_available ?? true,
     user,
     version: version ?? null,
     runsEnabled: version?.runs_enabled ?? false,

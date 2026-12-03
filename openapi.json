@@ -11229,6 +11229,10 @@
       ],
       "title": "Model Management"
      },
+     "pixi_available": {
+      "title": "Pixi Available",
+      "type": "boolean"
+     },
      "pypsa_version": {
       "title": "Pypsa Version",
       "type": "string"
@@ -11258,6 +11262,7 @@
      "local_files",
      "feedback_inbox",
      "model_management",
+     "pixi_available",
      "map_style_url",
      "map_style_url_dark"
     ],

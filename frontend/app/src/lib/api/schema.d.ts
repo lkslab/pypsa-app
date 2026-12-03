@@ -6425,6 +6425,8 @@ export interface components {
             mode: "local" | "server";
             /** Model Management */
             model_management: ("admin_page" | "settings_dialog") | null;
+            /** Pixi Available */
+            pixi_available: boolean;
             /** Pypsa Version */
             pypsa_version: string;
             /** Runs Enabled */

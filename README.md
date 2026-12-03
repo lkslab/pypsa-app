@@ -51,6 +51,10 @@ reads env vars or a `.env` file (`--data-dir` overrides `DATA_DIR`); the Mode co
 [docs/configuration.md](docs/configuration.md) lists which settings apply, and a server-only one is
 refused. The data directory and database are private to your user (0700 and 0600).
 
+Contributors working on the assistant or project context run `make local` instead: the same local
+mode with reload and the vite dev server, no Docker. See
+[docs/dev/development.md](docs/dev/development.md#developer-loop).
+
 ## Documentation
 
 - [docs/assistant.md](docs/assistant.md): what the assistant does, model choice, tracing and configuration.
