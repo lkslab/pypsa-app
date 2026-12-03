@@ -65,14 +65,19 @@ function basemapStyle(choice: Basemap, urls: StyleUrls, ground: string): Basemap
   )
 }
 
-/** The app's ground colour as an rgb() maplibre parses, since a raw custom property reads back as oklch source text. */
+/** The ground colour as rgb(), since maplibre rejects the style over the oklch() Chrome keeps. */
 function resolveThemeColor(varName: string): string {
   const probe = document.createElement("div")
   probe.style.backgroundColor = `var(${varName})`
   document.body.appendChild(probe)
   const color = getComputedStyle(probe).backgroundColor
   probe.remove()
-  return color
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+  if (!ctx) return color
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+  return `rgba(${r}, ${g}, ${b}, ${a / 255})`
 }
 
 /** The style the current basemap choice loads, re-resolved when the pick, the theme or the URLs change. */

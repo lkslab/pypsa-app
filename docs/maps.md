@@ -1,7 +1,8 @@
 # Maps
 
 Three surfaces draw a map: the network tab's Map section, the project's Map tab and the "Open on
-map" dialog. They share one look, one hover card style and one basemap pick.
+map" dialog. They share one look, one hover card style and one basemap pick. The figures that go on the map are
+charts: see [charts.md](charts.md).
 
 ## The network's Map section
 
@@ -34,7 +35,7 @@ The Map tab stacks input layers, grids and geometries, over the basemap. It star
 
 ### Add to map
 
-"Add to map" sits on the pill of a grid or geometry figure in a chat message, on a run's Inputs
+"Add to map" sits on the pill of a grid, geometry or capacity-map figure in a chat message, on a run's Inputs
 board and on a report chart. It places the figure on the project's map; pressed again it takes the
 figure off. The first add opens the Map tab in the background. Only project editors can add or
 remove layers; for viewers the button is disabled.

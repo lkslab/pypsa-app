@@ -112,6 +112,10 @@ vi.mock("@deck.gl/mapbox", () => {
   return { MapboxOverlay: FakeMapboxOverlay }
 })
 
+// Silences jsdom's "Not implemented" log on canvas getContext.
+HTMLCanvasElement.prototype.getContext = (() =>
+  null) as typeof HTMLCanvasElement.prototype.getContext
+
 // Toasts are recorded, not rendered; assert on them with `toasts()` from the harness.
 vi.mock("sonner", async () => {
   const { recordToast } = await import("./toast-spy")

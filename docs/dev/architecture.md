@@ -2,6 +2,8 @@
 
 Generated from module docstrings and feature-barrel comments; regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`.
 
+The chart pipeline end to end: [charts.md](charts.md).
+
 ## Import contracts
 
 ### backend-layers

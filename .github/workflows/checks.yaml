@@ -410,6 +410,10 @@ jobs:
       if: ${{ !cancelled() && steps.stack.outcome == 'success' && matrix.stack == 'fakellm' }}
       run: make test-e2e
 
+    - name: Run map scenes
+      if: ${{ !cancelled() && steps.stack.outcome == 'success' && matrix.stack == 'fakellm' }}
+      run: make test-e2e-maps
+
     # REQUIRE_* turns those tests' skip into a failure, so a leg can't go green skipped.
     - name: Run integration suite
       if: ${{ !cancelled() && steps.stack.outcome == 'success' }}

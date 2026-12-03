@@ -46,6 +46,19 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
     {
+      // Pixel baselines, run only in the pinned container of `make test-e2e-maps`.
+      name: "maps",
+      testMatch: /maps\/.*\.spec\.ts$/,
+      dependencies: ["setup"],
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: STORAGE_STATE,
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
+        launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+      },
+    },
+    {
       name: "screenshots",
       testMatch: /screenshots\/.*\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },

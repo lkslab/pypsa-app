@@ -53,7 +53,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-stack-up test-stack-down test-stack-logs test-integration dev local deps check check-compose compose-config migration down logs guest-image slurm-fixture chart-gallery bench
+.PHONY: sync lint typecheck test test-slow test-scale test-frontend test-e2e test-e2e-maps test-stack-up test-stack-down test-stack-logs test-integration dev local deps check check-compose compose-config migration down logs guest-image slurm-fixture chart-gallery bench
 
 .NOTPARALLEL:
 
@@ -198,4 +198,18 @@ test-integration:
 
 # No `--with-deps` (needs sudo), CI installs the OS libraries itself.
 test-e2e:
-	cd e2e && { [ -d node_modules ] || npm ci; } && npm run typecheck && npx playwright install chromium && npx playwright test
+	cd e2e && { [ -d node_modules ] || npm ci; } && npm run typecheck && npx playwright install chromium && npx playwright test --project=chromium
+
+# Map pixel scenes in the pinned Playwright image, forced to amd64 so arm64 baselines match CI.
+# `npm ci` runs on a tmpfs so the host's e2e/node_modules keeps its own binaries.
+MAPS_PLATFORM ?= linux/amd64
+PLAYWRIGHT_VERSION = $(shell sed -n '/"node_modules\/@playwright\/test"/,/"version"/s/.*"version": "\(.*\)",/\1/p' e2e/package-lock.json)
+ifeq ($(shell uname -s),Darwin)
+MAPS_NET = -e PYPSA_APP_E2E_URL=$${PYPSA_APP_E2E_URL:-http://host.docker.internal:8000}
+else
+MAPS_NET = --network host
+endif
+test-e2e-maps:
+	docker run --rm --platform $(MAPS_PLATFORM) --user $$(id -u):$$(id -g) -e HOME=/tmp $(MAPS_NET) \
+		-v $(CURDIR):/work --tmpfs /work/e2e/node_modules:exec,uid=$$(id -u),gid=$$(id -g) -w /work/e2e mcr.microsoft.com/playwright:v$(PLAYWRIGHT_VERSION)-noble \
+		sh -c "npm ci && npx playwright test --project=maps $(MAPS_ARGS)"

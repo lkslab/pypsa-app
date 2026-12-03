@@ -12,72 +12,9 @@
  * calls ride the same session the page does.
  */
 import { randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
-import path from "node:path"
-import { expect, test, type APIRequestContext } from "@playwright/test"
+import { expect, test } from "@playwright/test"
 
-/** Committed by `e2e/fixtures/make_network.py`. A few buses, a few snapshots. */
-const FIXTURE = path.join(__dirname, "..", "fixtures", "network.nc")
-
-/** The import reads the file and extracts its metadata, so seconds, not minutes. */
-const IMPORT_TIMEOUT_MS = 120_000
-const POLL_INTERVAL_MS = 1_000
-
-/** The subset of a network listing entry this journey reads. */
-interface NetworkEntry {
-  path: string
-  state: string
-  name: string
-  error?: string | null
-}
-
-/**
- * Upload the fixture into `projectId` under a unique file name and wait for it
- * to be a ready record, returning its listing entry.
- *
- * The record lands at `networks/<stem>.record`, and the unique stem keeps re-runs
- * on a shared stack apart.
- */
-async function importFixtureNetwork(
-  request: APIRequestContext,
-  projectId: string,
-  stem: string,
-): Promise<NetworkEntry> {
-  const upload = await request.post(`/api/v1/projects/${projectId}/networks/upload`, {
-    multipart: {
-      // The route gates on the extension (.nc/.h5/.xlsx) before it reads a byte.
-      file: {
-        name: `${stem}.nc`,
-        mimeType: "application/x-netcdf",
-        buffer: readFileSync(FIXTURE),
-      },
-    },
-  })
-  expect(upload.status(), await upload.text()).toBe(202)
-  // Filtered on this run's own record path, never counted or tested for emptiness.
-  const recordPath = `networks/${stem}.record`
-  const uploadPath = `networks/${stem}.nc`
-  let entry: NetworkEntry | undefined
-  await expect
-    .poll(
-      async () => {
-        const response = await request.get(`/api/v1/projects/${projectId}/networks`)
-        expect(response.status(), await response.text()).toBe(200)
-        const { data } = (await response.json()) as { data: NetworkEntry[] }
-        entry = data.find((e) => e.path === recordPath)
-        // A failed conversion stays listed at the upload path, so polling to
-        // timeout would only waste the budget.
-        const failed = data.find((e) => e.path === uploadPath && e.state === "failed")
-        if (failed) {
-          throw new Error(`network conversion failed: ${failed.error ?? "no reason given"}`)
-        }
-        return entry?.state
-      },
-      { timeout: IMPORT_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
-    )
-    .toBe("ready")
-  return entry as NetworkEntry
-}
+import { importFixtureNetwork } from "../helpers/api"
 
 test("a network opens as a tab in its project", async ({ page, request }) => {
   // Unique names throughout, because the stack is shared and may already hold

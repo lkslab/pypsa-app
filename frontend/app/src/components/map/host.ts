@@ -47,6 +47,10 @@ export interface MapHost {
   multiPick: boolean
   /** Every deck pick within 2px of the point, topmost first; empty without an overlay. */
   pickAll(x: number, y: number): PickingInfo[]
+  /** False from a style or layer change until maplibre's next `idle`. */
+  idle: boolean
+  /** Mark the map busy until its next `idle`. */
+  awaitIdle(): void
   fit(): void
   flyTo(center: LngLat, zoom?: number): void
 }
@@ -76,6 +80,9 @@ export function useMapHost(args: {
   const [zoom, setZoom] = useState(0)
   const [view, setView] = useState<MapView | null>(null)
   const [beforeId, setBeforeId] = useState<string | null>(null)
+  const [idle, setIdle] = useState(false)
+  // Only the newest wait may report idle, so an older change cannot mark a pending newer one done.
+  const idleToken = useRef(0)
   const fitted = useRef(false)
   // Read by the once-per-map moveend listener.
   const firstFitWanted = useRef(firstFit)
@@ -132,7 +139,20 @@ export function useMapHost(args: {
       mapRef.current = null
       overlayRef.current = null
       setReady(false)
+      setIdle(false)
     }
+  }, [])
+
+  const awaitIdle = useCallback(() => {
+    const map = mapRef.current
+    if (!map) return
+    const token = ++idleToken.current
+    setIdle(false)
+    map.once("idle", () => {
+      if (token === idleToken.current) setIdle(true)
+    })
+    // A deck-only change repaints nothing in maplibre, so idle would never fire without this.
+    map.triggerRepaint()
   }, [])
 
   // Style changes (basemap pick, theme change while untouched) reload the
@@ -143,7 +163,8 @@ export function useMapHost(args: {
     setBeforeId(null)
     // A diffed update never fires style.load, which is the only place beforeId is resolved again.
     mapRef.current.setStyle(style, interleavedRef.current ? { diff: false } : undefined)
-  }, [ready, style])
+    awaitIdle()
+  }, [ready, style, awaitIdle])
 
   // Interleaved deck layers sit under the labels: the first symbol layer after the last geometry layer, so no
   // road or border paints over them (a dark style has water labels below its roads). `none` has no symbols.
@@ -161,6 +182,16 @@ export function useMapHost(args: {
       map.off("style.load", resolve)
     }
   }, [ready])
+
+  // The style's own load can follow the first idle, so each load starts a new wait.
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    const map = mapRef.current
+    map.on("style.load", awaitIdle)
+    return () => {
+      map.off("style.load", awaitIdle)
+    }
+  }, [ready, awaitIdle])
 
   useEffect(() => {
     if (!ready || !mapRef.current) return
@@ -271,6 +302,8 @@ export function useMapHost(args: {
     beforeId,
     multiPick: multiPickRef.current,
     pickAll,
+    idle,
+    awaitIdle,
     fit,
     flyTo,
   }

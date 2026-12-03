@@ -49,6 +49,8 @@ REGEN_NOTE = (
     "regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`."
 )
 
+CHARTS_NOTE = "The chart pipeline end to end: [charts.md](charts.md)."
+
 _BLOCK_COMMENT_RE = re.compile(r"\A/\*\*(.*?)\*/", re.DOTALL)
 _COMMENT_LINE_RE = re.compile(r"^\s*\*\s?")
 
@@ -256,7 +258,7 @@ def _contracts_section(root: Path) -> list[str]:
 
 
 def generate_architecture_docs(root: Path = ROOT) -> str:
-    lines = ["# Architecture", "", REGEN_NOTE, ""]
+    lines = ["# Architecture", "", REGEN_NOTE, "", CHARTS_NOTE, ""]
     lines += _contracts_section(root)
     lines += _rules_section(root)
     for py_root in PY_ROOTS:

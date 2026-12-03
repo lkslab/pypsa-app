@@ -60,6 +60,7 @@ mode with reload and the vite dev server, no Docker. See
 - [docs/assistant.md](docs/assistant.md): what the assistant does, model choice, tracing and configuration.
 - [docs/authorization.md](docs/authorization.md): project roles and the access policy.
 - [docs/backends.md](docs/backends.md): compute backends and `BACKENDS_FILE`.
+- [docs/charts.md](docs/charts.md): the chart forms, the pill actions and what the assistant can adjust.
 - [docs/configuration.md](docs/configuration.md): generated settings reference.
 - [docs/maps.md](docs/maps.md): the network map, the project Map tab, "Open on map" and the basemap.
 - [docs/runs.md](docs/runs.md): runtimes, the KVM overlay, the pixi store, capacity, creating runs via the API.

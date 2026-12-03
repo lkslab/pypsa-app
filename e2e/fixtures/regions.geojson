@@ -1,0 +1,69 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "north", "demand": 120 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.0, 52.9],
+            [14.5, 52.9],
+            [14.5, 54.6],
+            [8.0, 54.6],
+            [8.0, 52.9]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "east", "demand": 60 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [12.0, 50.5],
+            [14.5, 50.5],
+            [14.5, 52.9],
+            [12.0, 52.9],
+            [12.0, 50.5]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "west", "demand": 30 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.0, 50.5],
+            [12.0, 50.5],
+            [12.0, 52.9],
+            [8.0, 52.9],
+            [8.0, 50.5]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "south", "demand": 90 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.0, 47.3],
+            [14.5, 47.3],
+            [14.5, 50.5],
+            [8.0, 50.5],
+            [8.0, 47.3]
+          ]
+        ]
+      }
+    }
+  ]
+}
