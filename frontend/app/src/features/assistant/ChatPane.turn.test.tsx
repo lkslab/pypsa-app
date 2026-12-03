@@ -243,8 +243,8 @@ describe("ChatPane persisted turn states", () => {
   })
 
   describe("a provider refusal of the model settings", () => {
-    const REFUSAL = "status_code: 400, model_name: gpt-x, body: {'error': 'no such model'}"
-    const refusal = { kind: "provider" as const, message: REFUSAL, status: 400 }
+    const REFUSAL = "status_code: 404, model_name: gpt-x, body: {'error': 'no such model'}"
+    const refusal = { kind: "provider" as const, message: REFUSAL, status: 404 }
 
     const failTurn = async (modelManagement?: "admin_page") => {
       setup({

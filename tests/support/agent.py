@@ -159,6 +159,22 @@ EXEC_TOOLS = {
 }
 
 
+def exec_turn(**fields: Any) -> TurnInput:
+    """A `make_turn` with code execution on, pre-bundle, over a missing workdir."""
+    project_id = fields.setdefault("project_id", uuid.uuid4())
+    defaults: dict[str, Any] = {
+        "prompt": "run the workflow",
+        "exec": EXEC_CONFIG,
+        "project": ProjectDirInfo(
+            project_id=str(project_id),
+            workflow_url="http://repo",
+            workdir=f"/nonexistent/projects/{project_id}",
+            stage="pre-bundle",
+        ),
+    }
+    return make_turn(**(defaults | fields))
+
+
 def local_exec(
     config: ExecConfig = EXEC_CONFIG,
     *,

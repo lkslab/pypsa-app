@@ -62,9 +62,14 @@ def failure_message(e: Exception) -> str:
         return RATE_LIMITED
     if isinstance(e.body, dict):
         err = e.body.get("error")
-        found = err.get("message") if isinstance(err, dict) else e.body.get("message")
-        if isinstance(found, str) and found.strip():
-            return found.strip()[:MESSAGE_CAP]
+        fields = err if isinstance(err, dict) else e.body
+        said = [
+            text.strip()
+            for text in (fields.get("message"), fields.get("detail"))
+            if isinstance(text, str) and text.strip()
+        ]
+        if said:
+            return ": ".join(said)[:MESSAGE_CAP]
     return f"The model provider refused the request (HTTP {e.status_code})."
 
 
