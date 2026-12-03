@@ -5,6 +5,7 @@
 
 import asyncio
 import logging
+import shutil
 from typing import NamedTuple
 
 from pydantic import ValidationError
@@ -26,6 +27,7 @@ __all__ = [
     "ExecHostHealthProbe",
     "ExecHostMismatchError",
     "ExecHostProbe",
+    "in_process_pixi_missing",
     "probe_exec_host",
     "verify_exec_host_runtime",
 ]
@@ -103,6 +105,17 @@ def _exec_runtime_check(runtime: str, image_digest: str | None) -> Check:
     return healthy("disabled")
 
 
+def in_process_pixi_missing(settings: Settings) -> bool:
+    """Whether jobs run in this process but `PIXI_PATH` resolves to nothing.
+
+    Looked up on every call, so installing pixi while the app runs clears it.
+    A remote exec host brings its own pixi.
+    """
+    if not settings.exec_active or settings.exec_host_url:
+        return False
+    return shutil.which(settings.pixi_path) is None
+
+
 class ExecHostHealthProbe:
     """The exec host that runs jobs and tool calls.
 
@@ -114,6 +127,8 @@ class ExecHostHealthProbe:
     async def check(self) -> Check:
         settings = current()
         if not settings.exec_host_url:
+            if in_process_pixi_missing(settings):
+                return unhealthy(f"pixi not found (PIXI_PATH={settings.pixi_path})")
             return healthy("unsafe-process")
         probe = await probe_exec_host(settings, timeout=CLIENT_TIMEOUT)
         if not probe.reachable:

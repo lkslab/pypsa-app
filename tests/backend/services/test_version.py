@@ -1,5 +1,7 @@
 """`version_response`: the bootstrap payload on both modes."""
 
+from pathlib import Path
+
 import pypsa
 import pytest
 from sqlalchemy.orm import Session
@@ -7,6 +9,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.services.version import version_response
 from tests.support.agent_llm import seed_agent_models
+from tests.support.pixi import write_fake_pixi
 from tests.support.settings import settings_override
 
 
@@ -44,3 +47,11 @@ def test_server_mode_reports_auth_and_sharing_settings(db: Session) -> None:
     assert response.sharing.member_lookup is False
     assert response.agent == "ready"
     assert response.agent_models == ["m1"]
+
+
+def test_pixi_available_follows_pixi_path(db: Session, tmp_path: Path) -> None:
+    settings_override(mode="local", pixi_path=str(write_fake_pixi(tmp_path)))
+    assert version_response(db).pixi_available is True
+
+    settings_override(mode="local", pixi_path=str(tmp_path / "no-pixi"))
+    assert version_response(db).pixi_available is False

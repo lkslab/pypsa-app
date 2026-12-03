@@ -31,6 +31,8 @@ export interface AuthState {
   feedbackInbox: boolean
   /** Where the current user configures models, or null when they may not. */
   modelManagement: ModelManagement
+  /** Pixi resolves for in-process execution. True while `/version` loads. */
+  pixiAvailable: boolean
   user: UserResponse | null
   version: VersionResponse | null
   runsEnabled: boolean
@@ -62,6 +64,7 @@ export const AuthContext = createContext<AuthState>({
   localFiles: false,
   feedbackInbox: false,
   modelManagement: null,
+  pixiAvailable: true,
   user: null,
   version: null,
   runsEnabled: false,

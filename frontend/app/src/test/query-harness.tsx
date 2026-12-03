@@ -132,6 +132,7 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
   local_files: false,
   feedback_inbox: true,
   model_management: null,
+  pixi_available: true,
   auth: {
     enabled: true,
     registration_enabled: false,

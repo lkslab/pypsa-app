@@ -31,6 +31,7 @@ from pypsa_app.worker.tick import ReconcileProbe
 from tests.support.app import build
 from tests.support.app import build_authenticated as _build_authenticated
 from tests.support.fakes.probe import FakeProbe
+from tests.support.pixi import write_fake_pixi
 from tests.support.settings import settings_override
 from tests.support.worker import IdleWorker
 
@@ -257,8 +258,8 @@ class TestLocalSmoke:
     """Local mode, which has no postgres leg."""
 
     @pytest.fixture
-    def settings_overrides(self) -> dict[str, object]:
-        return {"mode": "local"}
+    def settings_overrides(self, tmp_path: Path) -> dict[str, object]:
+        return {"mode": "local", "pixi_path": str(write_fake_pixi(tmp_path))}
 
     def test_local_health_over_real_probes(self, engine_db) -> None:
         app = create_app(worker_factory=IdleWorker)

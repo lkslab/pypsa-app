@@ -21,6 +21,9 @@ import uvicorn
 
 VERSION = version("pypsa-app")
 
+# The `src` directory holding this package, the one tree `--reload` watches.
+SOURCE_ROOT = Path(__file__).resolve().parent.parent
+
 # Poll interval and give-up timeout before opening the browser.
 BROWSER_POLL_SECONDS = 0.25
 BROWSER_READY_TIMEOUT = 30.0
@@ -159,12 +162,15 @@ def serve(
         opener = threading.Thread(target=_open_when_ready, args=[url], daemon=True)
         opener.start()
 
+    # Watch only the source tree: workflow checkouts under the data dir carry
+    # their own .py files, and an edit there must not restart the server.
     uvicorn.run(
         "pypsa_app.backend.main:create_app",
         factory=True,
         host=host,
         port=port,
         reload=reload,
+        reload_dirs=[str(SOURCE_ROOT)] if reload else None,
     )
 
 

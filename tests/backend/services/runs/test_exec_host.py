@@ -1,5 +1,7 @@
 """The `services.runs.exec_host` probe and the boot-time runtime check."""
 
+from pathlib import Path
+
 import httpx
 import pytest
 import respx
@@ -13,6 +15,7 @@ from pypsa_app.backend.services.runs.exec_host import (
 )
 from pypsa_app.backend.settings import Settings
 from runner.models import HealthResponse
+from tests.support.pixi import write_fake_pixi
 from tests.support.settings import BUCKET_SETTINGS, settings_override
 
 EXEC_HOST_URL = "http://exec-host:8000"
@@ -268,10 +271,22 @@ async def test_health_probe_outcomes(
     assert result == check
 
 
-async def test_health_probe_without_exec_host_url_is_unsafe_process() -> None:
-    settings_override(mode="local")
+async def test_health_probe_without_exec_host_url_is_unsafe_process(
+    tmp_path: Path,
+) -> None:
+    settings_override(mode="local", pixi_path=str(write_fake_pixi(tmp_path)))
 
     assert await ExecHostHealthProbe().check() == {
         "status": "healthy",
         "detail": "unsafe-process",
+    }
+
+
+async def test_health_probe_without_pixi_is_unhealthy(tmp_path: Path) -> None:
+    missing = str(tmp_path / "no-pixi")
+    settings_override(mode="local", pixi_path=missing)
+
+    assert await ExecHostHealthProbe().check() == {
+        "status": "unhealthy",
+        "detail": f"pixi not found (PIXI_PATH={missing})",
     }

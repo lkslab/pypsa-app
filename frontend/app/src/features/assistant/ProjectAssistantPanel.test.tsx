@@ -105,14 +105,21 @@ afterEach(() => {
 interface SetupOptions {
   agent?: "unconfigured" | "ready"
   modelManagement?: "admin_page" | "settings_dialog" | null
+  pixiAvailable?: boolean
   sessions?: ReturnType<typeof session>[]
 }
 
-const routes = ({ agent = "ready", modelManagement = null, sessions = [] }: SetupOptions = {}) => {
+const routes = ({
+  agent = "ready",
+  modelManagement = null,
+  pixiAvailable = true,
+  sessions = [],
+}: SetupOptions = {}) => {
   http.route("/api/v1/version/", {
     ...VERSION,
     agent,
     model_management: modelManagement,
+    pixi_available: pixiAvailable,
   })
   http.route("/api/v1/auth/me", {
     id: ME,
@@ -858,12 +865,55 @@ describe("ProjectAssistantPanel", () => {
     routes({ agent: "unconfigured", modelManagement: "settings_dialog" })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
-    expect(await screen.findByText("Configure a model")).toBeInTheDocument()
+    expect(await screen.findByText("No model connected")).toBeInTheDocument()
     expect(screen.queryByText("Assistant not configured")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
+    await userEvent.click(screen.getByRole("button", { name: "Connect a model" }))
     expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })
+  })
+
+  it("opens no dialog on its own for an unconfigured local user", async () => {
+    routes({ agent: "unconfigured", modelManagement: "settings_dialog" })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(await screen.findByText("No model connected")).toBeInTheDocument()
+    expect(useDialogStore.getState().open).toBeNull()
+  })
+
+  it("shows the composer and no gate when a model is connected", async () => {
+    routes({ modelManagement: "settings_dialog" })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(
+      await screen.findByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("No model connected")).not.toBeInTheDocument()
+    expect(screen.queryByText("pixi not found")).not.toBeInTheDocument()
+  })
+
+  it("blocks the composer with a pixi notice when pixi is missing", async () => {
+    routes({ pixiAvailable: false })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(await screen.findByText("pixi not found")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Install pixi" })).toHaveAttribute(
+      "href",
+      "https://pixi.sh/latest/installation/",
+    )
+    expect(screen.queryByText("Assistant not configured")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Where would you like to start?" }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows the pixi notice below the connect button when both are missing", async () => {
+    routes({ agent: "unconfigured", modelManagement: "settings_dialog", pixiAvailable: false })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    expect(await screen.findByText("pixi not found")).toBeInTheDocument()
+    expect(screen.getByText("No model connected")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Connect a model" })).toBeInTheDocument()
   })
 
   it("keeps an existing session readable with a disabled composer when unconfigured", async () => {

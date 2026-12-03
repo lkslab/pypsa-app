@@ -4,6 +4,7 @@ todo.md
 
 # Data
 /data/
+/.local-data/
 
 # Exec-host-only state (guest image tarball, VM caches), kept out of the
 # ../data tree the api and worker mount.

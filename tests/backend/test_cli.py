@@ -27,7 +27,7 @@ from pypsa_app.backend.settings import (
     out_of_scope_fields,
     settings,
 )
-from pypsa_app.cli import _redact_url, main
+from pypsa_app.cli import SOURCE_ROOT, _redact_url, main
 from tests.support.git import mark_checkout
 from tests.support.settings import BUCKET_ENV, settings_override
 
@@ -146,6 +146,7 @@ def test_port_and_reload_reach_uvicorn(cli):
     calls = cli("--port", 9100, "--reload", "--no-browser")
     assert calls.uvicorn.call_args.kwargs["port"] == 9100
     assert calls.uvicorn.call_args.kwargs["reload"] is True
+    assert calls.uvicorn.call_args.kwargs["reload_dirs"] == [str(SOURCE_ROOT)]
 
 
 def test_data_dir_flag_sets_data_dir_env(cli, tmp_path: Path):

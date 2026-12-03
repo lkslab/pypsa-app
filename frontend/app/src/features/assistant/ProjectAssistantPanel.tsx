@@ -12,6 +12,7 @@
 import { useState } from "react"
 import { useNavigate } from "react-router"
 import { Ellipsis, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -86,7 +87,7 @@ function SessionGone({ projectId }: { projectId: string }) {
 }
 
 function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
-  const { agent, mode, modelManagement } = useAuth()
+  const { agent, mode, modelManagement, pixiAvailable } = useAuth()
   const navigate = useNavigate()
   const setActiveSession = useActiveSessions((s) => s.setActiveSession)
   const startNewChat = useActiveSessions((s) => s.startNewChat)
@@ -110,29 +111,37 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
   if (mode === "loading") return null
 
   // Say what is missing in the panel's slot, so the surface exists before any key does.
-  // An unconfigured instance with existing chats keeps them readable: ChatPane
-  // disables its composer and points at the model settings itself.
-  if (agent === "unconfigured" && !sessions?.length) {
+  // An instance with existing chats keeps them readable: ChatPane disables its
+  // composer and points at the model settings itself.
+  const unconfigured = agent === "unconfigured"
+  if ((unconfigured || !pixiAvailable) && !sessions?.length) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <Empty className="border-0">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Settings />
-            </EmptyMedia>
-            {modelManagement ? (
-              <>
-                <EmptyTitle>Configure a model</EmptyTitle>
-                <EmptyDescription>Enable a model to start chatting.</EmptyDescription>
-              </>
-            ) : (
-              <>
-                <EmptyTitle>Assistant not configured</EmptyTitle>
-                <EmptyDescription>Ask your admin to enable a model.</EmptyDescription>
-              </>
-            )}
-          </EmptyHeader>
-          {modelManagement && (
+          {unconfigured && (
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Settings />
+              </EmptyMedia>
+              {modelManagement === "settings_dialog" ? (
+                <>
+                  <EmptyTitle>No model connected</EmptyTitle>
+                  <EmptyDescription>Connect a model to start chatting.</EmptyDescription>
+                </>
+              ) : modelManagement ? (
+                <>
+                  <EmptyTitle>Configure a model</EmptyTitle>
+                  <EmptyDescription>Enable a model to start chatting.</EmptyDescription>
+                </>
+              ) : (
+                <>
+                  <EmptyTitle>Assistant not configured</EmptyTitle>
+                  <EmptyDescription>Ask your admin to enable a model.</EmptyDescription>
+                </>
+              )}
+            </EmptyHeader>
+          )}
+          {unconfigured && modelManagement && (
             <EmptyContent>
               <Button
                 size="sm"
@@ -142,8 +151,22 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
                   else navigate(target.to)
                 }}
               >
-                Manage models
+                {modelManagement === "settings_dialog" ? "Connect a model" : "Manage models"}
               </Button>
+            </EmptyContent>
+          )}
+          {!pixiAvailable && (
+            <EmptyContent>
+              <Alert variant="destructive" className="text-left">
+                <AlertTitle>pixi not found</AlertTitle>
+                <AlertDescription>
+                  The assistant needs pixi to run workflows.{" "}
+                  <a href="https://pixi.sh/latest/installation/" target="_blank" rel="noreferrer">
+                    Install pixi
+                  </a>
+                  , then restart the app.
+                </AlertDescription>
+              </Alert>
             </EmptyContent>
           )}
         </Empty>
