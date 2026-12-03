@@ -78,7 +78,7 @@ function SessionGone({ projectId }: { projectId: string }) {
         </EmptyHeader>
         <EmptyContent>
           <Button size="sm" onClick={() => startNewChat(projectId)}>
-            New chat
+            Start chat
           </Button>
         </EmptyContent>
       </Empty>
@@ -193,7 +193,7 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
             <ChatHistoryPopover
               sessions={sessions ?? []}
               activeId={active?.id}
-              title={activeName ?? ((sessions?.length ?? 0) > 0 ? "New chat" : "No chats")}
+              title={activeName ?? ((sessions?.length ?? 0) > 0 ? "Untitled chat" : "No chats")}
               canEdit={canStartSession}
               onSelect={(id) => setActiveSession(projectId, id)}
             />
@@ -211,7 +211,7 @@ function PanelBody({ projectId, fill }: { projectId: string; fill?: boolean }) {
           )}
         </div>
         {canStartSession && (
-          <IconButton label="New chat" onClick={() => startNewChat(projectId)}>
+          <IconButton label="Start chat" onClick={() => startNewChat(projectId)}>
             <Plus className="size-4" />
           </IconButton>
         )}

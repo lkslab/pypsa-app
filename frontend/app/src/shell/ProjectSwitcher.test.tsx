@@ -119,7 +119,7 @@ describe("ProjectSwitcher on a project route", () => {
       "Alpha",
       "Project settings…",
       "All projects",
-      "New project",
+      "Create project",
     ])
   })
 
@@ -152,7 +152,7 @@ describe("ProjectSwitcher off a project route", () => {
     const trigger = await screen.findByRole("button", { name: "Open a project" })
     await userEvent.click(trigger)
     expect(await screen.findByRole("menuitem", { name: "All projects" })).toBeInTheDocument()
-    expect(screen.getByRole("menuitem", { name: /new project/i })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: /create project/i })).toBeInTheDocument()
   })
 })
 
@@ -175,7 +175,7 @@ describe("ProjectSwitcher new project", () => {
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
     })
-    await userEvent.click(await screen.findByRole("menuitem", { name: /new project/i }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: /create project/i }))
 
     await screen.findByText(`/projects/${NEW_ID}`)
     const post = fetchStub.requests.find((r) => r.method === "POST" && r.path === PROJECTS)

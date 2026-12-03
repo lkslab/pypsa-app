@@ -325,7 +325,7 @@ describe("AppRoutes bare project route", () => {
     expect(await screen.findByText(/enable a model/i)).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
     expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Upload network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
   })
 
@@ -350,7 +350,7 @@ describe("AppRoutes bare project route", () => {
     expect(location()).toBe("/projects/p1")
   })
 
-  it("lands New project on the bare project route, chat filling, no dialog", async () => {
+  it("lands Create project on the bare project route, chat filling, no dialog", async () => {
     const NEW_ID = "44444444-4444-4444-4444-444444444444"
     setup("/projects", (h) => {
       h.route(`/api/v1/projects/${NEW_ID}`, {
@@ -364,7 +364,7 @@ describe("AppRoutes bare project route", () => {
       h.route(`/api/v1/projects/${NEW_ID}/networks`, { data: [] })
     })
     const { default: userEvent } = await import("@testing-library/user-event")
-    const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
+    const [launcher] = await screen.findAllByRole("button", { name: /^create project$/i })
     http.reply({
       ...POPULATED_PROJECT,
       id: NEW_ID,

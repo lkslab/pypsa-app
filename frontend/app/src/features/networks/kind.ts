@@ -215,7 +215,7 @@ export const NETWORK_KIND = {
       ctx.canEdit
         ? [
             {
-              label: "Upload network",
+              label: "Import network",
               icon: Upload,
               onSelect: () => showDialog({ kind: "upload-network", projectId: ctx.projectId }),
             },

@@ -206,7 +206,7 @@ describe("ProjectAssistantPanel", () => {
     expect(await screen.findByText("Session store is down")).toBeInTheDocument()
 
     http.route(viewPath("s1"), view(session("s1", "Grid capacity", ALPHA)), 200)
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     expect(await screen.findByText("Grid capacity")).toBeInTheDocument()
   })
 
@@ -222,8 +222,8 @@ describe("ProjectAssistantPanel", () => {
     )
     expect(await screen.findByText("This chat is no longer available")).toBeInTheDocument()
     expect(onNotFound).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
-    await waitFor(() => expect(openSessionName()).toBe("New chat"))
+    await userEvent.click(screen.getByRole("button", { name: "Start chat" }))
+    await waitFor(() => expect(openSessionName()).toBe("Untitled chat"))
     expect(screen.queryByText("This chat is no longer available")).not.toBeInTheDocument()
   })
 
@@ -242,7 +242,7 @@ describe("ProjectAssistantPanel", () => {
     expect(
       await screen.findByRole("heading", { name: "Where would you like to start?" }),
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Start chat" })).toBeInTheDocument()
     await waitFor(() => expect(openSessionName()).toBe("No chats"))
   })
 
@@ -271,7 +271,7 @@ describe("ProjectAssistantPanel", () => {
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
 
-    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
+    await userEvent.click(screen.getByRole("button", { name: "Start chat" }))
     const box = await screen.findByPlaceholderText(/ask/i)
     http.reply(session("s9", "New session", ALPHA))
     // The refetch after the create carries the new session.
@@ -294,17 +294,17 @@ describe("ProjectAssistantPanel", () => {
     ).toBe(false)
   })
 
-  it("swaps to the new-chat composer when New chat is clicked with a session open", async () => {
+  it("swaps to the new-chat composer when Start chat is clicked with a session open", async () => {
     routes({ sessions: TWO })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
 
-    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
+    await userEvent.click(screen.getByRole("button", { name: "Start chat" }))
 
     expect(
       await screen.findByRole("heading", { name: "Where would you like to start?" }),
     ).toBeInTheDocument()
-    expect(openSessionName()).toBe("New chat")
+    expect(openSessionName()).toBe("Untitled chat")
   })
 
   it("has no history button or view, since the panel no longer owns one", async () => {
@@ -566,13 +566,13 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("listbox", { name: "Chats" })).not.toBeInTheDocument()
   })
 
-  it("hides New chat, Chat menu and row actions for a viewer, who can still open and pick from history", async () => {
+  it("hides Start chat, Chat menu and row actions for a viewer, who can still open and pick from history", async () => {
     routes({ sessions: TWO })
     http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha", "viewer"))
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Chat menu" })).not.toBeInTheDocument()
 
     await openHistory()
@@ -591,7 +591,7 @@ describe("ProjectAssistantPanel", () => {
     expect(
       await screen.findByRole("heading", { name: "Where would you like to start?" }),
     ).toBeInTheDocument()
-    expect(openSessionName()).toBe("New chat")
+    expect(openSessionName()).toBe("Untitled chat")
   })
 
   it("sends a requested chat message through the active session and clears it", async () => {
@@ -844,7 +844,7 @@ describe("ProjectAssistantPanel", () => {
     expect(
       await screen.findByRole("heading", { name: "Where would you like to start?" }),
     ).toBeInTheDocument()
-    await waitFor(() => expect(openSessionName()).toBe("New chat"))
+    await waitFor(() => expect(openSessionName()).toBe("Untitled chat"))
     unmount()
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     expect(
@@ -856,7 +856,7 @@ describe("ProjectAssistantPanel", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
-    await screen.findByRole("button", { name: "New chat" })
+    await screen.findByRole("button", { name: "Start chat" })
     expect(screen.queryByRole("button", { name: /hide chat/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
@@ -867,7 +867,7 @@ describe("ProjectAssistantPanel", () => {
 
     expect(await screen.findByText("No model connected")).toBeInTheDocument()
     expect(screen.queryByText("Assistant not configured")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: "Connect a model" }))
     expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })

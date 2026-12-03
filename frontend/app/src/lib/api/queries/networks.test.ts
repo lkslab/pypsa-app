@@ -206,7 +206,7 @@ describe("useUploadNetwork", () => {
     expect(toasts()).toEqual([
       {
         kind: "success",
-        message: "Upload received",
+        message: "Import started",
         description: "grid is converting; it appears in the sidebar when ready.",
       },
     ])
@@ -226,7 +226,7 @@ describe("useUploadNetwork", () => {
       expect(toasts()).toEqual([
         {
           kind: "success",
-          message: "Upload received",
+          message: "Import started",
           description: "grid is converting; it appears in the sidebar when ready.",
         },
       ]),

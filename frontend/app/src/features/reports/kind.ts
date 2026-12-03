@@ -81,7 +81,7 @@ export const REPORT_KIND = {
       ctx.canEdit
         ? [
             {
-              label: "New report",
+              label: "Create report",
               icon: Plus,
               onSelect: () => {
                 void createProjectReport(ctx.queryClient, ctx.projectId).then((report) => {

@@ -136,7 +136,7 @@ function ShellHeader({ inWorkspace }: { inWorkspace: boolean }) {
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b border-chrome-border px-2">
       <Tooltip>
-        <TooltipTrigger render={<SidebarTrigger />} />
+        <TooltipTrigger render={<SidebarTrigger aria-label="Toggle sidebar" />} />
         <TooltipContent side="bottom">
           Toggle sidebar <Kbd>{KEYS.sidebar}</Kbd>
         </TooltipContent>

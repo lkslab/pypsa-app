@@ -94,10 +94,10 @@ export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"uplo
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Upload network</DialogTitle>
+          <DialogTitle>Import network</DialogTitle>
           {localFiles && (
             <DialogDescription>
-              Uploading copies the file into the project. To work on a file in place use Open from
+              Importing copies the file into the project. To work on a file in place use Open from
               disk.
             </DialogDescription>
           )}
@@ -134,7 +134,7 @@ export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"uplo
           {/* No sharing without auth. */}
           {authEnabled && (
             <p className="text-xs text-muted-foreground">
-              Uploaded networks are private until you share them.
+              Imported networks are private until you share them.
             </p>
           )}
           <DialogFooter>
@@ -149,7 +149,7 @@ export function UploadNetworkDialog({ request, onOpenChange }: DialogProps<"uplo
               disabled={!source || createProject.isPending}
             >
               {createProject.isPending && <Loader2 className="size-4 animate-spin" />}
-              Upload network
+              Import network
             </Button>
           </DialogFooter>
         </form>

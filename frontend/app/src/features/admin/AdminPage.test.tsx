@@ -57,7 +57,7 @@ describe("AdminPage", () => {
     expect(await screen.findByText("Feedback store is down")).toBeInTheDocument()
 
     http.route("/api/v1/admin/feedback", { data: [], meta: LIST_META })
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     expect(await screen.findByText(/no feedback/i)).toBeInTheDocument()
   })
 

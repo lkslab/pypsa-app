@@ -42,6 +42,6 @@ describe("RootLayout", () => {
     routeAuth(stub)
     stub.route("/api/v1/auth/me", { detail: "boom" }, 500)
     renderApp(tree(), { route: "/projects/A", stub })
-    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument()
   })
 })

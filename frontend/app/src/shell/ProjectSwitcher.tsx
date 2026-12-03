@@ -62,8 +62,7 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
 
   const current = menuProjects.find((p) => p.id === urlProjectId)
 
-  // Gated on the unanswered state, not on a missing `data`, so an errored
-  // lookup still renders the trigger and its "All projects" / "New project" menu.
+  // Gate on the unanswered state, not missing `data`, so an errored lookup still renders the menu.
   if (isPending && !current && menuProjects.length === 0) return null
 
   const label = current?.name ?? "Open a project"
@@ -91,7 +90,7 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
       <DropdownMenuItem onClick={() => navigate("/projects")}>All projects</DropdownMenuItem>
       <DropdownMenuItem disabled={starting} onClick={() => start()}>
         {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
-        New project
+        Create project
       </DropdownMenuItem>
     </DropdownMenuContent>
   )

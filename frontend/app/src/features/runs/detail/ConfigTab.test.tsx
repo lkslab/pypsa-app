@@ -122,7 +122,7 @@ describe("RunPage config tab", () => {
     expect(screen.queryByText("No config snapshot")).not.toBeInTheDocument()
 
     routeConfig(RUN_ID, "run:\n  co2limit: 0")
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
   })
 

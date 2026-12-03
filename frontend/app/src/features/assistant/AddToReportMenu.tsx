@@ -64,7 +64,7 @@ function ReportItems({
         </DropdownMenuItem>
       ))}
       {reports.length > 0 && <DropdownMenuSeparator />}
-      <DropdownMenuItem onClick={onNew}>New report…</DropdownMenuItem>
+      <DropdownMenuItem onClick={onNew}>Create report…</DropdownMenuItem>
     </>
   )
 }

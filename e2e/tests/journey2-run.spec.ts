@@ -55,10 +55,8 @@ async function launchRun(
   configfile: string,
 ): Promise<{ projectId: string; runId: string }> {
   await page.goto("/projects")
-  // The one-click launcher makes a project (auto-named) with no workflow yet
-  // and drops us in it. Two New project buttons exist while the list is empty
-  // (the header one and the one in the empty state).
-  await page.getByRole("button", { name: "New project" }).first().click()
+  // Two Create project buttons exist while the list is empty, so take the first.
+  await page.getByRole("button", { name: "Create project" }).first().click()
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}/)
 
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1]

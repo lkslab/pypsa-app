@@ -138,18 +138,18 @@ function Tab({
       <ContextMenuContent>
         <ContextMenuItem onClick={close}>Close</ContextMenuItem>
         <ContextMenuItem onClick={() => closeOthers(groupId, entry.key)} disabled={onlyTab}>
-          Close Others
+          Close others
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => splitRight(groupId, entry.key)}>
-          Split Right
+          Split right
         </ContextMenuItem>
         {/* Moving the sole group's only tab out would just recreate the same layout. */}
         <ContextMenuItem
           onClick={() => moveToOtherGroup(groupId, entry.key)}
           disabled={onlyTab && soleGroup}
         >
-          Move to Other Group
+          Move to other group
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

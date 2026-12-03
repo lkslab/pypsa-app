@@ -179,9 +179,14 @@ defines or exemplifies it.
 
 - Sentence case everywhere. No ALL CAPS, no `uppercase tracking-wide` section labels; use
   `text-xs font-medium text-muted-foreground` (`shell/SidebarExplorer.tsx`).
-- CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report),
-  Import (network), Open (folder), Start (chat), Launch (run), Delete, Save, Rename, Cancel run.
-  Never "New X", never "Add", never bare "OK".
+- CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report,
+  account), Import (network), Open (folder, project, run, report, chat), Start (chat), Delete, Save,
+  Rename, Cancel run, Copy, Download, Edit, Stop, Send, Browse, Reload, Retry, Sign in, Log out,
+  Change password, Reset password, Approve, Reject, Enable, Disable, Unregister. The issue that adds
+  a run-start CTA adds its verb here.
+  Never "New X", never "Add" as a creation verb ("Add to X" and "Add member" append and are allowed),
+  never bare "OK", "Retry" not "Try again". The `cta-copy` lint rule (`lint/cta-copy.ts`) enforces "New X"
+  and "OK".
 - Enums and API values pass through `humanize()` (`src/lib/format.ts`) or the label maps in
   `components/run-status.tsx`, labels in `RUN_STATUS_LABEL` from `lib/run-status.ts`. Never render a raw enum.
 - Plain language at primary surfaces. One clause, no tool names (Snakemake, runner, env vars) in

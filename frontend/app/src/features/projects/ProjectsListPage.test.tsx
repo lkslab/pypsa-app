@@ -170,7 +170,7 @@ describe("ProjectsListPage", () => {
       data: [project],
       meta: { total: 1, offset: 0, limit: 25, count: 1 },
     })
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     expect(await screen.findByText("Nordics 2040")).toBeInTheDocument()
   })
 
@@ -221,15 +221,14 @@ describe("ProjectsListPage", () => {
     )
   })
 
-  it("renders the New project launcher and no name/visibility dialog is reachable", async () => {
+  it("renders the Create project launcher and no name/visibility dialog is reachable", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^create project$/i })).toBeInTheDocument()
     // Server mode has no filesystem to clone into, so no caret sits beside it.
     expect(
       screen.queryByRole("button", { name: /more ways to create a project/i }),
     ).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /create project/i })).not.toBeInTheDocument()
   })
 
   it("offers only Members to a viewer, no Settings or Delete", async () => {
@@ -250,7 +249,7 @@ describe("ProjectsListPage", () => {
     expect(screen.getByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("shows the empty state's own New project action with no projects, alongside the header's", async () => {
+  it("shows the empty state's own Create project action with no projects, alongside the header's", async () => {
     setup({ projects: [] })
 
     expect(await screen.findByText("No projects yet")).toBeInTheDocument()
@@ -258,7 +257,7 @@ describe("ProjectsListPage", () => {
       screen.getByText(/A project keeps the networks, runs, reports and chats/),
     ).toBeInTheDocument()
     // The header action and the empty state's own call to action, and nothing else.
-    expect(screen.getAllByRole("button", { name: /^new project$/i })).toHaveLength(2)
+    expect(screen.getAllByRole("button", { name: /^create project$/i })).toHaveLength(2)
   })
 })
 
@@ -271,29 +270,29 @@ describe("ProjectsListPage with local files and no auth", () => {
     path_missing: false,
   }
 
-  it("offers Import project, which a deployment without local files has no filesystem for", async () => {
+  it("offers Open project, which a deployment without local files has no filesystem for", async () => {
     setup({ localFiles: true, authEnabled: false })
-    expect(await screen.findByRole("button", { name: /^import project$/i })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /^open project$/i })).toBeInTheDocument()
   })
 
-  it("keeps Import project off without local files", async () => {
+  it("keeps Open project off without local files", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /^import project$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^open project$/i })).not.toBeInTheDocument()
   })
 
   // The gates follow the capability, not the deployment mode.
-  it("offers Import project and the role column on a server with local files", async () => {
+  it("offers Open project and the role column on a server with local files", async () => {
     setup({ localFiles: true, authEnabled: true })
-    expect(await screen.findByRole("button", { name: /^import project$/i })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: /^open project$/i })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: /role/i })).toBeInTheDocument()
     expect(screen.getByText(/share them as one/i)).toBeInTheDocument()
   })
 
-  it("hides Import project but shows no roles when auth is off and local files are not offered", async () => {
+  it("hides Open project but shows no roles when auth is off and local files are not offered", async () => {
     setup({ localFiles: false, authEnabled: false })
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /^import project$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^open project$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("columnheader", { name: /role/i })).not.toBeInTheDocument()
   })
 
@@ -319,11 +318,11 @@ describe("ProjectsListPage with local files and no auth", () => {
     expect(screen.queryByText(/share them as one/i)).not.toBeInTheDocument()
   })
 
-  it("offers a plain New project button with no split-button caret or clone dialog", async () => {
+  it("offers a plain Create project button with no split-button caret or clone dialog", async () => {
     setup({ localFiles: true, authEnabled: false, projects: [registered] })
     await screen.findByText("wf")
 
-    expect(screen.getByRole("button", { name: /^new project$/i })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^create project$/i })).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /more ways to create a project/i }),
     ).not.toBeInTheDocument()
@@ -346,7 +345,7 @@ describe("ProjectsListPage new project launcher", () => {
   it("creates the project without a name, the backend assigning the placeholder", async () => {
     setup({ projects: [] })
     // The header action and the empty state's own call to action share a name.
-    const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
+    const [launcher] = await screen.findAllByRole("button", { name: /^create project$/i })
     // The empty state shows before the provider reads the viewer, which would take the queued reply.
     await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
 
@@ -371,7 +370,7 @@ describe("ProjectsListPage new project launcher", () => {
     await userEvent.click(select)
     await userEvent.click(await screen.findByRole("option", { name: "Beta" }))
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
-    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^create project$/i }))
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     const post = apiRequests(http).find(
@@ -386,7 +385,7 @@ describe("ProjectsListPage new project launcher", () => {
 
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
 
-    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^create project$/i }))
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     // No workflow is cloned at creation, so the workflow endpoint is never hit.
@@ -407,7 +406,7 @@ describe("ProjectsListPage new project launcher", () => {
     )
     http.reply({ ...project, id: NEW_ID, name: "Untitled project 1" })
 
-    await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^create project$/i }))
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     expect(useActiveSessions.getState().activeSessions[NEW_ID]).toBeUndefined()
@@ -433,11 +432,11 @@ describe("ProjectsListPage new project launcher", () => {
       200,
     )
 
-    const launcher = screen.getByRole("button", { name: /^new project$/i })
+    const launcher = screen.getByRole("button", { name: /^create project$/i })
     expect(launcher).toBeEnabled()
     await userEvent.click(launcher)
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /^new project$/i })).toBeDisabled(),
+      expect(screen.getByRole("button", { name: /^create project$/i })).toBeDisabled(),
     )
 
     release()

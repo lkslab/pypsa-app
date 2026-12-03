@@ -153,29 +153,29 @@ describe("EditorGroup", () => {
     expect(keysOf("g1")).toEqual([R1.key, R2.key])
   })
 
-  it("Close Others keeps only the chosen tab", async () => {
+  it("Close others keeps only the chosen tab", async () => {
     seed([{ id: "g1", entries: [R1, R2, R3], activeKey: R1.key }])
     renderGroup()
-    await pick(1, "Close Others")
+    await pick(1, "Close others")
     await waitFor(() => expect(keysOf("g1")).toEqual([R2.key]))
   })
 
-  it("Split Right clones the tab into a new group", async () => {
+  it("Split right clones the tab into a new group", async () => {
     seed([{ id: "g1", entries: [R1, R2], activeKey: R1.key }])
     renderGroup()
-    await pick(1, "Split Right")
+    await pick(1, "Split right")
     await waitFor(() => expect(groups()).toHaveLength(2))
     expect(keysOf("g1")).toEqual([R1.key, R2.key])
     expect(groups()[1]!.entries.map((e) => e.key)).toEqual([R2.key])
   })
 
-  it("Move to Other Group sends the tab to the other group", async () => {
+  it("Move to other group sends the tab to the other group", async () => {
     seed([
       { id: "g1", entries: [R1, R2], activeKey: R1.key },
       { id: "g2", entries: [R3], activeKey: R3.key },
     ])
     renderGroup()
-    await pick(1, "Move to Other Group")
+    await pick(1, "Move to other group")
     await waitFor(() => expect(keysOf("g2")).toContain(R2.key))
     expect(keysOf("g1")).toEqual([R1.key])
   })
@@ -236,7 +236,7 @@ describe("EditorGroup", () => {
       expect(screen.queryByText("report pane")).toBeNull()
 
       http.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS })
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }))
       expect(await screen.findByText("report pane")).toBeTruthy()
       expect(keysOf("g1")).toEqual([R1.key])
     })

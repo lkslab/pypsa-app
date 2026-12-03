@@ -213,7 +213,7 @@ export function useUploadNetwork() {
       qc.invalidateQueries({ queryKey: networkKeys.list(source.projectId) })
       // No "Open network" action: the record path is unknown until the
       // reconcile publishes it.
-      toast.success("Upload received", {
+      toast.success("Import started", {
         description: `${entry.name} is converting; it appears in the sidebar when ready.`,
       })
     },

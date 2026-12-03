@@ -102,7 +102,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
 
   return (
     <Command items={groups} value={query} onValueChange={setQuery}>
-      <CommandInput placeholder="Type a command or search…" />
+      <CommandInput placeholder="Search commands…" />
       <CommandList>
         <CommandEmpty>No results found.</CommandEmpty>
         {groups.map((group) => (

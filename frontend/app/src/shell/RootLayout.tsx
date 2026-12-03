@@ -17,7 +17,7 @@ function Unreachable() {
           </p>
         </div>
         <Button variant="outline" onClick={() => window.location.reload()}>
-          Try again
+          Retry
         </Button>
       </div>
     </div>

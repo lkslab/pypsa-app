@@ -55,7 +55,7 @@ test("a Results figure is added to a new report with its gist as caption", async
 
   await section.hover()
   await section.getByRole("button", { name: "Add to report" }).click()
-  await page.getByRole("menuitem", { name: "New report…" }).click()
+  await page.getByRole("menuitem", { name: "Create report…" }).click()
 
   await expect(page.getByText(/^Added to /)).toBeVisible()
 

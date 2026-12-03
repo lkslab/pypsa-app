@@ -69,6 +69,9 @@
     // Typographic DESIGN.md bans, see lint/banned-classes.ts.
     "design/banned-classes": "error",
 
+    // New password is allowed because it names a field value, not an action.
+    "design/cta-copy": ["error", { "allow": ["New password"] }],
+
     // @shadcn/lint, the AST-based design-system gate, all six rules at error.
     // no-restyle allows everything globally so structural primitives compose
     // freely, and polices Button (IconButton included), Badge, Tabs and Toggle,
@@ -96,7 +99,8 @@
       // The ban table's own string literals would trip the rule.
       "files": ["lint/**"],
       "rules": {
-        "design/banned-classes": "off"
+        "design/banned-classes": "off",
+        "design/cta-copy": "off"
       }
     },
     {
@@ -119,7 +123,8 @@
       "rules": {
         "typescript/consistent-type-imports": "off",
         "eslint/no-restricted-imports": "off",
-        "design/banned-classes": "off"
+        "design/banned-classes": "off",
+        "design/cta-copy": "off"
       }
     },
     {

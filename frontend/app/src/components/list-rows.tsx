@@ -187,7 +187,7 @@ export function ErrorState({
       {onRetry && (
         <AlertDescription className="mt-1.5">
           <Button variant="outline" size="sm" onClick={onRetry}>
-            Try again
+            Retry
           </Button>
         </AlertDescription>
       )}

@@ -76,7 +76,7 @@ describe("groupedCommands", () => {
     expect(all).not.toContain("nav.networks")
   })
 
-  it("offers Import project only in local mode, where the register endpoint exists", () => {
+  it("offers Open project only in local mode, where the register endpoint exists", () => {
     expect(ids(groupedCommands(FULL))).toContain("create.open")
     expect(ids(groupedCommands({ ...FULL, localFiles: false }))).not.toContain("create.open")
   })

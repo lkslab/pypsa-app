@@ -171,7 +171,7 @@ describe("FileChooser", () => {
     expect(document.querySelector(".animate-pulse")).toBeNull()
     // Only the listing failed: the previous rows stay and navigation remains usable.
     expect(screen.getByRole("option", { name: /alpha/ })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     expect(await screen.findByText("Nothing to show here.")).toBeInTheDocument()
     expect(screen.queryByText("Browsing is unavailable.")).not.toBeInTheDocument()
   })
