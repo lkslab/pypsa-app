@@ -5,7 +5,6 @@ import uuid
 import pytest
 
 from pypsa_app.backend.agent import networks_tools
-from pypsa_app.backend.schemas.exec import ExecConfig
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
@@ -16,7 +15,7 @@ from pypsa_app.backend.services.agent.results import (
     AgentRunCreatedResponse,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
-from tests.support.agent import make_turn
+from tests.support.agent import exec_turn, make_turn
 from tests.support.agent_services import stub_service
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
@@ -56,27 +55,14 @@ def _request(
 def _exec_request(
     project: ProjectDirInfo | None = None, skills: list[str] | None = None
 ) -> TurnInput:
-    return make_turn(
+    fields = {"project": project} if project else {}
+    return exec_turn(
         session_id=SESSION_ID,
         user_id=USER_ID,
         project_id=PROJECT_ID,
-        prompt="run the workflow",
         skills=skills or [],
         model=CHAT,
-        exec=ExecConfig(
-            python="python3",
-            timeout=30,
-            output_cap=4096,
-            default_repo_url="http://repo",
-            dryrun_timeout=300,
-        ),
-        project=project
-        or ProjectDirInfo(
-            project_id=str(PROJECT_ID),
-            workflow_url="http://repo",
-            workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
-            stage="pre-bundle",
-        ),
+        **fields,
     )
 
 

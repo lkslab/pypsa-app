@@ -18,6 +18,7 @@ __all__ = [
     "ConfigChange",
     "Finding",
     "Invocation",
+    "JsonValue",
     "Justification",
     "Level",
     "RunJobCauseClass",
@@ -41,6 +42,12 @@ StudyVerdict = Literal["pass", "fail", "transient", "infra-error"]
 CONFIG_RUNGS: tuple[Rung, ...] = ("L0", "L1")
 
 _LEVELS: tuple[Level, ...] = get_args(Level)
+
+
+type JsonValue = (
+    str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
+)
+"""Any JSON value, spelled out because OpenAI refuses the untyped `{}` schema."""
 
 
 class _Strict(BaseModel):
@@ -153,8 +160,8 @@ class ConfigChange(_Strict):
 
     kind: Literal["config"] = "config"
     key: str = Field(min_length=1)
-    value: Any
-    old_value: Any = None
+    value: JsonValue
+    old_value: JsonValue = None
     justified_by: Justification
 
 

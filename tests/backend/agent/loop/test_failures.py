@@ -224,3 +224,40 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
     assert error.kind == "budget"
     assert "Request budget of 3" in error.message
     assert events[-1] == failed
+
+
+async def test_a_providers_detail_follows_its_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    detail = (
+        "Invalid schema for function 'settle_spec': In context=('properties', "
+        "'value'), schema must have a 'type' key."
+    )
+
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(
+            status_code=400,
+            model_name="gpt-5.6-sol",
+            body={"error": {"message": "ChatGPT API error: 400", "detail": detail}},
+        )
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
+    events = await collect_events(_request())
+
+    assert of(events, Failed)[0].failure.message == f"ChatGPT API error: 400: {detail}"
+
+
+async def test_a_providers_detail_alone_is_the_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def stream_refused(messages, info: AgentInfo):
+        raise ModelHTTPError(
+            status_code=400, model_name="llama3", body={"detail": "bad tool schema"}
+        )
+        yield ""  # pragma: no cover - unreachable, keeps this an async generator
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_refused))
+    events = await collect_events(_request())
+
+    assert of(events, Failed)[0].failure.message == "bad tool schema"

@@ -34,7 +34,7 @@ describe("toTurnView", () => {
   })
 
   it("reads the error text and the refusal off the failure", () => {
-    const view = toTurnView(message("error", { failure: provider(400) }), "s1")
+    const view = toTurnView(message("error", { failure: provider(401) }), "s1")
     expect(view.error).toBe("refused")
     expect(view.configError).toBe(true)
     expect(
@@ -63,11 +63,11 @@ describe("toTurnView", () => {
 })
 
 describe("isSettingsRefusal", () => {
-  it.each([400, 404])("is true for a provider %s", (status) => {
+  it.each([401, 403, 404])("is true for a provider %s", (status) => {
     expect(isSettingsRefusal(provider(status))).toBe(true)
   })
 
-  it.each([429, 503, null])("is false for a provider %s", (status) => {
+  it.each([400, 422, 429, 503, null])("is false for a provider %s", (status) => {
     expect(isSettingsRefusal(provider(status))).toBe(false)
   })
 
@@ -163,7 +163,7 @@ describe("messageActions", () => {
     ],
     [
       "a settings refusal",
-      message("error", { failure: provider(400) }),
+      message("error", { failure: provider(401) }),
       1,
       idle,
       { regenerate: false, setVersion: false },

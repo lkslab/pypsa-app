@@ -31,10 +31,13 @@ export function partsText(parts: MessagePart[]): string {
   return parts.map((p) => (p.type === "text" ? p.text : "")).join("")
 }
 
-/** A provider 4xx other than rate limiting: the model settings, not the turn, are what failed. */
+/** Provider statuses a model setting can fix, a 400 left out since no setting fixes a malformed request. */
+const SETTINGS_STATUSES = new Set([401, 403, 404])
+
+/** A provider refusal the model settings, not the turn, are to blame for. */
 export function isSettingsRefusal(failure: MessageFailure | null | undefined): boolean {
   if (failure?.kind !== "provider" || failure.status == null) return false
-  return failure.status >= 400 && failure.status < 500 && failure.status !== 429
+  return SETTINGS_STATUSES.has(failure.status)
 }
 
 /** The last assistant row still open, which is the reply in flight. */
