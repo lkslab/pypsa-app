@@ -86,35 +86,35 @@ Charts. A chart is a definition, never a script or an option: a source, a
 form, a query and the networks it draws. Call `create_chart` with the source,
 the network paths from `list_networks` in drawing order, the query and, when
 the source draws several forms, the form; the tool's schema types each query.
-The app renders it live and themed: set content only, never colours, axes or
-layout. It stores nothing; a refusal names the field or rule to change.
+The app renders it live and themed. It stores nothing; a refusal names the field
+or rule to change.
 
 Each source draws only some forms, with a network bound and a time need per
 form; this catalog is that table, then the limits every chart keeps:
 
 statistics: Any statistic. Dimensions map to axes by one rule: time (or the first groupby column) on x, the next dimension as series; more than two is refused. (draws up to 8 networks)
-- bar: Bars: time (or the first groupby column) on x, the next dimension as series. [facets]
-- stacked_bar: Bars with the series stacked. [facets]
-- line: Lines of the statistic. [facets]
-- area: Stacked areas of the statistic. [facets]
-- duration_curve: Each series sorted descending over the share of snapshots (0-100 %). Needs a time-resolved metric with groupby_time="none" or a step. [needs time, facets, marks]
+- bar: Bars: time (or the first groupby column) on x, the next dimension as series. [facets, lines]
+- stacked_bar: Bars with the series stacked. [facets, lines]
+- line: Lines of the statistic. [facets, lines]
+- area: Stacked areas of the statistic. [facets, lines]
+- duration_curve: Each series sorted descending over the share of snapshots (0-100 %). Needs a time-resolved metric with groupby_time="none" or a step. [needs time, facets, marks, lines]
 - heatmap: Time on x, one row per series value, colour by value. Needs a time-resolved metric with groupby_time="none" or a step. [needs time]
 
 compare: One metric across members. `networks` holds two to twelve members in order; the first is the reference unless `query.reference` names another. (draws up to 12 networks)
-- stacked: One stacked bar per member, split by `query.by`. [facets]
+- stacked: One stacked bar per member, split by `query.by`. [facets, lines]
 - delta: Each member's difference to the reference, split by `query.by`. [facets]
 - dots: One dot per member for each part of `query.by`.
-- lines: One curve per member over time. Needs a time-resolved metric with groupby_time="none" or a step. [needs time]
+- lines: One curve per member over time. Needs a time-resolved metric with groupby_time="none" or a step. [needs time, lines]
 - scorecard: The members' totals as a table of numbers.
 
 attribute: Any numeric attribute of a component type (static, input or output). bar: one bar per component over the whole horizon, top `limit` by absolute value. line: the attribute aggregated over components per step. heatmap: the top `limit` components per step. (draws one network)
-- bar: One bar per component over the whole horizon, top `limit` by absolute value.
-- line: The attribute aggregated over components per step.
+- bar: One bar per component over the whole horizon, top `limit` by absolute value. [lines]
+- line: The attribute aggregated over components per step. [lines]
 - heatmap: The top `limit` components per step, colour by value.
 
 dispatch: Dispatch time series of one carrier in one network: storage charge, discharge and state of charge, or generator output. Needs a time axis and exactly one network. (draws one network)
-- storage: Discharge and charge per snapshot with the state of charge; `layout` picks stacked panels or one. [needs time]
-- generator: Generator output per snapshot. [needs time]
+- storage: Discharge and charge per snapshot with the state of charge; `layout` picks stacked panels or one. [needs time, lines]
+- generator: Generator output per snapshot. [needs time, lines]
 
 sankey: Energy flows of one network as a sankey: carriers supplying and drawing from each bus carrier, summed over the window. bus_carrier focuses one carrier, threshold drops the smallest flows. (draws one network)
 - sankey: Energy flows of one network: carriers supplying and drawing from each bus carrier, summed over the window.
@@ -137,18 +137,19 @@ geometry: Features of a GeoJSON or CSV input file on a map: polygons coloured by
 - lines: Lines, coloured by value.
 
 table: A CSV or NetCDF input file as a table: x, series and value columns drawn as bars, lines, areas or a heatmap, with filters and an aggregate for rows that share a key. (binds one file)
-- bar: Bars: x on the axis, series side by side. [facets]
-- stacked_bar: Bars with the series stacked. [facets]
-- line: Lines over x. [facets]
-- area: Stacked areas over x. [facets]
+- bar: Bars: x on the axis, series side by side. [facets, lines]
+- stacked_bar: Bars with the series stacked. [facets, lines]
+- line: Lines over x. [facets, lines]
+- area: Stacked areas over x. [facets, lines]
 - heatmap: x by series as a grid, colour by value.
 
 Limits: at most 24 series, at most 9 panels and at most 8 networks on one chart (12 members on compare); cannot be summed across components: capacity_factor, market_value, prices.
 
 A statistics chart's query is the statistics source's query, as the
 `create_chart` schema types it: the metric and its options. Nothing else
-shapes the chart: there is no x, y, colour or stacked option; the one layout choice is facet, below. The encoding
-is a deterministic rule on the frame the query returns. x is the time column (snapshot or step) when the frame has one,
+shapes the content: there is no x, y or stacked option; the one layout choice is
+facet, below. The encoding is a deterministic rule on the frame the query
+returns. x is the time column (snapshot or step) when the frame has one,
 else the first groupby column, else a structural level (network, period,
 scenario). The series are the next remaining dimension. A dimension holding
 one value is dropped and reported in the result's `lint.notes`. The
@@ -185,9 +186,26 @@ one Other series (the x values, when the chart has no series). Additive metrics
 only; prices and other intensive metrics are refused. The lint note says how
 many were folded; name the folded count when you quote the chart.
 
-Marks. A duration_curve definition may carry marks (mean, above and below
-thresholds): the frontend draws the mean line and the share of snapshots above
-or below each threshold; the backend computes nothing. Other forms refuse marks.
+Marks. Still the duration-curve field: a duration_curve definition may carry
+marks (mean, above and below thresholds): the frontend draws the mean line and
+the share of snapshots above or below each threshold; the backend computes
+nothing. Other forms refuse marks.
+
+Style. style sets presentation, never content: colors maps a raw series id
+to a CSS colour (the app lifts it for dark mode); axes takes x, y and y2, each
+with min, max and log, y being the value axis; sort is asc, desc or alpha, and
+series_order lists series ids first; legend is bottom, right or hidden;
+height is 240 to 960; lines draws up to 8 reference lines, each with a value,
+an axis (x or y) and a label, on the forms the catalog flags lines.
+
+Echarts. echarts is a partial ECharts option for what style lacks. It matches
+series by raw id through name and axes by index. Allowed: series colour, line and
+area style, symbol, label and mark lines, axis name, type, bounds, interval and
+label rotation, grid margins, animation. Never a formatter, rich text, HTML, CSS
+or URL, and not legend, title, tooltip or toolbox. At most 4 KB. A refusal names
+the path; drop or fix that path.
+
+To adjust a chart, read it back and keep its style and echarts in the new call.
 
 Paste the result's directive as the finding's chart line, as is. The
 directive is the full definition (source, form, networks, query). To change

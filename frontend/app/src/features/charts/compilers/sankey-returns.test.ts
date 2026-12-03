@@ -1,7 +1,7 @@
 import * as echarts from "echarts"
 import { describe, expect, it } from "vitest"
 import { chartTheme } from "@/lib/registry/chart-tokens"
-import { chartStyle } from "../style"
+import { chartPalette } from "../palette"
 import { fixture } from "./test-fixtures"
 import { pipePoints, returnLanes, SANKEY_RETURNS_ID, sankeyReturnsHook } from "./sankey-returns"
 
@@ -111,7 +111,7 @@ const marginsOf = (chart: echarts.ECharts) =>
 
 describe("sankeyReturnsHook", () => {
   const payload = fixture("sankey.sankey")
-  const style = chartStyle(payload, false)
+  const palette = chartPalette(payload, false)
   const theme = chartTheme(false)
 
   function chartWith(
@@ -147,7 +147,7 @@ describe("sankeyReturnsHook", () => {
         },
       ],
     })
-    const hook = sankeyReturnsHook(returns, style, theme, (v) => `${v} MW`)
+    const hook = sankeyReturnsHook(returns, palette, theme, (v) => `${v} MW`)
     return { chart, hook }
   }
 

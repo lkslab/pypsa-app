@@ -1,6 +1,6 @@
 /** Reference lines on a duration curve: a dashed mean per series, and a labelled line per threshold. */
 import type { LineSeriesOption } from "echarts"
-import type { ChartStyle } from "../style"
+import type { ChartPalette } from "../palette"
 import { formatNumber, formatQuantity } from "../format"
 import { FONT, INK, textStyle } from "./theme"
 import type { ReferenceLine } from "./types"
@@ -71,7 +71,7 @@ export function markGeometry(curves: MarkCurve[], lines: ReferenceLine[]): MarkG
   return {
     means,
     thresholds: lines.flatMap((line) =>
-      typeof line.value === "number" ? [threshold(line.share ?? null, line.value)] : [],
+      typeof line.value === "number" && line.share ? [threshold(line.share, line.value)] : [],
     ),
   }
 }
@@ -85,14 +85,14 @@ export function applyMarks(
   curves: MarkCurve[],
   lines: ReferenceLine[],
   unit: string | null | undefined,
-  style: ChartStyle,
+  palette: ChartPalette,
   seriesDim: string,
 ): void {
-  const { theme } = style
+  const { theme } = palette
   const geometry = markGeometry(curves, lines)
   const halo = { textBorderColor: theme.surface, textBorderWidth: INK.halo }
   series.forEach((entry, index) => {
-    const color = style.colorFor(curves[index].name, seriesDim)
+    const color = palette.colorFor(curves[index].name, seriesDim)
     const lines: NonNullable<LineSeriesOption["markLine"]>["data"] = []
     const mine = geometry.means.find((m) => m.name === curves[index].name)
     if (mine)

@@ -6,6 +6,7 @@ import {
   distinct,
   finite,
   label,
+  ordered,
   seriesDimension,
   TOTAL,
   VALUE,
@@ -15,7 +16,7 @@ import { applyTheme, categoryAxisChrome, FONT, ramp, textStyle } from "./theme"
 import { formatQuantity } from "../format"
 import { nameLabel, quantityLabel } from "./labels"
 import { escapeHtml, formatValue, itemTooltip, numberAt } from "./tooltip"
-import type { Compiled, CompileOptions, TablePayload } from "./types"
+import type { Compiled, CompileOptions, Encoding, TablePayload } from "./types"
 
 const ROW_PX = 28
 const CHROME_PX = 128
@@ -47,8 +48,8 @@ function orderedSteps(cells: Cell[]): Cell[] {
 
 export function compileHeatmap(payload: TablePayload, options: CompileOptions): Compiled {
   const { data, unit } = payload
-  const enc = data.encoding
-  const { style } = options
+  const enc: Encoding = data.encoding
+  const { palette } = options
   if (!enc.x) throw new Error("a heatmap needs an x column")
   const x = columnIndex(data, enc.x)
   const values = columnIndex(data, VALUE)
@@ -56,7 +57,7 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
   const shown = tickLabels(stepLabels) ?? stepLabels
   const stepIndex = new Map(stepLabels.map((step, i) => [step, i]))
   const seriesDim = seriesDimension(enc)
-  const members = enc.series ? distinct(data, enc.series) : [TOTAL]
+  const members = enc.series ? ordered(distinct(data, enc.series), enc.series_order) : [TOTAL]
   const memberIndex = new Map(members.map((member, i) => [member, i]))
   const series = enc.series ? columnIndex(data, enc.series) : -1
   const cells: [number, number, number][] = []
@@ -79,7 +80,7 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
     high = bound
   }
   // Row labels are measured (no containLabel) so the plot's edges, and the colourbar centred under it, are known.
-  const rowNames = members.map((member) => style.nameFor(member, seriesDim))
+  const rowNames = members.map((member) => palette.nameFor(member, seriesDim))
   const gridLeft = GRID_LEFT + Math.max(0, ...rowNames.map((name) => name.length)) * GLYPH_PX + 8
   const plotWidth = Math.max(0, options.width - gridLeft - GRID_RIGHT)
   const ends = [low, high].map((bound) => formatQuantity(bound, unit))
@@ -87,7 +88,7 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
   // Centred under the plot, shifted left only as far as keeps the whole box on the canvas.
   const centred = Math.round(gridLeft + plotWidth / 2 - barWidth / 2)
   const barLeft = Math.max(GRID_LEFT, Math.min(centred, options.width - GRID_RIGHT - barWidth))
-  const colors = ramp(style.theme, diverging)
+  const colors = ramp(palette.theme, diverging)
   const visualMap: ContinuousVisualMapComponentOption = {
     type: "continuous",
     min: low,
@@ -104,10 +105,10 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
     inRange: { color: colors },
     // The colourbar reads the controller's range: pin it to the same ramp as the cells.
     controller: { inRange: { color: colors } },
-    textStyle: textStyle(style.theme, FONT.text, style.theme.muted),
+    textStyle: textStyle(palette.theme, FONT.text, palette.theme.muted),
     formatter: quantityLabel(unit),
   }
-  const chrome = categoryAxisChrome(style.theme)
+  const chrome = categoryAxisChrome(palette.theme)
   const xAxis: CartesianAxis = {
     type: "category",
     data: shown,
@@ -126,7 +127,7 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
     splitLine: chrome.splitLine,
     axisLabel: {
       ...chrome.axisLabel,
-      formatter: nameLabel((member) => style.nameFor(member, seriesDim)),
+      formatter: nameLabel((member) => palette.nameFor(member, seriesDim)),
     },
   }
   const heatmap: HeatmapSeriesOption = { type: "heatmap", data: cells, emphasis: { focus: "self" } }
@@ -137,15 +138,15 @@ export function compileHeatmap(payload: TablePayload, options: CompileOptions): 
         const value = p.value
         const [step, member] = Array.isArray(value) ? value : []
         const at = typeof step === "number" ? shown[step] : ""
-        const who = typeof member === "number" ? style.nameFor(members[member], seriesDim) : ""
+        const who = typeof member === "number" ? palette.nameFor(members[member], seriesDim) : ""
         return `${escapeHtml([who, at].filter(Boolean).join(" · "))} ${formatValue(numberAt(p, 2), unit)}`
-      }, style.theme),
+      }, palette.theme),
       xAxis,
       yAxis,
       visualMap,
       series: heatmap,
     },
-    style.theme,
+    palette.theme,
   )
   return { option, height: options.height ?? clampHeight(CHROME_PX + ROW_PX * members.length) }
 }

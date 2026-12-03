@@ -11,7 +11,7 @@ import type {
   YAXisComponentOption,
 } from "echarts"
 import type { ChartRenderResponse, NetworkChartDefinition } from "@/lib/api/types"
-import { chartStyle } from "../style"
+import { chartPalette } from "../palette"
 import type { CompileOptions, TablePayload } from "./types"
 
 const files = import.meta.glob<ChartRenderResponse>("../gallery/fixtures/*.json", {
@@ -66,7 +66,7 @@ export function compileOptions(
   isDark: boolean,
   extra: Partial<CompileOptions> = {},
 ): CompileOptions {
-  return { width: WIDTH, isDark, style: chartStyle(payload, isDark), ...extra }
+  return { width: WIDTH, isDark, palette: chartPalette(payload, isDark), ...extra }
 }
 
 /** A component given as one entry; throws on a list or nothing. */

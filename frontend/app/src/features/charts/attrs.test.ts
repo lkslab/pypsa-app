@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseAttrs } from "@/lib/directive"
-import { CHART_ATTRS, definitionFromAttrs } from "./attrs"
+import { CHART_ATTRS, chartDirective, definitionFromAttrs } from "./attrs"
 
 const line = (directive: string) => parseAttrs(directive.slice("::chart{".length, -1))
 
@@ -70,6 +70,41 @@ describe("definitionFromAttrs", () => {
     expect(definitionFromAttrs({ ...base, fold: "x" }).problem).toBe("fold is not a number")
     expect(definitionFromAttrs({ ...base, marks: "{" }).problem).toBe("marks is not valid JSON")
     expect(definitionFromAttrs({ ...base, marks: "[1]" }).problem).toBe("marks is not an object")
+  })
+
+  it("parses style and echarts after marks and names bad ones", () => {
+    const base = { source: "statistics", form: "bar", networks: '["a"]' }
+    const { definition } = definitionFromAttrs({
+      ...base,
+      style: '{"legend":"right"}',
+      echarts: '{"animation":false}',
+    })
+    expect(definition).toMatchObject({ style: { legend: "right" }, echarts: { animation: false } })
+    expect(CHART_ATTRS.indexOf("style")).toBe(CHART_ATTRS.indexOf("marks") + 1)
+    expect(CHART_ATTRS.indexOf("echarts")).toBe(CHART_ATTRS.indexOf("style") + 1)
+    const bare = definitionFromAttrs({ ...base, style: null, echarts: null }).definition
+    expect(bare).not.toHaveProperty("style")
+    expect(bare).not.toHaveProperty("echarts")
+    for (const key of ["style", "echarts"]) {
+      expect(definitionFromAttrs({ ...base, [key]: "{" }).problem).toBe(`${key} is not valid JSON`)
+      expect(definitionFromAttrs({ ...base, [key]: "[1]" }).problem).toBe(`${key} is not an object`)
+    }
+  })
+
+  it("writes style and echarts compact and omits them when empty", () => {
+    const def = {
+      source: "statistics",
+      form: "bar",
+      query: {},
+      networks: ["a"],
+      style: { legend: "right" },
+      echarts: { animation: false },
+    } as unknown as Parameters<typeof chartDirective>[0]
+    expect(chartDirective(def)).toBe(
+      `::chart{source="statistics" form="bar" networks='["a"]' style='{"legend":"right"}' echarts='{"animation":false}'}`,
+    )
+    const empty = { ...def, style: {}, echarts: {} } as typeof def
+    expect(chartDirective(empty)).toBe(`::chart{source="statistics" form="bar" networks='["a"]'}`)
   })
 
   it("parses a single-form source with its form and an empty query", () => {

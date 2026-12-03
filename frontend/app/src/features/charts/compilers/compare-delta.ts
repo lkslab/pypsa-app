@@ -91,8 +91,8 @@ function compileWaterfall(
   bridge: Waterfall,
   options: CompileOptions,
 ): Compiled {
-  const { style, width } = options
-  const theme = style.theme
+  const { palette, width } = options
+  const theme = palette.theme
   const { unit } = payload
   const member = label(payload.data.rows[0][columnIndex(payload.data, NETWORK)])
   const reference = payload.reference
@@ -173,10 +173,10 @@ function compileWaterfall(
   const plotWidth = width - GRID_LEFT - GRID_RIGHT
   const name = (id: string, i: number) =>
     i === 0
-      ? style.nameFor(reference, NETWORK)
+      ? palette.nameFor(reference, NETWORK)
       : i === categories.length - 1
-        ? style.nameFor(member, NETWORK)
-        : style.nameFor(id, groupDim)
+        ? palette.nameFor(member, NETWORK)
+        : palette.nameFor(id, groupDim)
   const option = applyTheme(
     {
       grid: grid({

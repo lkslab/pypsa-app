@@ -29,7 +29,7 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.services.charts.definition import parse_definition, source_of
 from pypsa_app.backend.services.charts.registry import render_definition
-from pypsa_app.backend.services.charts.render import chart_response
+from pypsa_app.backend.services.charts.render import chart_response, with_style_lines
 from tests.backend.services.charts.gallery_cases import (
     GALLERY_CASES,
     INPUTS,
@@ -68,8 +68,12 @@ def file_response(case: GalleryCase, workdir: Path) -> ChartRenderResponse:
         **case.extras,
     }
     definition = parse_definition(raw)
-    payload = render_definition(
-        definition, bound_over("files", {name: workdir / name for name in case.files})
+    payload = with_style_lines(
+        render_definition(
+            definition,
+            bound_over("files", {name: workdir / name for name in case.files}),
+        ),
+        definition,
     )
     return chart_response(definition, payload, [])
 
@@ -90,8 +94,12 @@ def gallery_response(case: GalleryCase, fixture: Fixture) -> ChartRenderResponse
         **case.extras,
     }
     definition = parse_definition(raw)
-    payload = render_definition(
-        definition, bound_over("records", dict(zip(ids, fixture.records, strict=True)))
+    payload = with_style_lines(
+        render_definition(
+            definition,
+            bound_over("records", dict(zip(ids, fixture.records, strict=True))),
+        ),
+        definition,
     )
     networks = [
         ChartNetwork(id=i, name=f"Network {letter.upper()}")

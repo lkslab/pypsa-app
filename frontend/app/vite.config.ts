@@ -13,6 +13,8 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
       // Hand-written cases shared with the backend's pytest.
       "@fixtures": path.resolve(__dirname, "../../tests/fixtures"),
+      // The allowlist the backend validates echarts patches against.
+      "@backend-schemas": path.resolve(__dirname, "../../src/pypsa_app/backend/schemas"),
     },
   },
   server: {

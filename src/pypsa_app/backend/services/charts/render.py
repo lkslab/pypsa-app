@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from pypsa_app.backend.schemas.charts import (
     ChartNetwork,
     ChartRenderResponse,
+    ReferenceLine,
 )
 from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.services.charts.bind import bind, materialize, materialize_now
@@ -38,6 +39,7 @@ __all__ = [
     "render_cached",
     "render_chart_request",
     "render_chart_response",
+    "with_style_lines",
 ]
 
 
@@ -49,17 +51,37 @@ class RenderedChart:
 
 
 def cache_dump(definition: ChartDefinition) -> dict[str, Any]:
-    """The definition as the cache hashes it: the query in full, defaults included."""
-    return definition.model_dump(mode="json")
+    """The definition as the cache hashes it, without `style` and `echarts`."""
+    return definition.model_dump(mode="json", exclude={"style", "echarts"})
+
+
+def with_style_lines(
+    payload: ChartPayload, definition: ChartDefinition
+) -> ChartPayload:
+    """A copy of `payload` with the definition's `style.lines` as reference lines."""
+    style = definition.style
+    if style is None:
+        return payload
+    return payload.with_reference_lines(
+        [
+            ReferenceLine(
+                value=line.value,
+                orientation="horizontal" if line.axis == "y" else "vertical",
+                label=line.label,
+            )
+            for line in style.lines
+        ]
+    )
 
 
 def render_cached(definition: ChartDefinition, bound: Bound) -> ChartPayload:
     """`render_definition` over `bound` through the cache, keyed on `bound.version`."""
-    return cached_payload(
+    payload = cached_payload(
         cache_dump(definition),
         bound.version,
         lambda: render_definition(definition, bound),
     )
+    return with_style_lines(payload, definition)
 
 
 def render_bound(definition: ChartDefinition, bound: Bound) -> RenderedChart:

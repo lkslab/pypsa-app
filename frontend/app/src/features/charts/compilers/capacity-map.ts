@@ -13,7 +13,7 @@ const HEIGHT = 480
 
 export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOptions): Compiled {
   const { data, unit } = payload
-  const { style, width } = options
+  const { palette, width } = options
   const totals = data.pies.map((pie) => pie.slices.reduce((sum, slice) => sum + slice.value, 0))
   const largest = Math.max(...totals)
   if (!(largest > 0)) throw new Error("every bus has zero capacity; nothing to draw")
@@ -22,9 +22,9 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
   ]
   const legend = houseLegend(
     carriers,
-    (carrier) => style.nameFor(carrier, "carrier"),
+    (carrier) => palette.nameFor(carrier, "carrier"),
     width,
-    style.theme,
+    palette.theme,
   )
   const series = data.pies.map((pie, i): PieSeriesOption => ({
     type: "pie",
@@ -39,8 +39,8 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
       name: slice.carrier,
       value: slice.value,
       itemStyle: {
-        color: style.colorFor(slice.carrier, "carrier"),
-        borderColor: style.theme.ink,
+        color: palette.colorFor(slice.carrier, "carrier"),
+        borderColor: palette.theme.ink,
         borderWidth: INK.mark,
       },
     })),
@@ -53,18 +53,18 @@ export function compileCapacityMap(payload: PayloadOf<"geo">, options: CompileOp
       ...(legend.legend && {
         legend: {
           ...legend.legend,
-          backgroundColor: style.theme.surface,
+          backgroundColor: palette.theme.surface,
         },
       }),
       tooltip: itemTooltip((p) => {
-        const who = escapeHtml(`${p.seriesName ?? ""} · ${style.nameFor(p.name, "carrier")}`)
+        const who = escapeHtml(`${p.seriesName ?? ""} · ${palette.nameFor(p.name, "carrier")}`)
         const share = p.percent == null ? "" : ` ${formatShare(p.percent)}`
         return `${who} ${formatValue(numberAt(p, 0), unit)}${share}`
-      }, style.theme),
-      geo: geoComponent(bbox, map, style.theme, legend.height),
+      }, palette.theme),
+      geo: geoComponent(bbox, map, palette.theme, legend.height),
       series,
     },
-    style.theme,
+    palette.theme,
   )
   return { option, height: options.height ?? clampHeight(HEIGHT) + legend.height, maps, basemap }
 }

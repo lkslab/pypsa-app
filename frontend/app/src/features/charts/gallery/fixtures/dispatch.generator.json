@@ -19,6 +19,7 @@
     {
      "axis": "primary",
      "label": "capacity 7.29 GW",
+     "orientation": "horizontal",
      "series": "Output",
      "share": null,
      "value": 7292.134056

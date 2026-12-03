@@ -163,9 +163,9 @@ def _json(value: object) -> str:
 def definition_payload(
     definition: ChartDefinition, mode: Literal["json", "python"] = "json"
 ) -> dict[str, Any]:
-    """`definition` dumped with `query` and `marks` as set."""
+    """`definition` dumped with `query`, `marks` and `style` as set."""
     payload = definition.model_dump(mode=mode)
-    for name in ("query", "marks"):
+    for name in ("query", "marks", "style"):
         value = getattr(definition, name, None)
         if value is not None and name in payload:
             payload[name] = value.model_dump(mode=mode, exclude_unset=True)
@@ -178,8 +178,9 @@ def chart_directive(
     """The canonical directive line that draws `definition` in a report.
 
     A directive carries the whole definition, so a report needs no stored chart.
-    `networks` (`files` on a file-bound variant), `query` and `marks` are compact
-    JSON, quoted so a path holding `}`, `,` or a quote survives the round trip.
+    `networks` (`files` on a file-bound variant), `query`, `marks`, `style` and
+    `echarts` are compact JSON, quoted so a path holding `}`, `,` or a quote
+    survives the round trip.
     """
     attrs: dict[str, str] = {
         "source": definition.source,
@@ -202,6 +203,9 @@ def chart_directive(
         attrs["fold"] = str(fold)
     if payload.get("marks") is not None:
         attrs["marks"] = _json(payload["marks"])
+    for name in ("style", "echarts"):
+        if payload.get(name):
+            attrs[name] = _json(payload[name])
     for name in _FRAME_ATTRS:
         value = (frame or {}).get(name)
         if value:
@@ -248,7 +252,7 @@ def definition_from_attrs(
     for name in ("source", "form", "facet"):
         if name in attrs:
             raw[name] = attrs[name]
-    for name in ("networks", "files", "query", "marks"):
+    for name in ("networks", "files", "query", "marks", "style", "echarts"):
         if name in attrs:
             raw[name] = _json_attr(attrs, name)
     if "fold" in attrs:

@@ -1,7 +1,7 @@
 /** Cost treemaps: groups with their members inside, sized by value; revenues (negative values) get a panel of their own below. */
 import type { TitleComponentOption, TreemapSeriesOption } from "echarts"
 import { inkOn, mix } from "@/lib/registry/colour"
-import type { ChartStyle } from "../style"
+import type { ChartPalette } from "../palette"
 import { clampHeight, GRID_LEFT } from "./axes"
 import { nameAmountLabel } from "./labels"
 import { applyTheme, CHART_FONT, FONT, groundStyle, textStyle, titleStyle } from "./theme"
@@ -50,7 +50,7 @@ function leaves(root: TreeNode): Leaf[] {
 function panel(
   name: string,
   items: Leaf[],
-  style: ChartStyle,
+  palette: ChartPalette,
   nameOf: (name: string) => string,
   unit: string | null | undefined,
   top: number,
@@ -58,7 +58,7 @@ function panel(
 ): TreemapSeriesOption {
   const groups = new Map<string, TreemapSeriesNodeItemOption>()
   for (const { group, node, value } of items) {
-    const color = style.colorFor(node.name, node.dimension)
+    const color = palette.colorFor(node.name, node.dimension)
     const ink = inkOn(color, LABEL_DARK, LABEL_LIGHT)
     const leaf: TreemapSeriesNodeItemOption = {
       name: node.name,
@@ -72,12 +72,16 @@ function panel(
       groups.set(group.name, {
         name: group.name,
         itemStyle: {
-          color: mix(style.colorFor(group.name, group.dimension), style.theme.surface, GROUP_WASH),
+          color: mix(
+            palette.colorFor(group.name, group.dimension),
+            palette.theme.surface,
+            GROUP_WASH,
+          ),
         },
         children: [leaf],
       })
   }
-  const ground = groundStyle(style.theme)
+  const ground = groundStyle(palette.theme)
   const total = items.reduce((sum, { value }) => sum + Math.abs(value), 0)
   const labelText = nameAmountLabel(nameOf, unit, { total })
   const rich = {
@@ -90,7 +94,7 @@ function panel(
       padding: [0, 0, 0, 4],
     },
   }
-  const labelChrome = { ...textStyle(style.theme), fontWeight: FONT.emphasis, rich }
+  const labelChrome = { ...textStyle(palette.theme), fontWeight: FONT.emphasis, rich }
   return {
     type: "treemap",
     name,
@@ -115,7 +119,7 @@ function panel(
       show: true,
       height: 20,
       position: "insideLeft",
-      color: style.theme.ink,
+      color: palette.theme.ink,
       formatter: labelText,
     },
     levels: [
@@ -128,15 +132,15 @@ function panel(
 
 export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileOptions): Compiled {
   const { data, unit } = payload
-  const { style } = options
+  const { palette } = options
   const all = leaves(data.root)
   if (all.length === 0) throw new Error("every value is zero; nothing to draw")
   const costs = all.filter((leaf) => leaf.value > 0)
   const revenues = all.filter((leaf) => leaf.value < 0)
   const display = new Map<string, string>()
   for (const { group, node } of all) {
-    display.set(group.name, style.nameFor(group.name, group.dimension))
-    display.set(node.name, style.nameFor(node.name, node.dimension))
+    display.set(group.name, palette.nameFor(group.name, group.dimension))
+    display.set(node.name, palette.nameFor(node.name, node.dimension))
   }
   const nameOf = (name: string) => display.get(name) ?? name
   const panels = [
@@ -151,19 +155,19 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
       {
         tooltip: itemTooltip(
           (p) => `${escapeHtml(nameOf(p.name))} ${formatValue(numberAt(p, 0), unit)}`,
-          style.theme,
+          palette.theme,
         ),
         series: panel(
           only.title,
           only.items,
-          style,
+          palette,
           nameOf,
           unit,
           TITLE_INSET,
           height - EDGE_PX - TITLE_INSET,
         ),
       },
-      style.theme,
+      palette.theme,
     )
     return { option, height }
   }
@@ -181,11 +185,11 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
       text: entry.title,
       left: GRID_LEFT,
       top: top + TITLE_INSET,
-      textStyle: titleStyle(style.theme),
+      textStyle: titleStyle(palette.theme),
     })
     top += TITLE_PX
     const panelHeight = Math.round(entry.wanted * scale)
-    series.push(panel(entry.title, entry.items, style, nameOf, unit, top, panelHeight))
+    series.push(panel(entry.title, entry.items, palette, nameOf, unit, top, panelHeight))
     top += panelHeight + GAP_PX
   })
   const option = applyTheme(
@@ -194,11 +198,11 @@ export function compileCostTreemap(payload: PayloadOf<"tree">, options: CompileO
       tooltip: itemTooltip(
         (p) =>
           `${escapeHtml(`${p.seriesName ?? ""} · ${nameOf(p.name)}`)} ${formatValue(numberAt(p, 0), unit)}`,
-        style.theme,
+        palette.theme,
       ),
       series,
     },
-    style.theme,
+    palette.theme,
   )
   return { option, height }
 }

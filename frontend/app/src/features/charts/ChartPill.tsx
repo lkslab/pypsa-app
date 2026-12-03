@@ -30,7 +30,7 @@ import { useIsDark } from "@/lib/theme"
 import { compileChart } from "./compilers"
 import { downloadCsv, downloadEChartPng } from "./export"
 import { useBoxSize } from "./slot-size"
-import { chartStyle } from "./style"
+import { chartPalette } from "./palette"
 import type { WidthClass } from "./width"
 
 const ROW_WIDTHS: readonly WidthClass[] = ["1/3", "1/2", "2/3"]
@@ -160,9 +160,14 @@ function FullscreenChart({ payload }: { payload: ChartRenderResponse }) {
   const { compiled, problem } = useMemo(() => {
     if (!size) return { compiled: null, problem: null }
     try {
-      const style = chartStyle(payload, isDark)
+      const palette = chartPalette(payload, isDark)
       return {
-        compiled: compileChart(payload, { width: size.width, height: size.height, isDark, style }),
+        compiled: compileChart(payload, {
+          width: size.width,
+          height: size.height,
+          isDark,
+          palette,
+        }),
         problem: null,
       }
     } catch (error) {

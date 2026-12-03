@@ -2,8 +2,8 @@ Charts. A chart is a definition, never a script or an option: a source, a
 form, a query and the networks it draws. Call `create_chart` with the source,
 the network paths from `list_networks` in drawing order, the query and, when
 the source draws several forms, the form; the tool's schema types each query.
-The app renders it live and themed: set content only, never colours, axes or
-layout. It stores nothing; a refusal names the field or rule to change.
+The app renders it live and themed. It stores nothing; a refusal names the field
+or rule to change.
 
 Each source draws only some forms, with a network bound and a time need per
 form; this catalog is that table, then the limits every chart keeps:
@@ -12,8 +12,9 @@ $catalog
 
 A statistics chart's query is the statistics source's query, as the
 `create_chart` schema types it: the metric and its options. Nothing else
-shapes the chart: there is no x, y, colour or stacked option; the one layout choice is facet, below. The encoding
-is a deterministic rule on the frame the query returns. x is the time column (snapshot or step) when the frame has one,
+shapes the content: there is no x, y or stacked option; the one layout choice is
+facet, below. The encoding is a deterministic rule on the frame the query
+returns. x is the time column (snapshot or step) when the frame has one,
 else the first groupby column, else a structural level (network, period,
 scenario). The series are the next remaining dimension. A dimension holding
 one value is dropped and reported in the result's `lint.notes`. The
@@ -50,9 +51,26 @@ one Other series (the x values, when the chart has no series). Additive metrics
 only; prices and other intensive metrics are refused. The lint note says how
 many were folded; name the folded count when you quote the chart.
 
-Marks. A duration_curve definition may carry marks (mean, above and below
-thresholds): the frontend draws the mean line and the share of snapshots above
-or below each threshold; the backend computes nothing. Other forms refuse marks.
+Marks. Still the duration-curve field: a duration_curve definition may carry
+marks (mean, above and below thresholds): the frontend draws the mean line and
+the share of snapshots above or below each threshold; the backend computes
+nothing. Other forms refuse marks.
+
+Style. style sets presentation, never content: colors maps a raw series id
+to a CSS colour (the app lifts it for dark mode); axes takes x, y and y2, each
+with min, max and log, y being the value axis; sort is asc, desc or alpha, and
+series_order lists series ids first; legend is bottom, right or hidden;
+height is 240 to 960; lines draws up to 8 reference lines, each with a value,
+an axis (x or y) and a label, on the forms the catalog flags lines.
+
+Echarts. echarts is a partial ECharts option for what style lacks. It matches
+series by raw id through name and axes by index. Allowed: series colour, line and
+area style, symbol, label and mark lines, axis name, type, bounds, interval and
+label rotation, grid margins, animation. Never a formatter, rich text, HTML, CSS
+or URL, and not legend, title, tooltip or toolbox. At most 4 KB. A refusal names
+the path; drop or fix that path.
+
+To adjust a chart, read it back and keep its style and echarts in the new call.
 
 Paste the result's directive as the finding's chart line, as is. The
 directive is the full definition (source, form, networks, query). To change

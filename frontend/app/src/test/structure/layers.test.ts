@@ -304,7 +304,7 @@ describe("compilerReaches", () => {
   it("allows the style, geo-style and format modules", () => {
     expect(reach('import { a } from "@/features/charts/geo-style"\n')).toEqual([])
     expect(reach('import { a } from "@/features/charts/format"\n')).toEqual([])
-    expect(reach('import { a } from "../charts/style"\n')).toEqual([])
+    expect(reach('import { a } from "../charts/palette"\n')).toEqual([])
   })
 })
 

@@ -1221,6 +1221,21 @@
     "additionalProperties": false,
     "description": "A component attribute of one network, over its members or over time.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "form": {
       "default": "bar",
       "enum": [
@@ -1247,6 +1262,17 @@
       "const": "attribute",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -1356,6 +1382,81 @@
      "oidc_provider_name"
     ],
     "title": "AuthCapabilities",
+    "type": "object"
+   },
+   "AxesStyle": {
+    "additionalProperties": false,
+    "properties": {
+     "x": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AxisStyle"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "y": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AxisStyle"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "y2": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AxisStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The secondary y axis, where the chart has one."
+     }
+    },
+    "title": "AxesStyle",
+    "type": "object"
+   },
+   "AxisStyle": {
+    "additionalProperties": false,
+    "properties": {
+     "log": {
+      "default": false,
+      "description": "A logarithmic scale.",
+      "title": "Log",
+      "type": "boolean"
+     },
+     "max": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Upper bound of the axis.",
+      "title": "Max"
+     },
+     "min": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Lower bound of the axis.",
+      "title": "Min"
+     }
+    },
+    "title": "AxisStyle",
     "type": "object"
    },
    "BackendAllowlistUpdate": {
@@ -1699,6 +1800,21 @@
     "additionalProperties": false,
     "description": "The capacity of one network as pies on a map.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "form": {
       "const": "capacity_map",
       "default": "capacity_map",
@@ -1724,6 +1840,17 @@
       "const": "capacity_map",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -2337,6 +2464,100 @@
     "title": "ChartRenderResponse",
     "type": "object"
    },
+   "ChartStyle": {
+    "additionalProperties": false,
+    "description": "Common presentation knobs, applied after the form is drawn.",
+    "properties": {
+     "axes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AxesStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Axis range and log scale."
+     },
+     "colors": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Series name to colour: a CSS name, #hex, rgb() or hsl().",
+      "maxProperties": 24,
+      "title": "Colors",
+      "type": "object"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "maximum": 960.0,
+        "minimum": 240.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Chart height in pixels.",
+      "title": "Height"
+     },
+     "legend": {
+      "anyOf": [
+       {
+        "enum": [
+         "bottom",
+         "right",
+         "hidden"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Legend placement.",
+      "title": "Legend"
+     },
+     "lines": {
+      "description": "Numeric reference lines; only on the cartesian forms that list `lines`.",
+      "items": {
+       "$ref": "#/components/schemas/StyleLine"
+      },
+      "maxItems": 8,
+      "title": "Lines",
+      "type": "array"
+     },
+     "series_order": {
+      "description": "Series names in the order to draw them; others follow.",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Series Order",
+      "type": "array"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "asc",
+         "desc",
+         "alpha"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Order of the categories: by value or by name.",
+      "title": "Sort"
+     }
+    },
+    "title": "ChartStyle",
+    "type": "object"
+   },
    "ChoiceOption": {
     "properties": {
      "default": {
@@ -2551,6 +2772,21 @@
     "additionalProperties": false,
     "description": "One metric across two to twelve members, set side by side.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "facet": {
       "anyOf": [
        {
@@ -2626,6 +2862,17 @@
       "const": "compare",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -2969,6 +3216,21 @@
     "additionalProperties": false,
     "description": "The carrier topology of one network as a graph.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "form": {
       "const": "conversion_graph",
       "default": "conversion_graph",
@@ -2992,6 +3254,17 @@
       "const": "conversion_graph",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -3012,6 +3285,21 @@
     "additionalProperties": false,
     "description": "The system cost of one network as a treemap.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "form": {
       "const": "cost_treemap",
       "default": "cost_treemap",
@@ -3035,6 +3323,17 @@
       "const": "cost_treemap",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -3189,6 +3488,21 @@
     "additionalProperties": false,
     "description": "The dispatch of one carrier's storage or generators over time.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "form": {
       "default": "storage",
       "enum": [
@@ -3214,6 +3528,17 @@
       "const": "dispatch",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -3824,6 +4149,21 @@
     "additionalProperties": false,
     "description": "Features of a vector input file, optionally joined to a table.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "files": {
       "items": {
        "minLength": 1,
@@ -3851,6 +4191,17 @@
       "const": "geometry",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -4375,6 +4726,21 @@
     "additionalProperties": false,
     "description": "A gridded variable of one NetCDF or GeoTIFF input file, drawn as cells.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "files": {
       "items": {
        "minLength": 1,
@@ -4398,6 +4764,17 @@
       "const": "grid",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -4896,6 +5273,37 @@
     ],
     "title": "Join",
     "type": "object"
+   },
+   "JsonValue": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     },
+     {
+      "type": "number"
+     },
+     {
+      "type": "boolean"
+     },
+     {
+      "items": {
+       "$ref": "#/components/schemas/JsonValue"
+      },
+      "type": "array"
+     },
+     {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/JsonValue"
+      },
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "ListMeta": {
     "description": "List endpoint metadata: pagination offsets and counts.",
@@ -7204,7 +7612,7 @@
     "type": "object"
    },
    "ReferenceLine": {
-    "description": "A horizontal line on a table chart, `\"mean\"` computed by the client.",
+    "description": "A line on a table chart, `\"mean\"` computed by the client.",
     "properties": {
      "axis": {
       "default": "primary",
@@ -7225,6 +7633,15 @@
        }
       ],
       "title": "Label"
+     },
+     "orientation": {
+      "default": "horizontal",
+      "enum": [
+       "horizontal",
+       "vertical"
+      ],
+      "title": "Orientation",
+      "type": "string"
      },
      "series": {
       "anyOf": [
@@ -7258,10 +7675,10 @@
         "type": "number"
        },
        {
-        "const": "mean",
         "type": "string"
        }
       ],
+      "description": "A number, `\"mean\"` on a horizontal line, or a category label or ISO time on a vertical one.",
       "title": "Value"
      }
     },
@@ -8861,6 +9278,21 @@
     "additionalProperties": false,
     "description": "The energy balance of one network as a sankey.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "form": {
       "const": "sankey",
       "default": "sankey",
@@ -8886,6 +9318,17 @@
       "const": "sankey",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -9713,6 +10156,21 @@
     "additionalProperties": false,
     "description": "Any statistic, drawn as one of six cartesian forms over up to eight networks.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "facet": {
       "anyOf": [
        {
@@ -9779,6 +10237,17 @@
       "const": "statistics",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [
@@ -10135,6 +10604,52 @@
     "title": "StudyView",
     "type": "object"
    },
+   "StyleLine": {
+    "additionalProperties": false,
+    "description": "A numeric reference line across the plot.",
+    "properties": {
+     "axis": {
+      "default": "y",
+      "description": "`y` draws a horizontal line, `x` a vertical one.",
+      "enum": [
+       "x",
+       "y"
+      ],
+      "title": "Axis",
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Text drawn on the line.",
+      "title": "Label"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Where the line sits; a string (a category or timestamp) only on axis `x`.",
+      "title": "Value"
+     }
+    },
+    "required": [
+     "value"
+    ],
+    "title": "StyleLine",
+    "type": "object"
+   },
    "TabRef": {
     "properties": {
      "id": {
@@ -10163,6 +10678,21 @@
     "additionalProperties": false,
     "description": "A table of one input file, drawn as a cartesian form.",
     "properties": {
+     "echarts": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "$ref": "#/components/schemas/JsonValue"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.",
+      "title": "Echarts"
+     },
      "facet": {
       "anyOf": [
        {
@@ -10204,6 +10734,17 @@
       "const": "table",
       "title": "Source",
       "type": "string"
+     },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartStyle"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines."
      }
     },
     "required": [

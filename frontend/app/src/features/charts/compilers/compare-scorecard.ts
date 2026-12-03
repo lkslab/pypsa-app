@@ -78,8 +78,8 @@ export function compileCompareScorecard(
   options: CompileOptions,
 ): Compiled {
   const { data } = payload
-  const { style } = options
-  const theme = style.theme
+  const { palette } = options
+  const theme = palette.theme
   const members = memberIds(payload)
   const indicators = distinct(data, "indicator")
   const at = (name: string) => columnIndex(data, name)
@@ -179,7 +179,7 @@ export function compileCompareScorecard(
     axisLabel: {
       ...chrome.axisLabel,
       hideOverlap: true,
-      formatter: nameLabel((id) => style.nameFor(id, NETWORK)),
+      formatter: nameLabel((id) => palette.nameFor(id, NETWORK)),
     },
   }
   const yAxis: CartesianAxis = {
@@ -197,11 +197,11 @@ export function compileCompareScorecard(
       tooltip: itemTooltip((p) => {
         const cell = cellsOf[p.seriesIndex ?? 0]?.[p.dataIndex]
         if (!cell) return ""
-        const head = `${escapeHtml(cell.indicator)} · ${escapeHtml(style.nameFor(cell.member, NETWORK))}`
+        const head = `${escapeHtml(cell.indicator)} · ${escapeHtml(palette.nameFor(cell.member, NETWORK))}`
         const line = `${head} ${formatValue(cell.value, cell.unit)}`
         const base = reference === null ? undefined : valueOf(reference, cell.indicator)
         if (reference === null || cell.member === reference || base === undefined) return line
-        return `${line}<br>${changeLine(cell.value - base, cell.change, cell.unit, style.nameFor(reference, NETWORK))}`
+        return `${line}<br>${changeLine(cell.value - base, cell.change, cell.unit, palette.nameFor(reference, NETWORK))}`
       }, theme),
       xAxis,
       yAxis,

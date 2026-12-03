@@ -6,7 +6,7 @@ import type {
 } from "echarts"
 import { SERIES_ROW_ATTRIBUTE } from "@/components/chart/hover-row"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
-import type { ChartStyle } from "../style"
+import type { ChartPalette } from "../palette"
 import { CHANGE, NETWORK, PERCENT } from "./compare"
 import { quantityParts } from "../format"
 import { house } from "./labels"
@@ -127,7 +127,7 @@ export interface ReferenceTooltip {
  */
 export function referenceTooltip(
   payload: Pick<TablePayload, "data" | "reference" | "unit">,
-  style: ChartStyle,
+  palette: ChartPalette,
 ): ReferenceTooltip | undefined {
   const reference = payload.reference
   if (!reference) return undefined
@@ -145,7 +145,7 @@ export function referenceTooltip(
       (row) => label(row[network]) === member && (group < 0 || label(row[group]) === name),
     )
   return {
-    name: style.nameFor(reference, NETWORK),
+    name: palette.nameFor(reference, NETWORK),
     changeFor(member, name) {
       if (member === reference) return null
       const row = rowOf(member, group < 0 ? TOTAL : name)
@@ -181,7 +181,7 @@ function timeLabel(p: TooltipParams): string {
 /** The axis tooltip of a table chart: the category's or time's label as the header, series by display name, the table's unit. */
 export function tableTooltip(
   enc: Encoding,
-  style: ChartStyle,
+  palette: ChartPalette,
   unit: AxisTooltipSpec["unit"],
   pointer: AxisTooltipSpec["pointer"],
   header?: AxisTooltipSpec["header"],
@@ -191,10 +191,10 @@ export function tableTooltip(
   const series = seriesDimension(enc)
   const memberFirst = enc.x === NETWORK
   return axisTooltip({
-    theme: style.theme,
+    theme: palette.theme,
     pointer,
-    header: header ?? ((first) => (enc.time ? timeLabel(first) : style.nameFor(first.name, x))),
-    series: (p) => (enc.series ? style.nameFor(p.seriesName ?? "", series) : ""),
+    header: header ?? ((first) => (enc.time ? timeLabel(first) : palette.nameFor(first.name, x))),
+    series: (p) => (enc.series ? palette.nameFor(p.seriesName ?? "", series) : ""),
     unit,
     valueIndex: 1,
     extra: reference

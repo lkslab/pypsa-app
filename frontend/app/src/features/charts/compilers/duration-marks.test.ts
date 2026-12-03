@@ -21,7 +21,12 @@ interface Point {
 }
 
 const lines = (value: ReferenceLine["value"][], share?: "above" | "below"): ReferenceLine[] =>
-  value.map((v) => ({ value: v, axis: "primary", ...(share && { share }) }))
+  value.map((v) => ({
+    value: v,
+    axis: "primary",
+    orientation: "horizontal",
+    ...(share && { share }),
+  }))
 
 const curve = {
   name: "AC",

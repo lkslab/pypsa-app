@@ -16,6 +16,7 @@ from pypsa_app.backend.schemas.directive import (
     ENTITY_REF_KINDS,
     chart_directive,
     definition_from_attrs,
+    definition_payload,
     directive_networks,
     format_attrs,
     leaf_line,
@@ -354,3 +355,46 @@ def test_definition_from_attrs_names_a_malformed_json_attr(attr: str) -> None:
 def test_definition_from_attrs_refuses_an_invalid_definition() -> None:
     with pytest.raises(UnprocessableError, match="chart definition"):
         definition_from_attrs({"source": "statistics", "networks": "[]"})
+
+
+STYLE = {"colors": {"wind": "blue"}, "lines": [{"value": 5.5, "axis": "y"}]}
+ECHARTS = {"grid": {"top": 40}}
+
+
+def test_style_and_echarts_follow_marks_as_compact_json_and_round_trip() -> None:
+    definition = _definition(
+        form="duration_curve", marks={"mean": True}, style=STYLE, echarts=ECHARTS
+    )
+
+    [parsed] = parse_chart_directives(chart_directive(definition))
+
+    assert list(parsed.attrs)[-3:] == ["marks", "style", "echarts"]
+    assert json.loads(parsed.attrs["style"]) == {
+        "colors": {"wind": "blue"},
+        "lines": [{"value": 5.5, "axis": "y"}],
+    }
+    assert parsed.attrs["echarts"] == '{"grid":{"top":40}}'
+    assert definition_from_attrs(parsed.attrs) == (definition, {})
+
+
+def test_unset_and_empty_style_and_echarts_are_left_off() -> None:
+    for definition in (_definition(), _definition(style=None, echarts={})):
+        [parsed] = parse_chart_directives(chart_directive(definition))
+        assert "style" not in parsed.attrs
+        assert "echarts" not in parsed.attrs
+
+
+@pytest.mark.parametrize("attr", ["style", "echarts"])
+def test_a_malformed_style_or_echarts_attr_is_named(attr: str) -> None:
+    [parsed] = parse_chart_directives(chart_directive(_definition()))
+    parsed.attrs[attr] = "{nope"
+
+    with pytest.raises(UnprocessableError, match=attr):
+        definition_from_attrs(parsed.attrs)
+
+
+def test_definition_payload_dumps_style_as_set() -> None:
+    payload = definition_payload(_definition(style=STYLE, echarts=ECHARTS))
+
+    assert payload["style"] == STYLE
+    assert payload["echarts"] == ECHARTS

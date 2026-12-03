@@ -1,9 +1,10 @@
 /** Duration curves: each series sorted descending and sampled onto one shared grid of shares of snapshots. */
 import type { LineSeriesOption } from "echarts"
-import type { ChartStyle } from "../style"
+import type { ChartPalette } from "../palette"
 import { DEFAULT_HEIGHT, grid, valueAxis } from "./axes"
 import { axisScale, formatNumber } from "../format"
 import { applyMarks } from "./duration-marks"
+import { applyReferenceLines } from "./reference-lines"
 import { houseLegendFor } from "./legend"
 import {
   finiteValues,
@@ -40,7 +41,7 @@ export function durationPanel(
   frame: Frame,
   enc: Encoding,
   unit: string | null | undefined,
-  style: ChartStyle,
+  palette: ChartPalette,
   lines: ReferenceLine[] = [],
 ): Panel {
   const seriesDim = seriesDimension(enc)
@@ -55,7 +56,7 @@ export function durationPanel(
   )
   const shares = linspace(points)
   const series = curves.map(({ name, values }): LineSeriesOption => {
-    const color = style.colorFor(name, seriesDim)
+    const color = palette.colorFor(name, seriesDim)
     return {
       type: "line",
       name,
@@ -66,16 +67,19 @@ export function durationPanel(
       data: shares.map((share) => [round(share, 3), round(sample(values, share), 6)]),
     }
   })
-  if (lines.length > 0) applyMarks(series, curves, lines, unit, style, seriesDim)
+  if (lines.length > 0) applyMarks(series, curves, lines, unit, palette, seriesDim)
+  applyReferenceLines(series, lines, unit, enc, palette)
   const peak = maxMagnitude(frame)
   const xAxis = {
-    ...valueAxis(axisScale(100, SHARE_AXIS), style.theme, { horizontal: true }),
+    ...valueAxis(axisScale(100, SHARE_AXIS), palette.theme, {
+      horizontal: true,
+    }),
     min: 0,
     max: 100,
   }
   return {
     xAxis,
-    yAxis: valueAxis(axisScale(peak, unit), style.theme),
+    yAxis: valueAxis(axisScale(peak, unit), palette.theme),
     series,
     legend: enc.series ? curves.map((curve) => curve.name) : [],
   }
@@ -84,9 +88,9 @@ export function durationPanel(
 export function compileDurationCurve(payload: TablePayload, options: CompileOptions): Compiled {
   const { data, unit } = payload
   const enc = data.encoding
-  const { style, width } = options
-  const panel = durationPanel(data, enc, unit, style, enc.reference_lines ?? [])
-  const legend = houseLegendFor(panel, enc, style, width)
+  const { palette, width } = options
+  const panel = durationPanel(data, enc, unit, palette, enc.reference_lines ?? [])
+  const legend = houseLegendFor(panel, enc, palette, width)
   const option = applyTheme(
     {
       grid: grid({
@@ -99,14 +103,14 @@ export function compileDurationCurve(payload: TablePayload, options: CompileOpti
       ...(legend.legend && { legend: legend.legend }),
       tooltip: tableTooltip(
         enc,
-        style,
+        palette,
         unit,
         "cross",
         (first) => `${formatNumber(shareOf(first.value))} % of snapshots`,
       ),
       series: panel.series,
     },
-    style.theme,
+    palette.theme,
   )
   return { option, height: options.height ?? DEFAULT_HEIGHT + legend.height }
 }

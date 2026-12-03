@@ -19,6 +19,7 @@
     {
      "axis": "primary",
      "label": "+3.33 GW",
+     "orientation": "horizontal",
      "series": "Discharge",
      "share": null,
      "value": 3334.893853
@@ -26,6 +27,7 @@
     {
      "axis": "primary",
      "label": "\u22123.33 GW",
+     "orientation": "horizontal",
      "series": "Discharge",
      "share": null,
      "value": -3334.893853
@@ -33,6 +35,7 @@
     {
      "axis": "secondary",
      "label": "20 GWh",
+     "orientation": "horizontal",
      "series": "State of charge",
      "share": null,
      "value": 20009.36312

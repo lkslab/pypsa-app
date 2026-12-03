@@ -13,6 +13,7 @@
     {
      "axis": "primary",
      "label": null,
+     "orientation": "horizontal",
      "series": null,
      "share": null,
      "value": "mean"
@@ -20,6 +21,7 @@
     {
      "axis": "primary",
      "label": null,
+     "orientation": "horizontal",
      "series": null,
      "share": "above",
      "value": 100.0
@@ -27,6 +29,7 @@
     {
      "axis": "primary",
      "label": null,
+     "orientation": "horizontal",
      "series": null,
      "share": "below",
      "value": 10.0

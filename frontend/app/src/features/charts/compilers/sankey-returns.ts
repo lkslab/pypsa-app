@@ -5,7 +5,7 @@
 import type { ECElementEvent, ECharts } from "echarts"
 import { mix } from "@/lib/registry/colour"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
-import type { ChartStyle } from "../style"
+import type { ChartPalette } from "../palette"
 import { CHART_FONT, FONT } from "./theme"
 import type { AfterRender } from "./types"
 
@@ -179,7 +179,7 @@ const margin = (value: unknown) => (typeof value === "number" ? value : 0)
 /** Pipes under the diagram for `returns`, drawn after each render and faded along with the sankey's hover. */
 export function sankeyReturnsHook(
   returns: readonly ReturnInput[],
-  style: ChartStyle,
+  palette: ChartPalette,
   theme: ChartTheme,
   formatValue: (value: number) => string,
 ): AfterRender {
@@ -223,7 +223,7 @@ export function sankeyReturnsHook(
           ids.set(`${id}-${suffix}`, base)
           return { id: `${id}-${suffix}`, silent: true, ...spec }
         }
-        const core = mix(style.colorFor(lane.carrier, "carrier"), theme.surface, TINT)
+        const core = mix(palette.colorFor(lane.carrier, "carrier"), theme.surface, TINT)
         const half = Math.max(5, Math.min(lane.width / 2, 7))
         const ax = (lane.sx + lane.tx) / 2
         const stroke = (

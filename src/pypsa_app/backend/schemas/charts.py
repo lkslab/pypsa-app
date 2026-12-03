@@ -24,6 +24,7 @@ from pypsa_app.backend.schemas.chart_inputs import (
     normalized_path,
     refuse_duplicate_files,
 )
+from pypsa_app.backend.schemas.chart_style import Presentation, refuse_off_form
 from pypsa_app.backend.schemas.compare_rules import check_compare_rules
 from recordstats import Metric, SnapshotWindow, StatisticsParams
 
@@ -185,6 +186,7 @@ class FormRule(BaseModel, frozen=True):
     needs_time: bool = False
     facets: bool = False
     marks: bool = False
+    lines: bool = False
     layout: bool = False
 
 
@@ -213,26 +215,7 @@ class DurationMarks(BaseModel):
     )
 
 
-def _refuse_off_form(
-    definition: "StatisticsChart | CompareChart | DispatchChart | TableChart",
-    knob: Literal["facets", "marks", "layout"],
-    name: str,
-) -> None:
-    """Raise `ValueError` when the form has no `knob`, naming the forms that do."""
-    if getattr(definition.FORMS[definition.form], knob):
-        return
-    allowed = [n for n, rule in definition.FORMS.items() if getattr(rule, knob)]
-    if knob == "facets":
-        msg = (
-            f"source {definition.source!r} form {definition.form!r} draws no "
-            f"facets; facets work on {definition.source}'s forms {allowed}"
-        )
-    else:
-        msg = f"form {definition.form!r} {name}; {knob} works on the forms {allowed}"
-    raise ValueError(msg)
-
-
-class StatisticsChart(BaseModel):
+class StatisticsChart(Presentation):
     """Any statistic, drawn as one of six cartesian forms over up to eight networks."""
 
     model_config = ConfigDict(extra="forbid")
@@ -244,16 +227,22 @@ class StatisticsChart(BaseModel):
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "bar": FormRule(
+            lines=True,
             description="Bars: time (or the first groupby column) on x, the next "
             "dimension as series.",
             facets=True,
         ),
         "stacked_bar": FormRule(
-            description="Bars with the series stacked.", facets=True
+            lines=True, description="Bars with the series stacked.", facets=True
         ),
-        "line": FormRule(description="Lines of the statistic.", facets=True),
-        "area": FormRule(description="Stacked areas of the statistic.", facets=True),
+        "line": FormRule(
+            lines=True, description="Lines of the statistic.", facets=True
+        ),
+        "area": FormRule(
+            lines=True, description="Stacked areas of the statistic.", facets=True
+        ),
         "duration_curve": FormRule(
+            lines=True,
             description="Each series sorted descending over the share of snapshots "
             f"(0-100 %). {_TIME_NEEDED}",
             needs_time=True,
@@ -295,9 +284,9 @@ class StatisticsChart(BaseModel):
     @model_validator(mode="after")
     def _check_facet_and_marks(self) -> Self:
         if self.facet is not None:
-            _refuse_off_form(self, "facets", "")
+            refuse_off_form(self, "facets", "")
         if self.marks is not None:
-            _refuse_off_form(self, "marks", "draws no marks")
+            refuse_off_form(self, "marks", "draws no marks")
         return self
 
 
@@ -362,7 +351,7 @@ class CompareQuery(BaseModel):
     )
 
 
-class CompareChart(BaseModel):
+class CompareChart(Presentation):
     """One metric across two to twelve members, set side by side."""
 
     model_config = ConfigDict(extra="forbid")
@@ -374,6 +363,7 @@ class CompareChart(BaseModel):
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "stacked": FormRule(
+            lines=True,
             description="One stacked bar per member, split by `query.by`.",
             facets=True,
         ),
@@ -384,6 +374,7 @@ class CompareChart(BaseModel):
         ),
         "dots": FormRule(description="One dot per member for each part of `query.by`."),
         "lines": FormRule(
+            lines=True,
             description=f"One curve per member over time. {_TIME_NEEDED}",
             needs_time=True,
         ),
@@ -414,12 +405,12 @@ class CompareChart(BaseModel):
     @model_validator(mode="after")
     def _check_facet_and_compare_rules(self) -> Self:
         if self.facet is not None:
-            _refuse_off_form(self, "facets", "")
+            refuse_off_form(self, "facets", "")
         check_compare_rules(self)
         return self
 
 
-class AttributeChart(BaseModel):
+class AttributeChart(Presentation):
     """A component attribute of one network, over its members or over time."""
 
     model_config = ConfigDict(extra="forbid")
@@ -432,11 +423,12 @@ class AttributeChart(BaseModel):
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "bar": FormRule(
+            lines=True,
             description="One bar per component over the whole horizon, top `limit` "
-            "by absolute value."
+            "by absolute value.",
         ),
         "line": FormRule(
-            description="The attribute aggregated over components per step."
+            lines=True, description="The attribute aggregated over components per step."
         ),
         "heatmap": FormRule(
             description="The top `limit` components per step, colour by value."
@@ -449,7 +441,7 @@ class AttributeChart(BaseModel):
     networks: list[str] = Field(min_length=1, max_length=1)
 
 
-class DispatchChart(BaseModel):
+class DispatchChart(Presentation):
     """The dispatch of one carrier's storage or generators over time."""
 
     model_config = ConfigDict(extra="forbid")
@@ -461,13 +453,14 @@ class DispatchChart(BaseModel):
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "storage": FormRule(
+            lines=True,
             description="Discharge and charge per snapshot with the state of "
             "charge; `layout` picks stacked panels or one.",
             needs_time=True,
             layout=True,
         ),
         "generator": FormRule(
-            description="Generator output per snapshot.", needs_time=True
+            lines=True, description="Generator output per snapshot.", needs_time=True
         ),
     }
 
@@ -479,11 +472,11 @@ class DispatchChart(BaseModel):
     @model_validator(mode="after")
     def _check_layout(self) -> Self:
         if self.query.layout is not None:
-            _refuse_off_form(self, "layout", "takes no layout")
+            refuse_off_form(self, "layout", "takes no layout")
         return self
 
 
-class SankeyChart(BaseModel):
+class SankeyChart(Presentation):
     """The energy balance of one network as a sankey."""
 
     model_config = ConfigDict(extra="forbid")
@@ -506,7 +499,7 @@ class SankeyChart(BaseModel):
     networks: list[str] = Field(min_length=1, max_length=1)
 
 
-class CostTreemapChart(BaseModel):
+class CostTreemapChart(Presentation):
     """The system cost of one network as a treemap."""
 
     model_config = ConfigDict(extra="forbid")
@@ -528,7 +521,7 @@ class CostTreemapChart(BaseModel):
     networks: list[str] = Field(min_length=1, max_length=1)
 
 
-class CapacityMapChart(BaseModel):
+class CapacityMapChart(Presentation):
     """The capacity of one network as pies on a map."""
 
     model_config = ConfigDict(extra="forbid")
@@ -552,7 +545,7 @@ class CapacityMapChart(BaseModel):
     networks: list[str] = Field(min_length=1, max_length=1)
 
 
-class ConversionGraphChart(BaseModel):
+class ConversionGraphChart(Presentation):
     """The carrier topology of one network as a graph."""
 
     model_config = ConfigDict(extra="forbid")
@@ -575,7 +568,7 @@ class ConversionGraphChart(BaseModel):
     networks: list[str] = Field(min_length=1, max_length=1)
 
 
-class GridChart(BaseModel):
+class GridChart(Presentation):
     """A gridded variable of one NetCDF or GeoTIFF input file, drawn as cells."""
 
     model_config = ConfigDict(extra="forbid")
@@ -600,7 +593,7 @@ class GridChart(BaseModel):
     _distinct_files = field_validator("files")(refuse_duplicate_files)
 
 
-class GeometryChart(BaseModel):
+class GeometryChart(Presentation):
     """Features of a vector input file, optionally joined to a table."""
 
     model_config = ConfigDict(extra="forbid")
@@ -641,7 +634,7 @@ class GeometryChart(BaseModel):
         return self
 
 
-class TableChart(BaseModel):
+class TableChart(Presentation):
     """A table of one input file, drawn as a cartesian form."""
 
     model_config = ConfigDict(extra="forbid")
@@ -653,13 +646,15 @@ class TableChart(BaseModel):
     )
     FORMS: ClassVar[dict[str, FormRule]] = {
         "bar": FormRule(
-            description="Bars: x on the axis, series side by side.", facets=True
+            lines=True,
+            description="Bars: x on the axis, series side by side.",
+            facets=True,
         ),
         "stacked_bar": FormRule(
-            description="Bars with the series stacked.", facets=True
+            lines=True, description="Bars with the series stacked.", facets=True
         ),
-        "line": FormRule(description="Lines over x.", facets=True),
-        "area": FormRule(description="Stacked areas over x.", facets=True),
+        "line": FormRule(lines=True, description="Lines over x.", facets=True),
+        "area": FormRule(lines=True, description="Stacked areas over x.", facets=True),
         "heatmap": FormRule(description="x by series as a grid, colour by value."),
     }
 
@@ -677,7 +672,7 @@ class TableChart(BaseModel):
     @model_validator(mode="after")
     def _check_facet(self) -> Self:
         if self.facet is not None:
-            _refuse_off_form(self, "facets", "")
+            refuse_off_form(self, "facets", "")
         return self
 
 
@@ -743,9 +738,13 @@ class SeriesSpec(BaseModel):
 
 
 class ReferenceLine(BaseModel):
-    """A horizontal line on a table chart, `"mean"` computed by the client."""
+    """A line on a table chart, `"mean"` computed by the client."""
 
-    value: float | Literal["mean"]
+    value: float | str = Field(
+        description='A number, `"mean"` on a horizontal line, or a category label '
+        "or ISO time on a vertical one."
+    )
+    orientation: Literal["horizontal", "vertical"] = "horizontal"
     axis: Literal["primary", "secondary"] = "primary"
     label: str | None = None
     share: Literal["above", "below"] | None = None
@@ -921,6 +920,18 @@ class ChartPayload(BaseModel):
         description="A compare chart's members have distinct horizons rising in "
         "member order.",
     )
+
+    def with_reference_lines(self, lines: list[ReferenceLine]) -> "ChartPayload":
+        """A copy drawing `lines` after its own; only a table has reference lines."""
+        data = self.data
+        if not lines or not isinstance(data, TableData):
+            return self
+        encoding = data.encoding.model_copy(
+            update={"reference_lines": [*data.encoding.reference_lines, *lines]}
+        )
+        return self.model_copy(
+            update={"data": data.model_copy(update={"encoding": encoding})}
+        )
 
 
 class ChartRenderBody(BaseModel):

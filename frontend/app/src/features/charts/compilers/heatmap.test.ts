@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { compileChart } from "./index"
-import { compileOptions, fixture, one, seriesOf } from "./test-fixtures"
+import { compileOptions, fixture, one, seriesOf, tableFixture } from "./test-fixtures"
+import type { Encoding, TablePayload } from "./types"
 
 describe("compileHeatmap", () => {
   it("pivots rows to cells and diverges symmetrically once values cross zero", () => {
@@ -37,6 +38,23 @@ describe("compileHeatmap", () => {
     expect(y.inverse).toBe(true)
     // 128 + 28 * 4 = 240, clamped to the minimum.
     expect(height).toBe(240)
+  })
+
+  it("lists the rows in the recorded series order", () => {
+    const base = tableFixture("attribute.heatmap")
+    const encoding: Encoding = { ...base.data.encoding, series_order: ["DC link"] }
+    const payload: TablePayload = {
+      ...base,
+      data: {
+        ...base.data,
+        encoding,
+      },
+    }
+    const { option } = compileChart(payload, compileOptions(payload, true))
+    const y = one(option.yAxis, "yAxis")
+    const members = y.type === "category" ? y.data : undefined
+    expect(members?.[0]).toBe("DC link")
+    expect(members).toHaveLength(4)
   })
 
   it("shifts the colourbar left on a narrow canvas so its high end stays on the canvas", () => {

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import BoardEntry
 from pypsa_app.backend.models.boards import EntryOrigin
+from pypsa_app.backend.schemas.chart_style import ChartStyle
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
+from pypsa_app.backend.services.charts import render
 from pypsa_app.backend.services.charts.catalogue import catalogue
 from pypsa_app.backend.services.charts.registry import title_of
 from tests.support.catalogue import make
@@ -118,6 +122,23 @@ def test_row_for_a_gone_slug_is_dropped() -> None:
     figures, hidden = merge(items, [row(slug="gone", definition=other)])
     assert [f.entry_id for f in figures] == [e.slug for e in drawable(items)]
     assert hidden == []
+
+
+def test_fingerprint_ignores_absent_style_but_tells_a_restyled_copy_apart() -> None:
+    plain = drawable(entries())[0].definition
+    assert (
+        fingerprint(plain)
+        == hashlib.sha256(
+            json.dumps(
+                render.cache_dump(plain), sort_keys=True, separators=(",", ":")
+            ).encode()
+        ).hexdigest()
+    )
+    styled = plain.model_copy(update={"style": ChartStyle(colors={"wind": "red"})})
+    patched = plain.model_copy(update={"echarts": {"animation": False}})
+    assert len({fingerprint(plain), fingerprint(styled), fingerprint(patched)}) == 3
+    figures, _ = merge(entries(), [row(definition=styled)])
+    assert len(figures) == len(drawable(entries())) + 1
 
 
 def test_fingerprint_duplicate_shows_once() -> None:

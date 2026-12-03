@@ -3,7 +3,7 @@
  */
 import type { LegendComponentOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
-import type { ChartStyle } from "../style"
+import type { ChartPalette } from "../palette"
 import { nameLabel } from "./labels"
 import { seriesDimension } from "./series"
 import { FONT, textStyle } from "./theme"
@@ -53,6 +53,15 @@ export function legendRows(labels: string[], width: number): number {
   return rows
 }
 
+/** The px width of the widest entry of a legend stacked in one column, padding included. */
+export function legendWidth(labels: string[]): number {
+  const widest = Math.max(
+    0,
+    ...labels.map((label) => ITEM_WIDTH + ICON_TEXT_GAP + textWidth(label, FONT_SIZE)),
+  )
+  return widest + 2 * PADDING
+}
+
 /** The height in px the house legend takes over `rows` rows, padding included. */
 export function legendHeight(rows: number): number {
   if (rows === 0) return 0
@@ -96,13 +105,13 @@ export function houseLegend(
 export function houseLegendFor(
   panel: Panel,
   enc: Encoding,
-  style: ChartStyle,
+  palette: ChartPalette,
   width: number,
 ): LegendBlock {
   return houseLegend(
     panel.legend,
-    (name) => style.nameFor(name, seriesDimension(enc)),
+    (name) => palette.nameFor(name, seriesDimension(enc)),
     width,
-    style.theme,
+    palette.theme,
   )
 }

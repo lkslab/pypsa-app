@@ -52,5 +52,53 @@
     "facet": null,
     "fold": null,
     "marks": null
+  },
+  "::chart{source=\"statistics\" form=\"bar\" networks='[\"a.record\"]' query='{\"metric\":\"prices\"}' style='{\"colors\":{\"wind\":\"blue\"},\"axes\":{\"y\":{\"log\":true}},\"lines\":[{\"value\":5.5,\"axis\":\"y\",\"label\":\"cap\"}]}' echarts='{\"grid\":{\"top\":40}}'}": {
+    "style": {
+      "colors": {
+        "wind": "blue"
+      },
+      "axes": {
+        "y": {
+          "log": true
+        }
+      },
+      "lines": [
+        {
+          "value": 5.5,
+          "axis": "y",
+          "label": "cap"
+        }
+      ]
+    },
+    "echarts": {
+      "grid": {
+        "top": 40
+      }
+    },
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+      "metric": "prices"
+    },
+    "networks": [
+      "a.record"
+    ],
+    "facet": null,
+    "fold": null,
+    "marks": null
+  },
+  "::chart{source=\"statistics\" form=\"bar\" networks='[\"a.record\"]' query='{\"metric\":\"prices\"}'}": {
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+      "metric": "prices"
+    },
+    "networks": [
+      "a.record"
+    ],
+    "facet": null,
+    "fold": null,
+    "marks": null
   }
 }

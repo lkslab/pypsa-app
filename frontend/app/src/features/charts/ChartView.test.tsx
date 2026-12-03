@@ -5,7 +5,7 @@ import { chartTheme } from "@/lib/registry/chart-tokens"
 import { useThemeStore } from "@/lib/theme"
 import { renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { compileChart } from "./compilers"
-import { chartStyle } from "./style"
+import { chartPalette } from "./palette"
 import { fixture, networkDefinition, stringsIn } from "./compilers/test-fixtures"
 import { ChartView } from "./ChartView"
 
@@ -146,7 +146,7 @@ describe("ChartView", () => {
     const { basemap } = compileChart(GEO, {
       width: 900,
       isDark: false,
-      style: chartStyle(GEO, false),
+      palette: chartPalette(GEO, false),
     })
     expect(basemap).toBe("europe_countries")
     expect(ensureBasemap).toHaveBeenCalledWith(basemap)

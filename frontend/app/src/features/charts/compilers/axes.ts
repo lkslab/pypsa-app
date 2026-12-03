@@ -241,6 +241,18 @@ export interface Bounds {
 
 const round12 = (value: number) => Number(value.toFixed(12))
 
+/** `axis` widened to a nice range that holds `low`, `high` and every value in `values`; unchanged without values. */
+export function widened(
+  axis: CartesianAxis,
+  low: number,
+  high: number,
+  values: number[],
+): CartesianAxis {
+  if (values.length === 0) return axis
+  const bounds = niceBounds(Math.min(low, ...values), Math.max(high, ...values))
+  return { ...axis, ...bounds }
+}
+
 /** `low` and `high` widened outward to a 1-2-5 x 10^k step, and that step. */
 export function niceBounds(low: number, high: number): Bounds {
   const span = high - low || Math.abs(high) || 1

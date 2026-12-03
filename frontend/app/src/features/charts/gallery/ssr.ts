@@ -4,7 +4,7 @@ import type { ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { BASEMAPS } from "../basemaps"
 import { compileChart } from "../compilers"
-import { chartStyle } from "../style"
+import { chartPalette } from "../palette"
 
 async function registerBasemap(id: string): Promise<void> {
   if (echarts.getMap(id)) return
@@ -19,7 +19,11 @@ export async function renderFixture(
   width = 900,
 ): Promise<{ svg: string; graphic: unknown }> {
   const isDark = mode === "dark"
-  const compiled = compileChart(payload, { width, isDark, style: chartStyle(payload, isDark) })
+  const compiled = compileChart(payload, {
+    width,
+    isDark,
+    palette: chartPalette(payload, isDark),
+  })
   for (const { key, geojson } of compiled.maps ?? []) echarts.registerMap(key, geojson)
   if (compiled.basemap) await registerBasemap(compiled.basemap)
   const instance = echarts.init(null, undefined, {
@@ -37,7 +41,10 @@ export async function renderFixture(
     })
     dispose = compiled.afterRender?.(instance)
     const svg = instance.renderToSVGString()
-    return { svg, graphic: (instance.getOption() as { graphic?: unknown }).graphic }
+    return {
+      svg,
+      graphic: (instance.getOption() as { graphic?: unknown }).graphic,
+    }
   } finally {
     dispose?.()
     instance.dispose()

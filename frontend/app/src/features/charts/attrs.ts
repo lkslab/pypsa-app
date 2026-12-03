@@ -25,6 +25,8 @@ export const CHART_ATTRS = [
   "facet",
   "fold",
   "marks",
+  "style",
+  "echarts",
   ...FRAME_KEYS,
 ] as const
 
@@ -68,15 +70,23 @@ export function definitionFromAttrs(attrs: Record<string, string | null | undefi
     fold = Number(attrs.fold)
     if (!Number.isInteger(fold)) return fail("fold is not a number")
   }
-  let marks: unknown
-  if (attrs.marks) {
+  const parsed: Record<"marks" | "style" | "echarts", unknown> = {
+    marks: undefined,
+    style: undefined,
+    echarts: undefined,
+  }
+  for (const key of ["marks", "style", "echarts"] as const) {
+    const text = attrs[key]
+    if (!text) continue
+    let value: unknown
     try {
-      marks = JSON.parse(attrs.marks)
+      value = JSON.parse(text)
     } catch {
-      return fail("marks is not valid JSON")
+      return fail(`${key} is not valid JSON`)
     }
-    if (!marks || typeof marks !== "object" || Array.isArray(marks))
-      return fail("marks is not an object")
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return fail(`${key} is not an object`)
+    parsed[key] = value
   }
   const definition = {
     source: attrs.source,
@@ -85,14 +95,16 @@ export function definitionFromAttrs(attrs: Record<string, string | null | undefi
     [bound]: paths,
     ...(attrs.facet ? { facet: attrs.facet } : {}),
     ...(fold !== undefined ? { fold } : {}),
-    ...(marks ? { marks } : {}),
+    ...(parsed.marks ? { marks: parsed.marks } : {}),
+    ...(parsed.style ? { style: parsed.style } : {}),
+    ...(parsed.echarts ? { echarts: parsed.echarts } : {}),
   } as ChartDefinition
   return { definition, problem: null, frame }
 }
 
 /**
  * The canonical `::chart{...}` line that draws `definition`, the mirror of the backend's `chart_directive`.
- * `networks` (`files` on a file-bound variant), `query` and `marks` are compact JSON.
+ * `networks` (`files` on a file-bound variant), `query`, `marks`, `style` and `echarts` are compact JSON.
  */
 export function chartDirective(definition: ChartDefinition, frame?: ChartFrameAttrs): string {
   const d = definition as unknown as Record<string, unknown>
@@ -108,6 +120,10 @@ export function chartDirective(definition: ChartDefinition, frame?: ChartFrameAt
   if (d.facet) named.facet = String(d.facet)
   if (d.fold) named.fold = String(d.fold)
   if (d.marks != null) named.marks = JSON.stringify(d.marks)
+  for (const key of ["style", "echarts"] as const) {
+    const value = d[key] as Record<string, unknown> | null | undefined
+    if (value && Object.keys(value).length) named[key] = JSON.stringify(value)
+  }
   for (const key of FRAME_KEYS) if (frame?.[key]) named[key] = frame[key]
   const attrs: Record<string, string> = {}
   for (const key of CHART_ATTRS) {

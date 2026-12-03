@@ -6,7 +6,7 @@ export { ChartView } from "./ChartView"
 export { fileStateText } from "./fileState"
 export { isMapPayload, type MapPayload } from "./input"
 export { formatQuantity, quantityParts } from "./format"
-export { chartStyle, type ChartStyle } from "./style"
+export { chartPalette, type ChartPalette } from "./palette"
 export {
   ChartPill,
   CHART_PILL_HOVER_REVEAL_CLASSES,

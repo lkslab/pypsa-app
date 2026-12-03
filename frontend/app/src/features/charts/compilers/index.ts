@@ -1,6 +1,4 @@
-/**
- * One compiler per chart form: `compileChart` turns the typed payload into the whole themed ECharts option.
- */
+/** One compiler per chart form behind `compileForm`, wrapped by `compileStyled` and `compileChart`. */
 import { compileBar } from "./bar"
 import { compileCompareDelta } from "./compare-delta"
 import { compileCompareDots } from "./compare-dots"
@@ -16,6 +14,9 @@ import { compileGrid } from "./grid"
 import { compileHeatmap } from "./heatmap"
 import { compileLine } from "./line"
 import { compileSankey } from "./sankey"
+import { orderPayload } from "../present/order"
+import { applyPatch } from "../present/patch"
+import { applyStyle } from "../present/style"
 import type { ChartPayload, Compiled, CompileOptions, TablePayload } from "./types"
 
 export type { ChartPayload, Compiled, CompileOptions } from "./types"
@@ -74,7 +75,7 @@ function compileTable(payload: TablePayload, options: CompileOptions): Compiled 
   }
 }
 
-export function compileChart(payload: ChartPayload, options: CompileOptions): Compiled {
+function compileForm(payload: ChartPayload, options: CompileOptions): Compiled {
   const { data } = payload
   switch (data.kind) {
     case "table":
@@ -92,4 +93,15 @@ export function compileChart(payload: ChartPayload, options: CompileOptions): Co
     case "geometry":
       return compileGeometry({ ...payload, data }, options)
   }
+}
+
+/** The chart with its rows ordered and the style knobs applied, before the `echarts` patch: what the gallery shows. */
+export function compileStyled(payload: ChartPayload, options: CompileOptions): Compiled {
+  return applyStyle(compileForm(orderPayload(payload), options), payload, options)
+}
+
+/** The chart as the app draws it: `compileStyled` with the definition's `echarts` patch merged over the option. */
+export function compileChart(payload: ChartPayload, options: CompileOptions): Compiled {
+  const styled = compileStyled(payload, options)
+  return { ...styled, option: applyPatch(styled.option, payload.definition.echarts) }
 }
