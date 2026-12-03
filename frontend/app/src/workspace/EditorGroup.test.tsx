@@ -3,6 +3,7 @@
  * the close guard) and a pointer press anywhere inside focuses the group.
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EMPTY_CONTENTS, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
@@ -123,6 +124,18 @@ describe("EditorGroup", () => {
     renderGroup()
     await pick(1, "Close")
     await waitFor(() => expect(keysOf("g1")).toEqual([R1.key]))
+  })
+
+  it.each([
+    ["Enter", "{Enter}"],
+    ["Space", " "],
+  ])("%s on a tab's Close button closes the tab", async (_name, key) => {
+    seed([{ id: "g1", entries: [R1, R2], activeKey: R1.key }])
+    renderGroup()
+    within(screen.getAllByRole("tab")[1]!).getByRole("button", { name: "Close tab" }).focus()
+    await userEvent.keyboard(key)
+    await waitFor(() => expect(keysOf("g1")).toEqual([R1.key]))
+    expect(groups()[0]!.activeKey).toBe(R1.key)
   })
 
   it("Close on a dirty tab raises the discard dialog and keeps the tab", async () => {

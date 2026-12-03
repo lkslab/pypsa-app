@@ -84,6 +84,8 @@ function Tab({
             tabIndex={0}
             onClick={() => activate(groupId, entry.key)}
             onKeyDown={(e) => {
+              // Keys from the Close button bubble up here; leave them to the button.
+              if (e.target !== e.currentTarget) return
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault()
                 activate(groupId, entry.key)
