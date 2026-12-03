@@ -63,7 +63,16 @@ def column(payload: dict[str, Any], name: str) -> list[Any]:
 
 
 def encoding(**fields: Any) -> dict[str, Any]:
-    return {"x": None, "series": None, "time": False, "facet": None, **fields}
+    return {
+        "x": None,
+        "series": None,
+        "time": False,
+        "facet": None,
+        "series_specs": {},
+        "reference_lines": [],
+        "layout": "overlay",
+        **fields,
+    }
 
 
 def test_capacity_bar_has_carrier_on_x_and_no_series(
@@ -384,6 +393,30 @@ def test_duration_curve_rows_are_the_unsorted_time_rows(
         # chronological, as the engine returned them: the client sorts by value
         assert stamps == sorted(stamps)
         assert len(stamps) == len(set(stamps))
+
+
+def test_duration_marks_become_reference_lines_in_order(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    marks = {"mean": True, "above": [100, 200], "below": [10]}
+    payload = render_payload(
+        "statistics", BALANCE, f.records, f.networks, "duration_curve", marks=marks
+    )
+    lines = payload.model_dump()["data"]["encoding"]["reference_lines"]
+    assert [(ln["value"], ln["share"]) for ln in lines] == [
+        ("mean", None),
+        (100, "above"),
+        (200, "above"),
+        (10, "below"),
+    ]
+
+
+def test_duration_without_marks_has_no_reference_lines(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render_form(stats_fixtures, "ac_dc_meshed", "duration_curve", BALANCE)
+    assert spec["data"]["encoding"]["reference_lines"] == []
 
 
 def test_duration_multi_network_keeps_the_network_series(

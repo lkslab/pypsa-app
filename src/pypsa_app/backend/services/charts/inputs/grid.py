@@ -16,7 +16,7 @@ from rasterio.warp import transform_bounds
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.chart_inputs import GridCategory, GridData
-from pypsa_app.backend.schemas.charts import ChartPayload, GridChart
+from pypsa_app.backend.schemas.charts import ChartLint, ChartPayload, GridChart
 from pypsa_app.backend.services.charts.inputs.kinds import RASTER
 from pypsa_app.backend.services.charts.inputs.readers import (
     local_path,
@@ -26,6 +26,8 @@ from pypsa_app.backend.services.charts.inputs.readers import (
     reduce_dim,
 )
 from pypsa_app.backend.services.charts.inputs.window import resolve_window
+from pypsa_app.backend.services.charts.lint import grid_lint
+from pypsa_app.backend.services.charts.titles import default_title
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -437,6 +439,17 @@ class GridSource:
             title=title,
             notes=notes,
         )
+
+    def title(self, definition: GridChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: GridChart, payload: ChartPayload) -> ChartLint:  # noqa: ARG002
+        """What the payload draws, counted as its kind."""
+        return grid_lint(payload)
+
+    def check(self, definition: GridChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = GridSource()

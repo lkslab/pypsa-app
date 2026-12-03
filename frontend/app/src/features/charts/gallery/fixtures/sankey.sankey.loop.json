@@ -129,7 +129,7 @@
   "facet": null,
   "notes": [
    "3 flows under 1.0% of the total flow left out (845,000)",
-   "loop broken at Turbine -> Electricity (3,900,000), drawn as a return pipe below the diagram"
+   "loop broken at turbine -> electricity-Carrier (3,900,000), drawn as a return pipe below the diagram"
   ],
   "panels": 1,
   "points": 6,
@@ -146,7 +146,7 @@
  ],
  "notes": [
   "3 flows under 1.0% of the total flow left out (845,000)",
-  "loop broken at Turbine -> Electricity (3,900,000), drawn as a return pipe below the diagram"
+  "loop broken at {carrier:turbine} -> {bus_carrier:electricity-Carrier} (3,900,000), drawn as a return pipe below the diagram"
  ],
  "ordinal": false,
  "reference": null,

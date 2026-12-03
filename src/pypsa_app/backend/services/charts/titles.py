@@ -18,8 +18,8 @@ def _words(value: str) -> str:
     return value.replace("_", " ")
 
 
-def default_title(definition: ChartDefinition) -> str:
-    """`"Optimal capacity"`, `"Prices duration curve"`: what the chart shows."""
+def default_title(definition: ChartDefinition, *, suffix: str | None = None) -> str:
+    """The subject, the form's suffix and the facet, `suffix` replacing the form's."""
     query = definition.query
     subject = (
         getattr(query, "metric", None)
@@ -28,14 +28,8 @@ def default_title(definition: ChartDefinition) -> str:
         or getattr(query, "variable", None)
         or getattr(query, "value", None)
     )
-    if definition.source == "compare" and definition.form == "scorecard":
-        return "Headline indicators"
     head = _words(str(subject)) if subject else _words(definition.source)
-    suffix = _SUFFIX.get(definition.form)
-    if definition.source == "dispatch" and subject:
-        suffix = "dispatch"
-    if definition.source == "compare" and definition.form == "lines":
-        suffix = "by month" if definition.query.curve == "monthly" else "duration curve"
+    suffix = suffix or _SUFFIX.get(definition.form)
     text = f"{head} {suffix}" if suffix else head
     facet = getattr(definition, "facet", None)
     if facet:

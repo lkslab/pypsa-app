@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { compileChart } from "./index"
 import { markGeometry } from "./duration-marks"
+import type { ReferenceLine } from "./types"
 import { renderFixtureSvg } from "../gallery/ssr"
 import { compileOptions, fixture, seriesOf } from "./test-fixtures"
 
@@ -11,13 +12,27 @@ interface Line {
 }
 interface Point {
   coord: number[]
-  label: { formatter: string; align: string; verticalAlign: string; offset: number[] }
+  label: {
+    formatter: string
+    align: string
+    verticalAlign: string
+    offset: number[]
+  }
 }
 
-const curve = { name: "AC", values: [1500, 1400, 1000, 0.3, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1] }
+const lines = (value: ReferenceLine["value"][], share?: "above" | "below"): ReferenceLine[] =>
+  value.map((v) => ({ value: v, axis: "primary", ...(share && { share }) }))
+
+const curve = {
+  name: "AC",
+  values: [1500, 1400, 1000, 0.3, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1],
+}
 
 describe("markGeometry", () => {
-  const geometry = markGeometry([curve], { mean: true, above: [100], below: [10] })
+  const geometry = markGeometry(
+    [curve],
+    [...lines(["mean"]), ...lines([100], "above"), ...lines([10], "below")],
+  )
 
   it("puts the mean at the arithmetic mean", () => {
     const expected = curve.values.reduce((a, b) => a + b, 0) / curve.values.length
@@ -33,7 +48,10 @@ describe("markGeometry", () => {
   })
 
   it("draws no line for a threshold outside the range but still labels the edge", () => {
-    const out = markGeometry([curve], { above: [5000], below: [0] }).thresholds
+    const out = markGeometry(
+      [curve],
+      [...lines([5000], "above"), ...lines([0], "below")],
+    ).thresholds
     expect(out.map((t) => t.line)).toEqual([false, false])
     expect(out[0].y).toBe(1500)
     expect(out[0].labels[0]).toMatchObject({ x: 0, text: ">5,000: 0 %" })
@@ -42,7 +60,7 @@ describe("markGeometry", () => {
   })
 
   it("draws nothing for absent marks", () => {
-    expect(markGeometry([curve], {})).toEqual({ means: [], thresholds: [] })
+    expect(markGeometry([curve], [])).toEqual({ means: [], thresholds: [] })
   })
 })
 

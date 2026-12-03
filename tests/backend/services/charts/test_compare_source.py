@@ -11,14 +11,13 @@ import pandas as pd
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import ChartPayload, CompareChart
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.registry import (
     SOURCES,
     binding_of,
+    lint_of,
     render_definition,
 )
-from pypsa_app.backend.services.charts.render import chart_lint
 from pypsa_app.backend.services.charts.sectors import SECTORS
 from pypsa_app.backend.services.charts.sources.compare import waterfall_crosses_zero
 from pypsa_app.backend.workdir.record import convert_to_record
@@ -29,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from pypsa_app.backend.schemas.charts import ChartPayload
     from tests.recordstats.fixtures import FixtureStore
 
 pytestmark = group_of("scenarios")
@@ -36,7 +36,7 @@ pytestmark = group_of("scenarios")
 
 def render(ids: Sequence[str], records: Sequence[Path], **fields: Any) -> ChartPayload:
     raw = {"source": "compare", "networks": list(ids), **fields}
-    definition = parse_definition(CompareChart.model_validate(raw))
+    definition = parse_definition(raw)
     return render_definition(
         definition, bound_over("records", dict(zip(ids, records, strict=True)))
     )
@@ -48,7 +48,9 @@ def frame(payload: ChartPayload) -> pd.DataFrame:
 
 
 def enc(payload: ChartPayload) -> dict[str, Any]:
-    return payload.data.encoding.model_dump()
+    return payload.data.encoding.model_dump(
+        exclude={"series_specs", "reference_lines", "layout"}
+    )
 
 
 def test_the_source_is_registered_after_statistics() -> None:
@@ -465,7 +467,7 @@ def test_the_lint_names_the_members_the_reference_and_a_refused_form(
     payload = render_definition(
         definition, bound_over("records", dict(zip(f.networks, f.records, strict=True)))
     )
-    lint = chart_lint(definition, payload)
+    lint = lint_of(definition, payload)
     [note] = [n for n in lint.notes if n.startswith("compare: ")]
     prefix = f"compare: {len(f.networks)} members, reference {f.networks[0]}; "
     assert note.startswith(prefix)

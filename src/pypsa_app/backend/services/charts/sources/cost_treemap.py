@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
+    ChartLint,
     ChartPayload,
     CostTreemapChart,
     TreeData,
@@ -21,7 +22,9 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
+from pypsa_app.backend.services.charts.lint import tree_lint
 from pypsa_app.backend.services.charts.quantity import format_quantity
+from pypsa_app.backend.services.charts.titles import default_title
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -93,6 +96,17 @@ class CostTreemapSource:
             notes=notes,
             carriers=carrier_styles(records, names),
         )
+
+    def title(self, definition: CostTreemapChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: CostTreemapChart, payload: ChartPayload) -> ChartLint:  # noqa: ARG002
+        """What the payload draws, counted as its kind."""
+        return tree_lint(payload)
+
+    def check(self, definition: CostTreemapChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = CostTreemapSource()

@@ -7,41 +7,87 @@
  },
  "credit": null,
  "data": {
-  "carrier": "wind",
-  "charge": [],
-  "discharge": [],
-  "energy_capacity": null,
-  "energy_unit": null,
-  "form": "generator",
-  "kind": "dispatch",
-  "layout": "stacked",
-  "output": [
-   3166.980309,
-   3980.854818,
-   1688.819344,
-   3340.069809,
-   2689.439194,
-   3361.550533,
-   3238.845375,
-   2840.016435,
-   3788.242463,
-   2987.535416
+  "columns": [
+   "snapshot",
+   "series",
+   "value"
   ],
-  "power_capacity": 7292.134056,
-  "power_unit": "MW",
-  "snapshots": [
-   "2015-01-01T00:00:00",
-   "2015-01-01T01:00:00",
-   "2015-01-01T02:00:00",
-   "2015-01-01T03:00:00",
-   "2015-01-01T04:00:00",
-   "2015-01-01T05:00:00",
-   "2015-01-01T06:00:00",
-   "2015-01-01T07:00:00",
-   "2015-01-01T08:00:00",
-   "2015-01-01T09:00:00"
-  ],
-  "state_of_charge": null
+  "encoding": {
+   "facet": null,
+   "layout": "overlay",
+   "reference_lines": [
+    {
+     "axis": "primary",
+     "label": "capacity 7.29 GW",
+     "series": "Output",
+     "share": null,
+     "value": 7292.134056
+    }
+   ],
+   "series": "series",
+   "series_specs": {
+    "Output": {
+     "axis": "primary",
+     "carrier": "wind",
+     "unit": "MW"
+    }
+   },
+   "time": true,
+   "x": "snapshot"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "2015-01-01T00:00:00",
+    "Output",
+    3166.980309
+   ],
+   [
+    "2015-01-01T01:00:00",
+    "Output",
+    3980.854818
+   ],
+   [
+    "2015-01-01T02:00:00",
+    "Output",
+    1688.819344
+   ],
+   [
+    "2015-01-01T03:00:00",
+    "Output",
+    3340.069809
+   ],
+   [
+    "2015-01-01T04:00:00",
+    "Output",
+    2689.439194
+   ],
+   [
+    "2015-01-01T05:00:00",
+    "Output",
+    3361.550533
+   ],
+   [
+    "2015-01-01T06:00:00",
+    "Output",
+    3238.845375
+   ],
+   [
+    "2015-01-01T07:00:00",
+    "Output",
+    2840.016435
+   ],
+   [
+    "2015-01-01T08:00:00",
+    "Output",
+    3788.242463
+   ],
+   [
+    "2015-01-01T09:00:00",
+    "Output",
+    2987.535416
+   ]
+  ]
  },
  "definition": {
   "form": "generator",
@@ -64,10 +110,10 @@
   ],
   "panels": 1,
   "points": 10,
-  "series": "output",
+  "series": "series",
   "series_count": 1,
   "unit": "MW",
-  "x": null
+  "x": "snapshot"
  },
  "networks": [
   {

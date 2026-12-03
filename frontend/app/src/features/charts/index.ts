@@ -16,5 +16,5 @@ export {
 export { WIDTH_CLASSES, type WidthClass } from "./width"
 export { ChartFrame } from "./ChartFrame"
 export { ChartNotes } from "./ChartNotes"
-export { CHART_ATTRS, definitionFromAttrs, type ChartFrameAttrs } from "./attrs"
+export { CHART_ATTRS, chartDirective, definitionFromAttrs, type ChartFrameAttrs } from "./attrs"
 export { useBoxSize } from "./slot-size"

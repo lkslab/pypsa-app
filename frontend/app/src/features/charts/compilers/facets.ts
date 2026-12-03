@@ -10,7 +10,6 @@ import {
 } from "./axes"
 import { barLayout, barPanel } from "./bar"
 import { durationPanel } from "./duration-curve"
-import { marksOf } from "./duration-marks"
 import { axisScale, type AxisScale } from "../format"
 import { scaleLabel } from "./labels"
 import { houseLegend } from "./legend"
@@ -148,7 +147,13 @@ export function compileFacets(
   const { style, width } = options
   const order = facet === "network" ? payload.networks.map((network) => network.id) : undefined
   const values = panelValues(data, facet, order)
-  const inner: Encoding = { x: enc.x, series: enc.series, time: enc.time, facet: null }
+  const inner: Encoding = {
+    x: enc.x,
+    series: enc.series,
+    time: enc.time,
+    facet: null,
+    layout: "overlay",
+  }
   const count = values.length
   const cols = count === 1 ? 1 : count === 2 || count === 4 ? 2 : 3
   const rows = Math.ceil(count / cols)
@@ -189,7 +194,7 @@ export function compileFacets(
       })
     }
     if (form === "duration_curve")
-      return durationPanel(part, inner, unit, style, marksOf(payload.definition))
+      return durationPanel(part, inner, unit, style, enc.reference_lines ?? [])
     return linePanel(part, inner, unit, style, {
       area: form === "area",
       categories,

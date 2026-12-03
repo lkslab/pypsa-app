@@ -9,7 +9,7 @@ from pypsa_app.backend.models import BoardEntry
 from pypsa_app.backend.models.boards import EntryOrigin
 from pypsa_app.backend.services.boards.merge import fingerprint, merge
 from pypsa_app.backend.services.charts.catalogue import catalogue
-from pypsa_app.backend.services.charts.titles import default_title
+from pypsa_app.backend.services.charts.registry import title_of
 from tests.support.catalogue import make
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ def test_appended_row_comes_after_the_catalogue() -> None:
     last = figures[-1]
     assert last.entry_id == str(stored.id)
     assert last.slug is None
-    assert last.title == default_title(other)
+    assert last.title == title_of(other)
     assert last.gist == "mine"
 
 

@@ -17,6 +17,7 @@ import pandas as pd
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
+    ChartLint,
     ChartPayload,
     ConversionGraphChart,
     GraphData,
@@ -25,7 +26,8 @@ from pypsa_app.backend.schemas.charts import (
     GraphSector,
 )
 from pypsa_app.backend.services.charts.carriers import carrier_styles
-from pypsa_app.backend.services.charts.display_names import display_name
+from pypsa_app.backend.services.charts.lint import graph_lint
+from pypsa_app.backend.services.charts.notes import carrier_ref
 from pypsa_app.backend.services.charts.sectors import (
     OTHER,
     member_sector,
@@ -36,6 +38,7 @@ from pypsa_app.backend.services.charts.sources.sector_layout import (
     stable_subgraph,
     weighted_graph,
 )
+from pypsa_app.backend.services.charts.titles import default_title
 from recordstats import open_record
 
 if TYPE_CHECKING:
@@ -171,12 +174,12 @@ def _links(
     if transmission:
         notes.append(
             "transmission links between one bus carrier left out: "
-            + ", ".join(display_name(c) for c in transmission)
+            + ", ".join(carrier_ref(c) for c in transmission)
         )
     if half:
         notes.append(
             "links with a port on a bus without a carrier left out: "
-            + ", ".join(display_name(c) for c in half)
+            + ", ".join(carrier_ref(c) for c in half)
         )
     return links, notes
 
@@ -204,8 +207,7 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
     for carrier, bus in _attached(rec, "StorageUnit", carrier_of_bus).items():
         if carrier in storage:
             notes.append(
-                f"{display_name(carrier)} is both a store and a storage unit;"
-                " drawn once"
+                f"{carrier_ref(carrier)} is both a store and a storage unit; drawn once"
             )
             continue
         storage[carrier] = bus
@@ -403,6 +405,21 @@ class ConversionGraphSource:
             carriers=carrier_styles(records, names),
             data=data,
         )
+
+    def title(self, definition: ConversionGraphChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(
+        self,
+        definition: ConversionGraphChart,  # noqa: ARG002
+        payload: ChartPayload,
+    ) -> ChartLint:
+        """What the payload draws, counted as its kind."""
+        return graph_lint(payload)
+
+    def check(self, definition: ConversionGraphChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = ConversionGraphSource()

@@ -3,7 +3,7 @@ import type { LineSeriesOption } from "echarts"
 import type { ChartStyle } from "../style"
 import { DEFAULT_HEIGHT, grid, valueAxis } from "./axes"
 import { axisScale, formatNumber } from "../format"
-import { applyMarks, marksOf, type DurationMarks } from "./duration-marks"
+import { applyMarks } from "./duration-marks"
 import { houseLegendFor } from "./legend"
 import {
   finiteValues,
@@ -15,7 +15,7 @@ import {
 } from "./series"
 import { applyTheme } from "./theme"
 import { tableTooltip } from "./tooltip"
-import type { Compiled, CompileOptions, Panel, TablePayload } from "./types"
+import type { Compiled, CompileOptions, Panel, ReferenceLine, TablePayload } from "./types"
 
 export const MAX_POINTS = 500
 const MIN_GRID = 2
@@ -41,7 +41,7 @@ export function durationPanel(
   enc: Encoding,
   unit: string | null | undefined,
   style: ChartStyle,
-  marks?: DurationMarks | null,
+  lines: ReferenceLine[] = [],
 ): Panel {
   const seriesDim = seriesDimension(enc)
   const curves = seriesGroups(frame, enc).map(({ name, frame: part }) => {
@@ -66,7 +66,7 @@ export function durationPanel(
       data: shares.map((share) => [round(share, 3), round(sample(values, share), 6)]),
     }
   })
-  if (marks) applyMarks(series, curves, marks, unit, style, seriesDim)
+  if (lines.length > 0) applyMarks(series, curves, lines, unit, style, seriesDim)
   const peak = maxMagnitude(frame)
   const xAxis = {
     ...valueAxis(axisScale(100, SHARE_AXIS), style.theme, { horizontal: true }),
@@ -85,11 +85,15 @@ export function compileDurationCurve(payload: TablePayload, options: CompileOpti
   const { data, unit } = payload
   const enc = data.encoding
   const { style, width } = options
-  const panel = durationPanel(data, enc, unit, style, marksOf(payload.definition))
+  const panel = durationPanel(data, enc, unit, style, enc.reference_lines ?? [])
   const legend = houseLegendFor(panel, enc, style, width)
   const option = applyTheme(
     {
-      grid: grid({ horizontal: false, xTitle: true, legendHeight: legend.height }),
+      grid: grid({
+        horizontal: false,
+        xTitle: true,
+        legendHeight: legend.height,
+      }),
       xAxis: panel.xAxis,
       yAxis: panel.yAxis,
       ...(legend.legend && { legend: legend.legend }),

@@ -1,0 +1,56 @@
+{
+  "::chart{source=\"statistics\" form=\"bar\" networks='[\"results/a.record\"]' query='{\"metric\":\"installed_capacity\",\"groupby\":[\"carrier\"]}'}": {
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+      "metric": "installed_capacity",
+      "groupby": [
+        "carrier"
+      ]
+    },
+    "networks": [
+      "results/a.record"
+    ],
+    "facet": null,
+    "fold": null,
+    "marks": null
+  },
+  "::chart{source=\"statistics\" form=\"stacked_bar\" networks='[\"a.record\",\"b.record\"]' query='{\"metric\":\"optimal_capacity\",\"groupby\":[\"carrier\"]}' facet=\"network\" title=\"Capacity\" subtitle=\"by carrier\" caption='Say \"hi\"\\nsecond line' credit=\"Src\" width=\"1/2\"}": {
+    "source": "statistics",
+    "form": "stacked_bar",
+    "query": {
+      "metric": "optimal_capacity",
+      "groupby": [
+        "carrier"
+      ]
+    },
+    "networks": [
+      "a.record",
+      "b.record"
+    ],
+    "facet": "network",
+    "fold": null,
+    "marks": null
+  },
+  "::chart{source=\"sankey\" form=\"sankey\" networks='[\"a.record\"]'}": {
+    "source": "sankey",
+    "form": "sankey",
+    "query": {},
+    "networks": [
+      "a.record"
+    ]
+  },
+  "::chart{source=\"statistics\" form=\"bar\" networks='[\"a}b\\'c\\\\\"d.record\"]' query='{\"metric\":\"prices\"}' title=\"100% of a\\\\b\"}": {
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+      "metric": "prices"
+    },
+    "networks": [
+      "a}b'c\"d.record"
+    ],
+    "facet": null,
+    "fold": null,
+    "marks": null
+  }
+}

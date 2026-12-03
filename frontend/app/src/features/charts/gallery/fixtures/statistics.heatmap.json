@@ -22,7 +22,10 @@
   ],
   "encoding": {
    "facet": null,
+   "layout": "overlay",
+   "reference_lines": [],
    "series": "carrier",
+   "series_specs": {},
    "time": true,
    "x": "step"
   },

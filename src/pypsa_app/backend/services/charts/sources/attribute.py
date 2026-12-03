@@ -10,10 +10,13 @@ from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     AttributeChart,
     AttributeQuery,
+    ChartLint,
     ChartPayload,
     Encoding,
 )
 from pypsa_app.backend.services.charts.encoding import table_data, zero_noise
+from pypsa_app.backend.services.charts.lint import table_lint
+from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.utils.serializers import clean_float
 from recordstats import Step, open_record
 
@@ -240,6 +243,17 @@ class AttributeSource:
         with open_record(records[0]) as reader:
             frame, enc, unit = _attribute_frame(reader, params, form)
         return ChartPayload(data=table_data(frame, enc), unit=unit)
+
+    def title(self, definition: AttributeChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: AttributeChart, payload: ChartPayload) -> ChartLint:  # noqa: ARG002
+        """What the payload draws, counted as its kind."""
+        return table_lint(payload)
+
+    def check(self, definition: AttributeChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = AttributeSource()

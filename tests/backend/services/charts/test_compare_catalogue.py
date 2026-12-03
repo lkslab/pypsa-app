@@ -82,9 +82,9 @@ def test_mixed_scenarios_and_horizons_facet_horizon_major() -> None:
     order = ["runs/b.nc", "runs/d.nc", "runs/a.nc", "runs/c.nc"]
     for slug in SLUGS:
         assert e[slug].definition.networks == order
-    for slug in ("total-system-cost", "system-cost-change", "emissions-by-sector"):
+    for slug in ("total-system-cost", "emissions-by-sector"):
         assert e[slug].definition.facet == "horizon"
-    for slug in ("scorecard", "mean-prices"):
+    for slug in ("scorecard", "mean-prices", "system-cost-change"):
         assert e[slug].definition.facet is None
 
 

@@ -35,6 +35,7 @@ export type { ChartPayload }
 export type ChartData = Schemas["ChartData"]
 export type TableData = Schemas["TableData"]
 export type Encoding = Schemas["Encoding"]
+export type ReferenceLine = Schemas["ReferenceLine"]
 
 /** The payload with its `data` narrowed to one kind. */
 export type PayloadOf<K extends ChartData["kind"]> = Omit<ChartPayload, "data"> & {

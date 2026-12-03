@@ -10,14 +10,17 @@ import pandas as pd
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     MAX_SERIES,
+    ChartLint,
     ChartPayload,
     CompareChart,
     Encoding,
 )
+from pypsa_app.backend.schemas.compare_rules import compare_refusals
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.encoding import (
     OTHER,
     VALUE,
+    check_facet_column,
     fold_series,
     table_data,
 )
@@ -25,6 +28,7 @@ from pypsa_app.backend.services.charts.limits import (
     MAX_PANELS,
     require_within_row_limit,
 )
+from pypsa_app.backend.services.charts.lint import table_lint
 from pypsa_app.backend.services.charts.sectors import SECTORS
 from pypsa_app.backend.services.charts.sources.compare_measure import (
     Member,
@@ -34,6 +38,7 @@ from pypsa_app.backend.services.charts.sources.compare_measure import (
     require_same_unit,
 )
 from pypsa_app.backend.services.charts.sources.compare_scorecard import scorecard
+from pypsa_app.backend.services.charts.titles import default_title
 from recordstats import METRICS
 
 if TYPE_CHECKING:
@@ -101,6 +106,32 @@ class CompareSource:
         return payload.model_copy(
             update={"reference": reference, "ordinal": ordinal(members)}
         )
+
+    def title(self, definition: CompareChart) -> str:
+        """The scorecard's "Headline indicators", the lines' curve, else generic."""
+        if definition.form == "scorecard":
+            return "Headline indicators"
+        if definition.form == "lines":
+            curve = (
+                "by month" if definition.query.curve == "monthly" else "duration curve"
+            )
+            return default_title(definition, suffix=curve)
+        return default_title(definition)
+
+    def lint(self, definition: CompareChart, payload: ChartPayload) -> ChartLint:
+        """The table's counts, with the members, reference and refused forms."""
+        refused = ", ".join(
+            f"{form} ({why})" for form, why in compare_refusals(definition).items()
+        )
+        note = (
+            f"compare: {len(definition.networks)} members, reference "
+            f"{payload.reference}; forms this query cannot take: {refused or 'none'}"
+        )
+        return table_lint(payload, definition.facet, [note])
+
+    def check(self, definition: CompareChart) -> None:
+        """Refuse a facet that is no dimension to split by."""
+        check_facet_column(definition.facet)
 
 
 def _reference(definition: CompareChart, network_ids: Sequence[str]) -> str:

@@ -182,7 +182,8 @@ def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
         if (
             isinstance(part, ChartPart)
             and isinstance(existing, ChartPart)
-            and existing.directive == part.directive
+            and existing.definition.model_dump(mode="json")
+            == part.definition.model_dump(mode="json")
         ) or (
             isinstance(part, ReportRefPart)
             and isinstance(existing, ReportRefPart)

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.services.charts.currency import letter_currency, letter_notes
 from pypsa_app.backend.services.charts.inputs import geometry, grid, table
+from pypsa_app.backend.services.charts.notes import plain_notes
 from pypsa_app.backend.services.charts.sources import (
     attribute,
     capacity_map,
@@ -18,7 +19,11 @@ from pypsa_app.backend.services.charts.sources import (
 )
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.schemas.charts import ChartDefinition, ChartPayload
+    from pypsa_app.backend.schemas.charts import (
+        ChartDefinition,
+        ChartLint,
+        ChartPayload,
+    )
     from pypsa_app.backend.services.charts.bind import Bound
     from pypsa_app.backend.services.charts.source import Binds, ChartSource
 
@@ -42,6 +47,24 @@ SOURCES: dict[str, ChartSource[Any]] = {source.name: source for source in _BUILT
 def binding_of(definition: ChartDefinition) -> Binds:
     """What the definition's source binds: network records or run files."""
     return SOURCES[definition.source].binds
+
+
+def title_of(definition: ChartDefinition) -> str:
+    """The default title of `definition`, as its source words it."""
+    return SOURCES[definition.source].title(definition)
+
+
+def check_definition(definition: ChartDefinition) -> None:
+    """Refuse what `definition`'s source cannot draw, else return."""
+    SOURCES[definition.source].check(definition)
+
+
+def lint_of(definition: ChartDefinition, payload: ChartPayload) -> ChartLint:
+    """What `payload` draws, as the source of `definition` counts it, its notes
+    with carrier tokens as raw ids, since the agent reads them unlabelled.
+    """
+    lint = SOURCES[definition.source].lint(definition, payload)
+    return lint.model_copy(update={"notes": plain_notes(lint.notes)})
 
 
 def render_definition(definition: ChartDefinition, bound: Bound) -> ChartPayload:

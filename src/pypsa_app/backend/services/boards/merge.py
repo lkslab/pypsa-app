@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.schemas.boards import BoardFigure, HiddenFigure
 from pypsa_app.backend.services.charts import render
 from pypsa_app.backend.services.charts.definition import parse_definition
-from pypsa_app.backend.services.charts.titles import default_title
+from pypsa_app.backend.services.charts.registry import title_of
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models.boards import BoardEntry
@@ -83,7 +83,7 @@ def merge(
                 entry_id=str(row.id),
                 slug=None,
                 definition=definition,
-                title=row.title or default_title(definition),
+                title=row.title or title_of(definition),
                 gist=row.caption,
                 origin=row.origin.value,
             )

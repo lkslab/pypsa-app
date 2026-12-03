@@ -375,6 +375,7 @@ Pydantic schemas for API request/response models.
 - `chart_inputs.py`: Schemas of the file-bound chart sources: the queries over a run's input files and the grid and geometry payloads they draw.
 - `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
 - `common.py`: Common response schemas shared across routes
+- `compare_rules.py`: The compare variant's rules over its own fields.
 - `directive.py`: The report directive grammar: attributes, leaf lines and inline refs.
 - `exec.py`: Models for per-call execution: exec limits, records and the project payload.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
@@ -481,9 +482,10 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `compare_catalogue.py`: The compare catalogue: which charts a set of members can draw side by side.
 - `currency.py`: Lettering a chart's money unit with the records' currency.
 - `definition.py`: A chart definition: the one validation point for a `ChartDefinition`.
-- `display_names.py`: Carrier names as a chart letters them: the rules of `carrier_names.json`.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart, and the frame as the table payload.
 - `limits.py`: The most rows a chart's statistics result may have before it must be narrowed, and the most panels a facet may draw.
+- `lint.py`: What a payload draws, one helper per data kind, for the sources' `lint` hooks.
+- `notes.py`: Carrier references in chart notes: raw ids the client labels with its own names.
 - `presets.py`: Named chart presets the assistant's knowledge topics cite by id.
 - `profile.py`: The record profile: what a record holds, composed from `recordstats` reads.
 - `quantity.py`: Chart quantities as text, the Python mirror of `charts/format.ts`.

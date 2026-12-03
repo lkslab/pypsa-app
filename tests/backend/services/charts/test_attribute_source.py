@@ -61,7 +61,16 @@ def line_values(body: dict[str, Any]) -> dict[str, float | None]:
 
 
 def encoding(**fields: Any) -> dict[str, Any]:
-    return {"x": None, "series": None, "time": False, "facet": None, **fields}
+    return {
+        "x": None,
+        "series": None,
+        "time": False,
+        "facet": None,
+        "series_specs": {},
+        "reference_lines": [],
+        "layout": "overlay",
+        **fields,
+    }
 
 
 def solve(n: pypsa.Network) -> pypsa.Network:

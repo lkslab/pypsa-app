@@ -10,31 +10,18 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.schemas.charts import (
-    ChartLint,
     ChartNetwork,
     ChartRenderResponse,
-    CompareChart,
-    DispatchData,
-    GeoData,
-    GeometryData,
-    GraphData,
-    GridData,
-    SankeyData,
-    StatisticsChart,
-    TableData,
-    TreeData,
-    TreeNode,
 )
 from pypsa_app.backend.schemas.directive import chart_directive
 from pypsa_app.backend.services.charts.bind import bind, materialize, materialize_now
 from pypsa_app.backend.services.charts.cache import cached_payload
-from pypsa_app.backend.services.charts.definition import (
-    compare_refusals,
-    parse_definition,
+from pypsa_app.backend.services.charts.definition import parse_definition
+from pypsa_app.backend.services.charts.registry import (
+    lint_of,
+    render_definition,
+    title_of,
 )
-from pypsa_app.backend.services.charts.limits import MAX_PANELS
-from pypsa_app.backend.services.charts.registry import render_definition
-from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.services.networks.records import network_name
 
 if TYPE_CHECKING:
@@ -46,7 +33,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "cache_dump",
-    "chart_lint",
     "chart_response",
     "render_bound",
     "render_cached",
@@ -65,95 +51,6 @@ class RenderedChart:
 def cache_dump(definition: ChartDefinition) -> dict[str, Any]:
     """The definition as the cache hashes it: the query in full, defaults included."""
     return definition.model_dump(mode="json")
-
-
-def _leaves(node: TreeNode) -> int:
-    if not node.children:
-        return 1
-    return sum(_leaves(child) for child in node.children)
-
-
-def _distinct(table: TableData, column: str | None) -> int:
-    """How many values `column` takes over the rows, 1 without the column."""
-    if column is None:
-        return 1
-    at = table.columns.index(column)
-    return len({row[at] for row in table.rows})
-
-
-def _categories(data: GeometryData) -> int:
-    """The distinct category values over the features, 1 without a category."""
-    if data.category is None:
-        return 1
-    seen = {(f.get("properties") or {}).get(data.category) for f in data.features}
-    return max(len(seen), 1)
-
-
-def chart_lint(definition: ChartDefinition, payload: ChartPayload) -> ChartLint:
-    """What `payload` draws, so the agent can check it before citing it.
-
-    A table reads its encoding: `series_count` is the distinct series values,
-    `points` the rows, `panels` the distinct values of the definition's facet.
-    The other kinds count their items: nodes and links, leaves, nodes and
-    edges, pies and slices.
-    """
-    data = payload.data
-    x = series = facet = None
-    panels = 1
-    notes = list(payload.notes)
-    if isinstance(data, TableData):
-        x, series = data.encoding.x, data.encoding.series
-        series_count, points = _distinct(data, series), len(data.rows)
-        if isinstance(definition, CompareChart):
-            refused = ", ".join(
-                f"{form} ({why})" for form, why in compare_refusals(definition).items()
-            )
-            notes.append(
-                f"compare: {len(definition.networks)} members, reference "
-                f"{payload.reference}; forms this query cannot take: "
-                f"{refused or 'none'}"
-            )
-        if (
-            isinstance(definition, StatisticsChart | CompareChart)
-            and definition.facet is not None
-        ):
-            facet = definition.facet
-            panels = _distinct(data, facet)
-            notes.append(
-                f"{panels} panels by {facet} (at most {MAX_PANELS}); "
-                f"each panel: x={x}, series={series}"
-            )
-    elif isinstance(data, GridData):
-        series_count = 1
-        points = sum(v is not None for row in data.values for v in row)
-    elif isinstance(data, GeometryData):
-        series_count, points = _categories(data), len(data.features)
-    elif isinstance(data, SankeyData):
-        series_count, points = len(data.nodes), len(data.links)
-    elif isinstance(data, TreeData):
-        series_count = points = _leaves(data.root)
-    elif isinstance(data, GraphData):
-        series_count, points = len(data.nodes), len(data.edges)
-    elif isinstance(data, DispatchData):
-        stacked = data.form == "storage" and data.layout == "stacked"
-        names = ["power", "state of charge"] if data.form == "storage" else ["output"]
-        series, series_count = ", ".join(names), len(names)
-        points = len(data.snapshots)
-        panels = 2 if stacked else 1
-    else:
-        assert isinstance(data, GeoData)  # noqa: S101 the union is exhausted
-        series_count = len(data.pies)
-        points = sum(len(pie.slices) for pie in data.pies)
-    return ChartLint(
-        x=x,
-        series=series,
-        series_count=series_count,
-        points=points,
-        unit=payload.unit,
-        notes=notes,
-        facet=facet,
-        panels=panels,
-    )
 
 
 def render_cached(definition: ChartDefinition, bound: Bound) -> ChartPayload:
@@ -189,9 +86,10 @@ def render_bound(definition: ChartDefinition, bound: Bound) -> RenderedChart:
 
 def member_label(definition: ChartDefinition, path: str) -> str | None:
     """The name a compare definition's `labels` give the member at `path`, if any."""
-    if not isinstance(definition, CompareChart) or not definition.labels:
+    given = getattr(definition, "labels", None)
+    if not given:
         return None
-    labels = {PurePosixPath(k).as_posix(): v for k, v in definition.labels.items()}
+    labels = {PurePosixPath(k).as_posix(): v for k, v in given.items()}
     return labels.get(path)
 
 
@@ -213,12 +111,10 @@ def chart_response(
         reference=payload.reference,
         ordinal=payload.ordinal,
         networks=networks,
-        title=getattr(query, "title", None)
-        or payload.title
-        or default_title(definition),
+        title=getattr(query, "title", None) or payload.title or title_of(definition),
         credit=getattr(query, "credit", None),
         directive=chart_directive(definition),
-        lint=chart_lint(definition, payload),
+        lint=lint_of(definition, payload),
     )
 
 

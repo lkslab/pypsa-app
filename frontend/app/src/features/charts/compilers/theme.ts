@@ -96,7 +96,7 @@ export function markLineStyle(theme: ChartTheme): MarkLineComponentOption {
   }
 }
 
-/** The strip under a bar chart's baseline: an ink line at zero with a steel-light core, as two mark lines; `horizontal` puts zero on the x axis. */
+/** The strip under a bar chart's baseline, two mark lines, `horizontal` putting zero on the x axis. */
 export function groundStrip(theme: ChartTheme, horizontal = false): MarkLineComponentOption {
   const zero = horizontal ? { xAxis: 0 } : { yAxis: 0 }
   const line = (color: string, width: number) => ({

@@ -89,7 +89,7 @@ def _total_system_cost(members: Sequence[ComparedMember]) -> CompareChart | Skip
 
 
 def _system_cost_change(members: Sequence[ComparedMember]) -> CompareChart | SkipReason:
-    return _chart(members, "delta", facets=True, metric="system_cost", by="sector")
+    return _chart(members, "delta", metric="system_cost", by="sector")
 
 
 def _emissions(members: Sequence[ComparedMember]) -> CompareChart | SkipReason:

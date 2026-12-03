@@ -143,9 +143,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "knowledge" = ["base/**/*", "schemas/*.schema.json"]
-"pypsa_app" = [
-  "backend/services/charts/carrier_names.json",
-]
 "pypsa_app.backend" = ["static/**/*", "templates/*.j2", "alembic/script.py.mako"]
 "pypsa_app.backend.agent" = ["context/**/*"]
 

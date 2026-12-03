@@ -103,8 +103,8 @@ export function maxMagnitude(frame: Frame): number {
   return finiteValues(frame).reduce((max, value) => Math.max(max, Math.abs(value)), 0)
 }
 
-/** The largest per-x stack of either sign (samesign stacking; one `total` stack without an x), or 0 without a finite value. */
-export function stackMagnitude(frame: Frame, enc: Encoding): number {
+/** The largest per-x stack of each sign as magnitudes, 0 without one. */
+export function stackExtent(frame: Frame, enc: Encoding): { up: number; down: number } {
   const x = enc.x ? columnIndex(frame, enc.x) : -1
   const values = columnIndex(frame, VALUE)
   const up = new Map<string, number>()
@@ -116,5 +116,11 @@ export function stackMagnitude(frame: Frame, enc: Encoding): number {
     const key = x < 0 ? TOTAL : label(row[x])
     sums.set(key, (sums.get(key) ?? 0) + Math.abs(value))
   }
-  return Math.max(0, ...up.values(), ...down.values())
+  return { up: Math.max(0, ...up.values()), down: Math.max(0, ...down.values()) }
+}
+
+/** The largest per-x stack of either sign, or 0 without a finite value. */
+export function stackMagnitude(frame: Frame, enc: Encoding): number {
+  const { up, down } = stackExtent(frame, enc)
+  return Math.max(up, down)
 }

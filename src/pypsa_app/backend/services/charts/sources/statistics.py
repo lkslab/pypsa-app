@@ -6,17 +6,27 @@ import dataclasses
 from typing import TYPE_CHECKING, Final
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.charts import ChartPayload, Encoding, StatisticsChart
+from pypsa_app.backend.schemas.charts import (
+    ChartLint,
+    ChartPayload,
+    DurationMarks,
+    Encoding,
+    ReferenceLine,
+    StatisticsChart,
+)
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.encoding import (
     OTHER,
     TIME_COLUMNS,
     VALUE,
     assign_encoding,
+    check_facet_column,
     table_data,
     zero_noise,
 )
 from pypsa_app.backend.services.charts.limits import require_within_row_limit
+from pypsa_app.backend.services.charts.lint import table_lint
+from pypsa_app.backend.services.charts.titles import default_title
 from recordstats import (
     STATIC_METRICS,
     StatisticsFrame,
@@ -83,6 +93,15 @@ def _require_sortable_series(frame: pd.DataFrame, enc: Encoding) -> None:
             raise UnprocessableError(msg)
 
 
+def _mark_lines(marks: DurationMarks) -> list[ReferenceLine]:
+    """The reference lines a marks knob draws: the mean, then each threshold."""
+    return [
+        *([ReferenceLine(value="mean")] if marks.mean else []),
+        *(ReferenceLine(value=t, share="above") for t in marks.above),
+        *(ReferenceLine(value=t, share="below") for t in marks.below),
+    ]
+
+
 class StatisticsSource:
     """Statistics query, encoded by `assign_encoding`, returned as a table."""
 
@@ -112,6 +131,8 @@ class StatisticsSource:
         )
         if form == "duration_curve":
             _require_sortable_series(frame, enc)
+        if definition.marks is not None:
+            enc.reference_lines = _mark_lines(definition.marks)
         used = {
             str(v)
             for dim in (enc.x, enc.series, enc.facet)
@@ -125,6 +146,18 @@ class StatisticsSource:
             notes=[*notes, *(n for n in result.notes if n not in notes)],
             carriers=carrier_styles(records, used),
         )
+
+    def title(self, definition: StatisticsChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: StatisticsChart, payload: ChartPayload) -> ChartLint:
+        """What the payload draws, counted as its kind."""
+        return table_lint(payload, definition.facet)
+
+    def check(self, definition: StatisticsChart) -> None:
+        """Refuse a facet that is no dimension to split by."""
+        check_facet_column(definition.facet)
 
 
 SOURCE = StatisticsSource()

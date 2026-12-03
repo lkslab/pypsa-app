@@ -9,11 +9,16 @@ import pandas as pd
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     MAX_SERIES,
+    ChartLint,
     ChartPayload,
     Encoding,
     TableChart,
 )
-from pypsa_app.backend.services.charts.encoding import VALUE, table_data
+from pypsa_app.backend.services.charts.encoding import (
+    VALUE,
+    check_facet_column,
+    table_data,
+)
 from pypsa_app.backend.services.charts.inputs.kinds import NETCDF
 from pypsa_app.backend.services.charts.inputs.readers import (
     apply_filters,
@@ -24,6 +29,8 @@ from pypsa_app.backend.services.charts.inputs.readers import (
     reduce_dim,
 )
 from pypsa_app.backend.services.charts.limits import require_within_row_limit
+from pypsa_app.backend.services.charts.lint import table_lint
+from pypsa_app.backend.services.charts.titles import default_title
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -168,6 +175,18 @@ class TableSource:
             title=query.title or value,
             notes=notes,
         )
+
+    def title(self, definition: TableChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: TableChart, payload: ChartPayload) -> ChartLint:
+        """What the payload draws, counted as its kind."""
+        return table_lint(payload, definition.facet)
+
+    def check(self, definition: TableChart) -> None:
+        """Refuse a facet that is no dimension to split by."""
+        check_facet_column(definition.facet)
 
 
 SOURCE = TableSource()

@@ -13,7 +13,7 @@ import shapely
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.chart_inputs import GeometryData
-from pypsa_app.backend.schemas.charts import ChartPayload, GeometryChart
+from pypsa_app.backend.schemas.charts import ChartLint, ChartPayload, GeometryChart
 from pypsa_app.backend.services.charts.inputs.readers import (
     apply_filters,
     local_path,
@@ -21,6 +21,8 @@ from pypsa_app.backend.services.charts.inputs.readers import (
     read_vector,
 )
 from pypsa_app.backend.services.charts.inputs.window import resolve_window
+from pypsa_app.backend.services.charts.lint import geometry_lint
+from pypsa_app.backend.services.charts.titles import default_title
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -280,6 +282,17 @@ class GeometrySource:
             title=title,
             notes=notes,
         )
+
+    def title(self, definition: GeometryChart) -> str:
+        """The generic subject and form title."""
+        return default_title(definition)
+
+    def lint(self, definition: GeometryChart, payload: ChartPayload) -> ChartLint:  # noqa: ARG002
+        """What the payload draws, counted as its kind."""
+        return geometry_lint(payload)
+
+    def check(self, definition: GeometryChart) -> None:
+        """No rule beyond the variant's own."""
 
 
 SOURCE = GeometrySource()

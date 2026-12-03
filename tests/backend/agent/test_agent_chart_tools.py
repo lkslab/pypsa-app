@@ -6,6 +6,7 @@ import string
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from pypsa_app.backend.agent import charts_tools, effects
 from pypsa_app.backend.agent.deps import TurnDeps
@@ -29,7 +30,7 @@ from pypsa_app.backend.schemas.charts import (
     StatisticsChart,
     TableData,
 )
-from pypsa_app.backend.schemas.directive import chart_directive
+from pypsa_app.backend.schemas.directive import chart_directive, definition_payload
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import parse_definition, source_of
@@ -121,7 +122,8 @@ async def test_create_chart_renders_the_definition_and_drops_the_data(
     assert passed is definition
     assert set(result) == {"definition", "directive", "title", "lint", "project_id"}
     assert result["directive"] == DIRECTIVE
-    assert result["definition"] == _rendered().definition.model_dump(mode="json")
+    assert result["definition"] == definition_payload(_rendered().definition)
+    assert result["definition"]["query"] == {"metric": "optimal_capacity"}
     assert result["title"] == "Capacity"
     assert result["lint"]["unit"] == "GW"
     assert result["project_id"] == str(deps.project_id)
@@ -179,21 +181,15 @@ async def test_create_chart_refusal_is_a_tool_error(
     assert result == {"error": detail}
 
 
-async def test_create_chart_with_a_facet_on_a_heatmap_is_refused(
-    deps: TurnDeps,
-) -> None:
-    definition = StatisticsChart(
-        source="statistics",
-        form="heatmap",
-        query=StatisticsParams(metric="prices"),
-        networks=[NETWORK_ID],
-        facet="carrier",
-    )
-
-    result = await charts_tools.create_chart(run_context(deps), definition)
-
-    assert set(result) == {"error"}
-    assert "form 'heatmap' draws no facets" in result["error"]
+def test_a_facet_on_a_heatmap_is_refused_before_the_tool_runs() -> None:
+    with pytest.raises(ValidationError, match="form 'heatmap' draws no facets"):
+        StatisticsChart(
+            source="statistics",
+            form="heatmap",
+            query=StatisticsParams(metric="prices"),
+            networks=[NETWORK_ID],
+            facet="carrier",
+        )
 
 
 async def test_a_disabled_user_cannot_render(
@@ -223,7 +219,7 @@ async def test_create_chart_result_fires_a_chart_event(
     chart = effects.of(charts_tools.toolset.tools["create_chart"].tool_def)
     (ref,) = ref_parts(chart, result)
     assert isinstance(ref.part, ChartPart)
-    assert ref.part.directive == result["directive"]
+    assert "directive" not in ref.part.model_dump()
     assert ref.part.title == result["title"]
     assert str(ref.part.project_id) == result["project_id"]
     assert isinstance(ref.part.definition, StatisticsChart)

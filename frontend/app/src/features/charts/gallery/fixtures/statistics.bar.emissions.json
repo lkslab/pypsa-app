@@ -13,7 +13,10 @@
   ],
   "encoding": {
    "facet": null,
+   "layout": "overlay",
+   "reference_lines": [],
    "series": null,
+   "series_specs": {},
    "time": false,
    "x": "carrier"
   },

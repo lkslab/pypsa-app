@@ -88,6 +88,9 @@ def test_scorecard_frame_and_encoding(stats_fixtures: FixtureStore) -> None:
         "series": "indicator",
         "time": False,
         "facet": None,
+        "series_specs": {},
+        "reference_lines": [],
+        "layout": "overlay",
     }
     assert payload.unit is None
     assert list(dict.fromkeys(out["indicator"])) == [i[1] for i in INDICATORS]

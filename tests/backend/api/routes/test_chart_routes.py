@@ -259,25 +259,6 @@ def test_a_facet_on_a_special_is_an_unknown_field(
     assert "Extra inputs are not permitted" in res.text
 
 
-def test_render_chart_response_422s_a_facet_on_a_heatmap() -> None:
-    from pypsa_app.backend.errors import UnprocessableError
-    from pypsa_app.backend.schemas.charts import StatisticsChart
-    from pypsa_app.backend.services.charts.render import render_chart_response
-    from recordstats import StatisticsParams
-
-    definition = StatisticsChart(
-        source="statistics",
-        form="heatmap",
-        query=StatisticsParams(metric="prices"),
-        networks=["a.nc"],
-        facet="carrier",
-    )
-    with pytest.raises(UnprocessableError) as exc:
-        render_chart_response(None, None, definition)  # type: ignore[arg-type]
-    assert exc.value.status_code == 422
-    assert "draws no facets" in exc.value.detail
-
-
 # --- file-bound charts through the files door ---------------------------------
 
 _GRID = {"source": "grid", "query": {}, "files": ["cutouts/wind.nc"]}

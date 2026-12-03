@@ -1,8 +1,13 @@
 """Agent message part validation."""
 
+import json
+import warnings
+from uuid import UUID
+
 import pytest
 from pydantic import ValidationError
 
+from pypsa_app.backend.agent.events import _build_part
 from pypsa_app.backend.schemas.agent import (
     AgentMessageCreate,
     AgentMessageParts,
@@ -10,12 +15,19 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionCreate,
     AgentSessionUpdate,
     AgentSessionView,
+    ChartPart,
+)
+from pypsa_app.backend.schemas.directive import (
+    chart_directive,
+    definition_payload,
+    parse_leaf_lines,
 )
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     ProjectDirInfo,
     SummaryEntry,
 )
+from pypsa_app.backend.services.charts.definition import parse_definition
 
 
 def test_tool_call_part_roundtrips_delegation_tags() -> None:
@@ -135,6 +147,7 @@ def test_chart_part_roundtrip() -> None:
                     "networks": ["n1"],
                 },
                 "title": "Capacity",
+                # Parts stored before `directive` was dropped still load.
                 "directive": '::chart{source="statistics" networks=\'["n1"]\'}',
             }
         ],
@@ -258,3 +271,84 @@ def test_message_create_allows_blank_content_with_answers() -> None:
         {"content": "", "answers": [{"question_id": "q1", "values": ["a"]}]}
     )
     assert body.answers[0].question_id == "q1"
+
+
+def _chart_part(definition: dict) -> ChartPart:
+    return ChartPart(
+        type="chart",
+        project_id=UUID("8a3a2e6e-0000-0000-0000-000000000001"),
+        definition=parse_definition(definition),
+        title="Capacity",
+    )
+
+
+def test_chart_part_dumps_query_and_marks_as_set() -> None:
+    """The dump matches what `chart_directive` reads, as the client copies it."""
+    part = _chart_part(
+        {
+            "source": "statistics",
+            "form": "duration_curve",
+            "query": {"metric": "optimal_capacity"},
+            "networks": ["n1"],
+            "marks": {"mean": True},
+        }
+    )
+    dumped = part.model_dump(mode="json")["definition"]
+    assert dumped["query"] == {"metric": "optimal_capacity"}
+    assert dumped["marks"] == {"mean": True}
+    # Top-level fields stay filled.
+    assert dumped["form"] == "duration_curve"
+    assert dumped["networks"] == ["n1"]
+    assert AgentMessageParts(parts=[part]).model_dump(mode="json")["parts"][0][
+        "definition"
+    ]["query"] == {"metric": "optimal_capacity"}
+
+
+def test_chart_part_from_create_chart_result_keeps_the_directive_query() -> None:
+    """The production path: the tool's dump, `_build_part`, then the client's copy."""
+    definition = parse_definition(
+        {
+            "source": "statistics",
+            "form": "duration_curve",
+            "query": {"metric": "optimal_capacity"},
+            "networks": ["n1"],
+            "marks": {"mean": True},
+        }
+    )
+    result = {
+        "definition": definition_payload(definition),
+        "title": "Capacity",
+        "project_id": UUID(int=1),
+    }
+    built = _build_part(ChartPart, result)
+    assert built is not None
+    dumped = built.part.model_dump(mode="json")["definition"]
+    [leaf] = parse_leaf_lines(chart_directive(definition), "chart")
+    assert dumped["query"] == json.loads(leaf.attrs["query"])
+    assert dumped["marks"] == json.loads(leaf.attrs["marks"])
+    assert dumped["query"] == {"metric": "optimal_capacity"}
+    # A stored part reloads and dumps the same: the set-only form survives replay.
+    stored = ChartPart.model_validate(built.part.model_dump(mode="json"))
+    assert stored.model_dump(mode="json") == built.part.model_dump(mode="json")
+
+
+def test_chart_part_schema_keeps_its_fields() -> None:
+    """The serializer's return annotation must not flatten the schema to an object."""
+    schema = ChartPart.model_json_schema(mode="serialization")
+    assert {"type", "project_id", "definition", "title"} <= set(schema["properties"])
+    assert "definition" in schema["required"]
+
+
+def test_chart_part_dump_raises_no_serialization_warning() -> None:
+    part = _chart_part(
+        {
+            "source": "statistics",
+            "form": "duration_curve",
+            "query": {"metric": "optimal_capacity"},
+            "networks": ["n1"],
+        }
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        part.model_dump(mode="json")
+        part.model_dump()

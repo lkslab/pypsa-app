@@ -1,18 +1,9 @@
-/** Marks on a duration curve: a dashed mean per series, and a labelled line per threshold. */
+/** Reference lines on a duration curve: a dashed mean per series, and a labelled line per threshold. */
 import type { LineSeriesOption } from "echarts"
 import type { ChartStyle } from "../style"
 import { formatNumber, formatQuantity } from "../format"
 import { FONT, INK, textStyle } from "./theme"
-
-/** The marks a chart definition carries; only the statistics variant has them. */
-export const marksOf = (definition: object): DurationMarks | null =>
-  "marks" in definition ? ((definition.marks as DurationMarks | null) ?? null) : null
-
-export interface DurationMarks {
-  mean?: boolean
-  above?: number[]
-  below?: number[]
-}
+import type { ReferenceLine } from "./types"
 
 /** One series' values sorted descending, under the name its curve carries. */
 export interface MarkCurve {
@@ -30,7 +21,7 @@ export interface ThresholdLabel {
 }
 
 export interface Threshold {
-  kind: "above" | "below"
+  kind: "above" | "below" | null
   value: number
   /** Whether the line is inside the curves' y range; outside, no line is drawn. */
   line: boolean
@@ -47,54 +38,58 @@ export interface MarkGeometry {
 const mean = (values: number[]): number => values.reduce((sum, v) => sum + v, 0) / values.length
 
 /** The marks' positions on the curves, and the y range spanning all of them. */
-export function markGeometry(curves: MarkCurve[], marks: DurationMarks): MarkGeometry {
+export function markGeometry(curves: MarkCurve[], lines: ReferenceLine[]): MarkGeometry {
   // Each curve is sorted descending, so its extent is at its ends.
   const low = Math.min(...curves.map((curve) => curve.values[curve.values.length - 1]))
   const high = Math.max(...curves.map((curve) => curve.values[0]))
-  const means = marks.mean ? curves.map(({ name, values }) => ({ name, y: mean(values) })) : []
-  const threshold = (kind: "above" | "below", value: number): Threshold => {
+  const means = lines.some((line) => line.value === "mean")
+    ? curves.map(({ name, values }) => ({ name, y: mean(values) }))
+    : []
+  const threshold = (kind: "above" | "below" | null, value: number): Threshold => {
     const sign = kind === "above" ? ">" : "<"
     return {
       kind,
       value,
       line: value >= low && value <= high,
       y: Math.min(high, Math.max(low, value)),
-      labels: curves.map(({ name, values }) => {
-        const count = values.filter((v) => (kind === "above" ? v > value : v < value)).length
-        const share = (100 * count) / values.length
-        return {
-          name,
-          share,
-          // The curve is descending: it is above up to `share`, below from `100 - share` on.
-          x: kind === "above" ? share : 100 - share,
-          text: `${sign}${formatNumber(value)}: ${Math.round(share)} %`,
-        }
-      }),
+      labels:
+        kind === null
+          ? []
+          : curves.map(({ name, values }) => {
+              const count = values.filter((v) => (kind === "above" ? v > value : v < value)).length
+              const share = (100 * count) / values.length
+              return {
+                name,
+                share,
+                // The curve is descending: it is above up to `share`, below from `100 - share` on.
+                x: kind === "above" ? share : 100 - share,
+                text: `${sign}${formatNumber(value)}: ${Math.round(share)} %`,
+              }
+            }),
     }
   }
   return {
     means,
-    thresholds: [
-      ...(marks.above ?? []).map((value) => threshold("above", value)),
-      ...(marks.below ?? []).map((value) => threshold("below", value)),
-    ],
+    thresholds: lines.flatMap((line) =>
+      typeof line.value === "number" ? [threshold(line.share ?? null, line.value)] : [],
+    ),
   }
 }
 
 const LABEL_STEP = 13
 const LABEL_GAP = 6
 
-/** The marks as mark lines and mark points on the curves' series. */
+/** The reference lines as mark lines and mark points on the curves' series. */
 export function applyMarks(
   series: LineSeriesOption[],
   curves: MarkCurve[],
-  marks: DurationMarks,
+  lines: ReferenceLine[],
   unit: string | null | undefined,
   style: ChartStyle,
   seriesDim: string,
 ): void {
   const { theme } = style
-  const geometry = markGeometry(curves, marks)
+  const geometry = markGeometry(curves, lines)
   const halo = { textBorderColor: theme.surface, textBorderWidth: INK.halo }
   series.forEach((entry, index) => {
     const color = style.colorFor(curves[index].name, seriesDim)
@@ -113,7 +108,12 @@ export function applyMarks(
         },
       })
     if (lines.length > 0)
-      entry.markLine = { symbol: "none", silent: true, animation: false, data: lines }
+      entry.markLine = {
+        symbol: "none",
+        silent: true,
+        animation: false,
+        data: lines,
+      }
     // A "none" symbol draws no element for the label to hang off; a zero-size circle does.
     const sample = 100 / Math.max(curves[index].values.length, 1)
     entry.markPoint = {
@@ -152,7 +152,11 @@ export function applyMarks(
     .filter((t) => t.line)
     .map((t) => ({
       yAxis: t.value,
-      lineStyle: { color: theme.muted, width: INK.seam, type: "solid" as const },
+      lineStyle: {
+        color: theme.muted,
+        width: INK.seam,
+        type: "solid" as const,
+      },
       label: { show: false },
     }))
   if (thresholdLines.length > 0)
@@ -160,6 +164,11 @@ export function applyMarks(
       type: "line",
       silent: true,
       data: [],
-      markLine: { symbol: "none", silent: true, animation: false, data: thresholdLines },
+      markLine: {
+        symbol: "none",
+        silent: true,
+        animation: false,
+        data: thresholdLines,
+      },
     })
 }

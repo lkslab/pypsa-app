@@ -182,7 +182,7 @@ function timeLabel(p: TooltipParams): string {
 export function tableTooltip(
   enc: Encoding,
   style: ChartStyle,
-  unit: string | null | undefined,
+  unit: AxisTooltipSpec["unit"],
   pointer: AxisTooltipSpec["pointer"],
   header?: AxisTooltipSpec["header"],
   reference?: ReferenceTooltip,
@@ -202,7 +202,14 @@ export function tableTooltip(
           const member = memberFirst ? p.name : (p.seriesName ?? "")
           const group = memberFirst ? (p.seriesName ?? "") : p.name
           const found = reference.changeFor(member, group || TOTAL)
-          return found ? changeLine(found.change, found.percent, unit, reference.name) : ""
+          return found
+            ? changeLine(
+                found.change,
+                found.percent,
+                typeof unit === "function" ? unit(p) : unit,
+                reference.name,
+              )
+            : ""
         }
       : undefined,
   })

@@ -9,11 +9,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 
+from pypsa_app.backend.agent.events import _build_part
+from pypsa_app.backend.schemas.agent import ChartPart
 from pypsa_app.backend.schemas.directive import (
     chart_directive,
+    definition_payload,
     entity_ref,
     format_attrs,
     leaf_line,
@@ -63,3 +67,32 @@ def test_charts(case: dict[str, Any]) -> None:
     assert line == case["line"]
     [leaf] = parse_leaf_lines(line, "chart")
     assert leaf.attrs == case["attrs"]
+
+
+def _tool_part(raw: dict[str, Any]) -> ChartPart:
+    """The part a `create_chart` result becomes on the production path."""
+    result = {
+        "definition": definition_payload(parse_definition(raw)),
+        "title": "t",
+        "project_id": UUID(int=1),
+    }
+    built = _build_part(ChartPart, result)
+    assert built is not None
+    assert isinstance(built.part, ChartPart)
+    return built.part
+
+
+def test_chart_part_definitions_snapshot() -> None:
+    """The definitions the client receives; `chartDirective` turns them to `line`."""
+    snapshot = json.loads(
+        (
+            Path(__file__).parents[3] / "fixtures" / "chart_part_definitions.json"
+        ).read_text()
+    )
+    dumped = {
+        case["line"]: _tool_part(case["definition"]).model_dump(mode="json")[
+            "definition"
+        ]
+        for case in FIXTURES["charts"]
+    }
+    assert dumped == snapshot

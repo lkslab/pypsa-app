@@ -2833,7 +2833,7 @@ export interface components {
             /** Status */
             status: string;
         };
-        ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"] | components["schemas"]["GridData"] | components["schemas"]["GeometryData"] | components["schemas"]["DispatchData"];
+        ChartData: components["schemas"]["TableData"] | components["schemas"]["SankeyData"] | components["schemas"]["TreeData"] | components["schemas"]["GraphData"] | components["schemas"]["GeoData"] | components["schemas"]["GridData"] | components["schemas"]["GeometryData"];
         ChartDefinition: components["schemas"]["StatisticsChart"] | components["schemas"]["CompareChart"] | components["schemas"]["AttributeChart"] | components["schemas"]["DispatchChart"] | components["schemas"]["SankeyChart"] | components["schemas"]["CostTreemapChart"] | components["schemas"]["CapacityMapChart"] | components["schemas"]["ConversionGraphChart"] | components["schemas"]["GridChart"] | components["schemas"]["GeometryChart"] | components["schemas"]["TableChart"];
         /**
          * ChartLint
@@ -2873,8 +2873,6 @@ export interface components {
          */
         ChartPart: {
             definition: components["schemas"]["ChartDefinition"];
-            /** Directive */
-            directive: string;
             /**
              * Project Id
              * Format: uuid
@@ -3333,66 +3331,6 @@ export interface components {
             source: "dispatch";
         };
         /**
-         * DispatchData
-         * @description Dispatch of one carrier in columns as long as `snapshots`, non-finite values
-         *     `null`; the other form's columns are `[]`.
-         */
-        DispatchData: {
-            /** Carrier */
-            carrier: string;
-            /**
-             * Charge
-             * @description Storage: withdrawal per snapshot, <= 0.
-             */
-            charge: (number | null)[];
-            /**
-             * Discharge
-             * @description Storage: supply per snapshot, >= 0.
-             */
-            discharge: (number | null)[];
-            /**
-             * Energy Capacity
-             * @description MWh; storage only.
-             */
-            energy_capacity?: number | null;
-            /** Energy Unit */
-            energy_unit?: string | null;
-            /**
-             * Form
-             * @enum {string}
-             */
-            form: "storage" | "generator";
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "dispatch";
-            /**
-             * Layout
-             * @enum {string}
-             */
-            layout: "stacked" | "single";
-            /**
-             * Output
-             * @description Generator: supply per snapshot.
-             */
-            output: (number | null)[];
-            /**
-             * Power Capacity
-             * @description MW; storage, StorageUnit only.
-             */
-            power_capacity?: number | null;
-            /** Power Unit */
-            power_unit: string;
-            /**
-             * Snapshots
-             * @description ISO timestamps.
-             */
-            snapshots: string[];
-            /** State Of Charge */
-            state_of_charge?: (number | null)[] | null;
-        };
-        /**
          * DispatchQuery
          * @description Which carrier's dispatch to draw, over which snapshots.
          */
@@ -3436,12 +3374,28 @@ export interface components {
          * Encoding
          * @description Which table column sits on x, which splits series, whether x is time, and
          *     which column splits the chart into panels.
+         *
+         *     `series_specs` is keyed by series value, `reference_lines` draws on the
+         *     plot, and `layout` "stacked" puts primary-axis series in an upper grid and
+         *     secondary-axis series in a lower one sharing x.
          */
         Encoding: {
             /** Facet */
             facet?: string | null;
+            /**
+             * Layout
+             * @default overlay
+             * @enum {string}
+             */
+            layout: "overlay" | "stacked";
+            /** Reference Lines */
+            reference_lines?: components["schemas"]["ReferenceLine"][];
             /** Series */
             series?: string | null;
+            /** Series Specs */
+            series_specs?: {
+                [key: string]: components["schemas"]["SeriesSpec"];
+            };
             /**
              * Time
              * @default false
@@ -4961,6 +4915,26 @@ export interface components {
             total_keys: number;
         };
         /**
+         * ReferenceLine
+         * @description A horizontal line on a table chart, `"mean"` computed by the client.
+         */
+        ReferenceLine: {
+            /**
+             * Axis
+             * @default primary
+             * @enum {string}
+             */
+            axis: "primary" | "secondary";
+            /** Label */
+            label?: string | null;
+            /** Series */
+            series?: string | null;
+            /** Share */
+            share?: ("above" | "below") | null;
+            /** Value */
+            value: number | "mean";
+        };
+        /**
          * RegisterRequest
          * @description Body for self-service registration.
          */
@@ -5615,6 +5589,22 @@ export interface components {
         };
         /** @enum {string} */
         ScopeKind: "network" | "run" | "compare" | "map";
+        /**
+         * SeriesSpec
+         * @description One series' axis, unit and colouring carrier.
+         */
+        SeriesSpec: {
+            /**
+             * Axis
+             * @default primary
+             * @enum {string}
+             */
+            axis: "primary" | "secondary";
+            /** Carrier */
+            carrier?: string | null;
+            /** Unit */
+            unit?: string | null;
+        };
         /**
          * SessionFrame
          * @description The session's own fields after a rename, model change or skill load.
