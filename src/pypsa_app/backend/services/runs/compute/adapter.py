@@ -19,6 +19,7 @@ from pypsa_app.backend.errors import (
     UnavailableError,
     UnprocessableError,
 )
+from pypsa_app.backend.services.execution.local import build_local_exec
 from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
     ProfileError,
@@ -172,7 +173,11 @@ class ComputeAdapter:
             secret = settings.exec_host_secret
             assert secret is not None  # noqa: S101 the settings validator pairs it with the URL
             return cls(ExecHostClient(settings.exec_host_url, secret))
-        return cls(build_backend(runner_config_from_settings(settings)))
+        return cls(
+            build_backend(
+                runner_config_from_settings(settings), local=build_local_exec(settings)
+            )
+        )
 
     @property
     def image_digest(self) -> str | None:

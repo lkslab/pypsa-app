@@ -3,18 +3,63 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import signal
 import subprocess
+from typing import TYPE_CHECKING
 
 from runner.transports.local_files import LocalFiles
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+# Runs the script and a deadline watchdog in one process group. The watchdog
+# ignores TERM so its group-wide TERM does not stop it before the KILL.
+_SUPERVISOR = """
+bash "$1" &
+run=$!
+(
+  trap '' TERM
+  sleep "$2"
+  kill -TERM 0
+  sleep "$3"
+  kill -KILL 0
+) &
+dog=$!
+termed=
+trap 'termed=1; kill -TERM "$run" 2>/dev/null' TERM
+wait "$run"
+status=$?
+while kill -0 "$run" 2>/dev/null; do
+  wait "$run"
+  status=$?
+done
+wait "$run"
+status=$?
+kill -STOP "$dog" 2>/dev/null
+pkill -KILL -P "$dog" 2>/dev/null
+kill -KILL "$dog" 2>/dev/null
+if [ -n "$termed" ]; then
+  ( trap '' TERM; sleep "$3"; kill -KILL 0 ) &
+fi
+exit "$status"
+"""
 
 
 class ProcessTransport(LocalFiles):
     """Executes everything as a subprocess of the current machine."""
 
-    def __init__(self, launch_timeout: float) -> None:
-        super().__init__(launch_timeout)
+    def __init__(
+        self,
+        launch_timeout: float,
+        *,
+        env: Mapping[str, str] | None = None,
+        duration_grace: float = 30.0,
+    ) -> None:
+        super().__init__(launch_timeout, env=env)
+        # Seconds between the deadline's TERM and the final KILL.
+        self._duration_grace = duration_grace
         # Detached runs we spawned, kept so we can reap them. An unreaped
         # child lingers as a zombie whose group leader still answers
         # `killpg(.., 0)`, masking a killed run as alive (see `_signal`).
@@ -26,7 +71,7 @@ class ProcessTransport(LocalFiles):
         *,
         job_id: str,  # noqa: ARG002 unused, the pid file is this transport's handle
         workdir: str,
-        max_duration: float | None = None,  # noqa: ARG002 no host-side timeout locally
+        max_duration: float | None = None,
     ) -> None:
         # Own session instead of nohup, macOS nohup dies with "can't detach
         # from console" under launchd services such as the CI runner.
@@ -34,10 +79,22 @@ class ProcessTransport(LocalFiles):
         # their zombies get reaped (poll()) rather than masking a run's group.
         for done in [p for p, proc in self._spawned.items() if proc.poll() is not None]:
             del self._spawned[done]
+        argv = ["bash", script]
+        if max_duration is not None:
+            argv = [
+                "bash",
+                "-c",
+                _SUPERVISOR,
+                "pypsa-run",
+                script,
+                str(math.ceil(max_duration)),
+                str(self._duration_grace),
+            ]
         proc = await asyncio.to_thread(
             subprocess.Popen,
-            ["bash", script],
+            argv,
             cwd=workdir,
+            env=self._env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

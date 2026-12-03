@@ -20,7 +20,11 @@ carries `/dev/kvm`. The api and worker reach it over HTTP with a bearer
 with no boundary. It is for single-user local mode and trusted deployments, and it
 is never a defense against model-generated code. The exec host still enforces
 the mount policy there by path: while a run is live in a workdir, every call is refused
-(`workdir_readonly`).
+(`workdir_readonly`). Locally the subprocess environment is the app's own minus every
+settings name and any variable ending `_KEY`, `_SECRET`, `_TOKEN` or `_PASSWORD`, so the
+LLM key and database URL never reach a run or a tool call. Each turn also has a call
+budget, a per-call and per-turn time limit and an output cap, which bound a runaway
+script but are not a boundary.
 
 ## Run token
 

@@ -26,6 +26,10 @@ from pypsa_app.backend.observability.health import (
     unconfined,
     unhealthy,
 )
+from pypsa_app.backend.services.execution.local import (
+    LocalExecutorProbe,
+    build_local_exec,
+)
 from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
 from pypsa_app.worker.tick import ReconcileProbe
 from tests.support.app import build
@@ -40,6 +44,7 @@ PROBE_NAMES = [
     "cache",
     "worker",
     "exec_host",
+    "local_executor",
     "reconcile",
 ]
 
@@ -200,19 +205,20 @@ def test_local_build_assembles_probes() -> None:
     assert isinstance(probes["database"], DatabaseProbe)
     assert isinstance(probes["cache"], CacheProbe)
     assert isinstance(probes["worker"], WorkerProbe)
-    assert isinstance(probes["exec_host"], ExecHostHealthProbe)
+    assert isinstance(probes["exec_host"], SkippedProbe)
+    assert isinstance(probes["local_executor"], LocalExecutorProbe)
     assert isinstance(probes["reconcile"], ReconcileProbe)
     assert probes["worker"]._kinds == ("run", "task", "turn")
 
 
-def test_server_build_skips_exec_host_and_reconcile() -> None:
+def test_server_build_skips_exec_host_local_executor_and_reconcile() -> None:
     app = build_authenticated()
 
     probes = {probe.name: probe for probe in app.state.health_probes}
     assert _probe_names(app) == PROBE_NAMES
     assert isinstance(probes["worker"], WorkerProbe)
     assert probes["worker"]._kinds == ("task", "turn")
-    for name in ("exec_host", "reconcile"):
+    for name in ("exec_host", "local_executor", "reconcile"):
         assert isinstance(probes[name], SkippedProbe)
     assert app.state.worker is None
 
@@ -274,9 +280,33 @@ class TestLocalSmoke:
         assert checks["cache"] == {"status": "healthy", "detail": "memory"}
         assert "prefect" not in checks
         assert checks["worker"] == {"status": "healthy", "detail": "in-process"}
-        assert checks["exec_host"] == {"status": "healthy", "detail": "unsafe-process"}
+        assert checks["exec_host"] == {"status": "skipped", "detail": ""}
+        assert checks["local_executor"] == {
+            "status": "unconfined",
+            "detail": "no sandbox",
+        }
         assert checks["reconcile"]["status"] == "healthy"
         assert body["status"] == "healthy"
+
+
+# --- LocalExecutorProbe ---------------------------------------------------------
+
+
+async def test_local_executor_probe_reads_the_seam_at_check_time() -> None:
+    seams: list[Any] = [build_local_exec(settings_override(mode="local"))]
+    probe = LocalExecutorProbe(lambda: seams[0])
+
+    assert await probe.check() == unconfined("no sandbox")
+    seams[0] = build_local_exec(settings_override(mode="local"))
+    assert await probe.check() == unconfined("no sandbox")
+
+
+async def test_local_executor_probe_without_a_seam_fails_loudly() -> None:
+    app = build()
+    probe = LocalExecutorProbe(lambda: app.state.local_exec)
+
+    with pytest.raises(AttributeError):
+        await probe.check()
 
 
 # --- WorkerProbe ----------------------------------------------------------------

@@ -584,10 +584,11 @@ class Settings(BaseSettings):
     run_max_duration: int = Field(
         default=259200,
         description=(
-            "Maximum seconds a run may stay RUNNING before the reconcile loop "
-            "stops and fails the run"
+            "Maximum seconds a run may stay RUNNING before it is stopped and "
+            "failed: the run's own supervisor stops it locally, the reconcile "
+            "loop fails it"
         ),
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "both", "category": "Runs"},
     )
     callback_url_allowed_domains: str = Field(
         default="",

@@ -5,11 +5,12 @@ run through. `build_runtime` builds `unsafe-process` only, `runner.exechost.app`
 builds `microvm` from `runner.vm`.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
+from runner.calls.budget import BudgetedExecutor, TurnBudget
 from runner.calls.executor import Executor, LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.envstore import DEFAULT_INSTALL_TIMEOUT, DisabledEnvs, EnvStore, EnvSurface
@@ -29,6 +30,13 @@ class RuntimeHealth(BaseModel):
 class CallSurface:
     executor: Executor
     envs: EnvSurface
+    turn_budget: TurnBudget | None = None
+
+    def for_turn(self) -> "CallSurface":
+        """This surface, or a copy whose executor spends a fresh turn budget."""
+        if self.turn_budget is None:
+            return self
+        return replace(self, executor=BudgetedExecutor(self.executor, self.turn_budget))
 
 
 class ExecRuntime(Protocol):

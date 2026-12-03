@@ -8,37 +8,32 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend import boot
 from pypsa_app.backend.agent.tree import TreeError
+from pypsa_app.backend.services.execution.local import build_local_exec
+from pypsa_app.backend.workdir.paths import pixi_store_dir
 from tests.support.agent_llm import seed_agent_models
 from tests.support.pixi import write_fake_pixi
 from tests.support.settings import settings_override
 
 
 async def test_local_exec_installs_envs_into_the_pixi_store(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    store = tmp_path / "projects" / ".pixi"
     (tmp_path / "bin").mkdir()
     pixi = write_fake_pixi(tmp_path / "bin")
-    settings_override(mode="local", pixi_path=str(pixi))
-    monkeypatch.setattr(boot, "pixi_store_dir", lambda: store)
+    configured = settings_override(
+        mode="local", pixi_path=str(pixi), data_dir=str(tmp_path / "data")
+    )
     workdir = tmp_path / "wf"
     workdir.mkdir()
     (workdir / "pixi.lock").write_text("version: 6\n")
     (workdir / "pixi.toml").write_text("[project]\nname = 'x'\n")
 
-    surface = boot._local_exec()
-    assert surface is not None
-    ref = await surface.envs.ensure_env(str(workdir))
+    local_exec = build_local_exec(configured)
+    ref = await local_exec.surface().envs.ensure_env(str(workdir))
 
     manifest = Path(ref.manifest_path)
-    assert manifest.is_relative_to(store)
+    assert manifest.is_relative_to(pixi_store_dir())
     assert await asyncio.to_thread(manifest.is_file)
-
-
-def test_local_exec_is_none_without_exec() -> None:
-    settings_override(mode="server", exec_runtime="disabled")
-
-    assert boot._local_exec() is None
 
 
 async def test_boot_refuses_a_subagent_model_outside_the_catalogue(

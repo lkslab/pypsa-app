@@ -47,7 +47,8 @@ def group_alive(pgid: int) -> bool:
     if not _PROC.is_dir():
         try:
             os.killpg(pgid, 0)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # macOS answers EPERM while the group is only dying zombies.
             return False
         return True
     for stat_path in _PROC.glob("[0-9]*/stat"):

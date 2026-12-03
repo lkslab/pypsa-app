@@ -184,7 +184,7 @@ every monitor tick and during the busy poll; the UI shows the run as "cancelling
 settles it CANCELLED. A worker that dies mid-run stops renewing, its lease expires, and another
 worker claims the job and resumes at `monitor`. The reconcile sweep
 (`services/runs/reconcile.py`) is the only reconcile rule left: it fails a QUEUED run older than `RUN_MAX_QUEUE_AGE` while no live worker serves runs, and
-enforces `RUN_MAX_DURATION`, writing `status_reason` on the forced
+enforces `RUN_MAX_DURATION` (in local mode the run's own supervisor stops the process at the deadline, then the sweep fails it), writing `status_reason` on the forced
 terminal it produces. The worker's tick calls it every `run_sync_interval`, and its health
 (consecutive-failure escalation) lives on `app.state.tick_health`.
 

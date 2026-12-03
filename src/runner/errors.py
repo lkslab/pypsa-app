@@ -71,6 +71,10 @@ class ExecutorError(Exception):
         self.detail = detail
 
 
+class ExecBudgetError(ExecutorError):
+    """A call was refused because the turn's exec budget is spent."""
+
+
 class VmBusyError(ExecutorError):
     """Admission could not get a VM slot within the configured wait.
 

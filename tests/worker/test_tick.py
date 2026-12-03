@@ -395,6 +395,7 @@ class TestLifespanInLocalMode:
             "cache",
             "worker",
             "exec_host",
+            "local_executor",
             "reconcile",
         ]
 

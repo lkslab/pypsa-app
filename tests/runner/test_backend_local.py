@@ -757,3 +757,19 @@ class TestCreateWithEnvStore:
 
         script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
         assert "--manifest-path" not in script
+
+
+class TestLocalSeam:
+    async def test_build_backend_uses_the_seams_env(self, tmp_path: Path) -> None:
+        from runner.backend import build_backend
+        from runner.calls.budget import TurnBudget
+        from runner.local import LocalExec
+
+        seam = LocalExec(env={"ONLY_VAR": "seam"}, budget=TurnBudget(1, 1, 1, 1))
+        config = RunnerConfig(local_runtime="unsafe-process", launch_timeout=5.0)
+        backend = build_backend(config, local=seam)
+
+        result = await backend._transport.run('echo "${ONLY_VAR}:${HOME-unset}"')
+
+        assert result.stdout.strip() == "seam:unset"
+        assert backend._envs is seam.surface().envs

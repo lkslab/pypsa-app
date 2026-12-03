@@ -13,16 +13,24 @@ import os
 import shutil
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from runner import control
 from runner.errors import TransportError
 from runner.transport import CommandResult, Transport
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 
 class LocalFiles(Transport):
     """Runs commands and touches files on the local machine."""
 
-    def __init__(self, launch_timeout: float) -> None:
+    def __init__(
+        self, launch_timeout: float, *, env: Mapping[str, str] | None = None
+    ) -> None:
+        # Environment of every subprocess, None inherits the parent's.
+        self._env = env
         # How long a launched run may lack a pid file before it reads as never started.
         self._launch_timeout = launch_timeout
 
@@ -38,6 +46,7 @@ class LocalFiles(Transport):
             "-c",
             cmd,
             cwd=cwd,
+            env=self._env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
