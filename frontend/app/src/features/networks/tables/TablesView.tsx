@@ -32,7 +32,7 @@ import { ComponentValue } from "@/components/ComponentValue"
 import type { NetworkDetail } from "@/lib/api/types"
 import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
-import { componentCounts, getComponentSpec, groupFields, orderComponents } from "./components"
+import { componentCounts, getComponentSpec, groupFields } from "./components"
 import { useDebounced } from "@/lib/use-debounced"
 import { useOffsetGuard } from "@/components/use-list-state"
 import { cn } from "@/lib/utils"
@@ -48,7 +48,7 @@ export default function TablesView({ projectId, path }: { projectId: string; pat
   const { data: network } = useNetworkDetail(projectId, path)
 
   const counts = componentCounts(network?.components_count) ?? {}
-  const available = orderComponents(Object.keys(counts).filter((k) => counts[k] > 0))
+  const available = Object.keys(counts).filter((k) => counts[k] > 0)
   const component = picked || available[0]
 
   if (!component) {
@@ -192,7 +192,7 @@ function ComponentTable({
           // Without items the trigger shows the raw value instead of the label.
           items={available.map((name) => ({
             value: name,
-            label: `${getComponentSpec(name).label} (${counts[name]})`,
+            label: `${name} (${counts[name]})`,
           }))}
         >
           <SelectTrigger className="w-44" size="sm">
@@ -201,7 +201,7 @@ function ComponentTable({
           <SelectContent>
             {available.map((name) => (
               <SelectItem key={name} value={name}>
-                {getComponentSpec(name).label} ({counts[name]})
+                {name} ({counts[name]})
               </SelectItem>
             ))}
           </SelectContent>
