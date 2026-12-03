@@ -1145,6 +1145,11 @@
       "title": "Key",
       "type": "string"
      },
+     "other": {
+      "default": false,
+      "title": "Other",
+      "type": "boolean"
+     },
      "question_id": {
       "title": "Question Id",
       "type": "string"

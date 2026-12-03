@@ -92,6 +92,8 @@ class AnswerPart(BaseModel):
     question_id: str
     key: str
     values: list[str]
+    # The last value is free text, not one of the choice's options.
+    other: bool = False
 
 
 class QuestionAnswer(BaseModel):

@@ -40,22 +40,28 @@ BLANK_TOPIC_PROMPT = "I picked a topic on the new-chat screen. Start the study o
 
 
 def render_answers(parts: list[dict[str, Any]], text: str) -> str:
-    """The answers as the lines the model reads, the text folded in."""
-    lines = [
-        f"Answer to the {part['key']} question: {', '.join(part['values'])}"
-        for part in parts
-        if part["values"]
-    ]
-    unpicked = [part["key"] for part in parts if not part["values"]]
-    if unpicked:
-        noun = "question" if len(unpicked) == 1 else "questions"
-        lines.append(
-            f"The {', '.join(unpicked)} {noun}, in their own words: "
-            f"{text.strip() or 'none given'}"
-        )
-        return "\n".join(lines)
-    body = "\n".join(lines)
-    return f"{body}\n\n{text}" if text.strip() else body
+    """The answers as the lines the model reads, one per part in batch order,
+    the composer text last as the user's own words.
+
+    A part stored before `other` existed meant an empty `values` was answered
+    by the text, so it still reads that way when there is text.
+    """
+    lines: list[str] = []
+    for part in parts:
+        key, values = part["key"], part["values"]
+        if not values:
+            legacy = "other" not in part and text.strip()
+            state = "answered in the user's own words" if legacy else "unanswered"
+            lines.append(f"The {key} question: {state}")
+            continue
+        picks = values[:-1] if part.get("other") else values
+        if picks:
+            lines.append(f"Answer to the {key} question: {', '.join(picks)}")
+        if part.get("other"):
+            lines.append(f"Answer to the {key} question (other): {values[-1]}")
+    if text.strip():
+        lines.append(f"In the user's own words: {text}")
+    return "\n".join(lines)
 
 
 def prompt_text(message: AgentMessage) -> str:
