@@ -38,19 +38,19 @@ function fit(values: number[], extent: number, offset: number, range: number[] =
 }
 
 /** A bus hub: its hue with a surface ring; any other component: the hue tinted toward the surface with a full-hue border. */
-function nodeStyle(node: GraphNode, style: CompileOptions["style"]) {
-  const hue = style.colorFor(node.id, node.dimension)
+function nodeStyle(node: GraphNode, palette: CompileOptions["palette"]) {
+  const hue = palette.colorFor(node.id, node.dimension)
   // The ring is 2px of surface; the soft steel shadow outlines it so it reads on the card.
   if (node.kind === "bus")
     return {
       color: hue,
-      borderColor: style.theme.surface,
+      borderColor: palette.theme.surface,
       borderWidth: 2,
       shadowBlur: 2,
-      shadowColor: style.theme.steel,
+      shadowColor: palette.theme.steel,
     }
   return {
-    color: mix(hue, style.theme.surface, TINT),
+    color: mix(hue, palette.theme.surface, TINT),
     borderColor: hue,
     borderWidth: INK.mark,
   }
@@ -61,7 +61,7 @@ export function compileConversionGraph(
   options: CompileOptions,
 ): Compiled {
   const { data } = payload
-  const { style, width } = options
+  const { palette, width } = options
   const height = options.height ?? clampHeight(BASE_HEIGHT + PER_NODE * data.nodes.length)
   const { sectors = [] } = data
   const room = sectors.length > 0 ? LABEL_ROOM : 0
@@ -101,7 +101,7 @@ export function compileConversionGraph(
   const display = new Map(
     data.nodes.map((node) => [
       node.name,
-      nodeDisplayName(node.name, node.id, (id) => style.nameFor(id, node.dimension)),
+      nodeDisplayName(node.name, node.id, (id) => palette.nameFor(id, node.dimension)),
     ]),
   )
   const nameOf = (name: string) => display.get(name) ?? name
@@ -123,7 +123,7 @@ export function compileConversionGraph(
         y: ys[i],
         symbol,
         symbolSize: size,
-        itemStyle: nodeStyle(node, style),
+        itemStyle: nodeStyle(node, palette),
         ...((node.kind === "bus" || flipped || dense) && {
           label: {
             ...(node.kind === "bus" && { fontSize: 12, fontWeight: FONT.emphasis }),
@@ -136,13 +136,13 @@ export function compileConversionGraph(
     links: data.edges.map((edge) => ({
       source: edge.source,
       target: edge.target,
-      lineStyle: { color: style.colorFor(edge.bus_carrier, "bus_carrier") },
+      lineStyle: { color: palette.colorFor(edge.bus_carrier, "bus_carrier") },
     })),
     label: {
-      ...textStyle(style.theme),
+      ...textStyle(palette.theme),
       show: true,
       position: "right",
-      textBorderColor: style.theme.surface,
+      textBorderColor: palette.theme.surface,
       textBorderWidth: INK.halo,
       formatter: nameLabel(nameOf),
     },
@@ -153,8 +153,8 @@ export function compileConversionGraph(
     emphasis: { focus: "adjacency", lineStyle: { width: 3 } },
   }
   const option = applyTheme(
-    { tooltip: itemTooltip((p) => escapeHtml(nameOf(p.name)), style.theme), series },
-    style.theme,
+    { tooltip: itemTooltip((p) => escapeHtml(nameOf(p.name)), palette.theme), series },
+    palette.theme,
   )
   if (sectors.length === 0 && !dense) return { option, height }
   const afterRender = graphSectorsHook({
@@ -165,7 +165,7 @@ export function compileConversionGraph(
       rx: c.rx * xFit.scale,
       ry: c.ry * yFit.scale,
     })),
-    theme: style.theme,
+    theme: palette.theme,
     componentNames: data.nodes.filter((n) => n.kind !== "bus").map((n) => n.name),
     dense,
   })

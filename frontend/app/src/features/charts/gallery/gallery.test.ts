@@ -2,15 +2,17 @@ import type { EChartsOption } from "echarts"
 import { describe, expect, it } from "vitest"
 import type { ChartDefinition, ChartRenderResponse } from "@/lib/api/types"
 import { chartTheme } from "@/lib/registry/chart-tokens"
-import { mix } from "@/lib/registry/colour"
+import { liftForDark, mix } from "@/lib/registry/colour"
 import { CHART_FONT } from "../compilers/theme"
-import { compileChart } from "../compilers"
-import { LABEL_INK_MIX, REPEAT_SHADE } from "../compilers/line"
+import { compileChart, compileStyled } from "../compilers"
+import { REPEAT_SHADE } from "../compilers/line"
+import { LABEL_INK_MIX } from "../compilers/reference-lines"
 import { formatQuantity } from "../format"
 import { GRAPH_SECTORS_ID } from "../compilers/graph-sectors"
 import { SANKEY_RETURNS_ID } from "../compilers/sankey-returns"
-import { chartStyle } from "../style"
+import { chartPalette } from "../palette"
 import { basemapViolations, colourViolations, houseViolations } from "./invariants"
+import { seriesOf, xAxesOf, yAxesOf } from "../compilers/test-fixtures"
 import { renderFixture, renderFixtureSvg } from "./ssr"
 
 type Source = ChartDefinition["source"]
@@ -32,7 +34,9 @@ const DECLARED = {
 } as const satisfies { [S in Source]: readonly FormOf<S>[] }
 
 /** Compiles only while no declared form is missing from `DECLARED`. */
-type Missing = { [S in Source]: Exclude<FormOf<S>, (typeof DECLARED)[S][number]> }[Source]
+type Missing = {
+  [S in Source]: Exclude<FormOf<S>, (typeof DECLARED)[S][number]>
+}[Source]
 const NONE_MISSING: [Missing] extends [never] ? true : never = true
 void NONE_MISSING
 
@@ -59,21 +63,39 @@ describe("gallery fixtures", () => {
   describe.each(fixtures)("$name", ({ payload }) => {
     it.each(["light", "dark"] as const)("keeps the house rules in %s", async (mode) => {
       const isDark = mode === "dark"
-      const compiled = compileChart(payload, {
+      // The invariants hold the pre-patch option.
+      const compiled = compileStyled(payload, {
         width: 900,
         isDark,
-        style: chartStyle(payload, isDark),
+        palette: chartPalette(payload, isDark),
       })
       const { option } = compiled
       const theme = chartTheme(isDark)
-      expect(houseViolations(option, theme)).toEqual([])
+      const legend = payload.definition.style?.legend ?? undefined
+      expect(houseViolations(option, theme, { legend })).toEqual([])
       expect(basemapViolations(compiled)).toEqual([])
       const { graphic } = await renderFixture(payload, mode)
-      expect(houseViolations({ ...option, graphic } as EChartsOption, theme)).toEqual([])
-      if (payload.definition.source === "dispatch") {
-        const style = chartStyle(payload, isDark)
+      expect(
+        houseViolations({ ...option, graphic } as EChartsOption, theme, {
+          legend,
+        }),
+      ).toEqual([])
+      // A style colour override, lifted in dark, is an allowed extra colour next to the carriers' own.
+      if (payload.definition.style?.colors) {
+        const overrides = Object.values(payload.definition.style.colors).map((colour) =>
+          isDark ? liftForDark(colour) : colour,
+        )
         const carriers = Object.keys(payload.carriers ?? {}).map((id) =>
-          style.colorFor(id, "carrier"),
+          chartPalette(payload, isDark).colorFor(id, "carrier"),
+        )
+        // A line's label is its muted line colour stepped toward the ink.
+        const label = mix(theme.muted, theme.ink, LABEL_INK_MIX)
+        expect(colourViolations(option, theme, [...overrides, ...carriers, label])).toEqual([])
+      }
+      if (payload.definition.source === "dispatch") {
+        const palette = chartPalette(payload, isDark)
+        const carriers = Object.keys(payload.carriers ?? {}).map((id) =>
+          palette.colorFor(id, "carrier"),
         )
         // A carrier's repeat areas and reference labels are its colour stepped toward black or the ink.
         const derived = carriers.flatMap((colour) => [
@@ -90,6 +112,55 @@ describe("gallery fixtures", () => {
       expect(svg.startsWith("<svg")).toBe(true)
       expect(svg.includes("<path") || svg.includes("<rect")).toBe(true)
     })
+  })
+})
+
+describe("the styled bar fixture", () => {
+  const payload = fixtures.find((f) => f.name === "statistics.bar.styled")?.payload
+  if (!payload) throw new Error("no statistics.bar.styled fixture")
+  const style = payload.definition.style
+  const compile = (isDark: boolean) =>
+    compileStyled(payload, {
+      width: 900,
+      isDark,
+      palette: chartPalette(payload, isDark),
+    })
+
+  it.each([
+    ["light", false],
+    ["dark", true],
+  ] as const)("draws the overridden series in its colour in %s", (_mode, isDark) => {
+    const series = seriesOf(compile(isDark).option) as {
+      name?: string
+      itemStyle?: { color?: string }
+    }[]
+    for (const [id, colour] of Object.entries(style?.colors ?? {})) {
+      const drawn = series.find((s) => s.name === id)
+      expect(drawn?.itemStyle?.color).toBe(isDark ? liftForDark(colour) : colour)
+    }
+  })
+
+  it("applies the axis max, the descending sort, the height and the reference line", () => {
+    const { option, height } = compile(false)
+    const [y] = yAxesOf(option)
+    expect(y.max).toBe(style?.axes?.y?.max)
+    const [x] = xAxesOf(option)
+    const categories = (x as { data?: string[] }).data ?? []
+    const totals = categories.map((category) =>
+      payload.data.kind === "table"
+        ? payload.data.rows
+            .filter((row) => row[0] === category)
+            .reduce((sum, row) => sum + Number(row[2]), 0)
+        : 0,
+    )
+    expect(categories.length).toBeGreaterThan(1)
+    expect(totals).toEqual([...totals].sort((a, b) => b - a))
+    expect(height).toBe(style?.height)
+    const lines = seriesOf(option).flatMap((s) => {
+      const data = (s as { markLine?: { data?: unknown[] } }).markLine?.data
+      return data ?? []
+    })
+    expect(lines.length).toBeGreaterThan(0)
   })
 })
 
@@ -141,7 +212,7 @@ describe("the compare bridge fixture", () => {
     const { option } = compileChart(payload, {
       width: 900,
       isDark: false,
-      style: chartStyle(payload, false),
+      palette: chartPalette(payload, false),
     })
     const series = (Array.isArray(option.series) ? option.series : []) as {
       name?: string
@@ -167,9 +238,12 @@ describe("gallery categories", () => {
       const { option } = compileChart(payload, {
         width: 900,
         isDark: false,
-        style: chartStyle(payload, false),
+        palette: chartPalette(payload, false),
       })
-      const map = [option.visualMap].flat()[0] as { type: string; pieces: { label: string }[] }
+      const map = [option.visualMap].flat()[0] as {
+        type: string
+        pieces: { label: string }[]
+      }
       expect(map.type).toBe("piecewise")
       expect(map.pieces.map((piece) => piece.label)).toEqual(data.categories!.map((c) => c.label))
     }

@@ -18,10 +18,13 @@ if TYPE_CHECKING:
 
 
 def fingerprint(definition: ChartDefinition) -> str:
-    """The sha256 hex of the definition as the render cache dumps it."""
-    dump = json.dumps(
-        render.cache_dump(definition), sort_keys=True, separators=(",", ":")
-    )
+    """Sha256 hex of the render cache dump plus `style` and `echarts` when set."""
+    data = render.cache_dump(definition)
+    for name in ("style", "echarts"):
+        value = getattr(definition, name, None)
+        if value is not None:
+            data[name] = definition.model_dump(mode="json")[name]
+    dump = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(dump.encode()).hexdigest()
 
 

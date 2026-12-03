@@ -238,6 +238,28 @@ describe("compileBar", () => {
     expect(grid.bottom).toBe(8 + 21)
     expect(height).toBe(360 + 21)
   })
+
+  it("widens the value axis to a reference value above the bars, stacked or not", () => {
+    const base = tableFixture("statistics.bar")
+    const payload: TablePayload = {
+      ...base,
+      data: {
+        ...base.data,
+        rows: [
+          ["a", 300],
+          ["b", 200],
+        ],
+        encoding: {
+          ...base.data.encoding,
+          reference_lines: [{ value: 500, axis: "primary", orientation: "horizontal" }],
+        },
+      },
+    }
+    for (const totals of [undefined, { net: false, share: false }]) {
+      const { option } = compileBar(payload, compileOptions(payload, false), totals)
+      expect(Number(one(option.yAxis, "yAxis").max)).toBeGreaterThanOrEqual(500)
+    }
+  })
 })
 
 describe("compileBar with totals", () => {

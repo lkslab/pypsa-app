@@ -6,6 +6,7 @@ import type { CompareKnobs } from "./compare"
 import { BASE, dotsPayload } from "./compare-fixtures"
 import { compileCompareDots } from "./compare-dots"
 import type { Row } from "./series"
+import type { Encoding, TablePayload } from "./types"
 import { compileOptions, seriesOf } from "./test-fixtures"
 
 const ABSOLUTE: CompareKnobs = {
@@ -50,16 +51,25 @@ describe("compileCompareDots", () => {
       (s): s is ScatterSeriesOption => s.type === "scatter" && s.name !== "range",
     )
     expect(scatters.map((s) => s.name)).toEqual([BASE, "m-50", "m-150"])
-    const style = compileOptions(payload, false).style
+    const palette = compileOptions(payload, false).palette
     scatters.forEach((s) =>
       expect(s.itemStyle).toMatchObject({
-        color: style.colorFor(String(s.name), "network"),
+        color: palette.colorFor(String(s.name), "network"),
       }),
     )
     expect(scatters[2].data).toEqual([
       [90, "Power"],
       [35, "Heat"],
     ])
+  })
+
+  it("lists the groups in the recorded x order", () => {
+    const payload = dotsPayload(ABSOLUTE_ROWS, false)
+    const encoding: Encoding = { ...payload.data.encoding, x_order: ["Heat", "Power"] }
+    const ordered: TablePayload = { ...payload, data: { ...payload.data, encoding } }
+    const { option } = compileCompareDots(ordered, ABSOLUTE, compileOptions(ordered, false))
+    const y = option.yAxis as { data?: string[] }
+    expect(y.data).toEqual(["Heat", "Power"])
   })
 
   it("rings every dot in the surface colour so coincident ones stay apart", () => {

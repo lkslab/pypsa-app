@@ -93,9 +93,16 @@ async def test_rendered_prompt_matches_the_snapshot() -> None:
     )
 
 
+async def test_charts_text_no_longer_forbids_presentation() -> None:
+    text = await instructions_text(maximal_deps())
+    assert "never colours, axes or" not in text
+    assert "no x, y, colour or stacked option" not in text
+    assert "Style. style sets presentation" in text
+
+
 async def test_rendered_prompt_stays_under_the_line_budget() -> None:
     text = await instructions_text(maximal_deps())
-    assert len(text.splitlines()) < 510
+    assert len(text.splitlines()) < 530
 
 
 def test_every_fragment_is_rendered_exactly_once_in_the_package() -> None:

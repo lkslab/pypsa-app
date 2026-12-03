@@ -1,0 +1,236 @@
+{
+ "accepted": [
+  {
+   "name": "dashed series",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "lineStyle": {
+       "type": "dashed",
+       "width": 2
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "area fill",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "areaStyle": {
+       "color": "#ccddee",
+       "opacity": 0.4
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "symbol",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "symbol": "diamond",
+      "symbolSize": 8
+     }
+    ]
+   }
+  },
+  {
+   "name": "axis name",
+   "patch": {
+    "yAxis": [
+     {
+      "name": "Power (MW)"
+     }
+    ]
+   }
+  },
+  {
+   "name": "grid margins",
+   "patch": {
+    "grid": {
+     "left": 80,
+     "right": 20,
+     "top": 40,
+     "bottom": 60,
+     "containLabel": true
+    }
+   }
+  },
+  {
+   "name": "animation",
+   "patch": {
+    "animation": false
+   }
+  },
+  {
+   "name": "single object xAxis",
+   "patch": {
+    "xAxis": {
+     "name": "Hour",
+     "axisLabel": {
+      "rotate": 45
+     }
+    }
+   }
+  },
+  {
+   "name": "markLine numeric data",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "markLine": {
+       "data": [
+        {
+         "yAxis": 100
+        },
+        {
+         "xAxis": 3,
+         "label": {
+          "show": true
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "named rgb colour",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "itemStyle": {
+       "color": "rgb(10, 20, 30)"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "refused": [
+  {
+   "name": "legend root",
+   "patch": {
+    "legend": {
+     "show": false
+    }
+   },
+   "path": "legend"
+  },
+  {
+   "name": "tooltip root",
+   "patch": {
+    "tooltip": {
+     "show": true
+    }
+   },
+   "path": "tooltip"
+  },
+  {
+   "name": "label formatter",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "label": {
+       "formatter": "{c}"
+      }
+     }
+    ]
+   },
+   "path": "series[0].label.formatter"
+  },
+  {
+   "name": "rich text",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "rich": {}
+     }
+    ]
+   },
+   "path": "series[0].rich"
+  },
+  {
+   "name": "html in axis name",
+   "patch": {
+    "xAxis": [
+     {
+      "name": "<b>x</b>"
+     }
+    ]
+   },
+   "path": "xAxis[0].name"
+  },
+  {
+   "name": "url colour",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "itemStyle": {
+       "color": "url(x)"
+      }
+     }
+    ]
+   },
+   "path": "series[0].itemStyle.color"
+  },
+  {
+   "name": "shadowBlur off list",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "itemStyle": {
+       "shadowBlur": 10
+      }
+     }
+    ]
+   },
+   "path": "series[0].itemStyle.shadowBlur"
+  },
+  {
+   "name": "series without name",
+   "patch": {
+    "series": [
+     {
+      "lineStyle": {
+       "width": 2
+      }
+     }
+    ]
+   },
+   "path": "series[0]"
+  },
+  {
+   "name": "symbol off enum",
+   "patch": {
+    "series": [
+     {
+      "name": "Wind",
+      "symbol": "star"
+     }
+    ]
+   },
+   "path": "series[0].symbol"
+  },
+  {
+   "name": "animation as string",
+   "patch": {
+    "animation": "no"
+   },
+   "path": "animation"
+  }
+ ]
+}

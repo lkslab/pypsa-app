@@ -34,11 +34,11 @@ export function nodeDisplayName(name: string, id: string, nameFor: (id: string) 
 
 export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOptions): Compiled {
   const { data, unit } = payload
-  const { style } = options
+  const { palette } = options
   const display = new Map(
     data.nodes.map((node) => [
       node.name,
-      nodeDisplayName(node.name, node.id, (id) => style.nameFor(id, node.dimension)),
+      nodeDisplayName(node.name, node.id, (id) => palette.nameFor(id, node.dimension)),
     ]),
   )
   const nameOf = (name: string) => display.get(name) ?? name
@@ -68,8 +68,8 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
         ? { value: Math.max(through.get(node.name)!.into, through.get(node.name)!.out) }
         : {}),
       itemStyle: {
-        color: style.colorFor(node.id, node.dimension),
-        borderColor: style.theme.ink,
+        color: palette.colorFor(node.id, node.dimension),
+        borderColor: palette.theme.ink,
         borderWidth: INK.mark,
         borderRadius: INK.radius,
       },
@@ -78,22 +78,22 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
       source: link.source,
       target: link.target,
       value: link.value,
-      lineStyle: { color: style.colorFor(link.carrier, "carrier") },
+      lineStyle: { color: palette.colorFor(link.carrier, "carrier") },
     })),
     lineStyle: { curveness: 0.5, opacity: 0.55 },
     labelLayout: { hideOverlap: true },
     label: {
-      ...textStyle(style.theme),
-      textBorderColor: style.theme.surface,
+      ...textStyle(palette.theme),
+      textBorderColor: palette.theme.surface,
       textBorderWidth: INK.halo,
       formatter: nameAmountLabel(nameOf, unit, { clip: clipName }),
-      rich: { amount: textStyle(style.theme, FONT.amount, style.theme.muted) },
+      rich: { amount: textStyle(palette.theme, FONT.amount, palette.theme.muted) },
     },
     emphasis: {
       focus: "adjacency",
       label: {
-        backgroundColor: style.theme.surface,
-        borderColor: style.theme.ink,
+        backgroundColor: palette.theme.surface,
+        borderColor: palette.theme.ink,
         borderWidth: 1,
         padding: [2, 5],
       },
@@ -106,10 +106,10 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
         const who =
           p.dataType === "edge" ? p.name.split(" > ").map(nameOf).join(" → ") : nameOf(p.name)
         return `${escapeHtml(who)} ${formatValue(numberAt(p, 0), unit)}`
-      }, style.theme),
+      }, palette.theme),
       series,
     },
-    style.theme,
+    palette.theme,
   )
   return {
     option,
@@ -122,7 +122,7 @@ export function compileSankey(payload: PayloadOf<"sankey">, options: CompileOpti
       ),
     ...(returns.length > 0
       ? {
-          afterRender: sankeyReturnsHook(returns, style, style.theme, (value) =>
+          afterRender: sankeyReturnsHook(returns, palette, palette.theme, (value) =>
             formatQuantity(value, unit),
           ),
         }

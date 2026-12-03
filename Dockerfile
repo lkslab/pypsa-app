@@ -15,6 +15,8 @@ WORKDIR /app/frontend/app
 COPY frontend/app/package.json frontend/app/package-lock.json ./
 RUN npm ci
 COPY frontend/app/ ./
+# The chart patch filter imports the backend's allowlist through the @backend-schemas alias.
+COPY src/pypsa_app/backend/schemas/echarts_allowlist.json /app/src/pypsa_app/backend/schemas/
 # vite.config.ts writes to ../../src/pypsa_app/backend/static/app, so from this
 # WORKDIR the build lands at /app/src/pypsa_app/backend/static/app.
 RUN npx vite build

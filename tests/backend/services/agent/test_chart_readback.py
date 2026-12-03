@@ -107,6 +107,39 @@ def test_a_chat_chart_reads_back_by_its_chart_id(turn: _Turn) -> None:
     }
 
 
+def test_a_chart_with_style_and_echarts_reads_back_unchanged(turn: _Turn) -> None:
+    extra = {"style": {"colors": {"wind": "blue"}}, "echarts": {"grid": {"top": 40}}}
+    definition = StatisticsChart.model_validate(
+        {**definition_payload(_definition()), **extra}
+    )
+    row = AgentMessage(
+        session_id=turn.session.id,
+        role="assistant",
+        parts={
+            "version": 1,
+            "parts": [
+                {
+                    "type": "chart",
+                    "project_id": str(turn.project.id),
+                    "definition": definition_payload(definition),
+                    "title": "T",
+                    "chart_id": "c1",
+                }
+            ],
+        },
+    )
+    turn.db.add(row)
+    turn.db.commit()
+
+    result = turn.read(ChatChartRef(surface="chat", chart="c1"))
+
+    assert result["definition"]["style"] == extra["style"]
+    assert result["definition"]["echarts"] == extra["echarts"]
+    assert result["directive"] == chart_directive(definition, {"title": "T"})
+    assert "style=" in result["directive"]
+    assert "echarts=" in result["directive"]
+
+
 def test_the_newest_chat_chart_with_the_id_wins(turn: _Turn) -> None:
     turn.message(["same"], metric="prices")
     turn.message(["same"], metric="curtailment")

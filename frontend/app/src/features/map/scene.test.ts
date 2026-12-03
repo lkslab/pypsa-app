@@ -21,12 +21,12 @@ function payloadOf(name: string): MapPayload {
   return payload
 }
 
-const styleFor = (payload: MapPayload) => compileOptions(payload, false).style
+const paletteFor = (payload: MapPayload) => compileOptions(payload, false).palette
 
 function grid(edit?: (p: PayloadOf<"grid">) => PayloadOf<"grid">) {
   const base = payloadOf("grid.cells") as PayloadOf<"grid">
   const payload = edit ? edit(base) : base
-  return { payload, layer: inputLayer(payload, styleFor(payload)) }
+  return { payload, layer: inputLayer(payload, paletteFor(payload)) }
 }
 
 type GeometryData = PayloadOf<"geometry">["data"]
@@ -34,7 +34,7 @@ type GeometryData = PayloadOf<"geometry">["data"]
 function geometry(name: string, edit?: (d: GeometryData) => GeometryData) {
   const base = payloadOf(name) as PayloadOf<"geometry">
   const payload = edit ? { ...base, data: edit(base.data) } : base
-  return { payload, layer: inputLayer(payload, styleFor(payload)) }
+  return { payload, layer: inputLayer(payload, paletteFor(payload)) }
 }
 
 const pixel = (raster: { pixels: Uint8ClampedArray; width: number }, column: number, row: number) =>
@@ -57,7 +57,7 @@ describe("inputLayer grid", () => {
     const scale = valueScale({
       values: payload.data.values.flat().filter((v): v is number => v !== null),
       unit: payload.unit,
-      theme: styleFor(payload).theme,
+      theme: paletteFor(payload).theme,
       dimension: 2,
     })
     const topLeft = payload.data.values[5]![0]!
@@ -109,12 +109,12 @@ describe("inputLayer grid", () => {
 describe("inputLayer classed grid", () => {
   const classed = () => {
     const base = payloadOf("grid.cells.classes") as PayloadOf<"grid">
-    return { payload: base, layer: inputLayer(base, styleFor(base)) }
+    return { payload: base, layer: inputLayer(base, paletteFor(base)) }
   }
 
   it("paints each class colour, the palette for a missing one, and nothing for null", () => {
     const { payload, layer } = classed()
-    const theme = styleFor(payload).theme
+    const theme = paletteFor(payload).theme
     const raster = layer.scene.rasters[0]!
     // The fixture's y runs south to north, so its first row is the bottom pixel row,
     // which holds only the lone Forest cell; the row above it is the first full one.
@@ -127,7 +127,7 @@ describe("inputLayer classed grid", () => {
 
   it("shows a category legend of the classes", () => {
     const { payload, layer } = classed()
-    const theme = styleFor(payload).theme
+    const theme = paletteFor(payload).theme
     expect(layer.legend.scale).toEqual({
       kind: "categories",
       items: [
@@ -153,7 +153,7 @@ describe("inputLayer classed grid", () => {
 describe("inputLayer geometry", () => {
   it("colours a choropleth by the scale under a land border, outline-only without a value", () => {
     const { payload, layer } = geometry("geometry.choropleth")
-    const theme = styleFor(payload).theme
+    const theme = paletteFor(payload).theme
     const values = payload.data.features.map((f) => (f.properties as { mw: number }).mw)
     const scale = valueScale({ values, unit: payload.unit, theme })
     layer.scene.shapes.forEach((shape, i) => {
@@ -174,7 +174,7 @@ describe("inputLayer geometry", () => {
 
   it("sizes points area-true with a white stroke and category swatches", () => {
     const { payload, layer } = geometry("geometry.points")
-    const style = styleFor(payload)
+    const palette = paletteFor(payload)
     const mw = payload.data.features.map((f) => (f.properties as { mw: number }).mw)
     const largest = Math.max(...mw)
     layer.scene.shapes.forEach((shape, i) => {
@@ -183,12 +183,12 @@ describe("inputLayer geometry", () => {
       expect(shape.widthPx).toBe(1)
     })
     const kind = (payload.data.features[0]!.properties as { kind: string }).kind
-    expect(layer.scene.shapes[0]!.fill).toEqual(parseColor(style.colorFor(kind, "kind")))
+    expect(layer.scene.shapes[0]!.fill).toEqual(parseColor(palette.colorFor(kind, "kind")))
     const scale = layer.legend.scale
     expect(scale?.kind).toBe("categories")
     expect(scale && scale.kind === "categories" && scale.items[0]).toEqual({
-      color: style.colorFor(kind, "kind"),
-      label: style.nameFor(kind, "kind"),
+      color: palette.colorFor(kind, "kind"),
+      label: palette.nameFor(kind, "kind"),
     })
     expect(layer.defaultOpacity).toBe(1)
     expect(layer.bounds).toEqual({ west: 7, south: 48.2, east: 11.2, north: 52.2 })
@@ -207,12 +207,12 @@ describe("inputLayer geometry", () => {
 
   it("hovers a feature by name, category and value", () => {
     const { payload, layer } = geometry("geometry.points")
-    const style = styleFor(payload)
+    const palette = paletteFor(payload)
     const hover = layer.hover({ kind: "shape", id: "0" })
     expect(hover).toMatchObject({
       kind: "feature",
       name: "Alder",
-      category: { color: style.colorFor("wind", "kind"), label: style.nameFor("wind", "kind") },
+      category: { color: palette.colorFor("wind", "kind"), label: palette.nameFor("wind", "kind") },
     })
     expect(hover && hover.kind === "feature" && hover.value).toMatchObject({
       number: expect.stringContaining("120"),
@@ -237,7 +237,7 @@ describe("withOpacity", () => {
 })
 
 describe("Scale.colorOf", () => {
-  const theme = styleFor(payloadOf("grid.cells")).theme
+  const theme = paletteFor(payloadOf("grid.cells")).theme
   it("matches the continuous ends and clamps", () => {
     const scale = valueScale({ values: [0, 10], unit: null, theme })
     expect(scale.colorOf(-5)).toBe(scale.colorOf(0))
@@ -267,8 +267,8 @@ describe("Scale.colorOf", () => {
 
 describe("inputLayer capacity map", () => {
   const payload = payloadOf("capacity_map.capacity_map") as PayloadOf<"geo">
-  const style = styleFor(payload)
-  const layer = inputLayer(payload, style)
+  const palette = paletteFor(payload)
+  const layer = inputLayer(payload, palette)
   const totals = payload.data.pies.map((p) => p.slices.reduce((s, x) => s + x.value, 0))
 
   it("emits one point per pie with carrier-coloured wedges and nothing else", () => {
@@ -283,12 +283,12 @@ describe("inputLayer capacity map", () => {
         position: [pie.lon, pie.lat],
         alpha: 1,
         ring: false,
-        fill: parseColor(style.theme.surface),
+        fill: parseColor(palette.theme.surface),
       })
       expect(point.wedges).toEqual(
         pie.slices.map((s) => ({
           value: s.value,
-          color: parseColor(style.colorFor(s.carrier, "carrier")),
+          color: parseColor(palette.colorFor(s.carrier, "carrier")),
         })),
       )
     })
@@ -305,8 +305,8 @@ describe("inputLayer capacity map", () => {
     expect(layer.legend.scale).toEqual({
       kind: "categories",
       items: carriers.map((c) => ({
-        color: style.colorFor(c, "carrier"),
-        label: style.nameFor(c, "carrier"),
+        color: palette.colorFor(c, "carrier"),
+        label: palette.nameFor(c, "carrier"),
       })),
     })
   })
@@ -319,7 +319,7 @@ describe("inputLayer capacity map", () => {
     expect(hover.where).toBe(formatLonLat(pie.lon, pie.lat))
     expect(hover.slices).toHaveLength(pie.slices.length)
     expect(hover.slices.map((s) => s.item.label)).toEqual(
-      pie.slices.map((s) => style.nameFor(s.carrier, "carrier")),
+      pie.slices.map((s) => palette.nameFor(s.carrier, "carrier")),
     )
     expect(layer.hover({ kind: "point", id: "no-such-bus" })).toBeNull()
   })

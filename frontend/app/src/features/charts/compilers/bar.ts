@@ -1,7 +1,7 @@
 /** Bars: one bar per x category, one series per series value; many or long categories flip the chart horizontal. */
 import type { BarSeriesOption, ScatterSeriesOption } from "echarts"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
-import { isCarrierDimension, type ChartStyle } from "../style"
+import { isCarrierDimension, type ChartPalette } from "../palette"
 import {
   BAR_MAX_WIDTH,
   categoryAxis,
@@ -13,16 +13,20 @@ import {
   grid,
   tiltInset,
   valueAxis,
+  widened,
 } from "./axes"
 import { axisScale, type AxisScale } from "../format"
 import { quantityLabel, scaleLabel } from "./labels"
+import { applyReferenceLines, isValueLine } from "./reference-lines"
 import { houseLegendFor } from "./legend"
 import {
   align,
+  finiteValues,
   maxMagnitude,
   partition,
   seriesDimension,
   seriesGroups,
+  stackExtent,
   stackMagnitude,
   xDimension,
   xLabels,
@@ -38,17 +42,20 @@ export interface BarLayout {
   horizontal: boolean
 }
 
-/**
- * The category order and orientation the bars draw with, biggest absolute total on top, shared across facet panels.
- */
-export function barLayout(frame: Frame, enc: Encoding, nameFor: ChartStyle["nameFor"]): BarLayout {
+/** The category order and orientation the bars draw with, shared across facet panels. */
+export function barLayout(
+  frame: Frame,
+  enc: Encoding,
+  nameFor: ChartPalette["nameFor"],
+  keepOrder = false,
+): BarLayout {
   const categories = xLabels(frame, enc)
   const dimension = xDimension(enc)
   const horizontal = goesHorizontal(
     categories.map((category) => nameFor(category, dimension)),
     enc.time,
   )
-  if (!horizontal) return { categories, horizontal }
+  if (!horizontal || keepOrder) return { categories, horizontal }
   const parts = enc.facet ? partition(frame, enc.facet).map((part) => part.frame) : [frame]
   const totals = categories.map(() => 0)
   for (const part of parts) {
@@ -181,19 +188,23 @@ export function barPanel(
   frame: Frame,
   enc: Encoding,
   unit: string | null | undefined,
-  style: ChartStyle,
+  palette: ChartPalette,
   spec: BarPanelSpec,
 ): BarPanel {
   const { categories, horizontal } = spec.layout
   const groups = seriesGroups(frame, enc)
   const x = xDimension(enc)
   const seriesDim = seriesDimension(enc)
-  const theme = style.theme
+  const theme = palette.theme
   const scale = axisScale(spec.stacked ? stackMagnitude(frame, enc) : maxMagnitude(frame), unit)
   const lone = !spec.stacked && (spec.lone ?? groups.length === 1)
   const border = spec.stacked
     ? { borderColor: theme.surface, borderWidth: INK.seam, borderRadius: 0 }
-    : { borderColor: theme.ink, borderWidth: INK.edge, borderRadius: INK.radius }
+    : {
+        borderColor: theme.ink,
+        borderWidth: INK.edge,
+        borderRadius: INK.radius,
+      }
   const series = groups.map(({ name, frame: part }, index): BarSeriesOption => {
     const values = align(part, enc, categories)
     const item: BarSeriesOption = {
@@ -203,7 +214,7 @@ export function barPanel(
       emphasis: { focus: "series" },
     }
     if (enc.series) {
-      item.itemStyle = { ...border, color: style.colorFor(name, seriesDim) }
+      item.itemStyle = { ...border, color: palette.colorFor(name, seriesDim) }
       item.data = values
     } else if (isCarrierDimension(x)) {
       item.colorBy = "data"
@@ -211,11 +222,11 @@ export function barPanel(
       item.data = categories.map((category, i) => ({
         name: category,
         value: values[i],
-        itemStyle: { color: style.colorFor(category, x) },
+        itemStyle: { color: palette.colorFor(category, x) },
       }))
     } else {
       // One series, and the category is no carrier: colour would encode nothing, so one hue.
-      item.itemStyle = { ...border, color: style.colorFor(name, seriesDim) }
+      item.itemStyle = { ...border, color: palette.colorFor(name, seriesDim) }
       item.data = values
     }
     if (spec.stacked) {
@@ -236,7 +247,7 @@ export function barPanel(
       horizontal,
       cols: spec.cols,
       plotWidth: spec.plotWidth,
-      label: (id) => style.nameFor(id, x),
+      label: (id) => palette.nameFor(id, x),
     }),
     // The ground strip stands in for the spine.
     axisLine: { show: false },
@@ -260,6 +271,16 @@ export function barHeight(layout: BarLayout, seriesCount: number, stacked: boole
   return clampHeight(80 + layout.categories.length * (10 + 9 * (stacked ? 1 : seriesCount)))
 }
 
+/** The extent the bars draw, zero included, stacks by their samesign sums. */
+function barExtent(frame: Frame, enc: Encoding, stacked: boolean): [number, number] {
+  if (stacked) {
+    const { up, down } = stackExtent(frame, enc)
+    return [-down, up]
+  }
+  const values = finiteValues(frame)
+  return [Math.min(0, ...values), Math.max(0, ...values)]
+}
+
 export function compileBar(
   payload: TablePayload,
   options: CompileOptions,
@@ -267,16 +288,29 @@ export function compileBar(
 ): Compiled {
   const { data, unit } = payload
   const enc = data.encoding
-  const { style, width } = options
+  const { palette, width } = options
   const stacked = totals !== undefined || payload.definition.form === "stacked_bar"
-  const layout = barLayout(data, enc, style.nameFor)
-  const panel = barPanel(data, enc, unit, style, {
+  const layout = barLayout(data, enc, palette.nameFor, Boolean(payload.definition.style?.sort))
+  const panel = barPanel(data, enc, unit, palette, {
     stacked,
     layout,
     plotWidth: width - GRID_LEFT - GRID_RIGHT,
     totals,
   })
-  const legend = houseLegendFor(panel, enc, style, width)
+  const refs = enc.reference_lines ?? []
+  applyReferenceLines(panel.series, refs, unit, enc, palette, {
+    horizontalBars: layout.horizontal,
+  })
+  // ECharts drops a mark line outside the axis, so the value axis stretches to every reference value.
+  const refValues = totals?.share ? [] : refs.filter(isValueLine).map((line) => Number(line.value))
+  const valueSide = widened(
+    layout.horizontal ? panel.xAxis : panel.yAxis,
+    ...barExtent(data, enc, stacked),
+    refValues,
+  )
+  const xAxis = layout.horizontal ? valueSide : panel.xAxis
+  const yAxis = layout.horizontal ? panel.yAxis : valueSide
+  const legend = houseLegendFor(panel, enc, palette, width)
   const option = applyTheme(
     {
       grid: grid({
@@ -286,20 +320,20 @@ export function compileBar(
           ? 0
           : tiltInset(layout.categories, width - GRID_LEFT - GRID_RIGHT),
       }),
-      xAxis: panel.xAxis,
-      yAxis: panel.yAxis,
+      xAxis,
+      yAxis,
       ...(legend.legend && { legend: legend.legend }),
       tooltip: tableTooltip(
         enc,
-        style,
+        palette,
         unit,
         "shadow",
         undefined,
-        referenceTooltip(payload, style),
+        referenceTooltip(payload, palette),
       ),
       series: [...panel.series, ...panel.markers],
     },
-    style.theme,
+    palette.theme,
   )
   return {
     option,

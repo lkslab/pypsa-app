@@ -262,6 +262,7 @@ The worker is trusted like the api, and the agent's own Python tools are trusted
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The exception handlers every deployment answers errors through.
 - `no_store.py`: API responses are never stored by a shared cache unless a route says otherwise.
+- `openapi_merge.py`: Fold `-Input`/`-Output` component pairs that recursive types split from one shape.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `sse.py`: Response class for server-sent event streams.
 - `streaming.py`: Shared HTTP streaming helpers.
@@ -376,12 +377,14 @@ Pydantic schemas for API request/response models.
 - `cache.py`: Cache response schemas
 - `catalogue.py`: Catalogue schemas: the record profile and the charts a network can draw.
 - `chart_inputs.py`: Schemas of the file-bound chart sources: the queries over a run's input files and the grid and geometry payloads they draw.
+- `chart_style.py`: Chart presentation knobs: a typed `style` block and an allowlisted ECharts patch.
 - `charts.py`: Chart schemas: the definition union, the data kinds a chart draws, the payload a source returns, and the render body and response.
 - `common.py`: Common response schemas shared across routes
 - `compare_rules.py`: The compare variant's rules over its own fields.
 - `directive.py`: The report directive grammar: attributes, leaf lines and inline refs.
 - `exec.py`: Models for per-call execution: exec limits, records and the project payload.
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
+- `json_value.py`: The JSON value type shared by the study and chart schemas.
 - `models.py`: The registry listing's wire shape, shared by the models route and the agent tool.
 - `network.py`: Network response schemas
 - `project.py`: Project request and response schemas

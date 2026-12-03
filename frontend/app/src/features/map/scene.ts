@@ -29,7 +29,7 @@ import {
   type GridPayload,
 } from "@/features/charts/geo-style"
 import { formatQuantity, quantityParts } from "@/features/charts/format"
-import { chartStyle, type ChartStyle } from "@/features/charts/style"
+import { chartPalette, type ChartPalette } from "@/features/charts/palette"
 import { parseColor } from "@/lib/registry/colour"
 
 type MapPayload = GridPayload | GeometryPayload | GeoPayload
@@ -120,7 +120,7 @@ const legendScale = (scale: GeoScale, unit: string | undefined): LayerLegend["sc
 /** A step in degrees, up to three decimals. */
 const degrees = (step: number): string => String(Number(Math.abs(step).toFixed(3)))
 
-function gridLayer(payload: GridPayload, style: ChartStyle): MapLayer {
+function gridLayer(payload: GridPayload, palette: ChartPalette): MapLayer {
   const { data, definition } = payload
   const unit = visibleUnit(payload.unit)
   const query = definition.source === "grid" ? definition.query : null
@@ -149,7 +149,7 @@ function gridLayer(payload: GridPayload, style: ChartStyle): MapLayer {
       if (value !== null) values.push(value)
     }
   const categories = data.categories ?? null
-  const classColors = categories ? categoryColors(categories, style.theme) : []
+  const classColors = categories ? categoryColors(categories, palette.theme) : []
   const items: LegendItem[] = (categories ?? []).map((category, i) => ({
     color: classColors[i]!,
     label: category.label,
@@ -212,7 +212,7 @@ function gridLayer(payload: GridPayload, style: ChartStyle): MapLayer {
   }
 }
 
-function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
+function geometryLayer(payload: GeometryPayload, palette: ChartPalette): MapLayer {
   const { data, definition } = payload
   const unit = visibleUnit(payload.unit)
   const query = definition.source === "geometry" ? definition.query : null
@@ -225,8 +225,8 @@ function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
   const categoryOf = (feature: Feature): string | null =>
     data.category ? String(feature.properties?.[data.category] ?? "") : null
   const item = (category: string): LegendItem => ({
-    color: style.colorFor(category, dimension),
-    label: style.nameFor(category, dimension),
+    color: palette.colorFor(category, dimension),
+    label: palette.nameFor(category, dimension),
   })
 
   let shapeOf: (
@@ -252,7 +252,7 @@ function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
         return color === null ? null : parseColor(color)
       }
       legendItems = legendScale(scale, unit)
-      const border = parseColor(style.theme.landBorder)
+      const border = parseColor(palette.theme.landBorder)
       shapeOf = (_, value) => ({
         fill: fillOf(value),
         stroke: border,
@@ -260,7 +260,7 @@ function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
         radiusPx: 0,
       })
     } else {
-      const ink = parseColor(style.theme.ink)
+      const ink = parseColor(palette.theme.ink)
       shapeOf = () => ({
         fill: null,
         stroke: ink,
@@ -276,7 +276,7 @@ function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
       legendItems = { kind: "categories", items: seen.map(item) }
     }
     shapeOf = (feature, value) => ({
-      fill: parseColor(style.colorFor(categoryOf(feature) ?? TOTAL, dimension)),
+      fill: parseColor(palette.colorFor(categoryOf(feature) ?? TOTAL, dimension)),
       stroke: WHITE,
       widthPx: 1,
       radiusPx: sized
@@ -288,7 +288,7 @@ function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
     })
   } else {
     const width = lineWidths(values)
-    const stroke = parseColor(style.colorFor(TOTAL, TOTAL))
+    const stroke = parseColor(palette.colorFor(TOTAL, TOTAL))
     if (data.value) hint = "width by value"
     shapeOf = (_, value) => ({
       fill: null,
@@ -332,16 +332,16 @@ function geometryLayer(payload: GeometryPayload, style: ChartStyle): MapLayer {
   }
 }
 
-function geoLayer(payload: GeoPayload, style: ChartStyle): MapLayer {
+function geoLayer(payload: GeoPayload, palette: ChartPalette): MapLayer {
   const { data } = payload
   const unit = visibleUnit(payload.unit)
   const totals = data.pies.map((pie) => pie.slices.reduce((sum, slice) => sum + slice.value, 0))
   const largest = Math.max(...totals)
   const rgb = (color: string): Rgb => parseColor(color) ?? WHITE
-  const surface = rgb(style.theme.surface)
+  const surface = rgb(palette.theme.surface)
   const item = (carrier: string): LegendItem => ({
-    color: style.colorFor(carrier, "carrier"),
-    label: style.nameFor(carrier, "carrier"),
+    color: palette.colorFor(carrier, "carrier"),
+    label: palette.nameFor(carrier, "carrier"),
   })
   const points: ScenePoint[] = data.pies.map((pie, i) => ({
     id: pie.bus,
@@ -350,7 +350,7 @@ function geoLayer(payload: GeoPayload, style: ChartStyle): MapLayer {
     fill: surface,
     wedges: pie.slices.map((slice) => ({
       value: slice.value,
-      color: rgb(style.colorFor(slice.carrier, "carrier")),
+      color: rgb(palette.colorFor(slice.carrier, "carrier")),
     })),
     alpha: 1,
     ring: false,
@@ -386,14 +386,14 @@ function geoLayer(payload: GeoPayload, style: ChartStyle): MapLayer {
   }
 }
 
-export function inputLayer(payload: MapPayload, style: ChartStyle): MapLayer {
+export function inputLayer(payload: MapPayload, palette: ChartPalette): MapLayer {
   switch (payload.data.kind) {
     case "grid":
-      return gridLayer(payload as GridPayload, style)
+      return gridLayer(payload as GridPayload, palette)
     case "geometry":
-      return geometryLayer(payload as GeometryPayload, style)
+      return geometryLayer(payload as GeometryPayload, palette)
     default:
-      return geoLayer(payload as GeoPayload, style)
+      return geoLayer(payload as GeoPayload, palette)
   }
 }
 
@@ -409,4 +409,4 @@ export function withOpacity(scene: Scene, alpha: number): Scene {
 
 /** A map payload as a layer, styled as the chart renders it. */
 export const mapLayer = (payload: MapPayload, isDark: boolean): MapLayer =>
-  inputLayer(payload, chartStyle(payload, isDark))
+  inputLayer(payload, chartPalette(payload, isDark))

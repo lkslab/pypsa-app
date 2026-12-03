@@ -145,8 +145,15 @@ const LEGEND_EXEMPT: { reason: string; applies: (option: Node) => boolean }[] = 
   },
 ]
 
-/** Every legend has the shape `houseLegend` builds, including its marked formatter. */
-function legendViolations(option: Node, out: string[]): void {
+/** Where the style knob puts the legend: the house bottom, the vertical right, or nowhere. */
+export type LegendPlacement = "bottom" | "right" | "hidden"
+
+/** Every legend has the shape `houseLegend` builds, at the bottom or moved right, including its marked formatter. */
+function legendViolations(
+  option: Node,
+  out: string[],
+  placement: LegendPlacement = "bottom",
+): void {
   list(option.legend).forEach((legend, i) => {
     const item = isNode(legend.itemStyle) ? legend.itemStyle : {}
     const house =
@@ -156,8 +163,12 @@ function legendViolations(option: Node, out: string[]): void {
       legend.itemHeight === 10 &&
       legend.itemGap === 12 &&
       legend.padding === 5 &&
-      legend.bottom === 0 &&
-      legend.left === 0 &&
+      (placement === "right"
+        ? legend.orient === "vertical" &&
+          legend.right === 0 &&
+          legend.left === undefined &&
+          legend.bottom === undefined
+        : legend.bottom === 0 && legend.left === 0) &&
       item.borderWidth === 1 &&
       isHouseFormatter(legend.formatter)
     if (!house)
@@ -168,7 +179,12 @@ function legendViolations(option: Node, out: string[]): void {
 }
 
 /** An option that draws at least two distinctly named series needs a legend, unless exempt. */
-export function missingLegendViolations(option: Node, out: string[]): void {
+export function missingLegendViolations(
+  option: Node,
+  out: string[],
+  placement: LegendPlacement = "bottom",
+): void {
+  if (placement === "hidden") return
   const names = [
     ...new Set(
       list(option.series)
@@ -318,15 +334,19 @@ function zoomViolations(option: Node, theme: ChartTheme, out: string[]): void {
 }
 
 /** The house rules the compiled `option` breaks, one line each; empty when it keeps them all. */
-export function houseViolations(option: EChartsOption, theme: ChartTheme): string[] {
+export function houseViolations(
+  option: EChartsOption,
+  theme: ChartTheme,
+  { legend = "bottom" }: { legend?: LegendPlacement } = {},
+): string[] {
   const root = option as Node
   const out: string[] = []
   fontViolations(root, out)
   graphicViolations(root, theme, out)
   barViolations(root, theme, out)
   markViolations(root, theme, out)
-  legendViolations(root, out)
-  missingLegendViolations(root, out)
+  legendViolations(root, out, legend)
+  missingLegendViolations(root, out, legend)
   axisViolations(root, out)
   tooltipViolations(root, theme, out)
   categoryViolations(root, out)

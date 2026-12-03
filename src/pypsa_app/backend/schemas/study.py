@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from knowledge import Rung, VerifyStage
 from pypsa_app.backend.models import RunJobCauseClass
+from pypsa_app.backend.schemas.json_value import JsonValue
 
 __all__ = [
     "CONFIG_RUNGS",
@@ -42,12 +43,6 @@ StudyVerdict = Literal["pass", "fail", "transient", "infra-error"]
 CONFIG_RUNGS: tuple[Rung, ...] = ("L0", "L1")
 
 _LEVELS: tuple[Level, ...] = get_args(Level)
-
-
-type JsonValue = (
-    str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
-)
-"""Any JSON value, spelled out because OpenAI refuses the untyped `{}` schema."""
 
 
 class _Strict(BaseModel):

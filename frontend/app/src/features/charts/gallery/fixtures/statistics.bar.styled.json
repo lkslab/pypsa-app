@@ -1,0 +1,153 @@
+{
+ "carriers": {
+  "AC": {
+   "color": "orange",
+   "nice_name": null
+  },
+  "DC": {
+   "color": "purple",
+   "nice_name": null
+  },
+  "gas": {
+   "color": "red",
+   "nice_name": null
+  },
+  "wind": {
+   "color": "blue",
+   "nice_name": null
+  }
+ },
+ "credit": null,
+ "data": {
+  "columns": [
+   "bus_carrier",
+   "carrier",
+   "value"
+  ],
+  "encoding": {
+   "facet": null,
+   "layout": "overlay",
+   "reference_lines": [
+    {
+     "axis": "primary",
+     "label": "Target",
+     "orientation": "horizontal",
+     "series": null,
+     "share": null,
+     "value": 200000.0
+    }
+   ],
+   "series": "carrier",
+   "series_specs": {},
+   "time": false,
+   "x": "bus_carrier"
+  },
+  "kind": "table",
+  "rows": [
+   [
+    "AC",
+    "gas",
+    150000.0
+   ],
+   [
+    "AC",
+    "wind",
+    290.0
+   ],
+   [
+    "AC",
+    "AC",
+    160000.0
+   ],
+   [
+    "DC",
+    "AC",
+    120000.0
+   ],
+   [
+    "AC",
+    "DC",
+    4000.0
+   ]
+  ]
+ },
+ "definition": {
+  "facet": null,
+  "fold": null,
+  "form": "bar",
+  "marks": null,
+  "networks": [
+   "network-a"
+  ],
+  "query": {
+   "cost_types": null,
+   "direction": null,
+   "drop_zero": true,
+   "filters": {
+    "at_port": null,
+    "bus_carrier": null,
+    "carrier": null,
+    "components": null
+   },
+   "groupby": [
+    "bus_carrier",
+    "carrier"
+   ],
+   "groupby_time": null,
+   "metric": "installed_capacity",
+   "step": null,
+   "storage": false,
+   "weighting": "load",
+   "window": null
+  },
+  "source": "statistics",
+  "style": {
+   "axes": {
+    "x": null,
+    "y": {
+     "log": false,
+     "max": 400000.0,
+     "min": null
+    },
+    "y2": null
+   },
+   "colors": {
+    "gas": "#b5651d",
+    "wind": "teal"
+   },
+   "height": 480,
+   "legend": "right",
+   "lines": [
+    {
+     "axis": "y",
+     "label": "Target",
+     "value": 200000.0
+    }
+   ],
+   "series_order": [],
+   "sort": "desc"
+  }
+ },
+ "directive": "::chart{source=\"statistics\" form=\"bar\" networks='[\"network-a\"]' query='{\"metric\":\"installed_capacity\",\"groupby\":[\"bus_carrier\",\"carrier\"]}' style='{\"colors\":{\"gas\":\"#b5651d\",\"wind\":\"teal\"},\"axes\":{\"y\":{\"max\":400000.0}},\"sort\":\"desc\",\"legend\":\"right\",\"height\":480,\"lines\":[{\"value\":200000.0,\"axis\":\"y\",\"label\":\"Target\"}]}'}",
+ "lint": {
+  "facet": null,
+  "notes": [],
+  "panels": 1,
+  "points": 5,
+  "series": "carrier",
+  "series_count": 4,
+  "unit": "MW",
+  "x": "bus_carrier"
+ },
+ "networks": [
+  {
+   "id": "network-a",
+   "name": "Network A"
+  }
+ ],
+ "notes": [],
+ "ordinal": false,
+ "reference": null,
+ "title": "Installed capacity",
+ "unit": "MW"
+}

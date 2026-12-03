@@ -73,6 +73,44 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     GalleryCase(
         "statistics.area", "statistics", "area", "ac_dc_meshed", dict(_BALANCE)
     ),
+    # the presentation knobs: a style block, and a patch that only has to render
+    GalleryCase(
+        "statistics.bar.styled",
+        "statistics",
+        "bar",
+        "ac_dc_meshed",
+        {"metric": "installed_capacity", "groupby": ["bus_carrier", "carrier"]},
+        extras={
+            "style": {
+                "colors": {"gas": "#b5651d", "wind": "teal"},
+                "axes": {"y": {"max": 400000}},
+                "sort": "desc",
+                "legend": "right",
+                "height": 480,
+                "lines": [{"value": 200000, "axis": "y", "label": "Target"}],
+            }
+        },
+    ),
+    GalleryCase(
+        "statistics.line.patched",
+        "statistics",
+        "line",
+        "ac_dc_meshed",
+        dict(_NO_TIME),
+        extras={
+            "echarts": {
+                "series": [
+                    {
+                        "name": "wind",
+                        "lineStyle": {"type": "dashed"},
+                        "areaStyle": {"opacity": 0.2},
+                    }
+                ],
+                "xAxis": {"name": "Snapshot"},
+                "grid": {"right": 80, "top": 48},
+            }
+        },
+    ),
     # multi-network comparison
     GalleryCase(
         "statistics.bar.multi_network",

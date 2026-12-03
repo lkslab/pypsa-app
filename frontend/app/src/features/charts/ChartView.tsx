@@ -14,7 +14,7 @@ import { ChartNotes } from "./ChartNotes"
 import { compileChart, type Compiled } from "./compilers"
 import { useSlotWidth } from "./slot-size"
 import { fileStateText } from "./fileState"
-import { chartStyle } from "./style"
+import { chartPalette } from "./palette"
 
 /** The slot's height while nothing has been compiled yet. */
 const PENDING_HEIGHT = 360
@@ -118,25 +118,25 @@ export function ChartView({
   const onChartRef = useRef(onChart)
   onChartRef.current = onChart
 
-  const style = useMemo(() => (data ? chartStyle(data, isDark) : null), [data, isDark])
+  const palette = useMemo(() => (data ? chartPalette(data, isDark) : null), [data, isDark])
   const { compiled, compileError } = useMemo<{
     compiled: Compiled | null
     compileError: string | null
   }>(() => {
-    if (!data || !style || width === undefined) return { compiled: null, compileError: null }
+    if (!data || !palette || width === undefined) return { compiled: null, compileError: null }
     try {
       return {
         compiled: compileChart(data, {
           width,
           isDark,
-          style,
+          palette,
         }),
         compileError: null,
       }
     } catch (err) {
       return { compiled: null, compileError: errorText(err) }
     }
-  }, [data, isDark, style, width])
+  }, [data, isDark, palette, width])
   const { ready: basemapReady, error: basemapError } = useBasemap(compiled?.basemap ?? null)
   const { ready: mapsReady, error: mapsError } = useMaps(compiled?.maps)
   const ready = basemapReady && mapsReady
@@ -172,7 +172,7 @@ export function ChartView({
           <EChart option={compiled.option} afterRender={compiled.afterRender} onInit={setChart} />
         </div>
       )}
-      {!failure && <ChartNotes notes={data?.notes} label={style?.nameFor} />}
+      {!failure && <ChartNotes notes={data?.notes} label={palette?.nameFor} />}
     </div>
   )
 }

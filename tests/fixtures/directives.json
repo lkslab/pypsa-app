@@ -327,6 +327,72 @@
     "title": "100% of a\\b"
    },
    "line": "::chart{source=\"statistics\" form=\"bar\" networks='[\"a}b\\'c\\\\\"d.record\"]' query='{\"metric\":\"prices\"}' title=\"100% of a\\\\b\"}"
+  },
+  {
+   "definition": {
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+     "metric": "prices"
+    },
+    "networks": [
+     "a.record"
+    ],
+    "style": {
+     "colors": {
+      "wind": "blue"
+     },
+     "axes": {
+      "y": {
+       "log": true
+      }
+     },
+     "lines": [
+      {
+       "value": 5.5,
+       "axis": "y",
+       "label": "cap"
+      }
+     ]
+    },
+    "echarts": {
+     "grid": {
+      "top": 40
+     }
+    }
+   },
+   "frame": {},
+   "line": "::chart{source=\"statistics\" form=\"bar\" networks='[\"a.record\"]' query='{\"metric\":\"prices\"}' style='{\"colors\":{\"wind\":\"blue\"},\"axes\":{\"y\":{\"log\":true}},\"lines\":[{\"value\":5.5,\"axis\":\"y\",\"label\":\"cap\"}]}' echarts='{\"grid\":{\"top\":40}}'}",
+   "attrs": {
+    "source": "statistics",
+    "form": "bar",
+    "networks": "[\"a.record\"]",
+    "query": "{\"metric\":\"prices\"}",
+    "style": "{\"colors\":{\"wind\":\"blue\"},\"axes\":{\"y\":{\"log\":true}},\"lines\":[{\"value\":5.5,\"axis\":\"y\",\"label\":\"cap\"}]}",
+    "echarts": "{\"grid\":{\"top\":40}}"
+   }
+  },
+  {
+   "definition": {
+    "source": "statistics",
+    "form": "bar",
+    "query": {
+     "metric": "prices"
+    },
+    "networks": [
+     "a.record"
+    ],
+    "style": null,
+    "echarts": null
+   },
+   "frame": {},
+   "line": "::chart{source=\"statistics\" form=\"bar\" networks='[\"a.record\"]' query='{\"metric\":\"prices\"}'}",
+   "attrs": {
+    "source": "statistics",
+    "form": "bar",
+    "networks": "[\"a.record\"]",
+    "query": "{\"metric\":\"prices\"}"
+   }
   }
  ]
 }

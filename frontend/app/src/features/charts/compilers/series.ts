@@ -48,14 +48,28 @@ export function partition(frame: Frame, column: string): { name: string; frame: 
   return [...parts].map(([name, rows]) => ({ name, frame: { columns: frame.columns, rows } }))
 }
 
-/** The distinct x values in first-seen order; one `total` without an x column. */
-export function xLabels(frame: Frame, enc: Encoding): string[] {
-  return enc.x ? distinct(frame, enc.x) : [TOTAL]
+/** `names` with those in `order` first, in the order given; the rest keep their place. */
+export function ordered(names: string[], order?: string[]): string[] {
+  if (!order) return names
+  const rank = new Map(order.map((name, i) => [name, i]))
+  const at = (name: string) => rank.get(name) ?? order.length
+  return [...names].sort((a, b) => at(a) - at(b))
 }
 
-/** The frame split into one piece per series value, in first-seen order; one `total` piece without a series column. */
+/** The distinct x values in first-seen order, or `enc.x_order`. */
+export function xLabels(frame: Frame, enc: Encoding): string[] {
+  return enc.x ? ordered(distinct(frame, enc.x), enc.x_order) : [TOTAL]
+}
+
+/** The frame split into one piece per series value, in first-seen or `enc.series_order` order. */
 export function seriesGroups(frame: Frame, enc: Encoding): { name: string; frame: Frame }[] {
-  return enc.series ? partition(frame, enc.series) : [{ name: TOTAL, frame }]
+  if (!enc.series) return [{ name: TOTAL, frame }]
+  const parts = partition(frame, enc.series)
+  const names = ordered(
+    parts.map((part) => part.name),
+    enc.series_order,
+  )
+  return names.map((name) => parts.find((part) => part.name === name)!)
 }
 
 /** The dimension of what x carries, `total` without an x column. */

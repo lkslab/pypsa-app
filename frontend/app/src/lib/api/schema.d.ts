@@ -2568,6 +2568,13 @@ export interface components {
          */
         AttributeChart: {
             /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
              * Form
              * @default bar
              * @enum {string}
@@ -2581,6 +2588,8 @@ export interface components {
              * @enum {string}
              */
             source: "attribute";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * AttributeQuery
@@ -2628,6 +2637,32 @@ export interface components {
             registration_enabled: boolean;
             /** Setup Required */
             setup_required: boolean;
+        };
+        /** AxesStyle */
+        AxesStyle: {
+            x?: components["schemas"]["AxisStyle"] | null;
+            y?: components["schemas"]["AxisStyle"] | null;
+            /** @description The secondary y axis, where the chart has one. */
+            y2?: components["schemas"]["AxisStyle"] | null;
+        };
+        /** AxisStyle */
+        AxisStyle: {
+            /**
+             * Log
+             * @description A logarithmic scale.
+             * @default false
+             */
+            log: boolean;
+            /**
+             * Max
+             * @description Upper bound of the axis.
+             */
+            max?: number | null;
+            /**
+             * Min
+             * @description Lower bound of the axis.
+             */
+            min?: number | null;
         };
         /**
          * BackendAllowlistUpdate
@@ -2784,6 +2819,13 @@ export interface components {
          */
         CapacityMapChart: {
             /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
              * Form
              * @default capacity_map
              * @constant
@@ -2802,6 +2844,8 @@ export interface components {
              * @enum {string}
              */
             source: "capacity_map";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * CapacityMapQuery
@@ -3007,6 +3051,46 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /**
+         * ChartStyle
+         * @description Common presentation knobs, applied after the form is drawn.
+         */
+        ChartStyle: {
+            /** @description Axis range and log scale. */
+            axes?: components["schemas"]["AxesStyle"] | null;
+            /**
+             * Colors
+             * @description Series name to colour: a CSS name, #hex, rgb() or hsl().
+             */
+            colors?: {
+                [key: string]: string;
+            };
+            /**
+             * Height
+             * @description Chart height in pixels.
+             */
+            height?: number | null;
+            /**
+             * Legend
+             * @description Legend placement.
+             */
+            legend?: ("bottom" | "right" | "hidden") | null;
+            /**
+             * Lines
+             * @description Numeric reference lines; only on the cartesian forms that list `lines`.
+             */
+            lines?: components["schemas"]["StyleLine"][];
+            /**
+             * Series Order
+             * @description Series names in the order to draw them; others follow.
+             */
+            series_order?: string[];
+            /**
+             * Sort
+             * @description Order of the categories: by value or by name.
+             */
+            sort?: ("asc" | "desc" | "alpha") | null;
+        };
         /** ChoiceOption */
         ChoiceOption: {
             /**
@@ -3105,6 +3189,13 @@ export interface components {
          */
         CompareChart: {
             /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
              * Facet
              * @description Split into small multiples, one panel per value.
              */
@@ -3135,6 +3226,8 @@ export interface components {
              * @enum {string}
              */
             source: "compare";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * CompareQuery
@@ -3266,6 +3359,13 @@ export interface components {
          */
         ConversionGraphChart: {
             /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
              * Form
              * @default conversion_graph
              * @constant
@@ -3280,6 +3380,8 @@ export interface components {
              * @enum {string}
              */
             source: "conversion_graph";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * ConversionGraphQuery
@@ -3291,6 +3393,13 @@ export interface components {
          * @description The system cost of one network as a treemap.
          */
         CostTreemapChart: {
+            /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /**
              * Form
              * @default cost_treemap
@@ -3306,6 +3415,8 @@ export interface components {
              * @enum {string}
              */
             source: "cost_treemap";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * CostTreemapQuery
@@ -3367,6 +3478,13 @@ export interface components {
          */
         DispatchChart: {
             /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
              * Form
              * @default storage
              * @enum {string}
@@ -3380,6 +3498,8 @@ export interface components {
              * @enum {string}
              */
             source: "dispatch";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * DispatchQuery
@@ -3654,6 +3774,13 @@ export interface components {
          * @description Features of a vector input file, optionally joined to a table.
          */
         GeometryChart: {
+            /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /** Files */
             files: string[];
             /**
@@ -3668,6 +3795,8 @@ export interface components {
              * @enum {string}
              */
             source: "geometry";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * GeometryData
@@ -3879,6 +4008,13 @@ export interface components {
          * @description A gridded variable of one NetCDF or GeoTIFF input file, drawn as cells.
          */
         GridChart: {
+            /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /** Files */
             files: string[];
             /**
@@ -3893,6 +4029,8 @@ export interface components {
              * @enum {string}
              */
             source: "grid";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * GridClass
@@ -4094,6 +4232,9 @@ export interface components {
              */
             value: string;
         };
+        JsonValue: string | number | boolean | components["schemas"]["JsonValue"][] | {
+            [key: string]: components["schemas"]["JsonValue"];
+        } | null;
         /**
          * ListMeta
          * @description List endpoint metadata: pagination offsets and counts.
@@ -4967,7 +5108,7 @@ export interface components {
         };
         /**
          * ReferenceLine
-         * @description A horizontal line on a table chart, `"mean"` computed by the client.
+         * @description A line on a table chart, `"mean"` computed by the client.
          */
         ReferenceLine: {
             /**
@@ -4978,12 +5119,21 @@ export interface components {
             axis: "primary" | "secondary";
             /** Label */
             label?: string | null;
+            /**
+             * Orientation
+             * @default horizontal
+             * @enum {string}
+             */
+            orientation: "horizontal" | "vertical";
             /** Series */
             series?: string | null;
             /** Share */
             share?: ("above" | "below") | null;
-            /** Value */
-            value: number | "mean";
+            /**
+             * Value
+             * @description A number, `"mean"` on a horizontal line, or a category label or ISO time on a vertical one.
+             */
+            value: number | string;
         };
         /**
          * RegisterRequest
@@ -5551,6 +5701,13 @@ export interface components {
          */
         SankeyChart: {
             /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
              * Form
              * @default sankey
              * @constant
@@ -5569,6 +5726,8 @@ export interface components {
              * @enum {string}
              */
             source: "sankey";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * SankeyData
@@ -5869,6 +6028,13 @@ export interface components {
          */
         StatisticsChart: {
             /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
              * Facet
              * @description Split into small multiples, one panel per value of `network` or a groupby column.
              */
@@ -5894,6 +6060,8 @@ export interface components {
              * @enum {string}
              */
             source: "statistics";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * StatisticsFilters
@@ -6010,6 +6178,29 @@ export interface components {
              */
             stage: "scoping" | "pre-bundle" | "post-oracle";
         };
+        /**
+         * StyleLine
+         * @description A numeric reference line across the plot.
+         */
+        StyleLine: {
+            /**
+             * Axis
+             * @description `y` draws a horizontal line, `x` a vertical one.
+             * @default y
+             * @enum {string}
+             */
+            axis: "x" | "y";
+            /**
+             * Label
+             * @description Text drawn on the line.
+             */
+            label?: string | null;
+            /**
+             * Value
+             * @description Where the line sits; a string (a category or timestamp) only on axis `x`.
+             */
+            value: number | string;
+        };
         /** TabRef */
         TabRef: {
             /** Id */
@@ -6025,6 +6216,13 @@ export interface components {
          * @description A table of one input file, drawn as a cartesian form.
          */
         TableChart: {
+            /**
+             * Echarts
+             * @description An ECharts option patch merged over the drawn chart, for what `style` cannot say. Only allowlisted paths (series styling by series name, axis names and bounds, grid margins, animation); anything else is refused with its path. At most 4096 bytes.
+             */
+            echarts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /**
              * Facet
              * @description Split into small multiples, one panel per value of a column.
@@ -6044,6 +6242,8 @@ export interface components {
              * @enum {string}
              */
             source: "table";
+            /** @description Presentation knobs: colours, axis range or log scale, sort, series order, legend, height and reference lines. */
+            style?: components["schemas"]["ChartStyle"] | null;
         };
         /**
          * TableData

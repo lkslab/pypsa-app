@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { luminance, mix, parseColor } from "@/lib/registry/colour"
 import { compileChart } from "./index"
-import { compileLine, LABEL_INK_MIX } from "./line"
+import { compileLine } from "./line"
+import { LABEL_INK_MIX } from "./reference-lines"
 import {
   compileOptions,
   fixture,
@@ -107,6 +108,8 @@ describe("compileLine", () => {
     const [, right] = yAxesOf(option)
     expect(right.name).toBe("MWh")
     expect(right.position).toBe("right")
+    expect(right.id).toBe("secondary")
+    expect(yAxesOf(option)[0].id).toBeUndefined()
     expect(right.splitLine).toEqual({ show: false })
     expect(gridsOf(option)).toHaveLength(1)
   })
@@ -131,6 +134,7 @@ describe("compileLine", () => {
     expect(x[0].axisLabel?.show).toBe(false)
     expect(x[1].gridIndex).toBe(1)
     expect(yAxesOf(option)[1].gridIndex).toBe(1)
+    expect(yAxesOf(option)[1].id).toBe("secondary")
     expect(option.axisPointer).toEqual({ link: [{ xAxisIndex: "all" }] })
     const [, soc] = lineSeries(payload)
     expect(soc).toMatchObject({ xAxisIndex: 1, yAxisIndex: 1 })
@@ -140,7 +144,15 @@ describe("compileLine", () => {
   it("hangs a secondary reference line on a secondary series", () => {
     const payload = timeTable(["power", "soc"], {
       series_specs: { soc: { axis: "secondary", unit: "MWh" } },
-      reference_lines: [{ value: 90, axis: "secondary", label: "capacity", series: "soc" }],
+      reference_lines: [
+        {
+          value: 90,
+          axis: "secondary",
+          orientation: "horizontal",
+          label: "capacity",
+          series: "soc",
+        },
+      ],
     })
     const [power, soc] = lineSeries(payload)
     expect(power.markLine).toBeUndefined()
@@ -152,8 +164,8 @@ describe("compileLine", () => {
   it("widens the axis to cover a reference value above the data and skips mean lines", () => {
     const payload = timeTable(["power"], {
       reference_lines: [
-        { value: 500, axis: "primary" },
-        { value: "mean", axis: "primary" },
+        { value: 500, axis: "primary", orientation: "horizontal" },
+        { value: "mean", axis: "primary", orientation: "horizontal" },
       ],
     })
     const { option } = compile(payload)
@@ -179,7 +191,9 @@ describe("compileLine", () => {
 
   it("sizes a stacked area axis to each sign's own stack", () => {
     const base = timeTable(["discharge", "charge"], {
-      reference_lines: [{ value: 100, axis: "primary", series: "discharge" }],
+      reference_lines: [
+        { value: 100, axis: "primary", orientation: "horizontal", series: "discharge" },
+      ],
     })
     const stamp = (i: number) => new Date(Date.UTC(2015, 0, 1, i)).toISOString().slice(0, 19)
     const payload: TablePayload = {
@@ -299,7 +313,15 @@ describe("compileLine", () => {
   it("draws a reference label darker than its line, keeping the halo", () => {
     const payload = timeTable(["power"], {
       series_specs: { power: { axis: "primary", carrier: "solar" } },
-      reference_lines: [{ value: 20, axis: "primary", label: "capacity", series: "power" }],
+      reference_lines: [
+        {
+          value: 20,
+          axis: "primary",
+          orientation: "horizontal",
+          label: "capacity",
+          series: "power",
+        },
+      ],
     })
     const [series] = lineSeries(payload)
     const mark = series.markLine?.data?.[0] as {

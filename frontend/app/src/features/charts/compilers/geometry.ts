@@ -63,7 +63,7 @@ const unitOf = (payload: { unit?: string | null }) => visibleUnit(payload.unit)
 
 export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
   const { data, definition } = payload
-  const { style } = options
+  const { palette } = options
   const unit = unitOf(payload)
   const query = definition.source === "geometry" ? definition.query : null
   const features = named(featuresOf(data))
@@ -85,7 +85,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
   if (data.geometry === "polygon") {
     const outline = {
       areaColor: "transparent",
-      borderColor: style.theme.ink,
+      borderColor: palette.theme.ink,
       borderWidth: INK.mark,
     }
     const rows = features.flatMap((feature, i) => {
@@ -98,7 +98,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
           unit,
           bands: query?.bands,
           range: query?.range,
-          theme: style.theme,
+          theme: palette.theme,
         })
       : null
     reserve = scale?.reserve ?? 0
@@ -113,14 +113,14 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       emphasis: { disabled: true },
       select: { disabled: true },
       itemStyle: scale
-        ? { areaColor: "transparent", borderColor: style.theme.landBorder, borderWidth: 0.5 }
+        ? { areaColor: "transparent", borderColor: palette.theme.landBorder, borderWidth: 0.5 }
         : outline,
     }
     series = [layer]
     if (scale) extra = { visualMap: scale.visualMap }
     extra.tooltip = itemTooltip(
       (p) => `${tooltipName(p.name)} ${formatValue(numberAt(p, 0), unit)}`,
-      style.theme,
+      palette.theme,
     )
   } else if (data.geometry === "point") {
     const located = features.flatMap((feature) => {
@@ -141,7 +141,12 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       return 2 * Math.max(POINT_MIN_RADIUS_PX, radiusFor(Math.abs(v), largest, PIE_MAX_RADIUS_PX))
     }
     const legendBlock = data.category
-      ? houseLegend(categories, (c) => style.nameFor(c, data.category!), options.width, style.theme)
+      ? houseLegend(
+          categories,
+          (c) => palette.nameFor(c, data.category!),
+          options.width,
+          palette.theme,
+        )
       : undefined
     reserve = legendBlock?.height ?? 0
     const radius = values.reduce(
@@ -155,8 +160,8 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       coordinateSystem: "geo",
       symbolSize: size,
       itemStyle: {
-        color: style.colorFor(category, data.category ?? TOTAL),
-        borderColor: style.theme.ink,
+        color: palette.colorFor(category, data.category ?? TOTAL),
+        borderColor: palette.theme.ink,
         borderWidth: INK.mark,
       },
       emphasis: { disabled: true },
@@ -169,11 +174,11 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
     extra.tooltip = itemTooltip((p) => {
       const value = data.value ? ` ${formatValue(numberAt(p, 2), unit)}` : ""
       return `${tooltipName(p.name)}${value}`
-    }, style.theme)
+    }, palette.theme)
     if (legendBlock?.legend)
       extra.legend = {
         ...legendBlock.legend,
-        backgroundColor: style.theme.surface,
+        backgroundColor: palette.theme.surface,
       }
   } else {
     const values = features.map((feature) => numberProp(feature, data.value))
@@ -184,7 +189,7 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
       polyline: true,
       silent: false,
       emphasis: { disabled: true },
-      lineStyle: { color: style.colorFor(TOTAL, TOTAL), opacity: 0.9 },
+      lineStyle: { color: palette.colorFor(TOTAL, TOTAL), opacity: 0.9 },
       data: features.flatMap((feature, i) =>
         linesOf(feature).map((coords) => ({
           name: nameOf(feature, i),
@@ -199,12 +204,12 @@ export const compileGeometry: Compiler<"geometry"> = (payload, options) => {
     extra.tooltip = itemTooltip((p) => {
       const value = numberAt(p, 0)
       return `${tooltipName(p.name)}${value === null ? "" : ` ${formatValue(value, unit)}`}`
-    }, style.theme)
+    }, palette.theme)
   }
 
   const option = applyTheme(
-    { geo: geoComponent(data.bbox, frame, style.theme, reserve, pad), ...extra, series },
-    style.theme,
+    { geo: geoComponent(data.bbox, frame, palette.theme, reserve, pad), ...extra, series },
+    palette.theme,
   )
   return { option, height: options.height ?? clampHeight(HEIGHT) + reserve, maps, basemap }
 }

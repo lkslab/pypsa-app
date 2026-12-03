@@ -11,7 +11,7 @@ const HEIGHT = 480
 
 export const compileGrid: Compiler<"grid"> = (payload, options) => {
   const { data, definition } = payload
-  const { style } = options
+  const { palette } = options
   const unit = visibleUnit(payload.unit)
   const query = definition.source === "grid" ? definition.query : null
   const cells: [number, number, number][] = []
@@ -34,11 +34,11 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
     ],
   }
   const categories = data.categories ?? null
-  const colors = categories ? categoryColors(categories, style.theme) : []
+  const colors = categories ? categoryColors(categories, palette.theme) : []
   const scale: { visualMap: VisualMapComponentOption; reserve: number } = categories
     ? pieceScale(
         categories.map((category, i) => ({ value: i, label: category.label, color: colors[i]! })),
-        style.theme,
+        palette.theme,
         2,
       )
     : valueScale({
@@ -46,7 +46,7 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
         unit,
         bands: query?.bands,
         range: query?.range,
-        theme: style.theme,
+        theme: palette.theme,
         dimension: 2,
       })
   const renderItem: CustomSeriesRenderItem = (_params, api) => {
@@ -77,7 +77,7 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
   }
   const option = applyTheme(
     {
-      geo: geoComponent(fit.bbox, map, style.theme, scale.reserve),
+      geo: geoComponent(fit.bbox, map, palette.theme, scale.reserve),
       visualMap: scale.visualMap,
       tooltip: itemTooltip((p) => {
         const [lon, lat] = Array.isArray(p.value) ? p.value : []
@@ -89,10 +89,10 @@ export const compileGrid: Compiler<"grid"> = (payload, options) => {
           return `${escapeHtml(where)} ${escapeHtml(category.label)}`
         }
         return `${escapeHtml(where)} ${formatValue(numberAt(p, 2), unit)}`
-      }, style.theme),
+      }, palette.theme),
       series,
     },
-    style.theme,
+    palette.theme,
   )
   return {
     option,

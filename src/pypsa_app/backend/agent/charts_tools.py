@@ -89,6 +89,7 @@ def _variant_block(variant: ChartVariant) -> str:
                 ("needs time", rule.needs_time),
                 ("facets", rule.facets),
                 ("marks", rule.marks),
+                ("lines", rule.lines),
             )
             if on
         ]

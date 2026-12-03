@@ -14,6 +14,7 @@ import { axisScale, type AxisScale } from "../format"
 import { scaleLabel } from "./labels"
 import { houseLegend } from "./legend"
 import { linePanel } from "./line"
+import { applyReferenceLines, isValueLine } from "./reference-lines"
 import {
   columnIndex,
   label,
@@ -65,7 +66,10 @@ const pct = (value: number) => `${Number(value.toFixed(4))}%`
 
 function filterRows(frame: Frame, column: string, value: string): Frame {
   const index = columnIndex(frame, column)
-  return { columns: frame.columns, rows: frame.rows.filter((row) => label(row[index]) === value) }
+  return {
+    columns: frame.columns,
+    rows: frame.rows.filter((row) => label(row[index]) === value),
+  }
 }
 
 /** A series' `(x key, value)` points, missing values dropped. */
@@ -141,15 +145,17 @@ export function compileFacets(
   form: FacetForm,
 ): Compiled {
   const { data, unit } = payload
-  const enc = data.encoding
+  const enc: Encoding = data.encoding
   const facet = enc.facet
   if (!facet) throw new Error("facets need a facet column")
-  const { style, width } = options
+  const { palette, width } = options
   const order = facet === "network" ? payload.networks.map((network) => network.id) : undefined
   const values = panelValues(data, facet, order)
   const inner: Encoding = {
     x: enc.x,
     series: enc.series,
+    x_order: enc.x_order,
+    series_order: enc.series_order,
     time: enc.time,
     facet: null,
     layout: "overlay",
@@ -161,9 +167,9 @@ export function compileFacets(
   const legendNames = enc.series ? seriesGroups(data, inner).map((group) => group.name) : []
   const legend = houseLegend(
     legendNames,
-    (name) => style.nameFor(name, seriesDimension(enc)),
+    (name) => palette.nameFor(name, seriesDimension(enc)),
     width,
-    style.theme,
+    palette.theme,
   )
   const height = options.height ?? clampHeight(rows * CELL_PX + MARGIN_PX) + legend.height
   const cell = (height - legend.height - MARGIN_PX) / rows
@@ -172,39 +178,52 @@ export function compileFacets(
   const plotWidth = Math.round((width * (100 / cols - RIGHT_PCT)) / 100)
   // Categories and the bar orientation come from the whole table, so panels compare.
   const stacked = form === "stacked_bar" || form === "stacked" || form === "delta"
-  const layout = BAR_FORMS.includes(form) ? barLayout(data, enc, style.nameFor) : undefined
+  const layout = BAR_FORMS.includes(form)
+    ? barLayout(data, enc, palette.nameFor, Boolean(payload.definition.style?.sort))
+    : undefined
   const categories = enc.time ? undefined : xLabels(data, enc)
   const horizontal = layout?.horizontal ?? false
   // Value labels read the shared scale when they draw, after the panels fix it.
   const shared: { scale?: AxisScale } = {}
   const lone = seriesGroups(data, inner).length === 1
+  const refs = (enc.reference_lines ?? []).filter((line) => line.axis === "primary")
+  const withLines = (panel: Panel): Panel => {
+    applyReferenceLines(panel.series, refs, unit, enc, palette, {
+      horizontalBars: horizontal,
+    })
+    return panel
+  }
   const panels = values.map((value): Panel => {
     const part = filterRows(data, facet, value)
     if (layout) {
-      return barPanel(part, inner, unit, style, {
-        stacked,
-        layout,
-        cols,
-        plotWidth,
-        lone,
-        labelScale: () => {
-          if (!shared.scale) throw new Error("facet value labels read the scale before it was set")
-          return shared.scale
-        },
-      })
+      return withLines(
+        barPanel(part, inner, unit, palette, {
+          stacked,
+          layout,
+          cols,
+          plotWidth,
+          lone,
+          labelScale: () => {
+            if (!shared.scale)
+              throw new Error("facet value labels read the scale before it was set")
+            return shared.scale
+          },
+        }),
+      )
     }
     if (form === "duration_curve")
-      return durationPanel(part, inner, unit, style, enc.reference_lines ?? [])
-    return linePanel(part, inner, unit, style, {
-      area: form === "area",
-      categories,
-      cols,
-      plotWidth,
-    })
+      return durationPanel(part, inner, unit, palette, enc.reference_lines ?? [])
+    return withLines(
+      linePanel(part, inner, unit, palette, { area: form === "area", categories, cols, plotWidth }),
+    )
   })
 
   const range = extent(panels, form)
-  const bounds = range ? niceBounds(range[0], range[1]) : undefined
+  // ECharts drops a mark line outside the axis, so the shared bounds stretch to every reference value.
+  const refValues = refs.filter(isValueLine).map((line) => Number(line.value))
+  const bounds = range
+    ? niceBounds(Math.min(range[0], ...refValues), Math.max(range[1], ...refValues))
+    : undefined
   // One scale from the data extent (not the rounded-up bounds, so 990 MW stays MW as it does
   // unfaceted), so tick labels and the one visible unit name agree.
   const scale = axisScale(range ? Math.max(Math.abs(range[0]), Math.abs(range[1])) : 0, unit)
@@ -238,10 +257,10 @@ export function compileFacets(
       containLabel: true,
     })
     titles.push({
-      text: style.nameFor(values[i], facet),
+      text: palette.nameFor(values[i], facet),
       left,
       top,
-      textStyle: titleStyle(style.theme),
+      textStyle: titleStyle(palette.theme),
     })
     const bottomRow = i + cols >= count
     const keepsUnit = horizontal ? bottomRow : col === 0
@@ -277,10 +296,10 @@ export function compileFacets(
       xAxis: xAxes,
       yAxis: yAxes,
       ...(legend.legend && { legend: legend.legend }),
-      tooltip: tableTooltip(enc, style, unit, layout ? "shadow" : "cross"),
+      tooltip: tableTooltip(enc, palette, unit, layout ? "shadow" : "cross"),
       series,
     },
-    style.theme,
+    palette.theme,
   )
   return { option, height }
 }

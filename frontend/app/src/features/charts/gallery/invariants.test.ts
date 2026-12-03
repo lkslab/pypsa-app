@@ -29,7 +29,10 @@ describe("zoom slider colours", () => {
   })
 
   it("flags a slider colour outside the theme", () => {
-    const option = withZoom({ type: "slider", fillerColor: "rgba(255, 0, 1, 0.25)" })
+    const option = withZoom({
+      type: "slider",
+      fillerColor: "rgba(255, 0, 1, 0.25)",
+    })
     expect(houseViolations(option, theme)).toEqual([
       "dataZoom[0].fillerColor: colour rgba(255, 0, 1, 0.25) is not a theme colour",
     ])
@@ -48,11 +51,16 @@ describe("colourViolations", () => {
 })
 
 describe("formatter callbacks", () => {
-  const tooltip = { backgroundColor: theme.surface, borderColor: theme.steelLight }
+  const tooltip = {
+    backgroundColor: theme.surface,
+    borderColor: theme.steelLight,
+  }
   const shown = (extra: object): EChartsOption => ({ ...base, ...extra }) as EChartsOption
 
   it("flags an unmarked label formatter with its path", () => {
-    const option = shown({ series: [{ type: "line", label: { formatter: () => "x" } }] })
+    const option = shown({
+      series: [{ type: "line", label: { formatter: () => "x" } }],
+    })
     expect(houseViolations(option, theme)).toEqual([
       "series[0].label.formatter: a function formatter that is not a house formatter",
     ])
@@ -80,14 +88,19 @@ describe("formatter callbacks", () => {
   it("passes a factory-built formatter", () => {
     const option = shown({
       tooltip: { ...tooltip, formatter: house(() => "x") },
-      xAxis: { type: "category", axisLabel: { formatter: nameLabel((id) => id) } },
+      xAxis: {
+        type: "category",
+        axisLabel: { formatter: nameLabel((id) => id) },
+      },
       series: [{ type: "line", label: { formatter: quantityLabel("MW") } }],
     })
     expect(houseViolations(option, theme).filter((line) => /formatter/.test(line))).toEqual([])
   })
 
   it("passes a string formatter", () => {
-    const option = shown({ series: [{ type: "line", label: { formatter: "{c} MW" } }] })
+    const option = shown({
+      series: [{ type: "line", label: { formatter: "{c} MW" } }],
+    })
     expect(houseViolations(option, theme)).toEqual([])
   })
 
@@ -109,14 +122,52 @@ describe("legends", () => {
   })
 
   it("flags a bespoke legend: a round icon", () => {
-    const option = shown({ legend: { ...legend, icon: "circle" }, series: named })
+    const option = shown({
+      legend: { ...legend, icon: "circle" },
+      series: named,
+    })
     expect(houseViolations(option, theme)).toEqual([
       "legend[0]: not the house legend (icon, swatch, gap, padding, position, border, formatter)",
     ])
   })
 
+  const right = {
+    ...legend,
+    orient: "vertical",
+    right: 0,
+    top: "middle",
+    left: undefined,
+    bottom: undefined,
+  }
+
+  it("passes the right legend when the right placement is asked for", () => {
+    const option = shown({ legend: right, series: named })
+    expect(houseViolations(option, theme, { legend: "right" })).toEqual([])
+  })
+
+  it("flags the right legend when the bottom one is expected", () => {
+    const option = shown({ legend: right, series: named })
+    expect(houseViolations(option, theme)).toHaveLength(1)
+  })
+
+  it("passes a hidden legend with no legend over named series", () => {
+    expect(houseViolations(shown({ series: named }), theme, { legend: "hidden" })).toEqual([])
+  })
+
+  it("flags a legend at the left top", () => {
+    const option = shown({
+      legend: { ...legend, bottom: undefined, left: 0, top: 0 },
+      series: named,
+    })
+    expect(houseViolations(option, theme, { legend: "right" })).toHaveLength(1)
+    expect(houseViolations(option, theme)).toHaveLength(1)
+  })
+
   it("flags a legend with an unmarked formatter", () => {
-    const option = shown({ legend: { ...legend, formatter: (n: string) => n }, series: named })
+    const option = shown({
+      legend: { ...legend, formatter: (n: string) => n },
+      series: named,
+    })
     const found = houseViolations(option, theme)
     expect(found).toContain(
       "legend[0]: not the house legend (icon, swatch, gap, padding, position, border, formatter)",
@@ -140,7 +191,10 @@ describe("legends", () => {
   })
 
   it("flags named series in different colours, or without an explicit colour, lacking a legend", () => {
-    const tinted = (name: string, color: string) => ({ ...line(name), itemStyle: { color } })
+    const tinted = (name: string, color: string) => ({
+      ...line(name),
+      itemStyle: { color },
+    })
     const message = ["legend: 2 named series (A, B) but no house legend"]
     const differ = [tinted("A", "#123456"), tinted("B", "#654321")]
     expect(houseViolations(shown({ series: differ }), theme)).toEqual(message)

@@ -5,6 +5,7 @@
 
 import logging
 from collections.abc import Callable
+from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +17,7 @@ from pypsa_app.backend import boot, spa
 from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.no_store import NoStoreMiddleware
+from pypsa_app.backend.api.openapi_merge import fold_mode_pairs
 from pypsa_app.backend.api.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.api.routes import (
     admin,
@@ -202,6 +204,7 @@ def create_app(
     app.state.worker_task = None
     app.state.job_nudge = None
     boot.install_health_probes(app)
+    _fold_openapi_pairs(app)
 
     _add_middleware(app, settings)
     install_exception_handlers(app)
@@ -210,3 +213,15 @@ def create_app(
     # Last: its catch-all route would otherwise swallow everything after it.
     spa.add_spa_routes(app)
     return app
+
+
+def _fold_openapi_pairs(app: FastAPI) -> None:
+    """Serve the spec with `-Input`/`-Output` pairs of one shape folded."""
+    build = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            app.openapi_schema = fold_mode_pairs(build())
+        return app.openapi_schema
+
+    app.openapi = openapi  # type: ignore[method-assign]

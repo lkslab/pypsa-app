@@ -143,7 +143,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "knowledge" = ["base/**/*", "schemas/*.schema.json"]
-"pypsa_app.backend" = ["static/**/*", "templates/*.j2", "alembic/script.py.mako"]
+"pypsa_app.backend" = ["static/**/*", "schemas/*.json", "templates/*.j2", "alembic/script.py.mako"]
 "pypsa_app.backend.agent" = ["context/**/*"]
 
 [tool.setuptools_scm]

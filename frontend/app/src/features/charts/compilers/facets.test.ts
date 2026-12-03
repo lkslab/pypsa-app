@@ -6,10 +6,12 @@ import {
   fixture,
   gridsOf,
   seriesOf,
+  tableFixture,
   titlesOf,
   xAxesOf,
   yAxesOf,
 } from "./test-fixtures"
+import type { Encoding, TablePayload } from "./types"
 
 describe("facets", () => {
   const payload = fixture("statistics.stacked_bar.facet")
@@ -32,6 +34,39 @@ describe("facets", () => {
     expect(ys[1].name).toBe("")
     expect(xAxesOf(option).map((axis) => axis.gridIndex)).toEqual([0, 1])
     expect(height).toBe(256 + 8)
+  })
+
+  it("keeps the recorded x and series orders in every panel", () => {
+    const base = tableFixture("statistics.stacked_bar.facet")
+    const rows = ["network-a", "network-b"].flatMap((network) =>
+      ["a", "b"].flatMap((x) => [
+        [network, x, "wind", 1],
+        [network, x, "solar", 2],
+      ]),
+    )
+    const encoding: Encoding = {
+      ...base.data.encoding,
+      x: "x",
+      series: "carrier",
+      series_order: ["solar", "wind"],
+      x_order: ["b", "a"],
+    }
+    const ordered: TablePayload = {
+      ...base,
+      data: {
+        ...base.data,
+        columns: ["network", "x", "carrier", "value"],
+        rows,
+        encoding,
+      },
+    }
+    const { option } = compileChart(ordered, compileOptions(ordered, false))
+    const names = seriesOf(option).map((series) => series.name)
+    expect(names).toEqual(["solar", "wind", "solar", "wind"])
+    expect(xAxesOf(option).map((axis) => (axis as { data?: unknown }).data)).toEqual([
+      ["b", "a"],
+      ["b", "a"],
+    ])
   })
 
   it("suffixes the stacks per panel and binds every series to its grid", () => {
@@ -122,6 +157,22 @@ describe("facets of different magnitudes", () => {
     const payload = { ...base, data: { ...base.data, rows } }
     const { option } = compileChart(payload, compileOptions(payload, false))
     expect(yAxesOf(option)[0].name).toBe("MW")
+  })
+
+  it("widens the shared bounds to a reference value above every panel", () => {
+    const base = fixture("statistics.stacked_bar.facet")
+    if (base.data.kind !== "table") throw new Error("expected a table")
+    const rows = [
+      ["network-a", "gas", 300],
+      ["network-b", "gas", 200],
+    ]
+    const encoding: Encoding = {
+      ...base.data.encoding,
+      reference_lines: [{ value: 500, axis: "primary", orientation: "horizontal" }],
+    }
+    const payload = { ...base, data: { ...base.data, rows, encoding } }
+    const { option } = compileChart(payload, compileOptions(payload, false))
+    for (const axis of yAxesOf(option)) expect(Number(axis.max)).toBeGreaterThanOrEqual(500)
   })
 })
 

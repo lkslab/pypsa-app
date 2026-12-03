@@ -3,7 +3,7 @@ import type { BarSeriesOption, ECharts, EChartsOption, LineSeriesOption } from "
 import type { Schemas } from "@/lib/api/types"
 import type { GeoJson } from "../basemaps"
 import type { ChartPayload } from "../geo-style"
-import type { ChartStyle } from "../style"
+import type { ChartPalette } from "../palette"
 import type { CartesianAxis } from "./axes"
 
 export interface CompileOptions {
@@ -12,7 +12,7 @@ export interface CompileOptions {
   /** A height to lay out into (fullscreen); absent, the data and the legend give the natural one. */
   height?: number
   isDark: boolean
-  style: ChartStyle
+  palette: ChartPalette
 }
 
 /** Runs after every `setOption` and resize with the live chart, returns the dispose that undoes what it subscribed. */
@@ -34,7 +34,8 @@ export type { ChartPayload }
 
 export type ChartData = Schemas["ChartData"]
 export type TableData = Schemas["TableData"]
-export type Encoding = Schemas["Encoding"]
+/** The wire encoding, plus the label orders the style pre-pass computes for `xLabels` and `seriesGroups`. */
+export type Encoding = Schemas["Encoding"] & { x_order?: string[]; series_order?: string[] }
 export type ReferenceLine = Schemas["ReferenceLine"]
 
 /** The payload with its `data` narrowed to one kind. */

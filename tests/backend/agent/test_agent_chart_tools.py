@@ -394,7 +394,7 @@ def test_the_markdown_keeps_no_hand_list_of_the_catalog() -> None:
         "conversion_graph",
         "capacity_factor",
         "market_value",
-        "24",
+        "24 series",
         "9 panels",
         "list_chart_sources",
         *(entry.slug for entry in ENTRIES),
