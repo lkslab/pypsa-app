@@ -119,6 +119,14 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
 # again.
 RECORD_FORMAT: int = 1
 
+PYPSA_DEFAULT_NAME = "Unnamed Network"
+"""The name PyPSA gives a network that was never named."""
+
+
+def network_name(name: str) -> str:
+    """`name`, or `""` when it is PyPSA's placeholder for an unnamed network."""
+    return "" if name == PYPSA_DEFAULT_NAME else name
+
 
 class ConversionStamp(BaseModel):
     """What a conversion knows about its record, kept in the record's manifest."""
@@ -222,7 +230,7 @@ def convert_to_record(  # noqa: PLR0913
     n, renames = load_source_network(source, display_name=display_name)
     stamp = ConversionStamp(
         format=RECORD_FORMAT,
-        name=n.name or Path(display_name).stem,
+        name=network_name(n.name) or Path(display_name).stem,
         origin=origin,
         source_path=source_path,
         source_size=stat.st_size,
