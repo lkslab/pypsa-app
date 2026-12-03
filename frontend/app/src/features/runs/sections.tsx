@@ -8,7 +8,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import type { RunResponse } from "@/lib/api/types"
 import { boardKeys, isTerminalRun, useProject } from "@/lib/api/queries"
 import { AddToReportMenu, requestChatMessage } from "@/features/assistant"
-import { AdjustPrompt, BoardView } from "@/features/boards"
+import { BoardView } from "@/features/boards"
+import { AdjustPrompt } from "@/features/charts"
 import { MapActions } from "@/features/map"
 import { runLabel } from "@/lib/run-label"
 import { withCaption } from "@/lib/directive"
@@ -107,8 +108,13 @@ function RunBoard({
       renderAdjust={(figure, board) => (
         <AdjustPrompt
           title={figure.title}
-          boardName={`${board.name}${boardLabel}, run ${run.id}`}
-          entryId={figure.entry_id}
+          target={{
+            surface: "board",
+            board: board.scope_kind,
+            scopeId: board.scope_id,
+            boardName: `${board.name}${boardLabel}, run ${run.id}`,
+            entryId: figure.entry_id,
+          }}
           onSend={(message) => requestChatMessage(run.project_id, message)}
         />
       )}

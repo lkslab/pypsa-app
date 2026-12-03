@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { chartAttrsFromLine, chartLine } from "./chart-node"
+import { newReportEditor } from "./editor"
+import { chartAttrsFromLine, chartLine, chartOrdinal } from "./chart-node"
 
 describe("chartAttrsFromLine", () => {
   it("parses one ::chart{...} line into its attrs", () => {
@@ -51,5 +52,44 @@ describe("chartLine", () => {
 
   it("writes a bare ::chart for no attrs", () => {
     expect(chartLine({})).toBe("::chart")
+  })
+})
+
+describe("chartOrdinal", () => {
+  it("counts chart nodes in document order, inside rows too", () => {
+    const md = [
+      '::chart{source="statistics" title="A"}',
+      ':::row\n\n::chart{source="statistics" title="B"}\n\n::chart{source="statistics" title="C"}\n\n:::',
+      '::chart{source="statistics" title="D"}',
+    ].join("\n\n")
+    const editor = newReportEditor({ content: md, editable: true })
+    const found: [string, number][] = []
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "chartDirective") {
+        found.push([node.attrs.title as string, chartOrdinal(editor.state.doc, pos)])
+      }
+    })
+    expect(found).toEqual([
+      ["A", 1],
+      ["B", 2],
+      ["C", 3],
+      ["D", 4],
+    ])
+  })
+
+  it("counts line-anchored ::chart lines in code and opaque blocks, as the backend does", () => {
+    const md = [
+      '```\n::chart{source="statistics" title="fenced"}\n```',
+      ':::unknown\n::chart{source="statistics" title="opaque"}\n:::',
+      '::chart{source="statistics" title="A"}',
+    ].join("\n\n")
+    const editor = newReportEditor({ content: md, editable: true })
+    const found: [string, number][] = []
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "chartDirective") {
+        found.push([node.attrs.title as string, chartOrdinal(editor.state.doc, pos)])
+      }
+    })
+    expect(found).toEqual([["A", 3]])
   })
 })

@@ -428,6 +428,7 @@ async def test_registered_tool_names_are_pinned(
         "create_chart",
         "describe_file",
         "place_charts",
+        "read_chart",
         # networks
         "list_networks",
         "describe_network",
@@ -839,6 +840,7 @@ EXEC_FREE_TOOLS = {
     "create_chart",
     "describe_file",
     "place_charts",
+    "read_chart",
     "list_networks",
     "describe_network",
     LOAD_TOOL_NAME,

@@ -2,8 +2,10 @@
 prose rendered from the chart catalog.
 """
 
+import dataclasses
 import string
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -120,12 +122,24 @@ async def test_create_chart_renders_the_definition_and_drops_the_data(
     _db, project, passed = render.args
     assert project.id == deps.project_id
     assert passed is definition
-    assert set(result) == {"definition", "directive", "title", "lint", "project_id"}
+    assert set(result) == {
+        "chart_id",
+        "definition",
+        "directive",
+        "title",
+        "lint",
+        "project_id",
+    }
     assert result["directive"] == DIRECTIVE
     assert result["definition"] == definition_payload(_rendered().definition)
     assert result["definition"]["query"] == {"metric": "optimal_capacity"}
     assert result["title"] == "Capacity"
     assert result["lint"]["unit"] == "GW"
+    assert result["lint"]["sample"] == {
+        "columns": ["carrier", "value"],
+        "rows": [["wind", 1.0], ["solar", 2.0], ["gas", 3.0]],
+        "total": 3,
+    }
     assert result["project_id"] == str(deps.project_id)
 
 
@@ -226,7 +240,46 @@ async def test_create_chart_result_fires_a_chart_event(
     assert ref.part.definition.source == "statistics"
     assert "lint" not in ref.part.model_dump()
     assert "lint" in result
+    assert ref.part.chart_id == result["chart_id"]
     assert ref_parts(chart, {"error": "x"}) == []
+
+
+async def test_create_chart_uses_the_tool_call_id_as_chart_id(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, charts_tools, "render_chart_request", returns=_rendered())
+    ctx = dataclasses.replace(run_context(deps), tool_call_id="call_abc")
+
+    result = await charts_tools.create_chart(ctx, _definition())
+
+    assert result["chart_id"] == "call_abc"
+
+
+async def test_create_chart_mints_a_chart_id_without_a_tool_call_id(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, charts_tools, "render_chart_request", returns=_rendered())
+    ctx = run_context(deps)
+    assert ctx.tool_call_id is None
+
+    first = await charts_tools.create_chart(ctx, _definition())
+    second = await charts_tools.create_chart(ctx, _definition())
+
+    assert len(first["chart_id"]) == 32
+    assert first["chart_id"] != second["chart_id"]
+
+
+def test_a_stored_chart_part_without_chart_id_still_validates() -> None:
+    part = ChartPart.model_validate(
+        {
+            "type": "chart",
+            "project_id": str(uuid4()),
+            "definition": _definition().model_dump(mode="json"),
+            "title": "Capacity",
+        }
+    )
+
+    assert part.chart_id is None
 
 
 def test_create_chart_takes_the_definition_union() -> None:
@@ -416,6 +469,22 @@ def test_the_family_text_carries_the_slugs_and_the_figure_rule() -> None:
         "asked for no figures",
     ):
         assert anchor in text, anchor
+
+
+def test_the_family_text_explains_the_adjust_loop() -> None:
+    assert "read_chart" in CHART_GUIDE
+    for message in (
+        'Adjust the chat chart "<title>" (chart <chartId>): <text>',
+        (
+            'Adjust the figure "<title>" on <boardName> '
+            "(board <kind> <scopeId>, entry <entryId>): <text>"
+        ),
+        (
+            'Adjust the chart "<title>" in report <reportName> '
+            "(report <slug>, chart <n>): <text>"
+        ),
+    ):
+        assert message in " ".join(CHART_GUIDE.split()), message
 
 
 def test_place_charts_schema_offers_both_item_shapes() -> None:
@@ -800,3 +869,57 @@ async def test_the_instructions_teach_describe_file_before_drawing(
 ) -> None:
     assert "describe_file" in await instructions_text(deps)
     assert "describe_file" in charts_tools.toolset.tools
+
+
+def test_read_chart_touches_nothing_and_declares_no_part() -> None:
+    declared = effects.of(charts_tools.toolset.tools["read_chart"].tool_def)
+
+    assert declared.touches == ()
+    assert declared.part is None
+
+
+def test_read_chart_schema_is_a_union_discriminated_on_surface() -> None:
+    schema = charts_tools.toolset.tools["read_chart"].tool_def.parameters_json_schema
+
+    ref = schema["properties"]["ref"]
+    assert ref["discriminator"]["propertyName"] == "surface"
+    assert len(ref["oneOf"]) == 3
+
+
+async def test_read_chart_returns_the_service_result(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.schemas.agent import ChatChartRef
+    from pypsa_app.backend.services.agent import chart_readback
+
+    answer = {"surface": "chat", "chart": "c1", "definition": {}}
+    stub = stub_service(
+        monkeypatch, chart_readback, "read_chart_action", returns=answer
+    )
+    ref = ChatChartRef(surface="chat", chart="c1")
+
+    result = await charts_tools.read_chart(run_context(deps), ref)
+
+    assert result == answer
+    assert stub.args[2:] == (deps.session_id, deps.focused_report_id, ref)
+
+
+async def test_read_chart_refusal_is_a_tool_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.errors import NotFoundError
+    from pypsa_app.backend.schemas.agent import ChatChartRef
+    from pypsa_app.backend.services.agent import chart_readback
+
+    stub_service(
+        monkeypatch,
+        chart_readback,
+        "read_chart_action",
+        raises=NotFoundError("Chart 'x' is not in this chat."),
+    )
+
+    result = await charts_tools.read_chart(
+        run_context(deps), ChatChartRef(surface="chat", chart="x")
+    )
+
+    assert result == {"error": "Chart 'x' is not in this chat."}

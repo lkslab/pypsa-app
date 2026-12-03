@@ -436,6 +436,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `announce.py`: Session frames published from a fresh read, for writers outside the sink.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
+- `chart_readback.py`: Read back a chart's definition: a chat chart, a board figure or a report chart.
 - `exec_view.py`: The exec view a turn executes against.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `files.py`: The agent's file door: implicit small reads and explicit fetches.
@@ -492,6 +493,7 @@ A payload is typed data, never an ECharts option. `ChartDefinition` validators r
 - `quantity.py`: Chart quantities as text, the Python mirror of `charts/format.ts`.
 - `registry.py`: The source registry: the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache, flattened into the response with its title, directive and lint.
+- `sample.py`: A capped sample of the rows a chart drew, one flat table per data kind.
 - `sectors.py`: The sector a carrier belongs to, read off its name, and the sector order.
 - `source.py`: The protocol every chart source satisfies.
 - `titles.py`: A chart's default title, derived from its definition.

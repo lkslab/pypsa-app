@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
     StatisticsChart,
@@ -14,6 +15,7 @@ from pypsa_app.backend.schemas.charts import (
 from pypsa_app.backend.schemas.directive import (
     ENTITY_REF_KINDS,
     chart_directive,
+    definition_from_attrs,
     directive_networks,
     format_attrs,
     leaf_line,
@@ -308,3 +310,47 @@ def test_a_table_directive_keeps_its_facet() -> None:
 
     assert parsed.attrs["facet"] == "region"
     assert parsed.attrs["files"] == '["costs.csv"]'
+
+
+def test_definition_from_attrs_inverts_chart_directive() -> None:
+    definition = _definition(
+        form="duration_curve",
+        facet="network",
+        fold=3,
+        marks={"mean": True, "above": [100]},
+    )
+    frame = {"title": 'A "T"', "caption": "C", "width": "half"}
+
+    [parsed] = parse_chart_directives(chart_directive(definition, frame))
+    back, back_frame = definition_from_attrs(parsed.attrs)
+
+    assert back == definition
+    assert back_frame == frame
+
+
+def test_definition_from_attrs_round_trips_a_file_bound_variant() -> None:
+    definition = parse_definition(
+        {
+            "source": "table",
+            "query": {"variable": "cost", "x": "technology"},
+            "files": ["a.csv"],
+        }
+    )
+
+    [parsed] = parse_chart_directives(chart_directive(definition))
+
+    assert definition_from_attrs(parsed.attrs) == (definition, {})
+
+
+@pytest.mark.parametrize("attr", ["networks", "query"])
+def test_definition_from_attrs_names_a_malformed_json_attr(attr: str) -> None:
+    [parsed] = parse_chart_directives(chart_directive(_definition()))
+    parsed.attrs[attr] = "{nope"
+
+    with pytest.raises(UnprocessableError, match=attr):
+        definition_from_attrs(parsed.attrs)
+
+
+def test_definition_from_attrs_refuses_an_invalid_definition() -> None:
+    with pytest.raises(UnprocessableError, match="chart definition"):
+        definition_from_attrs({"source": "statistics", "networks": "[]"})

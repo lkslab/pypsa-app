@@ -312,6 +312,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
       atPicker: { getItems: () => atItemsRef.current },
       projectId: fetched.project_id,
       getReportName: () => current.current?.name,
+      getReportSlug: () => current.current?.slug,
       onUpdate: () => schedule(),
     })
     editorRef.current = created

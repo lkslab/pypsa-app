@@ -3,6 +3,7 @@ import { useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts } from "@/components/chart"
 import {
+  AdjustPrompt,
   ChartFrame,
   ChartPill,
   ChartView,
@@ -10,11 +11,13 @@ import {
   WIDTH_CLASSES,
   type WidthClass,
 } from "@/features/charts"
+import { requestChatMessage } from "@/features/assistant"
 import { MapActions } from "@/features/map"
 import type { ChartRenderResponse } from "@/lib/api/types"
 import {
   chartAttrsFromLine,
   chartLine,
+  chartOrdinal,
   chartLineAttrs,
   chartNodeAttrs,
   type ChartDirectiveOptions,
@@ -33,7 +36,7 @@ export function ChartNodeView({
   selected,
 }: ReactNodeViewProps) {
   const attrs = node.attrs as ChartAttrs
-  const { projectId, getReportName } = extension.options as ChartDirectiveOptions
+  const { projectId, getReportName, getReportSlug } = extension.options as ChartDirectiveOptions
   const {
     source,
     form,
@@ -107,6 +110,8 @@ export function ChartNodeView({
   }
 
   const networkNames = payload?.networks.map((n) => n.name).join(", ")
+  const pillTitle = frame.title ?? payload?.title ?? "chart"
+  const reportSlug = projectId ? getReportSlug?.() : undefined
   const failure = problem ?? (projectId ? null : "no project")
 
   return (
@@ -132,6 +137,20 @@ export function ChartNodeView({
                   }
                 />
               ),
+              extra:
+                projectId && reportSlug && pos !== undefined ? (
+                  <AdjustPrompt
+                    variant="icon"
+                    title={pillTitle}
+                    target={{
+                      surface: "report",
+                      report: reportSlug,
+                      reportName: getReportName?.() ?? reportSlug,
+                      chart: chartOrdinal(editor.state.doc, pos),
+                    }}
+                    onSend={(message) => requestChatMessage(projectId, message)}
+                  />
+                ) : undefined,
               edit: { onDelete: deleteNode, directive, onEditDirective: editDirective },
             }}
           />

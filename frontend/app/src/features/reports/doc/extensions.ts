@@ -58,6 +58,7 @@ export function reportExtensions(
     atPicker?: AtPickerOptions
     projectId?: string
     getReportName?: () => string | undefined
+    getReportSlug?: () => string | undefined
   } = {},
 ): Extensions {
   return [
@@ -70,7 +71,11 @@ export function reportExtensions(
     TableKit,
     ReportImage.configure({ projectId: opts.projectId }),
     CalloutNode,
-    ChartDirective.configure({ projectId: opts.projectId, getReportName: opts.getReportName }),
+    ChartDirective.configure({
+      projectId: opts.projectId,
+      getReportName: opts.getReportName,
+      getReportSlug: opts.getReportSlug,
+    }),
     RowContainer,
     OpaqueBlock,
     EntityRefNode,

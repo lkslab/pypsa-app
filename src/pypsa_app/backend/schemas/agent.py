@@ -7,8 +7,10 @@ from uuid import UUID
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     GetJsonSchemaHandler,
+    PositiveInt,
     SerializationInfo,
     SerializerFunctionWrapHandler,
     field_validator,
@@ -99,6 +101,7 @@ class ChartPart(BaseModel):
     project_id: UUID
     definition: ChartDefinition
     title: str
+    chart_id: str | None = None
 
     @model_serializer(mode="wrap")
     def _dump(
@@ -381,3 +384,32 @@ class TopicTile(BaseModel):
     id: str
     title: str
     question: str
+
+
+class ChatChartRef(BaseModel):
+    """A chart of this chat, by the `chart_id` its create_chart result carried."""
+
+    surface: Literal["chat"]
+    chart: str
+
+
+class BoardChartRef(BaseModel):
+    """A figure on a board, by slug or entry id. `scope` is None for the map only."""
+
+    surface: Literal["board"]
+    board: ScopeKind
+    scope: str | None = None
+    entry: str
+
+
+class ReportChartRef(BaseModel):
+    """A chart of a report: its slug and the 1-based place among its `::chart` lines."""
+
+    surface: Literal["report"]
+    report: str
+    chart: PositiveInt
+
+
+ChartRef = Annotated[
+    ChatChartRef | BoardChartRef | ReportChartRef, Discriminator("surface")
+]

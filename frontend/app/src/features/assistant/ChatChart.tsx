@@ -12,6 +12,7 @@ import { IconButton } from "@/components/icon-button"
 import type { ECharts } from "@/components/chart"
 import {
   CHART_PILL_HOVER_REVEAL_CLASSES,
+  AdjustPrompt,
   ChartPill,
   ChartView,
   chartDirective,
@@ -21,6 +22,7 @@ import { copyToClipboard } from "@/lib/clipboard"
 import { MapActions } from "@/features/map"
 import { AddToReportMenu } from "./AddToReportMenu"
 import { ChatProjectContext } from "./chat-project"
+import { requestChatMessage } from "./sessions"
 
 export function ChatChart({ part }: { part: ChartPart }) {
   const [chart, setChart] = useState<ECharts | null>(null)
@@ -65,6 +67,14 @@ export function ChatChart({ part }: { part: ChartPart }) {
               >
                 {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
               </IconButton>
+              {projectId && part.chart_id && (
+                <AdjustPrompt
+                  variant="icon"
+                  title={part.title || "chart"}
+                  target={{ surface: "chat", chartId: part.chart_id }}
+                  onSend={(message) => requestChatMessage(projectId, message)}
+                />
+              )}
               {projectId && <AddToReportMenu projectId={projectId} block={directive} />}
             </>
           ),

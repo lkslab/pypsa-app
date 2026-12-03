@@ -46,15 +46,21 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
-from pypsa_app.backend.schemas.agent import AgentSessionCreate
+from pypsa_app.backend.schemas.agent import AgentSessionCreate, ReportChartRef
 from pypsa_app.backend.schemas.boards import AddEntry, PlaceDefinition
 from pypsa_app.backend.schemas.project import ProjectUpdate
 from pypsa_app.backend.schemas.study import Bundle
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
 from pypsa_app.backend.services.access.policy import Access, effective_role
+from pypsa_app.backend.services.agent import (
+    chart_readback,
+    monitors,
+    turn_actions,
+    turn_open,
+    versions,
+)
 from pypsa_app.backend.services.agent import files as agent_files
 from pypsa_app.backend.services.agent import fork as agent_fork
-from pypsa_app.backend.services.agent import monitors, turn_actions, turn_open, versions
 from pypsa_app.backend.services.agent.backends import add_backend
 from pypsa_app.backend.services.agent.session import create_session
 from pypsa_app.backend.services.agent.skills import close_study_for_run
@@ -477,6 +483,16 @@ READS: dict[str, Call] = {
     "service.board": lambda s, a: boards_service.board(s.db, a, "network", "n.record"),
     "service.compare_view": lambda s, a: boards_service.compare_view(
         s.db, a, str(s.stored_run_id)
+    ),
+    "service.figure": lambda s, a: boards_service.figure(
+        s.db, a, "network", "n.record", "balance-week"
+    ),
+    "chart_readback.read_chart_action": lambda s, a: chart_readback.read_chart_action(
+        s.db,
+        a,
+        s.session.id,
+        s.report.id,
+        ReportChartRef(surface="report", report=s.report.slug, chart=1),
     ),
 }
 

@@ -12,17 +12,21 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from pydantic import TypeAdapter, ValidationError
+
+from pypsa_app.backend.errors import UnprocessableError
+from pypsa_app.backend.schemas.charts import ChartDefinition
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from uuid import UUID
-
-    from pypsa_app.backend.schemas.charts import ChartDefinition
 
 __all__ = [
     "ENTITY_REF_KINDS",
     "EntityRef",
     "ParsedLeaf",
     "chart_directive",
+    "definition_from_attrs",
     "definition_payload",
     "directive_networks",
     "entity_ref",
@@ -219,3 +223,47 @@ def directive_networks(attrs: Mapping[str, str]) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(p, str) for p in value):
         return []
     return list(value)
+
+
+_DEFINITION_ADAPTER: TypeAdapter[ChartDefinition] = TypeAdapter(ChartDefinition)
+
+
+def _json_attr(attrs: Mapping[str, str], name: str) -> Any:
+    try:
+        return json.loads(attrs[name])
+    except ValueError as e:
+        msg = f"chart attribute {name} is not valid JSON: {e}"
+        raise UnprocessableError(msg) from e
+
+
+def definition_from_attrs(
+    attrs: Mapping[str, str],
+) -> tuple[ChartDefinition, dict[str, str]]:
+    """The definition a `::chart` directive carries and its frame attrs.
+
+    The inverse of `chart_directive`. Malformed JSON or an invalid definition
+    raises `UnprocessableError` naming the attribute or field.
+    """
+    raw: dict[str, Any] = {}
+    for name in ("source", "form", "facet"):
+        if name in attrs:
+            raw[name] = attrs[name]
+    for name in ("networks", "files", "query", "marks"):
+        if name in attrs:
+            raw[name] = _json_attr(attrs, name)
+    if "fold" in attrs:
+        try:
+            raw["fold"] = int(attrs["fold"])
+        except ValueError as e:
+            msg = f"chart attribute fold is not an integer: {attrs['fold']!r}"
+            raise UnprocessableError(msg) from e
+    try:
+        definition = _DEFINITION_ADAPTER.validate_python(raw)
+    except ValidationError as err:
+        detail = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in err.errors()
+        )
+        msg = f"invalid chart definition: {detail}"
+        raise UnprocessableError(msg) from err
+    frame = {n: attrs[n] for n in _FRAME_ATTRS if attrs.get(n)}
+    return definition, frame

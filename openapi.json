@@ -2137,6 +2137,17 @@
    "ChartPart": {
     "description": "A chart a turn created: its definition, drawn live in chat.",
     "properties": {
+     "chart_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chart Id"
+     },
      "definition": {
       "$ref": "#/components/schemas/ChartDefinition"
      },

@@ -68,6 +68,7 @@ __all__ = [
     "add_entry",
     "board",
     "compare_view",
+    "figure",
     "place_charts",
     "remove_entry",
     "reorder",
@@ -255,6 +256,19 @@ def compare_view(db: Session, access: Access, run_id: str) -> CompareView:
     """A run's compare members and board, from one walk of its records."""
     members = run_members(db, access.project, _project_run(db, access.project, run_id))
     return CompareView(members, _Scope(db, access, "compare", run_id, members).board())
+
+
+def figure(
+    db: Session, access: Access, kind: ScopeKind, scope_id: str, entry: str
+) -> BoardFigure:
+    """The figure on a board a slug or an entry id names, else `NotFoundError`."""
+    scope = _Scope(db, access, kind, scope_id)
+    figures, _ = merge(scope.entries, scope.rows())
+    found = next((f for f in figures if entry in {f.entry_id, f.slug}), None)
+    if found is None:
+        msg = f"Entry {entry!r} is not on this board."
+        raise NotFoundError(msg)
+    return found
 
 
 def _placed(figure: BoardFigure, *, existing: bool) -> PlacedEntry:
