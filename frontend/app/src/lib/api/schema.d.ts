@@ -2490,6 +2490,11 @@ export interface components {
         AnswerPart: {
             /** Key */
             key: string;
+            /**
+             * Other
+             * @default false
+             */
+            other: boolean;
             /** Question Id */
             question_id: string;
             /**

@@ -28,6 +28,7 @@ reaches, your prose first, since `ask` ends the turn. Defaults come from the
 topic card and the profile; a trade-off goes in an option's detail line on
 the question it bears on, never in the opening. Answers arrive next turn as
 "Answer to the <key> question" lines: `settle_spec` each with your own why.
+Ask 1-5 questions, choices of 2-4 options, no Other, mark default; prefer choice.
 
 The decision tree, in order, loading only what the next step needs:
 1. Pick the model whose context covers the study's geography. Call
@@ -84,7 +85,7 @@ once whether the user wants anything else charted, then take every bundle
    with the finding's evidence, then delegate again (with the argument in the
    brief). Any bundle edit makes the review stale.
 5. Present the bundle with the review's summary and findings, `ask` to confirm it
-   as a one-option choice card; `submit_bundle` only on a yes. Objections arrive as text.
+   as a Submit (default) or Not yet choice; `submit_bundle` only on Submit.
 
 End the turn right after submitting: the session resumes once the run settles.
 

@@ -36,9 +36,11 @@ execution has no reviewer, so its bundles are submitted unreviewed.
 
 While scoping a study, the assistant asks its questions as cards: one batch of up to five,
 each a choice, a number or free text, with a default where the topic card or profile gives
-one. Answer the cards and send them; your picks reach the assistant as text on the next
-turn. Anything the cards do not cover you can type in your own words. Before it submits a
-bundle, it asks for your confirmation the same way.
+one. You answer every question on its card, and every choice has a free row for your own
+answer. Leave a question empty if you cannot answer it; the assistant sees it as unanswered.
+Send the cards and your answers reach the assistant as text on the next turn; anything the
+cards do not cover you can type in your own words. Before it submits a bundle, it asks for
+your confirmation the same way.
 
 Beside a reply, the assistant may point at one figure that carries the reply's point, and never
 twice at the same one in a session. Say "no charts" and it stops for the rest of the session.

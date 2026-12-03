@@ -205,6 +205,8 @@ def _answered_session(text: str) -> AgentSession:
         {"type": "answer", "question_id": "q2", "key": "horizon", "values": []},
         {"type": "answer", "question_id": "q3", "key": "region", "values": []},
     ]
+    for answer in answers:
+        answer["other"] = False
     parts = [*answers, {"type": "text", "text": text}] if text else answers
     earlier = AgentMessage(
         id=uuid.uuid4(), role="user", parts={"version": 1, "parts": parts}
@@ -219,7 +221,7 @@ def _answered_session(text: str) -> AgentSession:
     return session
 
 
-def test_history_renders_answer_parts_as_text() -> None:
+def test_history_renders_unanswered_and_own_words_lines() -> None:
     history = build_history(_answered_session("about ten years"))
     assert history == [
         {
@@ -227,14 +229,49 @@ def test_history_renders_answer_parts_as_text() -> None:
             "role": "user",
             "content": (
                 "Answer to the solver question: highs\n"
-                "The horizon, region questions, in their own words: about ten years"
+                "The horizon question: unanswered\n"
+                "The region question: unanswered\n"
+                "In the user's own words: about ten years"
             ),
         }
     ]
 
 
-def test_history_marks_unpicked_answers_with_none_given() -> None:
+def test_history_without_composer_text_has_no_own_words_line() -> None:
     history = build_history(_answered_session(""))
-    assert history[0]["content"].endswith(
-        "The horizon, region questions, in their own words: none given"
+    assert history[0]["content"].endswith("The region question: unanswered")
+    assert "own words" not in history[0]["content"]
+
+
+def test_history_renders_an_other_answer() -> None:
+    from pypsa_app.backend.services.agent.versions import render_answers
+
+    parts = [
+        {"key": "a", "values": ["x", "mine"], "other": True},
+        {"key": "b", "values": ["free"], "other": True},
+        {"key": "c", "values": ["p"]},
+    ]
+    assert render_answers(parts, "") == (
+        "Answer to the a question: x\n"
+        "Answer to the a question (other): mine\n"
+        "Answer to the b question (other): free\n"
+        "Answer to the c question: p"
+    )
+
+
+def test_render_answers_reads_a_legacy_empty_part_as_own_words() -> None:
+    """A part stored before `other` existed meant the text answered it."""
+    from pypsa_app.backend.services.agent.versions import render_answers
+
+    parts = [
+        {"key": "a", "values": ["x"]},
+        {"key": "b", "values": []},
+    ]
+    assert render_answers(parts, "about ten years") == (
+        "Answer to the a question: x\n"
+        "The b question: answered in the user's own words\n"
+        "In the user's own words: about ten years"
+    )
+    assert render_answers(parts, "") == (
+        "Answer to the a question: x\nThe b question: unanswered"
     )

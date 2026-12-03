@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 MAX_QUESTIONS = 5
-MAX_OPTIONS = 12
+MIN_OPTIONS = 2
+MAX_OPTIONS = 4
 MAX_READINGS = 3
 
 
@@ -38,11 +39,8 @@ class BatchError(ValueError):
 
 def _check_draft(draft: QuestionDraft) -> None:
     if isinstance(draft, ChoiceDraft):
-        if not draft.options:
-            msg = f"{draft.key}: a choice needs at least one option"
-            raise BatchError(msg)
-        if len(draft.options) > MAX_OPTIONS:
-            msg = f"{draft.key}: a choice has at most {MAX_OPTIONS} options"
+        if not MIN_OPTIONS <= len(draft.options) <= MAX_OPTIONS:
+            msg = f"{draft.key}: a choice has {MIN_OPTIONS} to {MAX_OPTIONS} options"
             raise BatchError(msg)
         defaults = sum(option.default for option in draft.options)
         if defaults > 1 and not draft.multiple:
@@ -118,46 +116,71 @@ def _as_float(value: str, key: str) -> float:
     return number
 
 
-def _check_values(question: Question, values: list[str]) -> None:
+def _check_choice(question: ChoiceQuestion, values: list[str]) -> bool:
     key = question.key
-    if isinstance(question, ChoiceQuestion):
-        allowed = {option.value for option in question.options}
-        for value in values:
-            if value not in allowed:
-                msg = f"{key}: {value!r} is not one of the options"
-                raise UnprocessableError(msg)
-        if len(values) > 1 and not question.multiple:
-            msg = f"{key}: pick one option"
-            raise UnprocessableError(msg)
-    elif isinstance(question, NumberQuestion) and question.fields:
-        names = {field.name for field in question.fields}
-        seen: set[str] = set()
-        for value in values:
-            name, sep, number = value.partition("=")
-            if not sep or name not in names:
-                msg = f"{key}: {value!r} is not name=<number> with a known name"
-                raise UnprocessableError(msg)
-            if name in seen:
-                msg = f"{key}: {name!r} is given twice"
-                raise UnprocessableError(msg)
-            seen.add(name)
-            _as_float(number, key)
-    elif isinstance(question, NumberQuestion):
+    allowed = {option.value for option in question.options}
+    if len(values) != len(set(values)):
+        msg = f"{key}: an answer is given twice"
+        raise UnprocessableError(msg)
+    if len(values) > 1 and not question.multiple:
+        msg = f"{key}: pick one option"
+        raise UnprocessableError(msg)
+    others = sum(value not in allowed for value in values)
+    if others > 1:
+        msg = f"{key}: give at most one answer that is not an option"
+        raise UnprocessableError(msg)
+    return others == 1
+
+
+def _check_number(question: NumberQuestion, values: list[str]) -> None:
+    key = question.key
+    if not question.fields:
         if len(values) > 1:
             msg = f"{key}: give one number"
             raise UnprocessableError(msg)
         for value in values:
             _as_float(value, key)
-    elif values:
-        msg = f"{key}: answer a text question in the message text"
+        return
+    names = {field.name for field in question.fields}
+    seen: set[str] = set()
+    for value in values:
+        name, sep, number = value.partition("=")
+        if not sep or name not in names:
+            msg = f"{key}: {value!r} is not name=<number> with a known name"
+            raise UnprocessableError(msg)
+        if name in seen:
+            msg = f"{key}: {name!r} is given twice"
+            raise UnprocessableError(msg)
+        seen.add(name)
+        _as_float(number, key)
+
+
+def _check_values(question: Question, values: list[str]) -> bool:
+    """Validate one question's values and return whether a choice answer is an Other.
+
+    An empty list is an unanswered question and always passes.
+    """
+    key = question.key
+    if any(not value.strip() for value in values):
+        msg = f"{key}: an answer cannot be empty"
         raise UnprocessableError(msg)
+    if isinstance(question, ChoiceQuestion):
+        return _check_choice(question, values)
+    if isinstance(question, NumberQuestion):
+        _check_number(question, values)
+    elif len(values) > 1:
+        msg = f"{key}: give one answer"
+        raise UnprocessableError(msg)
+    return False
 
 
 def answer_parts(
     batch: AskPart, answers: list[QuestionAnswer], content: str
 ) -> list[dict[str, Any]]:
-    """One answer part per batch question, in batch order; a question without a
-    pick gets no values and needs the message text to cover it."""
+    """One answer part per batch question, in batch order.
+
+    Refuses a batch with no answer and no text.
+    """
     by_id = {question.id: question for question in batch.questions}
     picked: dict[str, list[str]] = {}
     for answer in answers:
@@ -171,12 +194,21 @@ def answer_parts(
     parts: list[dict[str, Any]] = []
     for question in batch.questions:
         values = picked.get(question.id, [])
-        _check_values(question, values)
-        if not values and not content.strip():
-            msg = f"{question.key}: pick an answer or write one"
-            raise UnprocessableError(msg)
+        other = _check_values(question, values)
+        if other and isinstance(question, ChoiceQuestion):
+            allowed = {option.value for option in question.options}
+            values = [v for v in values if v in allowed] + [
+                v for v in values if v not in allowed
+            ]
         part = AnswerPart(
-            type="answer", question_id=question.id, key=question.key, values=values
+            type="answer",
+            question_id=question.id,
+            key=question.key,
+            values=values,
+            other=other,
         )
         parts.append(part.model_dump())
+    if not any(part["values"] for part in parts) and not content.strip():
+        msg = "answer at least one question or write something"
+        raise UnprocessableError(msg)
     return parts

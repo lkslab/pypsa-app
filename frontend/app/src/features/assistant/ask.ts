@@ -97,22 +97,51 @@ export function seedPicks(questions: Question[]): Picks {
   return picks
 }
 
-/** Whether a pick answers its question, a text question never has one. */
+const hasText = (v: string) => v.trim() !== ""
+
+/** Whether a pick answers its question: any non-empty value for a choice or text, a full field set for a number. */
 export function isPicked(q: Question, pick: Picks[string] | undefined): boolean {
   const values = pick?.values ?? []
-  if (q.kind === "choice") return values.length > 0
   if (q.kind === "number") {
     const wanted = (q.fields ?? []).length || 1
     return values.length === wanted
   }
-  return false
+  return values.some(hasText)
 }
 
-/** The picks as answers, only the touched ones when the user's own words carry the rest. */
-export function toAnswers(picks: Picks, { ownOnly }: { ownOnly: boolean }): QuestionAnswer[] {
-  return Object.entries(picks)
-    .filter(([, p]) => p.values.length > 0 && (!ownOnly || p.touched))
-    .map(([question_id, p]) => ({ question_id, values: p.values }))
+/** The offered answers of a question, the values a free string is told apart from. */
+const offered = (q: Question): string[] =>
+  q.kind === "choice" ? q.options.map((o) => o.value) : q.kind === "text" ? (q.readings ?? []) : []
+
+/** The value that is not an offered one, what the free row shows. */
+export function freeText(q: Question, values: string[]): string {
+  const own = offered(q)
+  return values.find((v) => !own.includes(v)) ?? ""
+}
+
+/** The values with the free string set, replacing the pick of a single choice or text and joining a multiple choice. */
+export function withFreeText(q: Question, values: string[], text: string): string[] {
+  if (q.kind === "choice" && q.multiple) {
+    const own = offered(q)
+    const kept = values.filter((v) => own.includes(v))
+    return hasText(text) ? [...kept, text] : kept
+  }
+  return hasText(text) ? [text] : []
+}
+
+/** The picks as answers in batch order, `[]` for an unpicked question, with `ownOnly` keeping just the touched, picked ones. */
+export function toAnswers(
+  questions: Question[],
+  picks: Picks,
+  { ownOnly }: { ownOnly: boolean },
+): QuestionAnswer[] {
+  return questions.flatMap((q) => {
+    const pick = picks[q.id]
+    const picked = isPicked(q, pick)
+    if (ownOnly && !(pick?.touched && picked)) return []
+    const values = picked && pick ? pick.values.map((v) => v.trim()).filter(Boolean) : []
+    return [{ question_id: q.id, values }]
+  })
 }
 
 export interface AskContextValue {
@@ -128,7 +157,6 @@ export interface AskContextValue {
   busy: boolean
   /** `withText` carries the composer text along; only the batch footer does. */
   send: (answers: QuestionAnswer[], options?: { withText?: boolean }) => void
-  fillComposer: (text: string) => void
 }
 
 /** Inert until a pane provides one, as no batch is live. */
@@ -141,5 +169,4 @@ export const AskContext = createContext<AskContextValue>({
   busy: false,
   setPick: () => {},
   send: () => {},
-  fillComposer: () => {},
 })

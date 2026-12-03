@@ -82,7 +82,6 @@ export function ChatPane({
     const seeded = batch ? seedPicks(batch.questions) : {}
     return touchedPicks.id === batch?.id ? { ...seeded, ...touchedPicks.picks } : seeded
   }, [batch, touchedPicks])
-  const composerRef = useRef<HTMLDivElement>(null)
 
   /** Sends one message; the stream announces the turn it starts. `useMutation`
    * hands back a fresh result object every render, so wrapping this in
@@ -175,19 +174,11 @@ export function ChatPane({
       if (withText) submit({ content: input.trim(), answers: picked }, reset)
       else submitLone({ content: "", answers: picked }, reset)
     },
-    fillComposer: (text) => {
-      changeInput(text)
-      composerRef.current?.querySelector("textarea")?.focus()
-    },
   }
-  const answerPlaceholder =
-    batch &&
-    (batch.questions.length > 1
-      ? "Your answers, or the rest in your own words…"
-      : "Your answer, in your own words…")
+  const answerPlaceholder = batch && "Or reply in your own words…"
   // Typing over an open batch sends the touched picks.
   const submitTyped = (message: Omit<OutgoingMessage, "context">) => {
-    const own = batch ? toAnswers(picks, { ownOnly: true }) : []
+    const own = batch ? toAnswers(batch.questions, picks, { ownOnly: true }) : []
     submit(own.length > 0 ? { ...message, answers: own } : message)
   }
 
@@ -239,7 +230,7 @@ export function ChatPane({
           <div className="px-6 pb-4">
             <StudyReviewCard study={study.data?.study} />
             <MonitorCard monitors={view?.monitors ?? []} sessionId={sessionId} />
-            <div ref={composerRef}>{composer}</div>
+            {composer}
             {noWorkingModel && (
               <p className="mx-auto mt-2 w-full max-w-3xl text-xs text-muted-foreground">
                 <ModelSettingsHint link="Manage models" ask="Ask an admin to enable a model" />

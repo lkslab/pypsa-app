@@ -1054,12 +1054,14 @@ def test_answers_persist_one_part_per_question_ahead_of_the_text(
             "question_id": "q-solver",
             "key": "solver",
             "values": ["highs"],
+            "other": False,
         },
         {
             "type": "answer",
             "question_id": "q-horizon",
             "key": "horizon",
             "values": ["years=25"],
+            "other": False,
         },
         {"type": "text", "text": "thanks"},
     ]
@@ -1082,11 +1084,6 @@ def test_blank_content_with_full_answers_stores_no_text_part(
             {"question_id": "q-solver", "values": ["highs"]},
             {"question_id": "q-solver", "values": ["gurobi"]},
         ],
-        [{"question_id": "q-solver", "values": ["highs"]}],
-        [
-            {"question_id": "q-solver", "values": ["cbc"]},
-            {"question_id": "q-horizon", "values": ["years=25"]},
-        ],
         [
             {"question_id": "q-solver", "values": ["highs", "gurobi"]},
             {"question_id": "q-horizon", "values": ["years=25"]},
@@ -1103,6 +1100,9 @@ def test_blank_content_with_full_answers_stores_no_text_part(
             {"question_id": "q-solver", "values": ["highs"]},
             {"question_id": "q-horizon", "values": ["years=1", "years=2"]},
         ],
+        [{"question_id": "q-solver", "values": ["  "]}],
+        [{"question_id": "q-solver", "values": [""]}],
+        [],
     ],
 )
 def test_bad_answers_are_422(agent_client, db: Session, answers: list[dict]) -> None:
@@ -1123,17 +1123,8 @@ def test_bad_answers_are_422(agent_client, db: Session, answers: list[dict]) -> 
             },
             ["1", "2"],
         ),
-        (
-            {
-                "kind": "text",
-                "key": "notes",
-                "question": "Anything else?",
-                "id": "q-notes",
-            },
-            ["sneaky"],
-        ),
     ],
-    ids=["plain-number-many-values", "text-values"],
+    ids=["plain-number-many-values"],
 )
 def test_extra_values_on_number_or_text_questions_are_422(
     agent_client, db: Session, question: dict, values: list[str]
@@ -1185,8 +1176,133 @@ def test_the_next_prompt_reads_the_answers_as_text(agent_client, db: Session) ->
     turn = _turn_for(db, uuid.UUID(r.json()["message_id"]))
     assert turn.prompt == (
         "Answer to the solver question: highs\n"
-        "The horizon question, in their own words: about ten years"
+        "The horizon question: unanswered\n"
+        "In the user's own words: about ten years"
     )
+
+
+_TEXT_QUESTION = {
+    "kind": "text",
+    "key": "notes",
+    "question": "Anything else?",
+    "id": "q-notes",
+}
+_MULTI_QUESTION = {
+    "kind": "choice",
+    "key": "carriers",
+    "question": "Which carriers?",
+    "multiple": True,
+    "options": [
+        {"value": "wind", "label": "Wind"},
+        {"value": "solar", "label": "Solar"},
+    ],
+    "id": "q-carriers",
+}
+
+
+def _prompt_after(agent_client, db: Session, session_id: str, answers, content=""):
+    r = _post_answers(agent_client, session_id, answers, content)
+    assert r.status_code == 200
+    return _turn_for(db, uuid.UUID(r.json()["message_id"])).prompt
+
+
+def test_a_text_value_is_accepted(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db, [_TEXT_QUESTION])
+    prompt = _prompt_after(
+        agent_client,
+        db,
+        session_id,
+        [{"question_id": "q-notes", "values": ["keep it cheap"]}],
+    )
+    assert "Answer to the notes question: keep it cheap" in prompt
+
+
+def test_two_text_answers_render_as_two_lines(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db, [_TEXT_QUESTION])
+    prompt = _prompt_after(
+        agent_client,
+        db,
+        session_id,
+        [
+            {"question_id": "q-solver", "values": ["my own solver"]},
+            {"question_id": "q-notes", "values": ["keep it cheap"]},
+        ],
+    )
+    assert prompt.splitlines() == [
+        "Answer to the solver question (other): my own solver",
+        "The horizon question: unanswered",
+        "Answer to the notes question: keep it cheap",
+    ]
+
+
+def test_an_other_on_a_choice_is_stored_and_rendered(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db, [_MULTI_QUESTION])
+    prompt = _prompt_after(
+        agent_client,
+        db,
+        session_id,
+        [
+            {"question_id": "q-solver", "values": ["cbc"]},
+            {"question_id": "q-carriers", "values": ["hydro", "wind"]},
+        ],
+    )
+    assert "Answer to the solver question (other): cbc" in prompt
+    assert (
+        "Answer to the carriers question: wind\n"
+        "Answer to the carriers question (other): hydro"
+    ) in prompt
+    user = _session_row(agent_client, session_id)["messages"][-2]
+    stored = {p["key"]: p for p in user["parts"]["parts"] if p["type"] == "answer"}
+    assert stored["solver"]["other"] is True
+    assert stored["carriers"]["other"] is True
+    assert stored["carriers"]["values"] == ["wind", "hydro"]
+    assert stored["horizon"]["other"] is False
+
+
+def test_two_non_option_strings_on_a_multiple_choice_are_422(
+    agent_client, db: Session
+) -> None:
+    session_id = _asked_session(agent_client, db, [_MULTI_QUESTION])
+    r = _post_answers(
+        agent_client,
+        session_id,
+        [{"question_id": "q-carriers", "values": ["hydro", "coal"]}],
+    )
+    assert r.status_code == 422
+
+
+def test_all_empty_answers_with_blank_content_are_422(
+    agent_client, db: Session
+) -> None:
+    session_id = _asked_session(agent_client, db)
+    r = _post_answers(
+        agent_client, session_id, [{"question_id": "q-solver", "values": []}], "  "
+    )
+    assert r.status_code == 422
+    assert "answer at least one question" in r.text
+
+
+def test_a_partial_batch_renders_unanswered_lines(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db)
+    prompt = _prompt_after(
+        agent_client, db, session_id, [{"question_id": "q-solver", "values": ["highs"]}]
+    )
+    assert prompt == (
+        "Answer to the solver question: highs\nThe horizon question: unanswered"
+    )
+
+
+def test_composer_text_is_its_own_line_under_no_key(agent_client, db: Session) -> None:
+    session_id = _asked_session(agent_client, db)
+    prompt = _prompt_after(
+        agent_client,
+        db,
+        session_id,
+        [{"question_id": "q-solver", "values": ["highs"]}],
+        "also cheap",
+    )
+    assert prompt.splitlines()[-1] == "In the user's own words: also cheap"
+    assert "also cheap" not in "\n".join(prompt.splitlines()[:-1])
 
 
 def _ask_reply(

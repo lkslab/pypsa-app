@@ -20,7 +20,7 @@ from tests.support.agent_llm import patch_build_model
 from tests.support.agent_services import stub_service
 
 
-def _args(*keys: str) -> str:
+def _args(*keys: str, options: int = 2) -> str:
     return json.dumps(
         {
             "questions": [
@@ -28,7 +28,9 @@ def _args(*keys: str) -> str:
                     "kind": "choice",
                     "key": key,
                     "question": f"Which {key}?",
-                    "options": [{"value": "a", "label": "A"}],
+                    "options": [
+                        {"value": f"v{i}", "label": f"V{i}"} for i in range(options)
+                    ],
                 }
                 for key in keys
             ]
@@ -87,6 +89,36 @@ async def test_duplicate_key_retries_with_the_reason(
     events = await collect_events(_exec_request(skills=["study"]))
 
     assert "duplicate" in retries[0]
+    assert len([e for e in of(events, NewPart) if isinstance(e.part, AskPart)]) == 1
+
+
+@pytest.mark.parametrize(
+    ("bad", "reason"),
+    [
+        (_args(*"abcdef"), "at most 5 questions"),
+        (_args("x", options=1), "2 to 4 options"),
+        (_args("x", options=5), "2 to 4 options"),
+    ],
+    ids=["six-questions", "one-option", "five-options"],
+)
+async def test_batch_outside_the_limits_retries_with_the_reason(
+    monkeypatch: pytest.MonkeyPatch, bad: str, reason: str
+) -> None:
+    retries: list[str] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="ask", json_args=bad)}
+        elif not retries:
+            retries.append(str(messages[-1].parts[0].content))
+            yield {0: DeltaToolCall(name="ask", json_args=_args("x"))}
+        else:
+            yield "unreachable"
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request(skills=["study"]))
+
+    assert reason in retries[0]
     assert len([e for e in of(events, NewPart) if isinstance(e.part, AskPart)]) == 1
 
 
