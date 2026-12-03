@@ -358,7 +358,7 @@ def test_system_no_longer_steers_analysis_tools() -> None:
     assert "call `statistics`" not in TREE.primary
     assert "network_metadata" not in TREE.primary
     assert "run_python" not in TREE.primary
-    assert not backticked_tool_mentions(TREE.primary) - {"load_skill", "study"}
+    assert not backticked_tool_mentions(TREE.primary) - {"ask", "load_skill", "study"}
 
 
 # --- tool visibility ----------------------------------------------------------
@@ -844,6 +844,7 @@ EXEC_FREE_TOOLS = {
     "list_networks",
     "describe_network",
     LOAD_TOOL_NAME,
+    "ask",
 }
 KNOWLEDGE_TOOLS = {
     "get_carrier",

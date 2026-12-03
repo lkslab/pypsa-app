@@ -56,10 +56,14 @@ def _check_draft(draft: QuestionDraft) -> None:
 
 
 def place_batch(
-    drafts: list[QuestionDraft], profile: WorkflowProfile | None
+    drafts: list[QuestionDraft],
+    profile: WorkflowProfile | None,
+    *,
+    numbered: bool = True,
 ) -> AskPart:
     """Validate a batch and give each question its id and, for a required key, its
-    place among the profile's required keys."""
+    place among the profile's required keys. Outside a study (`numbered` false) no
+    question gets a place."""
     if not drafts:
         msg = "ask at least one question"
         raise BatchError(msg)
@@ -71,7 +75,7 @@ def place_batch(
         if keys.count(key) > 1:
             msg = f"duplicate key {key!r}: each question needs its own key"
             raise BatchError(msg)
-    required = required_keys(profile)
+    required = required_keys(profile) if numbered else ()
     placed: list[Question] = []
     for draft in drafts:
         _check_draft(draft)

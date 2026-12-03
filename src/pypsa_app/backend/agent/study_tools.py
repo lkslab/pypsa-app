@@ -197,7 +197,7 @@ async def close_study(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
 
 
 async def ask(ctx: RunContext[TurnDeps], questions: list[QuestionDraft]) -> AskPart:
-    """Ask the user a batch of scoping questions, drawn as cards. Ends the turn."""
+    """Ask the user a batch of questions, drawn as cards. Ends the turn."""
     if ctx.deps.halt is not None:
         msg = "The turn is halting; do not ask now."
         raise ModelRetry(msg)
@@ -208,7 +208,7 @@ async def ask(ctx: RunContext[TurnDeps], questions: list[QuestionDraft]) -> AskP
         write=False,
     )
     try:
-        return asks.place_batch(questions, profile)
+        return asks.place_batch(questions, profile, numbered=available(ctx.deps))
     except asks.BatchError as e:
         raise ModelRetry(str(e)) from e
 
@@ -217,7 +217,7 @@ ASK_OUTPUT: ToolOutput[AskPart] = ToolOutput(
     ask,
     name="ask",
     description=(
-        "Ask the user 1 to 5 scoping questions as cards and end your turn. "
+        "Ask the user 1 to 5 questions as cards and end your turn. "
         "Write your text first: nothing follows this call, and the answers "
         "arrive with the user's next message. "
         "Give each choice 2 to 4 options and never list an Other option: "

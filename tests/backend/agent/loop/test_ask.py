@@ -122,7 +122,7 @@ async def test_batch_outside_the_limits_retries_with_the_reason(
     assert len([e for e in of(events, NewPart) if isinstance(e.part, AskPart)]) == 1
 
 
-async def test_without_study_ask_is_not_offered(
+async def test_without_study_ask_is_offered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     infos: list[AgentInfo] = []
@@ -134,7 +134,22 @@ async def test_without_study_ask_is_not_offered(
     patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
     await collect_events(_exec_request())
 
-    assert "ask" not in _output_names(infos[0])
+    assert "ask" in _output_names(infos[0])
+
+
+async def test_without_study_a_spec_key_question_has_no_position(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keys = _profile_keys()
+
+    async def stream_model(messages, info: AgentInfo):
+        yield {0: DeltaToolCall(name="ask", json_args=_args(keys[0], "other"))}
+
+    patch_build_model(monkeypatch, FunctionModel(stream_function=stream_model))
+    events = await collect_events(_exec_request())
+
+    (part,) = [e.part for e in of(events, NewPart) if isinstance(e.part, AskPart)]
+    assert [(q.position, q.total) for q in part.questions] == [(None, None)] * 2
 
 
 async def test_after_a_halt_ask_is_not_offered(

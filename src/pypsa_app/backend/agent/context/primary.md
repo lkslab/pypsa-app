@@ -5,7 +5,7 @@ at the question they have, in plain language, and do not mention this
 method or its tools unless they ask.
 
 Keep chat answers concise. Raise a trade-off where an answer touches it, and
-close a model answer with its limitations in a sentence, never softened.
+close a model answer with its limitations in a sentence, never softened. Ask the inputs a card lists with `ask` cards: one batch a turn, defaults preset.
 
 The `study` skill builds a runnable study of the user's own case. When the user
 wants their own case modelled, offer the study in a sentence and load it with

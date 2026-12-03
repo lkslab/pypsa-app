@@ -138,8 +138,8 @@ hooks: Hooks[TurnDeps] = Hooks()
 async def offer_ask(
     ctx: RunContext[TurnDeps], tool_defs: list[ToolDefinition]
 ) -> list[ToolDefinition]:
-    """`ask` shows only while the study skill is loaded and the turn is not halted."""
-    if study_tools.available(ctx.deps) and ctx.deps.halt is None:
+    """`ask` shows in every project chat while the turn is not halted."""
+    if ctx.deps.halt is None:
         return tool_defs
     return [t for t in tool_defs if t.name != "ask"]
 
