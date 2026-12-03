@@ -2872,6 +2872,8 @@ export interface components {
          * @description A chart a turn created: its definition, drawn live in chat.
          */
         ChartPart: {
+            /** Chart Id */
+            chart_id?: string | null;
             definition: components["schemas"]["ChartDefinition"];
             /**
              * Project Id

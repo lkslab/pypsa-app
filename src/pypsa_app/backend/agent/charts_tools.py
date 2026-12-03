@@ -5,6 +5,7 @@ the presets come from `services/charts/presets.py`.
 """
 
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from annotated_types import MaxLen
 from pydantic_ai import RunContext
@@ -14,7 +15,7 @@ from pypsa_app.backend.agent import calls, effects, family
 from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.schemas.agent import ChartPart, ChartRefPart
+from pypsa_app.backend.schemas.agent import ChartPart, ChartRef, ChartRefPart
 from pypsa_app.backend.schemas.boards import PlacedEntry, PlaceItem, ScopeKind
 from pypsa_app.backend.schemas.charts import (
     CHART_VARIANTS,
@@ -25,6 +26,7 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.schemas.directive import definition_payload
 from pypsa_app.backend.services import boards
+from pypsa_app.backend.services.agent import chart_readback
 from pypsa_app.backend.services.charts.catalogue import ENTRIES
 from pypsa_app.backend.services.charts.definition import source_of
 from pypsa_app.backend.services.charts.encoding import MAX_SERIES
@@ -32,6 +34,7 @@ from pypsa_app.backend.services.charts.inputs.describe import describe_input
 from pypsa_app.backend.services.charts.limits import MAX_PANELS
 from pypsa_app.backend.services.charts.presets import presets_prose
 from pypsa_app.backend.services.charts.render import render_chart_request
+from pypsa_app.backend.services.charts.sample import row_sample
 from recordstats import METRICS
 
 if TYPE_CHECKING:
@@ -155,7 +158,9 @@ async def create_chart(
     `{"mean": true, "above": [100]}`. The result also carries `title` and
     `lint`: the encoding the chart resolved to (x, series, series_count,
     points, unit) plus notes about anything collapsed. Read it to
-    check the chart says what you intend before you quote it.
+    check the chart says what you intend before you quote it. The lint also
+    carries the first rows the chart drew. `chart_id` names this chart in the
+    chat.
     """
     try:
         rendered = await calls.acall(
@@ -171,8 +176,10 @@ async def create_chart(
     except CallError as e:
         return await calls.error_result(ctx.deps, e)
     shown = rendered.model_dump(mode="json", include={"directive", "title", "lint"})
+    shown["lint"]["sample"] = row_sample(rendered.data)
     return {
         **shown,
+        "chart_id": ctx.tool_call_id or uuid4().hex,
         "definition": definition_payload(rendered.definition),
         "project_id": ctx.deps.project.project_id,
     }
@@ -286,3 +293,35 @@ async def place_charts(
             for p in placed
         ]
     }
+
+
+@effects.tool(toolset, touches=frozenset())
+async def read_chart(ctx: RunContext[TurnDeps], ref: ChartRef) -> dict[str, Any]:
+    """Read back the definition of a chart already drawn, to change one thing
+    and keep the rest.
+
+    `ref` names the chart by its surface. `{"surface": "chat", "chart": <chart_id>}`
+    is a chart of this chat, by the `chart_id` its create_chart result carried.
+    `{"surface": "board", "board": <network|run|compare|map>, "scope": <network
+    path or run uuid>, "entry": <slug or entry id>}` is a figure on a board
+    (leave `scope` out for the map). `{"surface": "report", "report": <slug>,
+    "chart": <n>}` is the n-th `::chart` line of a report, counted from 1 in
+    document order, rows included. The result is the `definition`, its `frame`
+    (title, caption and so on) and the `directive` line. A report chart also
+    returns its stored `line`, to use as `old_string` in `edit_report`, and
+    `updated_at`. To modify, send the whole definition again: create_chart for a
+    chat chart, `place_charts` with `replace` for a board entry, `edit_report`
+    for a report line. Check the returned title matches the chart you mean.
+    """
+    deps = ctx.deps
+    try:
+        return await calls.call(
+            deps,
+            lambda db, access: chart_readback.read_chart_action(
+                db, access, deps.session_id, deps.focused_report_id, ref
+            ),
+            action="read_chart",
+            write=False,
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)

@@ -23,6 +23,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartLint,
     ChartRenderResponse,
     StatisticsChart,
+    TableData,
 )
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.report import ReportResponse
@@ -511,6 +512,7 @@ async def test_create_chart_emits_chart_event(
         returns=ChartRenderResponse.model_construct(
             definition=StatisticsChart.model_validate(definition),
             spec=None,
+            data=TableData.model_construct(columns=["carrier"], rows=[["wind"]]),
             networks=[],
             directive=directive,
             title="Capacity mix",
@@ -548,4 +550,5 @@ async def test_create_chart_emits_chart_event(
     assert created.definition == StatisticsChart.model_validate(definition)
     assert created.project_id == PROJECT_ID
     assert created.title == "Capacity mix"
+    assert created.chart_id
     assert "lint" not in created.model_dump()

@@ -4,9 +4,10 @@
  * shows on a refusal, and a node without a usable definition says what is missing.
  */
 import userEvent from "@testing-library/user-event"
-import { screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useActiveSessions } from "@/features/assistant"
 import { fixture } from "@/features/charts/compilers/test-fixtures"
 import type { ChartRenderResponse } from "@/lib/api/types"
 import {
@@ -50,12 +51,17 @@ const RENDERED: ChartRenderResponse = {
   title: "Capacity",
 }
 
-function mount(markdown: string, getReportName?: () => string | undefined) {
+function mount(
+  markdown: string,
+  getReportName?: () => string | undefined,
+  getReportSlug?: () => string | undefined,
+) {
   const editor = newReportEditor({
     content: markdown,
     editable: true,
     projectId: PROJECT,
     getReportName,
+    getReportSlug,
   })
   renderApp(<EditorContent editor={editor} />, { stub: http })
   return editor
@@ -202,5 +208,65 @@ describe("ChartNodeView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(screen.queryByLabelText("Chart directive")).toBeNull())
     expect(editor.getJSON().content?.[0].attrs?.networks).toBe(`["${renamed}"]`)
+  })
+})
+
+describe("ChartNodeView adjust action", () => {
+  function selectChart(editor: ReturnType<typeof mount>, title: string) {
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "chartDirective" && node.attrs.title === title) {
+        // jsdom has no layout, so a mousedown on the pill would make ProseMirror re-select the first node.
+        editor.view.posAtCoords = () => ({ pos, inside: pos })
+        act(() => {
+          editor.chain().focus().setNodeSelection(pos).run()
+        })
+      }
+    })
+  }
+
+  async function adjust(editor: ReturnType<typeof mount>, title: string) {
+    selectChart(editor, title)
+    await screen.findByRole("button", { name: "Adjust in chat" })
+    await userEvent.click(screen.getByRole("button", { name: "Adjust in chat" }))
+    await userEvent.type(await screen.findByLabelText("What to change"), "group by carrier{Enter}")
+  }
+
+  const line = (title: string) => `::chart{source="statistics" form="bar" title="${title}"}`
+
+  beforeEach(() => {
+    useActiveSessions.setState({ pendingMessage: {} })
+    http.route("/api/v1/charts/render", RENDERED)
+  })
+
+  it("sends the report format with the ordinal of the second chart", async () => {
+    const editor = mount(
+      `${line("One")}\n\n${line("Two")}`,
+      () => "Q3",
+      () => "q3-report",
+    )
+    await adjust(editor, "Two")
+    expect(useActiveSessions.getState().pendingMessage[PROJECT]).toBe(
+      'Adjust the chart "Two" in report Q3 (report q3-report, chart 2): group by carrier',
+    )
+  })
+
+  it("counts a chart inside a row", async () => {
+    const md = `${line("One")}\n\n:::row\n\n${line("Two")}\n\n${line("Three")}\n\n:::`
+    const editor = mount(
+      md,
+      () => "Q3",
+      () => "q3-report",
+    )
+    await adjust(editor, "Three")
+    expect(useActiveSessions.getState().pendingMessage[PROJECT]).toBe(
+      'Adjust the chart "Three" in report Q3 (report q3-report, chart 3): group by carrier',
+    )
+  })
+
+  it("shows no action without a report slug", async () => {
+    const editor = mount(line("One"), () => "Q3")
+    selectChart(editor, "One")
+    await screen.findByRole("button", { name: "Edit directive" })
+    expect(screen.queryByRole("button", { name: "Adjust in chat" })).not.toBeInTheDocument()
   })
 })

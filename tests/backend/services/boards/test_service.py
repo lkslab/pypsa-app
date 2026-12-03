@@ -909,3 +909,25 @@ def test_the_map_version_follows_a_bound_networks_record_version(
     os.utime(manifest, ns=(1, 1))
 
     assert map_scope.board().version != before
+
+
+def test_figure_reads_a_catalogue_slot_by_slug(scope: Scope) -> None:
+    found = boards.figure(scope.db, scope.editor, "network", scope.path, "balance-week")
+
+    assert found == scope.figure("balance-week")
+
+
+def test_figure_reads_a_placed_entry_by_its_id(scope: Scope) -> None:
+    [placed] = scope.place(PlaceDefinition(definition=variant(scope, fold=5)))
+
+    found = boards.figure(
+        scope.db, scope.editor, "network", scope.path, placed.entry_id
+    )
+
+    assert found.entry_id == placed.entry_id
+    assert found.definition == variant(scope, fold=5)
+
+
+def test_figure_of_an_unknown_entry_is_not_found(scope: Scope) -> None:
+    with pytest.raises(NotFoundError):
+        boards.figure(scope.db, scope.editor, "network", scope.path, "nope")

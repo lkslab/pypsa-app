@@ -18,6 +18,7 @@ import {
   stubFetch,
   toasts,
 } from "@/test/query-harness"
+import { useActiveSessions } from "./sessions"
 import { ChatProjectContext } from "./chat-project"
 import { ChatChart } from "./ChatChart"
 
@@ -61,13 +62,13 @@ const RENDERED: ChartRenderResponse = {
   title: "Capacity by carrier",
 }
 
-function mount(rendered: ChartRenderResponse = RENDERED) {
+function mount(rendered: ChartRenderResponse = RENDERED, part: ChartPart = PART) {
   const http = stubFetch()
   http.route("/api/v1/charts/render", rendered)
   routeProject(http, PROJECT_RECORD)
   const view = renderApp(
     <ChatProjectContext.Provider value={PROJECT_ID}>
-      <ChatChart part={PART} />
+      <ChatChart part={part} />
     </ChatProjectContext.Provider>,
     { stub: http },
   )
@@ -75,6 +76,24 @@ function mount(rendered: ChartRenderResponse = RENDERED) {
 }
 
 vi.mock("@/features/map/MapDialog", () => ({ default: () => null }))
+
+describe("ChatChart adjust action", () => {
+  it("sends the chat format with the part's chart_id", async () => {
+    useActiveSessions.setState({ pendingMessage: {} })
+    mount(RENDERED, { ...PART, chart_id: "call_7" })
+    await userEvent.click(await screen.findByRole("button", { name: "Adjust in chat" }))
+    await userEvent.type(screen.getByLabelText("What to change"), "group by carrier{Enter}")
+    expect(useActiveSessions.getState().pendingMessage[PROJECT_ID]).toBe(
+      'Adjust the chat chart "Capacity by carrier" (chart call_7): group by carrier',
+    )
+  })
+
+  it("shows no action for a part without chart_id", async () => {
+    mount()
+    await screen.findByRole("button", { name: "Fullscreen" })
+    expect(screen.queryByRole("button", { name: "Adjust in chat" })).not.toBeInTheDocument()
+  })
+})
 
 describe("ChatChart", () => {
   it("offers Open on map and Add to map for an input payload, neither for a statistics one", async () => {

@@ -21,6 +21,8 @@ export function newReportEditor(opts: {
   projectId?: string
   /** The report's title, the origin line of a figure added to the map from it. */
   getReportName?: () => string | undefined
+  /** The report's slug, for "Adjust in chat". */
+  getReportSlug?: () => string | undefined
 }): Editor {
   const {
     content,
@@ -31,9 +33,17 @@ export function newReportEditor(opts: {
     atPicker,
     projectId,
     getReportName,
+    getReportSlug,
   } = opts
   return new Editor({
-    extensions: reportExtensions({ placeholder, slashMenu, atPicker, projectId, getReportName }),
+    extensions: reportExtensions({
+      placeholder,
+      slashMenu,
+      atPicker,
+      projectId,
+      getReportName,
+      getReportSlug,
+    }),
     content,
     contentType: "markdown",
     editable,
