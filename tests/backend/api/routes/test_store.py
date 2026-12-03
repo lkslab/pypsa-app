@@ -438,6 +438,24 @@ def test_wrong_part_count_is_422(client: TestClient, auth: dict[str, str]) -> No
 
 
 @pytest.mark.usefixtures("small_parts")
+@pytest.mark.parametrize(
+    "path", ["/store/uploads", "/store/uploads/parts", "/store/uploads/complete"]
+)
+def test_a_run_token_uploads_only_for_its_own_project(
+    client: TestClient, db: Session, run: Run, auth: dict[str, str], path: str
+) -> None:
+    # The wrong part count fails in the service, so a 403 shows the gate ran first.
+    body = {"hash": "c" * 64, "size": 25, "parts": ["a" * 64, "b" * 64]}
+    foreign = str(_run(db).project_id)
+    r = client.post(path, json={**body, "project_id": foreign}, headers=auth)
+    assert r.status_code == 403
+    assert r.json()["detail"] == "the run token belongs to another project"
+    own = {**body, "project_id": str(run.project_id)}
+    assert client.post(path, json=own, headers=auth).status_code != 403
+    assert client.post(path, json=body, headers=auth).status_code != 403
+
+
+@pytest.mark.usefixtures("small_parts")
 def test_completion_with_a_missing_part_is_422(
     client: TestClient, auth: dict[str, str]
 ) -> None:
