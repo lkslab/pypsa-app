@@ -27,9 +27,12 @@ def write_fake_pixi(
     python_stderr: str | None = None,
     ready_after: int = 0,
     cache_capable: bool = True,
+    echo_env: Sequence[str] = (),
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
+    `echo_env` names variables whose `NAME=value` (empty when unset) lines follow the
+    `SNAKEMAKE_OUTPUT_CACHE` line in `argv_log`.
     `cache_capable=False` makes the wrapper's capability probe (a `python -c` naming
     `cache_storage_provider`) exit 1.
     `--no-install` and `--manifest-path <path>` right after `run`, in either
@@ -71,6 +74,10 @@ def write_fake_pixi(
         )
         or ":"
     )
+    log_env = "".join(
+        f'\n    echo "{name}=${{{name}:-}}" >> {shlex.quote(str(argv_log))}'
+        for name in echo_env
+    )
     log_argv = (
         f"""\
 if [ -n "$manifest" ]; then
@@ -80,7 +87,7 @@ if [ -n "$manifest" ]; then
     for arg in "$@"; do
         echo "$arg" >> {shlex.quote(str(argv_log))}
     done
-    echo "SNAKEMAKE_OUTPUT_CACHE=${{SNAKEMAKE_OUTPUT_CACHE:-}}" >> {shlex.quote(str(argv_log))}"""
+    echo "SNAKEMAKE_OUTPUT_CACHE=${{SNAKEMAKE_OUTPUT_CACHE:-}}" >> {shlex.quote(str(argv_log))}{log_env}"""
         if argv_log is not None
         else ":"
     )

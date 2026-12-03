@@ -26,6 +26,10 @@ from pypsa_app.backend.observability.health import (
     healthy,
     unhealthy,
 )
+from pypsa_app.backend.services.execution.local import (
+    LocalExecutorProbe,
+    build_local_exec,
+)
 from pypsa_app.backend.services.llm import allowed_models, sync_on_boot
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
 from pypsa_app.backend.services.runs.exec_host import (
@@ -33,10 +37,7 @@ from pypsa_app.backend.services.runs.exec_host import (
     verify_exec_host_runtime,
 )
 from pypsa_app.backend.settings import Capacity, settings
-from pypsa_app.backend.workdir.paths import pixi_store_dir
 from pypsa_app.worker.tick import ReconcileProbe
-from runner.calls.runtime import CallSurface, ProcessRuntime
-from runner.pixi import PixiLayout
 
 if TYPE_CHECKING:
     from pypsa_app.worker.loop import Worker
@@ -204,16 +205,6 @@ def _log_worker_exit(task: asyncio.Task[None]) -> None:
         logger.error("Worker loop crashed", exc_info=exc)
 
 
-def _local_exec() -> CallSurface | None:
-    """The in-process call surface with the shared pixi env store, None without exec."""
-    if not settings.exec_active:
-        return None
-    return ProcessRuntime(
-        pixi=PixiLayout.from_root(str(pixi_store_dir())),
-        pixi_path=settings.pixi_path,
-    ).surface()
-
-
 def build_worker(app: FastAPI) -> "Worker | None":
     """The in-process worker local mode runs, None on a server.
 
@@ -224,8 +215,10 @@ def build_worker(app: FastAPI) -> "Worker | None":
     from pypsa_app.worker.host import build_worker as host_build_worker  # noqa: PLC0415
     from pypsa_app.worker.jobs import Runtime  # noqa: PLC0415
 
+    # Built per lifespan so a second one never shares this one's lock set.
+    app.state.local_exec = build_local_exec(settings)
     return host_build_worker(
-        Runtime(app.state.session_log, _local_exec()),
+        Runtime(app.state.session_log, app.state.local_exec.surface()),
         nudge=app.state.job_nudge,
         factory=app.state.worker_factory,
     )
@@ -249,7 +242,14 @@ def install_health_probes(app: FastAPI) -> None:
         if usable and kind in settings.worker_kind_set and caps[kind] > 0
     )
     exec_host: Probe = (
-        ExecHostHealthProbe() if settings.exec_active else SkippedProbe("exec_host")
+        ExecHostHealthProbe()
+        if settings.exec_active and not settings.is_local
+        else SkippedProbe("exec_host")
+    )
+    local_executor: Probe = (
+        LocalExecutorProbe(lambda: app.state.local_exec)
+        if settings.is_local
+        else SkippedProbe("local_executor")
     )
     reconcile: Probe = (
         ReconcileProbe(
@@ -263,6 +263,7 @@ def install_health_probes(app: FastAPI) -> None:
         CacheProbe(),
         WorkerProbe(local_task=lambda: app.state.worker_task, kinds=kinds),
         exec_host,
+        local_executor,
         reconcile,
     ]
 

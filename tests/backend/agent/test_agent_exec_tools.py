@@ -8,7 +8,6 @@ import pytest
 from pydantic_ai import ModelRetry
 from sqlalchemy import select
 
-from pypsa_app.backend import boot
 from pypsa_app.backend.agent import calls, exec_tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.deps import TurnDeps
@@ -27,6 +26,7 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.execution.local import build_local_exec
 from pypsa_app.backend.services.metering.llm import UsageContext, usage_context
 from pypsa_app.backend.services.projects import files
 from pypsa_app.backend.workdir import tree
@@ -570,13 +570,16 @@ async def test_local_exec_dry_runs_with_the_configured_pixi(
     (tmp_path / "bin").mkdir()
     log = tmp_path / "argv.log"
     pixi = write_fake_pixi(tmp_path / "bin", argv_log=log)
-    settings_override(mode="server", exec_runtime="unsafe-process", pixi_path=str(pixi))
-    monkeypatch.setattr(boot, "pixi_store_dir", lambda: tmp_path / "store")
+    configured = settings_override(
+        mode="server",
+        exec_runtime="unsafe-process",
+        pixi_path=str(pixi),
+        data_dir=str(tmp_path / "data"),
+    )
     workdir = _project_path(deps)
     (workdir / "pixi.lock").write_text("version: 6\n")
     (workdir / "pixi.toml").write_text("[project]\nname = 'x'\n")
-    surface = boot._local_exec()
-    assert surface is not None
+    surface = build_local_exec(configured).surface()
     deps.exec = replace(deps.exec, executor=surface.executor, envs=surface.envs)
 
     result = await exec_tools.dry_run(run_context(deps))

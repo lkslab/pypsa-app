@@ -117,6 +117,7 @@ def turn_deps(
 ) -> TurnDeps:
     """The `TurnDeps` a turn runs with."""
     skills = _loaded_skills(turn)
+    surface = exec.for_turn() if exec is not None else None
     return TurnDeps(
         user_id=turn.user_id,
         project_id=turn.project_id,
@@ -125,8 +126,8 @@ def turn_deps(
         project=turn.project,
         model=turn.model,
         exec=(
-            Exec(config=turn.exec, executor=exec.executor, envs=exec.envs)
-            if turn.exec is not None and exec is not None
+            Exec(config=turn.exec, executor=surface.executor, envs=surface.envs)
+            if turn.exec is not None and surface is not None
             else None
         ),
         skills=skills,

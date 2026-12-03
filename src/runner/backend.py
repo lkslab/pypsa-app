@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from runner.config import RunnerConfig
     from runner.control import Stream
     from runner.envstore import EnvRef, EnvSurface
+    from runner.local import LocalExec
     from runner.models import JobCreate, UsageSample
     from runner.transport import Transport
 
@@ -503,16 +504,28 @@ class ShellBackend:
         )
 
 
-def build_backend(config: RunnerConfig, envs: EnvSurface | None = None) -> ShellBackend:
+def build_backend(
+    config: RunnerConfig,
+    envs: EnvSurface | None = None,
+    *,
+    local: LocalExec | None = None,
+) -> ShellBackend:
     """Build the `ShellBackend` for an in-process `config.local_runtime`.
 
     `slurm` and `microvm` runs need a caller-built transport, the exec host
     assembles the microvm one. Under `unsafe-process` a missing `envs`
-    becomes an `EnvStore` over `config.pixi` when that is set.
+    becomes an `EnvStore` over `config.pixi` when that is set. With `local`,
+    runs use its transport and a missing `envs` is its surface's.
     """
     if config.local_runtime in ("slurm", "microvm"):
         msg = f"{config.local_runtime} runs need a caller-built transport"
         raise LaunchError(msg)
+    if local is not None:
+        return ShellBackend(
+            local.transport(config.launch_timeout),
+            config,
+            envs if envs is not None else local.surface().envs,
+        )
     if envs is None and config.local_runtime == "unsafe-process":
         envs = _process_envs(config)
     return ShellBackend(ProcessTransport(config.launch_timeout), config, envs)

@@ -457,8 +457,10 @@ containers = ["pypsa_app.backend.services"]
 layers = ["agent", "study", "projects", "reports", "charts", "map | networks", "runs", "monitor_subjects | llm", "store"]
 # File-bound charts read their input files through the files door. Network uploads
 # and deletes ask the project's publish site for a snapshot, and a run create
-# rebuilds a cold workdir from its snapshot.
+# rebuilds a cold workdir from its snapshot. The run adapter
+# builds its own `LocalExec` from the same settings, since the run job runs in a child process.
 ignore_imports = [
+    "pypsa_app.backend.services.runs.compute.adapter -> pypsa_app.backend.services.execution.local",
     "pypsa_app.backend.services.charts.bind -> pypsa_app.backend.services.projects.files",
     "pypsa_app.backend.services.charts.bind -> pypsa_app.backend.services.projects.workdir",
     "pypsa_app.backend.services.charts.inputs.describe -> pypsa_app.backend.services.projects.workdir",

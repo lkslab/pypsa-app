@@ -110,7 +110,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
-- Open surface: `runner.caching`, `runner.calls`, `runner.contentstore`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.mirrorfiles`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.runstate`, `runner.snakemake_args`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.calls`, `runner.contentstore`, `runner.control`, `runner.envstore`, `runner.errors`, `runner.events`, `runner.exechost`, `runner.git`, `runner.local`, `runner.mirrorfiles`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.runstate`, `runner.snakemake_args`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute -> runner.transports.slurm_ssh`
   - `pypsa_app.backend.services.runs.compute -> runner.transports.ssh`
@@ -156,6 +156,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   8. `monitor_subjects | llm`
   9. `store`
 - Ignored imports:
+  - `pypsa_app.backend.services.runs.compute.adapter -> pypsa_app.backend.services.execution.local`
   - `pypsa_app.backend.services.charts.bind -> pypsa_app.backend.services.projects.files`
   - `pypsa_app.backend.services.charts.bind -> pypsa_app.backend.services.projects.workdir`
   - `pypsa_app.backend.services.charts.inputs.describe -> pypsa_app.backend.services.projects.workdir`
@@ -523,6 +524,12 @@ Sources: one module per record-bound chart source, each exposing a `SOURCE` inst
 - `sector_layout.py`: The two-pass layout of a conversion graph that spans several sectors.
 - `statistics.py`: The `statistics` source: any statistics query, as a table in one of six forms.
 
+### src/pypsa_app/backend/services/execution
+
+The one `LocalExec` the app builds in local mode.
+
+- `local.py`: The one `LocalExec` the app builds in local mode from its settings.
+
 ### src/pypsa_app/backend/services/llm
 
 The model connection and the curated catalogue, off the turn hot path.
@@ -765,6 +772,7 @@ VM host checks, guest image resolution, the batch wrapper script, the logger plu
 - `errors.py`: The errors runner raises to the app and over the exec-host wire.
 - `events.py`: Parse the JSONL event stream the logger plugin writes.
 - `git.py`: Git hardening for every git call that touches a workdir.
+- `local.py`: `LocalExec`, the one local executor: runs and tool calls share it.
 - `mirrorfiles.py`: What the mirror's `index` lists and what `fetch` takes and answers.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
@@ -780,6 +788,7 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 
 The counterpart of the per-job transports (`runner.transports`): one command or script runs under an `Executor` built by `runner.calls.runtime`, with no state surviving the call.
 
+- `budget.py`: Per-turn exec budget: `BudgetedExecutor` caps calls, time and output of one turn.
 - `call.py`: One per-call request, `Call`, and its result, `ExecResult`.
 - `executor.py`: Command execution seam for per-call execution.
 - `locks.py`: The per-host table of workdir locks.

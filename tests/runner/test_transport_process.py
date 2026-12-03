@@ -18,6 +18,7 @@ from runner import control
 from runner.errors import TransportError
 from runner.transports.local_files import LocalFiles
 from runner.transports.process import ProcessTransport
+from tests.support.procs import group_alive
 from tests.support.waiting import async_wait_for
 
 JOB_ID = "job-1"
@@ -147,3 +148,123 @@ def test_is_a_local_files_subclass_defining_none_of_its_names() -> None:
     assert issubclass(ProcessTransport, LocalFiles)
     shared = set(vars(ProcessTransport)) & set(vars(LocalFiles))
     assert {n for n in shared if not n.startswith(("__", "_abc"))} == set()
+
+
+def _group_gone(t: ProcessTransport, pgid: int) -> bool | None:
+    # Reap the supervisor, a zombie member makes macOS killpg answer EPERM.
+    for proc in list(t._spawned.values()):
+        proc.poll()
+    return True if not group_alive(pgid) else None
+
+
+async def _spawn(transport, tmp_path, body: str, **kwargs) -> tuple[Path, str]:
+    workdir = tmp_path / "work"
+    workdir.mkdir(exist_ok=True)
+    pid_path = Path(control.control_dir(str(workdir), JOB_ID)) / control.PID_FILE
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    script = tmp_path / "run.sh"
+    script.write_text(f'#!/bin/bash\necho $$ > "{pid_path}"\n{body}\n')
+    script.chmod(0o755)
+    await transport.spawn_detached(
+        str(script), job_id=JOB_ID, workdir=str(workdir), **kwargs
+    )
+    await async_wait_for(
+        lambda: (pid_path.exists() and pid_path.read_text().strip()) or None,
+        timeout=15.0,
+        message="pid file never appeared",
+    )
+    return pid_path, str(workdir)
+
+
+class TestEnv:
+    async def test_run_honours_env(self):
+        t = ProcessTransport(10.0, env={"ONLY_VAR": "x"})
+        result = await t.run('echo "${ONLY_VAR}:${HOME-unset}"')
+        assert result.stdout.strip() == "x:unset"
+
+    async def test_spawned_run_sees_only_given_env(self, tmp_path):
+        t = ProcessTransport(10.0, env={"ONLY_VAR": "x"})
+        out = tmp_path / "env.out"
+        await _spawn(t, tmp_path, f'echo "${{ONLY_VAR}}:${{HOME-unset}}" > "{out}"')
+        text = await async_wait_for(
+            lambda: (out.exists() and out.read_text()) or None,
+            timeout=15.0,
+            message="env output never appeared",
+        )
+        assert text.strip() == "x:unset"
+
+
+class TestMaxDuration:
+    async def test_run_is_killed_after_deadline(self, tmp_path):
+        t = ProcessTransport(10.0)
+        _, workdir = await _spawn(t, tmp_path, "sleep 60", max_duration=1)
+        assert await t.is_alive(JOB_ID, workdir) is True
+
+        async def dead() -> bool | None:
+            return (not await t.is_alive(JOB_ID, workdir)) or None
+
+        await async_wait_for(dead, timeout=15.0, message="run outlived max_duration")
+
+    async def test_short_run_leaves_no_group_members(self, tmp_path):
+        t = ProcessTransport(10.0)
+        pid_path, _ = await _spawn(t, tmp_path, "sleep 0.2", max_duration=60)
+        pgid = os.getpgid(int(pid_path.read_text()))
+        await async_wait_for(
+            lambda: _group_gone(t, pgid), timeout=15.0, message="group lingered"
+        )
+
+    async def test_term_trapping_run_is_killed_after_grace(self, tmp_path):
+        t = ProcessTransport(10.0, duration_grace=0.5)
+        pid_path, _ = await _spawn(
+            t, tmp_path, "trap '' TERM\nwhile true; do sleep 1; done", max_duration=1
+        )
+        pgid = os.getpgid(int(pid_path.read_text()))
+        # The final KILL takes the supervisor with the run, orphaning it; under a
+        # non-reaping pid 1 (CI container) it stays a zombie `is_alive` still finds.
+        await async_wait_for(
+            lambda: _group_gone(t, pgid), timeout=15.0, message="TERM-trapper survived"
+        )
+
+    async def test_term_ignoring_child_is_killed_after_grace(self, tmp_path):
+        t = ProcessTransport(10.0, duration_grace=0.5)
+        pid_path, _ = await _spawn(
+            t, tmp_path, "(trap '' TERM; sleep 60) &\nsleep 60", max_duration=1
+        )
+        pgid = os.getpgid(int(pid_path.read_text()))
+        await async_wait_for(
+            lambda: _group_gone(t, pgid), timeout=15.0, message="TERM-ignorer survived"
+        )
+
+    async def test_terminate_kills_supervised_run(self, tmp_path):
+        t = ProcessTransport(10.0)
+        pid_path, workdir = await _spawn(t, tmp_path, "sleep 60", max_duration=60)
+        pgid = os.getpgid(int(pid_path.read_text()))
+        assert await t.terminate(JOB_ID, workdir, force=True) is True
+        await async_wait_for(
+            lambda: _group_gone(t, pgid), timeout=15.0, message="group survived"
+        )
+
+    async def test_graceful_terminate_leaves_no_group_members(self, tmp_path):
+        t = ProcessTransport(10.0, duration_grace=0.5)
+        pid_path, workdir = await _spawn(t, tmp_path, "sleep 60", max_duration=120)
+        pgid = os.getpgid(int(pid_path.read_text()))
+        assert await t.terminate(JOB_ID, workdir) is True
+        await async_wait_for(
+            lambda: _group_gone(t, pgid), timeout=15.0, message="watchdog survived"
+        )
+
+    async def test_graceful_terminate_keeps_the_run_exit_code(self, tmp_path):
+        t = ProcessTransport(10.0, duration_grace=0.5)
+        ready = tmp_path / "ready"
+        body = f"trap 'exit 7' TERM\ntouch \"{ready}\"\nsleep 60 &\nwait"
+        pid_path, workdir = await _spawn(t, tmp_path, body, max_duration=120)
+        await async_wait_for(
+            lambda: ready.exists() or None, timeout=15.0, message="trap not set"
+        )
+        pgid = os.getpgid(int(pid_path.read_text()))
+        (proc,) = t._spawned.values()
+        assert await t.terminate(JOB_ID, workdir) is True
+        await async_wait_for(
+            lambda: _group_gone(t, pgid), timeout=15.0, message="group survived"
+        )
+        assert proc.wait(timeout=5) == 7

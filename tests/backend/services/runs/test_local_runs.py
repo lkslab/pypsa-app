@@ -187,6 +187,37 @@ def test_local_run_completes_end_to_end_through_the_api(
     assert jobs[0].status.value == "COMPLETED"
 
 
+def test_local_run_env_drops_settings_secrets_and_keeps_proxies(
+    app: FastAPI,
+    db: Session,
+    origin_repo: Path,
+    pixi_bin: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run `from_settings` builds filters its subprocess env at the seam."""
+    monkeypatch.setenv("AGENT_LLM_API_KEY", "leak-me")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    argv_log = tmp_path / "argv.log"
+    write_fake_pixi(
+        pixi_bin, argv_log=argv_log, echo_env=["AGENT_LLM_API_KEY", "HTTPS_PROXY"]
+    )
+    project = _project(db, workflow_url=str(origin_repo))
+    _materialize_clone(project, origin_repo)
+    add_local_backend(app, db)
+    client = TestClient(app)
+
+    res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
+    assert res.status_code == 201, res.text
+
+    row = _settled_row(uuid.UUID(res.json()["id"]))
+    assert row.status is RunStatus.COMPLETED
+    lines = argv_log.read_text().splitlines()
+    assert "AGENT_LLM_API_KEY=" in lines
+    assert "AGENT_LLM_API_KEY=leak-me" not in lines
+    assert "HTTPS_PROXY=http://proxy.example:3128" in lines
+
+
 def test_local_run_gets_cache_flags_and_env_before_configfile(
     app: FastAPI,
     db: Session,

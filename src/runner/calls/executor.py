@@ -11,7 +11,7 @@ import contextlib
 import functools
 import os
 import signal
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -184,9 +184,16 @@ async def _stream_lines_bounded(
 class LocalExecutor:
     """Runs commands as host subprocesses, serialized per working directory."""
 
-    def __init__(self, pixi_path: str, locks: WorkdirLocks) -> None:
+    def __init__(
+        self,
+        pixi_path: str,
+        locks: WorkdirLocks,
+        *,
+        env: Mapping[str, str] | None = None,
+    ) -> None:
         self.pixi = pixi_path
         self._locks = locks
+        self._env = env
 
     async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
         """Yield each stdout line, then one terminal `ExecResult`.
@@ -207,6 +214,7 @@ class LocalExecutor:
             proc = await asyncio.create_subprocess_exec(
                 *argv,
                 cwd=call.cwd,
+                env=self._env,
                 stdin=(
                     asyncio.subprocess.DEVNULL
                     if call.stdin is None

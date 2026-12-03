@@ -12,7 +12,9 @@ HTTP between it and the api.
 
 The worker executes tool calls through `runner.calls`, whose one primitive is `Executor.stream(call)`:
 over the exec host's call surface (`POST /calls/stream`) in server mode, with `EXEC_HOST_URL` and
-`EXEC_HOST_SECRET`, and in process under `unsafe-process` in local mode. A script travels as the
+`EXEC_HOST_SECRET`, and in process under `unsafe-process` in local mode, where one `LocalExec` (`services/execution/local.py`) gives
+runs and calls the same filtered environment and each turn a fresh call budget
+(`CallSurface.for_turn()`). A script travels as the
 call's `stdin`: written into the VM-private shadow under `microvm`, piped to the process under
 `unsafe-process`, so it never touches the checkout. The worker holds a call surface only when exec
 is active; an exec host with `EXEC_RUNTIME=disabled` refuses every call. Runner owns both
