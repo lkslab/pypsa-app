@@ -17,7 +17,7 @@ from pypsa_app.backend.services.networks.verdicts import db_clock, read_verdicts
 from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.workdir import networks as workdir_networks
 from pypsa_app.backend.workdir import uploads as workdir_uploads
-from pypsa_app.backend.workdir.record import RECORD_FORMAT
+from pypsa_app.backend.workdir.record import RECORD_FORMAT, network_name
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -65,7 +65,7 @@ class NetworkListing:
 
 
 def display_name(stamp: ConversionStamp | None, path: str) -> str:
-    return (stamp.name if stamp else "") or PurePosixPath(path).stem
+    return network_name(stamp.name if stamp else "") or PurePosixPath(path).stem
 
 
 def ready_entry(record: ScannedRecord) -> NetworkEntry:
