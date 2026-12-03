@@ -74,7 +74,8 @@ export function Row({
 }) {
   return (
     // A div with role="button" by default, since the Item slots below are divs and
-    // invalid inside a real <button>. onKeyDown restores native-button Enter/Space activation.
+    // invalid inside a real <button>. onKeyDown restores native-button Enter/Space activation,
+    // but only for keys pressed on the row itself: a control in a slot handles its own keys.
     <Item
       size="xs"
       role={role}
@@ -83,7 +84,7 @@ export function Row({
       onClick={disabled ? undefined : onClick}
       onDoubleClick={disabled ? undefined : onDoubleClick}
       onKeyDown={(e) => {
-        if (disabled) return
+        if (disabled || e.target !== e.currentTarget) return
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault()
           onClick?.()

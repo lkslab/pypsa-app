@@ -40,6 +40,32 @@ describe("Row", () => {
     expect(onClick).toHaveBeenCalledTimes(2)
   })
 
+  it("leaves Enter on a trailing control to that control", async () => {
+    const onClick = vi.fn()
+    const onPin = vi.fn()
+    render(
+      <Row
+        label="Bus"
+        onClick={onClick}
+        trailing={
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onPin()
+            }}
+          >
+            Pin
+          </button>
+        }
+      />,
+    )
+    screen.getByRole("button", { name: "Pin" }).focus()
+    await userEvent.keyboard("{Enter}")
+    expect(onClick).not.toHaveBeenCalled()
+    expect(onPin).toHaveBeenCalledOnce()
+  })
+
   it("marks the active row differently from an inactive one", () => {
     const { rerender } = render(<Row label="Bus" />)
     const inactive = screen.getByRole("button").className
