@@ -4,21 +4,17 @@ The rows are the allowlist, and at most one has `is_default`. Reads never touch 
 network, only `sync` fetches `/models`.
 """
 
-import json
-from datetime import datetime
-
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.models import AgentModel
+from pypsa_app.backend.models import AgentCatalogueState, AgentModel
 from pypsa_app.backend.schemas.settings import (
     AgentBootstrapRefusal,
     AgentModelEntry,
     AgentModelsResponse,
 )
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.llm.probe import (
     Connection,
     FetchedModel,
@@ -65,28 +61,47 @@ def _reprobe_default(db: Session, connection: Connection) -> None:
     db.commit()
 
 
+def _state_row(db: Session) -> AgentCatalogueState | None:
+    return db.get(AgentCatalogueState, 1)
+
+
 def _stored_refusal(db: Session) -> AgentBootstrapRefusal | None:
-    raw = runtime_settings.get_value(db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL)
-    if raw is None:
+    row = _state_row(db)
+    if (
+        row is None
+        or row.bootstrap_refusal_message is None
+        or row.bootstrap_refusal_checked_at is None
+    ):
         return None
-    data = json.loads(raw)
     return AgentBootstrapRefusal(
-        message=data["message"],
-        checked_at=datetime.fromisoformat(data["checked_at"]),
+        message=row.bootstrap_refusal_message,
+        checked_at=row.bootstrap_refusal_checked_at,
     )
 
 
 def _store_refusal(db: Session, refusal: AgentBootstrapRefusal | None) -> None:
-    value = (
-        None
-        if refusal is None
-        else json.dumps(
-            {"message": refusal.message, "checked_at": refusal.checked_at.isoformat()}
-        )
-    )
-    runtime_settings.set_value(
-        db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, value, commit=False
-    )
+    """Upsert the state row, flushing without a commit. None clears the refusal."""
+    row = _state_row(db)
+    if row is None:
+        if refusal is None:
+            return
+        row = AgentCatalogueState(id=1)
+        db.add(row)
+    row.bootstrap_refusal_message = None if refusal is None else refusal.message
+    row.bootstrap_refusal_checked_at = None if refusal is None else refusal.checked_at
+    db.flush()
+
+
+def reset_for_base_url(db: Session, old: str | None, new: str | None) -> None:
+    """Drop every curated model and the stored refusal when the base URL changed.
+
+    A trailing slash alone is no change. Flushes, never commits.
+    """
+    if (old or "").rstrip("/") == (new or "").rstrip("/"):
+        return
+    db.query(AgentModel).delete()
+    _store_refusal(db, None)
+    db.flush()
 
 
 def _bootstrap(

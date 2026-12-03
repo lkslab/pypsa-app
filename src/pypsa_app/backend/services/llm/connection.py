@@ -1,6 +1,6 @@
 """Resolve the instance's chat connection and serve the settings page.
 
-Nothing else reads the LLM runtime-setting keys.
+The key and base URL are settings fields, written through the settings service.
 """
 
 from dataclasses import dataclass
@@ -21,85 +21,76 @@ from pypsa_app.backend.schemas.version import AgentState
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.llm import catalogue, probe
 from pypsa_app.backend.services.llm.probe import Connection
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.settings import field_source, settings
 
 
-def _resolved_base_url(db: Session) -> str:
-    saved = runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL)
-    return saved if saved is not None else settings.agent_llm_base_url
+def _resolved_base_url() -> str:
+    return settings.agent_llm_base_url
 
 
-def _resolved_api_key(db: Session) -> str | None:
-    saved = runtime_settings.get_value(db, runtime_settings.KEY_API_KEY)
-    return saved if saved is not None else settings.agent_llm_api_key
+def _resolved_api_key() -> str | None:
+    return settings.agent_llm_api_key
 
 
-def resolve_connection(db: Session) -> Connection | None:
+def resolve_connection(db: Session) -> Connection | None:  # noqa: ARG001
     """The connection a turn or a fetch would use, or None when unconfigured.
 
-    A key, a saved base URL, or an env-set `agent_llm_base_url` (a keyless local
-    endpoint) counts as configured.
+    A key, or a base URL set by an override or the environment (a keyless local
+    endpoint), counts as configured.
     """
-    api_key = _resolved_api_key(db)
-    saved_base_url = runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL)
-    resolves = (
-        api_key is not None
-        or saved_base_url is not None
-        or "agent_llm_base_url" in settings.model_fields_set
-    )
-    if not resolves:
+    api_key = _resolved_api_key()
+    if api_key is None and field_source("agent_llm_base_url") == "default":
         return None
-    return Connection(base_url=_resolved_base_url(db), api_key=api_key)
+    return Connection(base_url=_resolved_base_url(), api_key=api_key)
 
 
 def connection_settings(db: Session) -> tuple[str, bool, bool]:
     """(base_url, has_api_key, configured) for the settings GET response."""
-    base_url = _resolved_base_url(db)
-    has_api_key = _resolved_api_key(db) is not None
+    base_url = _resolved_base_url()
+    has_api_key = _resolved_api_key() is not None
     configured = bool(catalogue.allowed_models(db))
     return base_url, has_api_key, configured
 
 
-def save_connection(db: Session, updates: dict[str, str | None]) -> None:
+def save_connection(db: Session, updates: dict[str, str | None], *, actor: str) -> None:
     """Apply the given overrides, leaving keys absent from `updates` untouched.
 
-    A None or blank value clears the override back to env. A changed base URL drops
-    every curated model and the stored bootstrap refusal. Writes and wipes land in
-    one commit.
+    A None or blank value clears the override back to the default. A changed base
+    URL drops every curated model and the stored bootstrap refusal, inside the
+    write's own commit.
     """
-    before = _resolved_base_url(db).rstrip("/")
-    for field, key in (
-        ("base_url", runtime_settings.KEY_BASE_URL),
-        ("api_key", runtime_settings.KEY_API_KEY),
+    edits: dict[str, str | None] = {}
+    for field, name in (
+        ("base_url", "agent_llm_base_url"),
+        ("api_key", "agent_llm_api_key"),
     ):
         if field in updates:
-            runtime_settings.set_value(db, key, updates[field], commit=False)
-    if _resolved_base_url(db).rstrip("/") != before:
-        db.query(AgentModel).delete()
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, None, commit=False
-        )
-    db.commit()
+            value = updates[field]
+            edits[name] = value.strip() if value and value.strip() else None
+    if edits:
+        runtime_settings.write(db, edits, actor=actor)
 
 
 def connection_under_test(
-    db: Session, base_url: str | None, api_key: str | None
+    db: Session,  # noqa: ARG001
+    base_url: str | None,
+    api_key: str | None,
 ) -> Connection:
     """The chat connection a test button names, blank fields using the saved values."""
     url = base_url.strip() if base_url and base_url.strip() else None
     key = api_key.strip() if api_key and api_key.strip() else None
     return Connection(
-        base_url=url if url is not None else _resolved_base_url(db),
-        api_key=key if key is not None else _resolved_api_key(db),
+        base_url=url if url is not None else _resolved_base_url(),
+        api_key=key if key is not None else _resolved_api_key(),
     )
 
 
 def save_and_test(
-    db: Session, updates: dict[str, str | None]
+    db: Session, updates: dict[str, str | None], *, actor: str
 ) -> AgentConnectionTestResult | None:
     """Save the overrides, then sync and test the resolved connection with one fetch. A
     refused probe never fails the save."""
-    save_connection(db, updates)
+    save_connection(db, updates, actor=actor)
     connection = resolve_connection(db)
     if connection is None:
         return None
@@ -146,10 +137,10 @@ def llm_settings(db: Session) -> AgentLLMSettingsResponse:
 
 
 def save_llm_settings(
-    db: Session, body: AgentLLMSettingsUpdate
+    db: Session, body: AgentLLMSettingsUpdate, *, actor: str
 ) -> AgentLLMSaveResponse:
     """Apply the update, then report the resolved connection and the test outcome."""
-    tested = save_and_test(db, body.model_dump(exclude_unset=True))
+    tested = save_and_test(db, body.model_dump(exclude_unset=True), actor=actor)
     return AgentLLMSaveResponse(**llm_settings(db).model_dump(), test=tested)
 
 

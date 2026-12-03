@@ -3,6 +3,7 @@
 import pytest
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.settings import AgentLLMSettingsUpdate
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.llm import (
@@ -34,20 +35,23 @@ def test_nothing_resolves_on_an_unconfigured_instance(db: Session) -> None:
 @pytest.mark.parametrize(
     "settings_overrides", [{"mode": "local", "agent_llm_api_key": "sk-env"}]
 )
-def test_local_mode_resolves_the_env_key_and_a_saved_key_wins(db: Session) -> None:
+def test_local_mode_resolves_the_env_key_and_a_save_is_refused(db: Session) -> None:
     connection = resolve_connection(db)
     assert connection is not None
     assert connection.api_key == "sk-env"
 
-    save_connection(db, {"api_key": "sk-saved"})
+    with pytest.raises(UnprocessableError, match="agent_llm_api_key"):
+        save_connection(db, {"api_key": "sk-saved"}, actor="test")
 
     connection = resolve_connection(db)
     assert connection is not None
-    assert connection.api_key == "sk-saved"
+    assert connection.api_key == "sk-env"
 
 
 def test_save_and_resolve_round_trip_with_the_key_masked(db: Session) -> None:
-    save_connection(db, {"base_url": "http://host/v1", "api_key": "sk-secret"})
+    save_connection(
+        db, {"base_url": "http://host/v1", "api_key": "sk-secret"}, actor="test"
+    )
 
     connection = resolve_connection(db)
     base_url, has_api_key, configured = connection_settings(db)
@@ -61,18 +65,20 @@ def test_save_and_resolve_round_trip_with_the_key_masked(db: Session) -> None:
 
 
 def test_a_blank_value_clears_the_override(db: Session) -> None:
-    save_connection(db, {"api_key": "sk-secret"})
+    save_connection(db, {"api_key": "sk-secret"}, actor="test")
 
-    save_connection(db, {"api_key": ""})
+    save_connection(db, {"api_key": ""}, actor="test")
 
     assert resolve_connection(db) is None
-    assert runtime_settings.get_value(db, runtime_settings.KEY_API_KEY) is None
+    assert runtime_settings.load_overrides(db).get("agent_llm_api_key") is None
 
 
 def test_save_and_test_reports_ok(db: Session, fakellm_endpoint: FakeEndpoint) -> None:
     fakellm_endpoint.models = [{"id": MODEL_ID}, {"id": "other"}]
 
-    result = save_and_test(db, {"base_url": fakellm_endpoint.url, "api_key": "sk-test"})
+    result = save_and_test(
+        db, {"base_url": fakellm_endpoint.url, "api_key": "sk-test"}, actor="test"
+    )
 
     assert result is not None
     assert (result.outcome, result.model_count) == ("ok", 2)
@@ -85,7 +91,9 @@ def test_save_and_test_reports_the_label_of_a_refused_key(
     fakellm_endpoint.models_status = 401
     fakellm_endpoint.models_error = "bad key"
 
-    result = save_and_test(db, {"base_url": fakellm_endpoint.url, "api_key": "sk-bad"})
+    result = save_and_test(
+        db, {"base_url": fakellm_endpoint.url, "api_key": "sk-bad"}, actor="test"
+    )
 
     assert result is not None
     assert result.outcome == "key_rejected"
@@ -94,7 +102,7 @@ def test_save_and_test_reports_the_label_of_a_refused_key(
 
 
 def test_save_and_test_is_none_without_a_connection(db: Session) -> None:
-    assert save_and_test(db, {}) is None
+    assert save_and_test(db, {}, actor="test") is None
 
 
 def test_save_llm_settings_answers_with_the_settings_and_the_test(
@@ -102,7 +110,7 @@ def test_save_llm_settings_answers_with_the_settings_and_the_test(
 ) -> None:
     body = AgentLLMSettingsUpdate(base_url=fakellm_endpoint.url, api_key="sk-test")
 
-    saved = save_llm_settings(db, body)
+    saved = save_llm_settings(db, body, actor="test")
 
     assert saved.base_url == fakellm_endpoint.url
     assert saved.has_api_key is True
@@ -141,7 +149,9 @@ def test_agent_capability_reflects_a_saved_connection(
 ) -> None:
     assert agent_capability(db).state == "unconfigured"
 
-    save_and_test(db, {"base_url": fakellm_endpoint.url, "api_key": "sk-test"})
+    save_and_test(
+        db, {"base_url": fakellm_endpoint.url, "api_key": "sk-test"}, actor="test"
+    )
 
     assert agent_capability(db).state == "ready"
 
@@ -150,7 +160,9 @@ def test_agent_models_refresh_merges_the_endpoint_listing(
     db: Session, fakellm_endpoint: FakeEndpoint
 ) -> None:
     fakellm_endpoint.models = [{"id": MODEL_ID}, {"id": "extra"}]
-    save_connection(db, {"base_url": fakellm_endpoint.url, "api_key": "sk-test"})
+    save_connection(
+        db, {"base_url": fakellm_endpoint.url, "api_key": "sk-test"}, actor="test"
+    )
 
     response = agent_models(db, refresh=True)
 
@@ -165,7 +177,9 @@ def test_agent_models_refresh_reports_a_refused_listing(
 ) -> None:
     fakellm_endpoint.models_status = 401
     fakellm_endpoint.models_error = "bad key"
-    save_connection(db, {"base_url": fakellm_endpoint.url, "api_key": "sk-bad"})
+    save_connection(
+        db, {"base_url": fakellm_endpoint.url, "api_key": "sk-bad"}, actor="test"
+    )
 
     response = agent_models(db, refresh=True)
 

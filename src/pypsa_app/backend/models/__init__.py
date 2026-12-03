@@ -9,6 +9,7 @@ from pypsa_app.backend.models.accounts import (
 from pypsa_app.backend.models.agent import (
     DEFAULT_SESSION_NAME,
     OPEN_STATUSES,
+    AgentCatalogueState,
     AgentMessage,
     AgentModel,
     AgentMonitor,
@@ -71,6 +72,7 @@ __all__ = [
     "DEFAULT_SESSION_NAME",
     "OPEN_FILL_STATUSES",
     "OPEN_STATUSES",
+    "AgentCatalogueState",
     "AgentMessage",
     "AgentModel",
     "AgentMonitor",

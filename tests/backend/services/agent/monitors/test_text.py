@@ -71,7 +71,7 @@ def add_network(*, project: Project, run: Run, name: str) -> str:
 def _make_ready(db: Session) -> None:
     """Store a usable model config, the precondition `open_interactive_turn` checks
     (through `agent_capability`) before it will open a turn at all."""
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
     seed_agent_models(db, "m1")
 
 

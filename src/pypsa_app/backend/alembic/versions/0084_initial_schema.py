@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0083
+Revision ID: 0084
 Revises:
-Create Date: 2026-12-02 20:28:53.968487
+Create Date: 2026-12-03 11:50:07.319829
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0083"
+revision: str = "0084"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -21,6 +21,13 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+    op.create_table(
+        "agent_catalogue_state",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("bootstrap_refusal_message", sa.Text(), nullable=True),
+        sa.Column("bootstrap_refusal_checked_at", sa.TIMESTAMP(), nullable=True),
+        sa.PrimaryKeyConstraint("id"),
+    )
     op.create_table(
         "agent_models",
         sa.Column("id", sa.String(length=512), nullable=False),
@@ -176,6 +183,7 @@ def upgrade() -> None:
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
             nullable=False,
         ),
+        sa.Column("updated_by", sa.String(length=128), nullable=True),
         sa.PrimaryKeyConstraint("key"),
     )
     op.create_table(

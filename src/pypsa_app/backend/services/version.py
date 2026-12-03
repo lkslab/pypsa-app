@@ -32,7 +32,7 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
             oidc_enabled=False,
             oidc_provider_name=None,
         )
-    pw_login_enabled = password_login_enabled(db)
+    pw_login_enabled = password_login_enabled()
     return AuthCapabilities(
         enabled=True,
         registration_enabled=settings.auth_registration_enabled,

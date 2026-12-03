@@ -1,6 +1,7 @@
 """The worker holds an exec-host call surface only when exec is on and configured."""
 
 import pytest
+from sqlalchemy.orm import Session
 
 from pypsa_app.worker import __main__ as worker_main
 from runner.errors import TransportError
@@ -96,8 +97,9 @@ async def test_an_unreachable_exec_host_warns_and_still_hands_the_surface_out(
     await client.stop()
 
 
-def test_main_refuses_to_start_on_server_mode_with_sqlite() -> None:
-    settings_override(mode="server", database_url="sqlite:///worker.db")
+def test_main_refuses_to_start_on_server_mode_with_sqlite(db: Session) -> None:
+    url = db.get_bind().engine.url.render_as_string(hide_password=False)
+    settings_override(mode="server", database_url=url)
 
     with pytest.raises(RuntimeError, match="postgresql URL"):
         worker_main.main()

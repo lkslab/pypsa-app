@@ -29,7 +29,7 @@ Frame = tuple[str | None, str, dict[str, Any]]
 def make_ready() -> None:
     """Store a usable assistant connection and one enabled model."""
     with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+        runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
         seed_agent_models(db, "m1")
 
 

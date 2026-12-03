@@ -11,6 +11,7 @@ data dir refuses to boot on a build whose alembic revision differs, and
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shlex
 import socket
@@ -116,11 +117,18 @@ class AssistantSettings(BaseModel):
 
 
 # The app's own runtime-setting keys and model table.
-_KEY_BASE_URL = "agent_llm_base_url"
-_KEY_API_KEY = "agent_llm_api_key"
+_BASE_URL_FIELD = "agent_llm_base_url"
+_API_KEY_FIELD = "agent_llm_api_key"
 _KEY_LEGACY_MODELS = "agent_llm_models"
 # A data dir with no base URL override runs on the app's env default.
 _DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+
+
+def _decode(raw: object) -> object:
+    try:
+        return json.loads(str(raw))
+    except ValueError:
+        return None
 
 
 def read_assistant_settings(data_dir: Path) -> AssistantSettings | None:
@@ -129,7 +137,8 @@ def read_assistant_settings(data_dir: Path) -> AssistantSettings | None:
     when there is no such file or no connection in it.
 
     An instance-wide `runtime_settings` row wins over the system user's own
-    `user_settings` row; the enabled models come from `agent_models`, the
+    `user_settings` row. Its value is JSON-encoded, so a string setting reads
+    back through `json.loads`; the enabled models come from `agent_models`, the
     default first.
     """
     source = sqlite_path(data_dir)
@@ -141,18 +150,24 @@ def read_assistant_settings(data_dir: Path) -> AssistantSettings | None:
         return None
     try:
         values: dict[str, str] = {}
-        for query in (
+        for query, encoded in (
             (
-                "SELECT s.key, s.value FROM user_settings s "
-                "JOIN users u ON u.id = s.user_id WHERE u.username = 'system'"
+                (
+                    "SELECT s.key, s.value FROM user_settings s "
+                    "JOIN users u ON u.id = s.user_id WHERE u.username = 'system'"
+                ),
+                False,
             ),
-            "SELECT key, value FROM runtime_settings",
+            ("SELECT key, value FROM runtime_settings", True),
         ):
             try:
                 rows = con.execute(query).fetchall()
             except sqlite3.Error:
                 continue
-            values.update({str(k): str(v) for k, v in rows if v})
+            for key, raw in rows:
+                value = _decode(raw) if encoded else raw
+                if value:
+                    values[str(key)] = str(value)
         try:
             model_rows = con.execute(
                 "SELECT id, is_default FROM agent_models ORDER BY is_default DESC, id"
@@ -161,8 +176,8 @@ def read_assistant_settings(data_dir: Path) -> AssistantSettings | None:
             model_rows = []
     finally:
         con.close()
-    base_url = values.get(_KEY_BASE_URL) or _DEFAULT_BASE_URL
-    api_key = values.get(_KEY_API_KEY)
+    base_url = values.get(_BASE_URL_FIELD) or _DEFAULT_BASE_URL
+    api_key = values.get(_API_KEY_FIELD)
     models = [str(model_id) for model_id, _default in model_rows]
     if not models and values.get(_KEY_LEGACY_MODELS):
         # Before the model table: a comma-separated setting, first the default.

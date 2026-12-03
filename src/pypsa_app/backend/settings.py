@@ -1,4 +1,10 @@
-"""Application configuration using environment variables"""
+"""Application configuration.
+
+Settings build in layers: field defaults, then stored overrides for fields that
+are not `boot` and not set by the environment, then the environment (process env
+and `.env`) on top. No setting is env-only by mode. Each field carries a `scope`
+(the modes that may set it) and an `editable` class (`boot`, `restart` or `live`).
+"""
 
 import logging
 import urllib.parse
@@ -8,7 +14,14 @@ from types import MappingProxyType
 from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
-from pydantic import BaseModel, Field, PrivateAttr, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    ValidationError,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from knowledge import Registry, default_root
@@ -24,6 +37,10 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 Scope = Literal["both", "server", "local"]
 SCOPES: tuple[Scope, ...] = ("both", "server", "local")
+
+# `boot` is env or default only, `restart` is read at startup, `live` at the next read.
+Editable = Literal["boot", "restart", "live"]
+EDITABLE_CLASSES: tuple[Editable, ...] = ("boot", "restart", "live")
 
 # Local runs on the user's own machine, so its limits are looser than the server's.
 AGENT_LIMIT_DEFAULTS: dict[str, dict[str, int]] = {
@@ -92,7 +109,7 @@ class LlmPrice(BaseModel):
 
 
 class Settings(BaseSettings):
-    """Process configuration.
+    """Process configuration, built in layers.
 
     Mode becomes policy only here, as derived values and properties on this class.
     """
@@ -115,7 +132,11 @@ class Settings(BaseSettings):
             "Deployment mode. local is single-user on SQLite, "
             "server is multi-user on PostgreSQL."
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
+            "category": "Application",
+        },
     )
     upstream_url: str = Field(
         default="",
@@ -123,19 +144,31 @@ class Settings(BaseSettings):
             "URL of the hosted pypsa-app instance this local install consumes "
             "services from (today: shared content store reads)."
         ),
-        json_schema_extra={"scope": "local", "category": "Application"},
+        json_schema_extra={
+            "scope": "local",
+            "editable": "live",
+            "category": "Application",
+        },
     )
     base_url: str = Field(
         default="http://localhost:5173",
         description="Publicly accessible URL of the application",
-        json_schema_extra={"scope": "server", "category": "Application"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Application",
+        },
     )
     data_dir: str = Field(
         default_factory=lambda: user_data_dir("pypsa-app", "PyPSA"),
         description=(
             "File storage directory to store application data and network files"
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
+            "category": "Application",
+        },
     )
 
     projects_root: str | None = Field(
@@ -144,7 +177,11 @@ class Settings(BaseSettings):
             "Root directory for project workdirs. "
             "Defaults to a directory inside data_dir."
         ),
-        json_schema_extra={"scope": "server", "category": "Application"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Application",
+        },
     )
 
     store_dir: str | None = Field(
@@ -153,7 +190,11 @@ class Settings(BaseSettings):
             "Directory of the content-addressed store for run files fetched from "
             "compute backends. Defaults to a directory inside data_dir."
         ),
-        json_schema_extra={"scope": "server", "category": "Application"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Application",
+        },
     )
 
     files_index_hash_budget: float = Field(
@@ -163,7 +204,11 @@ class Settings(BaseSettings):
             "Seconds a collect may spend hashing files on a compute backend while "
             "indexing its mirror. Files left unhashed are hashed on first fetch."
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
 
     files_claim_wait: float = Field(
@@ -173,7 +218,11 @@ class Settings(BaseSettings):
             "Seconds a request waits for another request's fetch of the same file "
             "before it answers that the file is remote."
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
 
     files_inline_fetch_mib: int = Field(
@@ -183,7 +232,11 @@ class Settings(BaseSettings):
             "Largest total size in MiB of backend-only files a request fetches "
             "inline. A larger request answers that the files are remote."
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
 
     files_fetch_cap_mib: int = Field(
@@ -193,18 +246,30 @@ class Settings(BaseSettings):
             "Hard cap in MiB on the total size of backend-only files one request may "
             "bring to the hub. A larger request answers too large."
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
 
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/positron",
         description="MapLibre style URL used for the map in light mode",
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
     map_style_url_dark: str = Field(
         default="https://tiles.openfreemap.org/styles/dark",
         description="MapLibre style URL used for the map in dark mode",
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
     default_model: str = Field(
         default="pypsa-eur",
@@ -212,7 +277,11 @@ class Settings(BaseSettings):
             "Registry model id a new project is bound to when its creation "
             "names none, and the Projects page model select's preselection."
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
     knowledge_dir: str | None = Field(
         default=None,
@@ -221,14 +290,22 @@ class Settings(BaseSettings):
             "assistant's knowledge base from instead of the bundled one, e.g. "
             "from a checkout. Read in place, cards are re-read on every call."
         ),
-        json_schema_extra={"scope": "both", "category": "Application"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "category": "Application",
+        },
     )
     cors_origins: str = Field(
         default="http://localhost:5173,http://localhost:5174",
         description=(
             "Comma-separated list of allowed CORS origins for the separate frontend"
         ),
-        json_schema_extra={"scope": "server", "category": "Application"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Application",
+        },
     )
 
     @property
@@ -273,17 +350,29 @@ class Settings(BaseSettings):
         description=(
             "Log line format. Defaults to json in server mode, text in local mode."
         ),
-        json_schema_extra={"scope": "both", "category": "Observability"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
+            "category": "Observability",
+        },
     )
     sentry_dsn: str | None = Field(
         default=None,
         description="Sentry DSN. Unset disables error tracking entirely.",
-        json_schema_extra={"scope": "server", "category": "Observability"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "boot",
+            "category": "Observability",
+        },
     )
     sentry_environment: str = Field(
         default="production",
         description="Sentry environment tag.",
-        json_schema_extra={"scope": "server", "category": "Observability"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "boot",
+            "category": "Observability",
+        },
     )
 
     telemetry_level: Literal["off", "metadata", "content"] = Field(
@@ -296,7 +385,11 @@ class Settings(BaseSettings):
             "that content, for an instance whose users have been told. "
             "Any level other than off needs TELEMETRY_SALT."
         ),
-        json_schema_extra={"scope": "both", "category": "Observability"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
+            "category": "Observability",
+        },
     )
     telemetry_salt: SecretStr | None = Field(
         default=None,
@@ -304,7 +397,11 @@ class Settings(BaseSettings):
             "Per-instance secret that keys the user and project id hashes in "
             "exported traces. Required when TELEMETRY_LEVEL is not off."
         ),
-        json_schema_extra={"scope": "both", "category": "Observability"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "boot",
+            "category": "Observability",
+        },
     )
 
     @model_validator(mode="after")
@@ -331,7 +428,11 @@ class Settings(BaseSettings):
             "Database URL (SQLite and PostgreSQL are supported). "
             "Defaults to a SQLite file inside data_dir."
         ),
-        json_schema_extra={"scope": "server", "category": "Database"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "boot",
+            "category": "Database",
+        },
     )
 
     db_reset_on_drift: bool = Field(
@@ -341,20 +442,32 @@ class Settings(BaseSettings):
             "database is stamped with an unknown revision. For disposable "
             "greenfield stacks (dev.pypsa.org) only, never production data."
         ),
-        json_schema_extra={"scope": "server", "category": "Database"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "boot",
+            "category": "Database",
+        },
     )
 
     # Authentication
     session_ttl: int = Field(
         default=604800,
         description="Session time-to-live in seconds (default: 7 days)",
-        json_schema_extra={"scope": "server", "category": "Authentication"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Authentication",
+        },
     )
 
     auth_registration_enabled: bool = Field(
         default=False,
         description="Allow self-service account registration in server mode.",
-        json_schema_extra={"scope": "server", "category": "Authentication"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Authentication",
+        },
     )
     auth_registration_approval: bool = Field(
         default=True,
@@ -364,6 +477,7 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Authentication",
             "depends_on": "auth_registration_enabled",
         },
@@ -375,13 +489,18 @@ class Settings(BaseSettings):
             "OIDC provider issuer URL (e.g. https://accounts.example.com). "
             "Enables SSO login when set together with the client id and secret."
         ),
-        json_schema_extra={"scope": "server", "category": "Authentication"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Authentication",
+        },
     )
     oidc_client_id: str | None = Field(
         default=None,
         description="OIDC client id registered with the provider.",
         json_schema_extra={
             "scope": "server",
+            "editable": "restart",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -391,6 +510,7 @@ class Settings(BaseSettings):
         description="OIDC client secret registered with the provider.",
         json_schema_extra={
             "scope": "server",
+            "editable": "restart",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -400,6 +520,7 @@ class Settings(BaseSettings):
         description="Label shown on the SSO login button.",
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -412,18 +533,17 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
     )
     oidc_only: bool = Field(
         default=False,
-        description=(
-            "Disable password login, keeping the runtime-settings escape hatch "
-            "to turn it back on."
-        ),
+        description=("Disable password login."),
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -433,6 +553,7 @@ class Settings(BaseSettings):
         description="Email of the OIDC user to promote to admin on first login.",
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Authentication",
             "depends_on": "oidc_issuer_url",
         },
@@ -503,7 +624,11 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = Field(
         default=2000,
         description="Maximum network file upload size in megabytes",
-        json_schema_extra={"scope": "server", "category": "Networks"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Networks",
+        },
     )
     record_cache_size: int = Field(
         default=8,
@@ -512,7 +637,7 @@ class Settings(BaseSettings):
             "Open network records kept per process; "
             "eviction drops the least recently opened one, closing it once idle."
         ),
-        json_schema_extra={"scope": "both", "category": "Networks"},
+        json_schema_extra={"scope": "both", "editable": "boot", "category": "Networks"},
     )
 
     # Worker
@@ -522,7 +647,11 @@ class Settings(BaseSettings):
             "Comma-separated capacities this worker claims, a subset of "
             "'run', 'task' and 'turn'."
         ),
-        json_schema_extra={"scope": "both", "category": "Worker"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "restart",
+            "category": "Worker",
+        },
     )
     worker_runs: int = Field(
         default=2,
@@ -532,7 +661,11 @@ class Settings(BaseSettings):
             "local or HPC, only launches and polls a compute backend job, so "
             "a server worker can afford more than one. 0 never claims runs."
         ),
-        json_schema_extra={"scope": "both", "category": "Worker"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "restart",
+            "category": "Worker",
+        },
     )
     worker_tasks: int = Field(
         default=2,
@@ -541,7 +674,11 @@ class Settings(BaseSettings):
             "How many short tasks (workflow clones, network reconciles) one "
             "worker executes at once. 0 never claims tasks."
         ),
-        json_schema_extra={"scope": "both", "category": "Worker"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "restart",
+            "category": "Worker",
+        },
     )
     worker_turns: int = Field(
         default=4,
@@ -551,7 +688,11 @@ class Settings(BaseSettings):
             "the worker process and mostly wait on the model. 0 never claims "
             "turns."
         ),
-        json_schema_extra={"scope": "both", "category": "Worker"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "restart",
+            "category": "Worker",
+        },
     )
 
     # Runs
@@ -562,7 +703,11 @@ class Settings(BaseSettings):
             "(the crash net that catches a run whose flow never got to report "
             "its own terminal status)"
         ),
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     pixi_path: str = Field(
         default="pixi",
@@ -571,7 +716,7 @@ class Settings(BaseSettings):
             "snakemake dry run use in-process. A bare name is resolved via "
             "PATH; a full path bypasses PATH lookup."
         ),
-        json_schema_extra={"scope": "both", "category": "Runs"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Runs"},
     )
     run_max_queue_age: int = Field(
         default=1800,
@@ -579,7 +724,7 @@ class Settings(BaseSettings):
             "Maximum seconds a run may stay QUEUED before the reconcile loop "
             "fails the run with a 'no worker' reason"
         ),
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
     run_max_duration: int = Field(
         default=259200,
@@ -588,7 +733,7 @@ class Settings(BaseSettings):
             "failed: the run's own supervisor stops it locally, the reconcile "
             "loop fails it"
         ),
-        json_schema_extra={"scope": "both", "category": "Runs"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Runs"},
     )
     callback_url_allowed_domains: str = Field(
         default="",
@@ -598,7 +743,7 @@ class Settings(BaseSettings):
             "Callbacks are rejected unless the host matches. "
             "Empty disables callbacks entirely."
         ),
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
 
     @property
@@ -619,33 +764,41 @@ class Settings(BaseSettings):
     store_bucket_endpoint: str | None = Field(
         default=None,
         description="S3 endpoint URL of the shared content store bucket.",
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
     store_bucket_name: str | None = Field(
         default=None,
         description="Name of the shared content store bucket.",
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
     store_bucket_access_key_id: str | None = Field(
         default=None,
         description="Access key id for the shared content store bucket.",
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
     store_bucket_secret_access_key: str | None = Field(
         default=None,
         description="Secret access key for the shared content store bucket.",
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
     store_bucket_region: str = Field(
         default="garage",
         description="Signing region of the shared content store bucket.",
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     store_presign_seconds: int = Field(
         default=3600,
         ge=60,
         description="Lifetime in seconds of presigned bucket URLs.",
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     store_part_size: int = Field(
         default=5 * 1024**3,
@@ -655,18 +808,22 @@ class Settings(BaseSettings):
             "store keeps blobs above it as chunks of this size. The default "
             "is the AWS single-PUT limit, Garage accepts larger values."
         ),
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
     run_token_grace: int = Field(
         default=3600,
         ge=0,
         description=("Seconds a run bearer token stays valid after its run finishes."),
-        json_schema_extra={"scope": "server", "category": "Runs"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
     store_upstream: str | None = Field(
         default=None,
         description="Retired, renamed to UPSTREAM_URL.",
-        json_schema_extra={"scope": "both", "renamed_to": "upstream_url"},
+        json_schema_extra={
+            "scope": "both",
+            "editable": "live",
+            "renamed_to": "upstream_url",
+        },
     )
 
     @property
@@ -713,7 +870,7 @@ class Settings(BaseSettings):
             "Path to a YAML file declaring compute backends. Defaults to "
             "backends.yaml under data_dir."
         ),
-        json_schema_extra={"scope": "both", "category": "Runs"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Runs"},
     )
 
     @property
@@ -733,7 +890,11 @@ class Settings(BaseSettings):
             "'microvm' runs each in an ephemeral microVM. Local mode always "
             "resolves to 'unsafe-process' (see resolved_exec_runtime)."
         ),
-        json_schema_extra={"scope": "server", "category": "Execution"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Execution",
+        },
     )
     exec_host_url: str | None = Field(
         default=None,
@@ -741,7 +902,11 @@ class Settings(BaseSettings):
             "Base URL of the exec host that runs jobs and tool calls. "
             "Required in server mode when EXEC_RUNTIME is not 'disabled'."
         ),
-        json_schema_extra={"scope": "server", "category": "Execution"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Execution",
+        },
     )
     exec_host_secret: str | None = Field(
         default=None,
@@ -749,7 +914,11 @@ class Settings(BaseSettings):
             "Bearer secret the exec host requires; shared with it. "
             "Required whenever EXEC_HOST_URL is set."
         ),
-        json_schema_extra={"scope": "server", "category": "Execution"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Execution",
+        },
     )
 
     @property
@@ -768,7 +937,7 @@ class Settings(BaseSettings):
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_llm_base_url: str = Field(
         default="https://openrouter.ai/api/v1",
@@ -777,39 +946,39 @@ class Settings(BaseSettings):
             "reaches every provider through one key. "
             "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
         ),
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_turn_timeout: int = Field(
         default_factory=_limit_default("agent_turn_timeout"),
         description="Wall clock limit in seconds for one agent turn.",
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_exec_timeout: int = Field(
         default_factory=_limit_default("agent_exec_timeout"),
         description="Wall clock limit in seconds for one execution tool call.",
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_exec_output_cap: int = Field(
         default_factory=_limit_default("agent_exec_output_cap"),
         description="Max bytes of combined stdout/stderr kept per execution call.",
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_exec_python: str = Field(
         default="python3",
         description="Interpreter used for the run_python tool.",
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_dryrun_timeout: int = Field(
         default=300,
         ge=1,
         description="Wall clock limit in seconds for one snakemake dry-run call.",
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_tool_call_budget: int = Field(
         default_factory=_limit_default("agent_tool_call_budget"),
         ge=1,
         description="Max tool calls in one agent turn.",
-        json_schema_extra={"scope": "both", "category": "Agent"},
+        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
     )
     agent_subagent_models: dict[str, str] = Field(
         default_factory=dict,
@@ -818,13 +987,17 @@ class Settings(BaseSettings):
             "model instead of the turn's; each id must be in the model catalogue. "
             "Checked at boot."
         ),
-        json_schema_extra={"scope": "server", "category": "Agent"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Agent"},
     )
     # Redis
     redis_url: str | None = Field(
         default=None,
         description="Redis connection URL for caching (optional)",
-        json_schema_extra={"scope": "server", "category": "Redis"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Redis",
+        },
     )
     chart_cache_ttl: int = Field(
         default=86400,
@@ -833,6 +1006,7 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Redis",
             "depends_on": "redis_url",
         },
@@ -842,17 +1016,29 @@ class Settings(BaseSettings):
     ratelimit_enabled: bool = Field(
         default=True,
         description="Enable per route rate limiting.",
-        json_schema_extra={"scope": "server", "category": "Rate limiting"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Rate limiting",
+        },
     )
     ratelimit_default: str = Field(
         default="120/minute",
         description="Default per key rate limit applied to all routes",
-        json_schema_extra={"scope": "server", "category": "Rate limiting"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Rate limiting",
+        },
     )
     ratelimit_login: str = Field(
         default="5/minute;20/hour",
         description="Rate limit for the auth routes (setup, register, login).",
-        json_schema_extra={"scope": "server", "category": "Rate limiting"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Rate limiting",
+        },
     )
     ratelimit_expensive: str = Field(
         default="60/minute;600/hour",
@@ -860,7 +1046,11 @@ class Settings(BaseSettings):
             "Rate limit for the app's expensive synchronous routes "
             "(network export, statistics and chart renders)."
         ),
-        json_schema_extra={"scope": "server", "category": "Rate limiting"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Rate limiting",
+        },
     )
     trust_cloudflare_ip: bool = Field(
         default=False,
@@ -868,20 +1058,25 @@ class Settings(BaseSettings):
             "Trust the CF-Connecting-IP header as the client IP for rate limiting. "
             "Only enable when the app sits behind a Cloudflare tunnel."
         ),
-        json_schema_extra={"scope": "server", "category": "Rate limiting"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Rate limiting",
+        },
     )
 
     # Email
     smtp_host: str | None = Field(
         default=None,
         description="SMTP server hostname (enables email notifications when set)",
-        json_schema_extra={"scope": "server", "category": "Email"},
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Email"},
     )
     smtp_port: int = Field(
         default=587,
         description="SMTP server port",
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -891,6 +1086,7 @@ class Settings(BaseSettings):
         description="SMTP authentication username",
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -900,6 +1096,7 @@ class Settings(BaseSettings):
         description="SMTP authentication password",
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -909,6 +1106,7 @@ class Settings(BaseSettings):
         description="Use TLS/STARTTLS for SMTP connection",
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -918,6 +1116,7 @@ class Settings(BaseSettings):
         description="Sender email address for notifications",
         json_schema_extra={
             "scope": "server",
+            "editable": "live",
             "category": "Email",
             "depends_on": "smtp_host",
         },
@@ -937,7 +1136,11 @@ class Settings(BaseSettings):
             "refuses the flag everywhere: no implicit viewer, no listing, and "
             "responses report it false even where the row still carries it."
         ),
-        json_schema_extra={"scope": "server", "category": "Sharing"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Sharing",
+        },
     )
     sharing_member_lookup_enabled: bool = Field(
         default=True,
@@ -946,14 +1149,18 @@ class Settings(BaseSettings):
             "to add as a member. Off restricts a search to an exact username or "
             "email match."
         ),
-        json_schema_extra={"scope": "server", "category": "Sharing"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "live",
+            "category": "Sharing",
+        },
     )
 
     # Billing
     billing_currency: str = Field(
         default="EUR",
         description="Currency code the usage ledger and its prices are denominated in.",
-        json_schema_extra={"scope": "both", "category": "Billing"},
+        json_schema_extra={"scope": "both", "category": "Billing", "editable": "live"},
     )
     billing_llm_prices: dict[str, LlmPrice] = Field(
         default_factory=dict,
@@ -962,7 +1169,7 @@ class Settings(BaseSettings):
             'tokens: {"model-id": {"input": 3, "output": 15, "cache_read": 0.3, '
             '"cache_write": 3.75}}. A model without an entry is metered at zero.'
         ),
-        json_schema_extra={"scope": "both", "category": "Billing"},
+        json_schema_extra={"scope": "both", "category": "Billing", "editable": "live"},
     )
     billing_exec_cpu_hour_rate: float = Field(
         default=0,
@@ -971,7 +1178,7 @@ class Settings(BaseSettings):
             "Price of one exec-host cpu-hour in the billing currency, for run VMs, "
             "tool calls and dry runs alike."
         ),
-        json_schema_extra={"scope": "both", "category": "Billing"},
+        json_schema_extra={"scope": "both", "category": "Billing", "editable": "live"},
     )
     billing_backend_core_hour_rates: dict[str, float] = Field(
         default_factory=dict,
@@ -979,7 +1186,7 @@ class Settings(BaseSettings):
             "Price of one core-hour per compute backend name, as JSON, in the "
             "billing currency. A backend without an entry is metered at zero."
         ),
-        json_schema_extra={"scope": "both", "category": "Billing"},
+        json_schema_extra={"scope": "both", "category": "Billing", "editable": "live"},
     )
 
     billing_enabled: bool = Field(
@@ -988,7 +1195,11 @@ class Settings(BaseSettings):
             "Gate turns and run dispatch on each user's wallet balance, and top "
             "wallets up monthly. Off leaves usage metered but never refused."
         ),
-        json_schema_extra={"scope": "server", "category": "Billing"},
+        json_schema_extra={
+            "scope": "server",
+            "category": "Billing",
+            "editable": "live",
+        },
     )
     billing_default_monthly_credit: float | None = Field(
         default=None,
@@ -997,7 +1208,11 @@ class Settings(BaseSettings):
             "Monthly credit in the billing currency that seeds each new wallet. "
             "Unset gives new wallets no monthly credit."
         ),
-        json_schema_extra={"scope": "server", "category": "Billing"},
+        json_schema_extra={
+            "scope": "server",
+            "category": "Billing",
+            "editable": "live",
+        },
     )
 
     @model_validator(mode="after")
@@ -1148,6 +1363,22 @@ def _field_scopes() -> dict[str, Scope]:
 FIELD_SCOPES: Mapping[str, Scope] = MappingProxyType(_field_scopes())
 
 
+def _field_editable() -> dict[str, Editable]:
+    """Collect each field's editable class, rejecting fields without one."""
+    classes: dict[str, Editable] = {}
+    for name, field in Settings.model_fields.items():
+        extra = field.json_schema_extra
+        editable = extra.get("editable") if isinstance(extra, dict) else None
+        if editable not in EDITABLE_CLASSES:
+            msg = f"Settings.{name} has no valid editable marker, got {editable!r}"
+            raise RuntimeError(msg)
+        classes[name] = editable
+    return classes
+
+
+FIELD_EDITABLE: Mapping[str, Editable] = MappingProxyType(_field_editable())
+
+
 def out_of_scope_fields(mode: Literal["local", "server"]) -> frozenset[str]:
     """Fields that must not be set explicitly under this mode."""
     return frozenset(
@@ -1156,30 +1387,180 @@ def out_of_scope_fields(mode: Literal["local", "server"]) -> frozenset[str]:
 
 
 _installed: Settings | None = None
+# Fields set explicitly by the environment or a test override, which pin them.
+_base: dict[str, Any] = {}
+_overrides: dict[str, Any] = {}
+_boot_restart: dict[str, Any] = {}
 
 
 def current() -> Settings:
     """The installed settings, built from the environment on first use."""
-    global _installed  # noqa: PLW0603
     if _installed is None:
-        _installed = Settings()
-    return _installed
+        boot_base()
+    return cast("Settings", _installed)
+
+
+def _explicit(instance: Settings) -> dict[str, Any]:
+    return {name: getattr(instance, name) for name in instance.model_fields_set}
 
 
 def install(instance: Settings) -> None:
-    """Make this instance the process-wide settings."""
-    global _installed  # noqa: PLW0603
+    """Make this instance the process-wide settings, pinning its explicit fields."""
+    global _installed, _base, _overrides, _boot_restart  # noqa: PLW0603
     _installed = instance
+    _base = _explicit(instance)
+    _overrides = {}
+    _boot_restart = {}
+
+
+def boot_base() -> Settings:
+    """Build the settings from process env and `.env` and install them."""
+    instance = Settings()
+    install(instance)
+    return instance
+
+
+def _base_mode(base: Mapping[str, Any]) -> Literal["local", "server"]:
+    default = Settings.model_fields["mode"].get_default()
+    return cast("Literal['local', 'server']", base.get("mode", default))
+
+
+def _filter_overrides(
+    overrides: Mapping[str, Any], base: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The overrides that may apply, warning for each dropped one."""
+    out_of_scope = out_of_scope_fields(_base_mode(base))
+    applied: dict[str, Any] = {}
+    for name, value in overrides.items():
+        if name not in FIELD_EDITABLE:
+            reason = "unknown setting"
+        elif FIELD_EDITABLE[name] == "boot":
+            reason = "a boot setting, set it in the environment"
+        elif name in base:
+            reason = "pinned by the environment"
+        elif name in out_of_scope:
+            reason = f"not valid in {_base_mode(base)} mode"
+        else:
+            applied[name] = value
+            continue
+        logger.warning("Ignoring stored override %s: %s", name, reason)
+    return applied
+
+
+def _build_with(
+    overrides: Mapping[str, Any],
+    base: Mapping[str, Any],
+    *,
+    at_boot: bool,
+) -> tuple[Settings, dict[str, Any]]:
+    """Build over `base`, or over `base` alone when the overrides do not validate.
+
+    Returns the model and the overrides it holds. Without overrides an invalid
+    base raises.
+    """
+    applied = _filter_overrides(overrides, base)
+    effective = dict(applied)
+    if not at_boot:
+        for name in applied:
+            if FIELD_EDITABLE[name] == "restart":
+                effective.pop(name)
+        effective |= {k: v for k, v in _boot_restart.items() if k not in base}
+    if not effective:
+        return Settings(**base), applied
+    try:
+        return Settings(**{**effective, **base}), applied
+    except ValidationError as exc:
+        logger.error("Stored settings overrides do not validate: %s", exc)  # noqa: TRY400
+        raise _OverridesInvalidError from exc
+
+
+class _OverridesInvalidError(Exception):
+    """The stored overrides do not validate over the base."""
+
+
+def install_layered(overrides: Mapping[str, Any], *, at_boot: bool) -> Settings:
+    """Build defaults, then the overrides that may apply, then the base, and
+    install the result.
+
+    Unknown, `boot`, pinned and out-of-scope overrides are dropped with a warning.
+    On a rebuild (`at_boot=False`) `restart` fields keep the values the process
+    started with. An override set that fails validation falls back to the base at
+    boot and leaves the installed model in place on a rebuild.
+    """
+    global _installed, _overrides, _boot_restart  # noqa: PLW0603
+    try:
+        instance, applied = _build_with(overrides, _base, at_boot=at_boot)
+    except _OverridesInvalidError:
+        if not at_boot:
+            return current()
+        instance, applied = Settings(**_base), {}
+    _installed = instance
+    _overrides = applied
+    if at_boot:
+        _boot_restart = {
+            k: v for k, v in applied.items() if FIELD_EDITABLE[k] == "restart"
+        }
+    return instance
 
 
 def install_overrides(**overrides: object) -> Settings:
-    """Install a Settings that keeps the explicit fields of the installed one
-    and applies the overrides. A validation error propagates."""
-    cur = current()
-    explicit = {name: getattr(cur, name) for name in cur.model_fields_set}
-    instance = Settings(**(explicit | overrides))
-    install(instance)
+    """Pin the overrides on top of the current base and rebuild.
+
+    The kwargs count as set by the environment. A validation error propagates and
+    leaves the installed settings untouched.
+    """
+    global _installed, _base, _overrides  # noqa: PLW0603
+    current()
+    new_base = _base | overrides
+    instance = Settings(**new_base)
+    if _overrides or _boot_restart:
+        try:
+            instance, applied = _build_with(_overrides, new_base, at_boot=False)
+        except _OverridesInvalidError:
+            applied = {}
+        _overrides = applied
+    _base = new_base
+    _installed = instance
     return instance
+
+
+def build_candidate(overrides: Mapping[str, Any]) -> Settings:
+    """Build with every override, `restart` included, and install nothing.
+
+    A `ValidationError` propagates.
+    """
+    return Settings(**(dict(overrides) | _base))
+
+
+def pinned_fields() -> frozenset[str]:
+    """The fields the environment sets, whose overrides are ignored."""
+    return frozenset(k for k in _base if FIELD_EDITABLE.get(k) != "boot")
+
+
+def field_source(name: str) -> Literal["default", "env", "override"]:
+    """Where the field's effective value comes from."""
+    current()
+    if name in _base:
+        return "env"
+    if name in _overrides:
+        return "override"
+    return "default"
+
+
+def field_default(name: str, mode: str) -> Any:
+    """The field's default under this mode, so per-mode limits resolve."""
+    return Settings.model_fields[name].get_default(
+        call_default_factory=True, validated_data={"mode": mode}
+    )
+
+
+def configured_value(name: str) -> Any:
+    """The value stored or in force. It differs from the installed one only for a
+    `restart` override written after boot."""
+    current()
+    if name in _overrides:
+        return _overrides[name]
+    return getattr(current(), name)
 
 
 class _SettingsProxy:

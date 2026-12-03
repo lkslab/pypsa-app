@@ -26,6 +26,7 @@ from pypsa_app.backend.observability.health import (
     healthy,
     unhealthy,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.execution.local import (
     LocalExecutorProbe,
     build_local_exec,
@@ -154,8 +155,14 @@ async def _stop_liveness(task: asyncio.Task[None]) -> None:
         )
 
 
+async def _stop_settings_watch(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
 async def _abort_boot(app: FastAPI, heartbeat_task: asyncio.Task[None]) -> None:
     """Undo what a failed boot started: worker, heartbeat, its row."""
+    await _stop_settings_watch(app.state.settings_watch)
     await _stop_worker(app)
     await _stop_liveness(heartbeat_task)
     await app.state.session_log.aclose()
@@ -316,6 +323,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         worker = build_worker(app)
         app.state.worker = worker
         heartbeat_task = _start_liveness(sorted(worker.capped) if worker else ())
+        app.state.settings_watch = asyncio.create_task(runtime_settings.watch(nudge))
         try:
             await _sync_backends()
             await _sync_agent_models()
@@ -340,6 +348,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
             raise
 
         logger.info("Shutting down PyPSA Web App API")
+        await _stop_settings_watch(app.state.settings_watch)
         await _stop_worker(app)
         await _stop_liveness(heartbeat_task)
         await app.state.session_log.aclose()

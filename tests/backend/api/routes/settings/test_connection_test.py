@@ -166,8 +166,8 @@ def test_connection_test_has_no_side_effects(
     endpoint.models = TWO_MODELS
     with new_session() as db:
         before = (
-            runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL),
-            runtime_settings.get_value(db, runtime_settings.KEY_API_KEY),
+            runtime_settings.load_overrides(db).get("agent_llm_base_url"),
+            runtime_settings.load_overrides(db).get("agent_llm_api_key"),
         )
 
     _test(local_app, base_url=endpoint.url, api_key="sk-new")
@@ -175,8 +175,8 @@ def test_connection_test_has_no_side_effects(
     with new_session() as db:
         assert db.query(AgentModel).count() == 0
         assert (
-            runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL),
-            runtime_settings.get_value(db, runtime_settings.KEY_API_KEY),
+            runtime_settings.load_overrides(db).get("agent_llm_base_url"),
+            runtime_settings.load_overrides(db).get("agent_llm_api_key"),
         ) == before
 
 
@@ -309,14 +309,14 @@ def test_put_with_a_new_key_and_no_starred_model_does_not_probe(
 
 
 def test_put_with_a_new_base_url_and_key_wipes_rows_and_does_not_probe(
-    env_app: TestClient, endpoint: FakeEndpoint
+    local_app: TestClient, endpoint: FakeEndpoint
 ) -> None:
     with new_session() as db:
         seed_agent_models(db, "gone", default="gone")
     endpoint.models = []
     calls = endpoint.calls
 
-    res = env_app.put(
+    res = local_app.put(
         f"{API}/settings/agent-llm",
         json={"base_url": endpoint.other_url, "api_key": "sk-new"},
     )
