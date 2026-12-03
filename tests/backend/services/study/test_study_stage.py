@@ -201,7 +201,7 @@ def test_study_stage_takes_the_profile_it_is_given(db: Session) -> None:
 
 
 def test_build_turn_request_carries_the_stage_and_the_specs_block(db: Session) -> None:
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
     seed_agent_models(db, "default-model")
     _, _, session = _session(db)
     _study(db, session, GOOD_SPECS)
@@ -216,7 +216,7 @@ def test_build_turn_request_carries_the_stage_and_the_specs_block(db: Session) -
 
 
 async def test_a_study_session_walks_through_its_stages(db: Session) -> None:
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
     seed_agent_models(db, "default-model")
     _, _, session = _session(db)
     study = _study(db, session)
@@ -282,7 +282,7 @@ def turn_input_specs(db: Session, session: AgentSession) -> str:
 
 
 def _turn_for(db: Session, workflow_url: str | None) -> TurnInput:
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
     seed_agent_models(db, "default-model")
     _, project, session = _session(db, workflow_url)
     if workflow_url is not None:

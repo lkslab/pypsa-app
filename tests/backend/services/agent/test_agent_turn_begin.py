@@ -30,7 +30,7 @@ from tests.support.users import add_member, add_project, add_user
 
 
 def _ready(db: Session) -> None:
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
     seed_agent_models(db, "m1")
 
 

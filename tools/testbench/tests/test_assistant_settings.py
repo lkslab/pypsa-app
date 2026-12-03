@@ -32,10 +32,10 @@ def test_reads_connection_and_models_with_the_default_first(tmp_path: Path) -> N
         "INSERT INTO user_settings VALUES ('u1', 'agent_llm_api_key', 'user-key')"
     )
     con.execute(
-        "INSERT INTO runtime_settings VALUES ('agent_llm_base_url', 'http://llm/v1')"
+        "INSERT INTO runtime_settings VALUES ('agent_llm_base_url', '\"http://llm/v1\"')"
     )
     con.execute(
-        "INSERT INTO runtime_settings VALUES ('agent_llm_api_key', 'instance-key')"
+        "INSERT INTO runtime_settings VALUES ('agent_llm_api_key', '\"instance-key\"')"
     )
     con.execute("INSERT INTO agent_models VALUES ('cheap', 0)")
     con.execute("INSERT INTO agent_models VALUES ('main', 1)")
@@ -54,7 +54,7 @@ def test_returns_none_without_a_db_a_key_or_models(tmp_path: Path) -> None:
     assert read_assistant_settings(tmp_path / "nowhere") is None
     con = _app_db(tmp_path)
     con.execute(
-        "INSERT INTO runtime_settings VALUES ('agent_llm_base_url', 'http://llm')"
+        "INSERT INTO runtime_settings VALUES ('agent_llm_base_url', '\"http://llm\"')"
     )
     con.commit()
     con.close()

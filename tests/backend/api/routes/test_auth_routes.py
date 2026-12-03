@@ -25,10 +25,6 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.accounts.password_login import (
-    password_login_enabled,
-    set_password_login_override,
-)
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
 from tests.support.settings import settings_override
 from tests.support.worker import IdleWorker
@@ -823,45 +819,33 @@ def test_password_login_disabled_under_oidc_only(
     assert res.json()["auth"]["password_login_enabled"] is False
 
 
-def test_set_password_login_override_writes_and_deletes_the_row(
-    build_app: Callable[..., FastAPI],
-) -> None:
-    build_app(**_OIDC, oidc_only=True)
-    key = runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE
-    with new_session() as db:
-        assert password_login_enabled(db) is False
-
-        set_password_login_override(db, enabled=True)
-        assert runtime_settings.get_value(db, key) == "true"
-        assert password_login_enabled(db) is True
-
-        set_password_login_override(db, enabled=False)
-        assert runtime_settings.get_value(db, key) is None
-        assert password_login_enabled(db) is False
-
-
-def test_password_login_enabled_ignores_override_without_oidc_only(
-    build_app: Callable[..., FastAPI],
-) -> None:
-    build_app(oidc_only=False)
-    with new_session() as db:
-        assert password_login_enabled(db) is True
-        set_password_login_override(db, enabled=False)
-        assert password_login_enabled(db) is True
-
-
-def test_password_login_override_reenables_it(
+def test_password_login_reenabled_by_turning_oidc_only_off(
     build_app: Callable[..., FastAPI],
 ) -> None:
     app = build_app(**_OIDC, oidc_only=True)
-    with new_session() as db:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
-        )
+    settings_override(oidc_only=False)
 
     res = TestClient(app).get("/version/")
 
     assert res.json()["auth"]["password_login_enabled"] is True
+
+
+def test_written_oidc_only_refuses_password_routes_and_false_restores(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app(**_OIDC)
+    client = TestClient(app)
+    login = {"identifier": "nobody", "password": GOOD_PASSWORD}
+
+    with new_session() as db:
+        runtime_settings.write(db, {"oidc_only": True}, actor="test")
+    assert client.get("/version/").json()["auth"]["password_login_enabled"] is False
+    assert client.post("/auth/login", json=login).status_code == 403
+
+    with new_session() as db:
+        runtime_settings.write(db, {"oidc_only": False}, actor="test")
+    assert client.get("/version/").json()["auth"]["password_login_enabled"] is True
+    assert client.post("/auth/login", json=login).status_code != 403
 
 
 def test_setup_not_required_under_oidc_only_with_no_users(
@@ -923,20 +907,14 @@ def test_password_change_403s_under_oidc_only(
 ) -> None:
     """Password login enabled at login time, then turned off before the change."""
     app = build_app(**_OIDC, oidc_only=True)
-    with new_session() as db:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
-        )
+    settings_override(oidc_only=False)
     _seed_user("alice", email="alice@example.com")
 
     with TestClient(app) as client:
         client.post(
             "/auth/login", json={"identifier": "alice", "password": GOOD_PASSWORD}
         )
-        with new_session() as db:
-            runtime_settings.set_value(
-                db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, None
-            )
+        settings_override(oidc_only=True)
         res = client.put(
             "/auth/password",
             json={
@@ -952,10 +930,7 @@ def test_override_reenables_the_password_routes(
     build_app: Callable[..., FastAPI],
 ) -> None:
     app = build_app(**_OIDC, oidc_only=True)
-    with new_session() as db:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
-        )
+    settings_override(oidc_only=False)
 
     res = TestClient(app).post(
         "/auth/setup",
@@ -974,10 +949,7 @@ def test_logout_and_me_untouched_under_oidc_only(
 ) -> None:
     """Logout and /me stay reachable even though password login is off."""
     app = build_app(**_OIDC, oidc_only=True)
-    with new_session() as db:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
-        )
+    settings_override(oidc_only=False)
     _seed_user("alice", email="alice@example.com")
 
     with TestClient(app) as client:
@@ -986,10 +958,7 @@ def test_logout_and_me_untouched_under_oidc_only(
         )
         assert login.status_code == 200
 
-        with new_session() as db:
-            runtime_settings.set_value(
-                db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, None
-            )
+        settings_override(oidc_only=True)
 
         assert client.get("/auth/me").status_code == 200
         assert client.post("/auth/logout").status_code == 204

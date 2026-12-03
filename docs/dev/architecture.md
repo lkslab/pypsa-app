@@ -186,6 +186,7 @@ Each line is the first paragraph of a `tests/structure` module's docstring.
 - `tests/structure/test_recordstats_door.py`: The `recordstats` door: export lists agree and importing it stays light.
 - `tests/structure/test_recordstats_standalone.py`: The recordstats suite runs without the app, so the package stays extractable.
 - `tests/structure/test_route_thinness.py`: Routes hold no ORM or session work, checked by the rules `sqlalchemy-import`, `session-call`, `schema-call` and `response-model`.
+- `tests/structure/test_settings_classes.py`: Every setting carries an `editable` class marker.
 - `tests/structure/test_test_imports.py`: No test module imports another test module or a conftest.
 - `tests/structure/test_testbench_routes.py`: Every app route `tools/testbench` calls is served by the app.
 - `tests/structure/test_vm_boundary.py`: The microVM package rule, checked with `ast` over the source tree.
@@ -216,7 +217,7 @@ PyPSA App
 - `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `process_state.py`: Process-wide singletons as explicit holders, built on first use.
-- `settings.py`: Application configuration using environment variables
+- `settings.py`: Application configuration.
 - `spa.py`: Serving the built frontend, its assets and the SPA fallback.
 
 ### src/pypsa_app/backend/agent
@@ -402,7 +403,7 @@ Backend services, one package per domain.
 - `models.py`: The model registry as the API serves it.
 - `monitor_subjects.py`: The read other service domains use to mark monitored subjects, by subject id.
 - `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
-- `runtime_settings.py`: Generic global key-value settings store.
+- `runtime_settings.py`: The settings write service and the per-field view.
 - `version.py`: The bootstrap payload the frontend branches on.
 
 ### src/pypsa_app/backend/services/access
@@ -428,7 +429,7 @@ Accounts: authentication, user management and account emails.
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
 - `oidc_login.py`: The OIDC login as a service: begin at the IdP, complete into an active user.
-- `password_login.py`: Whether password login is offered, an auth decision over the runtime store.
+- `password_login.py`: Whether password login is offered, an auth decision over the settings.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent

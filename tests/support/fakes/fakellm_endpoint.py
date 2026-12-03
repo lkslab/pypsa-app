@@ -36,6 +36,6 @@ class FakeEndpoint:
 def make_fakellm_ready(base_url: str) -> None:
     """Store a connection to ``base_url`` and `MODEL_ID` as the one allowed model."""
     with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, base_url)
-        runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+        runtime_settings.write(db, {"agent_llm_base_url": base_url}, actor="test")
+        runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
         seed_agent_models(db, MODEL_ID)

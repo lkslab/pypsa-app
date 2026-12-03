@@ -15,6 +15,7 @@ import pytest
 
 from pypsa_app.backend.settings import (
     DERIVED_DATABASE_URL,
+    FIELD_EDITABLE,
     FIELD_SCOPES,
     Settings,
 )
@@ -132,13 +133,26 @@ def test_docs_mode_column_matches_field_scopes() -> None:
     rows = {}
     for line in generate_docs().splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("| `") and len(cells) == 4:
+        if line.startswith("| `") and len(cells) == 5:
             rows[cells[0].strip("`")] = cells[3]
     for name, scope in FIELD_SCOPES.items():
         if _retired(name):
             assert name.upper() not in rows
             continue
         assert rows.get(name.upper()) == scope, name
+
+
+def test_docs_editable_column_matches_field_editable() -> None:
+    rows = {}
+    for line in generate_docs().splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("| `") and len(cells) == 5:
+            rows[cells[0].strip("`")] = cells[4]
+    for name, editable in FIELD_EDITABLE.items():
+        if _retired(name):
+            assert name.upper() not in rows
+            continue
+        assert rows.get(name.upper()) == editable, name
 
 
 def test_committed_docs_match_the_generator() -> None:

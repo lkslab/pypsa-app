@@ -3,6 +3,9 @@
 The poll of the jobs table stays the source of truth, a nudge only ends a worker's
 wait early, so a lost one costs at most one claim interval. Server mode publishes on
 the Redis pub/sub channel ``jobs``, local mode sets an in-process event.
+
+A second signal, ``settings``, tells every process that a setting was written. It is
+separate from the job kinds, so a worker's ``wait`` never consumes it.
 """
 
 import asyncio
@@ -22,6 +25,7 @@ from pypsa_app.backend.settings import current as current_settings
 logger = logging.getLogger(__name__)
 
 CHANNEL = "jobs"
+SETTINGS_CHANNEL = "settings"
 # The session.info key under which an open transaction records its enqueued kinds.
 PENDING_KEY = "jobs_nudge.pending"
 
@@ -44,6 +48,20 @@ class JobNudge(Protocol):
         """
         ...
 
+    def publish_settings(self) -> None:
+        """Tell every process that a setting changed. Thread-safe, never raises."""
+        ...
+
+    async def wait_settings(
+        self,
+        timeout: float,  # noqa: ASYNC109 - the reload interval
+    ) -> bool:
+        """Return True once a settings nudge arrived, False at the timeout.
+
+        A pending nudge is consumed on return.
+        """
+        ...
+
     async def aclose(self) -> None:
         """Release any connections."""
         ...
@@ -56,17 +74,53 @@ class MemoryJobNudge:
         self._lock = threading.Lock()
         self._pending: set[JobKind] = set()
         self._waiter: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None = None
+        self._settings_pending = False
+        self._settings_waiter: (
+            tuple[asyncio.AbstractEventLoop, asyncio.Event] | None
+        ) = None
 
-    def publish(self, kind: JobKind) -> None:
-        with self._lock:
-            self._pending.add(kind)
-            waiter = self._waiter
+    @staticmethod
+    def _wake(waiter: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None) -> None:
         if waiter is None:
             return
         loop, event = waiter
         # The waiter's loop closed; its wait is gone with it.
         with contextlib.suppress(RuntimeError):
             loop.call_soon_threadsafe(event.set)
+
+    def publish(self, kind: JobKind) -> None:
+        with self._lock:
+            self._pending.add(kind)
+            waiter = self._waiter
+        self._wake(waiter)
+
+    def publish_settings(self) -> None:
+        with self._lock:
+            self._settings_pending = True
+            waiter = self._settings_waiter
+        self._wake(waiter)
+
+    async def wait_settings(
+        self,
+        timeout: float,  # noqa: ASYNC109 - the reload interval
+    ) -> bool:
+        loop = asyncio.get_running_loop()
+        event = asyncio.Event()
+        # Register before taking the flag so a publish in between wakes us.
+        with self._lock:
+            self._settings_waiter = (loop, event)
+            arrived, self._settings_pending = self._settings_pending, False
+        try:
+            if not arrived:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(event.wait(), timeout)
+                with self._lock:
+                    arrived, self._settings_pending = self._settings_pending, False
+            return arrived
+        finally:
+            with self._lock:
+                if self._settings_waiter == (loop, event):
+                    self._settings_waiter = None
 
     async def wait(
         self,
@@ -101,10 +155,11 @@ class MemoryJobNudge:
 
 
 class RedisJobNudge:
-    """Publishes on the ``jobs`` channel, a lazily started listener feeds ``wait``.
+    """Publishes on the ``jobs`` and ``settings`` channels, a lazily started listener
+    feeds ``wait`` and ``wait_settings``.
 
-    The api only publishes and never subscribes. A dropped subscription is logged once
-    per outage and the listener ends, the next ``wait`` starts a fresh one.
+    A dropped subscription is logged once per outage and the listener ends, the next
+    wait starts a fresh one.
     """
 
     def __init__(self, url: str) -> None:
@@ -113,28 +168,38 @@ class RedisJobNudge:
         self._client: Any = aioredis.Redis.from_url(url, decode_responses=True)
         self._inner = MemoryJobNudge()
         self._listener: asyncio.Task[None] | None = None
-        self._publish_failing = False
+        self._publish_failing: set[str] = set()
         self._listen_failing = False
 
-    def publish(self, kind: JobKind) -> None:
+    def _publish(self, channel: str, data: str, what: str, fallback: str) -> None:
         try:
-            self._publisher.publish(CHANNEL, kind)
+            self._publisher.publish(channel, data)
         except Exception:
-            if not self._publish_failing:
-                self._publish_failing = True
+            if channel not in self._publish_failing:
+                self._publish_failing.add(channel)
                 logger.warning(
-                    "Publishing a job nudge failed, workers fall back to the poll",
-                    exc_info=True,
+                    "Publishing %s failed, %s", what, fallback, exc_info=True
                 )
             return
-        if self._publish_failing:
-            self._publish_failing = False
-            logger.info("Publishing job nudges works again")
+        if channel in self._publish_failing:
+            self._publish_failing.discard(channel)
+            logger.info("Publishing %ss works again", what)
+
+    def publish(self, kind: JobKind) -> None:
+        self._publish(CHANNEL, kind, "a job nudge", "workers fall back to the poll")
+
+    def publish_settings(self) -> None:
+        self._publish(
+            SETTINGS_CHANNEL,
+            "reload",
+            "a settings nudge",
+            "processes fall back to the periodic reload",
+        )
 
     async def _listen(self) -> None:
         pubsub = self._client.pubsub()
         try:
-            await pubsub.subscribe(CHANNEL)
+            await pubsub.subscribe(CHANNEL, SETTINGS_CHANNEL)
             if self._listen_failing:
                 self._listen_failing = False
                 logger.info("Job nudge subscription restored")
@@ -142,7 +207,11 @@ class RedisJobNudge:
                 message = await pubsub.get_message(
                     ignore_subscribe_messages=True, timeout=1.0
                 )
-                if message is not None and message.get("data") in JOB_KINDS:
+                if message is None:
+                    continue
+                if message.get("channel") == SETTINGS_CHANNEL:
+                    self._inner.publish_settings()
+                elif message.get("data") in JOB_KINDS:
                     self._inner.publish(message["data"])
         except asyncio.CancelledError:
             raise
@@ -162,9 +231,19 @@ class RedisJobNudge:
         timeout: float,  # noqa: ASYNC109 - the poll interval
         kinds: Collection[JobKind],
     ) -> None:
+        self._ensure_listener()
+        await self._inner.wait(timeout, kinds)
+
+    async def wait_settings(
+        self,
+        timeout: float,  # noqa: ASYNC109 - the reload interval
+    ) -> bool:
+        self._ensure_listener()
+        return await self._inner.wait_settings(timeout)
+
+    def _ensure_listener(self) -> None:
         if self._listener is None or self._listener.done():
             self._listener = asyncio.create_task(self._listen())
-        await self._inner.wait(timeout, kinds)
 
     async def aclose(self) -> None:
         if self._listener is not None:

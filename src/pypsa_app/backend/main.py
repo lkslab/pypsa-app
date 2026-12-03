@@ -3,11 +3,13 @@
 `create_app` builds a fresh app per call, so tests construct the real wiring.
 """
 
+import logging
 from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from pypsa_app.backend import boot, spa
@@ -33,11 +35,20 @@ from pypsa_app.backend.api.routes import (
     version,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.session_log import build_session_log
-from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
+from pypsa_app.backend.settings import (
+    API_V1_PREFIX,
+    Settings,
+    current,
+    install,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
@@ -137,6 +148,22 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
         return JSONResponse(report, status_code=status_code)
 
 
+def _install_stored_overrides() -> None:
+    """Layer the stored overrides over the environment.
+
+    A database that cannot be reached yet leaves the environment-only settings, the
+    lifespan's own database step reports it.
+    """
+    try:
+        with new_session() as db:
+            runtime_settings.reload(db, at_boot=True)
+    except (SQLAlchemyError, OSError):
+        logger.warning(
+            "Stored settings not read at boot, using the environment only",
+            exc_info=True,
+        )
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -148,6 +175,10 @@ def create_app(
     """
     if settings is not None:
         install(settings)
+    else:
+        # Before CORS and the rate limiter read their fields.
+        current()
+        _install_stored_overrides()
     settings = current()
     bootstrap(settings)
 

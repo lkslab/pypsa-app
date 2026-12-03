@@ -39,7 +39,7 @@ def get_agent_llm_settings(
 def update_agent_llm_settings(
     body: AgentLLMSettingsUpdate,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
+    admin: Annotated[User, Depends(require_admin)],
 ) -> AgentLLMSaveResponse:
     """Set or clear each override. A null field clears it back to env.
 
@@ -47,7 +47,7 @@ def update_agent_llm_settings(
     ever describes one provider. A failing connection test never refuses the
     save.
     """
-    return llm.save_llm_settings(db, body)
+    return llm.save_llm_settings(db, body, actor=str(admin.id))
 
 
 @router.post("/agent-llm/test")

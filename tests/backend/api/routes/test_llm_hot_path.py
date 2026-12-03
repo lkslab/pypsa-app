@@ -11,7 +11,6 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.models import AgentMessage
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.support.agent import capture_opened_turns, networks_payload, seed_turn
@@ -49,7 +48,6 @@ def client(app: FastAPI) -> TestClient:
 def test_the_hot_path_runs_off_rows_with_http_forbidden(
     client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "m1", "m2")
     opened = capture_opened_turns(monkeypatch)
     project = add_project(db, admin_user(db))
@@ -83,7 +81,6 @@ def test_the_hot_path_runs_off_rows_with_http_forbidden(
 def test_without_rows_the_assistant_is_unconfigured_and_the_claim_503s(
     client: TestClient, db: Session
 ) -> None:
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
 
     assert client.get(VERSION_PATH).json()["agent"] == "unconfigured"
 

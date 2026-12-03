@@ -14,6 +14,7 @@ from pypsa_app.backend.services.llm import catalogue
 from tests.backend.api.routes.settings.helpers import API
 from tests.support.agent_llm import seed_agent_models
 from tests.support.fakes.fakellm_endpoint import FakeEndpoint
+from tests.support.settings import settings_override
 from tests.support.users import add_user, anonymous, authenticate_as
 
 
@@ -116,7 +117,7 @@ def test_put_api_key_persists_and_survives_new_session(
     assert body["has_api_key"] is True
     assert body["configured"] is True
     with new_session() as db:
-        stored = runtime_settings.get_value(db, runtime_settings.KEY_API_KEY)
+        stored = runtime_settings.load_overrides(db).get("agent_llm_api_key")
         assert stored == "sk-secret"
 
 
@@ -165,7 +166,7 @@ def test_put_null_clears_override_back_to_env(
     assert body["has_api_key"] is False
     assert body["configured"] is False
     with new_session() as db:
-        assert runtime_settings.get_value(db, runtime_settings.KEY_API_KEY) is None
+        assert runtime_settings.load_overrides(db).get("agent_llm_api_key") is None
 
 
 def test_put_blank_base_url_is_cleared_like_null(
@@ -178,7 +179,20 @@ def test_put_blank_base_url_is_cleared_like_null(
     assert res.status_code == 200, res.text
     assert res.json()["base_url"] == "https://openrouter.ai/api/v1"
     with new_session() as db:
-        assert runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL) is None
+        assert runtime_settings.load_overrides(db).get("agent_llm_base_url") is None
+
+
+def test_put_to_a_pinned_base_url_is_422_naming_the_field(
+    local_app: TestClient,
+) -> None:
+    settings_override(mode="local", agent_llm_base_url="http://pinned.example/v1")
+
+    res = local_app.put(
+        f"{API}/settings/agent-llm", json={"base_url": "http://other.example/v1"}
+    )
+
+    assert res.status_code == 422, res.text
+    assert "agent_llm_base_url" in res.text
 
 
 def test_llm_settings_returns_exactly_the_connection_fields(
@@ -199,7 +213,7 @@ def test_llm_settings_returns_exactly_the_connection_fields(
 
 def test_save_connection_ignores_a_decision_model_key(local_app: TestClient) -> None:
     with new_session() as db:
-        llm.save_connection(db, {"decision_model": "jev-1"})
+        llm.save_connection(db, {"decision_model": "jev-1"}, actor="test")
         stored = {row.key for row in db.query(RuntimeSetting)}
 
     assert not any("decision" in key for key in stored)
@@ -454,11 +468,12 @@ def test_refresh_reprobes_the_current_default_only(
 
 
 def test_base_url_change_wipe_clears_a_stored_refusal_so_the_probe_reruns(
-    env_app: TestClient, endpoint: FakeEndpoint
+    local_app: TestClient, endpoint: FakeEndpoint
 ) -> None:
     endpoint.models = [{"id": "llama3"}]
     endpoint.probes = {"llama3": "no access"}
-    refused = env_app.get(
+    local_app.put(f"{API}/settings/agent-llm", json={"base_url": endpoint.url})
+    refused = local_app.get(
         f"{API}/settings/agent-models", params={"refresh": "true"}
     ).json()
     assert refused["bootstrap_refusal"]["message"] == "no access"
@@ -467,14 +482,14 @@ def test_base_url_change_wipe_clears_a_stored_refusal_so_the_probe_reruns(
     endpoint.models = [{"id": "gpt-x"}]
     endpoint.probes = {}
     calls = endpoint.calls
-    put_res = env_app.put(
+    put_res = local_app.put(
         f"{API}/settings/agent-llm", json={"base_url": endpoint.other_url}
     )
     assert put_res.status_code == 200, put_res.text
     # The save's sync re-bootstraps the wiped table with the one probe.
     assert calls["probes"] == ["gpt-x"]
 
-    body = env_app.get(f"{API}/settings/agent-models").json()
+    body = local_app.get(f"{API}/settings/agent-models").json()
     assert body["bootstrap_refusal"] is None
     models = _by_id(body)
     assert models["gpt-x"]["default"] is True
@@ -691,10 +706,11 @@ def test_starring_an_enabled_but_vanished_model_moves_the_default(
 
 
 def test_base_url_change_clears_models_then_rebootstraps(
-    env_app: TestClient, endpoint: FakeEndpoint
+    local_app: TestClient, endpoint: FakeEndpoint
 ) -> None:
     endpoint.models = [{"id": "llama3"}]
-    env_app.get(
+    local_app.put(f"{API}/settings/agent-llm", json={"base_url": endpoint.url})
+    local_app.get(
         f"{API}/settings/agent-models", params={"refresh": "true"}
     )  # bootstraps llama3 as default
 
@@ -702,7 +718,7 @@ def test_base_url_change_clears_models_then_rebootstraps(
     endpoint.models = [{"id": "gpt-x"}, {"id": "gpt-y"}]
     endpoint.probes = {}
     calls = endpoint.calls
-    put_res = env_app.put(
+    put_res = local_app.put(
         f"{API}/settings/agent-llm", json={"base_url": endpoint.other_url}
     )
     assert put_res.status_code == 200, put_res.text
@@ -710,7 +726,7 @@ def test_base_url_change_clears_models_then_rebootstraps(
     # The save's sync re-bootstraps the wiped table with the one probe.
     assert calls["probes"] == ["gpt-x"]
 
-    res = env_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
     models = _by_id(res.json())
     assert "llama3" not in models
     assert models["gpt-x"]["default"] is True
@@ -720,13 +736,14 @@ def test_base_url_change_clears_models_then_rebootstraps(
 
 
 def test_base_url_change_is_a_single_commit(
-    env_app: TestClient, monkeypatch: pytest.MonkeyPatch, endpoint: FakeEndpoint
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch, endpoint: FakeEndpoint
 ) -> None:
     """The setting write and the curated-model wipe land in one commit, so a
     failure between them (a crash, a lost connection) cannot save the new
     URL while leaving the old provider's rows in place."""
     endpoint.models = [{"id": "llama3"}]
-    env_app.get(
+    local_app.put(f"{API}/settings/agent-llm", json={"base_url": endpoint.url})
+    local_app.get(
         f"{API}/settings/agent-models", params={"refresh": "true"}
     )  # bootstraps llama3 as default
 
@@ -741,7 +758,7 @@ def test_base_url_change_is_a_single_commit(
 
     monkeypatch.setattr(OrmSession, "commit", counting_commit)
     with new_session() as db:
-        llm.save_connection(db, {"base_url": endpoint.other_url})
+        llm.save_connection(db, {"base_url": endpoint.other_url}, actor="test")
 
     assert commits["n"] == 1
 

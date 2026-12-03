@@ -17,6 +17,7 @@ from pypsa_app.backend.infrastructure import check_server_infrastructure
 from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.session_log import build_session_log
 from pypsa_app.backend.services.projects.publish import materialise_all
 from pypsa_app.backend.services.runs.backend_sync import load_configured_backends
@@ -70,9 +71,12 @@ async def serve() -> None:
         ",".join(sorted(worker.capped)),
         settings.worker_caps,
     )
+    watch = asyncio.create_task(runtime_settings.watch(nudge))
     try:
         await worker.run()
     finally:
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)
         heartbeat.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await heartbeat
@@ -93,13 +97,16 @@ async def serve() -> None:
 
 
 def main() -> int:
-    check_server_infrastructure(settings)
     bootstrap(settings)
     if "database_url" not in settings.model_fields_set:
         logger.error("DATABASE_URL is required, the worker has no api to ask")
         return 2
     # The api migrates; a worker that boots first or against another build stops here.
     verify_schema(get_engine())
+    # Stored restart fields must be in before the checks.
+    with new_session() as db:
+        runtime_settings.reload(db, at_boot=True)
+    check_server_infrastructure(settings)
     asyncio.run(serve())
     return 0
 

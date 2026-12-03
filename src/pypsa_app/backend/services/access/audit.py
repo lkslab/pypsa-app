@@ -6,7 +6,7 @@ stream, structured the same way regardless of which route or service emitted it.
 """
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import ComputeBackendRow, Project, User
@@ -56,9 +56,25 @@ def audit_backend_event(
     )
 
 
+def audit_settings_event(
+    event: Literal["settings.set", "settings.unset"],
+    *,
+    actor: str,
+    field: str,
+    editable: str,
+) -> None:
+    """Log one settings change at INFO. The value is never logged, since secrets are
+    stored plain."""
+    logger.info(
+        event,
+        extra={"event": event, "actor": actor, "field": field, "editable": editable},
+    )
+
+
 __all__ = [
     "AUDIT_LOGGER",
     "admin_override",
     "audit_backend_event",
     "audit_event",
+    "audit_settings_event",
 ]

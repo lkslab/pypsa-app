@@ -16,9 +16,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.projects.local import (
     open_network_file as real_open_network_file,
 )
@@ -400,100 +398,142 @@ def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Pa
 @pytest.fixture
 def db_url(tmp_path: Path) -> str:
     """An isolated sqlite database the CLI's own migration step creates."""
-    settings_override(data_dir=str(tmp_path))
-    return f"sqlite:///{tmp_path}/pypsa-app.db"
+    url = f"sqlite:///{tmp_path}/pypsa-app.db"
+    settings_override(mode="server", database_url=url, data_dir=str(tmp_path))
+    return url
 
 
-def _override_row(db_url: str) -> str | None:
-    del db_url  # settings.database_url is already pointed here
-    with new_session() as db:
-        return runtime_settings.get_value(
-            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE
-        )
+def _invoke(*args: str):
+    return CliRunner().invoke(main, ["manage", *args])
 
 
-def test_manage_without_subcommand_prints_group_help():
+def test_manage_without_subcommand_lists_settings_not_password_commands():
     result = CliRunner().invoke(main, ["manage"])
-    assert "enable-password-login" in result.output
-    assert "disable-password-login" in result.output
+
+    assert "settings" in result.output
+    assert "enable-password-login" not in result.output
+    assert "disable-password-login" not in result.output
 
 
-def test_manage_migrates_then_verifies(cli):
+def test_manage_migrates_then_verifies(cli, db_url: str):
     order = _migrate_verify_order(cli.calls)
 
-    cli("manage", "enable-password-login")
+    cli("manage", "settings", "list")
 
     assert [name for name, *_ in order.mock_calls] == ["migrate", "verify"]
 
 
 def test_manage_creates_a_missing_data_dir(tmp_path: Path) -> None:
     data_dir = tmp_path / "missing" / "data"
-    settings_override(data_dir=str(data_dir))
+    settings_override(
+        mode="server",
+        database_url=f"sqlite:///{tmp_path}/pypsa-app.db",
+        data_dir=str(data_dir),
+    )
 
-    result = CliRunner().invoke(main, ["manage", "enable-password-login"])
+    result = _invoke("settings", "list")
 
     assert result.exit_code == 0, result.output or result.exception
     assert data_dir.is_dir()
-    assert _override_row(str(data_dir)) == "true"
 
 
-def test_enable_sets_the_override_row(db_url: str) -> None:
-    result = CliRunner().invoke(main, ["manage", "enable-password-login"])
+def test_settings_set_then_get_shows_override_then_unset_restores_default(
+    db_url: str,
+) -> None:
+    result = _invoke("settings", "set", "session_ttl", "7200")
+    assert result.exit_code == 0, result.output
+    assert "7200" in result.output
+
+    got = _invoke("settings", "get", "session_ttl")
+    assert got.exit_code == 0, got.output
+    assert "source: override" in got.output
+    assert "class: live" in got.output
+    assert "value: 7200" in got.output
+
+    assert _invoke("settings", "unset", "session_ttl").exit_code == 0
+    assert "source: default" in _invoke("settings", "get", "session_ttl").output
+
+
+def test_settings_list_has_one_line_per_field(db_url: str) -> None:
+    result = _invoke("settings", "list")
 
     assert result.exit_code == 0, result.output
-    assert _override_row(db_url) == "true"
-    assert "password_login_enabled: True" in result.output
+    lines = [line for line in result.output.splitlines() if line.startswith("mode ")]
+    assert len(lines) == 1
+    assert "boot" in lines[0]
 
 
-def test_disable_deletes_the_override_row(db_url: str) -> None:
-    CliRunner().invoke(main, ["manage", "enable-password-login"])
+def test_settings_list_marks_pinned_fields(db_url: str) -> None:
+    settings_override(session_ttl=100)
 
-    result = CliRunner().invoke(main, ["manage", "disable-password-login"])
+    result = _invoke("settings", "list")
+
+    line = next(
+        ln for ln in result.output.splitlines() if ln.startswith("session_ttl ")
+    )
+    assert "(pinned by the environment)" in line
+
+
+def test_settings_set_on_a_pinned_field_is_refused(db_url: str) -> None:
+    settings_override(session_ttl=100)
+
+    result = _invoke("settings", "set", "session_ttl", "50")
+
+    assert result.exit_code == 1
+    assert "session_ttl: pinned by the environment (SESSION_TTL)" in result.output
+
+
+def test_settings_set_on_a_boot_field_is_refused(db_url: str) -> None:
+    result = _invoke("settings", "set", "mode", "local")
+
+    assert result.exit_code == 1
+    assert "mode: " in result.output
+
+
+def test_settings_set_on_a_restart_field_says_so(db_url: str) -> None:
+    result = _invoke("settings", "set", "cors_origins", "http://x")
 
     assert result.exit_code == 0, result.output
-    assert _override_row(db_url) is None
+    assert "applies after a restart" in result.output
 
 
-def test_disable_is_a_noop_on_an_already_absent_row(db_url: str) -> None:
-    result = CliRunner().invoke(main, ["manage", "disable-password-login"])
+def test_settings_set_parses_json_for_non_text_fields(db_url: str) -> None:
+    result = _invoke("settings", "set", "oidc_only", "false")
 
     assert result.exit_code == 0, result.output
-    assert _override_row(db_url) is None
 
 
-def test_disable_echoes_effective_state_under_oidc_only(db_url: str) -> None:
+def test_settings_set_keeps_text_fields_as_is(db_url: str) -> None:
+    result = _invoke("settings", "set", "agent_llm_base_url", "123")
+
+    assert result.exit_code == 0, result.output
+    assert "123" in _invoke("settings", "get", "agent_llm_base_url").output
+
+
+def test_settings_set_and_get_mask_a_secret(db_url: str) -> None:
+    result = _invoke("settings", "set", "agent_llm_api_key", "sk-very-secret")
+
+    assert result.exit_code == 0, result.output
+    assert "sk-very-secret" not in result.output
+    got = _invoke("settings", "get", "agent_llm_api_key")
+    assert "sk-very-secret" not in got.output
+    assert "value: '***'" in got.output
+    assert "sk-very-secret" not in _invoke("settings", "list").output
+
+
+def test_settings_list_masks_the_password_in_a_url(tmp_path: Path) -> None:
     settings_override(
         mode="server",
-        database_url=db_url,
-        oidc_only=True,
-        oidc_issuer_url="https://idp.example.com",
-        oidc_client_id="client",
-        oidc_client_secret="secret",
+        database_url=f"sqlite:///{tmp_path}/pypsa-app.db",
+        data_dir=str(tmp_path),
+        redis_url="redis://user:hunter2@localhost:6379/0",
     )
-    CliRunner().invoke(main, ["manage", "enable-password-login"])
 
-    result = CliRunner().invoke(main, ["manage", "disable-password-login"])
-
-    assert result.exit_code == 0, result.output
-    assert "password_login_enabled: False" in result.output
-
-
-def test_enable_is_idempotent(db_url: str) -> None:
-    first = CliRunner().invoke(main, ["manage", "enable-password-login"])
-    second = CliRunner().invoke(main, ["manage", "enable-password-login"])
-
-    assert first.exit_code == 0
-    assert second.exit_code == 0
-    assert _override_row(db_url) == "true"
-
-
-def test_enable_works_against_an_already_migrated_database(db_url: str) -> None:
-    """The command's own migration step is safe to run twice."""
-    CliRunner().invoke(main, ["manage", "enable-password-login"])
-
-    result = CliRunner().invoke(main, ["manage", "enable-password-login"])
+    result = _invoke("settings", "list")
 
     assert result.exit_code == 0, result.output
+    assert "hunter2" not in result.output
+    assert "user:***@localhost" in result.output
 
 
 # --- fail-fast on an occupied port ----------------------------------------

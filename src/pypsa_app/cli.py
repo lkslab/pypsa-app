@@ -6,9 +6,11 @@ holding it (a network file) before the server starts. `pypsa-app manage` holds
 operator maintenance commands that never serve.
 """
 
+import json
 import os
 import sys
 import threading
+import typing
 import urllib.error
 import urllib.request
 import webbrowser
@@ -18,6 +20,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 import click
 import uvicorn
+
+if typing.TYPE_CHECKING:
+    from pypsa_app.backend.services.runtime_settings import FieldView
 
 VERSION = version("pypsa-app")
 
@@ -242,40 +247,133 @@ def manage() -> None:
 
 
 def _prepare_db() -> None:
-    """Create the data dir, upgrade to head, and refuse a drifted schema."""
+    """Create the data dir, upgrade to head, refuse a drifted schema and install the
+    stored overrides."""
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
     from pypsa_app.backend.migrations import prepare_database  # noqa: PLC0415
     from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
+    from pypsa_app.backend.services import runtime_settings  # noqa: PLC0415
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
 
     bootstrap(settings)
     prepare_database()
+    with new_session() as db:
+        runtime_settings.reload(db, at_boot=True)
 
 
-def _set_password_login_override(*, enabled: bool) -> None:
+@manage.group("settings")
+def settings_group() -> None:
+    """List, read, set and unset stored settings."""
+
+
+def _refused(exc: Exception) -> click.ClickException:
+    return click.ClickException(getattr(exc, "detail", None) or str(exc))
+
+
+def _wants_text(name: str) -> bool:
+    from pypsa_app.backend.settings import Settings  # noqa: PLC0415
+
+    annotation = Settings.model_fields[name].annotation
+    return annotation is str or set(typing.get_args(annotation)) == {str, type(None)}
+
+
+_SECRET_SUFFIXES = ("_secret", "_password", "_api_key", "_secret_access_key")
+
+
+def _shown(name: str, value: object) -> str:
+    """Repr a setting's value with secrets and URL passwords masked."""
+    if value and name.endswith(_SECRET_SUFFIXES):
+        return repr("***")
+    if isinstance(value, str):
+        return repr(_redact_url(value))
+    return repr(value)
+
+
+def _view(name: str) -> "FieldView":
+    from pypsa_app.backend.services import runtime_settings  # noqa: PLC0415
+
+    for view in runtime_settings.describe():
+        if view.name == name:
+            return view
+    msg = f"{name}: no such setting"
+    raise click.ClickException(msg)
+
+
+@settings_group.command("list")
+def settings_list() -> None:
+    """Print every setting with its value, source and class."""
+    from pypsa_app.backend.services import runtime_settings  # noqa: PLC0415
+
+    _prepare_db()
+    for v in runtime_settings.describe():
+        pinned = " (pinned by the environment)" if v.pinned else ""
+        click.echo(
+            f"{v.name} {_shown(v.name, v.value)} {v.source} {v.editable}{pinned}"
+        )
+
+
+@settings_group.command("get")
+@click.argument("field")
+def settings_get(field: str) -> None:
+    """Print a setting's value, source, default, class and scope."""
+    _prepare_db()
+    v = _view(field)
+    click.echo(f"value: {_shown(field, v.value)}")
+    click.echo(f"source: {v.source}")
+    click.echo(f"default: {_shown(field, v.default)}")
+    click.echo(f"class: {v.editable}")
+    click.echo(f"scope: {v.scope}")
+
+
+@settings_group.command("set")
+@click.argument("field")
+@click.argument("value")
+def settings_set(field: str, value: str) -> None:
+    """Store FIELD as VALUE. Text fields take it as is, others parse it as JSON."""
     from pypsa_app.backend.database import new_session  # noqa: PLC0415
-    from pypsa_app.backend.services.accounts.password_login import (  # noqa: PLC0415
-        password_login_enabled,
-        set_password_login_override,
-    )
+    from pypsa_app.backend.errors import UnprocessableError  # noqa: PLC0415
+    from pypsa_app.backend.services import runtime_settings  # noqa: PLC0415
+
+    _prepare_db()
+    parsed: object = value
+    if field in _field_names() and not _wants_text(field):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            parsed = value
+    with new_session() as db:
+        try:
+            report = runtime_settings.write(db, {field: parsed}, actor="cli")
+        except UnprocessableError as exc:
+            raise _refused(exc) from exc
+    click.echo(f"{field}: {_shown(field, _view(field).value)}")
+    if report.changed.get(field) == "restart":
+        click.echo("applies after a restart")
+
+
+@settings_group.command("unset")
+@click.argument("field")
+def settings_unset(field: str) -> None:
+    """Drop FIELD's stored override so it falls back to its default."""
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+    from pypsa_app.backend.errors import UnprocessableError  # noqa: PLC0415
+    from pypsa_app.backend.services import runtime_settings  # noqa: PLC0415
 
     _prepare_db()
     with new_session() as db:
-        set_password_login_override(db, enabled=enabled)
-    with new_session() as db:
-        effective = password_login_enabled(db)
-    click.echo(f"password_login_enabled: {effective}")
+        try:
+            report = runtime_settings.unset(db, field, actor="cli")
+        except UnprocessableError as exc:
+            raise _refused(exc) from exc
+    click.echo(f"{field}: {_shown(field, _view(field).value)}")
+    if report.changed.get(field) == "restart":
+        click.echo("applies after a restart")
 
 
-@manage.command("enable-password-login")
-def enable_password_login() -> None:
-    """Set the runtime override so password login works even under OIDC-only."""
-    _set_password_login_override(enabled=True)
+def _field_names() -> frozenset[str]:
+    from pypsa_app.backend.settings import Settings  # noqa: PLC0415
 
-
-@manage.command("disable-password-login")
-def disable_password_login() -> None:
-    """Delete the runtime override, returning to `OIDC_ONLY`'s configured behavior."""
-    _set_password_login_override(enabled=False)
+    return frozenset(Settings.model_fields)
 
 
 @manage.command("publish-all")

@@ -100,10 +100,7 @@ settles the model:
 ## Configuration
 
 The model connection and agent limits below apply in both modes, described in
-[configuration.md](configuration.md). The model connection comes from the environment. In server
-mode the catalogue is then synced at boot, and the admin page's Models tab lists it, tests the
-connection and overrides the environment values. In local mode the settings page sets the
-connection and overrides the environment key. Local defaults for the limits are looser: 60 tool
+[configuration.md](configuration.md). The model connection is a stored setting, written from the admin page's Models tab (server mode), the settings page (local mode) or `pypsa-app manage settings set`. A variable set in the environment pins its field, and the write is refused. In server mode the catalogue is synced at boot, and the Models tab lists it and tests the connection. Local defaults for the limits are looser: 60 tool
 calls (`AGENT_TOOL_CALL_BUDGET`), 600 s per exec call, 1800 s per turn and 256 KiB of output.
 
 - `AGENT_LLM_API_KEY` and `AGENT_LLM_BASE_URL` for the model provider.

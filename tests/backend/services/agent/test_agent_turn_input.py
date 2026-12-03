@@ -79,7 +79,7 @@ def _ready_model(db: Session, *ids: str) -> None:
     A no-op past the first call per db.
     """
     resolved = ids or ("default-model",)
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
     if db.query(AgentModel).first() is None:
         seed_agent_models(db, *resolved)
 
@@ -335,7 +335,7 @@ def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
     """A session model with a curated, enabled row the endpoint's `/models`
     does not list still resolves, since the curated table is the allowlist
     (a proxy may serve models it does not list)."""
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
     seed_agent_models(db, "default-model", "other-model")
 
     request = _build(db, seed_turn(db, model="other-model"))

@@ -87,6 +87,52 @@ async def test_publish_wakes_a_concurrent_waiter(nudge: JobNudge) -> None:
     assert await asyncio.wait_for(waiter, 5.0) < 2.0
 
 
+async def _settings_waiting(nudge: JobNudge) -> None:
+    inner = _memory(nudge)
+    await async_wait_for(
+        lambda: True if inner._settings_waiter is not None else None,
+        timeout=5,
+        interval=0.01,
+        message="the settings waiter never started waiting",
+    )
+
+
+async def test_publish_settings_wakes_a_settings_waiter(nudge: JobNudge) -> None:
+    waiter = asyncio.create_task(nudge.wait_settings(10.0))
+    await _settings_waiting(nudge)
+
+    nudge.publish_settings()
+
+    assert await asyncio.wait_for(waiter, 5.0) is True
+
+
+async def test_a_settings_wait_without_a_nudge_returns_false_at_its_timeout(
+    nudge: JobNudge,
+) -> None:
+    assert await nudge.wait_settings(0.2) is False
+
+
+async def test_a_job_wait_does_not_consume_a_settings_nudge(nudge: JobNudge) -> None:
+    nudge.publish_settings()
+    inner = _memory(nudge)
+    await async_wait_for(  # Redis delivers asynchronously
+        lambda: True if inner._settings_pending else None,
+        timeout=5,
+        interval=0.01,
+        message="the settings nudge was never delivered",
+    )
+
+    await nudge.wait(0.1, JOB_KINDS)
+
+    assert await nudge.wait_settings(1.0) is True
+
+
+async def test_a_settings_nudge_does_not_wake_a_job_wait(nudge: JobNudge) -> None:
+    nudge.publish_settings()
+
+    assert await _timed_wait(nudge, 0.3) >= 0.29
+
+
 async def test_a_nudge_between_two_waits_is_not_lost(nudge: JobNudge) -> None:
     await nudge.wait(0.05, JOB_KINDS)
     nudge.publish("run")
@@ -144,6 +190,23 @@ async def test_an_unreachable_redis_logs_once_per_outage_and_falls_back_to_the_p
             r for r in caplog.records if "subscription lost" in r.message
         ]
         assert len(listen_warnings) == 1
+    finally:
+        await nudge.aclose()
+
+
+async def test_each_channel_keeps_its_own_publish_failure_state(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    nudge = RedisJobNudge("redis://127.0.0.1:1/0")
+    caplog.set_level(logging.INFO, logger=jobs_nudge.__name__)
+    try:
+        nudge.publish_settings()
+        nudge.publish_settings()
+        nudge.publish("run")
+        warnings = [r.message for r in caplog.records if "failed" in r.message]
+        assert len(warnings) == 2
+        assert any("settings nudge" in m for m in warnings)
+        assert any("job nudge" in m for m in warnings)
     finally:
         await nudge.aclose()
 

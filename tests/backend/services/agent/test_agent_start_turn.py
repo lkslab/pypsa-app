@@ -37,7 +37,7 @@ def settings_overrides() -> dict[str, object]:
 
 def _ready() -> None:
     with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+        runtime_settings.write(db, {"agent_llm_api_key": "sk-test"}, actor="test")
         seed_agent_models(db, "m1")
 
 

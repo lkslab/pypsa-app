@@ -91,9 +91,9 @@ class Instance(Base):
 
 
 class RuntimeSetting(Base):
-    """Generic key-value store for settings a local user edits from the UI.
+    """Overrides of `restart`/`live` settings fields, keyed by field name.
 
-    Server mode keeps these env-only, so the table only fills in local mode.
+    The value is JSON-encoded. Any mode.
     """
 
     __tablename__ = "runtime_settings"
@@ -107,3 +107,4 @@ class RuntimeSetting(Base):
         server_default=func.now(),
         nullable=False,
     )
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)

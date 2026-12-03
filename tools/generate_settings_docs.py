@@ -138,19 +138,20 @@ def render_env_field(
 
 
 def render_doc_section(
-    heading: str, rows: list[tuple[str, FieldInfo, str]]
+    heading: str, rows: list[tuple[str, FieldInfo, str, str]]
 ) -> list[str]:
-    """One `## heading` table: rows of (env name, field, mode column value)."""
+    """One `## heading` table: rows of (env name, field, mode, editable)."""
     lines = [
         f"## {heading}",
         "",
-        "| Variable | Description | Default | Mode |",
-        "|----------|-------------|---------|------|",
+        "| Variable | Description | Default | Mode | Editable |",
+        "|----------|-------------|---------|------|----------|",
     ]
-    for env_name, field, mode in rows:
+    for env_name, field, mode, editable in rows:
         default_str = default_for_docs(field) or "-"
+        description = field.description or ""
         lines.append(
-            f"| `{env_name}` | {field.description or ''} | {default_str} | {mode} |"
+            f"| `{env_name}` | {description} | {default_str} | {mode} | {editable} |"
         )
     lines.append("")
     return lines
@@ -190,7 +191,10 @@ def generate_docs() -> str:
             "only the exec host reads (`VM_` prefix); `exec-host` "
             "marks a variable read by the separate exec host process "
             "(`EXEC_HOST_` prefix), which alone runs jobs and tool calls. "
-            "Neither is set through the app's own env file."
+            "Neither is set through the app's own env file. "
+            "The Editable column reads `boot` (env or default only), `restart` "
+            "(editable and stored, applied at startup) or `live` (applied at the "
+            "next read) for the app's own settings, `-` for the exec host's."
         ),
         "",
     ]
@@ -200,6 +204,7 @@ def generate_docs() -> str:
                 name.upper(),
                 field,
                 get_extra(field, "scope"),
+                get_extra(field, "editable"),
             )
             for name, field in fields
         ]
@@ -209,7 +214,12 @@ def generate_docs() -> str:
         lines += render_doc_section(
             heading,
             [
-                (env_name, field, "vm" if env_name.startswith("VM_") else "exec-host")
+                (
+                    env_name,
+                    field,
+                    "vm" if env_name.startswith("VM_") else "exec-host",
+                    "-",
+                )
                 for env_name, field in fields
             ],
         )

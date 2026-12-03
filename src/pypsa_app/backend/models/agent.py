@@ -391,3 +391,18 @@ class AgentModel(Base):
     probe_status: Mapped[str | None] = mapped_column(String(16))
     probe_message: Mapped[str | None] = mapped_column(Text)
     probe_checked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+
+
+class AgentCatalogueState(Base):
+    """Cache state of the model catalogue, a single row with `id` 1.
+
+    Holds the bootstrap probe's refusal while no default model exists.
+    """
+
+    __tablename__ = "agent_catalogue_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    bootstrap_refusal_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    bootstrap_refusal_checked_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP, nullable=True
+    )
