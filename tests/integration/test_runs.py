@@ -234,12 +234,15 @@ def test_second_workflow_clone_is_a_conflict(
     assert conflicting.json()["code"] == "workflow_ready"
 
 
-# The test stack's exec host paths (compose/compose.yaml): the store is the hub's
-# local cache tier, the projects root holds the old output-cache root.
+# The test stack's exec host paths (compose/compose.yaml): the hub's local cache tier
+# is `tier/` under the store (`runner.sitetier.tier_root`), the projects root holds
+# the old output-cache root.
 _STORE_DIR = "/data/store"
+_TIER_ROOT = f"{_STORE_DIR}/tier"
 _PROJECTS_ROOT = "/data/projects"
 _OLD_OUTPUT_CACHES = [
     f"{_STORE_DIR}/output-cache",
+    f"{_TIER_ROOT}/output-cache",
     f"{_PROJECTS_ROOT}/.snakemake-cache/output-cache",
 ]
 _CACHED_OUTPUTS = ["results/shared.txt", "results/shared-run/nested/shared.txt"]
@@ -316,7 +319,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         )
         assert_stored_in_tier(
             "exec-host",
-            _STORE_DIR,
+            _TIER_ROOT,
             [
                 f"{_PROJECTS_ROOT}/{p['id']}/{output}"
                 for p in (project, second_project)
