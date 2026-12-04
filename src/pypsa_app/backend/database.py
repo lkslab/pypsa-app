@@ -91,6 +91,21 @@ def new_session() -> Session:
     return session_factory.current()()
 
 
+def begin_write(db: Session) -> None:
+    """Begin ``db``'s transaction holding the SQLite write lock, a no-op on Postgres.
+
+    SQLite's busy timeout covers only a transaction's first lock, so a deferred one
+    that reads, then writes, fails at once on a held write lock. ``db`` must have
+    no transaction begun.
+    """
+    if db.get_bind().dialect.name != "sqlite":
+        return
+    if db.in_transaction():
+        msg = "begin_write needs a session with no transaction begun"
+        raise RuntimeError(msg)
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def check_database() -> Check:
     """Health verdict from a `SELECT 1` through a fresh session."""
     try:

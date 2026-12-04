@@ -5206,6 +5206,30 @@
     "title": "HiddenFigure",
     "type": "object"
    },
+   "InstanceSettingsResponse": {
+    "properties": {
+     "categories": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Categories",
+      "type": "array"
+     },
+     "fields": {
+      "items": {
+       "$ref": "#/components/schemas/SettingField"
+      },
+      "title": "Fields",
+      "type": "array"
+     }
+    },
+    "required": [
+     "categories",
+     "fields"
+    ],
+    "title": "InstanceSettingsResponse",
+    "type": "object"
+   },
    "JobEdge": {
     "description": "An input edge: the producing job and the file that joins them.",
     "properties": {
@@ -9613,6 +9637,154 @@
     "title": "SessionStudyResponse",
     "type": "object"
    },
+   "SettingField": {
+    "description": "One instance setting as the settings page renders it.",
+    "properties": {
+     "category": {
+      "title": "Category",
+      "type": "string"
+     },
+     "control": {
+      "enum": [
+       "boolean",
+       "integer",
+       "number",
+       "string",
+       "enumeration",
+       "list",
+       "json",
+       "secret"
+      ],
+      "title": "Control",
+      "type": "string"
+     },
+     "default": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/JsonValue"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "editable": {
+      "enum": [
+       "boot",
+       "restart",
+       "live"
+      ],
+      "title": "Editable",
+      "type": "string"
+     },
+     "env_var": {
+      "title": "Env Var",
+      "type": "string"
+     },
+     "is_set": {
+      "title": "Is Set",
+      "type": "boolean"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "locked": {
+      "title": "Locked",
+      "type": "boolean"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "nullable": {
+      "title": "Nullable",
+      "type": "boolean"
+     },
+     "options": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Options"
+     },
+     "pending_restart": {
+      "title": "Pending Restart",
+      "type": "boolean"
+     },
+     "scope": {
+      "enum": [
+       "both",
+       "server",
+       "local"
+      ],
+      "title": "Scope",
+      "type": "string"
+     },
+     "source": {
+      "enum": [
+       "default",
+       "env",
+       "override"
+      ],
+      "title": "Source",
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/JsonValue"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name",
+     "label",
+     "env_var",
+     "category",
+     "description",
+     "control",
+     "options",
+     "nullable",
+     "editable",
+     "scope",
+     "source",
+     "value",
+     "default",
+     "is_set",
+     "locked",
+     "pending_restart"
+    ],
+    "title": "SettingField",
+    "type": "object"
+   },
+   "SettingWrite": {
+    "properties": {
+     "value": {
+      "$ref": "#/components/schemas/JsonValue"
+     }
+    },
+    "required": [
+     "value"
+    ],
+    "title": "SettingWrite",
+    "type": "object"
+   },
    "SetupRequest": {
     "description": "Body for the first-run admin bootstrap.",
     "properties": {
@@ -11786,6 +11958,21 @@
       "title": "Feedback Inbox",
       "type": "boolean"
      },
+     "instance_settings": {
+      "anyOf": [
+       {
+        "enum": [
+         "admin_page",
+         "settings_dialog"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instance Settings"
+     },
      "local_files": {
       "title": "Local Files",
       "type": "boolean"
@@ -11855,6 +12042,7 @@
      "local_files",
      "feedback_inbox",
      "model_management",
+     "instance_settings",
      "pixi_available",
      "billing",
      "map_style_url",
@@ -18311,6 +18499,122 @@
      }
     },
     "summary": "Patch Agent Model",
+    "tags": [
+     "settings"
+    ]
+   }
+  },
+  "/api/v1/settings/instance": {
+   "get": {
+    "description": "Every setting in scope for the running mode. A secret reports only `is_set`.",
+    "operationId": "get_instance_settings_api_v1_settings_instance_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InstanceSettingsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Instance Settings",
+    "tags": [
+     "settings"
+    ]
+   }
+  },
+  "/api/v1/settings/instance/{name}": {
+   "delete": {
+    "description": "Clear the override, back to the environment or the default.",
+    "operationId": "delete_instance_setting_api_v1_settings_instance__name__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SettingField"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Instance Setting",
+    "tags": [
+     "settings"
+    ]
+   },
+   "put": {
+    "description": "Validate and store one override. A null value clears it.",
+    "operationId": "put_instance_setting_api_v1_settings_instance__name__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SettingWrite"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SettingField"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Instance Setting",
     "tags": [
      "settings"
     ]

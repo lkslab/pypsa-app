@@ -34,11 +34,7 @@ function Ready({ children }: { children: ReactNode }) {
 }
 
 async function setup(version: typeof VERSION) {
-  http.route("/api/v1/settings/agent-llm", {
-    base_url: "https://api.openai.com/v1",
-    has_api_key: true,
-    configured: true,
-  })
+  http.route("/api/v1/settings/instance", { categories: [], fields: [] })
   http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
   renderApp(
     <Ready>
@@ -63,6 +59,16 @@ const currentSection = (dialog: HTMLElement) =>
   within(dialog).getByRole("button", { current: "page" }).textContent
 
 describe("SettingsDialog sections", () => {
+  it("lists the Instance section only for settings_dialog", async () => {
+    await setup({ ...LOCAL, instance_settings: "settings_dialog" as const })
+    expect(sectionLabels(await open())).toEqual(["General", "Instance", "Assistant model", "About"])
+  })
+
+  it("omits Instance when the capability is admin_page", async () => {
+    await setup({ ...LOCAL, instance_settings: "admin_page" as const })
+    expect(sectionLabels(await open())).not.toContain("Instance")
+  })
+
   it("lists General, Assistant model and About without auth", async () => {
     await setup(LOCAL)
     expect(sectionLabels(await open())).toEqual(["General", "Assistant model", "About"])

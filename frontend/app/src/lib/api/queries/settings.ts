@@ -3,50 +3,20 @@
  * curated model catalogue.
  */
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
-import { api, unwrap } from "../client"
-import type { AgentConnectionTestRequest, AgentLLMSettingsUpdate, AgentModelUpdate } from "../types"
+import { api, unwrap, unwrapSchema } from "../client"
+import { ApiError } from "../errors"
+import type {
+  AgentConnectionTestRequest,
+  AgentModelUpdate,
+  InstanceSettingsResponse,
+  SettingField,
+} from "../types"
 import { authKeys } from "./auth"
 import { showApiError, type ReadOptions } from "./shared"
 
 export const settingsKeys = {
-  agentLLM: () => ["settings", "agent-llm"],
+  instance: () => ["settings", "instance"],
   agentModels: () => ["settings", "agent-models"],
-}
-
-/** The assistant's LLM config. */
-export const agentLLMSettingsQuery = () =>
-  queryOptions({
-    queryKey: settingsKeys.agentLLM(),
-    queryFn: async ({ signal }) => unwrap(await api.GET("/api/v1/settings/agent-llm", { signal })),
-    staleTime: 60_000,
-  })
-
-export function useAgentLLMSettings(opts?: ReadOptions) {
-  return useQuery({ ...agentLLMSettingsQuery(), ...opts })
-}
-
-/**
- * Save the assistant's LLM config. A null field clears its DB override. The
- * version query carries the agent capability, so it is invalidated too and the
- * chat UI appears once a model is configured, without a reload.
- */
-export function useUpdateAgentLLMSettings() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (body: AgentLLMSettingsUpdate) =>
-      unwrap(await api.PUT("/api/v1/settings/agent-llm", { body })),
-    onSuccess: () => {
-      toast.success("Assistant settings saved")
-      // The settings form itself reflects the saved values once it refetches.
-      qc.invalidateQueries({ queryKey: settingsKeys.agentLLM() })
-      // A base URL change drops every curated model and a key change re-probes the
-      // starred one, so the table must reload too.
-      qc.invalidateQueries({ queryKey: settingsKeys.agentModels() })
-      qc.invalidateQueries({ queryKey: authKeys.version() })
-    },
-    onError: showApiError,
-  })
 }
 
 /** Probe a connection without saving it, so nothing is invalidated and no toast is raised. */
@@ -87,10 +57,95 @@ export function useUpdateAgentModel() {
     mutationFn: async (body: AgentModelUpdate) =>
       unwrap(await api.PATCH("/api/v1/settings/agent-models", { body })),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: settingsKeys.agentLLM() })
       qc.invalidateQueries({ queryKey: settingsKeys.agentModels() })
       qc.invalidateQueries({ queryKey: authKeys.version() })
     },
     onError: showApiError,
   })
+}
+
+/** Every instance setting in scope, with its categories in schema order. */
+export const instanceSettingsQuery = () =>
+  queryOptions({
+    queryKey: settingsKeys.instance(),
+    queryFn: async ({ signal }) =>
+      unwrapSchema<InstanceSettingsResponse>(
+        await api.GET("/api/v1/settings/instance", { signal }),
+      ),
+    staleTime: 60_000,
+  })
+
+export function useInstanceSettings(opts?: ReadOptions) {
+  return useQuery({ ...instanceSettingsQuery(), ...opts })
+}
+
+/** A refused write (422) shows under its control, so only other failures toast. */
+function showUnlessRefused(error: unknown) {
+  if (error instanceof ApiError && error.status === 422) return
+  showApiError(error)
+}
+
+/** Refresh the model table, then `/version`, whose capability counts the model the refresh seeds. */
+export function useSyncAgentLLM() {
+  const qc = useQueryClient()
+  return async () => {
+    await qc.fetchQuery({ ...agentModelsQuery(), staleTime: 0 }).catch(() => {})
+    await qc.invalidateQueries({ queryKey: authKeys.version() })
+  }
+}
+
+/** `deferSync` leaves the assistant refresh to the caller. */
+interface WriteOptions {
+  deferSync?: boolean
+}
+
+/** Replaces the cached row with the write's answer and stales the capabilities and model table. */
+function useFieldMutation<TVars extends WriteOptions | string>(
+  request: (vars: TVars) => Promise<SettingField>,
+) {
+  const qc = useQueryClient()
+  const syncAgentLLM = useSyncAgentLLM()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (field, vars) => {
+      qc.setQueryData<InstanceSettingsResponse>(
+        settingsKeys.instance(),
+        (list) =>
+          list && {
+            ...list,
+            fields: list.fields.map((f) => (f.name === field.name ? field : f)),
+          },
+      )
+      if (field.name.startsWith("agent_llm_")) {
+        if (typeof vars === "string" || !vars.deferSync) void syncAgentLLM()
+      } else {
+        qc.invalidateQueries({ queryKey: authKeys.version() })
+      }
+    },
+    onError: showUnlessRefused,
+  })
+}
+
+/** Write one setting, where `value: null` clears it like a reset. */
+export function useWriteSetting() {
+  return useFieldMutation(
+    async ({ name, value }: { name: string; value: unknown } & WriteOptions) =>
+      unwrapSchema<SettingField>(
+        await api.PUT("/api/v1/settings/instance/{name}", {
+          params: { path: { name } },
+          body: { value: value as never },
+        }),
+      ),
+  )
+}
+
+/** Clear one setting's override, by name. */
+export function useResetSetting() {
+  return useFieldMutation(async (name: string) =>
+    unwrapSchema<SettingField>(
+      await api.DELETE("/api/v1/settings/instance/{name}", {
+        params: { path: { name } },
+      }),
+    ),
+  )
 }

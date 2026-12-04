@@ -81,10 +81,10 @@ The Mode column reads `both`, `server` or `local` for the app's own settings, th
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server | live |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before it is stopped and failed: the run's own supervisor stops it locally, the reconcile loop fails it | `259200` | both | live |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server | live |
-| `STORE_BUCKET_ENDPOINT` | S3 endpoint URL of the shared content store bucket. | - | server | live |
-| `STORE_BUCKET_NAME` | Name of the shared content store bucket. | - | server | live |
-| `STORE_BUCKET_ACCESS_KEY_ID` | Access key id for the shared content store bucket. | - | server | live |
-| `STORE_BUCKET_SECRET_ACCESS_KEY` | Secret access key for the shared content store bucket. | - | server | live |
+| `STORE_BUCKET_ENDPOINT` | S3 endpoint URL of the shared content store bucket. | - | server | restart |
+| `STORE_BUCKET_NAME` | Name of the shared content store bucket. | - | server | restart |
+| `STORE_BUCKET_ACCESS_KEY_ID` | Access key id for the shared content store bucket. | - | server | restart |
+| `STORE_BUCKET_SECRET_ACCESS_KEY` | Secret access key for the shared content store bucket. | - | server | restart |
 | `STORE_BUCKET_REGION` | Signing region of the shared content store bucket. | `garage` | server | restart |
 | `STORE_PRESIGN_SECONDS` | Lifetime in seconds of presigned bucket URLs. | `3600` | server | restart |
 | `STORE_PART_SIZE` | Largest single object in bytes in the shared content store; the store keeps blobs above it as chunks of this size. The default is the AWS single-PUT limit, Garage accepts larger values. | `5368709120` | server | live |

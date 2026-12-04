@@ -6,11 +6,12 @@ import logging
 import pytest
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import AgentModel, RuntimeSetting
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.access.audit import AUDIT_LOGGER
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.settings import Settings, settings
 from tests.support.settings import settings_override
 
 ACTOR = "tester"
@@ -86,6 +87,21 @@ def test_unset_deletes_the_row(db: Session) -> None:
     assert settings.files_inline_fetch_mib != 99
 
 
+def test_unset_drops_a_stale_retired_row_and_unblocks_writes(db: Session) -> None:
+    db.add(RuntimeSetting(key="store_upstream", value='"https://old.example.org"'))
+    db.commit()
+
+    runtime_settings.unset(db, "store_upstream", actor=ACTOR)
+
+    assert _rows(db) == {}
+    runtime_settings.write(db, {"files_inline_fetch_mib": 99}, actor=ACTOR)
+    assert _rows(db) == {"files_inline_fetch_mib": "99"}
+    with pytest.raises(UnprocessableError, match="store_upstream: unknown setting"):
+        runtime_settings.write(
+            db, {"store_upstream": "https://x.example.org"}, actor=ACTOR
+        )
+
+
 @pytest.mark.parametrize(
     ("edits", "field", "reason"),
     [
@@ -119,7 +135,7 @@ def test_a_refused_edit_stores_none_of_the_batch(db: Session) -> None:
 
 
 def test_out_of_scope_write_is_refused(db: Session) -> None:
-    with pytest.raises(UnprocessableError, match="upstream_url: a local-mode"):
+    with pytest.raises(UnprocessableError, match="upstream_url: unknown setting"):
         runtime_settings.write(db, {"upstream_url": "http://up.example"}, actor=ACTOR)
 
 
@@ -187,7 +203,12 @@ def test_describe_reports_every_field(db: Session) -> None:
 
     views = {v.name: v for v in runtime_settings.describe()}
 
-    assert list(views) == list(settings.model_fields)
+    assert list(views) == [
+        n
+        for n in settings.model_fields
+        if n not in settings_module.out_of_scope_fields("server")
+        and n != "store_upstream"
+    ]
     ttl = views["files_inline_fetch_mib"]
     assert (ttl.value, ttl.source, ttl.editable, ttl.pinned) == (
         99,
@@ -203,3 +224,68 @@ def test_describe_reports_every_field(db: Session) -> None:
     tasks = views["worker_tasks"]
     assert (tasks.source, tasks.pending_restart) == ("override", True)
     assert views["files_inline_fetch_mib"].pending_restart is False
+
+
+def test_describe_carries_the_field_metadata(db: Session) -> None:
+    views = {v.name: v for v in runtime_settings.describe()}
+
+    key = views["agent_llm_api_key"]
+    assert (key.control, key.secret, key.nullable) == ("secret", True, True)
+    assert key.env_var == "AGENT_LLM_API_KEY"
+    assert key.label == "Agent LLM API key"
+    assert (key.category, key.description) == ("Agent", settings_description(key.name))
+    assert views["mode"].options == ("local", "server")
+
+
+def settings_description(name: str) -> str:
+    return settings.model_fields[name].description or ""
+
+
+def test_describe_drops_fields_outside_the_mode_scope(db: Session) -> None:
+    assert "upstream_url" not in {v.name for v in runtime_settings.describe()}
+    # The autouse `_process_state` fixture reinstalls the test's settings after.
+    settings_module.install(
+        settings_module.current().model_copy(update={"mode": "local"})
+    )
+    assert "upstream_url" in {v.name for v in runtime_settings.describe()}
+    assert "cors_origins" not in {v.name for v in runtime_settings.describe()}
+
+
+def _pending(name: str) -> bool:
+    return {v.name: v for v in runtime_settings.describe()}[name].pending_restart
+
+
+def test_restart_override_written_after_boot_is_pending(db: Session) -> None:
+    runtime_settings.write(db, {"worker_tasks": 5}, actor=ACTOR)
+
+    assert _pending("worker_tasks")
+
+
+def test_resetting_a_restart_override_held_at_boot_is_pending(db: Session) -> None:
+    runtime_settings.write(db, {"worker_tasks": 5}, actor=ACTOR)
+    runtime_settings.reload(db, at_boot=True)
+    assert not _pending("worker_tasks")
+
+    runtime_settings.unset(db, "worker_tasks", actor=ACTOR)
+
+    assert _pending("worker_tasks")
+
+
+def test_a_live_write_is_not_pending(db: Session) -> None:
+    runtime_settings.write(db, {"files_inline_fetch_mib": 99}, actor=ACTOR)
+
+    assert not _pending("files_inline_fetch_mib")
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "store_bucket_endpoint",
+        "store_bucket_name",
+        "store_bucket_access_key_id",
+        "store_bucket_secret_access_key",
+    ],
+)
+def test_bucket_client_settings_need_a_restart(field: str) -> None:
+    # The bucket client and the store router are built once per process.
+    assert Settings.model_fields[field].json_schema_extra["editable"] == "restart"

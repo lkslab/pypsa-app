@@ -117,3 +117,26 @@ def test_server_mode_admin_manages_models_on_the_admin_page(
     body = TestClient(app).get("/version/").json()
 
     assert body["model_management"] == "admin_page"
+
+
+def test_instance_settings_follows_the_admin_surface(app: FastAPI, db: Session) -> None:
+    settings_override(mode="server")
+    _as_user(app, db, UserRole.ADMIN)
+    assert TestClient(app).get("/version/").json()["instance_settings"] == "admin_page"
+
+    _as_user(app, db, UserRole.MEMBER)
+    assert TestClient(app).get("/version/").json()["instance_settings"] is None
+
+    app.dependency_overrides[get_current_user_optional] = lambda: None
+    assert TestClient(app).get("/version/").json()["instance_settings"] is None
+
+
+def test_instance_settings_is_the_dialog_in_local_mode(
+    app: FastAPI, db: Session
+) -> None:
+    settings_override(mode="local")
+    _as_user(app, db, UserRole.ADMIN)
+
+    body = TestClient(app).get("/version/").json()
+
+    assert body["instance_settings"] == "settings_dialog"

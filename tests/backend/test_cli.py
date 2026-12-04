@@ -454,6 +454,27 @@ def test_settings_set_then_get_shows_override_then_unset_restores_default(
     assert "source: default" in _invoke("settings", "get", "session_ttl").output
 
 
+def test_settings_unset_drops_a_stale_retired_row(db_url: str) -> None:
+    from sqlalchemy import create_engine, text
+
+    assert _invoke("settings", "list").exit_code == 0  # migrates the database
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO runtime_settings (key, value) VALUES (:k, :v)"),
+            {"k": "store_upstream", "v": '"https://old.example.org"'},
+        )
+
+    result = _invoke("settings", "unset", "store_upstream")
+
+    assert result.exit_code == 0, result.output or result.exception
+    assert "store_upstream: unset" in result.output
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM runtime_settings")).scalar() == 0
+    engine.dispose()
+    assert _invoke("settings", "set", "store_upstream", "x").exit_code != 0
+
+
 def test_settings_list_has_one_line_per_field(db_url: str) -> None:
     result = _invoke("settings", "list")
 

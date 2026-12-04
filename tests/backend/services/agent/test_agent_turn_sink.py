@@ -3,6 +3,7 @@ frames after it, and the terminal writes."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend.database import get_engine
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentRun,
@@ -74,11 +76,14 @@ from pypsa_app.backend.services.metering.llm import (
 )
 from tests.support.agent import session_frames
 from tests.support.agent_monitors import add_run, add_session, arm_run
+from tests.support.settings import settings_override
 from tests.support.study import study_for
 from tests.support.users import add_project, add_user
 from tests.support.waiting import async_wait_for
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy.orm import Session
 
 WINDOW = 0.01
@@ -809,3 +814,30 @@ async def test_announce_turn_opened_on_a_gone_reply_publishes_nothing(
     await announce_turn_opened(log, uuid.uuid4())
 
     assert await _events(log, turn) == []
+
+
+async def test_finish_waits_out_a_write_lock_another_connection_holds(
+    turn: _Turn, sink: TurnSink, engine_db: Session, tmp_path: Path
+) -> None:
+    """The worker's claim holds the SQLite write lock while a turn settles.
+
+    Server mode has a bucket, so the settle requests a publish, a read then a write.
+    """
+    if engine_db.get_bind().dialect.name != "sqlite":
+        pytest.skip("SQLite's single write lock")
+    settings_override(mode="server", data_dir=str(tmp_path))
+    sink.put(TextDelta("x"))
+    await _settle_window(sink)
+    holder = get_engine().raw_connection()
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+        finishing = asyncio.create_task(sink.finish("error"))
+        await asyncio.sleep(0.3)
+        holder.commit()
+
+        assert await finishing is True
+    finally:
+        holder.close()
+
+    assert turn.row(engine_db).status == MessageStatus.ERROR
+    assert turn.job_done(engine_db)

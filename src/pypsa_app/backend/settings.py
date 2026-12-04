@@ -7,6 +7,8 @@ and `.env`) on top. No setting is env-only by mode. Each field carries a `scope`
 """
 
 import logging
+import types
+import typing
 import urllib.parse
 from collections.abc import Mapping
 from pathlib import Path
@@ -304,6 +306,7 @@ class Settings(BaseSettings):
             "Comma-separated list of allowed CORS origins for the separate frontend"
         ),
         json_schema_extra={
+            "control": "list",
             "scope": "server",
             "editable": "restart",
             "category": "Application",
@@ -400,6 +403,7 @@ class Settings(BaseSettings):
             "exported traces. Required when TELEMETRY_LEVEL is not off."
         ),
         json_schema_extra={
+            "secret": True,
             "scope": "both",
             "editable": "boot",
             "category": "Observability",
@@ -511,6 +515,7 @@ class Settings(BaseSettings):
         default=None,
         description="OIDC client secret registered with the provider.",
         json_schema_extra={
+            "secret": True,
             "scope": "server",
             "editable": "restart",
             "category": "Authentication",
@@ -650,6 +655,7 @@ class Settings(BaseSettings):
             "'run', 'task' and 'turn'."
         ),
         json_schema_extra={
+            "control": "list",
             "scope": "both",
             "editable": "restart",
             "category": "Worker",
@@ -745,7 +751,12 @@ class Settings(BaseSettings):
             "Callbacks are rejected unless the host matches. "
             "Empty disables callbacks entirely."
         ),
-        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+        json_schema_extra={
+            "control": "list",
+            "scope": "server",
+            "editable": "live",
+            "category": "Runs",
+        },
     )
 
     @property
@@ -766,22 +777,39 @@ class Settings(BaseSettings):
     store_bucket_endpoint: str | None = Field(
         default=None,
         description="S3 endpoint URL of the shared content store bucket.",
-        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     store_bucket_name: str | None = Field(
         default=None,
         description="Name of the shared content store bucket.",
-        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     store_bucket_access_key_id: str | None = Field(
         default=None,
         description="Access key id for the shared content store bucket.",
-        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     store_bucket_secret_access_key: str | None = Field(
         default=None,
         description="Secret access key for the shared content store bucket.",
-        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+        json_schema_extra={
+            "secret": True,
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     store_bucket_region: str = Field(
         default="garage",
@@ -942,6 +970,7 @@ class Settings(BaseSettings):
             "Required whenever EXEC_HOST_URL is set."
         ),
         json_schema_extra={
+            "secret": True,
             "scope": "server",
             "editable": "restart",
             "category": "Execution",
@@ -964,7 +993,12 @@ class Settings(BaseSettings):
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
-        json_schema_extra={"scope": "both", "editable": "live", "category": "Agent"},
+        json_schema_extra={
+            "secret": True,
+            "scope": "both",
+            "editable": "live",
+            "category": "Agent",
+        },
     )
     agent_llm_base_url: str = Field(
         default="https://openrouter.ai/api/v1",
@@ -1122,6 +1156,7 @@ class Settings(BaseSettings):
         default=None,
         description="SMTP authentication password",
         json_schema_extra={
+            "secret": True,
             "scope": "server",
             "editable": "live",
             "category": "Email",
@@ -1406,6 +1441,107 @@ def _field_editable() -> dict[str, Editable]:
 FIELD_EDITABLE: Mapping[str, Editable] = MappingProxyType(_field_editable())
 
 
+Control = Literal[
+    "boolean", "integer", "number", "string", "enumeration", "list", "json", "secret"
+]
+
+
+def _extra(name: str) -> dict[str, Any]:
+    extra = Settings.model_fields[name].json_schema_extra
+    return extra if isinstance(extra, dict) else {}
+
+
+def is_retired(name: str) -> bool:
+    """Whether the field is retired (carries a `renamed_to` marker)."""
+    return name in Settings.model_fields and "renamed_to" in _extra(name)
+
+
+FIELD_SECRETS: frozenset[str] = frozenset(
+    name for name in Settings.model_fields if _extra(name).get("secret") is True
+)
+
+# Each category in order of its first field.
+FIELD_CATEGORIES: tuple[str, ...] = tuple(
+    dict.fromkeys(
+        str(_extra(name)["category"])
+        for name in Settings.model_fields
+        if "category" in _extra(name)
+    )
+)
+
+_ACRONYMS = {
+    "llm": "LLM",
+    "url": "URL",
+    "oidc": "OIDC",
+    "cors": "CORS",
+    "smtp": "SMTP",
+    "api": "API",
+    "id": "ID",
+    "db": "DB",
+    "mib": "MiB",
+    "dsn": "DSN",
+}
+
+
+def _unwrapped(annotation: Any) -> Any:
+    """The annotation with `Optional` removed."""
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        args = [a for a in typing.get_args(annotation) if a is not type(None)]
+        if len(args) == 1:
+            return args[0]
+    return annotation
+
+
+def field_nullable(name: str) -> bool:
+    """Whether the field's type admits `None`."""
+    annotation = Settings.model_fields[name].annotation
+    return type(None) in typing.get_args(annotation)
+
+
+_SCALAR_CONTROLS: dict[Any, Control] = {
+    bool: "boolean",
+    int: "integer",
+    float: "number",
+    SecretStr: "secret",
+    dict: "json",
+}
+
+
+def field_control(name: str) -> tuple[Control, tuple[str, ...] | None]:
+    """The control type for the field, plus the options of an enumeration."""
+    if name in FIELD_SECRETS:
+        return "secret", None
+    annotation = _unwrapped(Settings.model_fields[name].annotation)
+    if typing.get_origin(annotation) is Literal:
+        return "enumeration", tuple(str(v) for v in typing.get_args(annotation))
+    if annotation is str:
+        return ("list" if _extra(name).get("control") == "list" else "string"), None
+    control = _SCALAR_CONTROLS.get(typing.get_origin(annotation) or annotation)
+    if control is None:
+        msg = f"Settings.{name} has an annotation with no control: {annotation!r}"
+        raise RuntimeError(msg)
+    return control, None
+
+
+def field_category(name: str) -> str:
+    """The category the field is grouped under, empty for a retired field."""
+    return str(_extra(name).get("category", ""))
+
+
+def env_var(name: str) -> str:
+    """The environment variable name, as the model has no prefix or aliases."""
+    return name.upper()
+
+
+def field_label(name: str) -> str:
+    """Sentence case of the snake-case name, acronyms uppercased."""
+    words = [_ACRONYMS.get(w, w) for w in name.split("_")]
+    first = words[0]
+    if first == name.split("_", maxsplit=1)[0]:
+        words[0] = first.capitalize()
+    return " ".join(words)
+
+
 def out_of_scope_fields(mode: Literal["local", "server"]) -> frozenset[str]:
     """Fields that must not be set explicitly under this mode."""
     return frozenset(
@@ -1588,6 +1724,14 @@ def configured_value(name: str) -> Any:
     if name in _overrides:
         return _overrides[name]
     return getattr(current(), name)
+
+
+def next_boot_value(name: str, mode: str) -> Any:
+    """The value a fresh boot would use, the stored override else the default."""
+    current()
+    if name in _overrides:
+        return _overrides[name]
+    return field_default(name, mode)
 
 
 class _SettingsProxy:

@@ -277,12 +277,11 @@ def _wants_text(name: str) -> bool:
     return annotation is str or set(typing.get_args(annotation)) == {str, type(None)}
 
 
-_SECRET_SUFFIXES = ("_secret", "_password", "_api_key", "_secret_access_key")
-
-
 def _shown(name: str, value: object) -> str:
     """Repr a setting's value with secrets and URL passwords masked."""
-    if value and name.endswith(_SECRET_SUFFIXES):
+    from pypsa_app.backend.settings import FIELD_SECRETS  # noqa: PLC0415
+
+    if value and name in FIELD_SECRETS:
         return repr("***")
     if isinstance(value, str):
         return repr(_redact_url(value))
@@ -365,7 +364,11 @@ def settings_unset(field: str) -> None:
             report = runtime_settings.unset(db, field, actor="cli")
         except UnprocessableError as exc:
             raise _refused(exc) from exc
-    click.echo(f"{field}: {_shown(field, _view(field).value)}")
+    if any(v.name == field for v in runtime_settings.describe()):
+        click.echo(f"{field}: {_shown(field, _view(field).value)}")
+    else:
+        # Retired fields are hidden from the view, but a stale row can still be dropped.
+        click.echo(f"{field}: unset")
     if report.changed.get(field) == "restart":
         click.echo("applies after a restart")
 

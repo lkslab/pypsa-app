@@ -1929,6 +1929,50 @@ export interface paths {
         patch: operations["patch_agent_model_api_v1_settings_agent_models_patch"];
         trace?: never;
     };
+    "/api/v1/settings/instance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Instance Settings
+         * @description Every setting in scope for the running mode. A secret reports only `is_set`.
+         */
+        get: operations["get_instance_settings_api_v1_settings_instance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/instance/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Instance Setting
+         * @description Validate and store one override. A null value clears it.
+         */
+        put: operations["put_instance_setting_api_v1_settings_instance__name__put"];
+        post?: never;
+        /**
+         * Delete Instance Setting
+         * @description Clear the override, back to the environment or the default.
+         */
+        delete: operations["delete_instance_setting_api_v1_settings_instance__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/store/objects/{digest}": {
         parameters: {
             query?: never;
@@ -4195,6 +4239,13 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** InstanceSettingsResponse */
+        InstanceSettingsResponse: {
+            /** Categories */
+            categories: string[];
+            /** Fields */
+            fields: components["schemas"]["SettingField"][];
+        };
         /**
          * JobEdge
          * @description An input edge: the producing job and the file that joins them.
@@ -5851,6 +5902,58 @@ export interface components {
             study: components["schemas"]["StudyView"] | null;
         };
         /**
+         * SettingField
+         * @description One instance setting as the settings page renders it.
+         */
+        SettingField: {
+            /** Category */
+            category: string;
+            /**
+             * Control
+             * @enum {string}
+             */
+            control: "boolean" | "integer" | "number" | "string" | "enumeration" | "list" | "json" | "secret";
+            default: components["schemas"]["JsonValue"] | null;
+            /** Description */
+            description: string;
+            /**
+             * Editable
+             * @enum {string}
+             */
+            editable: "boot" | "restart" | "live";
+            /** Env Var */
+            env_var: string;
+            /** Is Set */
+            is_set: boolean;
+            /** Label */
+            label: string;
+            /** Locked */
+            locked: boolean;
+            /** Name */
+            name: string;
+            /** Nullable */
+            nullable: boolean;
+            /** Options */
+            options: string[] | null;
+            /** Pending Restart */
+            pending_restart: boolean;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "both" | "server" | "local";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "default" | "env" | "override";
+            value: components["schemas"]["JsonValue"] | null;
+        };
+        /** SettingWrite */
+        SettingWrite: {
+            value: components["schemas"]["JsonValue"];
+        };
+        /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
          */
@@ -6683,6 +6786,8 @@ export interface components {
             currency: string;
             /** Feedback Inbox */
             feedback_inbox: boolean;
+            /** Instance Settings */
+            instance_settings: ("admin_page" | "settings_dialog") | null;
             /** Local Files */
             local_files: boolean;
             /** Map Style Url */
@@ -10442,6 +10547,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentModelsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_instance_settings_api_v1_settings_instance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceSettingsResponse"];
+                };
+            };
+        };
+    };
+    put_instance_setting_api_v1_settings_instance__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingField"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_instance_setting_api_v1_settings_instance__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingField"];
                 };
             };
             /** @description Validation Error */

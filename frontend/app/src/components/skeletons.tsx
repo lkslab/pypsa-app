@@ -86,3 +86,25 @@ export function DetailSkeleton() {
     </div>
   )
 }
+
+/** The rail and a few rows' worth of bars while the list loads. */
+export function InstanceSettingsSkeleton() {
+  return (
+    <div className="flex gap-8" aria-busy="true">
+      <div className="flex w-40 shrink-0 flex-col gap-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-8 w-full" />
+        ))}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-6">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className="flex flex-col gap-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3 w-64" />
+            <Skeleton className="h-9 w-full max-w-sm" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
