@@ -71,7 +71,7 @@ export function Toc({ editor }: { editor: Editor }) {
   return (
     <nav
       aria-label="Table of contents"
-      className="report-toc absolute top-1/2 right-4 z-20 -translate-y-1/2"
+      className="report-toc absolute top-1/2 right-4 z-overlay -translate-y-1/2"
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}
     >

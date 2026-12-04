@@ -59,7 +59,7 @@ function Slot({
           <Button
             size="sm"
             variant="outline"
-            className="relative z-10 h-7"
+            className="relative z-raised h-7"
             disabled={fetching}
             onClick={onFetch}
           >
@@ -138,7 +138,7 @@ export function DataCard({
     <div
       data-run-id={runId}
       data-testid="data-card"
-      className="group/card relative flex flex-col overflow-hidden rounded-md border bg-card"
+      className="group/card relative isolate flex flex-col overflow-hidden rounded-md border bg-card"
     >
       {!ready && <Slot file={file} onFetch={() => void fetchFile()} fetching={fetching} />}
       {ready && <div className="aspect-2/1 rounded-t-md bg-muted/40" />}
@@ -173,7 +173,7 @@ export function DataCard({
           <Badge
             variant="outline"
             render={<button type="button" />}
-            className="relative z-10 w-fit cursor-pointer"
+            className="relative z-raised w-fit cursor-pointer"
             onClick={() => onOpenProducer(file.producer!)}
           >
             job {file.producer}
@@ -181,7 +181,7 @@ export function DataCard({
         )}
       </div>
       {ready && (
-        <div className="absolute top-1.5 right-1.5 z-10 flex gap-1 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100">
+        <div className="absolute top-1.5 right-1.5 z-raised flex gap-1 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100">
           <Button
             size="sm"
             variant="secondary"

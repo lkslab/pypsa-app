@@ -69,12 +69,12 @@ function ContentDropZone({ groupId, children }: { groupId: string; children: Rea
 
   return (
     <div ref={ref} data-content-drop={groupId} className="relative min-h-0 flex-1 overflow-hidden">
-      {children}
+      <div className="isolate h-full min-h-0">{children}</div>
       {region && (
         <div
           data-drop-region={region}
           className={cn(
-            "pointer-events-none absolute inset-y-0 right-0 z-20 border border-primary/40 bg-primary/10",
+            "pointer-events-none absolute inset-y-0 right-0 z-overlay border border-primary/40 bg-primary/10",
             region === "split-right" ? "w-1/2" : "left-0",
           )}
         />

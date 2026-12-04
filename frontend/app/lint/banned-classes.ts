@@ -37,6 +37,10 @@ export const BANS = {
     pattern: /\b(sm|xl|2xl):[a-z-]\S*/g,
     reason: "only the md and lg breakpoints exist",
   },
+  "z-index": {
+    pattern: /(?<![\w-])-?z-(\d+|\[[^\]\s]*\])(?![\w-])/g,
+    reason: "use the named scale z-raised, z-sticky, z-pinned, z-overlay (DESIGN.md §1)",
+  },
 } as const
 
 export type BanName = keyof typeof BANS

@@ -74,7 +74,7 @@ export function MapStage({
   const blocks = hover ? hoverBlocks(rows, hover.picks) : []
 
   return (
-    <div ref={frame} className="absolute inset-0 overflow-hidden">
+    <div ref={frame} className="isolate absolute inset-0 overflow-hidden">
       <MapCanvas
         interleaved
         multiPick
@@ -92,8 +92,8 @@ export function MapStage({
         {rows.length === 0 ? (
           empty
         ) : (
-          <div className="@container pointer-events-none absolute inset-0 z-10">
-            <div className="absolute inset-y-2 right-2 z-20 flex flex-col items-end gap-2">
+          <div className="@container pointer-events-none absolute inset-0 z-raised">
+            <div className="absolute inset-y-2 right-2 z-sticky flex flex-col items-end gap-2">
               {shown && renderPanel(() => setShown(false))}
             </div>
             {hover && (

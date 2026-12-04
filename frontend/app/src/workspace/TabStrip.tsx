@@ -113,7 +113,7 @@ function Tab({
         {closestEdge && (
           <span
             className={cn(
-              "pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary",
+              "pointer-events-none absolute inset-y-0 z-overlay w-0.5 bg-primary",
               closestEdge === "left" ? "-left-px" : "-right-px",
             )}
           />
