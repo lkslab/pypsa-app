@@ -21,7 +21,7 @@ Issues/PRs live on `lkslab/pypsa-app`; pass `--repo lkslab/pypsa-app` to `gh`.
   `v2026.9.0-alpha`); tags are prefixed `v`. The first suffix-free tag marks stable and ends
   the greenfield policy.
 
-Packaging and migration detail: [docs/development.md](docs/development.md).
+Packaging and migration detail: [docs/dev/development.md](docs/dev/development.md).
 
 ## Commands
 
@@ -43,7 +43,7 @@ uv run python scripts/preflight.py --data-dir <dir>  # read-only drift table bef
 Frontend (from `frontend/app/`): run `npm run lint` after any frontend edit and fix what it
 reports; it includes the `@shadcn/lint` design-system gate, whose errors name the token to use.
 Typecheck with `npx tsc -b` (bare `tsc --noEmit` fails on a pre-existing TS5101 config error).
-Regenerate API types after route or schema changes, see the README's Frontend section. Test
+Regenerate API types after route or schema changes, see [frontend/app/README.md](frontend/app/README.md). Test
 fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past the check.
 
 ## Deployment modes
@@ -58,7 +58,7 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
 Mode is resolved in `Settings` once. Code reads capability properties (`redis_enabled`,
 `backends_editable`, `data_dir_confined`, `runs_enabled`, ...), never
 `is_local`, outside `settings.py`, `boot.py` and `main.py`. `mode` may be read only to report it.
-`scripts/check_mode_reads.py` enforces this.
+`tests/structure/test_mode_reads.py` enforces this.
 
 ## Placement rules
 
@@ -75,14 +75,14 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   returns and read the checkout's own files under a root they were handed, never joining into the
   layout or restating its names. The runner and the exec host build control dirs under their own
   `APP_DIR` contract. Two containment guards exist by design: the app's (`workdir.tree`) and the
-  runner's. `tests/test_layering.py` enforces it.
-- A new model-facing tool must meet the typed-tool criterion in docs/agent.md; otherwise it is skill
+  runner's. `tests/structure/test_layering.py` enforces it.
+- A new model-facing tool must meet the typed-tool criterion in docs/dev/agent.md; otherwise it is skill
   text plus exec.
 - Agent tools write project paths through the executor seam (`Executor.write_text`, or `stage` for
   a command's inputs), never with host Python, so under `microvm` the VM mount table stays the one
   write policy.
 - Import direction is gated by `[tool.importlinter]` in `pyproject.toml` (the `lint-imports`
-  hook); [docs/architecture.md](docs/architecture.md)'s "Import contracts" section renders every
+  hook); [docs/dev/architecture.md](docs/dev/architecture.md)'s "Import contracts" section renders every
   contract. `backend/agent` sits beside `api`, imports services and nothing below them
   (`agent-above-services`); wire types go in `backend/schemas/`. `src/knowledge` is the standalone reader of the knowledge tree (`Knowledge.open`, `Policy.open`) under `knowledge-standalone`, which reads the cards shipped in `src/knowledge/base`.
 
@@ -117,7 +117,7 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   imports, no DB access.
 - Shared helpers live in `tests/helpers/`; extend those instead of per-file helpers.
 
-Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/testing.md).
+Suites, markers, CI shapes and the fixture workflow: [docs/dev/testing.md](docs/dev/testing.md).
 
 ## Code style
 
@@ -136,27 +136,27 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
   failure in the result the caller reads. Every `# noqa: BLE001` carries a trailing reason.
 - Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`).
 - Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
-- `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
+- `backend/services/access/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
 - mypy strict and coverage span `src/pypsa_app`, `src/runner`, `src/recordstats`, `src/knowledge`.
 - Frontend: one feature domain per `src/features/<domain>/` with a curated `index.ts` barrel;
   cross-feature imports go through the barrel, enforced by oxlint `no-restricted-imports`. The
   README's Frontend section has the full layout.
 
-Full prose for each rule: [docs/development.md](docs/development.md).
+Full prose for each rule: [docs/dev/development.md](docs/dev/development.md).
 
 ## Gotchas
 
 - API calls (`curl`, scripts) need `Accept: application/json`, otherwise the SPA catch-all serves
   HTML ([docs/runs.md](docs/runs.md)).
 - Assistant instruction text is markdown under `src/pypsa_app/backend/agent/context/`, not Python strings
-  ([docs/agent.md](docs/agent.md)).
+  ([docs/dev/agent.md](docs/dev/agent.md)).
 - After editing `settings.py`, regenerate `compose/.env.example` and `docs/configuration.md` with
-  `scripts/generate_settings_docs.py`.
+  `tools/generate_settings_docs.py`.
 
 ## Where things are documented
 
-- [docs/architecture.md](docs/architecture.md): one line per module and feature domain, plus the
+- [docs/dev/architecture.md](docs/dev/architecture.md): one line per module and feature domain, plus the
   import contracts; generated by the `generate-architecture-docs` hook,
   which fails when the regeneration changes the file.
 - [docs/authorization.md](docs/authorization.md): project roles and admin permissions.
@@ -165,8 +165,11 @@ Full prose for each rule: [docs/development.md](docs/development.md).
 - [docs/backends.md](docs/backends.md): compute backends and `backends.yaml`.
 - [docs/runs.md](docs/runs.md): runtimes, the KVM overlay, pixi cache, run concurrency, execution
   flow, creating runs via the API.
-- [docs/agent.md](docs/agent.md): instruction tree, knowledge base, agent turns.
+- [docs/dev/agent.md](docs/dev/agent.md): instruction tree, knowledge base, agent turns.
 - [docs/workdirs.md](docs/workdirs.md): the project workdir contract.
-- [docs/testing.md](docs/testing.md): suites, markers, CI shapes.
-- [docs/development.md](docs/development.md): packaging, migrations, config, previews, frontend
+- [docs/dev/runs.md](docs/dev/runs.md): run mechanics behind the operator page.
+- [docs/dev/charts.md](docs/dev/charts.md): how a chart gets from a definition to pixels.
+- [frontend/DESIGN.md](frontend/DESIGN.md): rules for anyone touching `frontend/`.
+- [docs/dev/testing.md](docs/dev/testing.md): suites, markers, CI shapes.
+- [docs/dev/development.md](docs/dev/development.md): packaging, migrations, config, previews, frontend
   gates, code-style prose.
