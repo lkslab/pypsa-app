@@ -91,6 +91,21 @@ def new_session() -> Session:
     return session_factory.current()()
 
 
+def begin_write(db: Session) -> None:
+    """Begin ``db``'s transaction holding the SQLite write lock, a no-op on Postgres.
+
+    SQLite's busy timeout covers only a transaction's first lock, so a deferred one
+    that reads, then writes, fails at once on a held write lock. ``db`` must have
+    no transaction begun.
+    """
+    if db.get_bind().dialect.name != "sqlite":
+        return
+    if db.in_transaction():
+        msg = "begin_write needs a session with no transaction begun"
+        raise RuntimeError(msg)
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def check_database() -> Check:
     """Health verdict from a `SELECT 1` through a fresh session."""
     try:
@@ -142,22 +157,6 @@ def for_update_skip_locked[S: Select[Any]](stmt: S) -> S:
     SQLite compiles ``FOR UPDATE`` away, its single writer keeps the claim correct.
     """
     return stmt.with_for_update(skip_locked=True)
-
-
-def begin_write(db: Session) -> None:
-    """On SQLite, begin ``db``'s transaction holding the write lock.
-
-    A deferred SQLite transaction that reads before it writes gets `database is
-    locked` at once, with no busy wait, when another connection writes in between.
-    ``FOR UPDATE`` compiles away there, so a read-lock-write transaction calls this
-    first. ``db`` must have no transaction begun. A no-op on Postgres.
-    """
-    if db.get_bind().dialect.name != "sqlite":
-        return
-    if db.in_transaction():
-        msg = "begin_write needs a session with no transaction begun"
-        raise RuntimeError(msg)
-    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
 
 class SweepLock(enum.IntEnum):
