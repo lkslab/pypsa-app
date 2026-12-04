@@ -67,7 +67,7 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
     """A clone against a broken URL arms a monitor, then wakes the session
-    with the git error once the reconcile tick notices the task failed."""
+    with the git error once the reconcile tick notices the clone failed."""
     session = create_session(api, project["id"])
     session_id = session["id"]
 
@@ -82,13 +82,13 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
     assert turn.tool_calls[0]["name"] == "clone_workflow", turn.tool_calls
 
     result = tool_result(turn)
-    assert result["status"] == "pending", result
+    assert result["status"] == "cloning", result
     monitor_id = result["monitor_id"]
 
     armed = _session_monitors(api, session_id)
     assert len(armed) == 1, armed
     assert armed[0]["id"] == monitor_id, armed
-    assert armed[0]["kind"] == "task", armed
+    assert armed[0]["kind"] == "clone", armed
     assert armed[0]["state"] == "armed", armed
 
     last: list[str] = []
