@@ -66,6 +66,8 @@ describe("eslint-disable pragmas", () => {
       "components/use-list-state.ts": 1,
       "shell/SidebarExplorer.tsx": 1,
       "shell/CommandPalette.tsx": 1,
+      "features/reports/SlashMenu.tsx": 1,
+      "features/reports/AtMenu.tsx": 1,
     })
   })
 

@@ -320,7 +320,13 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
+  }
+  /* The app-wide focus indicator (DESIGN.md §8). An element that sets
+     outline-none or outline-hidden opts out, since utilities beat this layer. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   body {
     @apply bg-background text-foreground font-sans;
@@ -330,6 +336,20 @@
   #root {
     height: 100%;
   }
+}
+
+/* The stock ui/ primitives draw a focus halo at ring/50, which measures 1.66:1 on
+   the light background. This recolours it to the opaque ring without editing ui/.
+   It must stay outside @layer: a layered rule loses to the primitives' utilities.
+   input-group and field-label draw their halo from a has-* state that the first
+   selector cannot reach, so they are named; a broad :has(:focus-visible) would
+   recolour card's hairline ring too. */
+[data-slot]:focus-visible:not([aria-invalid="true"]),
+[data-slot="input-group"]:has([data-slot="input-group-control"]:focus-visible):not(
+    :has([aria-invalid="true"])
+  ),
+[data-slot="field-label"]:has(> [data-slot="field"]):has(:focus-visible) {
+  --tw-ring-color: var(--ring);
 }
 
 /* Printing a report. The workbench is a fixed-height, three-pane shell with its
@@ -692,6 +712,8 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   font-size: 15px;
   line-height: 1.6;
   color: var(--foreground);
+  /* A writing surface: the caret shows focus, an outline round the whole body
+     would only frame the page. */
   outline: none;
 }
 .report-doc .ProseMirror h1 {

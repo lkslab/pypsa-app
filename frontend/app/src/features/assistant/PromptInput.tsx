@@ -79,7 +79,7 @@ function PromptInput({
       <form
         data-slot="ai-prompt-input"
         onSubmit={submit}
-        className="flex flex-col gap-1.5 border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
+        className="flex flex-col gap-1.5 border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur has-[textarea:focus]:border-ring has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-ring"
       >
         <Textarea
           ref={textareaRef}

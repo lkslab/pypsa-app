@@ -243,10 +243,7 @@ export function TimeStrip(props: {
         >
           {playing ? <Pause /> : <Play />}
         </IconButton>
-        <div
-          ref={containerRef}
-          className="relative h-8 min-w-32 flex-1 rounded-sm has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
-        >
+        <div ref={containerRef} className="group/time relative h-8 min-w-32 flex-1 rounded-sm">
           <svg
             data-slot="time-track"
             width={width}
@@ -267,6 +264,14 @@ export function TimeStrip(props: {
                   strokeWidth={2}
                 />
                 <circle data-current cx={currentX} cy={BASELINE_Y} r={5} className="fill-primary" />
+                {/* The range input is invisible, so its focus ring sits on the thumb. */}
+                <circle
+                  cx={currentX}
+                  cy={BASELINE_Y}
+                  r={8}
+                  className="fill-none stroke-ring opacity-0 group-has-focus-visible/time:opacity-100"
+                  strokeWidth={2}
+                />
               </>
             )}
           </svg>
@@ -279,7 +284,7 @@ export function TimeStrip(props: {
               value={value.index}
               aria-label="Time"
               aria-valuetext={label}
-              className="absolute inset-0 z-raised h-full w-full cursor-pointer opacity-0 outline-none"
+              className="absolute inset-0 z-raised h-full w-full cursor-pointer opacity-0"
               onChange={onSliderChange}
               onKeyDown={onSliderKeyDown}
               onKeyUp={onSliderKeyUp}

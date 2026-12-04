@@ -81,7 +81,7 @@ export function ModelPicker({
       <PopoverTrigger
         title={value}
         className={cn(
-          "flex h-7 max-w-40 items-center gap-1 rounded-md border border-transparent bg-transparent px-2 text-xs text-muted-foreground outline-hidden hover:bg-list-item-hover focus-visible:ring-3 focus-visible:ring-ring/50",
+          "flex h-7 max-w-40 items-center gap-1 rounded-md border border-transparent bg-transparent px-2 text-xs text-muted-foreground outline-hidden hover:bg-list-item-hover focus-visible:ring-2 focus-visible:ring-ring",
           className,
         )}
       >

@@ -120,7 +120,7 @@ defines or exemplifies it.
   `warning`, `muted` (`ui/badge-variants.ts`).
 - Button states: default, hover, `active:translate-y-px`, loading (`Spinner` or `Loader2 animate-spin`
   inside, button disabled), disabled, `aria-disabled` (dimmed but still hoverable, for a tooltip
-  explaining why), focus ring in `primary` (`ui/button.tsx`). Dialog footer buttons `min-w-24`.
+  explaining why), focus ring in `primary`, offset 2px on the `default` variant (`ui/button-variants.ts`). Dialog footer buttons `min-w-24`.
 - Reveal-on-hover lives on a row-owned wrapper around the button (`opacity-0 group-hover:opacity-100`),
   never on the button (`workspace/TabStrip.tsx`).
 - Tooltips on every icon-only button. A button bound in `src/lib/keys.ts` shows its shortcut with `Kbd`
@@ -227,7 +227,7 @@ defines or exemplifies it.
 - Every icon-only button has `aria-label` (`ProjectsListPage.tsx` row menu).
 - Every clickable row is keyboard-activatable (`list-controls.tsx`, `list-rows.tsx`).
 - Status is never color alone: distinct glyph + label, `aria-label` on dots (`components/run-status.tsx`).
-- Focus ring is `primary` at 3:1 against its surface (`--ring`, `src/index.css`).
+- Focus indicator is `--ring` at full strength, 3:1 or better against every surface token in both schemes (the ring contrast test), never `/50`. The default is the global `:focus-visible` outline in the base stylesheet (2px solid, 2px outside); the stock `ui/` primitives keep their 3px halo and take the same colour from the unlayered `[data-slot]` rule there, `aria-invalid` excepted. `outline-none` or `outline-hidden` only where a ring width (`focus-visible:ring-2`) or an outline style (`focus-visible:outline-solid`; in Tailwind v4 `outline-2` alone stays suppressed) on the same element replaces it (lint rule `focus-pairing`, `lint/focus-pairing.ts`); a justified exception carries a disable comment with its reason. A row, tab or tile inside a clipped container insets the indicator (`-outline-offset-2` or `ring-inset`). A control whose fill equals `--ring` (the `default` button) offsets its ring by 2px in `--background` so it does not merge with the fill.
 - Every text/background pair is a token pair that passes AA in both schemes (`src/index.css` header
   comment).
 - Below `md`, secondary columns hide (`hidden md:table-cell`) and side panels close.

@@ -111,7 +111,7 @@ interface BodyProps<T extends Question> {
 
 const rowClass = (on: boolean, live: boolean) =>
   cn(
-    "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors max-md:min-h-11 max-md:items-center focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+    "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors max-md:min-h-11 max-md:items-center focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
     on && "bg-primary/5",
     live && "hover:bg-muted",
   )

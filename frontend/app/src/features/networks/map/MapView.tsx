@@ -133,7 +133,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
         <div
           ref={surfaceRef}
           tabIndex={-1}
-          className="absolute inset-0 outline-none"
+          className="absolute inset-0 focus-visible:-outline-offset-2"
           onPointerDown={focusSurface}
           onKeyDown={selection.onSurfaceKeyDown}
         >
