@@ -64,6 +64,14 @@ vi.mock("maplibre-gl", () => {
       fake.on(event, fn)
       return this
     }
+    triggerRepaint() {}
+    once(event: string, fn: () => void) {
+      const wrapper = () => {
+        fake.off(event, wrapper)
+        fn()
+      }
+      return this.on(event, wrapper)
+    }
     off(event: string, fn: () => void) {
       fake.off(event, fn)
       return this

@@ -13,6 +13,8 @@
  */
 import { expect, type Locator, type Page, test } from "@playwright/test"
 
+import { cloneFixtureWorkflow } from "../helpers/api"
+
 /** The fixture workflow's happy-path config. `config/fail.yaml` is the other one. */
 const CONFIGFILE = "config/config.yaml"
 
@@ -28,7 +30,7 @@ const FAIL_CONFIGFILE = "config/fail.yaml"
  */
 const RUN_TIMEOUT_MS = 10 * 60_000
 
-/** How long the workflow clone (a small fixture, no solve) gets to land. */
+/** How long the workflow clone gets to land. */
 const WORKFLOW_TIMEOUT_MS = 2 * 60_000
 
 /**
@@ -64,30 +66,9 @@ async function launchRun(
 
   // The launcher leaves the project with no workflow, the assistant clones one
   // into it on request now, so there is no manual run form to drive from the
-  // browser. Clone the workflow and submit the run through the API, then
-  // hand back to the browser to watch the run itself. The Accept header keeps
-  // the SPA catch-all from answering these API calls with HTML. The fixture git
-  // server's workflow is named by URL, an empty body would clone the default
-  // model from GitHub.
+  // browser. Clone and submit through the API, then watch the run in the browser.
+  await cloneFixtureWorkflow(page.request, projectId!)
   const json = { Accept: "application/json", "Content-Type": "application/json" }
-  const clone = await page.request.post(`/api/v1/projects/${projectId}/workflow`, {
-    headers: json,
-    data: { workflow: "http://gitserver/workflow.git", ref: "main" },
-  })
-  expect(clone.ok(), await clone.text()).toBeTruthy()
-
-  // A provisioned project's checkout is made by the workflow task, never by a
-  // run, and a run started before it lands fails with no workflow clone. Poll
-  // the workflow endpoint until it is ready.
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/v1/projects/${projectId}/workflow`)
-        return res.ok() ? ((await res.json()).status as string) : "error"
-      },
-      { timeout: WORKFLOW_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
-    )
-    .toBe("ready")
 
   // The app registers its own `local` backend sentinel regardless of what
   // compose/backends.yaml declares. Resolve its id so the run names the

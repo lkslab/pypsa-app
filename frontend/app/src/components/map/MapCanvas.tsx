@@ -154,7 +154,7 @@ export function MapCanvas(props: MapCanvasProps) {
     },
     [onPick],
   )
-  const { multiPick: multiPickOn, pickAll } = host
+  const { multiPick: multiPickOn, pickAll, awaitIdle } = host
   const onDeckHover = useCallback<HoverHandler>(
     (info) => {
       if (multiPickOn) {
@@ -173,7 +173,8 @@ export function MapCanvas(props: MapCanvasProps) {
   useEffect(() => {
     if (!host.ready || !host.overlayRef.current) return
     host.overlayRef.current.setProps({ layers, onHover: onDeckHover, onClick })
-  }, [host.ready, host.overlayRef, layers, onDeckHover, onClick])
+    awaitIdle()
+  }, [host.ready, host.overlayRef, layers, onDeckHover, onClick, awaitIdle])
 
   // A `viewport` prop equal to the last report is the caller echoing it, any other is a jump.
   const reported = useRef<Viewport | null>(null)
@@ -237,7 +238,10 @@ export function MapCanvas(props: MapCanvasProps) {
   }
 
   return (
-    <div className={cn("relative h-full w-full overflow-hidden", className)}>
+    <div
+      className={cn("relative h-full w-full overflow-hidden", className)}
+      data-map-idle={host.idle && !host.failure ? "true" : "false"}
+    >
       <div className="absolute inset-0">
         {/* maplibre's stylesheet forces position relative on its container, so size it explicitly. */}
         <div ref={host.containerRef} className="h-full w-full" />

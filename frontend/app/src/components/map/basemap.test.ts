@@ -1,6 +1,6 @@
 /** The basemap preference and the style it resolves to. */
 import { act, renderHook } from "@testing-library/react"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useThemeStore } from "@/lib/theme"
 import { useBasemap, useBasemapStore, useBasemapStyle } from "./basemap"
 
@@ -59,5 +59,22 @@ describe("useBasemapStyle", () => {
   it("falls back to the ground-only style while the chosen URL is missing", () => {
     const { result } = renderHook(() => useBasemapStyle({ light: null, dark: null }))
     expect(result.current).toMatchObject({ version: 8, layers: [{ id: "ground" }] })
+  })
+
+  describe("with a canvas", () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it("hands maplibre the ground colour as rgba, never the oklch the browser keeps", () => {
+      const ctx = {
+        fillRect: vi.fn(),
+        getImageData: () => ({ data: [250, 251, 252, 255] }),
+      } as unknown as CanvasRenderingContext2D
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never)
+      useBasemapStore.setState({ basemap: "none" })
+      const { result } = renderHook(() => useBasemapStyle(URLS))
+      expect(result.current).toMatchObject({
+        layers: [{ paint: { "background-color": "rgba(250, 251, 252, 1)" } }],
+      })
+    })
   })
 })

@@ -34,6 +34,14 @@ vi.mock("maplibre-gl", () => {
       fake.handlers.set(event, set)
       return this
     }
+    triggerRepaint() {}
+    once(event: string, fn: () => void) {
+      const wrapper = () => {
+        this.off(event, wrapper)
+        fn()
+      }
+      return this.on(event, wrapper)
+    }
     off(event: string, fn: () => void) {
       fake.handlers.get(event)?.delete(fn)
       return this
@@ -464,5 +472,37 @@ describe("MapCanvas without WebGL2", () => {
     expect(getByText(/needs WebGL2/)).toBeTruthy()
     expect(getByText("legend")).toBeTruthy()
     expect(container.querySelector("svg")).toBeNull()
+  })
+})
+
+describe("MapCanvas readiness", () => {
+  const idleOf = (container: HTMLElement) =>
+    container.firstElementChild!.getAttribute("data-map-idle")
+
+  it("is false until maplibre goes idle, and false again after a layer change", () => {
+    const { container, rerender } = canvas()
+    expect(idleOf(container)).toBe("false")
+    act(() => fake.emit("idle"))
+    expect(idleOf(container)).toBe("true")
+    rerender({ scene: { ...EMPTY, points: [POINT] } })
+    expect(idleOf(container)).toBe("false")
+    act(() => fake.emit("idle"))
+    expect(idleOf(container)).toBe("true")
+  })
+
+  it("is false again after the style reloads", () => {
+    const { container, rerender } = canvas()
+    act(() => fake.emit("idle"))
+    rerender({ styleUrls: { ...URLS, light: "https://tiles.test/other.json" } })
+    expect(idleOf(container)).toBe("false")
+    act(() => fake.emit("idle"))
+    expect(idleOf(container)).toBe("true")
+  })
+
+  it("stays false without WebGL2", () => {
+    fake.webgl2 = false
+    const { container } = canvas()
+    act(() => fake.emit("idle"))
+    expect(idleOf(container)).toBe("false")
   })
 })

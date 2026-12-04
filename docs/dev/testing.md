@@ -137,6 +137,16 @@ fixtures). Extend those instead of redefining per-file `_git`-style helpers.
 In CI the two stack suites share one stack boot: e2e runs first, then the integration suite, each
 as its own step that runs whenever the stack came up, so a failure still names its suite.
 
+**Map scenes.** The `maps` Playwright project (`e2e/maps/`) screenshots the deck.gl and maplibre map
+against committed baselines (`*-maps-linux.png` beside each spec), proving the engine really draws
+the network and not a blank frame. A scene waits for `[data-map-idle="true"]` on the map root, then
+compares only the map element, with the basemap set to "none" so no tile host is involved. It runs
+only through `make test-e2e-maps`, in the official Playwright image pinned to the version in
+`e2e/package-lock.json` and forced to `linux/amd64` (swiftshader supplies WebGL2), so a baseline
+made on an arm64 Mac matches the x86 CI runner. `make test-e2e` runs the `chromium` project only.
+Regenerate against a running stack with `make test-e2e-maps MAPS_ARGS=--update-snapshots` and commit
+the PNGs.
+
 The integration suite runs in two shapes:
 
 - **unsafe-process**, on a host without `/dev/kvm`: tool calls and workflow runs execute directly

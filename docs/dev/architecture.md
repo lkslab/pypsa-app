@@ -2,6 +2,8 @@
 
 Generated from module docstrings and feature-barrel comments; regenerate with `uv run --no-sync python tools/generate_architecture_docs.py`. Terms such as store, site tier, snapshot and proposal are defined in [the glossary](../glossary.md).
 
+The chart pipeline end to end: [charts.md](charts.md).
+
 ## Import contracts
 
 ### backend-layers

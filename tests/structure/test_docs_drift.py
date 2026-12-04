@@ -85,6 +85,9 @@ ALLOWED: dict[str, dict[str, str]] = {
     "docs/runs.md": {
         "config/test/config.validator.yaml": "a pypsa-eur path",
     },
+    "docs/dev/testing.md": {
+        "linux/amd64": "a Docker platform",
+    },
     "docs/dev/architecture.md": {
         ".pypsa-app/project.json": "workdir runtime file",
         "workdir-layout.yaml": "a workflow file on the remote",
