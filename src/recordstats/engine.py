@@ -31,11 +31,13 @@ __all__ = ["METRICS", "MetricSpec", "compute_on_reader", "compute_statistics"]
 class MetricSpec:
     """How the engine computes one metric.
 
-    `compute` returns the tidy frame for one record, without `network`:
-    `dimension_columns` then `value`, unfiltered. `unit` names the frame's
-    unit for one record, `None` when it is not one thing.
+    `name` is PyPSA's display name for the statistic. `compute` returns the
+    tidy frame for one record, without `network`: `dimension_columns` then
+    `value`, unfiltered. `unit` names the frame's unit for one record, `None`
+    when it is not one thing.
     """
 
+    name: str
     default_groupby: tuple[str, ...] | None
     compute: Callable[[Computation], pd.DataFrame]
     unit: Callable[[Computation], str | None]
@@ -58,48 +60,52 @@ class MetricSpec:
 
 
 _CAPACITY = {
-    "installed_capacity": capacity.installed_capacity,
-    "optimal_capacity": capacity.optimal_capacity,
-    "expanded_capacity": capacity.expanded_capacity,
+    "installed_capacity": (capacity.installed_capacity, "Installed Capacity"),
+    "optimal_capacity": (capacity.optimal_capacity, "Optimal Capacity"),
+    "expanded_capacity": (capacity.expanded_capacity, "Expanded Capacity"),
 }
 
 _STATIC_COSTS = {
-    "capex": costs.capex,
-    "installed_capex": costs.installed_capex,
-    "expanded_capex": costs.expanded_capex,
-    "overnight_cost": costs.overnight_cost,
-    "fom": costs.fom,
-    "system_cost": costs.system_cost,
+    "capex": (costs.capex, "Capital Expenditure"),
+    "installed_capex": (costs.installed_capex, "Capital Expenditure Fixed"),
+    "expanded_capex": (costs.expanded_capex, "Capital Expenditure Expanded"),
+    "overnight_cost": (costs.overnight_cost, "Overnight Investment Cost"),
+    "fom": (costs.fom, "Fixed O&M Cost"),
+    "system_cost": (costs.system_cost, "System Cost"),
 }
 
 METRICS: dict[str, MetricSpec] = {
     **{
-        name: MetricSpec(
+        key: MetricSpec(
+            name=name,
             default_groupby=("carrier",),
             compute=fn,
             unit=capacity.capacity_unit,
             components=capacity.capacity_components,
-            requires_results=name != "installed_capacity",
+            requires_results=key != "installed_capacity",
         )
-        for name, fn in _CAPACITY.items()
+        for key, (fn, name) in _CAPACITY.items()
     },
     **{
-        name: MetricSpec(
+        key: MetricSpec(
+            name=name,
             default_groupby=("carrier",),
             compute=fn,
             unit=costs.cost_unit,
             components=costs.static_cost_components,
-            requires_results=name != "installed_capex",
+            requires_results=key != "installed_capex",
         )
-        for name, fn in _STATIC_COSTS.items()
+        for key, (fn, name) in _STATIC_COSTS.items()
     },
     "opex": MetricSpec(
+        name="Operational Expenditure",
         default_groupby=("carrier",),
         compute=costs.opex,
         unit=costs.cost_unit,
         components=costs.opex_components,
     ),
     "energy_balance": MetricSpec(
+        name="Energy Balance",
         default_groupby=("carrier", "bus_carrier"),
         compute=operation.energy_balance,
         unit=operation.energy_unit,
@@ -107,6 +113,7 @@ METRICS: dict[str, MetricSpec] = {
         signed=True,
     ),
     "emissions": MetricSpec(
+        name="Emissions",
         default_groupby=("carrier",),
         compute=emissions.emissions,
         unit=emissions.emissions_unit,
@@ -115,18 +122,21 @@ METRICS: dict[str, MetricSpec] = {
         notes=emissions.emissions_notes,
     ),
     "supply": MetricSpec(
+        name="Supply",
         default_groupby=("carrier",),
         compute=operation.supply,
         unit=lambda _ctx: None,
         at_port="all",
     ),
     "withdrawal": MetricSpec(
+        name="Withdrawal",
         default_groupby=("carrier",),
         compute=operation.withdrawal,
         unit=lambda _ctx: None,
         at_port="all",
     ),
     "transmission": MetricSpec(
+        name="Transmission",
         default_groupby=("carrier",),
         compute=operation.transmission,
         unit=lambda _ctx: None,
@@ -136,11 +146,13 @@ METRICS: dict[str, MetricSpec] = {
         signed=True,
     ),
     "curtailment": MetricSpec(
+        name="Curtailment",
         default_groupby=("carrier",),
         compute=operation.curtailment,
         unit=lambda _ctx: "MWh",
     ),
     "capacity_factor": MetricSpec(
+        name="Capacity Factor",
         default_groupby=("carrier",),
         compute=operation.capacity_factor,
         unit=lambda _ctx: "p.u.",
@@ -148,6 +160,7 @@ METRICS: dict[str, MetricSpec] = {
         additive=False,
     ),
     "revenue": MetricSpec(
+        name="Revenue",
         default_groupby=("carrier",),
         compute=market.revenue,
         unit=costs.cost_unit,
@@ -155,6 +168,7 @@ METRICS: dict[str, MetricSpec] = {
         signed=True,
     ),
     "market_value": MetricSpec(
+        name="Market Value",
         default_groupby=("carrier",),
         compute=market.market_value,
         unit=market.market_value_unit,
@@ -163,6 +177,7 @@ METRICS: dict[str, MetricSpec] = {
         signed=True,
     ),
     "prices": MetricSpec(
+        name="Prices",
         default_groupby=None,
         compute=market.prices,
         unit=market.prices_unit,

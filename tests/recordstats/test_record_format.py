@@ -266,3 +266,18 @@ def test_a_record_round_trips_through_load_network(tmp_path: Path) -> None:
     pd.testing.assert_frame_equal(
         built.generators_t.p, n.generators_t.p, check_freq=False, atol=1e-6
     )
+
+
+def test_descriptions_pass_through_the_reader(tmp_path: Path) -> None:
+    registry = pypsa.components.types.get("Generator")
+    with open_record(_record(_sited(), tmp_path)) as reader:
+        spec = reader.attribute_specs("Generator")["p_nom"]
+        component = reader.component_description("Generator")
+        missing = reader.component_description("NoSuchType")
+        bus = reader.resolve_attribute("Bus", "v_nom")
+
+    assert spec["description"] == registry.defaults.loc["p_nom", "description"]
+    assert component
+    assert component == registry.description
+    assert missing is None
+    assert bus.description

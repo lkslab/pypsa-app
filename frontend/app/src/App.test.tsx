@@ -69,6 +69,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/runs/j1/jobs", RUN_JOBS)
   http.route("/api/v1/projects/p1/networks/components/Carrier", {
     columns: [],
+    attributes: {},
     component: "Carrier",
     data: [],
     dtypes: {},

@@ -4,6 +4,7 @@
  * in, rendered DOM out - no query harness needed.
  */
 import { Clock } from "lucide-react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { formatSourceRef, type PickerGroup, type SourceRef } from "./model"
 
@@ -50,7 +51,14 @@ export function SourcePicker(props: {
                 onClick={() => onChange(item.ref)}
                 className={rowClassName(selected)}
               >
-                <span>{item.label}</span>
+                {item.description ? (
+                  <Tooltip>
+                    <TooltipTrigger render={<span />}>{item.label}</TooltipTrigger>
+                    <TooltipContent>{item.description}</TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <span>{item.label}</span>
+                )}
                 {item.unit !== null && (
                   <span className="text-xs text-muted-foreground">{item.unit}</span>
                 )}

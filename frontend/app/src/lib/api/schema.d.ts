@@ -3218,6 +3218,18 @@ export interface components {
             type: "clone-ref";
         };
         /**
+         * ColumnAttribute
+         * @description What the registry knows about one table column.
+         */
+        ColumnAttribute: {
+            /** Default */
+            default?: number | string | boolean | null;
+            /** Description */
+            description?: string | null;
+            /** Unit */
+            unit?: string | null;
+        };
+        /**
          * CompactionPart
          * @description Marks the turn that compacted the history. The summary stays on the row.
          */
@@ -3353,12 +3365,21 @@ export interface components {
         };
         /** ComponentDataResponse */
         ComponentDataResponse: {
+            /**
+             * Attributes
+             * @default {}
+             */
+            attributes: {
+                [key: string]: components["schemas"]["ColumnAttribute"];
+            };
             /** Columns */
             columns: string[];
             /** Component */
             component: string;
             /** Data */
             data: unknown[][];
+            /** Description */
+            description?: string | null;
             /** Dtypes */
             dtypes: {
                 [key: string]: string;
@@ -6101,6 +6122,8 @@ export interface components {
             aggregation: ("sum" | "mean") | null;
             /** Default */
             default: number | string | boolean | null;
+            /** Description */
+            description?: string | null;
             /**
              * Dtype
              * @enum {string}
@@ -6111,6 +6134,8 @@ export interface components {
              * @enum {string}
              */
             kind: "statistic" | "attribute";
+            /** Label */
+            label?: string | null;
             /**
              * Location
              * @enum {string}

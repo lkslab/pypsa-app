@@ -179,7 +179,12 @@ def test_no_components_counts_nothing(stats_fixtures: FixtureStore) -> None:
     )
     # The seam's default must read `[]` as none as well, for later metrics.
     base = METRICS["installed_capacity"]
-    default = MetricSpec(base.default_groupby, base.compute, base.unit).components
+    default = MetricSpec(
+        name=base.name,
+        default_groupby=base.default_groupby,
+        compute=base.compute,
+        unit=base.unit,
+    ).components
     assert (
         default(
             StatisticsQuery(metric="supply", networks=["n"], filters={"components": []})

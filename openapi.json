@@ -2757,6 +2757,52 @@
     "title": "CloneRefPart",
     "type": "object"
    },
+   "ColumnAttribute": {
+    "description": "What the registry knows about one table column.",
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "title": "ColumnAttribute",
+    "type": "object"
+   },
    "CompactionPart": {
     "description": "Marks the turn that compacted the history. The summary stays on the row.",
     "properties": {
@@ -3093,6 +3139,14 @@
    },
    "ComponentDataResponse": {
     "properties": {
+     "attributes": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/ColumnAttribute"
+      },
+      "default": {},
+      "title": "Attributes",
+      "type": "object"
+     },
      "columns": {
       "items": {
        "type": "string"
@@ -3111,6 +3165,17 @@
       },
       "title": "Data",
       "type": "array"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
      },
      "dtypes": {
       "additionalProperties": {
@@ -10220,6 +10285,17 @@
       ],
       "title": "Default"
      },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
      "dtype": {
       "enum": [
        "numeric",
@@ -10235,6 +10311,17 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
      },
      "location": {
       "enum": [

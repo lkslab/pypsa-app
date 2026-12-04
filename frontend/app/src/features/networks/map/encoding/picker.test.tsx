@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { PickerGroup } from "./model"
 import { SourcePicker } from "./picker"
@@ -12,14 +13,22 @@ const GROUPS: PickerGroup[] = [
         label: "Optimal capacity",
         unit: "MW",
         timeVarying: false,
+        description: null,
       },
       {
         ref: { kind: "statistic", name: "transmission" },
         label: "Flow",
         unit: null,
         timeVarying: true,
+        description: null,
       },
-      { ref: { kind: "statistic", name: "cost" }, label: "Cost", unit: "EUR", timeVarying: false },
+      {
+        ref: { kind: "statistic", name: "cost" },
+        label: "Cost",
+        unit: "EUR",
+        timeVarying: false,
+        description: null,
+      },
     ],
   },
   {
@@ -27,9 +36,10 @@ const GROUPS: PickerGroup[] = [
     items: [
       {
         ref: { kind: "attribute", component: "Bus", name: "x" },
-        label: "X",
+        label: "x",
         unit: null,
         timeVarying: false,
+        description: "Longitude of the bus",
       },
     ],
   },
@@ -51,7 +61,16 @@ describe("SourcePicker", () => {
     expect(screen.getByText("Bus attributes")).toBeInTheDocument()
     expect(screen.getByRole("option", { name: /None/ })).toBeInTheDocument()
     expect(screen.getByText("Optimal capacity")).toBeInTheDocument()
-    expect(screen.getByText("X")).toBeInTheDocument()
+    expect(screen.getByText("x")).toBeInTheDocument()
+  })
+
+  it("gives a row with a description a tooltip, and a row without none", async () => {
+    renderPicker()
+    const withDescription = screen.getByText("x")
+    expect(withDescription).toHaveAttribute("data-slot", "tooltip-trigger")
+    expect(screen.getByText("Cost")).not.toHaveAttribute("data-slot", "tooltip-trigger")
+    await userEvent.hover(withDescription)
+    expect((await screen.findAllByText("Longitude of the bus")).length).toBeGreaterThan(0)
   })
 
   it("shows the unit in muted text when non-null", () => {
@@ -96,7 +115,7 @@ describe("SourcePicker", () => {
       "true",
     )
     expect(screen.getByRole("option", { name: /None/ })).toHaveAttribute("aria-selected", "false")
-    expect(screen.getByRole("option", { name: /^X$/ })).toHaveAttribute("aria-selected", "false")
+    expect(screen.getByRole("option", { name: /^x$/ })).toHaveAttribute("aria-selected", "false")
   })
 
   it("marks None selected when value is null", () => {
