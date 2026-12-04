@@ -616,7 +616,11 @@ class SlurmSshTransport(Transport):
             # Protect, not exclude: hub files still push, but `--delete`
             # keeps what the cluster made under paths that never pull back.
             *[f"--filter=P {_protect(p)}" for p in spec.keep],
-            *[f"--filter=P {_protect(p)}" for p in rules.retrieved_roots],
+            # Retrieved roots are dirs, protect their contents when the hub has one too.
+            *[
+                f"--filter=P {_protect(p.rstrip('/') + '/')}"
+                for p in rules.retrieved_roots
+            ],
         ]
         patterns = (
             *rules.ignored_paths,

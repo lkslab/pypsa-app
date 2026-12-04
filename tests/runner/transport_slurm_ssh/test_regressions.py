@@ -188,7 +188,7 @@ async def test_target_path_refuses_a_sibling_sharing_the_roots_prefix(
 
 @pytest.mark.parametrize(
     ("root", "expected"),
-    [("/data", "/data"), ("/data/", "/data/***")],
+    [("/data", "/data/***"), ("/data/", "/data/***")],
 )
 async def test_stage_protects_keep_and_retrieved_roots_in_the_rsync_argv(
     make_transport: Callable[..., SlurmSshTransport],
