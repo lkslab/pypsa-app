@@ -57,12 +57,11 @@ WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 &
 
 .NOTPARALLEL:
 
-# Regenerate the single squashed Alembic revision, bumping its id. Deletes the
-# current revision and autogenerates a fresh one from the models, then applies
-# it to a throwaway database to prove it upgrades cleanly. Recreate any existing
-# database afterwards: the bumped id makes an old one refuse to boot.
+# Append an Alembic revision for the ORM diff, chained onto the head, then apply,
+# verify and step it back on a throwaway database. Never rewrites a revision.
+# Usage: make migration m="add foo"
 migration:
-	uv run --no-sync python tools/regenerate_migration.py
+	uv run --no-sync python tools/new_migration.py --message "$(m)"
 
 # uv supplies a Python with tomllib, which the host python3 may lack.
 FETCH_PINS = uv run --quiet --no-project python scripts/fetch_pins.py

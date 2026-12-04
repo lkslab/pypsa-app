@@ -35,11 +35,24 @@ and edits `pinned_ref` in the model's `model.yaml`. The knowledge registry lives
 
 ## Migrations
 
-Alembic stays squashed to a single revision. `make migration` deletes the old revision,
-autogenerates a fresh one with the next sequential id, and renders boolean server defaults portably
-as `sa.false()`. The app refuses to boot when the live schema diverges from the ORM metadata or
-carries a revision the code does not know, so after a regeneration recreate the database (the
-bumped id makes an old one refuse to boot). Staging data is disposable.
+The database left greenfield at #876. Alembic keeps a revision chain rooted at `0086`, and
+`make migration m="add foo"` appends a revision from the ORM diff with the next sequential id,
+rendering boolean server defaults portably as `sa.false()`. Never squash, regenerate or delete a
+revision.
+
+- A model change ships with its revision.
+- A destructive change (a table drop, a column moved or dissolved, a type change that loses values)
+  carries its data migration in the same revision file. The tool marks each such op with
+  `# DATA MIGRATION REQUIRED`.
+- `downgrade()` is real where the change is reversible, and says so where a data migration cannot be
+  reversed.
+- Revisions render in batch mode, so one revision runs as a table copy on SQLite and as `ALTER` on
+  Postgres.
+
+Boot upgrades a database stamped anywhere on the chain to head, then refuses when the live schema
+diverges from the ORM metadata. A database stamped before the root, or with a revision the code does
+not know, still refuses to boot and has to be recreated. The rest of the app (HTTP API, settings,
+CLI, on-disk layout) stays greenfield until the first stable tag.
 
 ## Configuration
 

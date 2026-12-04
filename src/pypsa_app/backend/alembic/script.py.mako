@@ -25,5 +25,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Greenfield policy: wipe and recreate, never downgrade."""
-    raise NotImplementedError
+    """Downgrade schema."""
+    ${downgrades if downgrades else "pass"}
