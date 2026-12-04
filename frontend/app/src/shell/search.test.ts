@@ -14,13 +14,13 @@ const labels = (groups: ReturnType<typeof searchCommandGroups>) =>
 
 describe("searchCommandGroups", () => {
   const GROUPS: [string, Command[]][] = [
-    ["Create", [cmd("c1", "Upload network"), cmd("c2", "New report")]],
+    ["Create", [cmd("c1", "Import network"), cmd("c2", "Create report")]],
     ["Theme", [cmd("t1", "Theme: Light"), cmd("t2", "Theme: Dark")]],
   ]
 
   it("returns all groups in declaration order for an empty query", () => {
     expect(labels(searchCommandGroups(GROUPS, ""))).toEqual([
-      ["Create", ["Upload network", "New report"]],
+      ["Create", ["Import network", "Create report"]],
       ["Theme", ["Theme: Light", "Theme: Dark"]],
     ])
   })
@@ -36,7 +36,7 @@ describe("searchCommandGroups", () => {
 
   it("matches on the group name as well as the label", () => {
     expect(labels(searchCommandGroups(GROUPS, "create"))).toEqual([
-      ["Create", ["Upload network", "New report"]],
+      ["Create", ["Create report", "Import network"]],
     ])
   })
 

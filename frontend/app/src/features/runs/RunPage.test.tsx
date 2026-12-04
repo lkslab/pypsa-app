@@ -68,7 +68,7 @@ describe("RunPage", () => {
     const reads = () => http.requests.filter((r) => r.path === `/api/v1/runs/${RUN_ID}`).length
     const before = reads()
     http.route(`/api/v1/runs/${RUN_ID}`, run({ status: "COMPLETED" }))
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     await waitFor(() => expect(reads()).toBeGreaterThan(before))
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })

@@ -259,7 +259,7 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^open project$/i }))
 
     await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: `${HOME}/wf` }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
@@ -272,7 +272,7 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^open project$/i }))
 
     await waitFor(() => expect(openFilePosts(http)[0]?.body).toEqual({ path: `${HOME}/base.nc` }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
@@ -289,12 +289,12 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog request={{ kind: "open-local" }} onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^open project$/i }))
     await waitFor(() => expect(openFilePosts(http)).toHaveLength(1))
     expect(onOpenChange).not.toHaveBeenCalled()
 
     http.route("/api/v1/projects/open-file", { ...PROJECT, id: "p9", name: "base" }, 201)
-    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^open project$/i }))
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(openFilePosts(http)).toHaveLength(2)

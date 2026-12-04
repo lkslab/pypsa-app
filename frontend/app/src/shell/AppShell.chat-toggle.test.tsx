@@ -168,16 +168,16 @@ describe("tab strip chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity")] })
     renderShell(`/projects/${ALPHA}`)
 
-    // Scoped to the main landmark, since other regions may share the "New chat" name.
+    // Other regions share the Start chat name, so scope to main.
     const main = (await screen.findAllByRole("main"))[0]
-    await within(main).findByRole("button", { name: "New chat" })
+    await within(main).findByRole("button", { name: "Start chat" })
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggles()).toHaveLength(1)
     expect(toggle.closest("[data-tabstrip]")).not.toBeNull()
     expect(toggle).toHaveAttribute("aria-pressed", "true")
 
     await userEvent.click(toggle)
-    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(within(main).queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
   })
 
   it("survives the closed panel and reopens it", async () => {
@@ -189,10 +189,10 @@ describe("tab strip chat toggle", () => {
     const main = (await screen.findAllByRole("main"))[0]
     const toggle = await screen.findByRole("button", { name: /show chat/i })
     expect(toggle).toHaveAttribute("aria-pressed", "false")
-    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(within(main).queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
 
     await userEvent.click(toggle)
-    expect(await within(main).findByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(await within(main).findByRole("button", { name: "Start chat" })).toBeInTheDocument()
   })
 
   it("closes the session stream while hidden and reopens it on reveal, the reply still on screen", async () => {
@@ -261,10 +261,10 @@ describe("tab strip chat toggle", () => {
     renderShell(`/projects/${ALPHA}`)
 
     const main = (await screen.findAllByRole("main"))[0]
-    await within(main).findByRole("button", { name: "New chat" })
+    await within(main).findByRole("button", { name: "Start chat" })
     act(() => useTabStore.getState().close("g1", "network:n1"))
 
     await waitFor(() => expect(toggles()).toHaveLength(0))
-    expect(within(main).getByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(within(main).getByRole("button", { name: "Start chat" })).toBeInTheDocument()
   })
 })

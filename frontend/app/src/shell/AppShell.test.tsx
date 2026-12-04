@@ -116,7 +116,12 @@ describe("AppShell chat toggle", () => {
   it("mounts the command palette inside the shell", async () => {
     renderShell()
     await userEvent.keyboard("{Control>}k{/Control}")
-    expect(await screen.findByPlaceholderText(/type a command/i)).toBeInTheDocument()
+    expect(await screen.findByPlaceholderText(/search commands/i)).toBeInTheDocument()
+  })
+
+  it('names the sidebar trigger "Toggle sidebar"', () => {
+    renderShell()
+    expect(screen.getByRole("button", { name: "Toggle sidebar" })).toBeInTheDocument()
   })
 
   it("drives the sidebar from desktopExpanded", () => {

@@ -491,7 +491,7 @@ describe("explorer contract", () => {
       http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
       const open = vi.fn()
       const [create] = explorer.categoryActions(ctx(true, open))
-      expect(create.label).toBe("New report")
+      expect(create.label).toBe("Create report")
       create.onSelect()
       await vi.waitFor(() =>
         expect(open).toHaveBeenCalledWith({ kind: "report", reportId: "new1", projectId: "p1" }),

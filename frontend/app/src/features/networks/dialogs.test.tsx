@@ -46,7 +46,7 @@ const setup = (auth?: RenderAppOptions["auth"]) => {
   return { onOpenChange }
 }
 
-const importButton = () => screen.getByRole("button", { name: "Upload network" })
+const importButton = () => screen.getByRole("button", { name: "Import network" })
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
 
 function LocationProbe() {
@@ -114,7 +114,7 @@ describe("UploadNetworkDialog", () => {
         ),
       ).toBe(true),
     )
-    await waitFor(() => expect(toasts().map((t) => t.message)).toContain("Upload received"))
+    await waitFor(() => expect(toasts().map((t) => t.message)).toContain("Import started"))
   })
 
   it.each(["grid.h5", "grid.xlsx"])("also accepts a %s upload", async (name) => {

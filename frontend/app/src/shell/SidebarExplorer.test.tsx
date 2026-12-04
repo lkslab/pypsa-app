@@ -128,7 +128,7 @@ describe("SidebarExplorer", () => {
 
     expect(await screen.findByText("Listing unavailable")).toBeInTheDocument()
     expect(screen.getByText("Sidebar header")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
   })
 
   it("renders the headings in order with their counts", async () => {
@@ -307,7 +307,7 @@ describe("SidebarExplorer", () => {
     fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
     renderExplorer()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Upload network" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Import network" }))
 
     expect(useDialogStore.getState().open).toEqual({ kind: "upload-network", projectId: "A" })
   })
@@ -345,7 +345,7 @@ describe("SidebarExplorer", () => {
       { route: "/projects/A", stub: fetchStub },
     )
 
-    await userEvent.click(await screen.findByRole("button", { name: "New report" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Create report" }))
 
     await waitFor(() =>
       expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]),

@@ -64,7 +64,7 @@ function useModelChoice() {
   return { models: data?.models ?? [], model: picked ?? data?.default_model, setPicked }
 }
 
-/** The model select beside the New project button. Renders nothing until the registry loads. */
+/** Model select beside the Create project button, hidden until the registry loads. */
 function ModelSelect({ choice }: { choice: ReturnType<typeof useModelChoice> }) {
   if (choice.models.length === 0) return null
   return (
@@ -96,7 +96,7 @@ function ModelSelect({ choice }: { choice: ReturnType<typeof useModelChoice> }) 
   )
 }
 
-/** The New project button, see `useNewProject`. It binds the model the select holds. */
+/** Create project button bound to the selected model. */
 function NewProjectLauncher({
   model,
   className,
@@ -115,7 +115,7 @@ function NewProjectLauncher({
       variant={variant}
     >
       {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
-      New project
+      Create project
     </Button>
   )
 }
@@ -178,7 +178,7 @@ export default function ProjectsListPage() {
           {localFiles && (
             <Button variant="outline" onClick={() => showDialog({ kind: "open-local" })}>
               <FolderOpen className="size-4" />
-              Import project
+              Open project
             </Button>
           )}
           <div className="flex w-full min-w-0 items-center gap-2 md:w-auto">

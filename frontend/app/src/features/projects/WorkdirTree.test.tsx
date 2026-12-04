@@ -269,7 +269,7 @@ describe("WorkdirTree", () => {
     await userEvent.click(screen.getByText("broken"))
 
     expect(await screen.findByText("boom")).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     // The boundary remounts the tree, so the directory opens again from collapsed.
     await userEvent.click(await screen.findByText("broken"))
     expect(await screen.findByText("inner.txt")).toBeInTheDocument()

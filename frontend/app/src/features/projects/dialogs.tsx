@@ -59,7 +59,7 @@ export function OpenLocalDialog({ onOpenChange }: DialogProps<"open-local">) {
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="lg" className="flex h-viewport-80 flex-col">
         <DialogHeader>
-          <DialogTitle>Import project</DialogTitle>
+          <DialogTitle>Open project</DialogTitle>
           <DialogDescription>
             Pick a workflow checkout to import as a project, or a network file (.nc, .h5, .xlsx) to
             open as a new project. Nothing next to the original is copied or changed.
@@ -67,7 +67,7 @@ export function OpenLocalDialog({ onOpenChange }: DialogProps<"open-local">) {
         </DialogHeader>
         <FileChooser
           select="any"
-          confirmLabel="Import"
+          confirmLabel="Open project"
           busy={busy}
           onConfirm={confirm}
           footerStart={

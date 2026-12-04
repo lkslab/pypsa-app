@@ -106,16 +106,16 @@ describe("AddToReportMenu", () => {
       "Alpha",
       "Delta",
       "Bravo",
-      "New report…",
+      "Create report…",
     ])
   })
 
-  it("shows New report… alone for a project with no reports", async () => {
+  it("shows Create report… alone for a project with no reports", async () => {
     mount({ contents: EMPTY_CONTENTS })
     await openMenu()
 
     const items = await screen.findAllByRole("menuitem")
-    expect(items.map((i) => i.textContent)).toEqual(["New report…"])
+    expect(items.map((i) => i.textContent)).toEqual(["Create report…"])
   })
 
   it("posts the block to the chosen report and toasts with Open", async () => {
@@ -149,7 +149,7 @@ describe("AddToReportMenu", () => {
     expect(toasts()).toEqual([{ kind: "success", message: "Already in Bravo", action: "Open" }])
   })
 
-  it("creates a report for New report… and appends the block to it", async () => {
+  it("creates a report for Create report… and appends the block to it", async () => {
     const http = mount({ contents: EMPTY_CONTENTS })
     http.route("/api/v1/reports/", reportResponse(5, "New report"), 201)
     http.route(`/api/v1/reports/${ID(5)}/append` as const, {
@@ -157,7 +157,7 @@ describe("AddToReportMenu", () => {
       appended: true,
     })
     const user = await openMenu()
-    await user.click(await screen.findByRole("menuitem", { name: "New report…" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Create report…" }))
 
     await waitFor(() => expect(appends(http)).toHaveLength(1))
     expect(
@@ -172,7 +172,7 @@ describe("AddToReportMenu", () => {
     )
   })
 
-  it("disables the trigger while New report… is still being created", async () => {
+  it("disables the trigger while Create report… is still being created", async () => {
     const http = mount({ contents: EMPTY_CONTENTS })
     http.route("/api/v1/reports/", reportResponse(5, "New report"), 201)
     http.route(`/api/v1/reports/${ID(5)}/append` as const, {
@@ -189,7 +189,7 @@ describe("AddToReportMenu", () => {
         : inner(input, init)
     })
     const user = await openMenu()
-    await user.click(await screen.findByRole("menuitem", { name: "New report…" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Create report…" }))
 
     expect(screen.getByRole("button", { name: "Add to report" })).toBeDisabled()
     release()

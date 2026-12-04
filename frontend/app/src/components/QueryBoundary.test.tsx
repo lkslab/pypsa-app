@@ -44,7 +44,7 @@ describe("QueryBoundary", () => {
     expect(await screen.findByText("No access")).toBeInTheDocument()
 
     stub.route(PATH, { id: "p1", name: "P" }, 200)
-    await userEvent.click(screen.getByRole("button", { name: /try again/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^retry$/i }))
     expect(await screen.findByText("loaded")).toBeInTheDocument()
   })
 

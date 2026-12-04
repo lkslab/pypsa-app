@@ -49,9 +49,9 @@ export interface CommandCtx {
   canAdminister?: boolean
   /** Whether the workspace route is on screen — gates the Editor and View commands. */
   inWorkspace?: boolean
-  /** Project files can be browsed from disk, gates commands that need a real filesystem (e.g. Import project). */
+  /** Project files can be browsed from disk, gates commands that need a real filesystem. */
   localFiles?: boolean
-  /** False, or no active project, opens Upload network with no project so the dialog creates one instead of naming one the caller can't write to. */
+  /** False, or no active project, opens Import network without a project so the dialog creates one. */
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -99,7 +99,7 @@ const inWorkspace = (ctx: CommandCtx) => !!ctx.inWorkspace
 export const commands: Command[] = [
   {
     id: "create.network",
-    label: "Upload network",
+    label: "Import network",
     group: "Create",
     icon: Plus,
     run: (c) => {
@@ -112,7 +112,7 @@ export const commands: Command[] = [
   },
   {
     id: "create.open",
-    label: "Import project",
+    label: "Open project",
     group: "Create",
     icon: FolderOpen,
     // The register endpoint only exists with local files.

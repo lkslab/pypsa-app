@@ -62,8 +62,8 @@ const projectList = (id: string, role: "owner" | "editor" | "viewer") => ({
 const runImportNetwork = async () => {
   const user = userEvent.setup()
   await user.keyboard("{Control>}k{/Control}")
-  await user.type(screen.getByPlaceholderText(/type a command/i), "Upload network")
-  await user.click(await screen.findByRole("option", { name: "Upload network" }))
+  await user.type(screen.getByPlaceholderText(/search commands/i), "Import network")
+  await user.click(await screen.findByRole("option", { name: "Import network" }))
 }
 
 vi.mock("./commands", async (importOriginal) => {
@@ -85,12 +85,12 @@ describe("CommandPalette", () => {
   it("opens on Ctrl+K and closes on a second Ctrl+K", async () => {
     const user = userEvent.setup()
     setup()
-    expect(screen.queryByPlaceholderText(/type a command/i)).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument()
     await user.keyboard("{Control>}k{/Control}")
-    expect(screen.getByPlaceholderText(/type a command/i)).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/search commands/i)).toBeInTheDocument()
     await user.keyboard("{Control>}k{/Control}")
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/type a command/i)).not.toBeInTheDocument(),
+      expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument(),
     )
   })
 
@@ -109,7 +109,7 @@ describe("CommandPalette", () => {
     await user.keyboard("{Control>}k{/Control}")
     await user.keyboard("{Escape}")
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/type a command/i)).not.toBeInTheDocument(),
+      expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument(),
     )
   })
 
@@ -117,22 +117,22 @@ describe("CommandPalette", () => {
     const user = userEvent.setup()
     setup()
     await user.keyboard("{Control>}k{/Control}")
-    expect(screen.getByRole("option", { name: "Upload network" })).toBeInTheDocument()
-    await user.type(screen.getByPlaceholderText(/type a command/i), "thm lgh")
+    expect(screen.getByRole("option", { name: "Import network" })).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText(/search commands/i), "thm lgh")
     expect(screen.getByRole("option", { name: "Theme: light" })).toBeInTheDocument()
-    expect(screen.queryByRole("option", { name: "Upload network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "Import network" })).not.toBeInTheDocument()
   })
 
   it("runs the arrow-selected command on Enter and closes", async () => {
     const user = userEvent.setup()
     setup()
     await user.keyboard("{Control>}k{/Control}")
-    await user.type(screen.getByPlaceholderText(/type a command/i), "theme:")
+    await user.type(screen.getByPlaceholderText(/search commands/i), "theme:")
     // Equal scores keep declaration order (Light, Dark, System), so one step down is Dark.
     await user.keyboard("{ArrowDown}{Enter}")
     expect(useThemeStore.getState().theme).toBe("dark")
     await waitFor(() =>
-      expect(screen.queryByPlaceholderText(/type a command/i)).not.toBeInTheDocument(),
+      expect(screen.queryByPlaceholderText(/search commands/i)).not.toBeInTheDocument(),
     )
   })
 
@@ -140,13 +140,13 @@ describe("CommandPalette", () => {
     const user = userEvent.setup()
     setup()
     await user.keyboard("{Control>}k{/Control}")
-    await user.type(screen.getByPlaceholderText(/type a command/i), "zzzzqqqq")
+    await user.type(screen.getByPlaceholderText(/search commands/i), "zzzzqqqq")
     expect(screen.getByText("No results found.")).toBeInTheDocument()
     expect(screen.queryByRole("option")).not.toBeInTheDocument()
   })
 })
 
-describe("Upload network project scoping", () => {
+describe("Import network project scoping", () => {
   it("omits the active project when the caller can only view it, since the upload would only 403", async () => {
     const http = setup()
     http.route("/api/v1/projects/", projectList("p1", "viewer"))
@@ -191,7 +191,7 @@ describe("Chat sessions in the palette", () => {
 
     const user = userEvent.setup()
     await user.keyboard("{Control>}k{/Control}")
-    await user.type(screen.getByPlaceholderText(/type a command/i), "Grid tweaks")
+    await user.type(screen.getByPlaceholderText(/search commands/i), "Grid tweaks")
 
     expect(await screen.findByRole("option", { name: "Grid tweaks" })).toBeInTheDocument()
   })
@@ -283,7 +283,7 @@ const setupScoped = () => {
 const search = async (text: string) => {
   const user = userEvent.setup()
   await user.keyboard("{Control>}k{/Control}")
-  await user.type(screen.getByPlaceholderText(/type a command/i), text)
+  await user.type(screen.getByPlaceholderText(/search commands/i), text)
   return user
 }
 
@@ -369,7 +369,7 @@ describe("Project-scoped palette", () => {
     const user = await search("Alpha")
     await screen.findByRole("option", { name: "Alpha summary" })
     const built = spy.mock.calls.length
-    await user.type(screen.getByPlaceholderText(/type a command/i), " grid")
+    await user.type(screen.getByPlaceholderText(/search commands/i), " grid")
     expect(spy.mock.calls.length).toBe(built)
 
     await user.click(await screen.findByRole("option", { name: "Alpha grid" }))
