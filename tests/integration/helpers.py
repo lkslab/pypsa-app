@@ -130,6 +130,31 @@ def submit_run(
     return dict(response.json())
 
 
+PUBLISH_TIMEOUT = 300.0
+
+
+def get_run(api: httpx.Client, run_id: str) -> dict[str, Any]:
+    """`GET` one run, failing on anything but 200."""
+    response = api.get(f"/api/v1/runs/{run_id}")
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+def wait_published(api: httpx.Client, run_id: str) -> dict[str, Any]:
+    """Wait until the run is published, a new run in its project needs that."""
+
+    def published() -> dict[str, Any] | None:
+        run = get_run(api, run_id)
+        return run if run["published"] is True else None
+
+    return wait_for(
+        published,
+        timeout=PUBLISH_TIMEOUT,
+        interval=2.0,
+        message=lambda: f"run {run_id} never became published",
+    )
+
+
 def cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
     """The one `cache` outcome every job of `rule` in a run's jobs body shares."""
     matching = [j for j in jobs_body["jobs"] if j["rule"] == rule]

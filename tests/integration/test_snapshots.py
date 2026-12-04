@@ -12,34 +12,15 @@ from tests.integration.helpers import (
     compose_start,
     compose_stop,
     ensure_workflow,
+    get_run,
     poll_run,
     service_shell,
     submit_run,
+    wait_published,
 )
-from tests.support.waiting import wait_for
 
-PUBLISH_TIMEOUT = 300.0
 WARM_RUN_TIMEOUT = 60.0
 _PROJECTS_ROOT = "/data/projects"
-
-
-def _run(api: httpx.Client, run_id: str) -> dict[str, Any]:
-    response = api.get(f"/api/v1/runs/{run_id}")
-    assert response.status_code == 200, response.text
-    return dict(response.json())
-
-
-def _wait_published(api: httpx.Client, run_id: str) -> dict[str, Any]:
-    def published() -> dict[str, Any] | None:
-        run = _run(api, run_id)
-        return run if run["published"] is True else None
-
-    return wait_for(
-        published,
-        timeout=PUBLISH_TIMEOUT,
-        interval=2.0,
-        message=lambda: f"run {run_id} never became published",
-    )
 
 
 def _complete(
@@ -47,7 +28,7 @@ def _complete(
 ) -> dict[str, Any]:
     run = submit_run(api, project, backend_id, "config/config.yaml")
     assert poll_run(api, run["id"], until=TERMINAL, timeout=timeout) == "COMPLETED"
-    return _run(api, run["id"])
+    return get_run(api, run["id"])
 
 
 def test_wiped_workdir_is_rebuilt_from_the_snapshot(
@@ -57,7 +38,7 @@ def test_wiped_workdir_is_rebuilt_from_the_snapshot(
     ensure_workflow(api, project)
     first = _complete(api, project, local_backend_id, RUN_TIMEOUT)
     assert first["work"]["jobs_computed"] >= 1, first
-    _wait_published(api, first["id"])
+    wait_published(api, first["id"])
 
     workdir = f"{_PROJECTS_ROOT}/{project['id']}"
     service_shell("worker", 'rm -rf "$1"', workdir)
@@ -79,7 +60,7 @@ def test_noop_run_on_a_warm_hub_is_quick_and_up_to_date(
 ) -> None:
     ensure_workflow(api, project)
     first = _complete(api, project, local_backend_id, RUN_TIMEOUT)
-    _wait_published(api, first["id"])
+    wait_published(api, first["id"])
 
     started = time.monotonic()
     second = _complete(api, project, local_backend_id, WARM_RUN_TIMEOUT)
@@ -114,4 +95,4 @@ def test_bucket_outage_leaves_the_run_unpublished_and_blocks_new_runs(
     finally:
         compose_start("garage")
 
-    assert _wait_published(api, run["id"])["published"] is True
+    assert wait_published(api, run["id"])["published"] is True

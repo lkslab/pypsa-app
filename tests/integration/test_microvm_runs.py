@@ -25,6 +25,7 @@ from tests.integration.helpers import (
     ensure_workflow,
     poll_run,
     submit_run,
+    wait_published,
 )
 
 # `local_backend_id` and `sandboxed_stack` are conftest fixtures, resolved by
@@ -114,6 +115,8 @@ def test_cancel_right_after_launch_does_not_leak_a_run_vm(
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=60.0)
     assert status == "CANCELLED", status
+    # A new run in the project is refused until this one's changes are in the bucket.
+    wait_published(api, run["id"])
 
     second_run = submit_run(api, project, local_backend_id, "config/config.yaml")
     second_status = poll_run(api, second_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
