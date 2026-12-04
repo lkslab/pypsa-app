@@ -188,6 +188,20 @@ describe("ExecutionTab", () => {
     expect(screen.getByRole("button", { name: "Close log" })).toBeTruthy()
   })
 
+  it("explains an empty live run", async () => {
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, { ...JOBS, jobs: [] })
+    renderApp(<Harness run={RUNNING_RUN} />, { stub: http })
+    expect(await screen.findByText("No jobs")).toBeInTheDocument()
+    expect(screen.getByText("Jobs appear here as they start.")).toBeInTheDocument()
+  })
+
+  it("explains an empty terminal run", async () => {
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, { ...JOBS, jobs: [] })
+    renderApp(<Harness run={COMPLETED_RUN} />, { stub: http })
+    expect(await screen.findByText("No jobs")).toBeInTheDocument()
+    expect(screen.getByText("This run recorded no jobs.")).toBeInTheDocument()
+  })
+
   it("draws every job on row 0 when the payload has no upstream", async () => {
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, {
       ...JOBS,
