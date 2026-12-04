@@ -51,13 +51,6 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
   const outlineEntry = sidebar.getByRole("button", { name: networkName })
   await expect(outlineEntry).toBeVisible()
 
-  // The tab's default lens is the map, and maplibre resolves its worker
-  // script at runtime, invisible to the bundler. When it is missing from the
-  // build maplibre swallows the 404 and the basemap sits blank, so pin the
-  // worker request succeeding, never the external tile hosts.
-  const workerScript = page.waitForResponse(
-    (response) => response.url().includes("maplibre-gl-worker") && response.ok(),
-  )
   await outlineEntry.click()
 
   // The tab strip, the tab, and the network's name on it. The tab's own
@@ -66,5 +59,14 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
   const networkTab = page.getByRole("tab", { name: networkName })
   await expect(page.getByRole("tablist").filter({ has: networkTab })).toBeVisible()
   await expect(networkTab).toBeVisible()
+
+  // The tab opens on Results, so switch to the map. maplibre resolves its worker
+  // script at runtime, invisible to the bundler. When it is missing from the
+  // build maplibre swallows the 404 and the basemap sits blank, so pin the
+  // worker request succeeding, never the external tile hosts.
+  const workerScript = page.waitForResponse(
+    (response) => response.url().includes("maplibre-gl-worker") && response.ok(),
+  )
+  await page.getByRole("tab", { name: "Map", exact: true }).click()
   expect((await workerScript).headers()["content-type"]).toContain("text/javascript")
 })
