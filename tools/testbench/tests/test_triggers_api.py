@@ -33,7 +33,7 @@ class Harness:
 
 @pytest.fixture
 async def h(tmp_path: Path) -> AsyncIterator[Harness]:
-    config = BenchConfig(results_dir=tmp_path)
+    config = BenchConfig(results_dir=tmp_path, sim_model="sim-m", judge_model="judge-m")
     batches = BatchStore(Path(":memory:"))
     triggers = TriggerStore(Path(":memory:"))
     starter = FakeStarter()
@@ -146,18 +146,31 @@ async def test_run_unknown_trigger_is_404(h: Harness) -> None:
     assert (await h.http.post("/api/triggers/99/run")).status_code == 404
 
 
+async def test_settings_answers_the_sim_and_judge_models(h: Harness) -> None:
+    got = (await h.http.get("/api/settings")).json()
+    assert got["prices"] == {"sim-m": None, "judge-m": None}
+    assert got["price_roles"] == {"sim-m": ["sim"], "judge-m": ["judge"]}
+
+
+async def test_settings_share_one_row_for_one_model(h: Harness) -> None:
+    h.config.judge_model = None
+    got = (await h.http.get("/api/settings")).json()
+    assert got["prices"] == {"sim-m": None}
+    assert got["price_roles"] == {"sim-m": ["sim", "judge"]}
+
+
 async def test_settings_round_trip(h: Harness) -> None:
+    rate = {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write": 1.5}
     body = {
         "k": 3,
         "threshold": 0.8,
-        "prices": {
-            "m": {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write": 1.5}
-        },
+        "prices": {"sim-m": rate, "judge-m": rate, "stale": rate},
     }
     put = await h.http.put("/api/settings", json=body)
     assert put.status_code == 200
     assert (await h.http.get("/api/settings")).json() == put.json()
     assert put.json()["k"] == 3
+    assert put.json()["prices"] == {"sim-m": rate, "judge-m": rate}
 
 
 PR_BODY: dict[str, Any] = {"name": "pr 12", "kind": "pr", "pr_number": 12}

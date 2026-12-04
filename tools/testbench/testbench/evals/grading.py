@@ -217,7 +217,7 @@ def passed(status: str, results: list[ExpectationResult]) -> bool | None:
 
     Else True when nothing failed or is unknown. A graded interview always
     carries the `must_not` result, so no results means it was never graded
-    (skipped by the core-hour cap, or no turns)."""
+    (skipped by the run cost cap, or no turns)."""
     if status in ("infra", "sim-error") or not results:
         return None
     return all(result.result in ("pass", "skipped") for result in results)

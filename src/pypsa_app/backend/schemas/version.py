@@ -39,6 +39,8 @@ class VersionResponse(BaseModel):
     version: str
     pypsa_version: str
     mode: Literal["local", "server"]
+    # The instance's billing currency, which cost amounts are in.
+    currency: str
     auth_enabled: bool
     runs_enabled: bool
     agent: AgentState

@@ -177,18 +177,34 @@ def test_seed_defaults_once(tmp_path: Path) -> None:
     assert store.list() == []
 
 
+MODELS = ("sim-m", "judge-m")
+
+
+def _rate(value: float) -> ModelPrice:
+    return ModelPrice(input=value, output=2, cache_read=0.1, cache_write=1.5)
+
+
 def test_settings_round_trip(tmp_path: Path) -> None:
     store = TriggerStore(tmp_path / "c.db")
-    assert store.settings() == Settings()
+    assert store.settings(MODELS) == Settings(prices={"sim-m": None, "judge-m": None})
     wanted = Settings(
         k=3,
         threshold=0.8,
-        prices={"m": ModelPrice(input=1, output=2, cache_read=0.1, cache_write=1.5)},
+        prices={"sim-m": _rate(1), "judge-m": _rate(3)},
     )
-    store.put_settings(wanted)
-    assert store.settings() == wanted
+    store.put_settings(wanted, MODELS)
+    assert store.settings(MODELS) == wanted
     with pytest.raises(ValidationError):
         Settings(threshold=1.5)
+
+
+def test_settings_drop_models_outside_the_pair_on_save(tmp_path: Path) -> None:
+    store = TriggerStore(tmp_path / "c.db")
+    old = Settings(prices={"sim-m": _rate(1), "old-m": _rate(9), "other": _rate(8)})
+    store.put_settings(old, ("sim-m", "old-m", "other"))
+    assert store.settings(MODELS).prices == {"sim-m": _rate(1), "judge-m": None}
+    store.put_settings(store.settings(MODELS), MODELS)
+    assert set(store.settings(("old-m", "other")).prices.values()) == {None}
 
 
 def test_enqueue_then_start_keeps_state_and_trigger(tmp_path: Path) -> None:

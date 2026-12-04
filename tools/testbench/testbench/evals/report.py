@@ -53,6 +53,7 @@ class BatchManifest(BaseModel):
     aa: bool = False
     token_cap: int | None = None
     eur_cap: float | None = None
+    currency: str | None = None
     app_repo: str | None = None
     app: AppFingerprint | None = None
     app_data_dir: str | None = None
@@ -168,7 +169,7 @@ def render_index(
         cost = summary.cost
         cap = f" of {cost.cap_eur:.2f} EUR cap" if cost.cap_eur else ""
         hit = ", cap reached" if cost.exhausted else ""
-        spent = f"{cost.eur:.2f} EUR ({cost.core_hours:.1f} core-h)"
+        spent = f"{cost.eur:.2f} EUR"
         facts.append(("run cost", f"{spent}{cap}{hit}"))
     if manifest is not None:
         if manifest.app is not None:

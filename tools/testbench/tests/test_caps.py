@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+import pytest
+
 from testbench.client import TokenTotals
 from testbench.evals.caps import BatchCaps, CapSpend
 from testbench.evals.outcome import Outcome
@@ -59,6 +61,16 @@ def test_eur_cap_crossed_at_the_boundary_counting_priced_parts_only() -> None:
     caps.add(_outcome(), CostParts(judge=0.5))
     assert caps.crossed() == "EUR"
     assert caps.spent().eur == 1.0
+
+
+def test_eur_cap_crosses_on_ledger_amounts_plus_local_sim_and_judge() -> None:
+    caps = BatchCaps(token_cap=None, eur_cap=1.0)
+    # assistant and core-hours are ledger amounts, sim and judge are priced locally
+    caps.add(_outcome(), CostParts(assistant=0.4, core_hours=0.3, sim=0.2))
+    assert caps.crossed() is None
+    caps.add(_outcome(), CostParts(judge=0.1))
+    assert caps.crossed() == "EUR"
+    assert caps.spent().eur == pytest.approx(1.0)
 
 
 def test_no_caps_never_cross() -> None:

@@ -15,6 +15,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.cost import CostBlock
 
 
 class RunCreate(BaseModel):
@@ -217,6 +218,8 @@ class RunWork(BaseModel):
 class RunResponse(RunSummary):
     """Full run detail returned by the API."""
 
+    # The ledger's compute and exec spend on the run.
+    cost: CostBlock
     snakemake_args: list[str] | None = None
     pull: list[str] | None = None
     keep: list[str] = []

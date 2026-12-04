@@ -23,7 +23,6 @@ ROUTES: dict[str, tuple[str, str]] = {
     "agent_llm_set": ("PUT", f"{_API}/settings/agent-llm"),
     "agent_models_patch": ("PATCH", f"{_API}/settings/agent-models"),
     "run_get": ("GET", f"{_API}/runs/{{run_id}}"),
-    "run_jobs": ("GET", f"{_API}/runs/{{run_id}}/jobs"),
     "run_config": ("GET", f"{_API}/runs/{{run_id}}/config"),
     "run_cancel": ("POST", f"{_API}/runs/{{run_id}}/cancel"),
     "session_view": ("GET", f"{_SESSIONS}/{{session_id}}"),

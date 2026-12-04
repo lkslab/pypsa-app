@@ -2,6 +2,7 @@
 
 import threading
 import uuid
+from decimal import Decimal
 
 import pytest
 from fastapi import FastAPI
@@ -13,6 +14,7 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs import claim_job
 from pypsa_app.backend.models import (
+    Meter,
     Project,
     Run,
     RunJob,
@@ -21,6 +23,7 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
+from pypsa_app.backend.services.metering import record_usage
 from pypsa_app.backend.services.runs import logs, storage
 from runner.models import JobStatusResponse
 from tests.backend.api.routes.runs.helpers import (
@@ -81,6 +84,34 @@ def test_get_run_error_and_failed_job_are_null_by_default(
     body = res.json()
     assert body["error"] is None
     assert body["failed_job"] is None
+
+
+def test_get_run_carries_its_cost_and_zero_when_fresh(
+    app: FastAPI, db: Session
+) -> None:
+    admin = admin_user(db)
+    project = add_project(db, admin)
+    run = add_run(db, project)
+    res = TestClient(app).get(f"/runs/{run.id}")
+    assert res.json()["cost"] == {"amount": 0, "currency": "EUR", "unpriced": []}
+
+    record_usage(
+        db,
+        user_id=admin.id,
+        project_id=project.id,
+        meter=Meter.COMPUTE,
+        resource="slurm",
+        unit="core_second",
+        quantity=Decimal(100),
+        unit_price=Decimal(0),
+        source_kind="run",
+        source_id=str(run.id),
+    )
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.json()["cost"] == {"amount": 0, "currency": "EUR", "unpriced": ["slurm"]}
 
 
 def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(

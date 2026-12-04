@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from testbench.client import AppClient, TurnResult
+    from testbench.client import AppClient, AppCost, TurnResult
     from testbench.config import BenchConfig
     from testbench.evals.personas import Persona
     from testbench.evals.sim import Dialog, SimReply, SimUser
@@ -170,6 +170,17 @@ class BaseInterview:
                 seconds=round(seconds, 3),
             )
         )
+
+    async def _assistant_cost(self) -> AppCost | None:
+        """The session's assistant cost off the app's ledger, left unrecorded
+        when the read fails."""
+        if self._session_id is None:
+            return None
+        try:
+            return await self.client.session_cost(self._session_id)
+        except Exception as exc:  # noqa: BLE001 - the cost is a record, not a result
+            self.log(f"assistant cost unavailable: {exc!r}")
+            return None
 
     def _outcome(self, **fields: Any) -> Outcome:
         """The outcome with every shared identity field filled in."""

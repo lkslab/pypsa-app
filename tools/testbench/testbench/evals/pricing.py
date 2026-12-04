@@ -67,25 +67,42 @@ def price_tokens(tokens: TokenTotals, model: str, prices: PriceTable) -> float |
 
 
 def price_outcome(outcome: Outcome, pins: Pins, prices: PriceTable) -> CostParts:
-    """Price an outcome's assistant, sim and judge tokens at the pinned models."""
+    """An outcome's cost by source.
+
+    Assistant and core-hours are the app's ledger amounts; sim and judge are
+    priced here from the console rates at the pinned models. A session whose
+    ledger read failed lists the assistant model as unpriced, so the total
+    reads as incomplete rather than as the full spend.
+    """
     unpriced: list[str] = []
 
-    def part(tokens: TokenTotals, model: str) -> float | None:
+    def note(names: list[str]) -> None:
+        unpriced.extend(n for n in names if n not in unpriced)
+
+    def local(tokens: TokenTotals, model: str) -> float | None:
         eur = price_tokens(tokens, model, prices)
-        if eur is None and model not in unpriced:
-            unpriced.append(model)
+        if eur is None:
+            note([model])
         return eur
 
+    cost = outcome.assistant_cost
+    if cost is not None:
+        note(cost.unpriced)
+    elif outcome.session_id is not None:
+        note([outcome.assistant_model or pins.assistant_model])
+    for run in outcome.runs:
+        if run.cost is not None:
+            note(run.cost.unpriced)
     return CostParts(
-        assistant=part(outcome.tokens, pins.assistant_model),
-        sim=part(outcome.sim_tokens, pins.sim_model),
-        judge=part(outcome.judge_tokens, pins.judge_model),
+        assistant=cost.eur if cost is not None else None,
+        sim=local(outcome.sim_tokens, pins.sim_model),
+        judge=local(outcome.judge_tokens, pins.judge_model),
         core_hours=run_cost_eur(outcome),
         unpriced=unpriced,
     )
 
 
-def unpriced_models(pins: Pins, prices: PriceTable) -> list[str]:
-    """The pinned models the table has no price for, each once."""
-    names = (pins.assistant_model, pins.sim_model, pins.judge_model)
+def unpriced_local(pins: Pins, prices: PriceTable) -> list[str]:
+    """The sim and judge models the console has no rate for, each once."""
+    names = (pins.sim_model, pins.judge_model)
     return list(dict.fromkeys(n for n in names if n not in prices))

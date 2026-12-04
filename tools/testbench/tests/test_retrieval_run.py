@@ -174,7 +174,9 @@ def test_gold_error_is_a_config_error(
 
 
 def test_failing_regression_case_exits_1_and_digest_lists_it(tmp_path: Path) -> None:
-    TriggerStore(_config().db_path).put_settings(Settings(k=1, threshold=1.0))
+    TriggerStore(_config().db_path).put_settings(
+        Settings(k=1, threshold=1.0), _config().priced_models()
+    )
     fake = FakeApp()
     _script(fake, [_no_open()])
 

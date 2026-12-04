@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 import httpx
@@ -193,16 +193,14 @@ class Interview(BaseInterview):
             self.budget.track(dispatched)
         return BudgetWatch(self.budget, [dispatched] if dispatched else [])
 
-    async def _run_cost(self, run_id: UUID) -> dict[str, float]:
-        """A settled run's core-hours and EUR off the ledger, empty without one."""
-        if self.budget is None:
+    async def _run_cost(self, run_id: UUID) -> dict[str, Any]:
+        """A settled run's cost block and EUR off the app's ledger."""
+        cost = await self.client.run_cost(run_id)
+        if self.budget is not None:
+            self.budget.record(run_id, cost)
+        if cost is None:
             return {}
-        self.budget.track(run_id)
-        await self.budget.refresh()
-        spend = self.budget.run_spend(run_id)
-        if spend is None:
-            return {}
-        return {"core_hours": spend.core_hours, "eur": spend.eur}
+        return {"cost": cost, "eur": cost.eur}
 
     async def run(self) -> Outcome:  # noqa: PLR0912, PLR0915 - the state machine is one flow
         start = time.monotonic()
@@ -335,8 +333,10 @@ class Interview(BaseInterview):
         except Exception as exc:  # noqa: BLE001 - recorded as infra, never raised
             status, error = "infra", repr(exc)
 
+        assistant_cost = await self._assistant_cost()
         return self._outcome(
             status=status,
+            assistant_cost=assistant_cost,
             error=error,
             turns_used=turns_used,
             bundle_produced=bundle_produced,

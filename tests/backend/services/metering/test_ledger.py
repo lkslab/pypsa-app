@@ -6,13 +6,23 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import LedgerEntry, LedgerKind, Meter, utcnow
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    LedgerEntry,
+    LedgerKind,
+    Meter,
+    utcnow,
+)
 from pypsa_app.backend.services.metering import (
     balance,
     record_sample,
     record_usage,
+    run_cost,
+    session_cost,
     usage,
 )
+from pypsa_app.backend.settings import current
 from tests.support.users import add_project, add_user
 from tests.support.worlds import *  # noqa: F403
 
@@ -124,3 +134,97 @@ def test_usage_filters_by_user_project_meter_and_window(db: Session) -> None:
     assert recent[0].quantity == 1000
     assert usage(db, project_id=project.id, until=old.created_at) == []
     assert usage(db, project_id=project.id, since=old.created_at)[0].quantity == 2000
+
+
+def _session_with_messages(db: Session, user, n: int):
+    project = add_project(db, user)
+    session = AgentSession(user_id=user.id, name="s", project_id=project.id)
+    db.add(session)
+    db.flush()
+    messages = [
+        AgentMessage(session_id=session.id, role="assistant", parts={})
+        for _ in range(n)
+    ]
+    db.add_all(messages)
+    db.commit()
+    return session, messages
+
+
+def test_session_cost_sums_its_messages_only(db: Session) -> None:
+    user = add_user(db)
+    session, (m1, m2) = _session_with_messages(db, user, 2)
+    _, (other,) = _session_with_messages(db, user, 1)
+    _usage(db, user, source_id=str(m1.id))
+    _usage(db, user, source_id=str(m2.id), resource="m2")
+    _usage(db, user, source_id=str(other.id))
+    cost = session_cost(db, session.id)
+    assert cost.amount == 5000
+    assert cost.currency == current().billing_currency
+    assert cost.unpriced == []
+
+
+def test_session_cost_lists_zero_priced_models(db: Session) -> None:
+    user = add_user(db)
+    session, (m1,) = _session_with_messages(db, user, 1)
+    _usage(db, user, source_id=str(m1.id), resource="free-b", unit_price=Decimal(0))
+    _usage(db, user, source_id=str(m1.id), resource="free-a", unit_price=Decimal(0))
+    _usage(db, user, source_id=str(m1.id))
+    assert session_cost(db, session.id).unpriced == ["free-a", "free-b"]
+
+
+def test_session_cost_ignores_exec_rows_and_their_zero_price(db: Session) -> None:
+    user = add_user(db)
+    session, (m1,) = _session_with_messages(db, user, 1)
+    _usage(
+        db,
+        user,
+        meter=Meter.EXEC,
+        resource="exec-host",
+        unit="second",
+        unit_price=Decimal(0),
+        source_id=str(m1.id),
+    )
+    cost = session_cost(db, session.id)
+    assert cost.amount == 0
+    assert cost.unpriced == []
+
+
+def _run_row(db: Session, user, run_id: str, **kw):
+    args = {
+        "meter": Meter.COMPUTE,
+        "resource": "slurm",
+        "unit": "core_second",
+        "quantity": Decimal(100),
+        "unit_price": Decimal(2),
+        "source_kind": "run",
+        "source_id": run_id,
+    }
+    return _usage(db, user, **(args | kw))
+
+
+def test_run_cost_sums_compute_and_exec_rows(db: Session) -> None:
+    user = add_user(db)
+    _run_row(db, user, "r1")
+    _run_row(db, user, "r1", meter=Meter.EXEC, resource="exec-host")
+    _run_row(db, user, "r2")
+    _usage(db, user, source_id="r1")
+    cost = run_cost(db, "r1")
+    assert cost.amount == 400
+    assert cost.currency == current().billing_currency
+    assert cost.unpriced == []
+
+
+def test_run_cost_lists_a_zero_rate_backend_not_a_zero_exec_host(db: Session) -> None:
+    user = add_user(db)
+    _run_row(db, user, "r1", resource="slurm", unit_price=Decimal(0))
+    _run_row(
+        db, user, "r1", meter=Meter.EXEC, resource="exec-host", unit_price=Decimal(0)
+    )
+    assert run_cost(db, "r1").unpriced == ["slurm"]
+
+
+def test_cost_without_rows_is_zero(db: Session) -> None:
+    session, _ = _session_with_messages(db, add_user(db), 1)
+    for cost in (session_cost(db, session.id), run_cost(db, "none")):
+        assert cost.amount == 0
+        assert cost.unpriced == []

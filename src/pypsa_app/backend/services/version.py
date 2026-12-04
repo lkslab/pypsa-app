@@ -17,7 +17,7 @@ from pypsa_app.backend.services.accounts.auth import login_capable_user_exists
 from pypsa_app.backend.services.accounts.password_login import password_login_enabled
 from pypsa_app.backend.services.llm import agent_capability
 from pypsa_app.backend.services.runs.exec_host import in_process_pixi_missing
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.settings import current, settings
 
 
 def _auth_capabilities(db: Session) -> AuthCapabilities:
@@ -76,6 +76,7 @@ def version_response(db: Session, user: User | None = None) -> VersionResponse:
         version=__version__,
         pypsa_version=pypsa.__version__,
         mode=settings.mode,
+        currency=current().billing_currency,
         auth_enabled=settings.auth_enabled,
         runs_enabled=settings.runs_enabled,
         agent=agent.state,

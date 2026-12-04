@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from fastapi import FastAPI
@@ -21,6 +22,7 @@ from pypsa_app.backend.models import (
     BoardEntry,
     EntryOrigin,
     MessageStatus,
+    Meter,
     MonitorKind,
     Project,
     ProjectMember,
@@ -32,6 +34,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
 from pypsa_app.backend.services.agent.versions import BLANK_TOPIC_PROMPT, last_reply
+from pypsa_app.backend.services.metering import record_usage
 from pypsa_app.backend.services.reports.document import create_report, edit_report
 from pypsa_app.backend.services.study.asks import open_batch
 from pypsa_app.backend.workdir.paths import (
@@ -195,6 +198,38 @@ def test_new_session_has_no_skills_and_no_switching_fields(
     row = db.get(AgentSession, uuid.UUID(session_id))
     assert row is not None
     assert row.skills == []
+
+
+def test_session_view_carries_the_cost_of_its_messages(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    fresh = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+    assert fresh["cost"] == {"amount": 0, "currency": "EUR", "unpriced": []}
+
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
+    msg = AgentMessage(session_id=session.id, role="assistant", parts={})
+    db.add(msg)
+    db.commit()
+    record_usage(
+        db,
+        user_id=session.user_id,
+        project_id=project.id,
+        meter=Meter.LLM,
+        resource="m1",
+        unit="token",
+        quantity=Decimal(1000),
+        unit_price=Decimal("2.5"),
+        source_kind="message",
+        source_id=str(msg.id),
+    )
+    db.commit()
+
+    body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+
+    assert body["cost"] == {"amount": 2500, "currency": "EUR", "unpriced": []}
 
 
 def test_activate_routes_are_gone(agent_client, db: Session) -> None:

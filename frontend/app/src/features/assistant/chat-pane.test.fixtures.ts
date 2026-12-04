@@ -120,6 +120,7 @@ export const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   seq: "0",
   monitors: [],
   messages: [],
+  cost: { amount: 0, currency: "EUR", unpriced: [] },
   ...over,
 })
 

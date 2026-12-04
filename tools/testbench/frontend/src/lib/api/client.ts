@@ -23,6 +23,7 @@ export type Trigger = Schemas["Trigger"]
 export type TriggerIn = Schemas["TriggerIn"]
 export type BatchRow = Schemas["BatchRow"]
 export type Settings = Schemas["Settings"]
+export type SettingsOut = Schemas["SettingsOut"]
 export type ModelPrice = Schemas["ModelPrice"]
 
 export class ApiError extends Error {

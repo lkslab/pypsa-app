@@ -33,6 +33,11 @@ def test_version_carries_default_basemap_style_urls(app: FastAPI) -> None:
     assert body["map_style_url_dark"] == "https://tiles.openfreemap.org/styles/dark"
 
 
+def test_version_carries_the_billing_currency(app: FastAPI) -> None:
+    body = TestClient(app).get("/version/").json()
+    assert body["currency"] == "EUR"
+
+
 def test_map_style_url_is_not_server_only() -> None:
     """Both fields must be settable in local mode, not just server mode."""
     s = Settings(mode="local", map_style_url="https://x")

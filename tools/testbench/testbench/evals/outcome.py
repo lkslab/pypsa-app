@@ -8,7 +8,7 @@ from uuid import UUID  # noqa: TC003 - pydantic needs it for the field below
 
 from pydantic import BaseModel, Field
 
-from testbench.client import TokenTotals, ToolCall
+from testbench.client import AppCost, TokenTotals, ToolCall
 from testbench.evals.personas import (
     Kind,  # noqa: TC001 - pydantic needs it for the field below
     Tier,  # noqa: TC001 - pydantic needs it for the field below
@@ -45,20 +45,21 @@ class ExpectationResult(BaseModel):
 
 class RunRecord(BaseModel):
     """One oracle run's outcome (id, terminal status, parsed verdict, wall
-    time, and what it cost on a metered backend when a budget was kept)."""
+    time, and what the app's ledger charged for it)."""
 
     run_id: UUID
     status: str
     verdict: str | None
     wall_seconds: float
+    # Old records only, nothing writes it any more.
     core_hours: float | None = None
+    cost: AppCost | None = None
     eur: float | None = None
 
 
 class CostTotals(BaseModel):
     """A batch's spend against its cap, from the budget ledger."""
 
-    core_hours: float
     eur: float
     cap_eur: float | None
     exhausted: bool = False
@@ -164,6 +165,9 @@ class Outcome(BaseModel):
     wall_seconds: float
     tokens: TokenTotals
     sim_tokens: TokenTotals
+    # The ledger charge for the session's assistant calls, None from an
+    # older app or a failed read.
+    assistant_cost: AppCost | None = None
     # The review and fidelity judges' usage over the interview.
     judge_tokens: TokenTotals = Field(default_factory=TokenTotals)
     metrics: Metrics | None = None
@@ -225,7 +229,7 @@ class Summary(BaseModel):
     sim_tokens: TokenTotals
     rows: list[InterviewRow] = Field(default_factory=list)
     tiers: dict[Tier, TierCounts] = Field(default_factory=dict)
-    # Set when the batch kept a core-hour ledger.
+    # Set when the batch kept a run-cost ledger.
     cost: CostTotals | None = None
     # Set when the batch ran under `evals run`'s per-batch caps ledger.
     caps: CapsSummary | None = None

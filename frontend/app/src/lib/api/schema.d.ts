@@ -2490,6 +2490,7 @@ export interface components {
          * @description One session in full: its fields, monitors, messages and the log head.
          */
         AgentSessionView: {
+            cost: components["schemas"]["CostBlock"];
             /**
              * Created At
              * Format: date-time
@@ -3388,6 +3389,18 @@ export interface components {
          * @description The graph takes no query fields.
          */
         ConversionGraphQuery: Record<string, never>;
+        /**
+         * CostBlock
+         * @description Spend read from the ledger, in micro-units of the instance currency.
+         */
+        CostBlock: {
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Unpriced */
+            unpriced: string[];
+        };
         /**
          * CostTreemapChart
          * @description The system cost of one network as a treemap.
@@ -5544,6 +5557,7 @@ export interface components {
             completed_at?: string | null;
             /** Configfile */
             configfile?: string | null;
+            cost: components["schemas"]["CostBlock"];
             /**
              * Created At
              * Format: date-time
@@ -6653,6 +6667,8 @@ export interface components {
             auth_enabled: boolean;
             /** Billing */
             billing: boolean;
+            /** Currency */
+            currency: string;
             /** Feedback Inbox */
             feedback_inbox: boolean;
             /** Local Files */

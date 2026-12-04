@@ -1,12 +1,10 @@
-"""The batch's core-hour ledger: what its runs have cost so far, and the cap.
+"""The batch's run-cost ledger: what its runs have cost so far, and the cap.
 
-A metered backend (z3) bills per core-hour; the app records every job's
-`wall_seconds` and `threads`, so a run's cost is their product summed over
-the jobs it executed (a cached job ran nothing and costs nothing). One
-ledger per batch, shared by its interviews: each tracks the runs it
+The app's ledger prices each run's compute and reports it on the run status.
+One ledger per batch, shared by its interviews: each tracks the runs it
 dispatched, refreshes the ledger while it waits on them, and stops once the
 cap is reached. Nothing here estimates ahead; the cap is read off what the
-app has already recorded, so the spend can overshoot by at most the jobs in
+app has already charged, so the spend can overshoot by at most the jobs in
 flight at the moment the ledger notices.
 """
 
@@ -24,9 +22,7 @@ from testbench.client import AppError
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from testbench.client import AppClient
-
-SECONDS_PER_HOUR = 3600.0
+    from testbench.client import AppClient, AppCost
 
 
 class BudgetExhausted(Exception):  # noqa: N818, the harness's exception names carry no suffix
@@ -37,53 +33,25 @@ class RunSpend(BaseModel):
     """One run's cost so far."""
 
     run_id: UUID
-    core_hours: float = 0.0
     eur: float = 0.0
-    jobs: int = 0
 
 
 class Spend(BaseModel):
     """The ledger's state, what `budget.json` holds."""
 
     cap_eur: float | None
-    core_hour_eur: float
-    core_hours: float = 0.0
     eur: float = 0.0
     runs: list[RunSpend] = Field(default_factory=list)
     exhausted_at: str | None = None
     refreshed_at: str | None = None
 
 
-def core_hours_of(jobs: list[dict[str, object]]) -> tuple[float, int]:
-    """The core-hours a run's job rows add up to, and how many jobs ran.
-
-    A job counts when it has a wall time and was not a cache hit; `threads`
-    missing means one core.
-    """
-    total = 0.0
-    counted = 0
-    for job in jobs:
-        wall = job.get("wall_seconds")
-        if not isinstance(wall, (int, float)) or wall <= 0:
-            continue
-        if str(job.get("cache") or "").lower() == "hit":
-            continue
-        threads = job.get("threads")
-        cores = threads if isinstance(threads, int) and threads > 0 else 1
-        total += float(wall) * cores / SECONDS_PER_HOUR
-        counted += 1
-    return total, counted
-
-
 class Budget:
     """The batch's ledger over the runs its interviews dispatched."""
 
-    def __init__(
-        self, client: AppClient, *, cap_eur: float | None, core_hour_eur: float
-    ) -> None:
+    def __init__(self, client: AppClient, *, cap_eur: float | None) -> None:
         self._client = client
         self._cap = cap_eur
-        self._rate = core_hour_eur
         self._runs: dict[UUID, RunSpend] = {}
         self._exhausted_at: str | None = None
         self._refreshed_at: str | None = None
@@ -93,7 +61,7 @@ class Budget:
         return self._cap
 
     def track(self, run_id: UUID) -> None:
-        """Remember a run so its jobs count from the next refresh on."""
+        """Remember a run so its cost counts from the next refresh on."""
         self._runs.setdefault(run_id, RunSpend(run_id=run_id))
 
     @property
@@ -101,13 +69,19 @@ class Budget:
         return list(self._runs)
 
     async def refresh(self) -> Spend:
-        """Re-read every tracked run's jobs and recompute the totals."""
+        """Re-read every tracked run's cost and recompute the totals."""
         for run_id, spend in self._runs.items():
-            jobs = await self._client.run_jobs(run_id)
-            hours, counted = core_hours_of(jobs)
-            spend.core_hours = hours
-            spend.eur = hours * self._rate
-            spend.jobs = counted
+            cost = await self._client.run_cost(run_id)
+            spend.eur = cost.eur if cost is not None else 0.0
+        return self._settle()
+
+    def record(self, run_id: UUID, cost: AppCost | None) -> Spend:
+        """Take a run's already-read cost and recompute the totals."""
+        self.track(run_id)
+        self._runs[run_id].eur = cost.eur if cost is not None else 0.0
+        return self._settle()
+
+    def _settle(self) -> Spend:
         self._refreshed_at = _now()
         state = self.spend()
         if self._cap is not None and state.eur >= self._cap and not self._exhausted_at:
@@ -120,8 +94,6 @@ class Budget:
         runs = list(self._runs.values())
         return Spend(
             cap_eur=self._cap,
-            core_hour_eur=self._rate,
-            core_hours=sum(r.core_hours for r in runs),
             eur=sum(r.eur for r in runs),
             runs=runs,
             exhausted_at=self._exhausted_at,
@@ -160,15 +132,14 @@ class BudgetWatch:
         try:
             await self._budget.refresh()
         except AppError:
-            # A failed read of the job rows is this poll's loss, not the
-            # interview's: the next poll reads again.
+            # A failed status read costs only this poll, the next one reads again.
             return
         if not self._budget.exhausted():
             return
         for run_id in self._run_ids:
             await self._budget._client.cancel_run(run_id)  # noqa: SLF001 - the ledger owns the client
         spend = self._budget.spend()
-        msg = f"core-hour cap reached: {spend.eur:.2f} EUR of {spend.cap_eur} EUR"
+        msg = f"run cost cap reached: {spend.eur:.2f} EUR of {spend.cap_eur} EUR"
         raise BudgetExhausted(msg)
 
 

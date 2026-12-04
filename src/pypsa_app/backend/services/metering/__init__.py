@@ -3,10 +3,13 @@
 from pypsa_app.backend.services.metering import prices
 from pypsa_app.backend.services.metering.compute import run_meter
 from pypsa_app.backend.services.metering.ledger import (
+    Cost,
     UsageTotal,
     balance,
     record_sample,
     record_usage,
+    run_cost,
+    session_cost,
     usage,
 )
 from pypsa_app.backend.services.metering.wallets import (
@@ -24,6 +27,7 @@ from pypsa_app.backend.services.metering.wallets import (
 )
 
 __all__ = [
+    "Cost",
     "UsageTotal",
     "admit",
     "balance",
@@ -35,7 +39,9 @@ __all__ = [
     "prices",
     "record_sample",
     "record_usage",
+    "run_cost",
     "run_meter",
+    "session_cost",
     "top_up",
     "top_up_due",
     "update_wallet",

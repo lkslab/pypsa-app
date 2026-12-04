@@ -72,6 +72,26 @@ class TokenTotals(BaseModel):
         )
 
 
+class AppCost(BaseModel):
+    """A `cost` block of the app's API: what its ledger charged, in micro-units
+    of the instance currency, and the resources it had no price for."""
+
+    amount: int
+    currency: str
+    unpriced: list[str]
+
+    @property
+    def eur(self) -> float:
+        """The amount as a decimal figure, in the currency the caller checked."""
+        return self.amount / 1e6
+
+
+def cost_of(body: Any) -> AppCost | None:
+    """The `cost` block of a session view or run body, None from an older app."""
+    block = body.get("cost") if isinstance(body, dict) else None
+    return AppCost.model_validate(block) if isinstance(block, dict) else None
+
+
 class ToolCall(BaseModel):
     """One stored tool-call part: the call id, its name, args and preview."""
 
@@ -493,6 +513,9 @@ class AppClient:
         body: dict[str, Any] = response.json()
         return body
 
+    async def session_cost(self, session_id: UUID) -> AppCost | None:
+        return cost_of(await self.session_view(session_id))
+
     async def session_view(self, session_id: UUID) -> dict[str, Any]:
         """The `AgentSessionView` body: fields, monitors, messages, log head."""
         response = await self._request(
@@ -821,16 +844,12 @@ class AppClient:
         body: dict[str, Any] = response.json()
         return body
 
+    async def run_cost(self, run_id: UUID) -> AppCost | None:
+        return cost_of(await self.run(str(run_id)))
+
     async def run_status(self, run_id: UUID) -> str:
         body = await self.run(str(run_id))
         return str(body["status"])
-
-    async def run_jobs(self, run_id: UUID) -> list[dict[str, Any]]:
-        """The run's job rows (`RunJobResponse`), the per-job benchmark the
-        budget ledger sums."""
-        response = await self._request("run_jobs", path_params={"run_id": str(run_id)})
-        _raise_for_status(response)
-        return jobs_of(response.json())
 
     async def run_config(self, run_id: UUID) -> str | None:
         """The config snapshot the run launched with, None when the app kept

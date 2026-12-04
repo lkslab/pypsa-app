@@ -24,6 +24,7 @@ from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunSta
 from pypsa_app.backend.schemas.boards import ScopeKind
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.cost import CostBlock
 from pypsa_app.backend.schemas.directive import definition_payload
 from pypsa_app.backend.schemas.questions import AnswerPart, AskPart, QuestionAnswer
 from pypsa_app.backend.schemas.study import BundleReview, Stage
@@ -315,6 +316,8 @@ class AgentSessionView(SessionFields):
     monitors: list[MonitorResponse] = Field(default_factory=list)
     # The active rows, the open one included.
     messages: list[AgentMessageResponse] = Field(default_factory=list)
+    # The ledger's spend on the session's messages.
+    cost: CostBlock
     # The session log's head when the view was read: the stream starts after it.
     seq: str
 

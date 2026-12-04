@@ -302,7 +302,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Settings"
+                  "$ref": "#/components/schemas/SettingsOut"
                 }
               }
             }
@@ -328,7 +328,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Settings"
+                  "$ref": "#/components/schemas/SettingsOut"
                 }
               }
             }
@@ -1255,6 +1255,17 @@
             ],
             "title": "Eur Cap"
           },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
           "app_repo": {
             "anyOf": [
               {
@@ -2180,7 +2191,14 @@
           },
           "prices": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/ModelPrice"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ModelPrice"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": "object",
             "title": "Prices"
@@ -2188,6 +2206,62 @@
         },
         "type": "object",
         "title": "Settings"
+      },
+      "SettingsOut": {
+        "properties": {
+          "k": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          },
+          "prices": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ModelPrice"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Prices"
+          },
+          "price_roles": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Price Roles"
+          }
+        },
+        "type": "object",
+        "title": "SettingsOut",
+        "description": "`Settings` as the console reads it, with the roles each priced model plays."
       },
       "SimReplyRequest": {
         "properties": {

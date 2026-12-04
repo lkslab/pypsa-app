@@ -107,6 +107,7 @@ class ChatInterview(BaseInterview):
 
         return self._outcome(
             status=status,
+            assistant_cost=await self._assistant_cost(),
             error=error,
             turns_used=turns_used,
             wall_seconds=elapsed(start),
