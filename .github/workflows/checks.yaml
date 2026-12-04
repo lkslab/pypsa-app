@@ -125,8 +125,9 @@ jobs:
   pytest:
     name: Pytest (${{ matrix.backend }})
     runs-on: ubuntu-latest
+    # The postgres leg runs every db test on both dialects and needs ~50 minutes.
     # The cap leaves room for runner variance, not a hang.
-    timeout-minutes: 45
+    timeout-minutes: 75
 
     strategy:
       fail-fast: false
@@ -425,3 +426,15 @@ jobs:
     - name: Dump stack diagnostics
       if: failure()
       run: make test-stack-logs
+
+    # The dump above keeps the last 300 lines per service, so keep the whole stack log too.
+    - name: Save the full stack logs
+      if: failure()
+      run: make test-stack-logs LOG_TAIL=all > stack-logs.txt 2>&1 || true
+
+    - name: Upload the full stack logs
+      if: failure()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      with:
+        name: stack-logs-${{ matrix.stack }}
+        path: stack-logs.txt

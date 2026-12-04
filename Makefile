@@ -188,8 +188,10 @@ test-stack-up: $(GUEST_IMAGE_DEP) $(STACK_DEP)
 test-stack-down:
 	$(COMPOSE_STACK) down -v --remove-orphans
 
+# LOG_TAIL=all for the whole log, as CI saves it.
+LOG_TAIL ?= 300
 test-stack-logs:
-	$(COMPOSE_STACK) logs --no-color --tail=300
+	$(COMPOSE_STACK) logs --no-color --timestamps --tail=$(LOG_TAIL)
 	docker ps -a
 
 # pytest exits 5 when the slurm marker selects nothing, so a stack without the fixture fails.
