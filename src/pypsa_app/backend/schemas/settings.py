@@ -5,6 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from pypsa_app.backend.schemas.json_value import JsonValue
+
+# Mirrors `settings.Control`, which schemas may not import. mypy checks the match.
+Control = Literal[
+    "boolean", "integer", "number", "string", "enumeration", "list", "json", "secret"
+]
+
 
 class AgentLLMSettingsResponse(BaseModel):
     base_url: str
@@ -68,3 +75,36 @@ class AgentModelUpdate(BaseModel):
     id: str
     enabled: bool | None = None
     default: bool | None = None
+
+
+class SettingField(BaseModel):
+    """One instance setting as the settings page renders it."""
+
+    name: str
+    label: str
+    env_var: str
+    category: str
+    description: str
+    control: Control
+    options: list[str] | None
+    nullable: bool
+    editable: Literal["boot", "restart", "live"]
+    scope: Literal["both", "server", "local"]
+    source: Literal["default", "env", "override"]
+    # Always null for a secret, whose only signal is `is_set`.
+    value: JsonValue | None
+    default: JsonValue | None
+    is_set: bool
+    # Pinned by the environment, or read only at boot.
+    locked: bool
+    pending_restart: bool
+
+
+class InstanceSettingsResponse(BaseModel):
+    categories: list[str]
+    fields: list[SettingField]
+
+
+class SettingWrite(BaseModel):
+    # A null value clears the override, like the reset route.
+    value: JsonValue

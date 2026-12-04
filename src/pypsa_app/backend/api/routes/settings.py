@@ -20,8 +20,11 @@ from pypsa_app.backend.schemas.settings import (
     AgentLLMSettingsUpdate,
     AgentModelsResponse,
     AgentModelUpdate,
+    InstanceSettingsResponse,
+    SettingField,
+    SettingWrite,
 )
-from pypsa_app.backend.services import llm
+from pypsa_app.backend.services import llm, settings_page
 
 router = APIRouter()
 
@@ -79,3 +82,32 @@ def patch_agent_model(
 ) -> AgentModelsResponse:
     """Enable, disable or star one model."""
     return llm.update_agent_model(db, body)
+
+
+@router.get("/instance")
+def get_instance_settings(
+    admin: Annotated[User, Depends(require_admin)],  # noqa: ARG001 auth dependency gates the route
+) -> InstanceSettingsResponse:
+    """Every setting in scope for the running mode. A secret reports only `is_set`."""
+    return settings_page.instance_settings()
+
+
+@router.put("/instance/{name}")
+def put_instance_setting(
+    name: str,
+    body: SettingWrite,
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_admin)],
+) -> SettingField:
+    """Validate and store one override. A null value clears it."""
+    return settings_page.write_field(db, name, body.value, actor=str(admin.id))
+
+
+@router.delete("/instance/{name}")
+def delete_instance_setting(
+    name: str,
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_admin)],
+) -> SettingField:
+    """Clear the override, back to the environment or the default."""
+    return settings_page.write_field(db, name, None, actor=str(admin.id))

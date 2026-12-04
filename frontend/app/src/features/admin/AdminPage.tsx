@@ -13,6 +13,7 @@ import { ProjectsTab } from "./tabs/ProjectsTab"
 import { RunsTab } from "./tabs/RunsTab"
 import { BackendsTab } from "./tabs/BackendsTab"
 import { SessionsTab } from "./tabs/SessionsTab"
+import { InstanceSettings } from "@/features/instance-settings"
 import { ModelsTab } from "./tabs/ModelsTab"
 
 const RESOURCES = [
@@ -22,6 +23,7 @@ const RESOURCES = [
   "backends",
   "sessions",
   "models",
+  "settings",
   "feedback",
 ] as const
 type Resource = (typeof RESOURCES)[number]
@@ -32,8 +34,9 @@ const resourceLabel = (r: Resource): string => r[0].toUpperCase() + r.slice(1)
 export default function AdminPage() {
   const { resource = "users" } = useParams()
   const navigate = useNavigate()
-  const { canAdminister, mode } = useAuth()
-  const active = (RESOURCES as readonly string[]).includes(resource)
+  const { canAdminister, mode, instanceSettings } = useAuth()
+  const resources = RESOURCES.filter((r) => r !== "settings" || instanceSettings === "admin_page")
+  const active = (resources as readonly string[]).includes(resource)
     ? (resource as Resource)
     : "users"
 
@@ -68,7 +71,7 @@ export default function AdminPage() {
 
         <div className="flex flex-col gap-3">
           <SectionBar
-            sections={RESOURCES.map((r) => ({ id: r, label: resourceLabel(r) }))}
+            sections={resources.map((r) => ({ id: r, label: resourceLabel(r) }))}
             value={active}
             onChange={(r) => navigate(`/admin/${r}`)}
             label="Resources"
@@ -104,6 +107,7 @@ export default function AdminPage() {
                 <ModelsTab />
               </div>
             )}
+            {active === "settings" && <InstanceSettings />}
             {active === "feedback" && (
               <div className="px-3 py-2">
                 <FeedbackTab />

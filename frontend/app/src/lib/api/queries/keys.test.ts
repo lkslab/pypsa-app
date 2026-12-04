@@ -36,7 +36,7 @@ describe("keys", () => {
     expect(agentKeys.sessionList(undefined)).toEqual(["agent-sessions", null])
     expect(agentKeys.sessionList("q")).toEqual(["agent-sessions", "q"])
     expect(agentKeys.session("s1")).toEqual(["agent-session", "s1"])
-    expect(settingsKeys.agentLLM()).toEqual(["settings", "agent-llm"])
+    expect(settingsKeys.instance()).toEqual(["settings", "instance"])
     expect(settingsKeys.agentModels()).toEqual(["settings", "agent-models"])
     expect(authKeys.version()).toEqual(["auth", "version"])
   })

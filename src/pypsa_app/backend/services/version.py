@@ -57,10 +57,10 @@ def _sharing_capabilities() -> SharingCapabilities:
     )
 
 
-def _model_management(
+def _admin_surface(
     user: User | None,
 ) -> Literal["admin_page", "settings_dialog"] | None:
-    """Where the user configures models: the admin page, the dialog, or nowhere.
+    """Where the user configures the instance, the admin page, the dialog, or nowhere.
 
     The admin page exists only while auth is on, which also mounts its router.
     """
@@ -72,6 +72,7 @@ def _model_management(
 def version_response(db: Session, user: User | None = None) -> VersionResponse:
     """Versions, mode, feature flags and capabilities of this instance."""
     agent = agent_capability(db)
+    surface = _admin_surface(user)
     return VersionResponse(
         version=__version__,
         pypsa_version=pypsa.__version__,
@@ -85,7 +86,8 @@ def version_response(db: Session, user: User | None = None) -> VersionResponse:
         sharing=_sharing_capabilities(),
         local_files=settings.local_files_enabled,
         feedback_inbox=settings.feedback_inbox_enabled,
-        model_management=_model_management(user),
+        model_management=surface,
+        instance_settings=surface,
         pixi_available=not in_process_pixi_missing(settings),
         billing=settings.billing_enabled,
         map_style_url=settings.map_style_url,

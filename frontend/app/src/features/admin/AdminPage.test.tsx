@@ -12,24 +12,24 @@ import AdminPage from "./AdminPage"
 const ADMIN = { ...ME, role: "admin" as const }
 
 const routeModels = (http: FetchStub) => {
-  http.route("/api/v1/settings/agent-llm", {
-    base_url: "https://api.openai.com/v1",
-    has_api_key: false,
-    configured: true,
-  })
+  http.route("/api/v1/settings/instance", { categories: [], fields: [] })
   http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
 }
 const routeUsers = (http: FetchStub) =>
   http.route("/api/v1/admin/users", { data: [], meta: { ...LIST_META, limit: 200 } })
 
-function renderAt(path: string, routes?: (http: FetchStub) => void): FetchStub {
+function renderAt(
+  path: string,
+  routes?: (http: FetchStub) => void,
+  version: typeof VERSION = VERSION,
+): FetchStub {
   const http = stubFetch()
   routes?.(http)
   renderApp(
     <Routes>
       <Route path="admin/:resource" element={<AdminPage />} />
     </Routes>,
-    { stub: http, route: path, auth: { me: ADMIN } },
+    { stub: http, route: path, auth: { me: ADMIN, version } },
   )
   return http
 }
@@ -65,6 +65,21 @@ describe("AdminPage", () => {
     renderAt("/admin/models", routeModels)
     expect(await screen.findByLabelText("Base URL")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("shows the Settings tab for the admin_page capability", async () => {
+    renderAt("/admin/settings", routeModels, { ...VERSION, instance_settings: "admin_page" })
+    expect(await screen.findByRole("tab", { name: "Settings" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+  })
+
+  it("hides the Settings tab without the capability and falls back to users", async () => {
+    renderAt("/admin/settings", routeUsers)
+    await screen.findByRole("tab", { name: "Users" })
+    expect(screen.queryByRole("tab", { name: "Settings" })).not.toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Users" })).toHaveAttribute("aria-selected", "true")
   })
 
   it("renders the Feedback tab at /admin/feedback", async () => {

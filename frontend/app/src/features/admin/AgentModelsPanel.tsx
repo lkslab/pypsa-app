@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { FieldDescription } from "@/components/ui/field"
+import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PasswordInput } from "@/components/password-input"
@@ -30,18 +30,21 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type {
   AgentConnectionTestRequest,
   AgentConnectionTestResult,
-  AgentLLMSettingsUpdate,
   AgentModelEntry,
+  SettingField,
 } from "@/lib/api/types"
 import {
   showApiError,
-  useAgentLLMSettings,
+  useInstanceSettings,
   useAgentModels,
   useTestAgentConnection,
-  useUpdateAgentLLMSettings,
   useUpdateAgentModel,
+  useSyncAgentLLM,
+  useWriteSetting,
   toast,
 } from "@/lib/api/queries"
+import { ApiError } from "@/lib/api/errors"
+import { LockedHint } from "@/features/instance-settings"
 import { compactTokens, formatRelative } from "@/lib/format"
 import { splitModelId } from "@/lib/model-names"
 import { cn } from "@/lib/utils"
@@ -63,31 +66,80 @@ function testLine(r: AgentConnectionTestResult): string {
   }
 }
 
+/** The validator's sentence without the `<name>: ` the server puts in front of it. */
+function refusalOf(error: ApiError, name: string): string {
+  const prefix = `${name}: `
+  return error.detail.startsWith(prefix) ? error.detail.slice(prefix.length) : error.detail
+}
+
+const isLocked = (field: SettingField | undefined) =>
+  !!field && (field.locked || field.editable === "boot")
+
 function ConnectionForm() {
-  const { data } = useAgentLLMSettings()
-  const update = useUpdateAgentLLMSettings()
+  const { data } = useInstanceSettings()
+  const write = useWriteSetting()
+  const syncAgentLLM = useSyncAgentLLM()
   const [baseUrl, setBaseUrl] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState("")
+  const [errors, setErrors] = useState<{ base?: string; key?: string }>({})
+  const [saving, setSaving] = useState(false)
   const test = useTestAgentConnection()
   const [result, setResult] = useState<AgentConnectionTestResult | null>(null)
 
-  const resolvedBaseUrl = data?.base_url ?? ""
-  const shownBaseUrl = baseUrl ?? resolvedBaseUrl
-  const changed = !!data && (shownBaseUrl !== resolvedBaseUrl || apiKey.trim() !== "")
+  const baseField = data?.fields.find((f) => f.name === "agent_llm_base_url")
+  const keyField = data?.fields.find((f) => f.name === "agent_llm_api_key")
+  const baseLocked = isLocked(baseField)
+  const keyLocked = isLocked(keyField)
 
-  const save = () => {
-    const body: AgentLLMSettingsUpdate = {}
-    if (shownBaseUrl !== resolvedBaseUrl) body.base_url = orNull(shownBaseUrl)
-    // A blank key never clears the saved one, since the API cannot echo it back
-    // to distinguish an untouched field from an intentional clear.
-    if (apiKey.trim() !== "") body.api_key = apiKey.trim()
-    update.mutate(body, {
-      onSuccess: (saved) => {
-        setApiKey("")
-        setBaseUrl(null)
-        setResult(saved.test)
-      },
-    })
+  const resolvedBaseUrl = typeof baseField?.value === "string" ? baseField.value : ""
+  const shownBaseUrl = baseUrl ?? resolvedBaseUrl
+  const baseChanged = !baseLocked && shownBaseUrl !== resolvedBaseUrl
+  const keyChanged = !keyLocked && apiKey.trim() !== ""
+  const changed = !!data && (baseChanged || keyChanged)
+
+  /** Writes one field, returning false when it was refused (the reason shown under it). */
+  const writeField = async (
+    slot: "base" | "key",
+    name: string,
+    value: string | null,
+    deferSync = false,
+  ) => {
+    try {
+      await write.mutateAsync({ name, value, deferSync })
+      return true
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 422) {
+        setErrors((prev) => ({ ...prev, [slot]: refusalOf(e, name) }))
+      }
+      return false
+    }
+  }
+
+  const save = async () => {
+    setErrors({})
+    setSaving(true)
+    try {
+      // The base URL goes first so a key is probed against its own endpoint.
+      const base = baseChanged
+        ? await writeField("base", "agent_llm_base_url", orNull(shownBaseUrl), keyChanged)
+        : true
+      if (!base) return
+      const syncAfterBase = baseChanged && keyChanged
+      // A blank key never clears the saved one, since the API cannot echo it back
+      // to distinguish an untouched field from an intentional clear.
+      if (keyChanged && !(await writeField("key", "agent_llm_api_key", apiKey.trim()))) {
+        if (syncAfterBase) void syncAgentLLM()
+        return
+      }
+      const body: AgentConnectionTestRequest = { base_url: shownBaseUrl.trim() }
+      if (keyChanged) body.api_key = apiKey.trim()
+      setApiKey("")
+      setBaseUrl(null)
+      setResult(null)
+      if (body.base_url !== "") test.mutate(body, { onSuccess: setResult })
+    } finally {
+      setSaving(false)
+    }
   }
 
   const runTest = () => {
@@ -101,29 +153,43 @@ function ConnectionForm() {
     <div className="flex max-w-sm flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="agent-base-url">Base URL</Label>
-        <Input
-          id="agent-base-url"
-          value={shownBaseUrl}
-          onChange={(e) => {
-            setBaseUrl(e.target.value)
-            setResult(null)
-            test.reset()
-          }}
-          placeholder="https://openrouter.ai/api/v1"
-        />
+        <div className="flex items-center gap-2">
+          <Input
+            id="agent-base-url"
+            value={shownBaseUrl}
+            disabled={baseLocked}
+            aria-invalid={errors.base ? true : undefined}
+            onChange={(e) => {
+              setBaseUrl(e.target.value)
+              setErrors((prev) => ({ ...prev, base: undefined }))
+              setResult(null)
+              test.reset()
+            }}
+            placeholder="https://openrouter.ai/api/v1"
+          />
+          {baseField && baseLocked && <LockedHint field={baseField} />}
+        </div>
+        {errors.base && <FieldError className="text-xs">{errors.base}</FieldError>}
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="agent-api-key">API key</Label>
-        <PasswordInput
-          id="agent-api-key"
-          value={apiKey}
-          onChange={(value) => {
-            setApiKey(value)
-            setResult(null)
-            test.reset()
-          }}
-          placeholder={data?.has_api_key ? "Saved" : "sk-…"}
-        />
+        <div className="flex items-center gap-2">
+          <PasswordInput
+            id="agent-api-key"
+            value={apiKey}
+            onChange={(value) => {
+              setApiKey(value)
+              setErrors((prev) => ({ ...prev, key: undefined }))
+              setResult(null)
+              test.reset()
+            }}
+            disabled={keyLocked}
+            aria-invalid={errors.key ? true : undefined}
+            placeholder={keyField?.is_set ? "Saved" : "sk-…"}
+          />
+          {keyField && keyLocked && <LockedHint field={keyField} />}
+        </div>
+        {errors.key && <FieldError className="text-xs">{errors.key}</FieldError>}
       </div>
       <div>
         <Button
@@ -147,8 +213,8 @@ function ConnectionForm() {
         </p>
       )}
       <div>
-        <Button onClick={save} disabled={!changed || update.isPending}>
-          {update.isPending && <Loader2 className="size-4 animate-spin" />}
+        <Button onClick={save} disabled={!changed || saving}>
+          {saving && <Loader2 className="size-4 animate-spin" />}
           Save
         </Button>
       </div>

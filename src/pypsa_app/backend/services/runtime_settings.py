@@ -64,6 +64,14 @@ class FieldView:
     scope: str
     pinned: bool
     pending_restart: bool
+    label: str
+    env_var: str
+    category: str
+    description: str
+    control: settings_module.Control
+    options: tuple[str, ...] | None
+    nullable: bool
+    secret: bool
 
 
 def load_overrides(db: Session) -> dict[str, Any]:
@@ -97,14 +105,17 @@ def _refuse_edits(edits: Mapping[str, Any]) -> None:
     pinned = settings_module.pinned_fields()
     out_of_scope = settings_module.out_of_scope_fields(settings.mode)
     for name in edits:
-        if name not in FIELD_EDITABLE:
+        if name not in FIELD_EDITABLE or name in out_of_scope:
+            raise _refusal(name, "unknown setting")
+        if settings_module.is_retired(name):
+            # A stale row of a retired field can still be dropped, never set.
+            if edits[name] is None:
+                continue
             raise _refusal(name, "unknown setting")
         if FIELD_EDITABLE[name] == "boot":
             raise _refusal(name, "set only by the environment at startup")
         if name in pinned:
             raise _refusal(name, f"pinned by the environment ({name.upper()})")
-        if name in out_of_scope:
-            raise _refusal(name, f"a {FIELD_SCOPES[name]}-mode setting")
 
 
 def _validation_refusal(exc: ValidationError, edits: Mapping[str, Any]) -> Exception:
@@ -199,23 +210,43 @@ async def watch(nudge: JobNudge, interval: float = SETTINGS_RELOAD_SECONDS) -> N
             logger.exception("Settings reload failed, keeping the current settings")
 
 
+def _pending_restart(name: str, running: Any, pinned: frozenset[str]) -> bool:
+    """Whether a fresh boot would use a value other than the running one."""
+    if name in pinned:
+        return False
+    return bool(settings_module.next_boot_value(name, settings.mode) != running)
+
+
 def describe() -> list[FieldView]:
-    """Every field in schema order, with its value, source, default and class."""
+    """Every field in scope for the running mode, in schema order."""
     pinned = settings_module.pinned_fields()
+    out_of_scope = settings_module.out_of_scope_fields(settings.mode)
     views = []
     for name, editable in FIELD_EDITABLE.items():
-        value = settings_module.configured_value(name)
+        if name in out_of_scope or settings_module.is_retired(name):
+            continue
+        field = Settings.model_fields[name]
+        control, options = settings_module.field_control(name)
+        default = settings_module.field_default(name, settings.mode)
         views.append(
             FieldView(
                 name=name,
-                value=value,
+                value=settings_module.configured_value(name),
                 source=settings_module.field_source(name),
-                default=settings_module.field_default(name, settings.mode),
+                default=default,
                 editable=editable,
                 scope=FIELD_SCOPES[name],
                 pinned=name in pinned,
                 pending_restart=editable == "restart"
-                and value != getattr(settings, name),
+                and _pending_restart(name, getattr(settings, name), pinned),
+                label=settings_module.field_label(name),
+                env_var=settings_module.env_var(name),
+                category=settings_module.field_category(name),
+                description=field.description or "",
+                control=control,
+                options=options,
+                nullable=settings_module.field_nullable(name),
+                secret=name in settings_module.FIELD_SECRETS,
             )
         )
     return views

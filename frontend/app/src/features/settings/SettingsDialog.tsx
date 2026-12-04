@@ -8,9 +8,9 @@ import { resolveSection, SETTINGS_SECTIONS, useLastSettingsSection } from "./sec
 
 export function SettingsDialog({ request, onOpenChange }: DialogProps<"settings">) {
   const { section } = request
-  const { authEnabled, mode, modelManagement } = useAuth()
+  const { authEnabled, mode, modelManagement, instanceSettings } = useAuth()
   const sections = SETTINGS_SECTIONS.filter((s) =>
-    s.available({ authEnabled, mode, modelManagement }),
+    s.available({ authEnabled, mode, modelManagement, instanceSettings }),
   )
   const { last, set: setLast } = useLastSettingsSection()
   const [selected, setSelected] = useState(() =>

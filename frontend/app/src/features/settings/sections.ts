@@ -4,6 +4,7 @@ import { create } from "zustand"
 import { SETTINGS_SECTION_IDS, type SettingsSectionId } from "@/lib/settings-sections"
 import type { AuthState } from "@/stores/auth"
 import { AgentModelsPanel } from "@/features/admin"
+import { InstanceSettings } from "@/features/instance-settings"
 import { AboutSection, AccountSection, GeneralSection } from "./panes"
 
 export interface SettingsSectionDef {
@@ -11,7 +12,9 @@ export interface SettingsSectionDef {
   label: string
   description: string
   Component: ComponentType
-  available: (auth: Pick<AuthState, "authEnabled" | "mode" | "modelManagement">) => boolean
+  available: (
+    auth: Pick<AuthState, "authEnabled" | "mode" | "modelManagement" | "instanceSettings">,
+  ) => boolean
 }
 
 /** Keyed by id, so an id without a section fails to compile. */
@@ -21,6 +24,12 @@ const DEFS: Record<SettingsSectionId, Omit<SettingsSectionDef, "id">> = {
     description: "The theme follows the OS by default.",
     Component: GeneralSection,
     available: () => true,
+  },
+  instance: {
+    label: "Instance",
+    description: "Settings for this installation.",
+    Component: InstanceSettings,
+    available: ({ instanceSettings }) => instanceSettings === "settings_dialog",
   },
   "assistant-model": {
     label: "Assistant model",

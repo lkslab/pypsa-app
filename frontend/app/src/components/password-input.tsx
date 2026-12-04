@@ -17,6 +17,10 @@ interface PasswordInputProps {
   placeholder?: string
   autoFocus?: boolean
   autoComplete?: string
+  disabled?: boolean
+  onBlur?: () => void
+  onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void
+  "aria-label"?: string
   "aria-invalid"?: boolean
 }
 
@@ -27,6 +31,10 @@ export function PasswordInput({
   placeholder,
   autoFocus,
   autoComplete,
+  disabled,
+  onBlur,
+  onKeyDown,
+  "aria-label": ariaLabel,
   "aria-invalid": ariaInvalid,
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false)
@@ -41,11 +49,16 @@ export function PasswordInput({
         placeholder={placeholder}
         autoFocus={autoFocus}
         autoComplete={autoComplete}
+        disabled={disabled}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+        aria-label={ariaLabel}
         aria-invalid={ariaInvalid}
       />
       <InputGroupAddon align="inline-end">
         <InputGroupButton
           size="icon-xs"
+          className="relative after:absolute after:-inset-2.5 md:after:hidden"
           aria-label={visible ? "Hide password" : "Show password"}
           onClick={() => setVisible((v) => !v)}
         >
