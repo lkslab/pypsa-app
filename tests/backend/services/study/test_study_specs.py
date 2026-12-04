@@ -223,7 +223,13 @@ SCENARIOS_NULL = (
 
 
 @pytest.mark.parametrize(
-    "good", ["value: {2040: 0.2}", "value: {2030: 0.45, 2050: 0}", "value: null"]
+    "good",
+    [
+        "value: {2040: 0.2}",
+        "value: {2030: 0.45, 2050: 0}",
+        'value: {"2040": 0.2}',
+        "value: null",
+    ],
 )
 def test_emissions_target_is_a_year_to_fraction_mapping_or_null(good: str) -> None:
     text = GOOD_SPECS.replace(UNCAPPED, good + '\n    why: "the agreed cap"')
@@ -236,7 +242,8 @@ def test_emissions_target_is_a_year_to_fraction_mapping_or_null(good: str) -> No
     [
         'value: "80% below 1990 by 2040"',
         "value: {2040: 2}",
-        'value: {"2040": 0.2}',
+        'value: {"20x0": 0.2}',
+        'value: {"²": 0.2}',
         "value: {1850: 0.2}",
         "value: {}",
     ],
