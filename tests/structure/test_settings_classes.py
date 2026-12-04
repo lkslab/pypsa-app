@@ -78,6 +78,7 @@ def test_every_field_resolves_to_a_control() -> None:
     assert settings_module.field_control("worker_kinds")[0] == "list"
     assert settings_module.field_control("callback_url_allowed_domains")[0] == "list"
     assert settings_module.field_control("agent_subagent_models")[0] == "json"
+    assert settings_module.field_control("store_exclude")[0] == "json"
     assert settings_module.field_control("oidc_only")[0] == "boolean"
     assert settings_module.field_control("sentry_dsn")[0] == "string"
     assert settings_module.field_control("files_inline_fetch_mib")[0] == "integer"

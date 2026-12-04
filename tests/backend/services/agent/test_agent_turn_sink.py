@@ -4,12 +4,13 @@ frames after it, and the terminal writes."""
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import get_engine
@@ -817,7 +818,11 @@ async def test_announce_turn_opened_on_a_gone_reply_publishes_nothing(
 
 
 async def test_finish_waits_out_a_write_lock_another_connection_holds(
-    turn: _Turn, sink: TurnSink, engine_db: Session, tmp_path: Path
+    turn: _Turn,
+    sink: TurnSink,
+    engine_db: Session,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
 ) -> None:
     """The worker's claim holds the SQLite write lock while a turn settles.
 
@@ -828,11 +833,26 @@ async def test_finish_waits_out_a_write_lock_another_connection_holds(
     settings_override(mode="server", data_dir=str(tmp_path))
     sink.put(TextDelta("x"))
     await _settle_window(sink)
+    locking = threading.Event()
+
+    def on_execute(*args: Any) -> None:
+        if args[2] == "BEGIN IMMEDIATE":
+            locking.set()
+
+    event.listen(get_engine(), "before_cursor_execute", on_execute)
+    request.addfinalizer(
+        lambda: event.remove(get_engine(), "before_cursor_execute", on_execute)
+    )
     holder = get_engine().raw_connection()
     try:
         holder.execute("BEGIN IMMEDIATE")
         finishing = asyncio.create_task(sink.finish("error"))
-        await asyncio.sleep(0.3)
+        await async_wait_for(
+            lambda: locking.is_set() or None,
+            timeout=10,
+            message="finish never asked for the write lock",
+        )
+        assert not finishing.done()
         holder.commit()
 
         assert await finishing is True

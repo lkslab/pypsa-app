@@ -1504,6 +1504,7 @@ _SCALAR_CONTROLS: dict[Any, Control] = {
     float: "number",
     SecretStr: "secret",
     dict: "json",
+    list: "json",
 }
 
 
