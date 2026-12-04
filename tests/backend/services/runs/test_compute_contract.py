@@ -104,6 +104,7 @@ async def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellB
     """A shell over a started host, so the contract app builds no host of its own."""
     pixi_dir = tmp_path / "pixi-dir"
     pixi_dir.mkdir(exist_ok=True)
+    (tmp_path / "store").mkdir(exist_ok=True)
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),

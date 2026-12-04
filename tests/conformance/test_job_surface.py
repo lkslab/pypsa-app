@@ -19,6 +19,7 @@ from runner.config import RunnerConfig
 from runner.errors import JobNotFoundError, NoLockfileError, WorkdirBusyError
 from runner.models import JobCreate
 from runner.transports.process import ProcessTransport
+from runner.transports.slurm_envs import RemoteEnvStore
 from tests.support.fakes.transport import FakeTransport
 from tests.support.git import git
 from tests.support.pixi import write_fake_pixi
@@ -131,7 +132,9 @@ def make_rig(
             )
 
             transport = slurm
-            backend = ShellBackend(slurm, slurm_runner_config(spec), envs=slurm)
+            backend = ShellBackend(
+                slurm, slurm_runner_config(spec), envs=RemoteEnvStore(slurm)
+            )
         else:
             pixi_dir = tmp_path / "pixi_home"
             pixi_dir.mkdir()
