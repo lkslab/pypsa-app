@@ -397,7 +397,14 @@ def _shape_error_co2_fractions(value: Any, _spec: KeySpec) -> str | None:
             "want a mapping of year to fraction of 1990 emissions "
             f"(e.g. {{2030: 0.45, 2050: 0.0}}) or null, got {type(value).__name__}"
         )
-    for year, fraction in value.items():
+    for key, fraction in value.items():
+        # JSON object keys are strings, so a year arrives as "2030". The
+        # isascii guard keeps out digits like "²" that int() cannot read.
+        year = (
+            int(key)
+            if isinstance(key, str) and key.isascii() and key.isdigit()
+            else key
+        )
         if (
             not isinstance(year, int)
             or isinstance(year, bool)
