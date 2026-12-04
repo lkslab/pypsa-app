@@ -122,7 +122,8 @@ class BudgetWatch:
         self._budget = budget
         self._run_ids = run_ids
         self._interval = interval
-        self._last = 0.0
+        # -inf, not 0, so the first poll refreshes on a freshly booted host too.
+        self._last = float("-inf")
 
     async def __call__(self) -> None:
         now = time.monotonic()
