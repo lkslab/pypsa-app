@@ -98,8 +98,9 @@ pypsa-app instance.
 `TESTBENCH_APP_URL` to the app, `TESTBENCH_DATA_DIR` to persistent storage, and
 `TESTBENCH_RECEIVER_TOKEN` (below). The settings table lists the rest.
 
-**Image.** Build from `tools/testbench` (the root `.dockerignore` excludes `tools/`):
-`docker build -t testbench tools/testbench`, then run it with a volume on `/data`. The image holds
+**Image.** Pull `ghcr.io/lkslab/pypsa-app-testbench` (tagged per branch, sha and release like
+the app image), or build from `tools/testbench` (the root `.dockerignore` excludes `tools/`):
+`docker build -t testbench tools/testbench`. Run it with a volume on `/data`. The image holds
 git, node and uv so `pr` triggers can fetch a PR head, build its frontend and launch it; the app
 source itself arrives at run time. It sets `TESTBENCH_DATA_DIR=/data`, `TESTBENCH_RESULTS_DIR=/data/results`
 and `TESTBENCH_HOST=0.0.0.0`, and serves on port 4318.

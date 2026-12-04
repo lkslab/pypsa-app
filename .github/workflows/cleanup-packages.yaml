@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [pypsa-app, pypsa-app-vm]
+        package: [pypsa-app, pypsa-app-vm, pypsa-app-testbench]
 
     steps:
     - name: Prune old ${{ matrix.package }} image versions
