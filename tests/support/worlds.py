@@ -13,20 +13,24 @@ from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import boto3
 import pandas as pd
 import pypsa
 import pytest
 import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
+from moto import mock_aws
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import bucket as bucket_module
 from pypsa_app.backend import database
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import session as session_module
+from pypsa_app.backend.bucket import Bucket
 from pypsa_app.backend.database import build_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Project, User, UserRole, UserStatus
@@ -41,7 +45,7 @@ from tests.support.fakes.fakellm import _Handler
 from tests.support.fakes.fakellm_endpoint import FakeEndpoint
 from tests.support.fakes.session_store import FakeSessionStore
 from tests.support.git import mark_checkout
-from tests.support.settings import settings_override
+from tests.support.settings import BUCKET_SETTINGS, settings_override
 from tests.support.study import add_backend
 from tests.support.users import add_project, add_user, admin_user
 from tests.support.workdir import materialize
@@ -157,12 +161,30 @@ def db_engine(
     request: pytest.FixtureRequest,
     tmp_path: Path,
     settings_overrides: dict[str, object],
-) -> Engine:
+) -> Iterator[Engine]:
     """Clean SQLAlchemy engine, installed as the process's, over sqlite + postgres.
 
-    A module asking `mode="local"` has no postgres leg.
+    A module asking `mode="local"` has no postgres leg. The postgres leg runs in
+    server mode, so a moto bucket stands in for the one it requires.
     """
-    return install_engine(request.param, tmp_path, settings_overrides)
+    if request.param != "postgres":
+        yield install_engine(request.param, tmp_path, settings_overrides)
+        return
+    with mock_aws():
+        engine = install_engine(request.param, tmp_path, settings_overrides)
+        name = BUCKET_SETTINGS["store_bucket_name"]
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket=name)
+        bucket_module.client.install(
+            Bucket(
+                endpoint=None,
+                name=name,
+                access_key_id="k",
+                secret_access_key="s",
+                region="us-east-1",
+                presign_seconds=600,
+            )
+        )
+        yield engine
 
 
 @pytest.fixture

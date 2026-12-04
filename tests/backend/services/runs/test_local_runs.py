@@ -223,6 +223,7 @@ def test_local_run_env_drops_settings_secrets_and_keeps_proxies(
     assert "HTTPS_PROXY=http://proxy.example:3128" in lines
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_local_run_gets_cache_flags_and_env_before_configfile(
     app: FastAPI,
     db: Session,
@@ -272,6 +273,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     assert not Path(storage_prefix_path(site_tier, job_id)).exists()
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_registered_project_run_shares_the_app_wide_cache(
     db: Session,
     app: FastAPI,
@@ -299,6 +301,7 @@ def test_registered_project_run_shares_the_app_wide_cache(
     assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_url('')}"
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_local_run_with_an_upstream_gets_its_host_and_no_token(
     app: FastAPI,
     db: Session,

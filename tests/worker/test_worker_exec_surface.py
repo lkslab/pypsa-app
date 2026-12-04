@@ -97,6 +97,8 @@ async def test_an_unreachable_exec_host_warns_and_still_hands_the_surface_out(
     await client.stop()
 
 
+# Installed in local mode only to keep the sqlite leg, the test then switches to server.
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_main_refuses_to_start_on_server_mode_with_sqlite(db: Session) -> None:
     url = db.get_bind().engine.url.render_as_string(hide_password=False)
     settings_override(mode="server", database_url=url)

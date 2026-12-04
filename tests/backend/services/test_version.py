@@ -49,6 +49,7 @@ def test_server_mode_reports_auth_and_sharing_settings(db: Session) -> None:
     assert response.agent_models == ["m1"]
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_pixi_available_follows_pixi_path(db: Session, tmp_path: Path) -> None:
     settings_override(mode="local", pixi_path=str(write_fake_pixi(tmp_path)))
     assert version_response(db).pixi_available is True

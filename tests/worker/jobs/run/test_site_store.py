@@ -151,6 +151,7 @@ async def test_a_failed_pre_launch_publish_fails_the_run(world) -> None:
     assert fake.created == []
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 async def test_without_a_bucket_collect_still_runs(local_world) -> None:
     db, project, _bkt = local_world
     fake, run = _cluster(db, project, "delivered")

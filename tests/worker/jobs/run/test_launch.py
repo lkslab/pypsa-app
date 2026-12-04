@@ -184,6 +184,7 @@ async def test_a_row_that_already_has_a_hash_is_not_re_minted(db: Session) -> No
     assert db.get(Run, run.id).store_token_hash == "a" * 64
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 async def test_no_token_when_tokens_are_disabled_but_the_upstream_host_is_passed(
     db: Session,
 ) -> None:

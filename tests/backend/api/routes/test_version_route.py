@@ -44,6 +44,7 @@ def test_map_style_url_is_not_server_only() -> None:
     assert s.map_style_url == "https://x"
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_sharing_is_both_false_in_local_mode(app: FastAPI) -> None:
     """Local mode is single-user, so neither sharing capability means anything."""
     client = TestClient(app)
@@ -75,6 +76,7 @@ def _as_user(app: FastAPI, db: Session, role: UserRole) -> None:
     app.dependency_overrides[get_current_user_optional] = lambda: user
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_local_mode_capabilities(app: FastAPI, db: Session) -> None:
     settings_override(mode="local")
     _as_user(app, db, UserRole.ADMIN)

@@ -994,6 +994,7 @@ async def test_a_big_bucket_pull_with_no_backend_fills_in_the_background(
     assert "b.nc" in (row.error or "")
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 async def test_no_bucket_and_no_backend_answers_missing_at_any_size(door) -> None:
     db, project, fake = door
     await index_remote(db, project, fake, {"a.nc": b"only on the cluster"})
