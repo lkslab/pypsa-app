@@ -13,7 +13,6 @@ from uuid import uuid4
 
 from microsandbox import (
     Image,
-    ImageNotFoundError,
     MicrosandboxError,
     Network,
     PullPolicy,
@@ -42,31 +41,19 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
     """Resolve `setting` (a tarball path or a registry reference) to a `PreparedImage`.
 
     A tarball loads under `loaded_tag`, so every later boot names the same image.
-    A registry reference not yet in the store has no digest until the boot probe
-    pulls it.
+    A registry reference has no digest until the boot probe pulls it.
     """
-    if Path(setting).is_file():  # noqa: ASYNC240 single cheap local-FS stat
-        ref = loaded_tag
-        pull_policy = PullPolicy.NEVER
-        try:
-            await Image.load(setting, tag=loaded_tag)
-            digest = (await Image.get(ref)).manifest_digest
-        except MicrosandboxError as e:
-            msg = f"guest image {setting} could not be loaded: {type(e).__name__}"
-            raise VmImageError(msg) from e
-    else:
-        ref = setting
-        pull_policy = PullPolicy.IF_MISSING
-        try:
-            digest = (await Image.get(ref)).manifest_digest
-        except ImageNotFoundError:
-            # Not pulled yet, the boot probe pulls it.
-            digest = None
-        except MicrosandboxError as e:
-            msg = f"guest image {setting} could not be loaded: {type(e).__name__}"
-            raise VmImageError(msg) from e
-
-    return PreparedImage(ref=ref, pull_policy=pull_policy, digest=digest)
+    if not Path(setting).is_file():  # noqa: ASYNC240 single cheap local-FS stat
+        return PreparedImage(
+            ref=setting, pull_policy=PullPolicy.IF_MISSING, digest=None
+        )
+    try:
+        await Image.load(setting, tag=loaded_tag)
+        digest = (await Image.get(loaded_tag)).manifest_digest
+    except MicrosandboxError as e:
+        msg = f"guest image {setting} could not be loaded: {type(e).__name__}"
+        raise VmImageError(msg) from e
+    return PreparedImage(ref=loaded_tag, pull_policy=PullPolicy.NEVER, digest=digest)
 
 
 async def boot_probe(
@@ -76,7 +63,11 @@ async def boot_probe(
     cpus: int = PROBE_CPUS,
     memory_mib: int = PROBE_MEMORY_MIB,
 ) -> PreparedImage:
-    """Boot `image` in a throwaway VM, returning it with its digest."""
+    """Boot `image` in a throwaway VM, returning it with its digest.
+
+    A registry reference is pulled fresh here, so a moved tag (`main`) lands at
+    exec-host start, and later boots reuse that pull.
+    """
     probe_name = f"boot-probe-{uuid4().hex[:12]}"
     try:
         probe = await Sandbox.create(
@@ -86,7 +77,9 @@ async def boot_probe(
             memory=memory_mib,
             network=Network.none(),
             ephemeral=True,
-            pull_policy=image.pull_policy,
+            pull_policy=PullPolicy.ALWAYS
+            if image.pull_policy is PullPolicy.IF_MISSING
+            else image.pull_policy,
         )
         try:
             await probe.exec("/bin/sh", ["-c", "true"])

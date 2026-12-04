@@ -433,26 +433,19 @@ async def test_start_loads_a_tarball_under_the_loaded_tag(
     assert len(fake_sdk.create_calls) == 1
 
 
-async def test_start_reads_the_digest_after_the_probe_when_prepare_image_had_none(
+async def test_start_reads_a_registry_digest_after_the_probe(
     fake_sdk: FakeSandboxSDK,
     fake_image: FakeImage,
     vm_settings: Callable[..., VmSettings],
 ) -> None:
     del fake_sdk
     fake_image.digest = "sha256:afterboot"
-    real_get = fake_image.get
-
-    async def not_local_until_probed(reference: str) -> Any:
-        fake_image.fail_get_not_found = not fake_image.get_calls
-        return await real_get(reference)
-
-    fake_image.get = not_local_until_probed  # type: ignore[method-assign]
     vm_host = _host(vm_settings)
 
     await vm_host.start()
 
     assert vm_host.image_digest == "sha256:afterboot"
-    assert fake_image.get_calls == [BOOT_REF, BOOT_REF]
+    assert fake_image.get_calls == [BOOT_REF]
 
 
 async def test_start_names_the_ref_when_the_probe_create_fails(

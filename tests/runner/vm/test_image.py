@@ -41,15 +41,14 @@ async def test_tarball_path_selects_image_load_and_pull_policy_never(
     )
 
 
-async def test_registry_reference_selects_pull_policy_if_missing(
+async def test_registry_reference_is_left_to_the_boot_probe(
     fake_image: FakeImage,
 ) -> None:
     result = await prepare_image(_REF, loaded_tag=_LOADED_TAG)
 
-    assert fake_image.load_calls == []
-    assert fake_image.get_calls == [_REF]
+    assert (fake_image.load_calls, fake_image.get_calls) == ([], [])
     assert result == PreparedImage(
-        ref=_REF, pull_policy=PullPolicy.IF_MISSING, digest="sha256:deadbeef"
+        ref=_REF, pull_policy=PullPolicy.IF_MISSING, digest=None
     )
 
 
@@ -65,35 +64,6 @@ async def test_sdk_error_on_load_raises_vm_image_error_naming_the_setting(
         match=rf"^guest image {tarball} could not be loaded: MicrosandboxError$",
     ):
         await prepare_image(str(tarball), loaded_tag=_LOADED_TAG)
-
-
-async def test_sdk_error_on_digest_lookup_raises_vm_image_error(
-    fake_image: FakeImage,
-) -> None:
-    fake_image.fail_get = True
-
-    with pytest.raises(
-        VmImageError,
-        match=(
-            r"^guest image ghcr\.io/example/guest:latest could not be "
-            r"loaded: MicrosandboxError$"
-        ),
-    ):
-        await prepare_image(_REF, loaded_tag=_LOADED_TAG)
-
-
-async def test_registry_reference_not_yet_local_returns_digest_none(
-    fake_image: FakeImage,
-) -> None:
-    """A registry ref missing from the local store resolves with `digest=None` rather than raising."""
-    fake_image.fail_get_not_found = True
-
-    result = await prepare_image(_REF, loaded_tag=_LOADED_TAG)
-
-    assert fake_image.load_calls == []
-    assert result == PreparedImage(
-        ref=_REF, pull_policy=PullPolicy.IF_MISSING, digest=None
-    )
 
 
 async def test_tarball_path_image_not_found_on_get_still_raises(
@@ -123,6 +93,18 @@ async def test_boot_probe_returns_the_input_digest_when_set(
 
     assert result.digest == "sha256:cafe"
     assert fake_image.get_calls == []
+
+
+async def test_boot_probe_pulls_a_registry_reference_fresh(
+    fake_sdk: FakeSandboxSDK, fake_image: FakeImage
+) -> None:
+    """A moved tag lands at start, later boots keep `IF_MISSING`."""
+    del fake_image
+    result = await boot_probe(fake_prepared_image(), rootfs_mib=4096)
+
+    [call] = fake_sdk.create_calls
+    assert call["pull_policy"] is PullPolicy.ALWAYS
+    assert result.pull_policy is PullPolicy.IF_MISSING
 
 
 async def test_boot_probe_boots_a_throwaway_vm_at_the_probe_size(
