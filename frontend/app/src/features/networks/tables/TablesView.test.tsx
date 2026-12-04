@@ -115,6 +115,25 @@ describe("TablesView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
+  it("lists each component under its served class name and count, in served order", async () => {
+    http.route(`/api/v1/projects/p1/networks/detail`, {
+      ...network,
+      components_count: { StorageUnit: 3, Generator: 2 },
+    })
+    http.route(`/api/v1/projects/p1/networks/components/StorageUnit`, {
+      ...emptyTable,
+      component: "StorageUnit",
+    })
+    setup()
+
+    const trigger = await screen.findByRole("combobox")
+    await waitFor(() => expect(trigger).toHaveTextContent("StorageUnit (3)"))
+
+    await userEvent.click(trigger)
+    const options = await screen.findAllByRole("option")
+    expect(options.map((o) => o.textContent)).toEqual(["StorageUnit (3)", "Generator (2)"])
+  })
+
   it("renders a header per visible column and a row per index", async () => {
     setup()
     expect(await screen.findByText("gen1")).toBeInTheDocument()

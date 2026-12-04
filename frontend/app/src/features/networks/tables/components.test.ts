@@ -1,27 +1,21 @@
 /**
  * These three decide what the tables, the inspector and the outline actually
  * show. Each has a contract stated only in a docstring: unknown columns sweep
- * into "Other", unknown component names sort last, and components_count is an
- * untyped bag that has to be coerced exactly once.
+ * into "Other", an unknown component gets an empty grouping, and
+ * components_count is an untyped bag that has to be coerced exactly once.
  */
 import { describe, expect, it } from "vitest"
-import {
-  componentCounts,
-  getComponentSpec,
-  groupFields,
-  orderComponents,
-  type ComponentSpec,
-} from "./components"
+import { componentCounts, getComponentSpec, groupFields, type ComponentSpec } from "./components"
 
 describe("getComponentSpec", () => {
   it("returns the registered spec for a known component", () => {
-    expect(getComponentSpec("Bus").label).toBe("Buses")
+    const spec = getComponentSpec("Generator")
+    expect(spec.fieldGroups.Identity).toContain("carrier")
+    expect(spec).not.toHaveProperty("label")
   })
 
-  it("falls back to a usable spec for a component this build has never heard of", () => {
-    const spec = getComponentSpec("Flywheel")
-    expect(spec).toMatchObject({ name: "Flywheel", label: "Flywheel" })
-    expect(spec.fieldGroups).toEqual({})
+  it("falls back to an empty grouping for a component this build has never heard of", () => {
+    expect(getComponentSpec("Flywheel")).toEqual({ fieldGroups: {} })
   })
 })
 
@@ -56,26 +50,6 @@ describe("groupFields", () => {
   it("does not repeat a column that a group already claimed", () => {
     const all = groupFields(spec, ["bus0", "bus1", "p_nom", "extra"]).flatMap(([, f]) => f)
     expect(all).toEqual([...new Set(all)])
-  })
-})
-
-describe("orderComponents", () => {
-  it("puts known components in registry order regardless of input order", () => {
-    expect(orderComponents(["Generator", "Bus"])).toEqual(["Bus", "Generator"])
-  })
-
-  it("appends unknown components after the known ones, alphabetically", () => {
-    expect(orderComponents(["Zeta", "Bus", "Alpha"])).toEqual(["Bus", "Alpha", "Zeta"])
-  })
-
-  it("sorts an all-unknown list alphabetically", () => {
-    expect(orderComponents(["Zeta", "Alpha", "Mu"])).toEqual(["Alpha", "Mu", "Zeta"])
-  })
-
-  it("does not mutate its argument", () => {
-    const input = ["Generator", "Bus"]
-    orderComponents(input)
-    expect(input).toEqual(["Generator", "Bus"])
   })
 })
 

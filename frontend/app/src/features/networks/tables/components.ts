@@ -1,58 +1,25 @@
-import {
-  Battery,
-  Circle,
-  Database,
-  Globe,
-  Hexagon,
-  Link2,
-  Network,
-  Omega,
-  Scale,
-  Spline,
-  Tag,
-  Zap,
-  type LucideIcon,
-} from "lucide-react"
-import { ArrowDownToLine, RefreshCw } from "lucide-react"
-import { formatNumber } from "@/lib/format"
-
 export interface ComponentSpec {
-  name: string
-  label: string
-  icon: LucideIcon
   /** Presentation grouping of columns for tables/inspector. Ungrouped columns land in "Other". */
   fieldGroups: Record<string, string[]>
-  /** Per-column value formatters. */
-  format?: Record<string, (v: unknown) => string>
 }
 
-const num = (v: unknown) => formatNumber(v)
+const UNKNOWN_SPEC: ComponentSpec = { fieldGroups: {} }
 
 export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
   Bus: {
-    name: "Bus",
-    label: "Buses",
-    icon: Circle,
     fieldGroups: {
       Identity: ["carrier", "type", "unit"],
       Position: ["x", "y", "location"],
       Electrical: ["v_nom", "v_mag_pu_set", "v_mag_pu_min", "v_mag_pu_max", "control"],
     },
-    format: { v_nom: num, x: num, y: num },
   },
   Carrier: {
-    name: "Carrier",
-    label: "Carriers",
-    icon: Tag,
     fieldGroups: {
       Identity: ["nice_name", "color"],
       Emissions: ["co2_emissions", "max_growth", "max_relative_growth"],
     },
   },
   Generator: {
-    name: "Generator",
-    label: "Generators",
-    icon: Zap,
     fieldGroups: {
       Identity: ["bus", "carrier", "type", "control"],
       Capacity: [
@@ -85,22 +52,14 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       ],
       Build: ["build_year", "lifetime"],
     },
-    format: { p_nom: num, p_nom_opt: num, capital_cost: num, marginal_cost: num, efficiency: num },
   },
   Load: {
-    name: "Load",
-    label: "Loads",
-    icon: ArrowDownToLine,
     fieldGroups: {
       Identity: ["bus", "carrier", "type"],
       Dispatch: ["p_set", "q_set", "sign"],
     },
-    format: { p_set: num, q_set: num },
   },
   Line: {
-    name: "Line",
-    label: "Lines",
-    icon: Spline,
     fieldGroups: {
       Identity: ["bus0", "bus1", "carrier", "type"],
       Electrical: ["x", "r", "g", "b", "v_ang_min", "v_ang_max", "v_nom"],
@@ -117,12 +76,8 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Geometry: ["length", "terrain_factor"],
       Build: ["build_year", "lifetime"],
     },
-    format: { s_nom: num, s_nom_opt: num, length: num, x: num, r: num },
   },
   Link: {
-    name: "Link",
-    label: "Links",
-    icon: Link2,
     fieldGroups: {
       Identity: ["bus0", "bus1", "carrier", "type"],
       Capacity: [
@@ -139,12 +94,8 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Geometry: ["length", "terrain_factor"],
       Build: ["build_year", "lifetime"],
     },
-    format: { p_nom: num, p_nom_opt: num, efficiency: num, length: num },
   },
   Transformer: {
-    name: "Transformer",
-    label: "Transformers",
-    icon: RefreshCw,
     fieldGroups: {
       Identity: ["bus0", "bus1", "type", "model"],
       Electrical: ["x", "r", "g", "b", "tap_ratio", "tap_side", "tap_position", "phase_shift"],
@@ -160,12 +111,8 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Costs: ["capital_cost"],
       Build: ["build_year", "lifetime"],
     },
-    format: { s_nom: num, tap_ratio: num },
   },
   StorageUnit: {
-    name: "StorageUnit",
-    label: "Storage Units",
-    icon: Battery,
     fieldGroups: {
       Identity: ["bus", "carrier", "type", "control"],
       Capacity: ["p_nom", "p_nom_opt", "p_nom_extendable", "p_nom_min", "p_nom_max", "max_hours"],
@@ -190,12 +137,8 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Costs: ["capital_cost", "marginal_cost", "marginal_cost_storage"],
       Build: ["build_year", "lifetime"],
     },
-    format: { p_nom: num, max_hours: num },
   },
   Store: {
-    name: "Store",
-    label: "Stores",
-    icon: Database,
     fieldGroups: {
       Identity: ["bus", "carrier", "type"],
       Capacity: [
@@ -212,38 +155,25 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
       Costs: ["capital_cost", "marginal_cost", "marginal_cost_storage"],
       Build: ["build_year", "lifetime"],
     },
-    format: { e_nom: num, e_nom_opt: num },
   },
   ShuntImpedance: {
-    name: "ShuntImpedance",
-    label: "Shunt Impedances",
-    icon: Omega,
     fieldGroups: {
       Identity: ["bus", "carrier"],
       Electrical: ["g", "b"],
     },
   },
   GlobalConstraint: {
-    name: "GlobalConstraint",
-    label: "Global Constraints",
-    icon: Scale,
     fieldGroups: {
       Definition: ["type", "carrier_attribute", "sense", "constant", "investment_period"],
       Result: ["mu"],
     },
   },
   Shape: {
-    name: "Shape",
-    label: "Shapes",
-    icon: Hexagon,
     fieldGroups: {
       Identity: ["component", "idx", "type"],
     },
   },
   SubNetwork: {
-    name: "SubNetwork",
-    label: "Sub-Networks",
-    icon: Network,
     fieldGroups: {
       Identity: ["carrier", "slack_bus"],
     },
@@ -252,14 +182,7 @@ export const COMPONENT_REGISTRY: Record<string, ComponentSpec> = {
 
 /** Spec for a component name, with a generic fallback for unknown types. */
 export function getComponentSpec(name: string): ComponentSpec {
-  const known = COMPONENT_REGISTRY[name]
-  if (known) return known
-  return {
-    name,
-    label: name,
-    icon: Globe,
-    fieldGroups: {},
-  }
+  return COMPONENT_REGISTRY[name] ?? UNKNOWN_SPEC
 }
 
 /**
@@ -287,17 +210,4 @@ export function groupFields(spec: ComponentSpec, columns: string[]): [string, st
   const rest = columns.filter((c) => !used.has(c))
   if (rest.length) groups.push(["Other", rest])
   return groups
-}
-
-/** Order components: registry order first, unknown types appended alphabetically. */
-export function orderComponents(names: string[]): string[] {
-  const known = Object.keys(COMPONENT_REGISTRY)
-  return [...names].sort((a, b) => {
-    const ia = known.indexOf(a)
-    const ib = known.indexOf(b)
-    if (ia === -1 && ib === -1) return a.localeCompare(b)
-    if (ia === -1) return 1
-    if (ib === -1) return -1
-    return ia - ib
-  })
 }

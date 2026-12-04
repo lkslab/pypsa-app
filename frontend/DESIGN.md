@@ -189,6 +189,9 @@ defines or exemplifies it.
   and "OK".
 - Enums and API values pass through `humanize()` (`src/lib/format.ts`) or the label maps in
   `components/run-status.tsx`, labels in `RUN_STATUS_LABEL` from `lib/run-status.ts`. Never render a raw enum.
+- PyPSA identifiers (component class names, attribute names, statistic keys) are shown as PyPSA
+  and the record serve them: neither renamed by hand nor sentence-cased. `humanize()` and the
+  label maps stay the path for the app's own enums.
 - Plain language at primary surfaces. One clause, no tool names (Snakemake, runner, env vars) in
   page subtitles or empty states.
 - Numbers carry units (kV, MW, EUR) and `tabular-nums`. Dates through `components/date-time.tsx`.
