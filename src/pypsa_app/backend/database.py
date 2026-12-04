@@ -144,6 +144,22 @@ def for_update_skip_locked[S: Select[Any]](stmt: S) -> S:
     return stmt.with_for_update(skip_locked=True)
 
 
+def begin_write(db: Session) -> None:
+    """On SQLite, begin ``db``'s transaction holding the write lock.
+
+    A deferred SQLite transaction that reads before it writes gets `database is
+    locked` at once, with no busy wait, when another connection writes in between.
+    ``FOR UPDATE`` compiles away there, so a read-lock-write transaction calls this
+    first. ``db`` must have no transaction begun. A no-op on Postgres.
+    """
+    if db.get_bind().dialect.name != "sqlite":
+        return
+    if db.in_transaction():
+        msg = "begin_write needs a session with no transaction begun"
+        raise RuntimeError(msg)
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
 class SweepLock(enum.IntEnum):
     """Advisory lock keys, fixed int64s so every instance contends on the same ones."""
 

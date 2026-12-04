@@ -6,6 +6,8 @@ an admin from locking themselves out.
 """
 
 import uuid
+from datetime import datetime
+from decimal import Decimal
 
 import pytest
 from fastapi import APIRouter, FastAPI
@@ -15,7 +17,15 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.models import (
+    LedgerEntry,
+    LedgerKind,
+    Meter,
+    User,
+    UserRole,
+    UserStatus,
+    Wallet,
+)
 from pypsa_app.backend.settings import current
 from tests.support.settings import settings_override
 from tests.support.users import add_user, admin_user, authenticate_as
@@ -551,3 +561,95 @@ def test_a_grant_must_be_positive(app: FastAPI, db: Session) -> None:
     )
 
     assert res.status_code == 422
+
+
+def _named(db: Session, username: str, **kwargs: UserRole) -> User:
+    user = add_user(db, **kwargs)
+    user.username = username
+    db.commit()
+    return user
+
+
+def _ledger(
+    db: Session,
+    user: User,
+    amount: int,
+    *,
+    kind: LedgerKind = LedgerKind.USAGE,
+    meter: Meter | None = Meter.LLM,
+    at: datetime | None = None,
+) -> None:
+    db.add(
+        LedgerEntry(
+            user_id=user.id,
+            kind=kind,
+            meter=meter,
+            resource="model-a",
+            unit="tokens",
+            amount=amount,
+            quantity=Decimal(10),
+            created_at=at or datetime(2026, 3, 5, 10),  # noqa: DTZ001
+        )
+    )
+    db.commit()
+
+
+def test_admin_usage_totals_daily_and_per_user_rows(app: FastAPI, db: Session) -> None:
+    settings_override(
+        mode="server", billing_llm_prices={"model-a": {"input": 1, "output": 1}}
+    )
+    big = _named(db, "big")
+    small = _named(db, "small")
+    _named(db, "idle")
+    db.add(Wallet(user_id=big.id, monthly_credit=7, hard_limit=False))
+    db.commit()
+    _ledger(db, big, 950, kind=LedgerKind.GRANT, meter=None)
+    _ledger(db, big, 50, kind=LedgerKind.TOPUP, meter=None)
+    _ledger(db, big, -300)
+    _ledger(db, big, -100, meter=Meter.EXEC)
+    _ledger(db, small, -50)
+    _ledger(db, small, -999, at=datetime(2026, 2, 5, 10))  # noqa: DTZ001
+
+    body = TestClient(app).get("/admin/usage?month=2026-03").json()
+
+    assert body["month"] == "2026-03"
+    assert body["priced"] is True
+    assert body["total"] == 450
+    assert body["outstanding_credit"] == 600
+    assert sum(d["amount"] for d in body["daily"]) == 450
+    rows = {u["username"]: u for u in body["users"]}
+    assert [u["username"] for u in body["users"][:3]] == ["big", "small", "idle"]
+    assert rows["big"]["total"] == 400
+    assert rows["big"]["by_meter"] == {"llm": 300, "exec": 100}
+    assert rows["big"]["balance"] == 600
+    assert rows["big"]["monthly_credit"] == 7
+    assert rows["big"]["hard_limit"] is False
+    assert rows["idle"]["balance"] == 0
+    assert rows["idle"]["monthly_credit"] is None
+    assert rows["idle"]["hard_limit"] is None
+    assert rows["idle"]["by_meter"] == {}
+
+
+def test_users_list_carries_balances_when_gating_is_on(
+    app: FastAPI, db: Session
+) -> None:
+    settings_override(mode="server", billing_enabled=True)
+    target = _named(db, "funded")
+    _ledger(db, target, 900, kind=LedgerKind.GRANT, meter=None)
+    _ledger(db, target, -400)
+
+    data = TestClient(app).get("/admin/users").json()["data"]
+
+    assert {u["username"]: u["balance"] for u in data}["funded"] == 500
+    assert all(u["balance"] is not None for u in data)
+
+
+def test_users_list_balance_is_null_when_gating_is_off(
+    app: FastAPI, db: Session
+) -> None:
+    settings_override(mode="server", billing_enabled=False)
+    add_user(db)
+
+    data = TestClient(app).get("/admin/users").json()["data"]
+
+    assert all(u["balance"] is None for u in data)

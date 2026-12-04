@@ -72,6 +72,8 @@ class RunSummary(BaseModel):
     # The caller's role on the run's project, stamped by the route/service
     # that resolved it rather than recomputed from a raw project_id.
     effective_role: ProjectRole
+    # The ledger's compute and exec spend on the run.
+    cost: CostBlock
     # Set when an agent turn created the run, so the run links back to its chat.
     agent_session_id: uuid.UUID | None = None
     backend: BackendPublicResponse
@@ -218,8 +220,6 @@ class RunWork(BaseModel):
 class RunResponse(RunSummary):
     """Full run detail returned by the API."""
 
-    # The ledger's compute and exec spend on the run.
-    cost: CostBlock
     snakemake_args: list[str] | None = None
     pull: list[str] | None = None
     keep: list[str] = []

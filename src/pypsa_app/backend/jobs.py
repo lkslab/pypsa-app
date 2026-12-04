@@ -16,7 +16,7 @@ from sqlalchemy import Select, and_, case, delete, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from pypsa_app.backend.database import db_now, for_update_skip_locked
+from pypsa_app.backend.database import begin_write, db_now, for_update_skip_locked
 from pypsa_app.backend.jobs_nudge import PENDING_KEY
 from pypsa_app.backend.models import Job
 from pypsa_app.backend.settings import JobKind
@@ -291,11 +291,7 @@ def claim_job(
     begins a transaction.
     """
     sqlite = db.get_bind().dialect.name == "sqlite"
-    if sqlite:
-        if db.in_transaction():
-            msg = "claim_job needs a session with no transaction begun"
-            raise RuntimeError(msg)
-        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    begin_write(db)
     candidate = _next_job(kinds, exclude)
     if not sqlite:
         candidate = for_update_skip_locked(candidate)

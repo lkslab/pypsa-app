@@ -65,6 +65,7 @@ from pypsa_app.backend.services.agent.backends import add_backend
 from pypsa_app.backend.services.agent.session import create_session
 from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.boards import service as boards_service
+from pypsa_app.backend.services.metering import run_cost
 from pypsa_app.backend.services.networks import ingest, records
 from pypsa_app.backend.services.projects import delete, members, workdir
 from pypsa_app.backend.services.projects import project as project_service
@@ -459,7 +460,9 @@ READS: dict[str, Call] = {
         s.report, a
     ),
     "queries.run_response": lambda s, a: run_response(s.db, s.stored_run(), a),
-    "queries.run_summary": lambda s, a: run_summary(s.stored_run(), a),
+    "queries.run_summary": lambda s, a: run_summary(
+        run := s.stored_run(), a, run_cost(s.db, run.id)
+    ),
     "records.network_detail": lambda s, a: records.network_detail(s.db, a, "n.record"),
     "document.project_reports": lambda s, a: report_service.project_reports(s.db, a),
     "document.report_candidates": lambda s, a: report_service.report_candidates(

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal, assert_never
 from sqlalchemy import select
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import begin_write, new_session
 from pypsa_app.backend.models import (
     OPEN_STATUSES,
     AgentMessage,
@@ -531,6 +531,7 @@ class TurnSink:
         None when the row is gone or settled elsewhere.
         """
         with new_session() as db:
+            begin_write(db)
             row = _lock_row(db, self._message_id)
             if row is None or row.status not in OPEN_STATUSES:
                 # Gone or settled elsewhere: the turn is over, its job still closes.
@@ -575,7 +576,7 @@ class TurnSink:
                 frames.append(monitors_frame(db, self._session_id))
             if outcome is not None:
                 db.refresh(row)
-                frames.append(message_frame(row))
+                frames.append(message_frame(db, row))
             return frames
 
     @staticmethod
