@@ -68,7 +68,7 @@ def main() -> None:
     """Write the unsolved and the solved fixture."""
     n = build()
     write(n, OUTPUT)
-    # The solve stamps lines with carrier AC, and a record refuses an undeclared carrier.
+    # The solve stamps lines with carrier AC, a record refuses an undeclared one.
     n.add("Carrier", "AC")
     n.optimize(solver_name="highs")
     write(n, SOLVED_OUTPUT)
