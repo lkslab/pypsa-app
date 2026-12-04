@@ -81,6 +81,14 @@ describe("EditorGroup", () => {
     expect(await screen.findByText("report pane")).toBeTruthy()
   })
 
+  it("isolates the pane content below the drop root", async () => {
+    seed([{ id: "g1", entries: [R1], activeKey: R1.key }])
+    renderGroup()
+    const pane = (await screen.findByText("report pane")).closest(".isolate")
+    expect(pane).not.toBeNull()
+    expect(pane!.parentElement?.hasAttribute("data-content-drop")).toBe(true)
+  })
+
   it("glows a tab with an unseen section and shows one named dot per section", async () => {
     const net: TabEntry = {
       key: "network:n1",

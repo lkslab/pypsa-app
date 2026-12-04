@@ -279,7 +279,7 @@ export function TimeStrip(props: {
               value={value.index}
               aria-label="Time"
               aria-valuetext={label}
-              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 outline-none"
+              className="absolute inset-0 z-raised h-full w-full cursor-pointer opacity-0 outline-none"
               onChange={onSliderChange}
               onKeyDown={onSliderKeyDown}
               onKeyUp={onSliderKeyUp}

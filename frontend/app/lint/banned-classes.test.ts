@@ -18,6 +18,7 @@ const SAMPLES: Record<BanName, [hit: string, nearMiss: string]> = {
   "rounded-size": ["rounded-2xl", "rounded-md"],
   "rounded-bare": ["rounded", "rounded-t-xl"],
   breakpoint: ["xl:flex", "md:flex"],
+  "z-index": ["z-10", "z-raised"],
 }
 
 const perBan = Object.entries(SAMPLES) as [BanName, [string, string]][]
@@ -27,6 +28,7 @@ tester.run("design/banned-classes", bannedClasses, {
     `const a = <div className="flex gap-2 text-sm rounded-md" />`,
     ...perBan.map(([, [, nearMiss]]) => `const a = <div className="${nearMiss}" />`),
     "const re = /uppercase font-bold/",
+    `const a = <div className="z-raised z-sticky z-pinned z-overlay" />`,
     {
       code: `const a = <div className="font-bold text-sm" />`,
       options: [{ allow: ["font-bold"] }],
@@ -60,6 +62,14 @@ tester.run("design/banned-classes", bannedClasses, {
     {
       code: `const a = <div className="flex xl:flex-col gap-2" />`,
       errors: [{ message: `"xl:flex-col" is banned (breakpoint): ${BANS.breakpoint.reason}` }],
+    },
+    {
+      code: `const a = <div className="relative -z-10" />`,
+      errors: [{ message: `"-z-10" is banned (z-index): ${BANS["z-index"].reason}` }],
+    },
+    {
+      code: `const a = <div className="relative z-[999]" />`,
+      errors: [{ message: `"z-[999]" is banned (z-index): ${BANS["z-index"].reason}` }],
     },
     {
       code: "const a = `flex ${x} uppercase`",

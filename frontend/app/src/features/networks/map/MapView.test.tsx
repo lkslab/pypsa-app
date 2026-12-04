@@ -201,4 +201,28 @@ describe("MapView", () => {
     await setup({ v: "3.000,4.000,6.0" })
     expect(canvas.props!.viewport).toEqual({ center: [3, 4], zoom: 6 })
   })
+
+  it("covers the canvas on z-raised when no bus has coordinates, under the widget frame", async () => {
+    http.route("/api/v1/projects/p1/networks/map", {
+      ...GEO,
+      locations: { ...GEO.locations, name: [], bus: [], x: [], y: [], country: [], v_nom: [] },
+    })
+    const entry: TabEntry = {
+      key: KEY,
+      desc: { kind: "network", path: "n1", projectId: "p1" },
+      state: { fields: {}, scratch: {} },
+    }
+    useTabStore.setState({
+      activeProjectId: "p1",
+      projects: {
+        p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" },
+      },
+    })
+    renderApp(<Harness />, { stub: http })
+    const cover = await screen.findByText(/no buses with usable coordinates/i)
+    expect(cover).toHaveClass("z-raised")
+    const frame = cover.parentElement!.querySelector(".\\@container")!
+    expect(frame).toHaveClass("z-raised")
+    expect(cover.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })

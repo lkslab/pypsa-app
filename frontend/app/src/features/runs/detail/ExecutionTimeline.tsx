@@ -158,17 +158,17 @@ export function ExecutionTimeline({
   const headerClass = failure ? "h-10" : "h-6"
 
   return (
-    <div className="relative flex min-w-0">
+    <div className="relative isolate flex min-w-0">
       {peekIndex !== null && (
         <div
-          className="absolute inset-x-0 z-5 bg-background"
+          className="absolute inset-x-0 z-raised bg-background"
           style={{ top: headerPx + (peekIndex + 1) * ROW_PX, height: PEEK_HEIGHT_PX }}
         >
           {peek}
         </div>
       )}
       <div className="w-40 shrink-0">
-        <div className={cn("sticky top-0 z-10 bg-background", headerClass)} />
+        <div className={cn("sticky top-0 z-raised bg-background", headerClass)} />
         {rows.map((row, index) => {
           const pressed =
             selectedRow === row.depth ||
@@ -195,7 +195,7 @@ export function ExecutionTimeline({
         })}
       </div>
       <div ref={trackRef} className="relative mr-3 min-w-0 flex-1 border-l">
-        <div className={cn("sticky top-0 z-10 bg-background", headerClass)}>
+        <div className={cn("sticky top-0 z-raised bg-background", headerClass)}>
           {ticks.map((tick) => (
             <div
               key={tick.percent}

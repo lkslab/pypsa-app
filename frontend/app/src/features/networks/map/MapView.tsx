@@ -119,7 +119,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
   const firstError = error ?? sourcesError ?? timeError ?? data.error
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden">
+    <div className="isolate flex h-full w-full flex-col overflow-hidden">
       <MapToolbar
         carriers={geo?.carriers ?? []}
         carrier={carrier || geo?.carrier || ""}
@@ -155,7 +155,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
         </div>
 
         {noCoords && (
-          <div className="absolute inset-0 z-overlay flex items-center justify-center bg-background text-sm text-muted-foreground">
+          <div className="absolute inset-0 z-raised flex items-center justify-center bg-background text-sm text-muted-foreground">
             No buses with usable coordinates
           </div>
         )}
@@ -166,7 +166,7 @@ export default function MapView({ projectId, path }: { projectId: string; path: 
           </div>
         )}
 
-        <div ref={frameRef} className="@container pointer-events-none absolute inset-0 z-10">
+        <div ref={frameRef} className="@container pointer-events-none absolute inset-0 z-raised">
           {/* The inset caps the inspector card's height so a long selection scrolls inside it. */}
           <div className="absolute inset-y-2 right-2 flex flex-col items-end gap-2">
             {(firstError || (geo && geo.dropped > 0)) && (

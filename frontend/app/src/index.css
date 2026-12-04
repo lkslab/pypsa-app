@@ -305,8 +305,17 @@
 @utility max-h-50p {
   max-height: 50%;
 }
+@utility z-raised {
+  z-index: 10;
+}
+@utility z-sticky {
+  z-index: 20;
+}
+@utility z-pinned {
+  z-index: 30;
+}
 @utility z-overlay {
-  z-index: 5;
+  z-index: 40;
 }
 
 @layer base {

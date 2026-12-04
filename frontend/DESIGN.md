@@ -26,6 +26,23 @@ defines or exemplifies it.
   dropdown, dialog) cast shadows, all of them `--shadow-overlay` over `--scrim` (see §3 Overlays). Cards use
   `ring-1 ring-foreground/10` (`ui/card.tsx`).
 - Tab strip rules are inset, casting nothing: `shadow-tab-active` (primary top rule) and `shadow-tab-unseen` (warning top rule plus inset glow, outranks the active rule; the flagged tab keeps its normal text colour) in `src/index.css`.
+- Z-index: one named scale outside `ui/`, utilities in `src/index.css`, merged by `cn()` (`z` group in `src/lib/utils.ts`).
+
+  | Name | Value | Meaning |
+  |---|---|---|
+  | none | DOM order | paints above unlifted siblings only, no z utility |
+  | `z-raised` | 10 | lifted within its component: pinned body cells, controls above a stretched link, the map widget frame, timeline sticky headers |
+  | `z-sticky` | 20 | sticky headers, the map control stack |
+  | `z-pinned` | 30 | a pinned cell that must beat a sticky header (the table corner) |
+  | `z-overlay` | 40 | a cover over a pane or region: split-drop highlight, tab-strip drop indicator, report table of contents |
+  | `z-50` | 50 | portalled `ui/` surfaces, the ceiling, `ui/` only, never named |
+
+  Level 0 is DOM order: an element that only needs to paint above unlifted siblings gets no z utility
+  (the loading spinner overlay in `features/networks/map/MapView.tsx`). Portalled `ui/` surfaces sit at
+  `z-50`, the ceiling: it has no name and nothing outside `ui/` reaches it; stock `ui/` internals at z-10
+  and z-20 are accepted as shipped. A component using more than one named level puts `isolate` on its
+  root, and the pane wrapper is isolated, so a level only competes with its siblings
+  (`features/networks/tables/TablesView.tsx`, `workspace/EditorGroup.tsx`).
 - Palette, semantic tokens only, no primitive layer (`src/index.css` `:root` and `.dark`):
   `background`, `canvas`, `surface-low`, `card`, `popover`, `muted`, `accent`, `secondary`, `border`,
   `input`, `ring`; `primary` (brand green, the one saturated UI color); status `success`, `info`, `warning`,
@@ -219,6 +236,7 @@ defines or exemplifies it.
   outer = inner + padding.
 - New fonts, `font-bold` outside `features/auth/*Page.tsx`, `text-3xl` and up, ALL CAPS.
 - `shadow-md` and up on cards or page content.
+- Bare `z-N`, `-z-N` or `z-[…]` outside `ui/`.
 - Cards inside cards, bordered section wrappers, more than one primary button per view.
 - Untouched shadcn defaults the app overrides: `Card` around a `Table` without `gap-0 py-0`; `Empty` in a
   table without `border-0 py-0`; section `TabsList` without `variant="line"`; `bg-transparent` on inputs

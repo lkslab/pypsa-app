@@ -68,7 +68,7 @@ export function HoverShell({
     <div
       data-testid="map-hover"
       className={cn(
-        "pointer-events-none absolute top-(--y) left-(--x) z-20 rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10",
+        "pointer-events-none absolute top-(--y) left-(--x) z-sticky rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-sm ring-1 ring-foreground/10",
         left ? "-ml-3 -translate-x-full" : "ml-3",
         top ? "-mt-3 -translate-y-full" : "mt-3",
         className,

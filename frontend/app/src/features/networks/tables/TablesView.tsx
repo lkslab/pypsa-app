@@ -166,7 +166,7 @@ function ComponentTable({
   useOffsetGuard(offset, total, isLoading, setTable)
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="isolate flex h-full flex-col">
       <Toolbar
         end={
           <>
@@ -233,9 +233,9 @@ function ComponentTable({
           <TableSkeleton rows={8} columns={6} />
         ) : (
           <TableComponent className="tabular-nums">
-            <TableHeader className="sticky top-0 z-20 bg-card shadow-header-rule">
+            <TableHeader className="sticky top-0 z-sticky bg-card shadow-header-rule">
               <TableRow className="group/row">
-                <TableHead className={cn(PINNED_CELL, "z-30")}>
+                <TableHead className={cn(PINNED_CELL, "z-pinned")}>
                   <SortButton field="index" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
                     name
                   </SortButton>
