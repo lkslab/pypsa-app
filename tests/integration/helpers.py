@@ -155,6 +155,34 @@ def wait_published(api: httpx.Client, run_id: str) -> dict[str, Any]:
     )
 
 
+def submit_run_once_published(
+    api: httpx.Client, project: dict[str, Any], backend_id: str, configfile: str
+) -> dict[str, Any]:
+    """`submit_run`, retried while an earlier run's publish is pending (409)."""
+    body = {
+        "project_id": project["id"],
+        "configfile": configfile,
+        "backend_id": backend_id,
+    }
+
+    def accepted() -> dict[str, Any] | None:
+        response = api.post("/api/v1/runs/", json=body)
+        if (
+            response.status_code == 409
+            and response.json().get("code") == "publish_pending"
+        ):
+            return None
+        assert response.status_code == 201, response.text
+        return dict(response.json())
+
+    return wait_for(
+        accepted,
+        timeout=PUBLISH_TIMEOUT,
+        interval=2.0,
+        message=lambda: f"project {project['id']} kept refusing runs as unpublished",
+    )
+
+
 def cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
     """The one `cache` outcome every job of `rule` in a run's jobs body shares."""
     matching = [j for j in jobs_body["jobs"] if j["rule"] == rule]
