@@ -329,9 +329,86 @@ async def test_method_without_a_section_for_the_model_returns_a_note(
 async def test_data_quality_accepts_a_lower_case_code(deps: TurnDeps) -> None:
     card = await knowledge_tools.get_data_quality(run_context(deps), "de")
 
-    assert card["name"] == "Germany"
-    assert card["families"]["demand-balances"] == {"grade": "B"}
-    assert "build_evidence" not in card
+    assert card == {
+        "country": "DE",
+        "name": "Germany",
+        "families": {"demand-balances": "B"},
+        "absent": [],
+    }
+
+
+_GRADED_DE = """\
+country: DE
+name: Germany
+families:
+  demand-balances: {grade: B, detail: {jrc-idees: A, eurostat-balances: B}}
+  gas-h2-co2: {grade: D, detail: {scigrid-gas-network: D}}
+datasets:
+  jrc-idees: {grade: A, detail: JRC-IDEES workbook}
+  eurostat-balances: {grade: B, detail: national rows}
+  scigrid-gas-network: {grade: D, detail: no pipes}
+  orphan-set: {grade: D}
+fleet_evidence: {plants: 10}
+"""
+
+
+def _graded(deps: TurnDeps, tmp_path: Path) -> TurnDeps:
+    root = tmp_path / "knowledge"
+    shutil.copytree(FIXTURE_TREE, root)
+    card = root / "models" / "alpha" / "data_quality" / "countries" / "DE.yaml"
+    card.write_text(_GRADED_DE)
+    deps.knowledge = Registry.open(root).knowledge("alpha")
+    return deps
+
+
+async def test_data_quality_lists_family_grades_and_the_absent_datasets(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    card = await knowledge_tools.get_data_quality(
+        run_context(_graded(deps, tmp_path)), "DE"
+    )
+
+    assert card == {
+        "country": "DE",
+        "name": "Germany",
+        "families": {"demand-balances": "B", "gas-h2-co2": "D"},
+        "absent": [
+            {
+                "dataset": "scigrid-gas-network",
+                "family": "gas-h2-co2",
+                "detail": "no pipes",
+            },
+            {"dataset": "orphan-set", "family": None, "detail": None},
+        ],
+    }
+
+
+async def test_data_quality_drills_down_into_one_family(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    card = await knowledge_tools.get_data_quality(
+        run_context(_graded(deps, tmp_path)), "DE", "demand-balances"
+    )
+
+    assert card == {
+        "country": "DE",
+        "name": "Germany",
+        "family": "demand-balances",
+        "grade": "B",
+        "datasets": [
+            {"dataset": "jrc-idees", "grade": "A", "detail": "JRC-IDEES workbook"},
+            {"dataset": "eurostat-balances", "grade": "B", "detail": "national rows"},
+        ],
+    }
+
+
+async def test_data_quality_unknown_family_names_the_families(
+    deps: TurnDeps, tmp_path: Path
+) -> None:
+    with pytest.raises(ModelRetry, match="demand-balances, gas-h2-co2"):
+        await knowledge_tools.get_data_quality(
+            run_context(_graded(deps, tmp_path)), "DE", "grid"
+        )
 
 
 @pytest.mark.parametrize("code", ["deu", "d", "", "Germany"])
