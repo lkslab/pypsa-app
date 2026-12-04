@@ -15,10 +15,6 @@ from pypsa_app.backend.errors import (
 )
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.utils.validation import validate_path
-from pypsa_app.backend.workdir.guest_stat import (
-    guest_symlink_target,
-    read_guest_stat,
-)
 from pypsa_app.backend.workdir.layout import (
     LAYOUT_FILE,
     WorkflowLayout,
@@ -31,6 +27,10 @@ from pypsa_app.backend.workdir.paths import (
     project_dir,
     snakemake_cache_dir,
     store_dir,
+)
+from runner.plugin.pypsa_app_snapshot.guest_stat import (
+    guest_symlink_target,
+    read_guest_stat,
 )
 from runner.plugin.pypsa_app_snapshot.walk import load_state
 from runner.sitetier import tier_root

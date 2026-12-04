@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import time
 from typing import TYPE_CHECKING
 
 from runner.plugin.pypsa_app_snapshot.walk import hash_file, walk
+from tests.support.xattr import plant_guest_stat
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -170,6 +172,32 @@ def test_a_link_whose_blob_was_evicted_keeps_its_row(tmp_path: Path) -> None:
     assert [(r.path, r.hash, r.size, r.mode) for r in rows] == [
         ("out.nc", digest, 7, 0o664)
     ]
+
+
+def test_walk_takes_a_guest_pseudo_symlink_like_a_real_link(tmp_path: Path) -> None:
+    # A microvm guest's symlink lands on the host as a file holding its target.
+    work, tier = tmp_path / "work", tmp_path / "tier"
+    work.mkdir()
+    digest = sha(b"payload")
+    blob = tier / "objects" / digest[:2] / digest
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"payload")
+    for rel, target in (("results/out.nc", blob), ("escape", work / "real.txt")):
+        pseudo = put(work, rel, str(target).encode(), mtime_s=1_500_000_000)
+        plant_guest_stat(
+            pseudo, uid=os.getuid(), gid=os.getgid(), mode=stat.S_IFLNK | 0o777
+        )
+    put(work, "real.txt", b"r")
+
+    rows = {r.path: r for r in walk(work, tier)}
+    assert sorted(rows) == ["real.txt", "results/out.nc"]
+    out = rows["results/out.nc"]
+    assert (out.hash, out.size, out.mtime_ns, out.source) == (
+        digest,
+        7,
+        1_500_000_000 * 10**9,
+        blob,
+    )
 
 
 def test_the_racy_cutoff_comes_from_the_filesystem_clock(

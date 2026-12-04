@@ -204,14 +204,27 @@ COMPOSE_PROJECT = os.environ.get("COMPOSE_PROJECT_NAME") or "pypsa-app"
 
 # Fails naming the first output that is not a link to a blob of the tier at
 # $1 with a pointer naming it, or the old output-cache path ($2...) that exists.
+# A microvm guest's symlink lands on the host as a file holding its target, marked by
+# the `user.msb.override_stat` xattr whose mode field says symlink.
+_PSEUDO_LINK = (
+    "import os, stat, struct, sys; "
+    "raw = os.getxattr(sys.argv[1], 'user.msb.override_stat'); "
+    "sys.exit(not stat.S_ISLNK(struct.unpack('<5I', raw)[3]))"
+)
+
 _TIER_CHECK = r"""
 root=$1; shift
 for old in "$@"; do
     [ -e "$old" ] && { echo "old output cache written: $old"; exit 1; }
 done
 while read -r path; do
-    [ -L "$path" ] || { echo "not a link: $path"; exit 1; }
-    target=$(readlink "$path")
+    if [ -L "$path" ]; then
+        target=$(readlink "$path")
+    elif python3 -c "$_PSEUDO_LINK" "$path"; then
+        target=$(cat "$path")
+    else
+        echo "not a link: $path"; exit 1
+    fi
     case "$target" in
         "$root"/objects/??/*) ;;
         *) echo "link outside $root/objects: $path -> $target"; exit 1 ;;
@@ -277,10 +290,14 @@ def compose_start(service: str) -> None:
 def assert_stored_in_tier(
     service: str, root: str, outputs: list[str], old_caches: list[str]
 ) -> None:
-    """Each output is a link to a blob under `root/objects` with a pointer in
-    `root/index`, and no old output-cache directory exists."""
+    """Each output is a link, real or a microvm pseudo-symlink, to a blob under
+    `root/objects` with a pointer in `root/index`, and no old output-cache exists."""
     service_shell(
-        service, _TIER_CHECK, root, *old_caches, stdin="\n".join(outputs) + "\n"
+        service,
+        f"_PSEUDO_LINK={shlex.quote(_PSEUDO_LINK)}\n{_TIER_CHECK}",
+        root,
+        *old_caches,
+        stdin="\n".join(outputs) + "\n",
     )
 
 

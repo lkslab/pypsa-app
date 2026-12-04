@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .client import FileRow
+from .guest_stat import MAX_TARGET_BYTES, guest_symlink_target
 from .rules import is_excluded, matches_any
 
 if TYPE_CHECKING:
@@ -77,9 +78,8 @@ def fs_now_ns(workdir: Path) -> int:
         Path(name).unlink(missing_ok=True)
 
 
-def _link_digest(link: Path, objects: Path) -> str | None:
-    """The hash a link into `<tier>/objects/<aa>/<hash>` names, else None."""
-    target = Path(os.path.normpath(link.absolute().parent / link.readlink()))
+def _tier_digest(target: Path, objects: Path) -> str | None:
+    """The hash a target `<tier>/objects/<aa>/<hash>` names, else None."""
     if target.parent.parent != objects or target.parent.name != target.name[:2]:
         return None
     return target.name
@@ -108,8 +108,11 @@ def walk(
             rel = f"{prefix}{entry.name}"
             if is_excluded(rel) or matches_any(rel, exclude):
                 continue
-            if entry.is_symlink():
-                row = _link_row(Path(entry.path), rel, objects, known.get(rel))
+            raw_target = _raw_link_target(entry)
+            if raw_target is not None:
+                row = _link_row(
+                    Path(entry.path), raw_target, rel, objects, known.get(rel)
+                )
                 if row is not None:
                     rows.append(row)
                     entries[rel] = [0, row.size, row.mtime_ns, row.hash, row.mode]
@@ -143,19 +146,34 @@ def walk(
     return rows
 
 
+def _raw_link_target(entry: os.DirEntry[str]) -> str | None:
+    """The target text of a symlink or of a microvm guest's pseudo-symlink, else None.
+
+    Only a file small enough to hold a target is checked for the guest-stat xattr.
+    """
+    if entry.is_symlink():
+        return str(Path(entry.path).readlink())
+    if not entry.is_file(follow_symlinks=False):
+        return None
+    if entry.stat(follow_symlinks=False).st_size > MAX_TARGET_BYTES:
+        return None
+    return guest_symlink_target(Path(entry.path))
+
+
 def _link_row(
-    link: Path, rel: str, objects: Path, known: list[Any] | None
+    link: Path, raw_target: str, rel: str, objects: Path, known: list[Any] | None
 ) -> Walked | None:
     """The row of a tier link, taking size and mode from its walk state entry `known`
     when the blob cannot show them."""
-    digest = _link_digest(link, objects)
+    target = Path(os.path.normpath(link.absolute().parent / raw_target))
+    digest = _tier_digest(target, objects)
     if digest is None:
         log.info("skipping symlink %s: it does not point into the tier", rel)
         return None
     same = known if known is not None and known[3:4] == [digest] else None
     mode = same[4] if same is not None and len(same) == _LINK_ENTRY else LINK_MODE
     try:
-        size = link.stat().st_size
+        size = target.stat().st_size
     except OSError:
         if same is None:
             log.info("skipping symlink %s: its target is missing", rel)
@@ -168,5 +186,5 @@ def _link_row(
         size,
         link.lstat().st_mtime_ns,
         mode,
-        Path(os.path.normpath(link.absolute().parent / link.readlink())),
+        target,
     )

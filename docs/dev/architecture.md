@@ -703,7 +703,6 @@ Model-authored file writes take `services/projects/workdir.write_workdir_file` u
 A git-excluded `.pypsa-app/` inside the workdir holds `.pypsa-app/project.json` and `sessions/<sid>/runs/<run_id>/config.yaml`, the one session file snakemake reads. Only this package names its layout. The database holds every fact the app coordinates on, and the workdir holds only what another party reads as a file. For a provisioned project the `.pypsa-app/` container is created eagerly at project creation, and the session dir at session creation. The workflow checkout is cloned lazily (`clone_workflow`, an init+fetch into the pre-existing container), and only runs and config writes gate on it via `has_workflow`, never study ops. The study lives in rows (`Study`, `StudyRun`), as do reports, so the study tools work before any workflow clone. Listings and file resolution hide every dot-prefixed segment.
 
 - `git.py`: Read-only git access to a project's workflow clone.
-- `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.
 - `layout.py`: The workflow's declared layout: a root ``workdir-layout.yaml`` (``pull``, ``keep``).
 - `manifest.py`: The per-project manifest of backend-only files and the walk for store links.
 - `networks.py`: Records and the sources they convert from, as the workdir holds them.
@@ -837,6 +836,7 @@ Standard library only, so it can ship beside the plugins. Do not import `pypsa_a
 - `__main__.py`: `python -m pypsa_app_snapshot materialise|propose|deliver`.
 - `client.py`: The store contract of the snapshot library and its HTTP implementation.
 - `gitbundle.py`: The workdir's git state as one bundle, and its restoration from one.
+- `guest_stat.py`: Decode guest-written pseudo-symlinks, regular files carrying the `user.msb.override_stat` xattr.
 - `materialise.py`: Rebuild a workdir from a snapshot, linking blobs into a shared tier.
 - `publish.py`: Publish a workdir as the next snapshot version.
 - `rules.py`: Which paths a snapshot leaves out and which materialise copies rather than links.

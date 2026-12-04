@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.workdir.guest_stat import GUEST_STAT_XATTR
+from runner.plugin.pypsa_app_snapshot.guest_stat import GUEST_STAT_XATTR
 
 if TYPE_CHECKING:
     from pathlib import Path

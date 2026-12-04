@@ -6,7 +6,7 @@ from __future__ import annotations
 import struct
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.workdir.guest_stat import (
+from runner.plugin.pypsa_app_snapshot.guest_stat import (
     GuestStat,
     guest_symlink_target,
     read_guest_stat,

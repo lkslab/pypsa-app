@@ -11,6 +11,12 @@ notebook cells) runs inside it under the `microvm` runtime, with
 only the mounts the mount table grants. Anything the model can make a process do
 is assumed to be hostile to the host, and the VM is what contains it.
 
+Mounts keep microsandbox's default `STRICT` stat virtualization, so a symlink the guest
+makes never becomes a host symlink. It lands as a regular file holding its target, marked
+by the `user.msb.override_stat` xattr. Host readers decode these pseudo-symlinks
+(`guest_stat`) under the same containment as real links: hub file reads in
+`workdir.tree`, and the snapshot walk, which keeps only links into the tier.
+
 The VMs live in the `exec-host` service, a credential-free process:
 it holds no `DATABASE_URL`, `REDIS_URL` or backends file, and it alone
 carries `/dev/kvm`. The api and worker reach it over HTTP with a bearer

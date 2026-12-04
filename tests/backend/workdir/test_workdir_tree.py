@@ -13,7 +13,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, PayloadTooLargeError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.workdir import tree
-from pypsa_app.backend.workdir.guest_stat import guest_symlink_target
 from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
     app_dir,
@@ -30,6 +29,7 @@ from pypsa_app.backend.workdir.tree import (
     top_level_symlinks,
     write_workdir_file,
 )
+from runner.plugin.pypsa_app_snapshot.guest_stat import guest_symlink_target
 from runner.sitetier import tier_root
 from tests.support.settings import settings_override
 from tests.support.workdir import (

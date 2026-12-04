@@ -17,7 +17,8 @@ GUEST_STAT_XATTR = "user.msb.override_stat"
 
 _STRUCT = struct.Struct("<5I")
 _VERSION = 1
-_MAX_TARGET_BYTES = 4096
+# A pseudo-symlink is a file holding its target, so it is never larger than this.
+MAX_TARGET_BYTES = 4096
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ def read_guest_stat(path: Path) -> GuestStat | None:
 def _decode_symlink_target(raw: bytes) -> str | None:
     """Decode a pseudo-symlink's file content to its target, `None` for text with a
     NUL."""
-    text = raw[:_MAX_TARGET_BYTES].decode("utf-8", errors="replace").strip()
+    text = raw[:MAX_TARGET_BYTES].decode("utf-8", errors="replace").strip()
     return None if "\x00" in text else text
 
 
