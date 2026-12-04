@@ -75,7 +75,7 @@ rule make_network:
 # is identical across every project that clones this workflow. The first
 # project to run it writes the shared cache entry. Every project after that
 # (see test_second_project_run_obtains_the_shared_step_from_the_cache) gets it
-# symlinked back from runner's cache_dir instead of rerunning the shell. Both
+# symlinked back from runner's site_tier instead of rerunning the shell. Both
 # cached rules are local rules: a slurm-submitted job's Snakemake gets no bare
 # --cache, so only the main process stores, as for pypsa-eur's retrieve rules.
 rule build_shared:

@@ -47,7 +47,7 @@ async def _main() -> None:
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=f"{args.workdir}/pixi",
-        cache_dir=args.cache,
+        site_tier=args.cache,
         pixi=PixiLayout.from_root(args.pixi_dir),
     )
     os.makedirs(f"{args.pixi_dir}-store", exist_ok=True)  # noqa: PTH103

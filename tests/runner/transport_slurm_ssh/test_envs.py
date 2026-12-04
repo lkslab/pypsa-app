@@ -420,7 +420,7 @@ async def test_ensure_env_a_404_download_raises_with_the_version(
     assert not rig.argv_log.exists()
 
 
-async def test_ensure_env_a_configured_cache_dir_wins(
+async def test_ensure_env_a_configured_site_tier_wins(
     make_envs: Callable[..., RemoteEnvStore], rig: EnvRig, tmp_path: Path
 ) -> None:
     rig.place_pixi()

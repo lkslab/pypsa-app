@@ -164,7 +164,10 @@ because the dex config pins it.
 (`-m "integration and slurm"`). `PYPSA_APP_TEST_REQUIRE_SLURM=1` turns the `slurm_backend_id`
 fixture's skip into a failure when the stack was booted without `STACK=slurm`; the Slurm CI job
 sets it. The fixture account ships no pixi and a `slurm` Snakemake profile, so the suite covers
-the bootstrap from nothing.
+the bootstrap from nothing. The stack carries Garage. The site step speaks plain http only to a loopback hub host, and the
+stack's `BASE_URL` is `localhost:<APP_PORT>`, so the fixture's entrypoint forwards that loopback port to
+the api, while Garage resolves by its service name. The suite therefore runs the bucket path:
+materialise, propose and deliver, with the run's snapshot read back through the store API.
 
 **Bootstrap credentials.** Both stack suites create the first admin through
 `POST /api/v1/auth/setup`, which succeeds exactly once per database; whichever suite runs second

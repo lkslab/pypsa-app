@@ -30,7 +30,6 @@ from pypsa_app.backend.services.runs.compute.mirror import HubMirror
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workdir.paths import pixi_store_dir, store_dir
 from runner.backend import ShellBackend, build_backend
-from runner.caching import tier_root
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.errors import (
     EnvBusyError,
@@ -50,6 +49,7 @@ from runner.errors import JobNotFoundError as RunnerJobNotFoundError
 from runner.exechost.client import ExecHostClient
 from runner.models import HealthResponse
 from runner.pixi import PixiLayout
+from runner.sitetier import tier_root
 from runner.transports.slurm_envs import RemoteEnvStore
 
 if TYPE_CHECKING:
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         CollectResult,
         ComputeBackend,
         Mirror,
+        ProposalState,
     )
     from pypsa_app.backend.settings import Settings
     from runner.contentstore import Store
@@ -92,7 +93,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
         pixi_path=settings.pixi_path,
         # Client args come after these, so an explicit --cores wins.
         default_snakemake_args=DEFAULT_SNAKEMAKE_ARGS,
-        cache_dir=tier_root(str(store_dir())),
+        site_tier=tier_root(str(store_dir())),
         pixi=PixiLayout.from_root(str(pixi_store_dir())),
     )
 
@@ -102,7 +103,7 @@ def slurm_runner_config(spec: SlurmSshBackendSpec) -> RunnerConfig:
     return RunnerConfig(
         local_runtime="slurm",
         pixi_path=f"{spec.remote_root}/.pixi/bin/pixi",
-        cache_dir=f"{spec.remote_root}/.cache",
+        site_tier=f"{spec.remote_root}/.cache",
         # Client args come after these, so an explicit --cores wins.
         default_snakemake_args=["--profile", spec.profile, *spec.snakemake_args],
     )
@@ -288,6 +289,10 @@ class ComputeAdapter:
     ) -> CollectResult:
         with _map_errors():
             return await self._mirror.collect(job_id, workdir, pull)
+
+    async def deliver_proposal(self, job_id: str, workdir: str) -> ProposalState:
+        with _map_errors():
+            return await self._mirror.deliver_proposal(job_id, workdir)
 
     @property
     def shares_storage(self) -> bool:

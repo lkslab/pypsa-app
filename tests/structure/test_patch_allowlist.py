@@ -104,7 +104,7 @@ GRANDFATHERED: dict[tuple[str, str], int] = {
     ("pypsa_app.backend.services.projects.local", "register_project_dir"): 2,
     ("pypsa_app.backend.services.projects.project", "write_project_identity"): 1,
     ("pypsa_app.backend.services.projects.publish", "ensure_current"): 1,
-    ("pypsa_app.backend.services.projects.publish", "publish"): 2,
+    ("pypsa_app.backend.services.projects.publish", "publish"): 1,
     ("pypsa_app.backend.services.projects.publish", "publish_project"): 1,
     ("pypsa_app.backend.services.projects.workflow", "clone_state"): 1,
     ("pypsa_app.backend.services.projects.workflow", "resolve_clone"): 1,

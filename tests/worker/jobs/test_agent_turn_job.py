@@ -182,15 +182,24 @@ async def test_a_provider_failure_settles_error_with_the_failure_on_row_and_fram
     assert last["message"]["failure"]["kind"] == "provider"
 
 
-async def test_a_workdir_that_cannot_be_restored_fails_the_turn_with_its_own_kind(
+async def test_a_turn_restores_eagerly_and_fails_with_its_own_kind_when_it_cannot(
     ready: Session, log: MemorySessionLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turn_job, "ensure_current", lambda _id: 1 / 0)
+    """Eager, so outputs past the lazy threshold are real files in the sandbox."""
+    calls: list[dict[str, Any]] = []
+
+    def broken(_id: Any, **kwargs: Any) -> None:
+        calls.append(kwargs)
+        msg = "restore boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(turn_job, "ensure_current", broken)
     reply = _enqueue(ready, "hello")
 
     async with _worker(log):
         row = await _settled(reply.id)
 
+    assert calls == [{"eager": True}]
     assert row.status == MessageStatus.ERROR
     assert row.failure is not None
     assert row.failure["kind"] == "workdir"

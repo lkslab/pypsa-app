@@ -538,11 +538,11 @@ class TestStoreToken:
         self, workdir: Path, pixi_dir: Path
     ) -> None:
         pixi = write_fake_pixi(pixi_dir, sleep=0.2)
-        backend = _backend(pixi, cache_dir=str(workdir.parent / "cache"))
+        backend = _backend(pixi, site_tier=str(workdir.parent / "cache"))
 
         await backend.create(
             JOB_ID,
-            JobCreate(workdir_path=str(workdir), cache_token="s3cret", cache_host="h"),
+            JobCreate(workdir_path=str(workdir), store_token="s3cret", store_host="h"),
         )
 
         token_file = _control_dir(workdir) / control.STORE_TOKEN_FILE
@@ -569,8 +569,8 @@ class TestCreateWithCache:
     ) -> None:
         argv_log = tmp_path / "argv.log"
         pixi = write_fake_pixi(pixi_dir, sleep=0.1, argv_log=argv_log)
-        cache_dir = tmp_path / "cache"
-        backend = _backend(pixi, cache_dir=str(cache_dir))
+        site_tier = tmp_path / "cache"
+        backend = _backend(pixi, site_tier=str(site_tier))
 
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
         await wait_for_exit(backend, JOB_ID, str(workdir), timeout=EXIT_TIMEOUT)
@@ -578,20 +578,20 @@ class TestCreateWithCache:
         lines = argv_log.read_text().splitlines()
         assert "--cache" in lines
         assert "--local-storage-prefix" in lines
-        assert str(cache_dir / "storage" / JOB_ID) in lines
+        assert str(site_tier / "storage" / JOB_ID) in lines
         assert lines[-1] == "SNAKEMAKE_OUTPUT_CACHE=pypsa-app://"
         assert "--storage-pypsa-app-root" in lines
-        assert str(cache_dir) in lines
-        assert (cache_dir / "objects").is_dir()
-        assert (cache_dir / "index").is_dir()
-        assert not (cache_dir / "output-cache").exists()
+        assert str(site_tier) in lines
+        assert (site_tier / "objects").is_dir()
+        assert (site_tier / "index").is_dir()
+        assert not (site_tier / "output-cache").exists()
         # The wrapper removes its own per-job storage subdirectory once
         # snakemake exits, so the shared parent survives empty rather than
         # leaking a cancelled run's leftovers into the next one.
-        assert (cache_dir / "storage").is_dir()
-        assert list((cache_dir / "storage").iterdir()) == []
+        assert (site_tier / "storage").is_dir()
+        assert list((site_tier / "storage").iterdir()) == []
 
-    async def test_no_cache_flags_or_env_when_cache_dir_unset(
+    async def test_no_cache_flags_or_env_when_site_tier_unset(
         self, workdir: Path, pixi_dir: Path, tmp_path: Path
     ) -> None:
         argv_log = tmp_path / "argv.log"
@@ -609,10 +609,10 @@ class TestCreateWithCache:
         self, workdir: Path, pixi_dir: Path, tmp_path: Path
     ) -> None:
         pixi = write_fake_pixi(pixi_dir, sleep=30.0)
-        cache_dir = tmp_path / "cache"
-        backend = _backend(pixi, cache_dir=str(cache_dir))
+        site_tier = tmp_path / "cache"
+        backend = _backend(pixi, site_tier=str(site_tier))
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
-        storage_dir = cache_dir / "storage" / JOB_ID
+        storage_dir = site_tier / "storage" / JOB_ID
         # The wrapper makes the storage dir only once the plugin probe passed.
         await async_wait_for(
             lambda: storage_dir.is_dir() or None,

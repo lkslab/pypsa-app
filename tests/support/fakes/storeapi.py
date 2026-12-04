@@ -32,6 +32,10 @@ def _as_set(files: list[dict[str, Any]]) -> set[tuple[str, str, int]]:
     return {(f["path"], f["hash"], f["size"]) for f in files}
 
 
+TOKEN = "run-token"
+PROJECT = "11111111-1111-1111-1111-111111111111"
+
+
 class FakeStoreApi(urllib.request.BaseHandler):
     """Serves the `/api/v1/store` contract and `/s3/...` blob URLs for `host`."""
 
@@ -60,6 +64,8 @@ class FakeStoreApi(urllib.request.BaseHandler):
         self.checksums: list[str | None] = []
         # Replaces the body of a non-"present" POST /uploads answer.
         self.upload_body: dict[str, Any] | None = None
+        # Every body posted to the snapshots route, in order.
+        self.snapshot_posts: list[dict[str, Any]] = []
         # Snapshots by project id: version-ordered headers with their files.
         self.snapshots: dict[str, list[dict[str, Any]]] = {}
 
@@ -276,10 +282,26 @@ class FakeStoreApi(urllib.request.BaseHandler):
     def _publish_snapshot(
         self, req: urllib.request.Request, history: list[dict[str, Any]], body: dict
     ) -> addinfourl:
-        version = body["version"]
+        self.snapshot_posts.append(body)
         for f in body["files"]:
             if self.blob_size(f["hash"]) != f["size"]:
                 return self._reply(req, 422, {"detail": "blob"})
+        if "version" not in body:
+            # A proposal: the fake never merges, it appends unless nothing changed.
+            merged = body["base_version"] != len(history)
+            if history and _snapshot_key(history[-1]) == _snapshot_key(body):
+                last = history[-1]["version"]
+                return self._reply(
+                    req, 200, {"version": last, "written": False, "merged": merged}
+                )
+            version = len(history) + 1
+            history.append(
+                {**body, "version": version, "created_at": "2026-01-01T00:00:00Z"}
+            )
+            return self._reply(
+                req, 200, {"version": version, "written": True, "merged": merged}
+            )
+        version = body["version"]
         same = next((s for s in history if s["version"] == version), None)
         if same is not None:
             if _snapshot_key(same) == _snapshot_key(body):

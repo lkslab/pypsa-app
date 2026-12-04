@@ -10,15 +10,14 @@ from .client import (
     Header,
     HttpStore,
     Snapshot,
-    SnapshotConflict,
     SnapshotStore,
     StoreError,
     Upload,
     put_part,
 )
-from .materialise import Materialised, materialise
+from .materialise import Materialised, fetch_blob, materialise
 from .publish import Producer, PublishResult, publish
-from .rules import EXCLUDED, OLD_MTIME_NS, is_copied
+from .rules import EXCLUDED, OLD_MTIME_NS, is_copied, matches_any
 from .walk import Walked, walk
 
 __all__ = [
@@ -32,12 +31,13 @@ __all__ = [
     "Producer",
     "PublishResult",
     "Snapshot",
-    "SnapshotConflict",
     "SnapshotStore",
     "StoreError",
     "Upload",
     "Walked",
+    "fetch_blob",
     "is_copied",
+    "matches_any",
     "materialise",
     "publish",
     "put_part",

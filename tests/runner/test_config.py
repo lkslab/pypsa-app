@@ -29,30 +29,30 @@ class TestCacheDir:
     def test_unset_stays_none(self):
         config = RunnerConfig()
 
-        assert config.cache_dir is None
+        assert config.site_tier is None
 
     def test_relative_value_fails_validation(self):
         with pytest.raises(ValidationError):
-            RunnerConfig(cache_dir="relative/cache")
+            RunnerConfig(site_tier="relative/cache")
 
     def test_tilde_rooted_value_is_accepted_for_slurm(self):
-        config = RunnerConfig(local_runtime="slurm", cache_dir="~/x")
+        config = RunnerConfig(local_runtime="slurm", site_tier="~/x")
 
-        assert config.cache_dir == "~/x"
+        assert config.site_tier == "~/x"
 
     @pytest.mark.parametrize("runtime", ["unsafe-process", "disabled"])
     def test_tilde_rooted_value_fails_for_other_runtimes(self, runtime):
         with pytest.raises(ValidationError):
-            RunnerConfig(local_runtime=runtime, cache_dir="~/x")
+            RunnerConfig(local_runtime=runtime, site_tier="~/x")
 
     def test_bare_name_fails_validation(self):
         with pytest.raises(ValidationError):
-            RunnerConfig(cache_dir="x")
+            RunnerConfig(site_tier="x")
 
     def test_absolute_value_is_accepted(self):
-        config = RunnerConfig(cache_dir="/data/cache")
+        config = RunnerConfig(site_tier="/data/cache")
 
-        assert config.cache_dir == "/data/cache"
+        assert config.site_tier == "/data/cache"
 
 
 class TestInstallTimeout:

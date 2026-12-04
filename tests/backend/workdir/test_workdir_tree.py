@@ -1,6 +1,7 @@
 """The visible workdir: resolution guards, listing and size-limited writes."""
 
 import os
+import shutil
 import stat
 import threading
 import uuid
@@ -11,6 +12,7 @@ import pytest
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import ForbiddenError, NotFoundError, PayloadTooLargeError
 from pypsa_app.backend.models import Project
+from pypsa_app.backend.workdir import tree
 from pypsa_app.backend.workdir.guest_stat import guest_symlink_target
 from pypsa_app.backend.workdir.paths import (
     WorkflowNotReadyError,
@@ -28,6 +30,8 @@ from pypsa_app.backend.workdir.tree import (
     top_level_symlinks,
     write_workdir_file,
 )
+from runner.sitetier import tier_root
+from tests.support.settings import settings_override
 from tests.support.workdir import (
     link_cached_output,
     pseudo_link,
@@ -685,3 +689,148 @@ def test_resolve_follows_a_store_link_and_refuses_one_outside_both_roots(
         resolve_workdir_file(project, "results/bad.nc")
     listed = {e.name: e.size for e in list_workdir(project, "results")}
     assert listed["kept.nc"] == len(b"stored bytes")
+
+
+@pytest.fixture
+def lazy_world(store_env, monkeypatch: pytest.MonkeyPatch):
+    """A project whose large row is a dangling tier link on a bucket-backed hub."""
+    from pypsa_app.backend.services.projects import publish as hub
+    from tests.support.hubstore import moto_bucket
+
+    db, _user, project = store_env
+    for _ in moto_bucket(monkeypatch):
+        settings_override(mode="server", store_lazy_min_bytes=100)
+        put_file(project, "results/big.nc", b"b" * 500)
+        hub.request_publish(db, project.id, cause="write")
+        db.commit()
+        assert hub.publish_project(project.id).version is not None
+        shutil.rmtree(project_dir(project))
+        hub.ensure_current(project.id)
+        link = project_dir(project) / "results/big.nc"
+        assert link.is_symlink()
+        assert not link.exists()
+        yield project, hub
+
+
+def test_a_dangling_tier_link_lists_with_its_state_size_and_fetches_nothing(
+    lazy_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, _hub = lazy_world
+
+    listed = {e.name: e for e in list_workdir(project, "results")}
+
+    assert listed["big.nc"].kind == "file"
+    assert listed["big.nc"].size == 500
+    assert not (project_dir(project) / "results/big.nc").exists()
+
+
+def test_opening_a_dangling_tier_link_fetches_it_once_then_reads_it(
+    lazy_world,
+) -> None:
+    project, _hub = lazy_world
+    link = project_dir(project) / "results/big.nc"
+    assert not link.exists()
+
+    first = resolve_visible(project, "results/big.nc", must_exist=True, fetch=True)
+    second = resolve_visible(project, "results/big.nc", must_exist=True, fetch=True)
+
+    assert first == second
+    assert first.read_bytes() == b"b" * 500
+    assert link.exists()
+
+
+def test_a_blob_the_bucket_lacks_stays_a_404(lazy_world) -> None:
+    project, _hub = lazy_world
+    link = project_dir(project) / "results/gone.nc"
+    digest = "f" * 64
+    link.symlink_to(Path(tier_root(str(store_dir()))) / "objects" / digest[:2] / digest)
+
+    with pytest.raises(NotFoundError):
+        resolve_visible(project, "results/gone.nc", must_exist=True, fetch=True)
+
+
+def test_peek_of_a_dangling_tier_link_reports_it_present_and_fetches_nothing(
+    lazy_world, store_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.projects import files
+
+    db, _user, _project = store_env
+    project, _hub = lazy_world
+
+    (state,) = files.peek(db, project, ["results/big.nc"])
+
+    assert (state.state, state.size) == ("present", 500)
+    assert not (project_dir(project) / "results/big.nc").exists()
+
+
+def test_scan_networks_lists_a_dangling_tier_link_without_fetching(
+    lazy_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.workdir.networks import scan_networks
+
+    project, _hub = lazy_world
+
+    scan = scan_networks(project)
+
+    assert [(s.path, s.size) for s in scan.sources] == [("results/big.nc", 500)]
+
+
+def test_a_directory_archive_walk_fetches_and_keeps_a_dangling_tier_link(
+    lazy_world,
+) -> None:
+    project, _hub = lazy_world
+    listed = tree.walk_visible(project, "results")
+
+    assert [(rel, target.read_bytes()) for rel, target in listed] == [
+        ("big.nc", b"b" * 500)
+    ]
+
+
+def test_a_peek_walk_keeps_a_dangling_tier_link_without_fetching(
+    lazy_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.projects import files
+
+    project, _hub = lazy_world
+
+    (state,) = files._hub_states(project, "results", files.on_hub(project, "results"))
+
+    assert (state.path, state.state, state.size) == ("results/big.nc", "present", 500)
+
+
+def test_the_network_sniff_fetches_a_dangling_tier_link(lazy_world) -> None:
+    from pypsa_app.backend.services.networks import reconcile
+    from pypsa_app.backend.workdir.networks import scan_networks
+
+    project, _hub = lazy_world
+    (source,) = scan_networks(project).sources
+    link = project_dir(project) / "results/big.nc"
+    assert not link.exists()
+
+    reconcile._sniff(project, source)
+
+    assert link.read_bytes() == b"b" * 500
+
+
+def test_binding_a_chart_on_a_dangling_tier_link_fetches_nothing(
+    lazy_world, store_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.charts import bind
+
+    db, _user, _project = store_env
+    project, _hub = lazy_world
+
+    (bound,) = bind._bind_files(db, project, [("results/big.nc",)])
+
+    assert not (project_dir(project) / "results/big.nc").exists()
+    assert bound.hashes["results/big.nc"]
+
+
+def test_settle_counts_a_dangling_tier_link_present_without_fetching(
+    lazy_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.study import settle
+
+    project, _hub = lazy_world
+
+    assert settle._is_file(project, "results/big.nc") is True

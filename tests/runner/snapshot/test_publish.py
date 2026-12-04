@@ -7,9 +7,6 @@ import os
 import subprocess
 from typing import TYPE_CHECKING
 
-import pytest
-
-from runner.plugin.pypsa_app_snapshot.client import SnapshotConflict
 from runner.plugin.pypsa_app_snapshot.publish import Producer, publish
 
 if TYPE_CHECKING:
@@ -84,14 +81,43 @@ def test_a_chunked_blob_is_uploaded_in_parts(
     assert api.blob_bytes(sha(data)) == data
 
 
-def test_a_taken_version_is_a_conflict(
-    workdir: Path, tier: Path, store: HttpStore
+def test_publish_proposes_from_base_without_a_version(
+    workdir: Path, tier: Path, store: HttpStore, api: FakeStoreApi
 ) -> None:
     put(workdir, "a.txt", b"alpha")
     publish(workdir, tier, store, base=None, producer=PRODUCER)
     put(workdir, "a.txt", b"another")
-    with pytest.raises(SnapshotConflict):
-        publish(workdir, tier, store, base=None, producer=PRODUCER)
+    base = store.snapshot(None)
+
+    publish(workdir, tier, store, base=base, producer=PRODUCER)
+
+    sent = api.snapshot_posts
+    assert ["version" in b for b in sent] == [False, False]
+    assert [b["base_version"] for b in sent] == [0, 1]
+
+
+def test_publish_reports_a_merge(workdir: Path, tier: Path, store: HttpStore) -> None:
+    put(workdir, "a.txt", b"alpha")
+    publish(workdir, tier, store, base=None, producer=PRODUCER)
+    put(workdir, "b.txt", b"beta")
+    publish(workdir, tier, store, base=store.snapshot(1), producer=PRODUCER)
+    put(workdir, "c.txt", b"gamma")
+
+    stale = publish(workdir, tier, store, base=store.snapshot(1), producer=PRODUCER)
+
+    assert (stale.version, stale.merged) == (3, True)
+
+
+def test_publish_excludes_the_given_patterns(
+    workdir: Path, tier: Path, store: HttpStore
+) -> None:
+    put(workdir, "a.txt", b"alpha")
+    put(workdir, "scratch/x.bin", b"x")
+
+    publish(workdir, tier, store, base=None, producer=PRODUCER, exclude=("scratch",))
+
+    snap = store.snapshot(None)
+    assert [f.path for f in snap.files] == ["a.txt"]
 
 
 def git(workdir: Path, *args: str) -> None:

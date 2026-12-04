@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 from typing import TYPE_CHECKING
@@ -12,6 +13,7 @@ import pytest
 from runner.plugin.pypsa_app_snapshot import (
     OLD_MTIME_NS,
     StoreError,
+    fetch_blob,
     materialise,
     publish,
     walk,
@@ -124,7 +126,8 @@ def test_materialise_rebuilds_links_copies_and_git(
     assert "tracked" not in git(work, "diff", "--cached", "--stat")
     assert git(work, "diff", "--cached", "--name-only") == ""
 
-    assert result.fetched == seen[-1][1] == seen[-1][0]
+    # The bundle is fetched ahead of the counted file blobs.
+    assert result.fetched == seen[-1][1] + 1 == seen[-1][0] + 1
     assert result.linked + result.copied == len(snap.files)
     assert (work / ".pypsa-app/state/snapshot.json").read_text() == '{"version": 1}'
 
@@ -224,3 +227,137 @@ def test_a_detached_head_off_every_branch_is_restored(
 
     assert git(work, "rev-parse", "HEAD") == git(src, "rev-parse", "HEAD")
     assert git(work, "branch", "--show-current") == ""
+
+
+class CountingStore:
+    """A store that counts the blobs it serves."""
+
+    def __init__(self, inner: HttpStore) -> None:
+        self.inner = inner
+        self.fetches: list[str] = []
+
+    def fetch(self, digest: str, dest: Path) -> None:
+        self.fetches.append(digest)
+        self.inner.fetch(digest, dest)
+
+
+def _first(published: Path, tmp_path: Path, store: HttpStore):
+    snap = store.snapshot(None)
+    assert snap is not None
+    work, tier = tmp_path / "dst", tmp_path / "dst-tier"
+    materialise(snap, work, tier, store)
+    return snap, work, tier
+
+
+def test_a_second_materialise_places_and_fetches_nothing(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    snap, work, tier = _first(published, tmp_path, store)
+    counting = CountingStore(store)
+    before = {p: (work / p).lstat().st_ino for p in ("results/net.nc", "config.yaml")}
+    result = materialise(snap, work, tier, counting)  # type: ignore[arg-type]
+    assert counting.fetches == []
+    assert (result.linked, result.copied, result.fetched) == (0, 0, 0)
+    assert result.kept == len(snap.files)
+    assert before == {
+        p: (work / p).lstat().st_ino for p in ("results/net.nc", "config.yaml")
+    }
+
+
+def test_a_changed_row_is_replaced_alone(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    snap, work, tier = _first(published, tmp_path, store)
+    net = work / "results/net.nc"
+    net.unlink()
+    net.write_bytes(b"local edit")
+    counting = CountingStore(store)
+    result = materialise(snap, work, tier, counting)  # type: ignore[arg-type]
+    assert net.is_symlink()
+    assert net.read_bytes() == b"network bytes"
+    assert (result.linked, result.copied) == (1, 0)
+    assert result.kept == len(snap.files) - 1
+    assert counting.fetches == []
+
+
+def test_a_newer_mtime_with_the_same_hash_is_not_kept(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    first, work, tier = _first(published, tmp_path, store)
+    for rel in ("results/net.nc", "config.yaml"):
+        os.utime(published / rel, ns=(1_700_000_000 * SECOND,) * 2)
+    publish(
+        published, tmp_path / "src-tier", store, base=first, producer=Producer("run")
+    )
+    second = store.snapshot(None)
+    assert second is not None
+    result = materialise(second, work, tier, store)
+    for rel in ("results/net.nc", "config.yaml"):
+        assert (work / rel).lstat().st_mtime_ns == 1_700_000_000 * SECOND
+    assert result.kept == len(second.files) - 2
+
+
+def test_a_matching_file_on_disk_is_adopted_without_a_fetch(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    snap = store.snapshot(None)
+    assert snap is not None
+    work, tier = tmp_path / "dst", tmp_path / "dst-tier"
+    put(work, "results/net.nc", b"network bytes", 1_500_000_000)
+    inode = (work / "results/net.nc").stat().st_ino
+    counting = CountingStore(store)
+    result = materialise(snap, work, tier, counting)  # type: ignore[arg-type]
+    digest = sha(b"network bytes")
+    assert digest not in counting.fetches
+    assert result.adopted == 1
+    blob = tier / "objects" / digest[:2] / digest
+    assert blob.stat().st_ino == inode
+    assert blob.stat().st_mtime_ns == 1_500_000_000 * SECOND
+    assert (work / "results/net.nc").is_symlink()
+    assert (work / "results/net.nc").read_bytes() == b"network bytes"
+
+
+def test_a_lazy_row_is_a_dangling_link_that_walk_carries_forward(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    snap = store.snapshot(None)
+    assert snap is not None
+    work, tier = tmp_path / "dst", tmp_path / "dst-tier"
+    counting = CountingStore(store)
+    materialise(
+        snap,
+        work,
+        tier,
+        counting,  # type: ignore[arg-type]
+        lazy=lambda row: row.path == "results/net.nc",
+    )
+    digest = sha(b"network bytes")
+    assert digest not in counting.fetches
+    net = work / "results/net.nc"
+    assert net.is_symlink()
+    assert not net.exists()
+    assert net.lstat().st_mtime_ns == 1_600_000_003 * SECOND
+    rows = {w.path: w for w in walk(work, tier)}
+    assert rows["results/net.nc"].hash == digest
+    assert rows["results/net.nc"].size == len(b"network bytes")
+    assert rows["results/net.nc"].mtime_ns == 1_600_000_003 * SECOND
+    fetch_blob(store, tier, digest, len(b"network bytes"))
+    assert net.read_bytes() == b"network bytes"
+
+
+def test_prune_known_keeps_an_unknown_file_and_drops_a_known_one(
+    published: Path, tmp_path: Path, store: HttpStore
+) -> None:
+    snap, work, tier = _first(published, tmp_path, store)
+    put(work, "extra/known.txt", b"known", 1_500_000_001)
+    walk(work, tier)
+    put(work, "mirror/cutout.nc", b"old mirror", 1_500_000_000)
+    put(work, "extra/late.txt", b"late", 1_500_000_002)
+    materialise(snap, work, tier, store, prune="known")
+    assert (work / "mirror/cutout.nc").read_bytes() == b"old mirror"
+    assert (work / "extra/late.txt").exists()
+    assert not (work / "extra/known.txt").exists()
+    assert (
+        "mirror/cutout.nc"
+        not in json.loads((work / ".pypsa-app/state/walk.json").read_text())["entries"]
+    )

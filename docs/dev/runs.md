@@ -137,6 +137,11 @@ slurm-ssh backend is a `ShellBackend` over `SlurmSshTransport`. The runner has t
 api builds a fresh adapter per call through `compute_backend_for(row)` to cancel, delete a run, and
 for the stuck sweep.
 
+With a bucket, a slurm-ssh run's wrapper materialises the project's version before Snakemake and
+runs the proposal script (propose, then deliver) after it. Finalize and the `proposal` job re-run
+that script over SSH, and the run's finalize skips collect and index. Without a bucket the stage
+and collect path stays. Terms: [glossary](../glossary.md).
+
 `ShellBackend` derives a job's status one way: an exit code, then the `cancelled` marker, then a
 heartbeat younger than 60 s (running), then `is_alive` (queued), else exited. A job that never wrote
 a heartbeat reads as "controller never started". `create` returns queued at once, and `launch`

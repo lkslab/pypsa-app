@@ -131,7 +131,7 @@ backends:
     assert config.default_snakemake_args[:2] == ["--profile", "fast"]
     assert config.default_snakemake_args[2:] == ["--jobs", "7"]
     assert config.pixi_path == "/scratch/pypsa-app/.pixi/bin/pixi"
-    assert config.cache_dir == "/scratch/pypsa-app/.cache"
+    assert config.site_tier == "/scratch/pypsa-app/.cache"
 
 
 def test_slurm_runner_config_names_the_profile_first(tmp_path: Path) -> None:
@@ -179,7 +179,7 @@ def test_the_spec_reaches_the_ssh_target_and_the_transport(tmp_path: Path) -> No
     assert backend._shell._envs._pixi_cache_dir == "/scratch/pixi-cache"
 
 
-async def test_the_slurm_backend_installs_with_the_specs_cache_dir(
+async def test_the_slurm_backend_installs_with_the_specs_site_tier(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, built = build_slurm_transport(tmp_path, monkeypatch)

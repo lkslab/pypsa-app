@@ -8,13 +8,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from runner.plugin.pypsa_app_snapshot.client import HttpStore
-from tests.support.fakes.storeapi import FakeStoreApi
+from tests.support.fakes.storeapi import PROJECT, TOKEN, FakeStoreApi
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-TOKEN = "run-token"
-PROJECT = "11111111-1111-1111-1111-111111111111"
 
 
 @pytest.fixture

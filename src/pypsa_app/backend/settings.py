@@ -74,6 +74,7 @@ JobKind = Literal[
     "reconcile",
     "fill",
     "publish",
+    "proposal",
 ]
 JOB_KINDS: tuple[JobKind, ...] = (
     "run",
@@ -84,6 +85,7 @@ JOB_KINDS: tuple[JobKind, ...] = (
     "reconcile",
     "fill",
     "publish",
+    "proposal",
 )
 # The lanes an operator names in WORKER_KINDS and caps, each job kind counts under one.
 Capacity = Literal["run", "task", "turn"]
@@ -810,11 +812,36 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
     )
+    store_lazy_min_bytes: int = Field(
+        default=16 * 1024**2,
+        ge=0,
+        description=(
+            "Smallest linked file in bytes the hub keeps as a dangling link into "
+            "the tier when it materialises a project; it is fetched from the "
+            "shared content store when someone opens it. Smaller files and "
+            "git-tracked files are fetched up front."
+        ),
+        json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
     run_token_grace: int = Field(
         default=3600,
         ge=0,
         description=("Seconds a run bearer token stays valid after its run finishes."),
         json_schema_extra={"scope": "server", "editable": "live", "category": "Runs"},
+    )
+    store_exclude: list[str] = Field(
+        default=[],
+        description=(
+            "Workdir path patterns excluded from every snapshot, as a JSON list "
+            "of fnmatch patterns. A pattern also excludes everything under a "
+            "matching directory, so `results` covers a whole directory. This is "
+            "the one way to keep paths out of the store."
+        ),
+        json_schema_extra={
+            "scope": "server",
+            "editable": "restart",
+            "category": "Runs",
+        },
     )
     store_upstream: str | None = Field(
         default=None,

@@ -107,7 +107,7 @@ async def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellB
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
-        cache_dir=str(tmp_path / "cache"),
+        site_tier=str(tmp_path / "cache"),
         launch_timeout=MICROVM_LAUNCH_TIMEOUT,
         pixi=PixiLayout.from_root(str(pixi_dir)),
     )

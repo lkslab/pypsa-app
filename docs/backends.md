@@ -45,6 +45,8 @@ or a root fails that check.
 
 ## The `slurm-ssh` entry
 
+The terms store, bucket, site tier, snapshot and proposal are defined in the [glossary](glossary.md).
+
 A Slurm cluster reached over SSH by its login node, driven with the system `ssh`/`rsync`
 binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` for this).
 
@@ -180,9 +182,39 @@ A setup failure raises at `create` and ends the run as failed with one of these 
 - `the environment install lock was reclaimed by another install`
 - `another install of this environment did not finish in time`
 
+### With a bucket configured
+
+A server deployment has a bucket, and a `slurm-ssh` run there works from the project's snapshot
+instead of syncing the workdir:
+
+1. **Materialise.** Before Snakemake the wrapper materialises the project's current version onto
+   the cluster's site tier. A file already on the cluster with the right hash is adopted, so a
+   first run on an older mirror keeps its retrieved data and cutouts.
+2. **Propose.** After Snakemake the wrapper walks the run's tree and writes the proposal and its
+   new blobs into the control directory and the site tier. Delivery then uploads the blobs by
+   presigned URL and posts the proposal to the hub, which merges it into the project's current
+   version. Failed and cancelled runs propose what they produced.
+3. **No collect.** The hub pulls nothing back, so there is no rsync stage, no collect and no
+   index step, and `workdir-layout.yaml`'s `pull` is ignored.
+
+`STORE_EXCLUDE` is the one way to keep paths out of the store. It takes fnmatch patterns, matched
+as prefixes, and is added to the built-in exclusions (the engines' directories, `.pixi/` and
+the runs' control directories under `.pypsa-app/`, so a run's control directory and its token never enter the store).
+
+The cluster reaches the hub and the bucket directly. The worker passes it the hub's host from
+`BASE_URL` and a per-run token, so `BASE_URL` must name an address the login node can reach over
+https (plain http works only for a loopback host), and the bucket endpoint must resolve there too. SSH carries launching, polling, cancelling and the
+delivery retry: when the bucket or the hub is down at the end of a run, the run turns terminal
+with `published` `false`, the proposal file stays in the control directory, and a `proposal`
+worker job re-runs the delivery over SSH until the hub lands it. Until then the hub refuses a new
+run on the project.
+
+The sections below up to and including the bucket layout describe the bucket-less (local mode)
+path: rsync stage, collect and index.
+
 ### Sync excludes, both directions
 
-Every push (workdir to mirror) and pull (mirror back to workdir) excludes the same fixed,
+In local mode, every push (workdir to mirror) and pull (mirror back to workdir) excludes the same fixed,
 root-anchored set of paths, regardless of `pull`:
 
 ```
@@ -434,8 +466,10 @@ keep:
   - /.snakemake/
 ```
 
-- `pull`: what a remote run brings back to the hub. Patterns use the same syntax as a run's
-  `pull` (see [`pull`](#pull)), and the fixed sync excludes still apply first.
+- `pull`: what a remote run brings back to the hub in local mode. With a bucket configured it
+  is ignored, since the run proposes its whole tree
+  (see [With a bucket configured](#with-a-bucket-configured)). Patterns use the same syntax as a
+  run's `pull` (see [`pull`](#pull)), and the fixed sync excludes still apply first.
 - `keep`: trees the cluster owns. The push protects each from its `--delete`, so a generated
   cache such as `benchmarks/` or `.snakemake/` survives the next push instead of being pruned
   because the hub never pulled it.

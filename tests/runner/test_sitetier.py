@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from runner.caching import (
+from runner.sitetier import (
     STORAGE_SUBDIR,
-    cache_query,
     objects_path,
+    output_cache_url,
     storage_prefix_path,
     tier_args,
     tier_root,
@@ -30,11 +30,11 @@ class TestPaths:
 
 
 def test_cache_query_carries_the_host() -> None:
-    assert cache_query("app.example:8080") == "pypsa-app://app.example:8080"
+    assert output_cache_url("app.example:8080") == "pypsa-app://app.example:8080"
 
 
 def test_cache_query_with_an_empty_host_keeps_the_scheme() -> None:
-    assert cache_query("") == "pypsa-app://"
+    assert output_cache_url("") == "pypsa-app://"
 
 
 class TestTierArgs:

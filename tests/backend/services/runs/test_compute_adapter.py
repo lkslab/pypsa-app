@@ -23,12 +23,14 @@ from pypsa_app.backend.errors import (
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
 from pypsa_app.backend.services.runs.compute import (
     BackendBusyError,
+    ProposalState,
     compute_backend_for,
 )
 from pypsa_app.backend.services.runs.compute.adapter import (
     ComputeAdapter,
     runner_config_from_settings,
 )
+from pypsa_app.backend.services.runs.compute.mirror import HubMirror
 from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.workdir.paths import store_dir
 from runner.backend import ShellBackend
@@ -225,7 +227,7 @@ def test_runner_config_from_settings_maps_the_local_fields() -> None:
     assert config.local_runtime == "unsafe-process"
     assert config.pixi_path == "/usr/bin/pixi"
     assert not hasattr(config, "vm")
-    assert config.cache_dir == str(store_dir() / "tier")
+    assert config.site_tier == str(store_dir() / "tier")
     assert config.default_snakemake_args == DEFAULT_SNAKEMAKE_ARGS
 
 
@@ -434,3 +436,21 @@ async def test_read_workdir_tail_surfaces_a_permission_error(
 
     with pytest.raises(PermissionError):
         await backend.read_workdir_tail(str(tmp_path), "a.log", 10)
+
+
+async def test_deliver_proposal_asks_the_mirror_and_a_hub_run_has_none() -> None:
+    class _Mirror(HubMirror):
+        async def deliver_proposal(self, job_id: str, workdir: str) -> ProposalState:
+            return "pending" if (job_id, workdir) == (JOB_ID, WORKDIR) else "none"
+
+    shell = ShellBackend(
+        _live_transport(), RunnerConfig(local_runtime="unsafe-process")
+    )
+    backend = ComputeAdapter(shell, mirror=_Mirror())
+    backend._started = True
+    assert await backend.deliver_proposal(JOB_ID, WORKDIR) == "pending"
+    assert await backend.deliver_proposal("other", WORKDIR) == "none"
+
+    hub = ComputeAdapter(shell)
+    hub._started = True
+    assert await hub.deliver_proposal(JOB_ID, WORKDIR) == "none"

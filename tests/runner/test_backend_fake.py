@@ -15,7 +15,6 @@ import pytest
 
 from runner import control
 from runner.backend import ShellBackend, _dump_git, _parse_git, build_backend
-from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.envstore import EnvRef
 from runner.errors import (
@@ -34,6 +33,7 @@ from runner.runstate import (
     REASON_NEVER_STARTED,
     REASON_UNREADABLE_EXIT,
 )
+from runner.sitetier import storage_prefix_path
 from runner.transport import CommandResult, VmHealth
 from tests.support.fakes.transport import FakeTransport
 from tests.support.timing import FakeClock
@@ -489,7 +489,7 @@ class TestCreate:
             (_FailsOnceWriteTransport(marker=True), JobCreate(workdir_path=WORKDIR)),
             (
                 _FailsOnceWriteTransport(private=True),
-                JobCreate(workdir_path=WORKDIR, cache_token="tok"),
+                JobCreate(workdir_path=WORKDIR, store_token="tok"),
             ),
         ],
         ids=["marker", "store-token"],
@@ -1190,16 +1190,16 @@ class TestCancel:
         transport = _SlowToDieTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"999"
-        cache_dir = "/cache"
-        prefix = storage_prefix_path(cache_dir, JOB_ID)
+        site_tier = "/cache"
+        prefix = storage_prefix_path(site_tier, JOB_ID)
         transport.files[f"{prefix}/incomplete.marker"] = b"x"
-        backend = ShellBackend(transport, _config(cache_dir=cache_dir))
+        backend = ShellBackend(transport, _config(site_tier=site_tier))
 
         await backend.cancel(JOB_ID, WORKDIR)
 
         assert not any(key.startswith(prefix) for key in transport.files)
 
-    async def test_no_storage_prefix_removal_without_cache_dir(
+    async def test_no_storage_prefix_removal_without_site_tier(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         FakeClock().install(monkeypatch, "runner.backend")
@@ -1208,7 +1208,7 @@ class TestCancel:
         transport.files[_pid_path()] = b"999"
         backend = ShellBackend(transport, _config())
 
-        # Must not raise even though there is no cache_dir to compute a
+        # Must not raise even though there is no site_tier to compute a
         # prefix from.
         await backend.cancel(JOB_ID, WORKDIR)
 
@@ -1253,10 +1253,10 @@ class TestDelete:
         transport = FakeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_exit_path()] = b"0"
-        cache_dir = "/cache"
-        prefix = storage_prefix_path(cache_dir, JOB_ID)
+        site_tier = "/cache"
+        prefix = storage_prefix_path(site_tier, JOB_ID)
         transport.files[f"{prefix}/leftover"] = b"x"
-        backend = ShellBackend(transport, _config(cache_dir=cache_dir))
+        backend = ShellBackend(transport, _config(site_tier=site_tier))
 
         await backend.delete(JOB_ID, WORKDIR)
 
@@ -1387,7 +1387,7 @@ class TestTargetPath:
     async def test_the_default_leaves_the_wrapper_paths_alone(self) -> None:
         transport = FakeTransport()
         backend = ShellBackend(
-            transport, _config(pixi_path="/opt/pixi", cache_dir="/work/cache")
+            transport, _config(pixi_path="/opt/pixi", site_tier="/work/cache")
         )
 
         await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
@@ -1400,7 +1400,7 @@ class TestTargetPath:
     async def test_a_mirroring_transport_rewrites_ctl_pixi_and_cache(self) -> None:
         transport = _MirrorTransport()
         backend = ShellBackend(
-            transport, _config(pixi_path="/work/pixi", cache_dir="/work/cache")
+            transport, _config(pixi_path="/work/pixi", site_tier="/work/cache")
         )
 
         await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))

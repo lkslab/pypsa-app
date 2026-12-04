@@ -12,7 +12,8 @@ Snapshot index, ``projects/<project_id>/snapshots/<version:010d>.json``::
 
     {"project_id": "<uuid>", "version": <int>, "bundle_hash": "<sha256>" | null,
      "refs_digest": "<sha256>" | null, "origin_url": <str> | null,
-     "pinned_ref": <str> | null, "run_id": "<uuid>" | null,
+     "pinned_ref": <str> | null, "base_version": <int>,
+     "run_id": "<uuid>" | null,
      "message_id": "<uuid>" | null, "cause": "run|turn|upload|write|backfill",
      "created_at": "<iso8601>",
      "files": [{"path": "<relpath>", "hash": "<sha256>", "size": <int>,

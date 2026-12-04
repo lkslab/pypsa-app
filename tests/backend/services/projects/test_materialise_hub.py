@@ -16,6 +16,7 @@ from pypsa_app.backend.workdir.manifest import link_hash
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.support.git import git
 from tests.support.hubstore import moto_bucket
+from tests.support.settings import settings_override
 from tests.support.workdir import put_file
 
 if TYPE_CHECKING:
@@ -182,3 +183,72 @@ def test_a_registered_project_is_never_rebuilt(world) -> None:
     db.commit()
 
     assert hub.ensure_current(project.id) is None
+
+
+def _lazy_world(world, monkeypatch: pytest.MonkeyPatch):
+    db, project = world
+    settings_override(mode="server", store_lazy_min_bytes=100)
+    root = project_dir(project)
+    put_file(project, "big.nc", b"b" * 500)
+    put_file(project, "small.nc", b"s" * 10)
+    v = _publish(db, project)
+    shutil.rmtree(root)
+    return project, root, v
+
+
+def test_a_large_row_is_a_dangling_link_and_a_small_one_a_file(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, root, _v = _lazy_world(world, monkeypatch)
+
+    assert hub.ensure_current(project.id) is not None
+
+    assert (root / "big.nc").is_symlink()
+    assert not (root / "big.nc").exists()
+    assert (root / "small.nc").read_bytes() == b"s" * 10
+
+
+def test_a_git_tracked_row_is_a_file_however_large(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, project = world
+    settings_override(mode="server", store_lazy_min_bytes=100)
+    _init_repo(project)
+    root = project_dir(project)
+    put_file(project, "config.yaml", b"a: 1\n" * 100)
+    git("add", "config.yaml", cwd=root)
+    git("commit", "-qm", "big", cwd=root)
+    _publish(db, project)
+    shutil.rmtree(root)
+
+    hub.ensure_current(project.id)
+
+    assert (root / "config.yaml").read_bytes() == b"a: 1\n" * 100
+
+
+def test_fetch_into_tier_fetches_once_and_returns_the_object(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, root, _v = _lazy_world(world, monkeypatch)
+    hub.ensure_current(project.id)
+    digest = link_hash(root / "big.nc")
+
+    path = hub.fetch_into_tier(digest, 500)
+
+    assert path.read_bytes() == b"b" * 500
+    assert (root / "big.nc").read_bytes() == b"b" * 500
+
+
+def test_eager_fills_dangling_links_at_the_current_version(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, root, _v = _lazy_world(world, monkeypatch)
+    hub.ensure_current(project.id)
+    assert not (root / "big.nc").exists()
+
+    assert hub.ensure_current(project.id) is None
+    assert not (root / "big.nc").exists()
+    assert hub.ensure_current(project.id, eager=True) is not None
+
+    assert (root / "big.nc").read_bytes() == b"b" * 500
+    assert hub.ensure_current(project.id, eager=True) is None

@@ -9,7 +9,7 @@ under `<control_dir>/plugin`) as a hard gate, failing the run with
 the probe, failing with `REASON_PIXI_INSTALL_FAILED`.
 `--rerun-incomplete` is always appended after the caller's own
 `snakemake_args`, runner-owned the same way `--cache` is, so a cancelled run's
-`.snakemake/incomplete` markers never block the next one. With `cache_dir`
+`.snakemake/incomplete` markers never block the next one. With `site_tier`
 set, the run gets its own
 `--local-storage-prefix` subdirectory (keyed by `job_id`) that the script
 removes once snakemake exits, its exit code saved to a variable first so a
@@ -32,26 +32,37 @@ import posixpath
 import shlex
 import textwrap
 from pathlib import PurePosixPath
+from typing import TYPE_CHECKING
 
-from runner.caching import (
-    INDEX_SUBDIR,
-    OUTPUT_CACHE_ENV,
-    cache_query,
-    objects_path,
-    storage_prefix_path,
-    tier_args,
-)
 from runner.control import (
+    APP_DIR,
     CONSOLE_LOG,
+    DELIVERED_FILE,
     EVENTS_LOG,
     EXIT_FILE,
+    GIT_FILE,
     HEARTBEAT_FILE,
     PID_FILE,
     PLUGIN_DIR,
+    PROPOSAL_FILE,
+    PROPOSAL_SCRIPT,
     REASON_FILE,
+    SNAPSHOT_DIR,
     STORAGE_PLUGIN_DIR,
     STORE_TOKEN_FILE,
 )
+from runner.git import hardened_prefix
+from runner.sitetier import (
+    INDEX_SUBDIR,
+    OUTPUT_CACHE_ENV,
+    objects_path,
+    output_cache_url,
+    storage_prefix_path,
+    tier_args,
+)
+
+if TYPE_CHECKING:
+    from runner.models import SiteStore
 
 ENV_LINE = "[pypsa-app] environment {manifest_dir}"
 PLUGIN_NAME = "pypsa-app"
@@ -80,6 +91,94 @@ REASON_PIXI_INSTALL_FAILED = (
 )
 
 
+REASON_MATERIALISE_FAILED = "materialising the project's current version failed"
+SNAPSHOT_MODULE = "pypsa_app_snapshot"
+# The login node may lack coreutils' `timeout`, delivery then runs unbounded.
+PROPOSAL_TIMEOUT = 900
+
+
+def _site_args(
+    site_store: SiteStore, *, site_tier: str, store_host: str, workdir: str, job_id: str
+) -> dict[str, str]:
+    """The quoted flag strings of the site step's commands, by command."""
+    q = shlex.quote
+    common = f"--tier {q(site_tier)}"
+    token = f'--token-file "$CTL/{STORE_TOKEN_FILE}"'
+    project = f"--project {q(site_store.project_id)}"
+    return {
+        "materialise": " ".join(
+            [
+                f"--workdir {q(workdir)}",
+                common,
+                f"--host {q(store_host)}",
+                token,
+                project,
+                *[f"--lazy {q(p)}" for p in site_store.lazy],
+            ]
+        ),
+        "propose": " ".join(
+            [
+                f"--workdir {q(workdir)}",
+                common,
+                '--control "$CTL"',
+                project,
+                f"--run-id {q(job_id)}",
+                *[f"--exclude {q(p)}" for p in site_store.exclude],
+            ]
+        ),
+        "deliver": " ".join(
+            [
+                common,
+                '--control "$CTL"',
+                f"--host {q(store_host)}",
+                token,
+                project,
+            ]
+        ),
+    }
+
+
+def _git_record(workdir: str) -> str:
+    """Shell lines writing git.json from the materialised checkout, if it has one.
+
+    The format is `backend._dump_git`'s, and the run's own `.pypsa-app` state does
+    not count as dirty. The create-time probe is skipped for a store
+    run because the mirror is still empty.
+    """
+    git = f'{hardened_prefix()} git -C "$GIT_WD"'
+    return (
+        f"GIT_WD={shlex.quote(workdir)}\n"
+        'if [ -e "$GIT_WD/.git" ] '
+        f'&& GIT_SHA="$({git} rev-parse HEAD 2>/dev/null)" && [ -n "$GIT_SHA" ]; then\n'
+        "    GIT_DIRTY=false\n"
+        f'    [ -n "$({git} status --porcelain -- . '
+        f"':(exclude){APP_DIR}' 2>/dev/null)\" ] && GIT_DIRTY=true\n"
+        '    printf \'{"sha": "%s", "dirty": %s}\' "$GIT_SHA" "$GIT_DIRTY" '
+        f'> "$CTL/{GIT_FILE}"\n'
+        "fi\n"
+    )
+
+
+def _proposal_body(flags: dict[str, str], ctl: str) -> str:
+    """`proposal.sh` below its interpreter line: propose, then deliver, each once."""
+    run = f'"$PY" -m {SNAPSHOT_MODULE}'
+    log = f'>> "$CTL/{CONSOLE_LOG}" 2>&1'
+    return (
+        f"CTL={ctl}\n"
+        f'export PYTHONPATH="$CTL/{SNAPSHOT_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"\n'
+        f'if [ ! -e "$CTL/{PROPOSAL_FILE}" ] '
+        f'&& [ ! -e "$CTL/{DELIVERED_FILE}" ]; then\n'
+        f"    {run} propose {flags['propose']} {log} || exit 1\n"
+        "fi\n"
+        f'if [ ! -e "$CTL/{DELIVERED_FILE}" ]; then\n'
+        "    LIMIT=()\n"
+        "    if command -v timeout >/dev/null 2>&1; then "
+        f"LIMIT=(timeout {PROPOSAL_TIMEOUT}); fi\n"
+        f'    "${{LIMIT[@]}}" {run} deliver {flags["deliver"]} {log}\n'
+        "fi\n"
+    )
+
+
 def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     *,
     pixi_path: str,
@@ -88,15 +187,16 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     snakemake_args: list[str],
     job_id: str,
     heartbeat_interval: int,
-    cache_dir: str | None = None,
+    site_tier: str | None = None,
     env_manifest: str | None = None,
-    cache_host: str = "",
+    store_host: str = "",
+    site_store: SiteStore | None = None,
 ) -> str:
     """Build the run's `run.sh` wrapper script.
 
     `control_dir` and `pixi_path` are expected absolute; every interpolated
     value is `shlex.quote`d, including each `snakemake_args` entry.
-    `--rerun-incomplete` is always appended after them. With `cache_dir` set,
+    `--rerun-incomplete` is always appended after them. With `site_tier` set,
     the script first resolves the storage plugin (an importable copy removes the
     shipped one, else the shipped dir joins `PYTHONPATH`), then probes whether
     the workflow's Snakemake can bind the output cache to it. On success it
@@ -118,6 +218,11 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     is saved to a shell variable first, so neither's own (always successful)
     exit status can ever overwrite it, and both happen before the exit-code
     file is written (still the script's last write).
+
+    With `site_store` the script materialises the project's current version
+    after the probe (a failure writes `REASON_MATERIALISE_FAILED` and exits 1)
+    and writes `proposal.sh`, which proposes then delivers each once. It runs
+    after snakemake, before the heartbeat stops, and the worker re-runs it.
 
     Without `env_manifest` a plain `pixi install` runs before the plugin probe.
     With it, a pre-installed shared env replaces the install and `ENV_LINE` is
@@ -175,14 +280,46 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         ")\n"
     )
 
+    site_setup = ""
+    site_exit = ""
+    if site_store is not None:
+        if site_tier is None:
+            msg = "site_store needs a site_tier"
+            raise ValueError(msg)
+        workdir = str(PurePosixPath(control_dir).parents[2])
+        site_flags = _site_args(
+            site_store,
+            site_tier=site_tier,
+            store_host=store_host,
+            workdir=workdir,
+            job_id=job_id,
+        )
+        run_module = f"python -m {SNAPSHOT_MODULE}"
+        site_setup = (
+            f'if ! PYTHONPATH="$CTL/{SNAPSHOT_DIR}" {pixi_run} {run_module} '
+            f'materialise {site_flags["materialise"]} >> "$CTL/{CONSOLE_LOG}" 2>&1; '
+            "then\n"
+            f"    printf '%s\\n' {shlex.quote(REASON_MATERIALISE_FAILED)} "
+            f'> "$CTL/{REASON_FILE}"\n'
+            f"{fail_and_exit('1')}"
+            "fi\n" + _git_record(workdir) + f'PROPOSAL_PY="$({pixi_run} python -c '
+            f'{shlex.quote("import sys; print(sys.executable)")})"\n'
+            f"{{ echo '#!/bin/bash'; printf 'PY=%q\\n' \"$PROPOSAL_PY\"; "
+            "cat <<'PROPOSAL_EOF'\n"
+            + _proposal_body(site_flags, ctl)
+            + "PROPOSAL_EOF\n"
+            f'}} > "$CTL/{PROPOSAL_SCRIPT}"\n'
+        )
+        site_exit = f'bash "$CTL/{PROPOSAL_SCRIPT}" || true\n'
+
     cache_setup = ""
     cache_args_part = ""
     storage_prefix = None
-    if cache_dir is not None:
-        storage_prefix = shlex.quote(storage_prefix_path(cache_dir, job_id))
-        objects = shlex.quote(objects_path(cache_dir))
-        index = shlex.quote(str(PurePosixPath(cache_dir) / INDEX_SUBDIR))
-        tier_flags = " ".join(shlex.quote(arg) for arg in tier_args(cache_dir, job_id))
+    if site_tier is not None:
+        storage_prefix = shlex.quote(storage_prefix_path(site_tier, job_id))
+        objects = shlex.quote(objects_path(site_tier))
+        index = shlex.quote(str(PurePosixPath(site_tier) / INDEX_SUBDIR))
+        tier_flags = " ".join(shlex.quote(arg) for arg in tier_args(site_tier, job_id))
         cache_args_part = ' "${CACHE_ARGS[@]}"'
         cache_setup = (
             f'if PYTHONPATH="$ORIG_PYTHONPATH" {pixi_run} python -c '
@@ -195,7 +332,8 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             f"if {pixi_run} python -c {shlex.quote(CAPABILITY_PROBE)} "
             f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
             f"    mkdir -p {objects} {index} {storage_prefix}\n"
-            f"    export {OUTPUT_CACHE_ENV}={shlex.quote(cache_query(cache_host))}\n"
+            f"    export {OUTPUT_CACHE_ENV}="
+            f"{shlex.quote(output_cache_url(store_host))}\n"
             f'    if [ -f "$CTL/{STORE_TOKEN_FILE}" ]; then\n'
             f'        export {TOKEN_ENV}="$(cat "$CTL/{STORE_TOKEN_FILE}")"\n'
             "    fi\n"
@@ -210,6 +348,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     cleanup_lines = "SNAKEMAKE_EXIT=$?\n"
     if storage_prefix is not None:
         cleanup_lines += f"rm -rf {storage_prefix}\n"
+    cleanup_lines += site_exit
     cleanup_lines += heartbeat_kill
     exit_block = f'{cleanup_lines}echo "$SNAKEMAKE_EXIT" > "$CTL/{EXIT_FILE}"\n'
 
@@ -227,7 +366,7 @@ CTL={ctl}
 echo $$ > "$CTL/{PID_FILE}"
 {heartbeat_setup}ORIG_PYTHONPATH="${{PYTHONPATH:-}}"
 export PYTHONPATH="$CTL/{PLUGIN_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"
-{setup_block}{probe_block}{cache_setup}{unlock_line}
+{setup_block}{probe_block}{site_setup}{cache_setup}{unlock_line}
 {snakemake_line} \\
     >> "$CTL/{CONSOLE_LOG}" 2>&1
 {exit_block}"""

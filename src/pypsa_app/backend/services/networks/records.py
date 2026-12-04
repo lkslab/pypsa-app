@@ -90,7 +90,7 @@ def _clear_upload_failure(db: Session, project: Project, path: str) -> bool:
     ):
         return False
     try:
-        workdir_tree.resolve_workdir_file(project, path)
+        workdir_tree.resolve_workdir_file(project, path, fetch=False)
     except DomainError:
         pass
     else:

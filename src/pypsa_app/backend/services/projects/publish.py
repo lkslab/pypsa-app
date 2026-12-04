@@ -33,7 +33,8 @@ from pypsa_app.backend.schemas.store import (
 )
 from pypsa_app.backend.services.runs.live import live_run
 from pypsa_app.backend.services.store import snapshots, uploads
-from pypsa_app.backend.services.store.snapshots import SnapshotConflictError
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workdir import tree
 from pypsa_app.backend.workdir.paths import (
     content_store,
     project_dir,
@@ -41,7 +42,6 @@ from pypsa_app.backend.workdir.paths import (
     store_dir,
     workdir_locks_dir,
 )
-from runner.caching import tier_root
 from runner.plugin.pypsa_app_snapshot import (
     FileRow,
     Header,
@@ -49,11 +49,13 @@ from runner.plugin.pypsa_app_snapshot import (
     Producer,
     PublishResult,
     Snapshot,
-    SnapshotConflict,
     Upload,
+    fetch_blob,
     materialise,
     publish,
 )
+from runner.plugin.pypsa_app_snapshot.walk import load_state, tier_object
+from runner.sitetier import tier_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -64,6 +66,8 @@ if TYPE_CHECKING:
     from pypsa_app.backend.bucket import Bucket
 
 logger = logging.getLogger(__name__)
+
+_LINK_ENTRY = 5  # a walk state entry of a link: inode 0, size, mtime, hash, mode
 
 
 class HubStore:
@@ -109,9 +113,9 @@ class HubStore:
                 db, UploadComplete(hash=hash, size=size, parts=parts)
             )
 
-    def publish(self, header: Header, files: list[FileRow]) -> tuple[int, bool]:
+    def publish(self, header: Header, files: list[FileRow]) -> tuple[int, bool, bool]:
         body = SnapshotPublish(
-            version=header.version,
+            base_version=header.base_version,
             bundle_hash=header.bundle_hash,
             refs_digest=header.refs_digest,
             origin_url=header.origin_url,
@@ -133,13 +137,10 @@ class HubStore:
             ],
         )
         with self._db() as db:
-            try:
-                done = snapshots.publish_snapshot(
-                    db, self._bucket, self._project_id, body
-                )
-            except SnapshotConflictError as exc:
-                raise SnapshotConflict(exc.detail) from exc
-        return done.version, done.written
+            done = snapshots.commit_proposal(
+                db, self._bucket, self._project_id, body, caller_run_id=None
+            )
+        return done.version, done.written, done.merged
 
     def snapshot(self, version: int | None) -> Snapshot | None:
         with self._db() as db:
@@ -150,6 +151,7 @@ class HubStore:
         return Snapshot(
             Header(
                 version=got.version,
+                base_version=got.base_version,
                 bundle_hash=got.bundle_hash,
                 refs_digest=got.refs_digest,
                 origin_url=got.origin_url,
@@ -164,6 +166,27 @@ class HubStore:
     def fetch(self, digest: str, dest: Path) -> None:
         with content_store().open(digest) as src, dest.open("wb") as out:
             shutil.copyfileobj(src, out)
+
+
+def fetch_into_tier(digest: str, size: int | None) -> Path:
+    """Download a blob from the shared store into the hub's tier and return its path."""
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+
+    shared = bucket()
+    if shared is None:
+        msg = "No shared content store is configured"
+        raise NotFoundError(msg)
+    tier = Path(tier_root(str(store_dir())))
+    store = HubStore(new_session, shared, uuid.UUID(int=0))
+    try:
+        fetch_blob(store, tier, digest, size)
+    except FileNotFoundError as e:
+        msg = f"Blob {digest} is not in the store"
+        raise NotFoundError(msg) from e
+    return tier_object(tier, digest)
+
+
+tree.register_tier_fetcher(fetch_into_tier)
 
 
 def request_publish(
@@ -193,6 +216,24 @@ def request_publish(
     jobs.enqueue(
         db, "publish", project_id, group_key=f"project:{project_id}", wake=True
     )
+
+
+def settle_run_version(run_id: uuid.UUID) -> None:
+    """Bring the hub's workdir to the version a delivered proposal wrote and convert
+    the run's networks, so the hub's view and records show the run's files."""
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+    from pypsa_app.backend.services.networks.reconcile import (  # noqa: PLC0415
+        reconcile,
+    )
+
+    with new_session() as db:
+        run = db.get(Run, run_id)
+        if run is None:
+            return
+        project = run.project
+        db.expunge_all()
+    ensure_current(project.id, own_run=run_id)
+    reconcile(project, run=run)
 
 
 def publish_project(
@@ -236,7 +277,7 @@ def publish_project(
                     message_id=None if message_id is None else str(message_id),
                 ),
             )
-            if result.version is not None:
+            if result.version is not None and not result.merged:
                 _write_marker(workdir, result.version)
     else:
         result = PublishResult(None, written=False, uploaded=0)
@@ -258,15 +299,14 @@ def _publish(
 
     store = HubStore(new_session, shared, project_id)
     tier = Path(tier_root(str(store_dir())))
-    try:
-        return publish(
-            workdir, tier, store, base=store.snapshot(None), producer=producer
-        )
-    except SnapshotConflict:
-        logger.info("Snapshot version taken meanwhile, re-reading it")
-        return publish(
-            workdir, tier, store, base=store.snapshot(None), producer=producer
-        )
+    return publish(
+        workdir,
+        tier,
+        store,
+        base=store.snapshot(_marker_version(workdir)),
+        producer=producer,
+        exclude=settings.store_exclude,
+    )
 
 
 _LOCK_NAMESPACE = 0x70797073  # "pyps", the first key of the two-int advisory lock
@@ -320,14 +360,28 @@ def _write_marker(workdir: Path, version: int) -> None:
     tmp.replace(path)
 
 
+def _has_dangling(workdir: Path) -> bool:
+    """Whether the walk state holds a linked row whose blob is not in the hub's tier."""
+    tier = Path(tier_root(str(store_dir())))
+    _written, entries = load_state(workdir)
+    return any(
+        len(entry) == _LINK_ENTRY and not tier_object(tier, entry[3]).exists()
+        for entry in entries.values()
+    )
+
+
 def ensure_current(
     project_id: uuid.UUID,
     *,
     progress: Callable[[int, int], None] | None = None,
     own_run: uuid.UUID | None = None,
+    eager: bool = False,
 ) -> Materialised | None:
     """Bring the workdir to the project's current snapshot when it is cold or stale,
-    else return None."""
+    else return None.
+
+    Linked rows of `store_lazy_min_bytes` or more stay dangling links unless `eager`,
+    which also fills them when the workdir is already current."""
     from pypsa_app.backend.database import new_session  # noqa: PLC0415
 
     shared = bucket()
@@ -343,10 +397,12 @@ def ensure_current(
             return None
         version = project.snapshot_version
         workdir = project_dir(project)
-    if _marker_version(workdir) == version:
+    if _marker_version(workdir) == version and not (eager and _has_dangling(workdir)):
         return None
     with workdir_lock(project_id):
-        done = _materialise_locked(project_id, shared, workdir, progress, own_run)
+        done = _materialise_locked(
+            project_id, shared, workdir, progress, own_run, eager=eager
+        )
     if done is None:
         return None
     logger.info(
@@ -363,6 +419,8 @@ def _materialise_locked(
     workdir: Path,
     progress: Callable[[int, int], None] | None,
     own_run: uuid.UUID | None,
+    *,
+    eager: bool = False,
 ) -> Materialised | None:
     from pypsa_app.backend.database import new_session  # noqa: PLC0415
 
@@ -372,7 +430,9 @@ def _materialise_locked(
             return None
         version = project.snapshot_version
         marker = _marker_version(workdir)
-        if marker is not None and marker >= version:
+        if marker is not None and (
+            marker > version or (marker == version and not eager)
+        ):
             return None
         live = live_run(db, project)
         if live is not None and live.id != own_run:
@@ -388,8 +448,14 @@ def _materialise_locked(
     snap = store.snapshot(version)
     if snap is None:
         return None
+    min_bytes = settings.store_lazy_min_bytes
     return materialise(
-        snap, workdir, Path(tier_root(str(store_dir()))), store, progress=progress
+        snap,
+        workdir,
+        Path(tier_root(str(store_dir()))),
+        store,
+        progress=progress,
+        lazy=None if eager else (lambda row: row.size >= min_bytes),
     )
 
 

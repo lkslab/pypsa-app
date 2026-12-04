@@ -11,6 +11,7 @@ from .client import FileRow, Header, part_hashes, put_part
 from .walk import STATE_DIR, hash_file, walk
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from .client import Snapshot, SnapshotStore
@@ -32,6 +33,7 @@ class PublishResult:
     version: int | None
     written: bool
     uploaded: int
+    merged: bool = False
 
 
 def _key(f: FileRow) -> tuple[object, ...]:
@@ -86,10 +88,11 @@ def publish(
     *,
     base: Snapshot | None,
     producer: Producer,
+    exclude: Sequence[str] = (),
 ) -> PublishResult:
-    """Publish `base.version + 1`, or nothing when the tree equals `base`, raising
-    `SnapshotConflict` if taken."""
-    walked = walk(workdir, tier)
+    """Propose the tree from `base` and let the store merge it, or send nothing when
+    the tree equals `base`."""
+    walked = walk(workdir, tier, exclude=exclude)
     digest = gitbundle.refs_digest(workdir)
     bundle = _bundle(workdir, digest) if digest else None
     files = [FileRow(w.path, w.hash, w.size, w.mtime_ns, w.mode) for w in walked]
@@ -107,9 +110,9 @@ def publish(
         upload_blob(store, digest_, size, source)
         for digest_, (size, source) in sorted(blobs.items())
     )
-    version = 1 if base is None else base.header.version + 1
     header = Header(
-        version=version,
+        version=None,
+        base_version=0 if base is None else base.header.version or 0,
         bundle_hash=bundle[0] if bundle else None,
         refs_digest=digest,
         origin_url=producer.origin_url or gitbundle.origin_url(workdir),
@@ -118,5 +121,5 @@ def publish(
         message_id=producer.message_id,
         cause=producer.cause,
     )
-    published, written = store.publish(header, files)
-    return PublishResult(published, written, uploaded)
+    published, written, merged = store.publish(header, files)
+    return PublishResult(published, written, uploaded, merged)

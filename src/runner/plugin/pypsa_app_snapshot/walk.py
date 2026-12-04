@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .client import FileRow
-from .rules import is_excluded
+from .rules import is_excluded, matches_any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +90,7 @@ def walk(
     tier: Path,
     *,
     hasher: Callable[[Path], str] | None = None,
+    exclude: Sequence[str] = (),
 ) -> list[Walked]:
     """Every file of `workdir` outside the excludes, sorted by path, rehashing only
     what changed since the saved state."""
@@ -105,7 +106,7 @@ def walk(
             children = sorted(it, key=lambda e: e.name)
         for entry in children:
             rel = f"{prefix}{entry.name}"
-            if is_excluded(rel):
+            if is_excluded(rel) or matches_any(rel, exclude):
                 continue
             if entry.is_symlink():
                 row = _link_row(Path(entry.path), rel, objects, known.get(rel))

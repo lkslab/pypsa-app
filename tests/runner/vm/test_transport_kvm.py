@@ -94,7 +94,7 @@ async def _backend(
 ) -> ShellBackend:
     vm_overrides.setdefault("run_cpus", 1)
     vm_overrides.setdefault("run_memory_mib", 1024)
-    # A bind needs its host path to exist, `cache_dir` stays absent for the transport to create.
+    # A bind needs its host path to exist, `site_tier` stays absent for the transport to create.
     pixi_dir = tmp_path / "pixi"
     pixi_dir.mkdir(exist_ok=True)
     (tmp_path / "store").mkdir(exist_ok=True)
@@ -107,7 +107,7 @@ async def _backend(
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
-        cache_dir=str(tmp_path / "cache"),
+        site_tier=str(tmp_path / "cache"),
         pixi=PixiLayout.from_root(str(pixi_dir)),
     )
     assert config.pixi is not None
@@ -637,7 +637,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
     pixi = write_fake_pixi(workdir, sleep=300.0)
     pixi_dir = tmp_path / "pixi"
     pixi_dir.mkdir(exist_ok=True)
-    cache_dir = tmp_path / "cache"
+    site_tier = tmp_path / "cache"
 
     child = subprocess.Popen(  # noqa: ASYNC220 a real, separate OS process
         [
@@ -651,7 +651,7 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
             "--pixi-dir",
             str(pixi_dir),
             "--cache",
-            str(cache_dir),
+            str(site_tier),
             "--job-id",
             JOB_ID,
         ],

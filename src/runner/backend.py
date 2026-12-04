@@ -17,7 +17,6 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from runner import control
-from runner.caching import storage_prefix_path
 from runner.calls.executor import LocalExecutor
 from runner.calls.locks import WorkdirLocks
 from runner.envstore import EnvStore
@@ -29,8 +28,14 @@ from runner.errors import (
 )
 from runner.git import hardened_prefix
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
-from runner.plugin import LOGGER_PACKAGE, STORAGE_PACKAGE, plugin_files
+from runner.plugin import (
+    LOGGER_PACKAGE,
+    SNAPSHOT_PACKAGE,
+    STORAGE_PACKAGE,
+    plugin_files,
+)
 from runner.runstate import Facts, Verdict, decide_state, resolve_reason
+from runner.sitetier import storage_prefix_path
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
 from runner.wrapper import build_wrapper_script
@@ -146,7 +151,12 @@ class ShellBackend:
 
             env = await self.ensure_env(workdir)
 
-            git_sha, git_dirty = await self._probe_git(workdir)
+            # A site-store mirror holds no checkout until the wrapper materialises it.
+            git_sha, git_dirty = (
+                (None, None)
+                if spec.site_store is not None
+                else await self._probe_git(workdir)
+            )
 
             try:
                 snakemake_args = render(
@@ -160,27 +170,31 @@ class ShellBackend:
 
             configfile = await self._stage_configfile(workdir, job_id, spec.configfile)
 
-            await self._transport.write_file(
-                str(control.control_file(workdir, job_id, control.GIT_FILE)),
-                _dump_git(git_sha, dirty=git_dirty),
-            )
+            if git_sha is not None and git_dirty is not None:
+                await self._transport.write_file(
+                    str(control.control_file(workdir, job_id, control.GIT_FILE)),
+                    _dump_git(git_sha, dirty=git_dirty),
+                )
 
-            for package, subdir in (
+            packages = [
                 (LOGGER_PACKAGE, control.PLUGIN_DIR),
                 (STORAGE_PACKAGE, control.STORAGE_PLUGIN_DIR),
-            ):
+            ]
+            if spec.site_store is not None:
+                packages.append((SNAPSHOT_PACKAGE, control.SNAPSHOT_DIR))
+            for package, subdir in packages:
                 for relpath, text in plugin_files(package).items():
                     plugin_path = str(
                         control.control_file(workdir, job_id, f"{subdir}/{relpath}")
                     )
                     await self._transport.write_file(plugin_path, text)
 
-            if spec.cache_token is not None:
+            if spec.store_token is not None:
                 await self._transport.write_file(
                     str(
                         control.control_file(workdir, job_id, control.STORE_TOKEN_FILE)
                     ),
-                    spec.cache_token,
+                    spec.store_token,
                     private=True,
                 )
 
@@ -192,13 +206,14 @@ class ShellBackend:
                 snakemake_args=snakemake_args,
                 job_id=job_id,
                 heartbeat_interval=self._config.heartbeat_interval,
-                cache_dir=(
-                    await target(self._config.cache_dir)
-                    if self._config.cache_dir is not None
+                site_tier=(
+                    await target(self._config.site_tier)
+                    if self._config.site_tier is not None
                     else None
                 ),
                 env_manifest=env.manifest_path if env is not None else None,
-                cache_host=spec.cache_host,
+                store_host=spec.store_host,
+                site_store=spec.site_store,
             )
             await self._transport.write_file(marker, script, executable=True)
 
@@ -404,15 +419,15 @@ class ShellBackend:
     async def _remove_storage_prefix(self, job_id: str) -> None:
         """Best-effort removal of this run's per-job cache storage prefix.
 
-        The wrapper removes `<cache_dir>/storage/<job_id>` itself once
+        The wrapper removes `<site_tier>/storage/<job_id>` itself once
         snakemake exits on its own, but a cancelled or force-killed run never
         reaches that line, leaking the directory forever. `cancel` and
         `delete` call this instead, idempotent and best-effort. A failure
         here must never fail the caller's cancel or delete.
         """
-        if self._config.cache_dir is None:
+        if self._config.site_tier is None:
             return
-        path = storage_prefix_path(self._config.cache_dir, job_id)
+        path = storage_prefix_path(self._config.site_tier, job_id)
         try:
             await self._transport.remove_tree(path)
         except Exception:

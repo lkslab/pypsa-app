@@ -1984,7 +1984,7 @@ export interface paths {
         put?: never;
         /**
          * Post Snapshot
-         * @description Publish the next snapshot of a project.
+         * @description Publish the next snapshot of a project, or merge a site's proposal.
          */
         post: operations["post_snapshot_api_v1_store_projects__project_id__snapshots_post"];
         delete?: never;
@@ -5896,9 +5896,14 @@ export interface components {
         };
         /**
          * SnapshotPublish
-         * @description A snapshot proposed as ``version``, the project's current version plus one.
+         * @description A snapshot request, exactly one of ``version`` and ``base_version``.
+         *
+         *     ``version`` is the exact next version. ``base_version`` is a proposal the hub
+         *     merges by path ownership, 0 meaning from nothing.
          */
         SnapshotPublish: {
+            /** Base Version */
+            base_version?: number | null;
             /** Bundle Hash */
             bundle_hash?: string | null;
             /**
@@ -5919,13 +5924,18 @@ export interface components {
             /** Run Id */
             run_id?: string | null;
             /** Version */
-            version: number;
+            version?: number | null;
         };
         /**
          * SnapshotPublished
          * @description The version now current for the request, ``written`` false for a replay.
          */
         SnapshotPublished: {
+            /**
+             * Merged
+             * @default false
+             */
+            merged: boolean;
             /** Version */
             version: number;
             /** Written */
@@ -5933,6 +5943,8 @@ export interface components {
         };
         /** SnapshotResponse */
         SnapshotResponse: {
+            /** Base Version */
+            base_version: number;
             /** Bundle Hash */
             bundle_hash: string | null;
             /**

@@ -12,10 +12,10 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from runner.caching import SNAKEMAKE_CACHE_DIRNAME, tier_root
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.models import vm_headroom_mib
 from runner.pixi import PixiLayout
+from runner.sitetier import SNAKEMAKE_CACHE_DIRNAME, tier_root
 from runner.vm.host import host_cpu_count, host_memory_mib
 
 _CATEGORY = "Exec host"
@@ -301,7 +301,7 @@ class ExecHostSettings(BaseSettings):
             default_snakemake_args=list(DEFAULT_SNAKEMAKE_ARGS),
             pixi_path=self.pixi_path,
             launch_timeout=self.launch_timeout,
-            cache_dir=tier_root(vm.store_dir)
+            site_tier=tier_root(vm.store_dir)
             if vm.store_dir
             else self.legacy_cache_dir,
             pixi=vm.pixi_layout or PixiLayout.from_root(f"{self.projects_root}/.pixi"),

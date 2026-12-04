@@ -2,26 +2,26 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import subprocess
 import time
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
+from runner.models import SiteStore
 from runner.wrapper import (
     ENV_LINE,
     PLUGIN_MODULE,
     PLUGIN_NAME,
     REASON_LOGGER_UNAVAILABLE,
+    REASON_MATERIALISE_FAILED,
     REASON_PIXI_INSTALL_FAILED,
     build_wrapper_script,
 )
 from tests.support.pixi import write_fake_pixi
 from tests.support.procs import group_alive
 from tests.support.waiting import wait_for
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def test_logger_unavailable_reason_names_the_python_floor() -> None:
@@ -154,7 +154,7 @@ class TestBuildWrapperScript:
         assert reason_at < exit_code_at < exit_at
 
     def test_probe_gates_everything_after_it(self):
-        script = self._build(cache_dir="/data/cache")
+        script = self._build(site_tier="/data/cache")
         gate = script.index("import snakemake_logger_plugin_pypsa_app")
         assert gate < script.index("mkdir -p")
         assert gate < script.index("--unlock")
@@ -233,7 +233,7 @@ class TestBuildWrapperScript:
             snakemake_args=[],
             job_id="job-1",
             heartbeat_interval=1,
-            cache_dir=str(tmp_path / "cache"),
+            site_tier=str(tmp_path / "cache"),
         )
         script_path = control_dir / "run.sh"
         script_path.write_text(script)
@@ -291,12 +291,12 @@ class TestBuildWrapperScript:
         assert "--unlock" not in argv
         assert "--rerun-incomplete" not in argv
 
-    def test_no_cache_flags_or_env_when_cache_dir_unset(self):
+    def test_no_cache_flags_or_env_when_site_tier_unset(self):
         script = self._build()
         assert "--cache" not in script
         assert "SNAKEMAKE_OUTPUT_CACHE" not in script
 
-    def test_no_rm_rf_when_cache_dir_unset(self):
+    def test_no_rm_rf_when_site_tier_unset(self):
         script = self._build()
         assert "rm -rf" not in script
 
@@ -330,7 +330,7 @@ class TestBuildWrapperScriptWithCache:
             "configfile": None,
             "snakemake_args": [],
             "job_id": "job-1",
-            "cache_dir": "/data/cache",
+            "site_tier": "/data/cache",
             "heartbeat_interval": 5,
         }
         kwargs.update(overrides)
@@ -349,7 +349,7 @@ class TestBuildWrapperScriptWithCache:
         assert "output-cache" not in script
 
     def test_exports_the_host_in_the_cache_query(self):
-        script = self._build(cache_host="app.example:8080")
+        script = self._build(store_host="app.example:8080")
         assert "export SNAKEMAKE_OUTPUT_CACHE=pypsa-app://app.example:8080\n" in script
 
     def test_exports_the_token_from_the_control_file_not_argv(self):
@@ -406,13 +406,13 @@ class TestBuildWrapperScriptWithCache:
             'export PYTHONPATH="$CTL/storage-plugin'
         )
 
-    def test_without_cache_dir_there_is_no_storage_plugin_handling(self):
-        script = self._build(cache_dir=None)
+    def test_without_site_tier_there_is_no_storage_plugin_handling(self):
+        script = self._build(site_tier=None)
         assert "storage-plugin" not in script
         assert "CACHE_ARGS" not in script.replace("CACHE_ARGS=()", "")
 
-    def test_cache_dir_with_a_space_is_quoted_everywhere_it_appears(self):
-        script = self._build(cache_dir="/data/with space/cache")
+    def test_site_tier_with_a_space_is_quoted_everywhere_it_appears(self):
+        script = self._build(site_tier="/data/with space/cache")
         assert (
             "mkdir -p '/data/with space/cache/objects' "
             "'/data/with space/cache/index' "
@@ -422,7 +422,7 @@ class TestBuildWrapperScriptWithCache:
         assert "--storage-pypsa-app-root '/data/with space/cache'" in script
 
     def test_cache_root_flag_carries_the_quoted_objects_path(self):
-        script = self._build(cache_dir="/data/with space/cache")
+        script = self._build(site_tier="/data/with space/cache")
         assert (
             "LOGGER_ARGS+=(--logger-pypsa-app-cache-root "
             "'/data/with space/cache/objects')" in script
@@ -471,7 +471,7 @@ class TestCacheCapabilityRunsThroughBash:
         pixi = write_fake_pixi(
             pixi_home, argv_log=argv_log, cache_capable=cache_capable
         )
-        cache_dir = tmp_path / "cache"
+        site_tier = tmp_path / "cache"
         script_path = control_dir / "run.sh"
         script_path.write_text(
             build_wrapper_script(
@@ -481,7 +481,7 @@ class TestCacheCapabilityRunsThroughBash:
                 snakemake_args=[],
                 job_id="job-1",
                 heartbeat_interval=1,
-                cache_dir=str(cache_dir),
+                site_tier=str(site_tier),
             )
         )
         script_path.chmod(0o755)
@@ -533,18 +533,18 @@ class TestBuildWrapperScriptWithHeartbeat:
         return build_wrapper_script(**kwargs)
 
     @pytest.mark.parametrize(
-        "cache_dir", [None, "/data/cache"], ids=["no-cache", "cache"]
+        "site_tier", [None, "/data/cache"], ids=["no-cache", "cache"]
     )
-    def test_heartbeat_loop_is_always_written(self, cache_dir):
-        script = self._build(cache_dir=cache_dir)
+    def test_heartbeat_loop_is_always_written(self, site_tier):
+        script = self._build(site_tier=site_tier)
         assert "HEARTBEAT_PID=$!" in script
         assert script.index("HEARTBEAT_PID=$!") < script.index("snakemake")
 
     @pytest.mark.parametrize(
-        "cache_dir", [None, "/data/cache"], ids=["no-cache", "cache"]
+        "site_tier", [None, "/data/cache"], ids=["no-cache", "cache"]
     )
-    def test_loop_killed_before_the_exit_file_with_and_without_cache(self, cache_dir):
-        script = self._build(cache_dir=cache_dir)
+    def test_loop_killed_before_the_exit_file_with_and_without_cache(self, site_tier):
+        script = self._build(site_tier=site_tier)
         assert script.index("SNAKEMAKE_EXIT=$?") < script.rindex(
             'kill "$HEARTBEAT_PID"'
         )
@@ -614,7 +614,7 @@ class TestBuildWrapperScriptWithHeartbeat:
         )
 
     def test_combined_with_cache_kills_after_the_rm(self):
-        script = self._build(cache_dir="/data/cache")
+        script = self._build(site_tier="/data/cache")
         rm_index = script.index("rm -rf /data/cache/storage/job-1")
         kill_index = script.rindex('kill "$HEARTBEAT_PID"')
         exit_index = script.rindex('> "$CTL/exitcode"')
@@ -787,3 +787,87 @@ class TestEnvManifest:
     def test_no_setup_function_anywhere(self):
         assert "pypsa_app_setup" not in self._build()
         assert "pypsa_app_setup" not in self._build(env_manifest="/m/pixi.toml")
+
+
+GOLDEN = Path(__file__).parent / "golden"
+SITE_KWARGS = {
+    "pixi_path": "/opt/pixi",
+    "control_dir": "/work/p/.pypsa-app/runs/job-1",
+    "configfile": "cfg.yaml",
+    "snakemake_args": ["--cores", "2"],
+    "job_id": "job-1",
+    "heartbeat_interval": 5,
+}
+
+
+class TestSiteStepScript:
+    def _site(self, **overrides):
+        kwargs = {
+            **SITE_KWARGS,
+            "site_tier": "/tier",
+            "store_host": "h:1",
+            "site_store": SiteStore(
+                project_id="proj", exclude=["tmp/*"], lazy=["big/*", "raw/*"]
+            ),
+        }
+        kwargs.update(overrides)
+        return build_wrapper_script(**kwargs)
+
+    def test_without_a_site_store_the_script_is_unchanged(self):
+        with_tier = build_wrapper_script(
+            **SITE_KWARGS, site_tier="/tier", store_host="h:1"
+        )
+        bare = build_wrapper_script(**SITE_KWARGS)
+        assert with_tier == (GOLDEN / "wrapper_no_site_store.sh").read_text()
+        assert bare == (GOLDEN / "wrapper_no_site_store_no_tier.sh").read_text()
+
+    def test_materialises_between_the_probe_and_snakemake(self):
+        script = self._site()
+        probe = script.index(f"import {PLUGIN_MODULE}")
+        materialise = script.index("pypsa_app_snapshot materialise")
+        snakemake = script.index("snakemake --unlock")
+        assert probe < materialise < snakemake
+        line = script.splitlines()[
+            next(
+                i
+                for i, ln in enumerate(script.splitlines())
+                if "pypsa_app_snapshot materialise" in ln
+            )
+        ]
+        assert 'PYTHONPATH="$CTL/snapshot"' in line
+        assert "--workdir /work/p" in line
+        assert "--tier /tier" in line
+        assert "--host h:1" in line
+        assert '--token-file "$CTL/store-token"' in line
+        assert "--project proj" in line
+        assert "--lazy 'big/*' --lazy 'raw/*'" in line
+
+    def test_a_failed_materialise_writes_its_reason_and_exits(self):
+        script = self._site()
+        assert shlex.quote(REASON_MATERIALISE_FAILED) in script
+        block = script[script.index("pypsa_app_snapshot materialise") :]
+        block = block[: block.index("fi\n")]
+        assert '> "$CTL/reason"' in block
+        assert 'echo 1 > "$CTL/exitcode"' in block
+        assert "exit 1" in block
+
+    def test_proposal_runs_after_snakemake_and_exitcode_stays_last(self):
+        script = self._site()
+        snakemake = script.index("--rerun-incomplete")
+        proposal = script.index('bash "$CTL/proposal.sh" || true')
+        heartbeat_kill = script.rindex('kill "$HEARTBEAT_PID"')
+        exitcode = script.rindex('echo "$SNAKEMAKE_EXIT" > "$CTL/exitcode"')
+        assert snakemake < proposal < heartbeat_kill < exitcode
+        assert script.rstrip().endswith('> "$CTL/exitcode"')
+
+    def test_the_proposal_script_holds_the_resolved_interpreter_and_the_arguments(self):
+        script = self._site()
+        assert "sys.executable" in script
+        assert "$CTL/proposal.sh" in script
+        assert "propose" in script
+        assert "deliver" in script
+        assert "timeout 900" in script
+        assert "--exclude 'tmp/*'" in script
+        assert "--run-id job-1" in script
+        assert "delivered.json" in script
+        assert "proposal.json" in script

@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
@@ -89,9 +89,14 @@ class SnapshotFile(BaseModel):
 
 
 class SnapshotPublish(BaseModel):
-    """A snapshot proposed as ``version``, the project's current version plus one."""
+    """A snapshot request, exactly one of ``version`` and ``base_version``.
 
-    version: int = Field(ge=1)
+    ``version`` is the exact next version. ``base_version`` is a proposal the hub
+    merges by path ownership, 0 meaning from nothing.
+    """
+
+    version: int | None = Field(None, ge=1)
+    base_version: int | None = Field(None, ge=0)
     bundle_hash: Digest | None = None
     refs_digest: Digest | None = None
     origin_url: str | None = None
@@ -101,12 +106,20 @@ class SnapshotPublish(BaseModel):
     cause: SnapshotCauseName
     files: list[SnapshotFile]
 
+    @model_validator(mode="after")
+    def _one_of_version_and_base(self) -> Self:
+        if (self.version is None) == (self.base_version is None):
+            msg = "send exactly one of version and base_version"
+            raise ValueError(msg)
+        return self
+
 
 class SnapshotPublished(BaseModel):
     """The version now current for the request, ``written`` false for a replay."""
 
     version: int
     written: bool
+    merged: bool = False
 
 
 class SnapshotResponse(BaseModel):
@@ -116,6 +129,7 @@ class SnapshotResponse(BaseModel):
     refs_digest: str | None
     origin_url: str | None
     pinned_ref: str | None
+    base_version: int
     run_id: uuid.UUID | None
     message_id: uuid.UUID | None
     cause: SnapshotCauseName

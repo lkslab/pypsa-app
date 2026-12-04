@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from runner.events import serialize
@@ -28,6 +29,8 @@ def write_fake_pixi(
     ready_after: int = 0,
     cache_capable: bool = True,
     echo_env: Sequence[str] = (),
+    snapshot_python: str | None = None,
+    writes: dict[str, str] | None = None,
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
@@ -57,6 +60,11 @@ def write_fake_pixi(
     `exit_code`. When `argv_log` is given, it also writes one line per
     argument it received, followed by a final
     `SNAKEMAKE_OUTPUT_CACHE=<value or empty>` line, to that path.
+    With `snapshot_python`, `run python -m pypsa_app_snapshot ...` runs that real
+    interpreter and `run python -c "...sys.executable..."` prints it, so the
+    wrapper's site step works for real.
+    `writes` maps workdir-relative paths to text the main snakemake invocation
+    writes into the current directory, as a rule's outputs.
     `pixi --version` prints `pixi <version>`. `pixi install ...` logs its argv
     (one line, space-joined) to `argv_log` when given, followed by
     `PIXI_CACHE_DIR=<value>` and `INSTALL_PWD=<cwd>` lines when the cache
@@ -90,6 +98,22 @@ if [ -n "$manifest" ]; then
     echo "SNAKEMAKE_OUTPUT_CACHE=${{SNAKEMAKE_OUTPUT_CACHE:-}}" >> {shlex.quote(str(argv_log))}{log_env}"""
         if argv_log is not None
         else ":"
+    )
+    snapshot_branch = (
+        f"""case "$*" in
+        *sys.executable*) echo {shlex.quote(snapshot_python)}; exit 0 ;;
+        "-m pypsa_app_snapshot"*) exec {shlex.quote(snapshot_python)} "$@" ;;
+    esac"""
+        if snapshot_python is not None
+        else ":"
+    )
+    write_files = (
+        "\n".join(
+            f"mkdir -p {shlex.quote(str(PurePosixPath(rel).parent))} && "
+            f"printf %s {shlex.quote(text)} > {shlex.quote(rel)}"
+            for rel, text in (writes or {}).items()
+        )
+        or ":"
     )
     echo_python_stderr = (
         f"echo {shlex.quote(python_stderr)} >&2" if python_stderr is not None else ":"
@@ -138,6 +162,7 @@ cmd="$2"
 if [ "$cmd" = "python" ]; then
     shift 2
     {log_argv}
+    {snapshot_branch}
     if [ "$no_install" = 1 ]; then
         case "$*" in
             *cache_storage_provider*) exit {0 if cache_capable else 1} ;;
@@ -173,6 +198,7 @@ if [ "$cmd" = "snakemake" ]; then
         esac
     done
 {echo_lines}
+{write_files}
     if [ -n "$events_path" ]; then
 {echo_events}
     fi

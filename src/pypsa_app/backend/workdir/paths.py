@@ -18,9 +18,9 @@ from pypsa_app.backend.workdir.record import (
     SUPPORTED_SOURCE_SUFFIXES,
     is_record_dir,
 )
-from runner.caching import SNAKEMAKE_CACHE_DIRNAME, tier_root
 from runner.contentstore import DirectoryStore, Store
 from runner.control import APP_DIR
+from runner.sitetier import SNAKEMAKE_CACHE_DIRNAME, tier_root
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project

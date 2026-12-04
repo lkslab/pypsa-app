@@ -95,4 +95,10 @@ mkdir -p /sys/fs/cgroup/system.slice
 # creates it from a tmpfiles.d rule that a container's init never runs.
 mkdir -p /run/sshd
 
+# The hub's store host is its BASE_URL host, `localhost:<port>` on this stack,
+# and the site step speaks plain http only to a loopback host. Forward that
+# port to the api service so the cluster reaches the hub the way a host-side
+# client does. Garage needs no forward: its presigned URLs name `garage`.
+socat "TCP-LISTEN:${APP_PORT:-8000},bind=127.0.0.1,fork,reuseaddr" TCP:api:8000 &
+
 exec /usr/sbin/sshd -D -e

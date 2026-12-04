@@ -3,9 +3,10 @@
 These drive the `slurm` compute backend (the `slurm` service of
 `compose/compose.slurm.yaml`, run with `STACK=slurm make test-integration`)
 rather than `local`, so a green run here proves the whole slurm-ssh chain:
-the workdir push over rsync, `sbatch` submission through the executor
-plugin, remote console/event tailing back over ssh, and `collect` pulling
-results home, including after a cancel.
+the materialise step before the run, `sbatch` submission through the executor
+plugin, remote console/event tailing back over ssh, and the proposal the
+cluster delivers to the hub's bucket, including after a cancel. The fixture
+reaches the api and Garage by their compose service names.
 """
 
 import re
@@ -58,6 +59,32 @@ def _mirror(project: dict[str, Any]) -> str:
     return found[0]
 
 
+def _current_snapshot(api: httpx.Client, project: dict[str, Any]) -> dict[str, Any]:
+    """The project's current snapshot as the store API answers it."""
+    response = api.get(f"/api/v1/store/projects/{project['id']}/snapshots/current")
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
+def _wait_snapshot_of_run(
+    api: httpx.Client, project: dict[str, Any], run_id: str
+) -> dict[str, Any]:
+    """The current snapshot once it names `run_id`, with `cause: run`."""
+
+    def landed() -> dict[str, Any] | None:
+        snapshot = _current_snapshot(api, project)
+        return snapshot if snapshot["run_id"] == run_id else None
+
+    snapshot = wait_for(
+        landed,
+        timeout=120.0,
+        interval=POLL_INTERVAL,
+        message=lambda: f"no current snapshot names run {run_id}",
+    )
+    assert snapshot["cause"] == "run", snapshot
+    return snapshot
+
+
 def _environment_line(log: str) -> str:
     """The run's `[pypsa-app] environment <remote_root>/envs/<hash>` line."""
     found = _ENV_LINE_RE.search(log)
@@ -83,14 +110,22 @@ def test_round_trip_and_rerun_are_both_clean(
     ensure_workflow(api, project)
     run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
-    assert status == "COMPLETED", status
+    if status != "COMPLETED":
+        got = api.get(f"/api/v1/runs/{run['id']}").json()
+        log = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
+        pytest.fail(f"{status}: {got.get('status_reason')}\n{log.text[-3000:]}")
 
     finished = api.get(f"/api/v1/runs/{run['id']}")
     assert finished.status_code == 200, finished.text
     body = finished.json()
 
-    assert body["pull"] == ["/results/**", "/logs/**"], body
-    assert body["keep"] == ["/benchmarks/", "/.snakemake/"], body
+    assert body["published"] is True, body
+
+    # The cluster proposed the run's tree itself, so the hub's current version
+    # carries the run id, and its rows include the run's outputs.
+    snapshot = _wait_snapshot_of_run(api, project, run["id"])
+    snapshot_paths = {f["path"] for f in snapshot["files"]}
+    assert "results/output.txt" in snapshot_paths, sorted(snapshot_paths)[:50]
 
     first_logs = api.get(f"/api/v1/runs/{run['id']}/logs", params={"format": "text"})
     assert first_logs.status_code == 200, first_logs.text
@@ -109,14 +144,11 @@ def test_round_trip_and_rerun_are_both_clean(
     assert "results/output.txt" in paths, paths
     assert "results/samples" in paths, paths
 
-    # The narrowed pull brought results and logs back but not the generated
-    # benchmarks tree, which stays on the cluster.
     root_listing = api.get(f"/api/v1/projects/{project['id']}/workdir")
     assert root_listing.status_code == 200, root_listing.text
     root_paths = [entry["path"] for entry in root_listing.json()["entries"]]
     assert "results" in root_paths, root_paths
     assert "logs" in root_paths, root_paths
-    assert "benchmarks" not in root_paths, root_paths
 
     # The listing is one level deep, so the samples themselves need their own
     # directory's listing rather than turning up under "results" directly.
@@ -135,6 +167,16 @@ def test_round_trip_and_rerun_are_both_clean(
     )
     assert content.status_code == 200, content.text
     assert "fixture workflow ok" in content.text, content.text
+
+    # Opening a result file through the API returns its bytes, fetched from the
+    # bucket when the hub holds the row lazily.
+    raw = api.get(f"/api/v1/projects/{project['id']}/workdir/results/output.txt")
+    assert raw.status_code == 200, raw.text
+    assert b"fixture workflow ok" in raw.content, raw.content[:200]
+
+    # The run's console shows the site step, and it never collected.
+    assert "materialise" in first_logs.text, first_logs.text[-2000:]
+    assert "deliver" in first_logs.text, first_logs.text[-2000:]
 
     # Two per_sample jobs COMPLETED proves the backend's per-job events
     # reached run_jobs over the remote console/event tail, not only the run's
@@ -186,10 +228,10 @@ def test_a_second_project_of_the_same_workflow_shares_the_environment(
         api.delete(f"/api/v1/projects/{second_project['id']}")
 
 
-def test_failed_job_carries_the_rule_log_tail_from_the_mirror(
+def test_failed_job_carries_the_rule_log_tail_from_the_cluster(
     api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
 ) -> None:
-    """A failed shell rule's row holds the log tail read off the cluster mirror."""
+    """A failed shell rule's row holds the log tail read off the cluster."""
     ensure_workflow(api, project)
     run = submit_run(api, project, slurm_backend_id, "config/fail.yaml")
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
@@ -223,20 +265,19 @@ def test_missing_profile_fails_the_run_naming_the_path(
     assert reason.startswith("Snakemake profile 'missing' not found"), body
 
 
-def test_cancel_with_partial_pull_leaves_no_stale_controller(
+def test_cancel_proposes_the_partial_outputs(
     api: httpx.Client, project: dict[str, Any], slurm_backend_id: str
 ) -> None:
-    """Cancelling mid-sleep still pulls back what finished, and a later run stays clean.
+    """Cancelling mid-sleep still proposes what finished, and a later run stays clean.
 
     `config/slow.yaml` selects `slow_step`, which sleeps 600s once
     `results/output.txt` is already built, alongside the workflow's other
     default targets (samples, shared). Cancelling once `write_output` has
-    completed remotely, then finding `results/output.txt` in the workdir
-    afterwards, proves finalize's `collect` still runs its partial pull after
-    a cancellation rather than skipping it. A fresh run on the same project
-    afterwards proves the slurm-ssh backend tore down its controller and Slurm
-    jobs: a surviving controller would trip create's live-sibling 409 and that
-    run would fail instead of completing.
+    completed remotely, then finding `results/output.txt` in the run's snapshot
+    afterwards, proves the cluster's proposal still runs after a cancellation.
+    A fresh run on the same project afterwards proves the slurm-ssh backend tore
+    down its controller and Slurm jobs: a surviving controller would trip
+    create's live-sibling 409 and that run would fail instead of completing.
     """
     ensure_workflow(api, project)
     run = submit_run(api, project, slurm_backend_id, "config/slow.yaml")
@@ -256,9 +297,9 @@ def test_cancel_with_partial_pull_leaves_no_stale_controller(
 
         # `slow_step`'s 600s sleep guarantees a healthy run is never terminal
         # this early, so a terminal status here means the run itself died
-        # (a broken pixi env, a push failure, sbatch refusing the job) before
-        # write_output finished. Failing fast on that surfaces the real cause
-        # instead of burning the whole RUN_TIMEOUT to report "<never fetched>".
+        # (a broken pixi env, a materialise failure, sbatch refusing the job)
+        # before write_output finished. Failing fast on that surfaces the real
+        # cause instead of burning the whole RUN_TIMEOUT to report "<never fetched>".
         current = api.get(f"/api/v1/runs/{run['id']}")
         assert current.status_code == 200, current.text
         current_body = current.json()
@@ -281,30 +322,12 @@ def test_cancel_with_partial_pull_leaves_no_stale_controller(
     status = poll_run(api, run["id"], until=TERMINAL, timeout=120.0)
     assert status == "CANCELLED", status
 
-    # Right after cancel, `results/` itself may not exist yet: collect's
-    # partial pull runs as part of finalize, which the cancel only requests,
-    # so a 404 here means "not pulled back yet", not a real absence.
-    def pulled_back() -> list[str] | None:
-        listing = api.get(
-            f"/api/v1/projects/{project['id']}/workdir", params={"path": "results"}
-        )
-        if listing.status_code == 200:
-            paths = [entry["path"] for entry in listing.json()["entries"]]
-            return paths if "results/output.txt" in paths else None
-        if listing.status_code != 404:
-            pytest.fail(
-                f"GET workdir?path=results answered {listing.status_code}: "
-                f"{listing.text[:500]}"
-            )
-        return None
-
-    paths = wait_for(
-        pulled_back,
-        timeout=120.0,
-        interval=POLL_INTERVAL,
-        message="results/output.txt never appeared after cancel",
-    )
-    assert "results/slow.txt" not in paths, paths
+    # The proposal runs as part of finalize, which the cancel only requests, so
+    # the run's snapshot may land a moment after the terminal status.
+    snapshot = _wait_snapshot_of_run(api, project, run["id"])
+    paths = {f["path"] for f in snapshot["files"]}
+    assert "results/output.txt" in paths, sorted(paths)[:50]
+    assert "results/slow.txt" not in paths, sorted(paths)[:50]
 
     third_run = submit_run(api, project, slurm_backend_id, "config/config.yaml")
     third_status = poll_run(api, third_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
