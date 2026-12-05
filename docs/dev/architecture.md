@@ -280,6 +280,7 @@ Queries, commits and refusals belong to a service; a route returns what one serv
 - `boards.py`: A project's boards: read, add a figure, reorder, hide a figure, restore a slot.
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
+- `me.py`: The current user's wallet and usage.
 - `models.py`: The model registry: the registered models and their card metadata.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency; the owner gate sits in each service.
 - `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
@@ -302,6 +303,7 @@ Combines per-resource sub-routers into a single `router` that `main.py` mounts u
 - `projects.py`: Admin project listing (bypasses project-membership rules).
 - `runs.py`: Admin run management routes (bypasses project-membership rules).
 - `sessions.py`: Admin assistant-session management routes, bypassing session privacy.
+- `usage.py`: Admin usage over all users.
 - `users.py`: Admin user management routes.
 
 ### src/pypsa_app/backend/api/routes/agent
@@ -399,6 +401,7 @@ Pydantic schemas for API request/response models.
 - `store.py`: Request and response bodies of the shared store API.
 - `study.py`: The study's wire shapes: the verdict family, specs entries and the bundle contract.
 - `turn.py`: Turn shapes the turn input carries in process, not a wire request.
+- `usage.py`: Usage response schemas, money in integer micro-units of positive spend.
 - `version.py`: Version response schemas
 - `wallets.py`: Wallet schemas. Money is integer micro-units of the billing currency.
 
@@ -573,6 +576,8 @@ Usage metering, the ledger, its queries and the unit prices.
 - `ledger.py`: Writing and reading the usage ledger.
 - `llm.py`: The LLM meter, an HTTP transport under the model that writes one ledger row per chat completion request, and adds its tokens to the turn's message row.
 - `prices.py`: Unit prices from the billing settings, in micro-units of the billing currency.
+- `queries.py`: Month, source and user queries over the ledger.
+- `views.py`: Assemble the usage API responses from the ledger queries.
 - `wallets.py`: Wallets, monthly top-ups and the budget gate over the ledger balance.
 
 ### src/pypsa_app/backend/services/networks

@@ -40,7 +40,9 @@ from pypsa_app.backend.schemas.common import (
 )
 from pypsa_app.backend.services.access.audit import audit_backend_event
 from pypsa_app.backend.services.access.policy import is_admin
+from pypsa_app.backend.services.metering import balances
 from pypsa_app.backend.services.runs.access import backend_response
+from pypsa_app.backend.settings import current
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +86,14 @@ def list_users_page(db: Session, filters: FilteredListParams) -> UserListRespons
         allowed_sort_fields={"created_at", "username", "email", "last_login", "role"},
     )
     users = db.scalars(users_query).all()
+    held = balances(db, [u.id for u in users]) if current().billing_enabled else None
+    data = [user_response(u) for u in users]
+    if held is not None:
+        for item in data:
+            item.balance = held.get(item.id, 0)
 
     return UserListResponse(
-        data=[user_response(u) for u in users],
+        data=data,
         meta=ListMeta.model_validate(list_meta(total, filters, len(users))),
     )
 

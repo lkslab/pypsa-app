@@ -35,6 +35,8 @@ class UserResponse(UserPublicResponse):
     status: str
     created_at: datetime
     last_login: datetime | None = None
+    # Set on the admin list when billing gating is on.
+    balance: int | None = None
 
 
 class UserListResponse(BaseModel):

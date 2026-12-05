@@ -1,5 +1,7 @@
-"""The database module: health probe, the DB clock, SKIP LOCKED and advisory locks."""
+"""The database module: health probe, the DB clock, SKIP LOCKED, advisory locks and
+the SQLite write lock."""
 
+import sqlite3
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -13,6 +15,7 @@ from pypsa_app.backend import database
 from pypsa_app.backend.database import (
     DatabaseProbe,
     SweepLock,
+    begin_write,
     check_database,
     db_now,
     for_update_skip_locked,
@@ -119,6 +122,35 @@ def test_advisory_lock_excludes_until_commit(engine_db) -> None:
         a.commit()
         assert try_advisory_xact_lock(b, SweepLock.REAPER)
         b.commit()
+
+
+def test_begin_write_keeps_a_read_then_write_transaction_from_a_racing_writer(
+    engine_db,
+) -> None:
+    if engine_db.get_bind().dialect.name != "sqlite":
+        pytest.skip("only SQLite takes the write lock itself")
+    engine_db.execute(text("CREATE TABLE scratch (v INTEGER)"))
+    engine_db.commit()
+    path = engine_db.get_bind().url.database
+    with new_session() as db, sqlite3.connect(path, timeout=0) as other:
+        begin_write(db)
+        # A savepoint that only reads, as the turn sink's publish request does.
+        with db.begin_nested():
+            db.execute(text("SELECT count(*) FROM scratch")).scalar_one()
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.execute("INSERT INTO scratch VALUES (2)")
+        db.execute(text("INSERT INTO scratch VALUES (1)"))
+        db.commit()
+    assert engine_db.execute(text("SELECT v FROM scratch")).scalars().all() == [1]
+
+
+def test_begin_write_refuses_a_session_with_a_transaction_begun(engine_db) -> None:
+    if engine_db.get_bind().dialect.name != "sqlite":
+        pytest.skip("only SQLite takes the write lock itself")
+    engine_db.execute(select(1))
+    with pytest.raises(RuntimeError, match="no transaction begun"):
+        begin_write(engine_db)
+    engine_db.rollback()
 
 
 def test_db_engine_is_the_process_engine(db_engine) -> None:

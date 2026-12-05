@@ -51,6 +51,7 @@ const RUN: RunSummary = {
   has_config_snapshot: false,
   cancelling: false,
   monitored: false,
+  cost: { amount: 0, currency: "EUR", unpriced: [] },
 }
 
 let fetchStub: FetchStub

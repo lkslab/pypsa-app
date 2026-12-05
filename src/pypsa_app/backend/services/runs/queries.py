@@ -50,13 +50,14 @@ from pypsa_app.backend.schemas.run import (
     RunSummary,
     RunWork,
 )
+from pypsa_app.backend.services import metering
 from pypsa_app.backend.services.access.policy import (
     Access,
     effective_role,
     resolved_role,
     visible_projects_clause,
 )
-from pypsa_app.backend.services.metering import run_cost
+from pypsa_app.backend.services.metering import Cost, run_cost
 from pypsa_app.backend.services.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.services.runs import record
 from pypsa_app.backend.services.runs.callback import redacted_callback_url
@@ -117,11 +118,15 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
     }
 
 
-def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSummary:
+def run_summary(
+    run: Run, access: Access, cost: Cost, *, monitored: bool = False
+) -> RunSummary:
     """A run's list-row response. Never touches ``run.jobs``,
     so listing a run with many job rows costs no more than one without."""
     return RunSummary(
-        **_run_summary_fields(run, resolved_role(access)), monitored=monitored
+        **_run_summary_fields(run, resolved_role(access)),
+        monitored=monitored,
+        cost=CostBlock.model_validate(asdict(cost)),
     )
 
 
@@ -268,6 +273,7 @@ def _list_runs(
     )
     runs = db.scalars(runs_query).all()
     armed = armed_subject_ids(db, user=user, subject_ids=[r.id for r in runs])
+    costs = metering.run_costs(db, [r.id for r in runs])
 
     return RunListResponse(
         data=[
@@ -276,6 +282,7 @@ def _list_runs(
                 effective_role(
                     user, r.project, instance_visible_enabled=visible_enabled
                 ),
+                costs[r.id],
                 monitored=r.id in armed,
             )
             for r in runs

@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.models import (
     AgentSession,
     ComputeBackendRow,
+    LedgerEntry,
+    LedgerKind,
+    Meter,
     MonitorKind,
     Project,
     ProjectRole,
@@ -30,6 +33,7 @@ from tests.backend.api.routes.runs.helpers import (
     add_run,
     captured_statements,
 )
+from tests.support.settings import settings_override
 from tests.support.study import study_of
 from tests.support.users import (
     add_member,
@@ -71,6 +75,40 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
     assert "owner" not in body
     assert body["backend"]["name"] == "local"
     assert "networks" not in body
+
+
+def _spend(db: Session, run: Run, amount: int) -> None:
+    user = add_user(db)
+    db.add(
+        LedgerEntry(
+            user_id=user.id,
+            project_id=run.project_id,
+            kind=LedgerKind.USAGE,
+            meter=Meter.EXEC,
+            amount=-amount,
+            quantity=1,
+            source_kind="run",
+            source_id=str(run.id),
+        )
+    )
+    db.commit()
+
+
+def test_run_cost_on_detail_and_list(app: FastAPI, db: Session) -> None:
+    settings_override(billing_exec_cpu_hour_rate=0.5)
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    free = add_run(db, project)
+    _spend(db, run, 700)
+
+    client = TestClient(app)
+
+    spent = {"amount": 700, "currency": "EUR", "unpriced": []}
+    nothing = {"amount": 0, "currency": "EUR", "unpriced": []}
+    assert client.get(f"/runs/{run.id}").json()["cost"] == spent
+    assert client.get(f"/runs/{free.id}").json()["cost"] == nothing
+    listed = {r["id"]: r["cost"] for r in client.get("/runs/").json()["data"]}
+    assert listed == {str(run.id): spent, str(free.id): nothing}
 
 
 _FINISH = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
