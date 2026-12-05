@@ -120,6 +120,7 @@ const routes = ({ agent = "ready", sessions = [] }: SetupOptions = {}) => {
   })
   http.route(`${nets}/components/Carrier`, {
     columns: [],
+    attributes: {},
     component: "Carrier",
     data: [],
     dtypes: {},

@@ -51,12 +51,14 @@ class SourceSpec(TypedDict):
     always casts `value` to DOUBLE. `time_varying` is whether the manifest declares
     dims for it, `connection` whether it is scoped to a component's connection (a
     port) rather than the component itself, e.g. a `Link`'s `efficiency`. Non-finite
-    defaults (`inf` capacity bounds) pass through as-is.
+    defaults (`inf` capacity bounds) pass through as-is. `description` is the
+    attribute's own description, `None` when the record carries none.
     """
 
     dtype: str
     default: Any
     unit: str | None
+    description: str | None
     time_varying: bool
     connection: bool
 
@@ -352,10 +354,16 @@ class RecordViews:
                     "dtype": "DOUBLE" if varying else _duckdb_type(spec.dtype),
                     "default": grant.default,
                     "unit": grant.unit,
+                    "description": grant.description or None,
                     "time_varying": varying,
                     "connection": connection,
                 }
         return specs
+
+    def component_description(self, component: str) -> str | None:
+        """The record's description of the `component` type, `None` when absent."""
+        type_spec = self._record.schema.types.get(component)
+        return (type_spec.description or None) if type_spec is not None else None
 
     def static_columns(self, component: str) -> dict[str, str]:
         """`component`'s static frame, column name to DuckDB type.

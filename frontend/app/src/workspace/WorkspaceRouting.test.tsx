@@ -100,6 +100,7 @@ beforeEach(() => {
   fetchStub.route("/api/v1/projects/A/networks/map/sources", EMPTY_MAP_SOURCES)
   fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
     columns: [],
+    attributes: {},
     component: "Carrier",
     data: [],
     dtypes: {},

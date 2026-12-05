@@ -212,6 +212,8 @@ defines or exemplifies it.
 - PyPSA identifiers (component class names, attribute names, statistic keys) are shown as PyPSA
   and the record serve them: neither renamed by hand nor sentence-cased. `humanize()` and the
   label maps stay the path for the app's own enums.
+  PyPSA display names and descriptions (statistic names, attribute and component descriptions)
+  come from the API, never from app-side label maps.
 - Plain language at primary surfaces. One clause, no tool names (Snakemake, runner, env vars) in
   page subtitles or empty states.
 - Numbers carry units (kV, MW, EUR) and `tabular-nums`. Dates through `components/date-time.tsx`.

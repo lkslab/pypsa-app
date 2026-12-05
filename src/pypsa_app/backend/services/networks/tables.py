@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Literal
 
 import narwhals as nw
 
-from pypsa_app.backend.schemas.network import ComponentDataResponse
-from pypsa_app.backend.utils.serializers import is_nonfinite_float
+from pypsa_app.backend.schemas.network import ColumnAttribute, ComponentDataResponse
+from pypsa_app.backend.utils.serializers import clean_float, is_nonfinite_float
 from recordstats import open_record, sliced
 
 if TYPE_CHECKING:
@@ -90,6 +90,8 @@ def _component_page(  # noqa: PLR0913
     rows = sliced(frame, offset=offset, limit=limit).collect().rows()
     return ComponentDataResponse(
         component=component,
+        description=reader.component_description(component),
+        attributes=_column_attributes(reader, component, columns),
         columns=columns,
         dtypes={name: _dtype_name(schema[name]) for name in columns},
         index=[str(row[0]) for row in rows],
@@ -101,6 +103,27 @@ def _component_page(  # noqa: PLR0913
         offset=offset,
         limit=limit,
     )
+
+
+def _column_attributes(
+    reader: RecordReader, component: str, columns: list[str]
+) -> dict[str, ColumnAttribute]:
+    """Registry facts for the columns that have any, the rest left out."""
+    specs = reader.attribute_specs(component)
+    outputs = reader.output_specs(component)
+    found: dict[str, ColumnAttribute] = {}
+    for column in columns:
+        if column in specs:
+            spec = specs[column]
+            default = spec["default"]
+            if isinstance(default, int | float) and not isinstance(default, bool):
+                default = clean_float(default)
+            found[column] = ColumnAttribute(
+                unit=spec["unit"], description=spec["description"], default=default
+            )
+        elif column in outputs and outputs[column]["unit"]:
+            found[column] = ColumnAttribute(unit=outputs[column]["unit"])
+    return found
 
 
 def _search_expr(columns: list[str], search: str) -> nw.Expr:

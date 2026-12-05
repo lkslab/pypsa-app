@@ -206,6 +206,9 @@ function ComponentTable({
             ))}
           </SelectContent>
         </Select>
+        {data?.description && (
+          <span className="truncate text-xs text-muted-foreground">{data.description}</span>
+        )}
         <SearchInput
           className="w-56"
           inputClassName="h-8"
@@ -240,26 +243,40 @@ function ComponentTable({
                     name
                   </SortButton>
                 </TableHead>
-                {visibleColumns.map(([col]) => (
-                  <TableHead key={col}>
-                    <Tooltip>
-                      <TooltipTrigger render={<span className="inline-flex" />}>
-                        <SortButton
-                          field={col}
-                          sortBy={sortBy}
-                          sortDir={sortDir}
-                          onSort={toggleSort}
-                          className="font-mono text-xs"
-                        >
-                          {col}
-                        </SortButton>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {columnGroupOf.get(col)} · {data?.dtypes[col]}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TableHead>
-                ))}
+                {visibleColumns.map(([col]) => {
+                  const meta = data?.attributes?.[col]
+                  const unit = meta?.unit
+                  const hasDefault = meta?.default != null && meta.default !== ""
+                  return (
+                    <TableHead key={col}>
+                      <Tooltip>
+                        <TooltipTrigger render={<span className="inline-flex" />}>
+                          <SortButton
+                            field={col}
+                            sortBy={sortBy}
+                            sortDir={sortDir}
+                            onSort={toggleSort}
+                            className="font-mono text-xs"
+                          >
+                            {col}
+                          </SortButton>
+                          {unit && (
+                            <span className="ml-1 text-xs text-muted-foreground">{unit}</span>
+                          )}
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <div className="flex flex-col gap-1">
+                            {meta?.description && <div>{meta.description}</div>}
+                            <div className="whitespace-nowrap">
+                              {columnGroupOf.get(col)} · {data?.dtypes[col]}
+                            </div>
+                            {hasDefault && <div>Default: {String(meta?.default)}</div>}
+                          </div>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TableHead>
+                  )
+                })}
               </TableRow>
             </TableHeader>
             <TableBody>

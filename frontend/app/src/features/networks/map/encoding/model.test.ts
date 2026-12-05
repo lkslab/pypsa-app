@@ -28,6 +28,8 @@ function entry(
     location: "statistic" as const,
     aggregation: null,
     default: null,
+    label: null,
+    description: null,
     ...overrides,
   }
   return component === undefined
@@ -38,7 +40,7 @@ function entry(
 /** A solved catalog, one statistic per group, a Bus attribute, and Line/Link attributes (no Transformer). */
 const sources: MapSourcesResponse = {
   statistics: {
-    bus: [entry({ name: "supply", time_varying: true })],
+    bus: [entry({ name: "supply", label: "Supply", time_varying: true })],
     branch: [entry({ name: "transmission", time_varying: true })],
   },
   attributes: {
@@ -213,10 +215,21 @@ describe("pickerGroups", () => {
     expect(groups.map((g) => g.label)).toEqual(["Statistics", "Line attributes", "Link attributes"])
   })
 
-  it("labels items with the humanized entry name", () => {
+  it("labels items with the display name, falling back to the entry name", () => {
     const groups = pickerGroups(sources, "size")
+    const statistics = groups.find((g) => g.label === "Statistics")
+    expect(statistics?.items.find((i) => i.ref.name === "supply")?.label).toBe("Supply")
     const attributes = groups.find((g) => g.label === "Attributes")
-    expect(attributes?.items.find((i) => i.ref.name === "v_nom")?.label).toBe("V Nom")
+    expect(attributes?.items.find((i) => i.ref.name === "v_nom")?.label).toBe("v_nom")
+  })
+
+  it("carries the attribute description onto the picker item", () => {
+    const described: MapSourcesResponse = {
+      statistics: {},
+      attributes: { Bus: [entry({ name: "v_nom", description: "Nominal voltage" }, "Bus")] },
+    }
+    const item = pickerGroups(described, "size")[0].items[0]
+    expect(item.description).toBe("Nominal voltage")
   })
 
   it("returns no groups for an undefined catalog", () => {
@@ -236,9 +249,10 @@ describe("anyTimeVarying", () => {
 })
 
 describe("channelLabel / channelUnit", () => {
-  it("labels an active resolution with the humanized entry name, and returns null otherwise", () => {
-    const active = resolveChannel(sources, "size", "a:Bus.v_nom")
-    expect(channelLabel(active)).toBe("V Nom")
+  it("labels an active resolution with the display name, and returns null otherwise", () => {
+    const active = resolveChannel(sources, "size", "s:supply")
+    expect(channelLabel(active)).toBe("Supply")
+    expect(channelLabel(resolveChannel(sources, "size", "a:Bus.v_nom"))).toBe("v_nom")
     expect(channelLabel({ state: "off" })).toBeNull()
   })
 

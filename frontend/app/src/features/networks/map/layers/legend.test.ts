@@ -7,7 +7,12 @@ import type { LayerEncoding } from "./scene"
 
 const OFF: ChannelResolution = { state: "off" }
 
-function active(name: string, unit: string | null, signed = false): ChannelResolution {
+function active(
+  name: string,
+  unit: string | null,
+  signed = false,
+  label: string | null = null,
+): ChannelResolution {
   return {
     state: "active",
     ref: { kind: "statistic", name },
@@ -22,6 +27,8 @@ function active(name: string, unit: string | null, signed = false): ChannelResol
       location: "statistic",
       aggregation: null,
       default: null,
+      label,
+      description: null,
     },
   }
 }
@@ -179,8 +186,8 @@ describe("buildLegend colorbars", () => {
   it("draws one bar per colour channel with values, over that channel's own data range", () => {
     const encodingBoth = encodingOf({
       resolutions: {
-        buscolor: active("marginal_price", "currency"),
-        branchcolor: active("capacity_factor", null),
+        buscolor: active("marginal_price", "currency", false, "Marginal price"),
+        branchcolor: active("capacity_factor", null, false, "Capacity factor"),
       },
       busColormap: "plasma",
     })
@@ -192,14 +199,14 @@ describe("buildLegend colorbars", () => {
     )
     expect(colorbars).toEqual([
       {
-        label: "Marginal Price",
+        label: "Marginal price",
         unit: "currency",
         min: 10,
         max: 30,
         gradient: expect.stringContaining("linear-gradient"),
       },
       {
-        label: "Capacity Factor",
+        label: "Capacity factor",
         unit: "",
         min: 2,
         max: 8,
@@ -222,9 +229,9 @@ describe("buildLegend labels", () => {
       inputOf({
         encoding: encodingOf({
           resolutions: {
-            size: active("optimal_capacity", "MW"),
-            width: active("capacity", "MVA"),
-            branchcolor: active("loading", null),
+            size: active("optimal_capacity", "MW", false, "Optimal capacity"),
+            width: active("capacity", "MVA", false, "Capacity"),
+            branchcolor: active("loading", null, false, "Loading"),
             flow: active("transmission", "MWh"),
           },
           splitActive: true,
@@ -232,7 +239,7 @@ describe("buildLegend labels", () => {
       }),
     )
     expect(legend).toMatchObject({
-      title: "Optimal Capacity",
+      title: "Optimal capacity",
       busUnit: "MW",
       branchUnit: "MVA",
       branchLabel: "Capacity",

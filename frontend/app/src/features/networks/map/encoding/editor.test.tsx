@@ -26,6 +26,8 @@ function entry(
     location: "statistic" as const,
     aggregation: null,
     default: null,
+    label: null,
+    description: null,
     ...overrides,
   }
   return component === undefined
@@ -35,7 +37,7 @@ function entry(
 
 const SOURCES: MapSourcesResponse = {
   statistics: {
-    bus: [entry({ name: "optimal_capacity" })],
+    bus: [entry({ name: "optimal_capacity", label: "Optimal capacity" })],
     branch: [entry({ name: "transmission", time_varying: true })],
   },
   attributes: {
@@ -89,9 +91,9 @@ describe("EncodingChips", () => {
         onChannel={vi.fn()}
       />,
     )
-    const chip = screen.getByRole("button", { name: /Size.*Optimal Capacity/ })
+    const chip = screen.getByRole("button", { name: /Size.*Optimal capacity/ })
     // An en dash, not a hyphen.
-    expect(chip.textContent).toBe("Size – Optimal Capacity")
+    expect(chip.textContent).toBe("Size – Optimal capacity")
   })
 
   it("shows an unlabeled chip when the channel is off", () => {
@@ -105,7 +107,7 @@ describe("EncodingChips", () => {
     render(<EncodingChips {...FLOW_ON} sources={SOURCES} resolutions={OFF} onChannel={onChannel} />)
 
     await userEvent.click(screen.getByRole("button", { name: "Size" }))
-    await userEvent.click(await screen.findByRole("option", { name: /V Nom/ }))
+    await userEvent.click(await screen.findByRole("option", { name: /v_nom/ }))
 
     expect(onChannel).toHaveBeenCalledWith("size", {
       kind: "attribute",
@@ -244,7 +246,7 @@ describe("MoreEditor", () => {
     render(<MoreEditor {...moreProps({ onChannel })} />)
     await openMore()
     await userEvent.click(screen.getByRole("button", { name: "Bus color" }))
-    await userEvent.click(await screen.findByRole("option", { name: /Optimal Capacity/ }))
+    await userEvent.click(await screen.findByRole("option", { name: /Optimal capacity/ }))
     expect(onChannel).toHaveBeenCalledWith("buscolor", {
       kind: "statistic",
       name: "optimal_capacity",
@@ -256,7 +258,7 @@ describe("MoreEditor", () => {
     render(<MoreEditor {...moreProps({ onChannel })} />)
     await openMore()
     await userEvent.click(screen.getByRole("button", { name: "Branch color" }))
-    await userEvent.click(await screen.findByRole("option", { name: /Transmission/ }))
+    await userEvent.click(await screen.findByRole("option", { name: /transmission/ }))
     expect(onChannel).toHaveBeenCalledWith("branchcolor", {
       kind: "statistic",
       name: "transmission",
@@ -342,7 +344,7 @@ describe("MoreEditor", () => {
     render(<MoreEditor {...moreProps({ onChannel })} />)
     await openMore()
     await userEvent.click(screen.getByRole("button", { name: "Width" }))
-    await userEvent.click(await screen.findByRole("option", { name: /S Nom/ }))
+    await userEvent.click(await screen.findByRole("option", { name: /s_nom/ }))
     expect(onChannel).toHaveBeenCalledWith("width", {
       kind: "attribute",
       component: "Line",
@@ -397,7 +399,7 @@ describe("useEncoding through the chips", () => {
   it("opens Size on its default with a clean tab", () => {
     renderWithTab()
     expect(screen.getByRole("button", { name: /^Size/ }).textContent).toBe(
-      "Size – Optimal Capacity",
+      "Size – Optimal capacity",
     )
   })
 
