@@ -12,15 +12,17 @@ import threading
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import boto3
 import pandas as pd
 import pypsa
 import pytest
+import redis
 import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
 from moto import mock_aws
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
@@ -38,11 +40,13 @@ from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent.session_log import MemorySessionLog
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.backend.workdir.record import write_network_record
+from tests.support import backends
 from tests.support.agent import EXEC_CONFIG, deps_for, local_exec
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
 from tests.support.fakes.envs import FakeEnvs
 from tests.support.fakes.fakellm import _Handler
 from tests.support.fakes.fakellm_endpoint import FakeEndpoint
+from tests.support.fakes.redis import FakeRedis
 from tests.support.fakes.session_store import FakeSessionStore
 from tests.support.git import mark_checkout
 from tests.support.settings import BUCKET_SETTINGS, settings_override
@@ -65,8 +69,11 @@ __all__ = [
     "make_record",
     "nc_file",
     "nc_workdir_env",
+    "postgres_worker_url",
     "project",
     "project_row",
+    "redis_client",
+    "redis_url",
     "registered_env",
     "routers",
     "sample_network",
@@ -77,24 +84,90 @@ __all__ = [
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _engine_params() -> list:
-    params = [pytest.param("sqlite", id="sqlite")]
-    if os.environ.get("TEST_POSTGRES_URL"):
-        # One shared database, so every postgres leg runs on a single xdist worker.
+def engine_params() -> list:
+    """The database legs, with a skipped postgres param when its backend is off."""
+    current = backends.current()
+    params = []
+    if current.pin != "postgres":
+        params.append(pytest.param("sqlite", id="sqlite"))
+    if current.postgres_url:
+        params.append(pytest.param("postgres", id="postgres"))
+    elif current.pin != "sqlite":
+        reason = current.skipped.get("postgres", "postgres backend is off")
         params.append(
             pytest.param(
-                "postgres", id="postgres", marks=pytest.mark.xdist_group("postgres")
-            )
-        )
-    else:
-        params.append(
-            pytest.param(
-                "postgres",
-                id="postgres",
-                marks=pytest.mark.skip(reason="TEST_POSTGRES_URL not set"),
+                "postgres", id="postgres", marks=pytest.mark.skip(reason=reason)
             )
         )
     return params
+
+
+@pytest.fixture(scope="session")
+def postgres_worker_url() -> Iterator[str]:
+    """URL of this xdist worker's own database on the session's Postgres server.
+
+    Creates `test_<worker id>` (`test_main` without xdist) and drops it at session
+    end. Needs CREATEDB.
+    """
+    server_url = backends.current().postgres_url
+    if not server_url:
+        pytest.skip(
+            backends.current().skipped.get("postgres", "postgres backend is off")
+        )
+    name = f"test_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}"
+    admin = sa.create_engine(server_url, isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as conn:
+            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
+        yield (
+            make_url(server_url)
+            .set(database=name)
+            .render_as_string(hide_password=False)
+        )
+        with admin.connect() as conn:
+            conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    finally:
+        admin.dispose()
+
+
+def _redis_database() -> int:
+    """The redis database of this xdist worker: `gwN` is N+1, `main` is 1."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
+    return int(worker.removeprefix("gw")) + 1 if worker != "main" else 1
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> str:
+    """URL of this xdist worker's own database on the session's real redis.
+
+    Pub/sub ignores the database index, so tests that publish carry
+    `xdist_group("redis")`.
+    """
+    server_url = backends.current().redis_url
+    if not server_url:
+        pytest.skip(backends.current().skipped.get("redis", "redis backend is off"))
+    return urlunsplit(urlsplit(server_url)._replace(path=f"/{_redis_database()}"))
+
+
+@pytest.fixture
+def redis_client(request: pytest.FixtureRequest) -> Iterator[redis.Redis | FakeRedis]:
+    """A real client on the worker's database with `FLUSHDB` around each test.
+
+    A fresh `FakeRedis` when the real leg is off.
+    """
+    if not backends.current().redis_url:
+        yield FakeRedis()
+        return
+    client = redis.Redis.from_url(
+        request.getfixturevalue("redis_url"), decode_responses=True
+    )
+    try:
+        client.flushdb()
+        yield client
+        client.flushdb()
+    finally:
+        client.close()
 
 
 def _seed_admin(session: Session) -> User:
@@ -119,11 +192,16 @@ def routers() -> tuple[tuple[APIRouter, str], ...]:
     return ()
 
 
-def install_engine(leg: str, tmp_path: Path, overrides: dict[str, object]) -> Engine:
+def install_engine(
+    leg: str,
+    tmp_path: Path,
+    overrides: dict[str, object],
+    postgres_url: str | None = None,
+) -> Engine:
     """Install the settings and a clean engine for one database leg.
 
     `leg` is `"sqlite"` or `"postgres"`; a `mode="local"` override skips the
-    postgres leg.
+    postgres leg. The postgres leg needs `postgres_url`, the worker's database.
     """
     overrides = dict(overrides)
     # alembic/env.py reads settings.database_url, so migrations need it too.
@@ -136,7 +214,8 @@ def install_engine(leg: str, tmp_path: Path, overrides: dict[str, object]) -> En
     else:
         if overrides.get("mode") == "local":
             pytest.skip("local mode has no postgres leg")
-        url = os.environ["TEST_POSTGRES_URL"]
+        assert postgres_url, "the postgres leg needs the worker's database URL"
+        url = postgres_url
         rest = {
             key: value
             for key, value in overrides.items()
@@ -156,7 +235,7 @@ def install_engine(leg: str, tmp_path: Path, overrides: dict[str, object]) -> En
     return engine
 
 
-@pytest.fixture(params=_engine_params())
+@pytest.fixture
 def db_engine(
     request: pytest.FixtureRequest,
     tmp_path: Path,
@@ -164,14 +243,15 @@ def db_engine(
 ) -> Iterator[Engine]:
     """Clean SQLAlchemy engine, installed as the process's, over sqlite + postgres.
 
-    A module asking `mode="local"` has no postgres leg. The postgres leg runs in
-    server mode, so a moto bucket stands in for the one it requires.
+    Legs come from `engine_params()` via `pytest_generate_tests`. The postgres leg
+    runs in server mode, so a moto bucket stands in for the one it requires.
     """
     if request.param != "postgres":
         yield install_engine(request.param, tmp_path, settings_overrides)
         return
+    url = request.getfixturevalue("postgres_worker_url")
     with mock_aws():
-        engine = install_engine(request.param, tmp_path, settings_overrides)
+        engine = install_engine(request.param, tmp_path, settings_overrides, url)
         name = BUCKET_SETTINGS["store_bucket_name"]
         boto3.client("s3", region_name="us-east-1").create_bucket(Bucket=name)
         bucket_module.client.install(
@@ -191,10 +271,7 @@ def db_engine(
 def engine_db(db_engine: Engine) -> Iterator[Session]:
     """A session on a freshly migrated database, seeded with the `system` admin.
 
-    Rides `db_engine`, so a test using it parametrises as `[sqlite]`/`[postgres]`
-    and the postgres leg skips without `TEST_POSTGRES_URL`. `new_session()`
-    resolves the same URL, so a second session opened in the test is a real
-    concurrent writer.
+    Runs on each `db_engine` leg. A second `new_session()` is a real concurrent writer.
     """
     run_migrations()
     with new_session() as session:
@@ -228,9 +305,12 @@ def app(engine_db: Session, routers: tuple[tuple[APIRouter, str], ...]) -> FastA
 
 
 @pytest.fixture
-def fake_session_store() -> FakeSessionStore:
-    """Install a fresh fake as the process's session store."""
-    store = FakeSessionStore()
+def fake_session_store(redis_client: redis.Redis | FakeRedis) -> FakeSessionStore:
+    """Install a fresh fake as the process's session store.
+
+    Its `redis_client` is the `redis_client` fixture.
+    """
+    store = FakeSessionStore(redis_client=redis_client)
     session_module.store.install(store)  # type: ignore[arg-type]
     return store
 

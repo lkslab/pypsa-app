@@ -12,6 +12,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from limits.aio.storage import memory as limits_memory
@@ -36,6 +37,52 @@ def _kvm_skip_reason() -> str | None:
     if is_path_like(image) and not Path(image).exists():
         return f"guest test image not found: {image}"
     return None
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Start the session's real backends, or rebuild them from the controller's."""
+    from tests.support import backends
+
+    workerinput = getattr(config, "workerinput", None)
+    if workerinput is None:
+        backends.start()
+    else:
+        backends.install(
+            backends.Backends.from_workerinput(workerinput[backends.workerinput_key()])
+        )
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node: Any) -> None:
+    """Hand the controller's backend set to an xdist worker."""
+    from tests.support import backends
+
+    node.workerinput[backends.workerinput_key()] = backends.current().to_workerinput()
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Stop the containers the controller started."""
+    if not hasattr(config, "workerinput"):
+        from tests.support import backends
+
+        backends.stop()
+
+
+def pytest_terminal_summary(terminalreporter: Any) -> None:
+    """Name the real backends this session skipped, once, on the controller."""
+    from tests.support import backends
+
+    line = backends.summary_line(backends.current())
+    if line is not None:
+        terminalreporter.write_line(line)
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """Give `db_engine` its legs after `pytest_configure` has started the backends."""
+    if "db_engine" in metafunc.fixturenames:
+        from tests.support.worlds import engine_params
+
+        metafunc.parametrize("db_engine", engine_params(), indirect=True)
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:

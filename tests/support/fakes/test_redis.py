@@ -1,20 +1,18 @@
 """`FakeRedis` answers the redis-py subset `SessionStore` and the OIDC flow store
 call the way a real server does.
 
-The case set runs over a `fake` leg and a `real` leg; the real leg needs
-`TEST_REDIS_URL` and skips without it.
+The case set runs over a `fake` leg and a `real` leg.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pytest
-import redis
 
+from tests.support import backends
 from tests.support.fakes.redis import FakeRedis
 
 if TYPE_CHECKING:
@@ -36,16 +34,9 @@ def leg(request: pytest.FixtureRequest) -> Iterator[Leg]:
     if request.param == "fake":
         yield Leg(FakeRedis(), prefix)
         return
-    url = os.environ.get("TEST_REDIS_URL")
-    if not url:
-        pytest.skip("TEST_REDIS_URL is not set")
-    client = redis.Redis.from_url(url, decode_responses=True)
-    try:
-        yield Leg(client, prefix)
-    finally:
-        for key in client.scan_iter(match=f"{prefix}*"):
-            client.delete(key)
-        client.close()
+    if not backends.current().redis_url:
+        pytest.skip(backends.current().skipped.get("redis", "redis backend is off"))
+    yield Leg(request.getfixturevalue("redis_client"), prefix)
 
 
 def test_setex_then_get(leg: Leg) -> None:

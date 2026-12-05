@@ -6,7 +6,6 @@ The multi-network cases repeat one record path, optimistic on the page cache.
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -151,19 +150,16 @@ def test_cache_hit(record_case: tuple[str, Path]) -> None:
     )
 
 
-@pytest.mark.skipif(
-    not os.environ.get("TEST_REDIS_URL"), reason="TEST_REDIS_URL not set"
-)
 @pytest.mark.xdist_group("redis")
 def test_redis_hit(
-    record_case: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
+    record_case: tuple[str, Path], redis_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pypsa_app.backend import cache as cache_module
     from pypsa_app.backend.cache import CacheService
     from tests.support.settings import settings_override
 
     scale, path = record_case
-    settings_override(mode="server", redis_url=os.environ["TEST_REDIS_URL"])
+    settings_override(mode="server", redis_url=redis_url)
     service = CacheService()
     cache_module.service.install(service)
     written: list[str] = []

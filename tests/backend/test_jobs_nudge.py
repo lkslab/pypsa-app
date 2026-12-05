@@ -3,7 +3,6 @@ the session listeners that publish a commit's enqueued kinds."""
 
 import asyncio
 import logging
-import os
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -28,14 +27,9 @@ from tests.support.waiting import async_wait_for
 
 
 def _nudge_params() -> list:
-    redis_mark = (
-        pytest.mark.xdist_group("redis")
-        if os.environ.get("TEST_REDIS_URL")
-        else pytest.mark.skip(reason="TEST_REDIS_URL not set")
-    )
     return [
         pytest.param("memory", id="memory"),
-        pytest.param("redis", id="redis", marks=redis_mark),
+        pytest.param("redis", id="redis", marks=pytest.mark.xdist_group("redis")),
     ]
 
 
@@ -43,13 +37,12 @@ def _nudge_params() -> list:
 async def nudge(request: pytest.FixtureRequest) -> AsyncIterator[JobNudge]:
     """A nudge over the in-memory and Redis implementations, fresh per test.
 
-    The Redis leg skips without `TEST_REDIS_URL`. Its first `wait` starts the
-    subscription, so the fixture waits once before the test publishes; a publish
-    before the subscription exists would reach nobody.
+    The first `wait` starts the subscription, so the fixture waits once before the
+    test publishes.
     """
     instance: JobNudge
     if request.param == "redis":
-        instance = RedisJobNudge(os.environ["TEST_REDIS_URL"])
+        instance = RedisJobNudge(request.getfixturevalue("redis_url"))
         await instance.wait(0.3, JOB_KINDS)
     else:
         instance = MemoryJobNudge()
@@ -211,12 +204,11 @@ async def test_each_channel_keeps_its_own_publish_failure_state(
         await nudge.aclose()
 
 
-@pytest.mark.skipif(not os.environ.get("TEST_REDIS_URL"), reason="needs redis")
 @pytest.mark.xdist_group("redis")
 async def test_a_restored_subscription_logs_once_and_rearms_the_warning(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, redis_url: str
 ) -> None:
-    nudge = RedisJobNudge(os.environ["TEST_REDIS_URL"])
+    nudge = RedisJobNudge(redis_url)
     nudge._listen_failing = True
     caplog.set_level(logging.INFO, logger=jobs_nudge.__name__)
     try:

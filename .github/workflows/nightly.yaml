@@ -10,6 +10,8 @@ permissions:
 
 env:
   UV_LOCKED: "1"
+  # These suites need no database server; skip the session containers.
+  PYPSA_APP_TEST_BACKENDS: sqlite
 
 jobs:
   nightly:

@@ -4,22 +4,57 @@ Four suites, only the first two of which `make check` runs:
 
 | Suite | Where | Needs |
 |---|---|---|
-| Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set, redis when `TEST_REDIS_URL` is set) |
+| Backend unit/in-process | `tests/` | nothing for the sqlite and fake-redis legs; a docker daemon adds real Postgres and redis (see [Real backends](#real-backends)) |
 | Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
 | Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`); sandboxed on a KVM host, `unsafe-process` otherwise |
 | Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
 
-With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; with
-`TEST_REDIS_URL` set, the turn-log contract test also runs against Redis.
+## Real backends
+
+Tests that touch the database run on both dialects (`[sqlite]` and `[postgres]`), and the
+tests that use redis run against a real server when one is available, the in-memory `FakeRedis`
+otherwise. The session starts the servers itself with testcontainers, using the production images
+(`postgres:18-alpine`, `redis:8-alpine`, pinned in `tests/support/backends.py`), once per session
+and shared by every xdist worker.
+
+- **Auto-detect.** With a reachable docker daemon both real legs are on. Without one, and
+  without a pin, they skip and the session prints one summary line naming the skipped legs and the
+  docker error.
+- **Pin.** `PYPSA_APP_TEST_BACKENDS=sqlite|postgres|both` sets the legs explicitly. `sqlite`
+  starts nothing and uses the fake redis; `postgres` and `both` start Postgres and redis.
+  `PYPSA_APP_TEST_REDIS=fake|real` overrides redis alone, for the rare split.
+- **Require.** A pin that names a real leg implies require: if its backend cannot start, the
+  session fails instead of skipping. `PYPSA_APP_TEST_REQUIRE_POSTGRES=1` and
+  `PYPSA_APP_TEST_REQUIRE_REDIS=1` do the same without a pin, as `PYPSA_APP_TEST_REQUIRE_SLURM`
+  and `REQUIRE_KVM_TESTS` do for their suites. CI sets the pin to `both` and both switches.
+- **Overrides.** `TEST_POSTGRES_URL` and `TEST_REDIS_URL` win over everything: no container
+  starts for that backend and the URL is used. Both get per-worker isolation too, so the override
+  Postgres user needs `CREATEDB`, and the override redis needs a database per worker (worker `gwN`
+  uses database `N+1`, so `-n 4` needs at least 5; the default is 16, raise it with
+  `--databases`).
+- **Ryuk.** testcontainers' Ryuk reaper removes the containers even when a worker or the
+  controller crashes. On a docker-out-of-docker runner it cannot mount the socket: set
+  `TESTCONTAINERS_RYUK_DISABLED=true`. On Colima, set
+  `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` so local Ryuk finds the socket.
+- **Per-worker databases.** Each xdist worker creates its own Postgres database on the shared
+  server (named from the worker id) and keeps the per-test schema reset, so Postgres tests need no
+  `xdist_group`. Redis is isolated per worker by database index and `FLUSHDB`, because
+  `SessionStore` and the cache hard-code unprefixed keys. Pub/sub channels ignore the database
+  index, so tests that publish still carry `xdist_group("redis")`.
+- **The fixtures.** `redis_client` yields a real client on the worker's database when the real
+  leg is on and the fake otherwise; `redis_url` is the real URL and skips when the leg is off.
+  The fake keeps its fidelity test, which alone runs both legs.
+
+The compose integration stack is unaffected and keeps `docker compose --wait`.
 
 CI runs in tiers:
 
 | Tier | When | Jobs |
 |---|---|---|
-| PR | every pull request | lint, compose, frontend, pytest (sqlite), kvm, integration (fakellm) |
+| PR | every pull request | lint, compose, frontend, pytest (sqlite and Postgres, real redis), kvm, integration (fakellm) |
 | PR with `ci:full` | a human adds the label, which re-runs the workflow | the PR tier plus integration (kvm) and integration (slurm) |
-| main | every push to main | the PR tier plus pytest (postgres), integration (kvm) and integration (slurm) |
-| nightly | schedule, or manual dispatch | on `ubuntu-latest` under a 330-minute cap: `make test-slow`, then `make test-scale` on `tests/recordstats/test_scale.py`, then `make bench`, each step running even when an earlier one failed; uploads `benchmark-results`. The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
+| main | every push to main | the PR tier plus integration (kvm) and integration (slurm) |
+| nightly | schedule, or manual dispatch | on `ubuntu-latest` under a 330-minute cap: `make test-slow`, then `make test-scale` on `tests/recordstats/test_scale.py`, then `make bench`, each step running even when an earlier one failed, all pinned to `PYPSA_APP_TEST_BACKENDS=sqlite` so no containers start; uploads `benchmark-results`. The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
 
 ## Layout
 
@@ -37,7 +72,7 @@ CI runs in tiers:
 
 Every test runs in one of four named worlds.
 
-- `engine_db`: a session on a freshly migrated database with the `system` admin seeded. Parametrized `[sqlite]`/`[postgres]`; the postgres leg skips without `TEST_POSTGRES_URL`. Service tests take it directly.
+- `engine_db`: a session on a freshly migrated database with the `system` admin seeded. Parametrized `[sqlite]`/`[postgres]`; the postgres leg runs on the worker's own database and skips while the Postgres backend is off. Service tests take it directly.
 - `app`: the routers over `engine_db`, as the seeded admin. A module sets the `routers` fixture (`(router, prefix)` pairs) and, for settings fields every test needs, `settings_overrides`; a field one test needs goes through `settings_override(...)` in its body.
 - `worker`: `drain_jobs(kinds=...)` (`tests/support/jobs.py`) runs claimed child-kind jobs in-process; `serving_worker` (`tests/support/worker.py`) runs a `Worker` with the agent runners in the test's event loop, for in-loop kinds.
 - `stack`: httpx against the running compose stack (the `api`, `anon` and `member` clients of `tests/integration/conftest.py`), `tests/integration` only.
@@ -78,7 +113,7 @@ imports, no DB access.
 **Jobs.** `tests/support/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
 worker loop; tests that enqueue a clone or run call it instead of spawning a child. The jobs
 contract test (`tests/backend/test_jobs_contract.py`) runs the claim and job primitives on both
-databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
+databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips while the Postgres backend is off.
 The worker seam for the assistant is in process too: `tests/worker/test_worker_lifecycle.py` mounts the
 agent routes on an app and runs a `Worker` with the `turn` runner in the same
 event loop, so a turn goes api route, job row, worker task, kept parts with no HTTP between them.
@@ -120,8 +155,8 @@ in `tests/support/slurm_shim.py`. The integration-slurm job runs the black-box
 CI and `make check` run the unit suite under pytest-xdist (`-n auto --dist loadgroup`); `addopts`
 carries no `-n`, so a single-test run stays serial. Every worker collects on its own, so
 parametrize ids must be deterministic (no `uuid4()` in a param), and tests sharing one external
-resource carry the same `pytest.mark.xdist_group` (the `db_engine` fixture's postgres leg is group
-`postgres`).
+resource carry the same `pytest.mark.xdist_group` (the redis pub/sub tests are group `redis`; the
+Postgres leg needs none, each worker has its own database).
 
 Each worker builds every statistics fixture it touches, so a test taking `stats_fixtures` sits in
 the group `stats-<fixture>` of the fixture it opens, through `group_of` in
@@ -232,7 +267,7 @@ A faceted render computes statistics once for all its networks: the panels fan
 out from one frame, not from one request each. A non-timed test spies
 `compute_statistics` and asserts a 4-network facet calls it exactly once.
 
-`cache.redis_hit.*` also exists but only runs when `TEST_REDIS_URL` is set, so
+`cache.redis_hit.*` also exists but only runs when the real redis leg is on, so
 it has no budget. The k-network cases reuse one record path k times, so the
 operating system's page cache serves every network after the first: they
 measure k times the CPU work and not k times the disk reads, which is

@@ -2,8 +2,7 @@
 
 respx intercepts discovery, JWKS and token-endpoint HTTP so real Authlib code
 runs minus the network. The flow state lives in the fake session store's
-redis_client (tests/support/fakes/redis.py's FakeRedis), the same fake the rest of
-the auth suite uses for sessions.
+redis_client, the `redis_client` fixture: a real server when that leg is on.
 """
 
 import json
@@ -15,6 +14,7 @@ import pytest
 import respx
 
 from pypsa_app.backend.auth.oidc import OIDCClient, OIDCError, get_oidc_client
+from tests.support.fakes.redis import FakeRedis
 from tests.support.fakes.session_store import FakeSessionStore
 from tests.support.oidc import (
     CLIENT_ID,
@@ -228,8 +228,8 @@ def test_expired_state_rejected(fake_session_store: FakeSessionStore) -> None:
     _mock_discovery()
 
     client = get_oidc_client()
+    fake_session_store.redis_client = FakeRedis()  # `expire_now` is fake-only
     state, _flow = _start_login(client, fake_session_store)
-
     fake_session_store.redis_client.expire_now(f"oidc_state:{state}")
 
     with pytest.raises(OIDCError):

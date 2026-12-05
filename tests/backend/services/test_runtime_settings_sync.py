@@ -4,7 +4,6 @@ install and the worker path."""
 import asyncio
 import contextlib
 import json
-import os
 from collections.abc import AsyncIterator
 
 import pytest
@@ -29,19 +28,13 @@ def settings_overrides() -> dict[str, object]:
 @pytest.fixture(
     params=[
         pytest.param("memory", id="memory"),
-        pytest.param(
-            "redis",
-            id="redis",
-            marks=pytest.mark.skipif(
-                not os.environ.get("TEST_REDIS_URL"), reason="TEST_REDIS_URL not set"
-            ),
-        ),
+        pytest.param("redis", id="redis", marks=pytest.mark.xdist_group("redis")),
     ]
 )
 async def nudge(request: pytest.FixtureRequest) -> AsyncIterator[JobNudge]:
     instance: JobNudge
     if request.param == "redis":
-        instance = RedisJobNudge(os.environ["TEST_REDIS_URL"])
+        instance = RedisJobNudge(request.getfixturevalue("redis_url"))
         await instance.wait(0.3, JOB_KINDS)  # starts the subscription
     else:
         instance = MemoryJobNudge()

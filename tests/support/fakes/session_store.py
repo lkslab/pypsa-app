@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.settings import settings
 from tests.support.fakes.redis import FakeRedis
@@ -13,20 +13,20 @@ if TYPE_CHECKING:
 
 
 class FakeSessionStore:
-    """Session bookkeeping without Redis; `redis_client` is a `FakeRedis`.
+    """Session bookkeeping without Redis, over a `FakeRedis` unless given a client.
 
     Mirrors the public surface (create_session, get_user_id, touch,
     delete_session, delete_user_sessions, ping) and tracks a per-session
     remaining TTL so touch's half-life rule is observable without a Redis server.
     """
 
-    def __init__(self, ttl: int | None = None) -> None:
+    def __init__(self, ttl: int | None = None, redis_client: Any = None) -> None:
         self.ttl = ttl if ttl is not None else settings.session_ttl
         # session_id -> (user_id, remaining_ttl_seconds)
         self._sessions: dict[str, tuple[UUID, int]] = {}
         self.expire_calls = 0
         # oidc.py's flow-state store reaches through `get_session_store().redis_client`.
-        self.redis_client = FakeRedis()
+        self.redis_client = redis_client if redis_client is not None else FakeRedis()
 
     def create_session(self, user_id: UUID) -> str:
         session_id = secrets.token_urlsafe(32)
