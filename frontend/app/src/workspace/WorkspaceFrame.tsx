@@ -25,6 +25,7 @@ import { toggleChat } from "./actions"
 import { useTabStore } from "./store"
 import { TabWatchers } from "./TabWatchers"
 import { useChatFill } from "./use-chat-fill"
+import { useChatShowing } from "./use-chat-showing"
 
 /** The split's key in the frame's per-surface sizes. */
 const SURFACE = "workspace-split"
@@ -38,9 +39,8 @@ export function WorkspaceFrame({
   children: ReactNode
 }) {
   const chatFill = useChatFill()
-  const chatOpen = useTabStore((s) => s.frame.chat)
+  const chatShowing = useChatShowing()
   const isMobile = useIsMobile()
-  const mobileChat = useTabStore((s) => s.frame.mobileView === "chat")
   // Read once at mount, the group keeps its own layout afterwards.
   const [layout] = useState(() => useTabStore.getState().frame.sizes[SURFACE] as Layout | undefined)
 
@@ -61,9 +61,9 @@ export function WorkspaceFrame({
 
   // One tree for every layout so a layout change never remounts the chat or editor.
   // A hidden pane is an Activity, which closes its effects (the live stream) but keeps state and DOM.
-  const split = !!chat && !chatFill && chatOpen && !isMobile
-  const chatVisible = chatFill || (isMobile ? mobileChat : chatOpen)
-  const editorVisible = !chat || (!chatFill && !(isMobile && mobileChat))
+  const split = !!chat && !chatFill && chatShowing && !isMobile
+  const chatVisible = chatFill || chatShowing
+  const editorVisible = !chat || (!chatFill && !(isMobile && chatShowing))
 
   return (
     <>

@@ -1,11 +1,12 @@
-import { CircleAlert, Copy, ExternalLink } from "lucide-react"
+import { CircleAlert, Copy } from "lucide-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import type { RunJob, RunResponse } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
 import { formatSeconds } from "@/lib/format"
-import { causeClassBadge, formatWildcards, jobDurationNow, jobLogHref } from "./timeline-model"
+import { causeClassBadge, formatWildcards, jobDurationNow } from "./timeline-model"
 
 /**
  * Why a run failed, shown on the Overview section. Reads straight off the
@@ -30,16 +31,19 @@ export function FailureBanner({
 
   if (!failedJob && !error) {
     return (
-      <div className="flex shrink-0 items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
-        <CircleAlert className="size-4 shrink-0 text-destructive" />
-        <span className="text-sm">
-          This run failed without reporting a rule error. The reason is usually near the end of the
-          log.
-        </span>
-        <Button variant="outline" size="xs" className="ml-auto h-8 md:h-6" onClick={onOpenLogs}>
-          View logs
-        </Button>
-      </div>
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertTitle>This run failed</AlertTitle>
+        <AlertDescription className="space-y-1.5">
+          <div>
+            This run failed without reporting a rule error. The reason is usually near the end of
+            the log.
+          </div>
+          <Button variant="outline" size="xs" className="h-8 md:h-6" onClick={onOpenLogs}>
+            View logs
+          </Button>
+        </AlertDescription>
+      </Alert>
     )
   }
 
@@ -72,37 +76,57 @@ export function FailureBanner({
   const tracebackLines = failedJob?.traceback ? failedJob.traceback.split("\n").length : 0
 
   return (
-    <div className="shrink-0 border-b border-destructive/40 bg-destructive/10 px-4 py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <CircleAlert className="size-4 shrink-0 text-destructive" />
-        <span className="text-sm font-medium">
-          {failedJob ? (
-            <>
-              Rule <span className="font-mono">{failedJob.rule}</span> failed
-            </>
-          ) : (
-            "This run failed"
-          )}
-        </span>
+    <Alert variant="destructive">
+      <CircleAlert />
+      <AlertTitle className="flex flex-wrap items-center gap-2">
+        {failedJob ? (
+          <span>
+            Rule <span className="font-mono">{failedJob.rule}</span> failed
+          </span>
+        ) : (
+          <span>This run failed</span>
+        )}
         {causeBadge && <Badge variant={causeBadge.variant}>{causeBadge.label}</Badge>}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+      </AlertTitle>
+      <AlertDescription className="space-y-1.5">
+        {wildcardEntries.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {wildcardEntries.map(([k, v]) => (
+              <Badge key={k} variant="outline">
+                <span className="font-mono">
+                  {k}={String(v)}
+                </span>
+              </Badge>
+            ))}
+          </div>
+        )}
+        {contextLine && <div className="text-xs text-muted-foreground">{contextLine}</div>}
+        {failedJob?.error_message && (
+          <div className="font-mono text-xs">{failedJob.error_message}</div>
+        )}
+        {failedJob ? (
+          failedJob.traceback && (
+            <Collapsible>
+              <CollapsibleTrigger render={<Button variant="ghost" size="xs" className="px-1" />}>
+                Show traceback ({tracebackLines} lines)
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+                  {failedJob.traceback}
+                </pre>
+              </CollapsibleContent>
+            </Collapsible>
+          )
+        ) : (
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
+            {text}
+          </pre>
+        )}
+        <div className="flex flex-wrap gap-1">
           <Button variant="outline" size="xs" className="h-8 md:h-6" onClick={copy}>
             <Copy className="size-3" />
             Copy error
           </Button>
-          {failedJob?.log_path && (
-            <Button
-              variant="outline"
-              size="xs"
-              className="h-8 md:h-6"
-              render={
-                <a href={jobLogHref(run.id, failedJob.log_path)} target="_blank" rel="noopener" />
-              }
-            >
-              <ExternalLink className="size-3" />
-              Open log
-            </Button>
-          )}
           {failedJob && (
             <Button
               variant="outline"
@@ -117,42 +141,7 @@ export function FailureBanner({
             View logs
           </Button>
         </div>
-      </div>
-      {failedJob ? (
-        <div className="mt-1.5 space-y-1 text-sm">
-          {wildcardEntries.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {wildcardEntries.map(([k, v]) => (
-                <Badge key={k} variant="outline">
-                  <span className="font-mono">
-                    {k}={String(v)}
-                  </span>
-                </Badge>
-              ))}
-            </div>
-          )}
-          {contextLine && <div className="text-xs text-muted-foreground">{contextLine}</div>}
-          {failedJob.error_message && (
-            <p className="font-mono text-xs">{failedJob.error_message}</p>
-          )}
-          {failedJob.traceback && (
-            <Collapsible>
-              <CollapsibleTrigger render={<Button variant="ghost" size="xs" className="px-1" />}>
-                Show traceback ({tracebackLines} lines)
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
-                  {failedJob.traceback}
-                </pre>
-              </CollapsibleContent>
-            </Collapsible>
-          )}
-        </div>
-      ) : (
-        <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
-          {text}
-        </pre>
-      )}
-    </div>
+      </AlertDescription>
+    </Alert>
   )
 }

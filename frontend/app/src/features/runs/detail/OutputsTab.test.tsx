@@ -95,8 +95,19 @@ describe("RunPage outputs tab", () => {
     http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
     await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
-    expect(await screen.findByText(/no output files/i)).toBeInTheDocument()
+    expect(await screen.findByText("No output files")).toBeInTheDocument()
+    expect(screen.getByText("This run produced no output files.")).toBeInTheDocument()
     expect(screen.queryByText("Project files")).not.toBeInTheDocument()
+  })
+
+  it("tells a live run without jobs that files are on their way", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { status: "RUNNING" } })
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
+    await loaded()
+    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
+    expect(await screen.findByText("No output files yet")).toBeInTheDocument()
+    expect(screen.getByText("Files appear here as jobs produce them.")).toBeInTheDocument()
   })
 
   it("shows a failed producer's file as not produced when its directory is absent", async () => {

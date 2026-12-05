@@ -3,10 +3,13 @@
  * with no wildcards) is truthy and must not be treated as present — neither
  * the copy text nor a rendered span should mention wildcards for it.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
+import { copyToClipboard } from "@/lib/clipboard"
 import { RUN } from "@/test/query-harness"
 import { FailureBanner } from "./FailureBanner"
+
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }))
 
 const FAILED_JOB_BASE = {
   snakemake_job_id: 1,
@@ -44,7 +47,7 @@ describe("FailureBanner", () => {
     expect(screen.getByText("region=DE")).toBeInTheDocument()
   })
 
-  it("links Open log to the job's log path and hides it without one", () => {
+  it("renders a rule error as an alert with at most three actions and no Open log link", () => {
     render(
       <FailureBanner
         run={{
@@ -56,22 +59,66 @@ describe("FailureBanner", () => {
         onShowJob={vi.fn()}
       />,
     )
-    expect(screen.getByRole("link", { name: /open log/i })).toHaveAttribute(
-      "href",
-      "/api/v1/runs/j1/outputs/logs/write_output.log?format=text",
-    )
+    const alert = screen.getByRole("alert")
+    expect(within(alert).getAllByRole("button").length).toBeLessThanOrEqual(3)
+    expect(screen.queryByRole("link", { name: /open log/i })).not.toBeInTheDocument()
   })
 
-  it("hides Open log when the failed job has no log_path", () => {
+  it("keeps the actions to three buttons when a traceback is present", () => {
     render(
       <FailureBanner
-        run={{ ...RUN, failed_job: FAILED_JOB_BASE }}
+        run={{
+          ...RUN,
+          failed_job: {
+            ...FAILED_JOB_BASE,
+            log_path: "logs/write_output.log",
+            traceback: "Traceback (most recent call last):\n  boom",
+          },
+        }}
         job={undefined}
         onOpenLogs={vi.fn()}
         onShowJob={vi.fn()}
       />,
     )
+    const alert = screen.getByRole("alert")
+    const actions = within(alert).getAllByRole("button", {
+      name: /copy error|show job|view logs/i,
+    })
+    expect(actions.length).toBeLessThanOrEqual(3)
     expect(screen.queryByRole("link", { name: /open log/i })).not.toBeInTheDocument()
+  })
+
+  it("renders the no-rule-error branch as an alert with View logs", () => {
+    render(
+      <FailureBanner
+        run={{ ...RUN, failed_job: null, error: null }}
+        job={undefined}
+        onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
+      />,
+    )
+    expect(
+      within(screen.getByRole("alert")).getByRole("button", {
+        name: "View logs",
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it("copies the rule, wildcards and message", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    render(
+      <FailureBanner
+        run={{
+          ...RUN,
+          failed_job: { ...FAILED_JOB_BASE, wildcards: { region: "DE" } },
+        }}
+        job={undefined}
+        onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
+      />,
+    )
+    await userEvent.click(screen.getByRole("button", { name: /copy error/i }))
+    expect(copyToClipboard).toHaveBeenCalledWith("rule: solve_network\nwildcards: region=DE\nboom")
   })
 
   it("calls onShowJob with the failed job's snakemake_job_id", async () => {
@@ -79,7 +126,10 @@ describe("FailureBanner", () => {
     const onShowJob = vi.fn()
     render(
       <FailureBanner
-        run={{ ...RUN, failed_job: { ...FAILED_JOB_BASE, snakemake_job_id: 3 } }}
+        run={{
+          ...RUN,
+          failed_job: { ...FAILED_JOB_BASE, snakemake_job_id: 3 },
+        }}
         job={undefined}
         onOpenLogs={vi.fn()}
         onShowJob={onShowJob}
@@ -109,7 +159,10 @@ describe("FailureBanner", () => {
       <FailureBanner
         run={{
           ...RUN,
-          failed_job: { ...FAILED_JOB_BASE, cause_class: cause_class as "unknown" | null },
+          failed_job: {
+            ...FAILED_JOB_BASE,
+            cause_class: cause_class as "unknown" | null,
+          },
         }}
         job={undefined}
         onOpenLogs={vi.fn()}

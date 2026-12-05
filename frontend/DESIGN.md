@@ -86,7 +86,7 @@ defines or exemplifies it.
 - Key/value: `dl.grid.grid-cols-[auto_1fr].gap-x-6.gap-y-1.5.text-sm`, `dt.text-muted-foreground`
   (`features/settings/panes.tsx`).
 - Actions per view: one `default` Button, `outline` secondaries, `ghost` tertiaries, at most three visible
-  in a header, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
+  in a header or an alert, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
 - Progressive disclosure over density: advanced options behind `Collapsible`, details behind the
   row menu, never all at once.
 - Text alignment: left. Centered only for single-line titles in `Empty` and auth cards.
@@ -127,8 +127,11 @@ defines or exemplifies it.
   in the tooltip (`shell/CommandPalette.tsx`).
 - Loading: `PageSkeleton`, `TableSkeleton`, `DetailSkeleton` match the shape they replace
   (`components/skeletons.tsx`). `Spinner` renders after a 150 ms delay (`ui/spinner.tsx` `delay` prop).
-- Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one-sentence `EmptyDescription` + one CTA in
-  `EmptyContent`; `border-0 py-0` inside a table (`ProjectsListPage.tsx`, `components/NotFound.tsx`).
+- Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one `EmptyDescription` sentence of at most
+  40 characters (one line at 375px at `text-sm`) + at most one CTA in `EmptyContent`, present only when an
+  action from here ends the empty state; `border-0 py-0` inside a table (`ProjectsListPage.tsx`,
+  `components/NotFound.tsx`); inside a tab or board, `border-0` and top-aligned in the section's flow
+  (`flex-none`, never centred in the tab height), see `features/runs/detail/OutputsTab.tsx`.
 - Error: read hooks throw and `QueryBoundary.tsx` catches, so a failed read never renders as an empty
   state. The ladder: a 404 renders `NotFound` (or the caller's `notFound`) and reports through
   `onNotFound`; any other API error renders its message with a retry that refetches the failed

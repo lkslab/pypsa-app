@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useRunJobs } from "@/lib/api/queries"
 import type { RunJob } from "@/lib/api/types"
@@ -33,8 +34,17 @@ export function OutputsTab({
   if (isPending) return <DetailSkeleton />
   if (stages.length === 0) {
     return (
-      <div className="p-4 text-sm text-muted-foreground">
-        {live ? "No output files yet." : "This run produced no output files."}
+      <div className="p-4">
+        <Empty className="flex-none border-0">
+          <EmptyHeader>
+            <EmptyTitle>{live ? "No output files yet" : "No output files"}</EmptyTitle>
+            <EmptyDescription>
+              {live
+                ? "Files appear here as jobs produce them."
+                : "This run produced no output files."}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       </div>
     )
   }

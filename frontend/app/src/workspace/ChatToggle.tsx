@@ -1,17 +1,14 @@
 import { PanelRight } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import { useIsMobile } from "@/hooks/use-mobile"
 import { KEYS } from "@/lib/keys"
 import { toggleChat } from "./actions"
-import { useTabStore } from "./store"
 import { useChatFill } from "./use-chat-fill"
+import { useChatShowing } from "./use-chat-showing"
 
 /** The one chat toggle, persisted on desktop and the mobile view below `md`. */
 export function ChatToggle() {
-  const desktopOpen = useTabStore((s) => s.frame.chat)
-  const isMobile = useIsMobile()
   const chatFill = useChatFill()
-  const mobileChat = useTabStore((s) => s.frame.mobileView === "chat")
+  const showing = useChatShowing()
 
   if (chatFill) {
     return (
@@ -30,7 +27,6 @@ export function ChatToggle() {
     )
   }
 
-  const showing = isMobile ? mobileChat : desktopOpen
   return (
     <IconButton
       label={showing ? "Hide chat" : "Show chat"}
