@@ -5,7 +5,6 @@
  */
 import { toast } from "sonner"
 import { ApiError } from "@/lib/api/errors"
-import { openSettings } from "@/stores/dialogs"
 
 /** The one door to sonner: components outside lib/api import `toast` from the barrel. */
 export { toast }
@@ -43,11 +42,16 @@ export function buildFilterQ(search: string, facets: Record<string, string[]>): 
   return JSON.stringify(children.length === 1 ? children[0] : { type: "and", children })
 }
 
+let viewUsage: (() => void) | undefined
+
+/** What a 402 toast's View usage action does; stores/dialogs sets it, since lib/ sits below the dialogs. */
+export function setViewUsageAction(action: () => void) {
+  viewUsage = action
+}
+
 export function showApiError(error: unknown) {
-  if (error instanceof ApiError && error.status === 402) {
-    toast.error(error.message, {
-      action: { label: "View usage", onClick: () => openSettings("usage") },
-    })
+  if (error instanceof ApiError && error.status === 402 && viewUsage) {
+    toast.error(error.message, { action: { label: "View usage", onClick: viewUsage } })
     return
   }
   toast.error(error instanceof Error ? error.message : String(error))

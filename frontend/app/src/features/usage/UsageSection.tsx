@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/table"
 import { useMeUsage, useMeWallet } from "@/lib/api/queries"
 import type { MeUsageResponse, MeWalletResponse, MeterUsage } from "@/lib/api/types"
-import { useMoney } from "@/lib/use-money"
+import { useMoney } from "@/stores/auth"
 import { cn } from "@/lib/utils"
 import { DailyUsageChart } from "./DailyUsageChart"
 import { MonthNavigator } from "./MonthNavigator"

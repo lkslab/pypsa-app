@@ -4,8 +4,7 @@ import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { BALANCE_TONE_CLASS, balanceTone } from "@/features/usage"
 import { meWalletQuery } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
-import { useMoney } from "@/lib/use-money"
-import { useAuth } from "@/stores/auth"
+import { useAuth, useMoney } from "@/stores/auth"
 import { openSettings } from "@/stores/dialogs"
 
 /** The wallet balance in the sidebar footer, shown only when billing gates runs. */

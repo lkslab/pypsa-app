@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { useIsDark } from "@/lib/theme"
-import { useMoney } from "@/lib/use-money"
+import { useMoney } from "@/stores/auth"
 import { formatQuantity, meterColor, meterLabel, METERS, type MeterTotal } from "./meters"
 
 /** One swatch per meter with its label, amount and quantity, in the chart's stacking order. */

@@ -205,9 +205,11 @@ export function ChatPane({
   )
 
   // Memoized so the last row's props hold between stream writes.
+  const totalTokens = view?.total_tokens ?? null
+  const totalCost = view?.cost
   const sessionTotals = useMemo(
-    () => (view ? { tokens: view.total_tokens ?? null, cost: view.cost } : undefined),
-    [view?.total_tokens, view?.cost], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (totalCost ? { tokens: totalTokens, cost: totalCost } : undefined),
+    [totalTokens, totalCost],
   )
 
   return (

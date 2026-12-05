@@ -29,7 +29,7 @@ import {
   totalsFromDaily,
 } from "@/features/usage"
 import { useAdminUsage } from "@/lib/api/queries"
-import { useMoney } from "@/lib/use-money"
+import { useMoney } from "@/stores/auth"
 import { cn } from "@/lib/utils"
 import { showDialog } from "@/stores/dialogs"
 import { useState } from "react"

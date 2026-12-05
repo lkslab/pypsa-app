@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { setViewUsageAction } from "@/lib/api/queries"
 import type { SettingsSectionId } from "@/lib/settings-sections"
 import type { TabDescriptor } from "@/workspace"
 
@@ -71,3 +72,5 @@ export const showDialog = (dialog: DialogRequest) => useDialogStore.getState().s
 
 export const openSettings = (section?: SettingsSectionId) =>
   showDialog({ kind: "settings", section })
+
+setViewUsageAction(() => openSettings("usage"))
