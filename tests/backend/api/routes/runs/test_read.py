@@ -27,6 +27,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs import compute
+from pypsa_app.backend.services.runs.status import REASON_BUDGET
 from tests.backend.api.routes.runs.helpers import (
     _add_hpc_backend,
     add_pinned_project,
@@ -109,6 +110,72 @@ def test_run_cost_on_detail_and_list(app: FastAPI, db: Session) -> None:
     assert client.get(f"/runs/{free.id}").json()["cost"] == nothing
     listed = {r["id"]: r["cost"] for r in client.get("/runs/").json()["data"]}
     assert listed == {str(run.id): spent, str(free.id): nothing}
+
+
+@pytest.mark.parametrize("direction", ["asc", "desc"])
+def test_runs_list_sorts_by_cost(app: FastAPI, db: Session, direction: str) -> None:
+    project = add_project(db, admin_user(db))
+    big = add_run(db, project)
+    small = add_run(db, project)
+    free = add_run(db, project)
+    _spend(db, big, 900)
+    _spend(db, small, 100)
+    ids = {"big": str(big.id), "small": str(small.id), "free": str(free.id)}
+
+    res = TestClient(app).get(f"/runs/?sort_by=cost&sort_dir={direction}")
+
+    order = [r["id"] for r in res.json()["data"]]
+    expected = ["free", "small", "big"]
+    if direction == "desc":
+        expected.reverse()
+    assert order == [ids[n] for n in expected]
+
+
+def test_run_cancelled_for_budget_is_a_server_flag(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    budget = add_run(db, project, status=RunStatus.CANCELLED)
+    budget.status_reason = REASON_BUDGET
+    plain = add_run(db, project, status=RunStatus.CANCELLED)
+    plain.status_reason = "Cancelled by the user"
+    failed = add_run(db, project, status=RunStatus.FAILED)
+    failed.status_reason = REASON_BUDGET
+    db.commit()
+
+    client = TestClient(app)
+
+    assert client.get(f"/runs/{budget.id}").json()["cancelled_for_budget"] is True
+    assert client.get(f"/runs/{plain.id}").json()["cancelled_for_budget"] is False
+    listed = {r["id"]: r for r in client.get("/runs/").json()["data"]}
+    assert listed[str(budget.id)]["cancelled_for_budget"] is True
+    assert listed[str(plain.id)]["cancelled_for_budget"] is False
+    assert listed[str(failed.id)]["cancelled_for_budget"] is False
+
+
+def test_run_core_seconds_sums_compute_and_exec_rows(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    bare = add_run(db, project)
+    user = add_user(db)
+    for meter, quantity in ((Meter.COMPUTE, 30), (Meter.EXEC, 12.5)):
+        db.add(
+            LedgerEntry(
+                user_id=user.id,
+                project_id=run.project_id,
+                kind=LedgerKind.USAGE,
+                meter=meter,
+                unit="core_second",
+                amount=-1,
+                quantity=quantity,
+                source_kind="run",
+                source_id=str(run.id),
+            )
+        )
+    db.commit()
+
+    client = TestClient(app)
+
+    assert client.get(f"/runs/{run.id}").json()["core_seconds"] == 42.5
+    assert client.get(f"/runs/{bare.id}").json()["core_seconds"] is None
 
 
 _FINISH = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)

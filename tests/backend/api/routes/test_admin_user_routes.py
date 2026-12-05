@@ -613,6 +613,7 @@ def test_admin_usage_totals_daily_and_per_user_rows(app: FastAPI, db: Session) -
     body = TestClient(app).get("/admin/usage?month=2026-03").json()
 
     assert body["month"] == "2026-03"
+    assert body["first_month"] == "2026-02"
     assert body["priced"] is True
     assert body["total"] == 450
     assert body["outstanding_credit"] == 600

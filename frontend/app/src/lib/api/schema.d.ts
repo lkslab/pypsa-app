@@ -2307,6 +2307,8 @@ export interface components {
             currency: string;
             /** Daily */
             daily: components["schemas"]["DailyUsage"][];
+            /** First Month */
+            first_month?: string | null;
             /** Month */
             month: string;
             /** Outstanding Credit */
@@ -5815,6 +5817,11 @@ export interface components {
             /** Callback Url */
             callback_url?: string | null;
             /**
+             * Cancelled For Budget
+             * @default false
+             */
+            cancelled_for_budget: boolean;
+            /**
              * Cancelling
              * @default false
              */
@@ -5823,6 +5830,8 @@ export interface components {
             completed_at?: string | null;
             /** Configfile */
             configfile?: string | null;
+            /** Core Seconds */
+            core_seconds?: number | null;
             cost: components["schemas"]["CostBlock"];
             /**
              * Created At
@@ -5904,6 +5913,11 @@ export interface components {
             /** Agent Session Id */
             agent_session_id?: string | null;
             backend: components["schemas"]["BackendPublicResponse"];
+            /**
+             * Cancelled For Budget
+             * @default false
+             */
+            cancelled_for_budget: boolean;
             /**
              * Cancelling
              * @default false

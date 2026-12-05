@@ -204,6 +204,14 @@ export function ChatPane({
     />
   )
 
+  // Memoized so the last row's props hold between stream writes.
+  const totalTokens = view?.total_tokens ?? null
+  const totalCost = view?.cost
+  const sessionTotals = useMemo(
+    () => (totalCost ? { tokens: totalTokens, cost: totalCost } : undefined),
+    [totalTokens, totalCost],
+  )
+
   return (
     <ChatProjectContext.Provider value={projectId}>
       <AskContext.Provider value={ask}>
@@ -222,6 +230,7 @@ export function ChatPane({
                     onSetVersion={onSetVersion}
                     versionPending={i === last && busy}
                     isLast={i === last}
+                    sessionTotals={i === last ? sessionTotals : undefined}
                   />
                 )
               })}

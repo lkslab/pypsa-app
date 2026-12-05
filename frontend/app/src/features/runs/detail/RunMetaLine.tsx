@@ -36,6 +36,11 @@ export function RunMetaLine({
 
   return (
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+      {run.cancelled_for_budget && (
+        <span className="shrink-0 whitespace-nowrap text-destructive">
+          Cancelled: budget exhausted
+        </span>
+      )}
       {typeof run.exit_code === "number" && run.exit_code !== 0 && (
         <Badge variant="destructive" className="shrink-0 whitespace-nowrap">
           exit {run.exit_code}

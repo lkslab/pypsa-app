@@ -6,6 +6,7 @@ export { ChartView } from "./ChartView"
 export { fileStateText } from "./fileState"
 export { isMapPayload, type MapPayload } from "./input"
 export { formatQuantity, quantityParts } from "./format"
+export { categoryAxisChrome, tooltipCard, valueAxisChrome } from "./compilers/theme"
 export { chartPalette, type ChartPalette } from "./palette"
 export {
   ChartPill,

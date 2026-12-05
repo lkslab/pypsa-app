@@ -281,6 +281,20 @@ def run_cost(db: Session, run_id: uuid.UUID | str) -> Cost:
     return _run_costs(db, [str(run_id)])[str(run_id)]
 
 
+def run_core_seconds(db: Session, run_id: uuid.UUID | str) -> float | None:
+    """Core-seconds charged to the run, None when it has no usage rows."""
+    total = db.scalar(
+        select(func.sum(LedgerEntry.quantity)).where(
+            LedgerEntry.kind == LedgerKind.USAGE,
+            LedgerEntry.meter.in_((Meter.COMPUTE, Meter.EXEC)),
+            LedgerEntry.source_kind == "run",
+            LedgerEntry.source_id == str(run_id),
+            LedgerEntry.unit == "core_second",
+        )
+    )
+    return None if total is None else float(total)
+
+
 def run_costs(db: Session, run_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Cost]:
     """`run_cost` for each run, in two queries whatever the count."""
     costs = _run_costs(db, [str(i) for i in run_ids]) if run_ids else {}

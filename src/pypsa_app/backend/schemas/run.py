@@ -99,6 +99,8 @@ class RunSummary(BaseModel):
     # Whether the run's changes are in the project snapshot, null for a run that never
     # touched the workdir.
     published: bool | None = None
+    # Cancelled because the wallet ran out, so clients need not match prose.
+    cancelled_for_budget: bool = False
     # Whether the requesting user has an ARMED monitor on this run, stamped
     # by the route/service that resolved it, never read off the ORM row.
     monitored: bool = False
@@ -220,6 +222,8 @@ class RunWork(BaseModel):
 class RunResponse(RunSummary):
     """Full run detail returned by the API."""
 
+    # Summed compute and exec core-seconds from the ledger, null without usage rows.
+    core_seconds: float | None = None
     snakemake_args: list[str] | None = None
     pull: list[str] | None = None
     keep: list[str] = []

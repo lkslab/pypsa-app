@@ -47,3 +47,35 @@ describe("StatTiles duration tile", () => {
     expect(screen.getByText("1h 12m")).toBeInTheDocument()
   })
 })
+
+describe("StatTiles cost tile", () => {
+  const priced = {
+    ...RUN,
+    status: "COMPLETED" as const,
+    cost: { amount: 1_250_000, currency: "EUR", unpriced: [] },
+    core_seconds: 7200,
+  }
+
+  it("shows the cost with core-hours and backend as context", () => {
+    render(<StatTiles run={priced} jobs={undefined} />)
+    expect(screen.getByText("Cost")).toBeInTheDocument()
+    expect(screen.getByText("1.25 EUR")).toBeInTheDocument()
+    expect(screen.getByText("2.0 core-h · local")).toBeInTheDocument()
+  })
+
+  it("keeps the hero on one line and sizes columns by pane width", () => {
+    const { container } = render(<StatTiles run={priced} jobs={undefined} />)
+    expect(screen.getByText("1.25 EUR")).toHaveClass("whitespace-nowrap")
+    expect(container.firstElementChild).toHaveClass("@container")
+  })
+
+  it("drops core-hours when core_seconds is null", () => {
+    render(<StatTiles run={{ ...priced, core_seconds: null }} jobs={undefined} />)
+    expect(screen.getByText("local")).toBeInTheDocument()
+  })
+
+  it("is absent at amount 0", () => {
+    render(<StatTiles run={RUN} jobs={undefined} />)
+    expect(screen.queryByText("Cost")).not.toBeInTheDocument()
+  })
+})

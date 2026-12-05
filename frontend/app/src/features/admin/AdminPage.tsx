@@ -6,6 +6,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { SectionBar } from "@/workspace"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
+import { useEffect, useRef } from "react"
 import { useNavigate, useParams } from "react-router"
 import { FeedbackTab } from "@/features/feedback"
 import { UsersTab } from "./tabs/UsersTab"
@@ -15,6 +16,7 @@ import { BackendsTab } from "./tabs/BackendsTab"
 import { SessionsTab } from "./tabs/SessionsTab"
 import { InstanceSettings } from "@/features/instance-settings"
 import { ModelsTab } from "./tabs/ModelsTab"
+import { UsageTab } from "./tabs/UsageTab"
 
 const RESOURCES = [
   "users",
@@ -25,6 +27,7 @@ const RESOURCES = [
   "models",
   "settings",
   "feedback",
+  "usage",
 ] as const
 type Resource = (typeof RESOURCES)[number]
 
@@ -43,6 +46,13 @@ export default function AdminPage() {
   // Nothing to name for someone who is being turned away. The shell's Admin
   // baseline stands over the access-denied state.
   useDocumentTitle(canAdminister ? `Admin · ${resourceLabel(active)}` : undefined)
+
+  // On a narrow screen the strip scrolls sideways; keep the active tab visible.
+  const barRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const tab = barRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+  }, [active, mode, canAdminister])
 
   if (mode === "loading") return <PageSkeleton />
   if (!canAdminister)
@@ -70,12 +80,14 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <SectionBar
-            sections={resources.map((r) => ({ id: r, label: resourceLabel(r) }))}
-            value={active}
-            onChange={(r) => navigate(`/admin/${r}`)}
-            label="Resources"
-          />
+          <div ref={barRef}>
+            <SectionBar
+              sections={resources.map((r) => ({ id: r, label: resourceLabel(r) }))}
+              value={active}
+              onChange={(r) => navigate(`/admin/${r}`)}
+              label="Resources"
+            />
+          </div>
           <QueryBoundary resetKey={active}>
             {active === "users" && (
               <Card className="gap-0 py-0">
@@ -113,6 +125,7 @@ export default function AdminPage() {
                 <FeedbackTab />
               </div>
             )}
+            {active === "usage" && <UsageTab />}
           </QueryBoundary>
         </div>
       </div>

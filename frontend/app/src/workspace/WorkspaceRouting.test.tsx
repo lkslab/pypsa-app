@@ -52,6 +52,7 @@ const RUN: RunSummary = {
   cancelling: false,
   monitored: false,
   cost: { amount: 0, currency: "EUR", unpriced: [] },
+  cancelled_for_budget: false,
 }
 
 let fetchStub: FetchStub

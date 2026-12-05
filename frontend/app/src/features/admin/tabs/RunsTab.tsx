@@ -9,6 +9,7 @@ import { adminRunsQuery, useAdminBackends } from "@/lib/api/queries"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { RunStatusBadge } from "@/components/run-status"
 import { createdColumn } from "@/features/projects"
+import { formatMoney } from "@/lib/format"
 import { tabHref } from "@/workspace"
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
@@ -18,6 +19,14 @@ const RUN_COLUMNS: ListColumn<RunSummary>[] = [
     cell: (r) => <RunStatusBadge status={r.status} cancelling={r.cancelling} />,
   },
   { value: "backend", label: "Backend", cellClassName: "text-sm", cell: (r) => r.backend.name },
+  {
+    value: "cost",
+    label: "Cost",
+    className: "hidden lg:table-cell",
+    cellClassName: "tabular-nums",
+    sortField: "cost",
+    cell: (r) => (r.cost.amount > 0 ? formatMoney(r.cost.amount, r.cost.currency) : "–"),
+  },
   createdColumn(),
 ]
 

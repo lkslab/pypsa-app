@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.common import FilteredListParams
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.listing import (
@@ -31,6 +31,9 @@ from pypsa_app.backend.listing import (
 )
 from pypsa_app.backend.models import (
     ComputeBackendRow,
+    LedgerEntry,
+    LedgerKind,
+    Meter,
     Project,
     ProjectRole,
     Run,
@@ -57,10 +60,11 @@ from pypsa_app.backend.services.access.policy import (
     resolved_role,
     visible_projects_clause,
 )
-from pypsa_app.backend.services.metering import Cost, run_cost
+from pypsa_app.backend.services.metering import Cost, run_core_seconds, run_cost
 from pypsa_app.backend.services.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.services.runs import record
 from pypsa_app.backend.services.runs.callback import redacted_callback_url
+from pypsa_app.backend.services.runs.status import REASON_BUDGET
 from pypsa_app.backend.settings import settings
 
 
@@ -111,6 +115,9 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
         "jobs_finished": run.jobs_finished,
         "exit_code": run.exit_code,
         "status_reason": run.status_reason,
+        "cancelled_for_budget": (
+            run.status == RunStatus.CANCELLED and run.status_reason == REASON_BUDGET
+        ),
         "telemetry_missing": run.telemetry_missing,
         "has_config_snapshot": run.has_config_snapshot,
         "cancelling": run.cancelling,
@@ -166,6 +173,7 @@ def run_response(
         **_run_summary_fields(run, role),
         monitored=monitored,
         cost=CostBlock.model_validate(asdict(run_cost(db, run.id))),
+        core_seconds=run_core_seconds(db, run.id),
         snakemake_args=run.snakemake_args,
         pull=run.pull,
         keep=run.keep or [],
@@ -228,6 +236,42 @@ def _run_filter_options(
     }
 
 
+def _run_id_text(db: Session) -> Any:
+    """``Run.id`` as the hyphenated text ``LedgerEntry.source_id`` stores.
+
+    SQLite casts a UUID to bare hex, so the dashes are put back there.
+    """
+    if db.get_bind().dialect.name != "sqlite":
+        return cast(Run.id, String)
+    hexed = cast(Run.id, String)
+    return (
+        func.substr(hexed, 1, 8)
+        + "-"
+        + func.substr(hexed, 9, 4)
+        + "-"
+        + func.substr(hexed, 13, 4)
+        + "-"
+        + func.substr(hexed, 17, 4)
+        + "-"
+        + func.substr(hexed, 21)
+    )
+
+
+def _cost_sort_expression(db: Session) -> Any:
+    """Run spend in micro-units, a correlated subquery so it sorts like a column."""
+    return (
+        select(-func.coalesce(func.sum(LedgerEntry.amount), 0))
+        .where(
+            LedgerEntry.kind == LedgerKind.USAGE,
+            LedgerEntry.meter.in_((Meter.COMPUTE, Meter.EXEC)),
+            LedgerEntry.source_kind == "run",
+            LedgerEntry.source_id == _run_id_text(db),
+        )
+        .correlate(Run)
+        .scalar_subquery()
+    )
+
+
 def _list_runs(
     db: Session, user: User, filters: FilteredListParams, *, restrict: bool
 ) -> RunListResponse:
@@ -269,7 +313,8 @@ def _list_runs(
         Run,
         filters,
         session=db,
-        allowed_sort_fields={"created_at", "status", "workflow"},
+        allowed_sort_fields={"created_at", "status", "workflow", "cost"},
+        sort_expressions={"cost": _cost_sort_expression(db)},
     )
     runs = db.scalars(runs_query).all()
     armed = armed_subject_ids(db, user=user, subject_ids=[r.id for r in runs])

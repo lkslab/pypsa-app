@@ -144,6 +144,17 @@
       "title": "Daily",
       "type": "array"
      },
+     "first_month": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First Month"
+     },
      "month": {
       "title": "Month",
       "type": "string"
@@ -9320,6 +9331,11 @@
       ],
       "title": "Callback Url"
      },
+     "cancelled_for_budget": {
+      "default": false,
+      "title": "Cancelled For Budget",
+      "type": "boolean"
+     },
      "cancelling": {
       "default": false,
       "title": "Cancelling",
@@ -9347,6 +9363,17 @@
        }
       ],
       "title": "Configfile"
+     },
+     "core_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Core Seconds"
      },
      "cost": {
       "$ref": "#/components/schemas/CostBlock"
@@ -9617,6 +9644,11 @@
      },
      "backend": {
       "$ref": "#/components/schemas/BackendPublicResponse"
+     },
+     "cancelled_for_budget": {
+      "default": false,
+      "title": "Cancelled For Budget",
+      "type": "boolean"
      },
      "cancelling": {
       "default": false,

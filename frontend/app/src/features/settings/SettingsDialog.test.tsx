@@ -16,7 +16,10 @@ const LOCAL = {
   auth: { ...VERSION.auth, enabled: false },
 }
 const SERVER_AUTH = VERSION
-const SERVER_NO_AUTH = { ...VERSION, auth: { ...VERSION.auth, enabled: false } }
+const SERVER_NO_AUTH = {
+  ...VERSION,
+  auth: { ...VERSION.auth, enabled: false },
+}
 
 let http: FetchStub
 
@@ -36,6 +39,17 @@ function Ready({ children }: { children: ReactNode }) {
 async function setup(version: typeof VERSION) {
   http.route("/api/v1/settings/instance", { categories: [], fields: [] })
   http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
+  http.route("/api/v1/me/wallet", { currency: "EUR", gating: false })
+  http.route("/api/v1/me/usage", {
+    currency: "EUR",
+    month: "2026-12",
+    first_month: null,
+    priced: true,
+    total: 0,
+    daily: [],
+    meters: [],
+    projects: [],
+  })
   renderApp(
     <Ready>
       <AppDialogs />
@@ -61,7 +75,13 @@ const currentSection = (dialog: HTMLElement) =>
 describe("SettingsDialog sections", () => {
   it("lists the Instance section only for settings_dialog", async () => {
     await setup({ ...LOCAL, instance_settings: "settings_dialog" as const })
-    expect(sectionLabels(await open())).toEqual(["General", "Instance", "Assistant model", "About"])
+    expect(sectionLabels(await open())).toEqual([
+      "General",
+      "Instance",
+      "Assistant model",
+      "Usage",
+      "About",
+    ])
   })
 
   it("omits Instance when the capability is admin_page", async () => {
@@ -69,35 +89,41 @@ describe("SettingsDialog sections", () => {
     expect(sectionLabels(await open())).not.toContain("Instance")
   })
 
-  it("lists General, Assistant model and About without auth", async () => {
+  it("lists General, Assistant model, Usage and About without auth", async () => {
     await setup(LOCAL)
-    expect(sectionLabels(await open())).toEqual(["General", "Assistant model", "About"])
+    expect(sectionLabels(await open())).toEqual(["General", "Assistant model", "Usage", "About"])
   })
 
-  it("lists General, Account and About in server mode with auth on", async () => {
+  it("lists General, Account, Usage and About in server mode with auth on", async () => {
     await setup(SERVER_AUTH)
-    expect(sectionLabels(await open())).toEqual(["General", "Account", "About"])
+    expect(sectionLabels(await open())).toEqual(["General", "Account", "Usage", "About"])
   })
 
-  it("lists General and About in server mode with auth off", async () => {
+  it("lists General, Usage and About in server mode with auth off", async () => {
     await setup(SERVER_NO_AUTH)
-    expect(sectionLabels(await open())).toEqual(["General", "About"])
+    expect(sectionLabels(await open())).toEqual(["General", "Usage", "About"])
   })
 
   // The gates follow the capabilities, not the deployment mode.
   it("lists Assistant model and Account on a server that manages models in the dialog", async () => {
     await setup({ ...SERVER_AUTH, model_management: "settings_dialog" })
-    expect(sectionLabels(await open())).toEqual(["General", "Assistant model", "Account", "About"])
+    expect(sectionLabels(await open())).toEqual([
+      "General",
+      "Assistant model",
+      "Account",
+      "Usage",
+      "About",
+    ])
   })
 
   it("omits Assistant model in local mode when the user may not manage models", async () => {
     await setup({ ...LOCAL, mode: "local", model_management: null })
-    expect(sectionLabels(await open())).toEqual(["General", "About"])
+    expect(sectionLabels(await open())).toEqual(["General", "Usage", "About"])
   })
 
   it("omits Assistant model when models are managed on the admin page", async () => {
     await setup({ ...SERVER_AUTH, model_management: "admin_page" })
-    expect(sectionLabels(await open())).toEqual(["General", "Account", "About"])
+    expect(sectionLabels(await open())).toEqual(["General", "Account", "Usage", "About"])
   })
 
   it("swaps the pane to the assistant model panel when models are managed in the dialog", async () => {
@@ -122,6 +148,15 @@ describe("SettingsDialog sections", () => {
     const dialog = await open()
     expect(within(dialog).queryByRole("button", { name: "Assistant model" })).toBeNull()
     expect(within(dialog).queryByLabelText("Base URL")).toBeNull()
+  })
+})
+
+describe("SettingsDialog usage section", () => {
+  it('opens on Usage for openSettings("usage")', async () => {
+    await setup(SERVER_AUTH)
+    const dialog = await open("usage")
+    expect(currentSection(dialog)).toBe("Usage")
+    expect(await within(dialog).findByText("No usage in this month.")).toBeInTheDocument()
   })
 })
 
