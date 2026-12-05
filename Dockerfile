@@ -4,7 +4,7 @@
 # guest image share one version.
 ARG PIXI_VERSION=0.81.0
 
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # Stage 1: Frontend stage (builds the SPA the image serves)
 FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS frontend
@@ -22,7 +22,7 @@ COPY src/pypsa_app/backend/schemas/echarts_allowlist.json /app/src/pypsa_app/bac
 RUN npx vite build
 
 # Stage 2: Builder stage
-FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS builder
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 
 WORKDIR /app
 
@@ -55,7 +55,7 @@ RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
     && uv sync --frozen --extra server --extra policy --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
-FROM python:3.13-slim@sha256:09a17cad02668ae61ece136b4fd36ac3849e14f670ebedb637ea3e15580525bc AS backend
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS backend
 
 ARG PIXI_VERSION
 
