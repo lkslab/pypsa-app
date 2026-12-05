@@ -160,3 +160,28 @@ def test_write_refuses_non_timestamp_snapshots(
     with pytest.raises(UnprocessableError, match="timestamp snapshots"):
         write_network_record(n, tmp_path / "out.record")
     assert not (tmp_path / "out.record").exists()
+
+
+def test_write_joins_the_words_of_a_custom_column_name(tmp_path: Path) -> None:
+    # PyPSA-Eur's sector networks carry `energy to power ratio` on their links.
+    n = _network("net")
+    n.add("Bus", "c")
+    n.add("Link", "l", bus0="b", bus1="c")
+    n.links["energy to power ratio"] = 6.0
+    n.links["tag"] = "kept"
+    write_network_record(n, tmp_path / "out.record")
+    assert "energy_to_power_ratio" in n.links.columns
+    assert "energy to power ratio" not in n.links.columns
+    assert "tag" in n.links.columns
+
+
+def test_write_leaves_a_custom_column_whose_joined_name_is_taken(
+    tmp_path: Path,
+) -> None:
+    n = _network("net")
+    n.add("Bus", "c")
+    n.add("Link", "l", bus0="b", bus1="c")
+    n.links["a b"] = 1.0
+    n.links["a_b"] = 2.0
+    with pytest.raises(UnprocessableError, match="is not a name"):
+        write_network_record(n, tmp_path / "out.record")
