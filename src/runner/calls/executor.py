@@ -193,7 +193,8 @@ class LocalExecutor:
     ) -> None:
         self.pixi = pixi_path
         self._locks = locks
-        self._env = env
+        # uvloop refuses an env that is not a dict.
+        self._env = None if env is None else dict(env)
 
     async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
         """Yield each stdout line, then one terminal `ExecResult`.
