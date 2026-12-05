@@ -38,7 +38,9 @@ When a bucket is configured, each run gets a bearer token minted at submit. It
 authorises only store pointer writes and uploads on behalf of that run. The app
 keeps the sha256 of the token, never the token, so a database read does not leak
 usable credentials. The token stays valid while the run is live and for
-`RUN_TOKEN_GRACE` seconds after it finishes, then resolves to nothing. A run's
+`RUN_TOKEN_GRACE` seconds after it finishes, then resolves to nothing. Inside
+the grace, a token of a published or nothing-to-publish run can no longer commit
+a snapshot version: proposals are taken only from live or pending runs. A run's
 code can read its own token, so the scope is the limit: it cannot read private
 data or act as a user, and the store reads need no credential. The shared cache
 is not isolated between users: any run can write the first-writer-wins public

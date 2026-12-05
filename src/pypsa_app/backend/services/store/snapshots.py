@@ -20,6 +20,7 @@ from pypsa_app.backend.errors import (
 from pypsa_app.backend.models import (
     Project,
     Run,
+    RunStatus,
     SnapshotCause,
     StoreNamespace,
     StorePointer,
@@ -335,6 +336,16 @@ def _write_merged(
     return version
 
 
+def _check_run_may_propose(db: Session, run_id: uuid.UUID) -> None:
+    """Refuse a run that is neither live nor waiting on its proposal."""
+    run = db.get(Run, run_id)
+    if run is None or not (
+        run.status in (RunStatus.QUEUED, RunStatus.RUNNING) or run.published is False
+    ):
+        msg = "the run token's run is neither live nor pending publish"
+        raise ForbiddenError(msg)
+
+
 def commit_proposal(
     db: Session,
     bucket: Bucket,
@@ -348,6 +359,8 @@ def commit_proposal(
 
     A replay of a run id that already has a version, and a merge that changes
     nothing, answer ``written=False``. A run's ``published`` flag is set either way.
+    A run token proposes only for a live run or a terminal run whose ``published``
+    is False.
     """
     if body.base_version is None:
         msg = "commit_proposal needs a base_version"
@@ -386,6 +399,9 @@ def commit_proposal(
                 written=False,
                 merged=replay.base_version != replay.version - 1,
             )
+
+    if caller_run_id is not None:
+        _check_run_may_propose(db, caller_run_id)
 
     latest = _header(db, project_id, current_version) if current_version else None
     current_rows = {} if latest is None else {f.path: f for f in _rows(db, latest)}
