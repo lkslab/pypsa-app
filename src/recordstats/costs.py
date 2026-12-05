@@ -510,6 +510,7 @@ def _term(  # noqa: PLR0913 - one SQL builder, the arguments are its parts
         f"AND st.snapshot IS NULL "
         f"AND {in_scenario('st.scenario', scenario, stochastic=stochastic)} "
         f'LEFT JOIN "{reader.static_view(c)}" s ON s.name = p.name '
+        f"AND {in_scenario('s.scenario', scenario, stochastic=stochastic)} "
         f"WHERE p.component = {lit(c)} AND p.port_index = {port}{only}) b "
         f'JOIN "{out}" o ON o.name = b.name '
         f"AND {in_scenario('o.scenario', 'b.scenario', stochastic=stochastic)} "

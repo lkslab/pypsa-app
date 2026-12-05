@@ -21,7 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { PasswordField } from "@/components/password-input"
 import { isValidPassword } from "@/components/password-rule"
 import type { UserRole } from "@/lib/api/types"
-import { humanize } from "@/lib/format"
+import { formatMoney, humanize } from "@/lib/format"
 import {
   USER_ROLES,
   useAdminWallet,
@@ -240,7 +240,7 @@ function WalletForm({ userId, wallet }: { userId: string; wallet: WalletResponse
           <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Balance</dt>
             <dd className="font-medium tabular-nums" data-testid="wallet-balance">
-              {wallet.balance / MICRO} {wallet.currency}
+              {formatMoney(wallet.balance, wallet.currency)}
             </dd>
           </dl>
           <section className="flex flex-col gap-4">

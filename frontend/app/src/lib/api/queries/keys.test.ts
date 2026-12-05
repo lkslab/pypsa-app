@@ -17,6 +17,7 @@ import { boardKeys } from "./boards"
 import { chartKeys } from "./charts"
 import { feedbackKeys } from "./feedback"
 import { settingsKeys } from "./settings"
+import { meKeys } from "./me"
 import { networkKeys, type MapValuesKey } from "./networks"
 import { projectKeys } from "./projects"
 import { reportKeys } from "./reports"
@@ -31,6 +32,9 @@ describe("keys", () => {
     expect(adminKeys.sessions()).toEqual(["admin", "sessions"])
     expect(adminKeys.sessionList({ limit: 5 })).toEqual(["admin", "sessions", { limit: 5 }])
     expect(adminKeys.projectList({ limit: 5 })).toEqual(["admin", "projects", { limit: 5 }])
+    expect(adminKeys.usage("2026-12")).toEqual(["admin", "usage", "2026-12"])
+    expect(meKeys.wallet()).toEqual(["me", "wallet"])
+    expect(meKeys.usage(null)).toEqual(["me", "usage", null])
     expect(feedbackKeys.list({ limit: 5 })).toEqual(["feedback", { limit: 5 }])
     expect(agentKeys.sessions()).toEqual(["agent-sessions"])
     expect(agentKeys.sessionList(undefined)).toEqual(["agent-sessions", null])
@@ -269,7 +273,12 @@ function elementsOf(body: string): string[] {
 
 /** Every `export const <x>Keys = { name: (...) => [...] }` factory in the given sources. */
 export function parseFactories(sources: Record<string, string>): Factory[] {
-  const raw: { id: string; file: string; elements: string[]; span: [number, number] }[] = []
+  const raw: {
+    id: string
+    file: string
+    elements: string[]
+    span: [number, number]
+  }[] = []
   for (const [file, text] of Object.entries(sources)) {
     const src = stripComments(text)
     for (const obj of src.matchAll(/export const (\w+Keys) = \{\n([\s\S]*?)\n\}/g)) {
@@ -398,6 +407,7 @@ describe("key structure over lib/api/queries sources", () => {
       "boardKeys",
       "chartKeys",
       "feedbackKeys",
+      "meKeys",
       "modelKeys",
       "networkKeys",
       "projectKeys",

@@ -83,4 +83,15 @@ describe("RunsTab", () => {
     expect(await screen.findByText("No runs match this filter.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()
   })
+
+  it("renders the cost column and sorts by cost on a header click", async () => {
+    setup([
+      { ...run, cost: { amount: 2_500_000, currency: "EUR", unpriced: [] } },
+      { ...run, id: "r2", workflow: "other", cost: { amount: 0, currency: "EUR", unpriced: [] } },
+    ])
+    expect(await screen.findByText("2.50 EUR")).toBeInTheDocument()
+    expect(screen.getByText("–")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /cost/i }))
+    await waitFor(() => expect(lastRunsUrl().searchParams.get("sort_by")).toBe("cost"))
+  })
 })

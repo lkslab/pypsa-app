@@ -29,7 +29,7 @@ def scale_record_path(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture(scope="session")
 def small_record_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """`eur_mini.nc` written as a record into a session temp dir."""
-    network, _ = load_source_network(SMALL_SOURCE)
+    network = load_source_network(SMALL_SOURCE)
     dest = tmp_path_factory.mktemp("bench-small") / "record"
     write_record_dir(network, dest)
     return dest

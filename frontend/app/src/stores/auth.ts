@@ -6,6 +6,7 @@
  */
 import { createContext, useContext } from "react"
 import type { UserResponse, VersionResponse } from "@/lib/api/types"
+import { formatMoney } from "@/lib/format"
 
 /**
  * With auth switched off there is no login anywhere and everything is owned, so
@@ -100,3 +101,9 @@ export function capabilities(
 }
 
 export const useAuth = () => useContext(AuthContext)
+
+/** `formatMoney` bound to the instance currency from the version endpoint. */
+export function useMoney(): (micros: number) => string {
+  const currency = useAuth().version?.currency ?? ""
+  return (micros) => formatMoney(micros, currency)
+}

@@ -18,6 +18,9 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
+    LedgerEntry,
+    LedgerKind,
+    Meter,
     Project,
     ProjectRole,
     Run,
@@ -81,6 +84,35 @@ def test_admin_lists_everything_regardless_of_membership(
 
     assert res.status_code == 200
     assert res.json()["meta"]["total"] == 1
+
+
+def test_admin_list_sorts_by_cost(app: FastAPI, db: Session) -> None:
+    project = add_project(db, add_user(db), name="private")
+    spent = add_run(db, project)
+    free = add_run(db, project)
+    db.add(
+        LedgerEntry(
+            user_id=add_user(db).id,
+            project_id=project.id,
+            kind=LedgerKind.USAGE,
+            meter=Meter.COMPUTE,
+            amount=-500,
+            quantity=1,
+            source_kind="run",
+            source_id=str(spent.id),
+        )
+    )
+    db.commit()
+
+    client = TestClient(app)
+
+    def ids(direction: str) -> list[str]:
+        res = client.get(f"/admin/runs?sort_by=cost&sort_dir={direction}")
+        assert res.status_code == 200
+        return [r["id"] for r in res.json()["data"]]
+
+    assert ids("desc") == [str(spent.id), str(free.id)]
+    assert ids("asc") == [str(free.id), str(spent.id)]
 
 
 def test_admin_list_by_plain_user_is_403(app: FastAPI, db: Session) -> None:

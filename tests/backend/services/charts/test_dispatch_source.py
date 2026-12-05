@@ -237,7 +237,7 @@ def test_generator_payload(stats_fixtures: FixtureStore) -> None:
         "capacity 32.5 GW",
     )
     n = stats_fixtures.get("model_energy").members[0].network
-    expected = n.generators_t.p["wind-Generator"].tolist()
+    expected = n.generators_t.p["wind"].tolist()
     assert data.by_series["Output"] == pytest.approx(expected)
 
 

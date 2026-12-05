@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -106,3 +107,13 @@ def test_results_file_merges_earlier_sessions(tmp_path: Path) -> None:
         ("t.b", 0.3),
         ("t.c", 0.4),
     ]
+
+
+def test_results_file_serialises_peak_rss_when_set(tmp_path: Path) -> None:
+    check_budget(replace(_timing("t.rss", 0.1), peak_rss_mb=512.5))
+    check_budget(_timing("t.plain", 0.1))
+    out = tmp_path / "results.json"
+    bench.write_results(out)
+    by_case = {t["case"]: t for t in json.loads(out.read_text())["timings"]}
+    assert by_case["t.rss"]["peak_rss_mb"] == 512.5
+    assert by_case["t.plain"]["peak_rss_mb"] is None

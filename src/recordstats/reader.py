@@ -21,8 +21,7 @@ from recordstats.errors import (
     FlatRecordRequired,
     RecordReadError,
 )
-from recordstats.record import BOOKKEEPING_COLUMNS, NAME_COLUMN
-from recordstats.views import _quoted
+from recordstats.views import BOOKKEEPING_COLUMNS, NAME_COLUMN, _quoted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -149,6 +148,9 @@ class RecordReader:
 
     def attribute_specs(self, component: str) -> dict[str, SourceSpec]:
         return self.views.attribute_specs(component)
+
+    def component_description(self, component: str) -> str | None:
+        return self.views.component_description(component)
 
     def static_columns(self, component: str) -> dict[str, str]:
         return self.views.static_columns(component)
@@ -429,7 +431,11 @@ class RecordReader:
 
         Bookkeeping columns are left out. Slicing it runs in DuckDB.
         """
-        frame = nw.from_native(self._cursor.table(self.views.static_view(component)))
+        # duckdb 2's stubs match narwhals' eager protocol; a relation is lazy.
+        frame = cast(
+            "nw.LazyFrame[Any]",
+            nw.from_native(self._cursor.table(self.views.static_view(component))),
+        )
         columns = [
             name
             for name in frame.collect_schema().names()

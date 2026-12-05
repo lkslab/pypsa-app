@@ -86,6 +86,9 @@ describe("RunPage config tab", () => {
     })
     const userEvent = await openConfigTab()
 
+    expect(await screen.findByText("No deviations")).toBeInTheDocument()
+    expect(screen.getByText("This run uses the stock defaults.")).toBeInTheDocument()
+
     await userEvent.click(screen.getByRole("button", { name: /raw/i }))
     expect(await screen.findByTestId("config-file")).toHaveTextContent("co2limit")
 

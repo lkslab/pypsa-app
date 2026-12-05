@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { toasts } from "@/test/query-harness"
+import { clickToastAction, toasts } from "@/test/query-harness"
 import { ApiError } from "@/lib/api/errors"
+import { useDialogStore } from "@/stores/dialogs"
 import { buildFilterQ, gated, showApiError } from "./shared"
 
 const parse = (q: string | undefined) => (q === undefined ? undefined : JSON.parse(q))
@@ -35,6 +36,14 @@ describe("showApiError", () => {
   it("surfaces a refused write as an error toast", () => {
     showApiError(new ApiError(403, "You do not have permission to do that."))
     expect(toasts()).toEqual([{ kind: "error", message: "You do not have permission to do that." }])
+  })
+
+  it("adds a View usage action to a 402 that opens Settings on Usage", () => {
+    useDialogStore.setState({ open: null })
+    showApiError(new ApiError(402, "Out of credit"))
+    expect(toasts()).toEqual([{ kind: "error", message: "Out of credit", action: "View usage" }])
+    clickToastAction()
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "usage" })
   })
 
   it("shows the message of any other failure", () => {

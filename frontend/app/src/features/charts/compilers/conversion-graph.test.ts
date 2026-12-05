@@ -29,7 +29,7 @@ describe("compileConversionGraph", () => {
     }
     expect(Math.max(...nodes.map((n) => n.x ?? 0))).toBe(width - 48)
     expect(Math.max(...nodes.map((n) => n.y ?? 0))).toBe(height - 48)
-    const bus = nodes.find((n) => n.name === "electricity-Carrier")
+    const bus = nodes.find((n) => n.name === "electricity")
     expect(bus).toMatchObject({ symbol: "circle", symbolSize: 22 })
     expect(bus?.label).toMatchObject({ fontSize: 12, fontWeight: 500 })
     expect(bus?.itemStyle).toMatchObject({ borderColor: chartTheme(false).surface, borderWidth: 2 })
@@ -40,9 +40,7 @@ describe("compileConversionGraph", () => {
     expect(series.lineStyle).toMatchObject({ opacity: 0.45, width: 1.5, curveness: 0.25 })
     expect(series.edgeSymbolSize).toBe(6)
     expect(series.emphasis?.lineStyle).toMatchObject({ width: 3 })
-    expect(bus?.itemStyle?.color).toBe(
-      carrierColor("electricity-Carrier", payload.carriers ?? {}, false),
-    )
+    expect(bus?.itemStyle?.color).toBe(carrierColor("electricity", payload.carriers ?? {}, false))
     if (payload.data.kind !== "graph") throw new Error("expected a graph")
     const kinds = new Map(payload.data.nodes.map((n) => [n.name, n.kind]))
     const symbol = { bus: "circle", link: "diamond", generator: "triangle", storage: "roundRect" }
@@ -52,7 +50,7 @@ describe("compileConversionGraph", () => {
     expect(flipped.length).toBeGreaterThan(0)
     for (const node of flipped) expect(node.label?.position).toBe("left")
     expect(series.links?.[0].lineStyle?.color).toBe(
-      carrierColor("electricity-Carrier", payload.carriers ?? {}, false),
+      carrierColor("electricity", payload.carriers ?? {}, false),
     )
     expect(height).toBe(Math.round(400 + 3.2 * 9))
   })
@@ -65,7 +63,7 @@ describe("compileConversionGraph", () => {
     if (typeof formatter !== "function") throw new Error("expected a label formatter")
     expect(
       formatter({
-        name: "electricity-Carrier",
+        name: "electricity",
         componentType: "series",
         componentSubType: "graph",
         componentIndex: 0,

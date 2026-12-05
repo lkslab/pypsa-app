@@ -26,7 +26,9 @@ import type { ListColumn } from "@/components/list-controls"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { humanize } from "@/lib/format"
-import { useAuth } from "@/stores/auth"
+import { BALANCE_TONE_CLASS, balanceTone } from "@/features/usage"
+import { cn } from "@/lib/utils"
+import { useAuth, useMoney } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import type { UserResponse } from "@/lib/api/types"
 import {
@@ -43,6 +45,23 @@ const STATUS_VARIANT: Record<UserStatus, BadgeVariant> = {
   pending: "secondary",
   active: "success",
   disabled: "destructive",
+}
+
+const BALANCE_COLUMN: ListColumn<UserResponse> = {
+  value: "balance",
+  label: "Balance",
+  className: "text-right",
+  cell: (u) => <UserBalance balance={u.balance ?? null} />,
+}
+
+function UserBalance({ balance }: { balance: number | null }) {
+  const money = useMoney()
+  if (balance === null) return <span className="text-muted-foreground">–</span>
+  return (
+    <span className={cn("tabular-nums", BALANCE_TONE_CLASS[balanceTone(balance, null)])}>
+      {money(balance)}
+    </span>
+  )
 }
 
 const USER_COLUMNS: ListColumn<UserResponse>[] = [
@@ -89,7 +108,7 @@ export function UsersTab() {
     <ListPage
       storageKey="admin:users"
       query={adminUsersQuery}
-      columns={USER_COLUMNS}
+      columns={billing ? [...USER_COLUMNS, BALANCE_COLUMN] : USER_COLUMNS}
       sort={{ by: "created_at", dir: "desc" }}
       noun="user"
       searchPlaceholder="Search users…"

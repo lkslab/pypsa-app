@@ -21,12 +21,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
-import type { MessagePart, TokenUsage } from "@/lib/api/types"
+import type { CostBlock, MessagePart, TokenUsage } from "@/lib/api/types"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
 import { ChangeCard } from "./ChangeCard"
 import { TurnFeedback } from "@/features/feedback"
-import { useAuth } from "@/stores/auth"
+import { useAuth, useMoney } from "@/stores/auth"
+import { openSettings } from "@/stores/dialogs"
 import { RunChip } from "@/features/runs"
 import { ChartRefCard } from "./ChartRefCard"
 import { ChatChart } from "./ChatChart"
@@ -37,15 +38,33 @@ import { AnswerCards } from "./AnswerCards"
 import { AskCards } from "./AskCards"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
-function tokenTooltip(usage: TokenUsage): string {
+function tokenTooltip(usage: TokenUsage, cost: number | null | undefined, money: Money): string {
   const input = usage.input_tokens ?? 0
   const output = usage.output_tokens ?? 0
   const cacheRead = usage.cache_read_tokens ?? 0
   const cached = cacheRead > 0 ? ` / ${compactTokens(cacheRead)} cached` : ""
+  const spent = cost != null ? ` · ${money(cost)}` : ""
   return (
     `${compactTokens(input + output)} tokens ` +
-    `(${compactTokens(input)} in / ${compactTokens(output)} out${cached})`
+    `(${compactTokens(input)} in / ${compactTokens(output)} out${cached})${spent}`
   )
+}
+
+type Money = (micros: number) => string
+
+/** The session's running total, null when neither tokens nor cost are above zero. */
+function sessionLine(totals: SessionTotals | undefined, money: Money): string | null {
+  if (!totals) return null
+  const parts = []
+  if (totals.tokens) parts.push(`${compactTokens(totals.tokens)} tokens`)
+  if (totals.cost.amount > 0) parts.push(money(totals.cost.amount))
+  return parts.length ? `Session: ${parts.join(" · ")}` : null
+}
+
+/** The session's totals, which only the last row carries so the others stay memoized. */
+export interface SessionTotals {
+  tokens: number | null
+  cost: CostBlock
 }
 
 /** Memoized, so ChatPane must keep `view` and the action callbacks identity-stable for unchanged messages. */
@@ -57,8 +76,11 @@ export const ChatMessage = memo(function ChatMessage({
   onSetVersion,
   versionPending,
   isLast,
+  sessionTotals,
 }: {
   view: TurnView
+  /** Passed to the last row only. */
+  sessionTotals?: SessionTotals
   /** Offers another reply to the same prompt: the Retry button on a failed or
    * stopped reply, the Regenerate action on a completed one. */
   canRegenerate?: boolean
@@ -133,11 +155,17 @@ export const ChatMessage = memo(function ChatMessage({
                 className="shrink-0"
               />
             )}
-            {canRegenerate && (
-              <Button variant="outline" size="xs" onClick={() => onRegenerate?.(view.id)}>
-                <RotateCw />
-                Retry
+            {view.budgetRefusal ? (
+              <Button variant="link" size="xs" onClick={() => openSettings("usage")}>
+                View usage
               </Button>
+            ) : (
+              canRegenerate && (
+                <Button variant="outline" size="xs" onClick={() => onRegenerate?.(view.id)}>
+                  <RotateCw />
+                  Retry
+                </Button>
+              )
             )}
           </div>
         )}
@@ -158,6 +186,7 @@ export const ChatMessage = memo(function ChatMessage({
           <TurnActions
             view={view}
             isLast={isLast}
+            sessionTotals={sessionTotals}
             canRegenerate={canRegenerate}
             onRegenerate={onRegenerate}
             canSetVersion={canSetVersion}
@@ -226,6 +255,7 @@ function toolCalls(view: TurnView): ToolCallView[] {
 function TurnActions({
   view,
   isLast,
+  sessionTotals,
   canRegenerate,
   onRegenerate,
   canSetVersion,
@@ -234,6 +264,7 @@ function TurnActions({
 }: {
   view: TurnView
   isLast?: boolean
+  sessionTotals?: SessionTotals
   canRegenerate?: boolean
   onRegenerate?: (id: string) => void
   canSetVersion?: boolean
@@ -242,6 +273,7 @@ function TurnActions({
 }) {
   const text = partsText(view.parts)
   const { usage } = view
+  const money = useMoney()
   const [copied, setCopied] = useState(false)
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(resetTimer.current), [])
@@ -329,7 +361,10 @@ function TurnActions({
           >
             <Info className="size-3.5" />
           </TooltipTrigger>
-          <TooltipContent>{tokenTooltip(usage)}</TooltipContent>
+          <TooltipContent>
+            <div>{tokenTooltip(usage, view.cost, money)}</div>
+            {sessionLine(sessionTotals, money) && <div>{sessionLine(sessionTotals, money)}</div>}
+          </TooltipContent>
         </Tooltip>
       )}
       {view.createdAt && (

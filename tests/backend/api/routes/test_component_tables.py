@@ -16,10 +16,11 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import pypsa
 import pytest
+from datarecord.tools.pypsa import PyPSA
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from tests.support.networks import RecordedNetwork, write_record_network
+from tests.support.networks import RecordedNetwork, solved, write_record_network
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -206,32 +207,35 @@ def test_reading_a_page_never_builds_the_network(
     """The table route reads the record through the SQL door, never a full
     `pypsa.Network` build.
 
-    Patches `pypsa.Network.from_datarecord`, since `load_network` is imported by name
-    and a module patch misses it.
+    Patches `PyPSA.build` on the tool's class, since `load_network` is imported by
+    name and a module patch misses it.
     """
 
-    def _boom(record: object) -> pypsa.Network:
-        msg = f"Network.from_datarecord should never be called, got {record}"
+    def _boom(self: object, record: object) -> pypsa.Network:
+        msg = f"PyPSA.build should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(pypsa.Network, "from_datarecord", _boom)
+    monkeypatch.setattr(type(PyPSA), "build", _boom)
 
     tables.page("Bus")
 
 
-def test_a_directory_without_pypsa_manifest_meta_is_not_a_network(
+def test_a_manifest_without_schema_meta_attributes_is_stale(
     tables: Tables,
 ) -> None:
-    """A manifest without PyPSA's `meta.pypsa` is no record, so it is a 404."""
+    """A manifest without `schema.meta.attributes` is a stale record, a 409."""
     manifest = tables.record.record_dir / "manifest.json"
     body = json.loads(manifest.read_text())
-    body["meta"].pop("pypsa")
+    body["schema"]["meta"].pop("attributes")
     manifest.write_text(json.dumps(body))
 
     res = tables.get("Bus")
 
-    assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network not found"
+    assert res.status_code == 409, res.text
+    assert (
+        res.json()["detail"]
+        == "the record was written by an older record format and cannot be read"
+    )
 
 
 def test_an_unknown_component_is_a_404(tables: Tables) -> None:
@@ -239,3 +243,35 @@ def test_an_unknown_component_is_a_404(tables: Tables) -> None:
 
     assert res.status_code == 404, res.text
     assert "Nonesuch" in res.json()["detail"]
+
+
+def test_the_table_carries_the_component_description(tables: Tables) -> None:
+    assert tables.page("Generator")["description"]
+
+
+def test_an_input_column_carries_its_unit_description_and_default(
+    tables: Tables,
+) -> None:
+    attributes = tables.page("Generator")["attributes"]
+
+    assert attributes["p_nom"]["unit"] == "MW"
+    assert attributes["p_nom"]["description"]
+    assert attributes["p_nom"]["default"] == 0.0
+    assert set(attributes) <= set(tables.page("Generator")["columns"])
+
+
+def test_a_solved_tables_output_columns_carry_no_description(
+    app: FastAPI, network: pypsa.Network, tmp_path: Path
+) -> None:
+    network.add("Load", "l0", bus="b00", p_set=5.0)
+    network.generators["marginal_cost"] = 1.0
+    solved_tables = Tables(
+        TestClient(app), write_record_network(solved(network), tmp_path)
+    )
+    body = solved_tables.page("Generator")
+
+    outputs = [
+        entry for name, entry in body["attributes"].items() if name.endswith("_opt")
+    ]
+    assert all(entry["description"] is None for entry in outputs)
+    assert all(entry["unit"] for entry in outputs)

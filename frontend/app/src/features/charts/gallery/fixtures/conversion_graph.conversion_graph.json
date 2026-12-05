@@ -4,7 +4,7 @@
    "color": "yellowgreen",
    "nice_name": null
   },
-  "electricity-Carrier": {
+  "electricity": {
    "color": "grey",
    "nice_name": null
   },
@@ -12,12 +12,12 @@
    "color": "magenta",
    "nice_name": null
   },
-  "hydrogen storage": {
-   "color": "black",
+  "hydrogen": {
+   "color": "grey",
    "nice_name": null
   },
-  "hydrogen-Carrier": {
-   "color": "grey",
+  "hydrogen storage": {
+   "color": "black",
    "nice_name": null
   },
   "load shedding": {
@@ -41,76 +41,76 @@
  "data": {
   "edges": [
    {
-    "bus_carrier": "electricity-Carrier",
+    "bus_carrier": "electricity",
     "source": "load shedding",
-    "target": "electricity-Carrier"
+    "target": "electricity"
    },
    {
-    "bus_carrier": "electricity-Carrier",
+    "bus_carrier": "electricity",
     "source": "solar",
-    "target": "electricity-Carrier"
+    "target": "electricity"
    },
    {
-    "bus_carrier": "electricity-Carrier",
+    "bus_carrier": "electricity",
     "source": "wind",
-    "target": "electricity-Carrier"
+    "target": "electricity"
    },
    {
-    "bus_carrier": "electricity-Carrier",
-    "source": "electricity-Carrier",
+    "bus_carrier": "electricity",
+    "source": "electricity",
     "target": "battery storage"
    },
    {
-    "bus_carrier": "electricity-Carrier",
+    "bus_carrier": "electricity",
     "source": "battery storage",
-    "target": "electricity-Carrier"
+    "target": "electricity"
    },
    {
-    "bus_carrier": "hydrogen-Carrier",
-    "source": "hydrogen-Carrier",
+    "bus_carrier": "hydrogen",
+    "source": "hydrogen",
     "target": "hydrogen storage"
    },
    {
-    "bus_carrier": "hydrogen-Carrier",
+    "bus_carrier": "hydrogen",
     "source": "hydrogen storage",
-    "target": "hydrogen-Carrier"
+    "target": "hydrogen"
    },
    {
-    "bus_carrier": "electricity-Carrier",
-    "source": "electricity-Carrier",
+    "bus_carrier": "electricity",
+    "source": "electricity",
     "target": "electrolysis"
    },
    {
-    "bus_carrier": "hydrogen-Carrier",
+    "bus_carrier": "hydrogen",
     "source": "electrolysis",
-    "target": "hydrogen-Carrier"
+    "target": "hydrogen"
    },
    {
-    "bus_carrier": "hydrogen-Carrier",
-    "source": "hydrogen-Carrier",
+    "bus_carrier": "hydrogen",
+    "source": "hydrogen",
     "target": "turbine"
    },
    {
-    "bus_carrier": "electricity-Carrier",
+    "bus_carrier": "electricity",
     "source": "turbine",
-    "target": "electricity-Carrier"
+    "target": "electricity"
    }
   ],
   "kind": "graph",
   "nodes": [
    {
     "dimension": "bus_carrier",
-    "id": "electricity-Carrier",
+    "id": "electricity",
     "kind": "bus",
-    "name": "electricity-Carrier",
+    "name": "electricity",
     "x": -91.2976,
     "y": 0.0
    },
    {
     "dimension": "bus_carrier",
-    "id": "hydrogen-Carrier",
+    "id": "hydrogen",
     "kind": "bus",
-    "name": "hydrogen-Carrier",
+    "name": "hydrogen",
     "x": 97.1023,
     "y": -0.0019
    },

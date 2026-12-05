@@ -9,6 +9,9 @@ from sqlalchemy import Select, func, select
 from pypsa_app.backend.errors import UnprocessableError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from sqlalchemy import ColumnElement
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.schemas.common import PaginationParams
@@ -24,7 +27,7 @@ def list_meta(total: int, params: PaginationParams, count: int) -> dict[str, int
     }
 
 
-def apply_pagination(
+def apply_pagination(  # noqa: PLR0913
     query: Select[Any],
     model: type,
     params: PaginationParams,
@@ -32,6 +35,8 @@ def apply_pagination(
     allowed_sort_fields: set[str],
     default_sort: str = "created_at",
     default_sort_dir: Literal["asc", "desc"] = "desc",
+    *,
+    sort_expressions: Mapping[str, ColumnElement[Any]] | None = None,
 ) -> tuple[Select[Any], int]:
     """Apply sort + offset/limit to a query and return (query, total_count)."""
     total = (
@@ -45,7 +50,9 @@ def apply_pagination(
     if sort_col_name not in allowed_sort_fields:
         msg = f"Cannot sort by {sort_col_name!r}"
         raise UnprocessableError(msg)
-    sort_col = getattr(model, sort_col_name)
+    sort_col = (sort_expressions or {}).get(sort_col_name)
+    if sort_col is None:
+        sort_col = getattr(model, sort_col_name)
     # An explicit sort_dir always wins. Without one, sorting by a named column
     # ascends, and the endpoint's default column uses its default direction —
     # newest first, which is not what "asc" would give.

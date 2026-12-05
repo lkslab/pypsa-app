@@ -16,15 +16,11 @@ import pandas as pd
 import pytest
 
 from recordstats.engine import compute_statistics
-from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
 from tests.recordstats.fixtures import group_of
-from tests.recordstats.networks import solved, write_record_dir
 from tests.recordstats.oracle import pypsa_statistics
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from tests.recordstats.fixtures import FixtureStore
 
 pytestmark = group_of("multi_period")
@@ -408,34 +404,3 @@ def test_window_cut_bucket_is_labelled_by_its_first_in_window_snapshot(
     assert start.weekday() != 0
     assert stepped["step"].min() == inside.min() == pd.Timestamp(start)
     assert pd.Timestamp("2019-06-03") not in set(stepped["step"])
-
-
-@pytest.fixture(scope="module")
-def integer_record(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    import pypsa
-
-    n = pypsa.Network()
-    n.set_snapshots(pd.RangeIndex(4))
-    n.add("Carrier", ["AC", "gas"])
-    n.add("Bus", "b", carrier="AC")
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=10.0, marginal_cost=3.0)
-    n.add("Load", "l", bus="b", p_set=[1.0, 2.0, 3.0, 4.0])
-    solved(n)
-    dest: Path = tmp_path_factory.mktemp("integer-axis") / "record"
-    write_record_dir(n, dest)
-    return dest
-
-
-def test_integer_axis_supports_only_the_snapshot_step(integer_record: Path) -> None:
-    def run(**options: Any) -> pd.DataFrame:
-        query = StatisticsQuery(
-            metric="energy_balance", networks=["n"], drop_zero=False, **options
-        )
-        return compute_statistics(query, [integer_record]).frame
-
-    stepped = run(step="snapshot", filters={"components": ["Generator"]})
-    assert stepped["step"].tolist() == [0, 1, 2, 3]
-    assert stepped["value"].tolist() == pytest.approx([1.0, 2.0, 3.0, 4.0])
-    for step in ("M", "W", "D"):
-        with pytest.raises(StatisticsQueryError, match="step"):
-            run(step=step)

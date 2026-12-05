@@ -67,6 +67,7 @@ const GEO: MapGeoResponse = {
 /** The carrier table the colour registry reads on mount, empty so every carrier falls back to the palette. */
 const CARRIERS: ComponentDataResponse = {
   component: "Carrier",
+  attributes: {},
   columns: [],
   dtypes: {},
   index: [],
@@ -154,6 +155,8 @@ describe("MapView", () => {
             signed: false,
             time_varying: false,
             unit: "MW",
+            label: "Optimal capacity",
+            description: null,
           },
         ],
       },

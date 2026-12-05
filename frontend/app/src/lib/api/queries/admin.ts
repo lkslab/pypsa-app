@@ -8,6 +8,7 @@ import { humanize } from "@/lib/format"
 import { api, unwrap, unwrapVoid } from "../client"
 import type {
   AdminProjectListResponse,
+  AdminUsageResponse,
   AgentSessionListResponse,
   BackendResponse,
   RunListResponse,
@@ -33,6 +34,7 @@ export const adminKeys = {
   sessions: () => ["admin", "sessions"],
   sessionList: (params: AdminSessionListParams) => ["admin", "sessions", params],
   projectList: (params: ProjectListParams) => ["admin", "projects", params],
+  usage: (month: string | null) => ["admin", "usage", month],
 }
 
 /**
@@ -43,17 +45,31 @@ export const adminRunsQuery = (params: RunListParams) =>
   queryOptions({
     queryKey: adminKeys.runList(params),
     queryFn: async ({ signal }): Promise<RunListResponse> =>
-      unwrap(await api.GET("/api/v1/admin/runs", { signal, params: { query: params } })),
+      unwrap(
+        await api.GET("/api/v1/admin/runs", {
+          signal,
+          params: { query: params },
+        }),
+      ),
   })
 
 /** Every user, name-sorted: what pickers and the allowlist dialog read. */
-export const USER_LOOKUP: UserListParams = { limit: 200, sort_by: "username", sort_dir: "asc" }
+export const USER_LOOKUP: UserListParams = {
+  limit: 200,
+  sort_by: "username",
+  sort_dir: "asc",
+}
 
 export const adminUsersQuery = (params: UserListParams = USER_LOOKUP) =>
   queryOptions({
     queryKey: adminKeys.userList(params),
     queryFn: async ({ signal }): Promise<UserListResponse> =>
-      unwrap(await api.GET("/api/v1/admin/users", { signal, params: { query: params } })),
+      unwrap(
+        await api.GET("/api/v1/admin/users", {
+          signal,
+          params: { query: params },
+        }),
+      ),
   })
 
 export function useAdminUsers(params: UserListParams = USER_LOOKUP, opts?: ReadOptions) {
@@ -75,8 +91,30 @@ export const adminProjectsQuery = (params: ProjectListParams) =>
   queryOptions({
     queryKey: adminKeys.projectList(params),
     queryFn: async ({ signal }): Promise<AdminProjectListResponse> =>
-      unwrap(await api.GET("/api/v1/admin/projects", { signal, params: { query: params } })),
+      unwrap(
+        await api.GET("/api/v1/admin/projects", {
+          signal,
+          params: { query: params },
+        }),
+      ),
   })
+
+/** Every user's spend for one calendar month (`YYYY-MM`, UTC); null reads the current month. */
+export const adminUsageQuery = (month: string | null) =>
+  queryOptions({
+    queryKey: adminKeys.usage(month),
+    queryFn: async ({ signal }): Promise<AdminUsageResponse> =>
+      unwrap(
+        await api.GET("/api/v1/admin/usage", {
+          signal,
+          params: { query: { month } },
+        }),
+      ),
+  })
+
+export function useAdminUsage(month: string | null, opts?: ReadOptions) {
+  return useQuery({ ...adminUsageQuery(month), ...opts })
+}
 
 /** Replace a backend's whole allowlist atomically. */
 export function useSetBackendAllowlist() {
@@ -250,7 +288,12 @@ export const adminSessionsQuery = (params: AdminSessionListParams) =>
   queryOptions({
     queryKey: adminKeys.sessionList(params),
     queryFn: async ({ signal }): Promise<AgentSessionListResponse> =>
-      unwrap(await api.GET("/api/v1/admin/sessions", { signal, params: { query: params } })),
+      unwrap(
+        await api.GET("/api/v1/admin/sessions", {
+          signal,
+          params: { query: params },
+        }),
+      ),
   })
 
 export function useAdminDeleteSession() {

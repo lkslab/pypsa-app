@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart, ReportResponse } from "@/lib/api/types"
 import { useTabStore } from "@/workspace"
+import { useDialogStore } from "@/stores/dialogs"
 import {
   LIST_META,
   RUN,
@@ -543,5 +544,66 @@ describe("turn thumbs", () => {
       expect(screen.queryByRole("button", { name: "Good answer" })).not.toBeInTheDocument(),
     )
     expect(document.querySelector('[data-slot="ai-turn-actions"]')).toBeNull()
+  })
+})
+
+describe("ChatMessage cost", () => {
+  const usage = {
+    input_tokens: 1200,
+    output_tokens: 340,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+  }
+  const totals = { tokens: 48_000, cost: { amount: 1_840_000, currency: "EUR", unpriced: [] } }
+
+  function renderLast(extra: Partial<TurnView>, sessionTotals = totals) {
+    renderApp(
+      <ChatMessage
+        view={{ ...assistantTurn([{ type: "text", text: "Hi" }]), usage, ...extra }}
+        isLast
+        sessionTotals={sessionTotals}
+      />,
+      { stub: http },
+    )
+  }
+
+  it("adds the turn's cost and a session line to the token tooltip", async () => {
+    renderLast({ cost: 120_000 })
+    await userEvent.hover(await screen.findByLabelText("Token usage"))
+    expect(await screen.findByText("1k tokens (1k in / 340 out) · 0.12 EUR")).toBeInTheDocument()
+    expect(screen.getByText("Session: 48k tokens · 1.84 EUR")).toBeInTheDocument()
+  })
+
+  it("drops the cost parts that are null or zero", async () => {
+    renderLast(
+      { cost: null },
+      { tokens: 48_000, cost: { amount: 0, currency: "EUR", unpriced: [] } },
+    )
+    await userEvent.hover(await screen.findByLabelText("Token usage"))
+    expect(await screen.findByText("1k tokens (1k in / 340 out)")).toBeInTheDocument()
+    expect(screen.getByText("Session: 48k tokens")).toBeInTheDocument()
+  })
+})
+
+describe("ChatMessage budget refusal", () => {
+  const refused: TurnView = {
+    id: "m1",
+    sessionId: "s1",
+    role: "assistant",
+    parts: [],
+    status: "error",
+    error: "Your credit is used up.",
+    budgetRefusal: true,
+  }
+
+  it("shows the message and View usage instead of Retry", async () => {
+    useDialogStore.setState({ open: null })
+    renderApp(<ChatMessage view={refused} isLast canRegenerate onRegenerate={vi.fn()} />, {
+      stub: http,
+    })
+    expect(await screen.findByText("Your credit is used up.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "View usage" }))
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "usage" })
   })
 })

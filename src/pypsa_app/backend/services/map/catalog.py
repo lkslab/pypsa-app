@@ -149,6 +149,7 @@ def statistic_entries(
         entries.append(
             SourceEntry(
                 name=metric,
+                label=spec.name,
                 ref=statistic_ref(metric),
                 kind="statistic",
                 location="statistic",
@@ -180,6 +181,7 @@ def _attribute_entry(reader: RecordReader, component: str, name: str) -> SourceE
     default = resolved.default
     return SourceEntry(
         name=name,
+        description=resolved.description,
         ref=attribute_ref(component, name),
         kind="attribute",
         location=resolved.location,

@@ -100,7 +100,7 @@ describe("UserWalletDialog", () => {
     http.route(url, wallet)
     setup()
 
-    expect(await screen.findByTestId("wallet-balance")).toHaveTextContent("2.5 EUR")
+    expect(await screen.findByTestId("wallet-balance")).toHaveTextContent("2.50 EUR")
     expect(screen.getAllByLabelText(/Amount/)[0]).toHaveValue("5")
   })
 
@@ -176,6 +176,6 @@ describe("UserWalletDialog", () => {
         note: "welcome",
       }),
     )
-    expect(await screen.findByTestId("wallet-balance")).toHaveTextContent("5.5 EUR")
+    expect(await screen.findByTestId("wallet-balance")).toHaveTextContent("5.50 EUR")
   })
 })

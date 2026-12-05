@@ -13,7 +13,13 @@ import pytest
 from recordstats.cache import open_record
 from recordstats.errors import CorruptRecordError
 from recordstats.views import PeriodWeighting, RecordMeta, ScenarioWeight
-from tests.recordstats.networks import example_network, write_record_dir
+from tests.recordstats.networks import (
+    example_network,
+    exportable,
+    solved,
+    write_record_dir,
+)
+from tests.support.networks import two_period_network
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,7 +44,8 @@ def _plain(snapshots: pd.Index | None = None) -> pypsa.Network:
 
 
 def _multi_period() -> pypsa.Network:
-    n = _plain(pd.MultiIndex.from_product([[2020, 2030], [0, 1]]))
+    hours = pd.date_range("2024-01-01", periods=2, freq="h")
+    n = _plain(pd.MultiIndex.from_product([[2020, 2030], hours]))
     n.investment_periods = [2020, 2030]
     n.generators.loc["g", ["build_year", "lifetime"]] = [2020, 20]
     return n
@@ -99,7 +106,7 @@ def test_two_period_network_yields_its_periods(tmp_path: Path) -> None:
 
 
 def test_stochastic_example_yields_scenarios(tmp_path: Path) -> None:
-    n = example_network("stochastic_network")
+    n = exportable(example_network("stochastic_network"))
     path = _record(n, tmp_path)
 
     with open_record(path) as reader:
@@ -239,11 +246,11 @@ def test_meta_is_cached_on_the_door(tmp_path: Path) -> None:
 
 def test_missing_weighting_column_fails_at_the_door(tmp_path: Path) -> None:
     path = _record(_plain(), tmp_path)
-    file = path / "dims" / "timestep.parquet"
+    file = path / "attributes" / "snapshot_weighting_generators.parquet"
     scratch = file.with_suffix(".tmp")
     con = duckdb.connect()
     con.execute(
-        f"COPY (SELECT * EXCLUDE (generators) FROM read_parquet('{file}')) "
+        f"COPY (SELECT * EXCLUDE (value) FROM read_parquet('{file}')) "
         f"TO '{scratch}' (FORMAT PARQUET)"
     )
     con.close()
@@ -265,7 +272,7 @@ def test_non_numeric_objective_is_a_record_error(tmp_path: Path) -> None:
     path = _record(_plain(), tmp_path)
     manifest = path / "manifest.json"
     doc = json.loads(manifest.read_text())
-    doc["meta"]["pypsa"]["attributes"]["_objective"] = "not-a-number"
+    doc["schema"]["meta"]["attributes"]["_objective"] = "not-a-number"
     manifest.write_text(json.dumps(doc))
 
     with (
@@ -273,3 +280,50 @@ def test_non_numeric_objective_is_a_record_error(tmp_path: Path) -> None:
         pytest.raises(CorruptRecordError, match="objective"),
     ):
         _ = reader.meta
+
+
+def test_meta_of_a_solved_example(tmp_path: Path) -> None:
+    n = solved(exportable(example_network("ac_dc_meshed")))
+    path = _record(n, tmp_path)
+
+    with open_record(path) as reader:
+        meta = reader.meta
+
+    assert meta.solved is True
+    assert meta.objective == pytest.approx(n.objective)
+    assert meta.objective_constant == pytest.approx(n.objective_constant)
+    assert (meta.periods, meta.scenarios, meta.multi_period) == ((), (), False)
+
+
+def test_meta_of_the_two_period_network(tmp_path: Path) -> None:
+    n = two_period_network()
+    n.investment_period_weightings["objective"] = [0.5, 0.25]
+    n.investment_period_weightings["years"] = [10.0, 5.0]
+    path = _record(n, tmp_path)
+
+    with open_record(path) as reader:
+        meta = reader.meta
+
+    assert meta == RecordMeta(
+        objective=None,
+        objective_constant=None,
+        periods=(
+            PeriodWeighting(2020, 0.5, 10.0),
+            PeriodWeighting(2030, 0.25, 5.0),
+        ),
+        scenarios=(),
+        multi_period=True,
+    )
+
+
+def test_meta_of_the_stochastic_network(tmp_path: Path) -> None:
+    n = exportable(example_network("stochastic_network"))
+    path = _record(n, tmp_path)
+
+    with open_record(path) as reader:
+        meta = reader.meta
+
+    assert meta.stochastic is True
+    assert meta.multi_period is False
+    assert [s.scenario for s in meta.scenarios] == ["high", "low", "med"]
+    assert sum(s.weight for s in meta.scenarios) == pytest.approx(1.0)

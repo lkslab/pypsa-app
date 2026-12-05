@@ -16,9 +16,22 @@ export function formatNumber(value: unknown, digits = 4): string {
   return n.toLocaleString("en-US", { maximumSignificantDigits: digits })
 }
 
-/** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
+/** Compact token count, e.g. 175,983 -> 175k, 5,100,000 -> 5.1M. Under 1000 stays exact. */
 export function compactTokens(n: number): string {
-  return n < 1000 ? String(n) : `${Math.floor(n / 1000)}k`
+  if (n < 1000) return String(n)
+  if (n < 1_000_000) return `${Math.floor(n / 1000)}k`
+  return `${Math.floor(n / 100_000) / 10}M`
+}
+
+/** Micro-units of the instance currency as two decimals followed by the currency code. */
+export function formatMoney(micros: number, currency: string): string {
+  const units = Math.round(Math.abs(micros) / 10_000) / 100
+  const text = units.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  const sign = micros < 0 && units > 0 ? "-" : ""
+  return currency ? `${sign}${text} ${currency}` : `${sign}${text}`
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

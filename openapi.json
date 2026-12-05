@@ -144,6 +144,17 @@
       "title": "Daily",
       "type": "array"
      },
+     "first_month": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First Month"
+     },
      "month": {
       "title": "Month",
       "type": "string"
@@ -2892,6 +2903,52 @@
     "title": "CloneRefPart",
     "type": "object"
    },
+   "ColumnAttribute": {
+    "description": "What the registry knows about one table column.",
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "title": "ColumnAttribute",
+    "type": "object"
+   },
    "CompactionPart": {
     "description": "Marks the turn that compacted the history. The summary stays on the row.",
     "properties": {
@@ -3228,6 +3285,14 @@
    },
    "ComponentDataResponse": {
     "properties": {
+     "attributes": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/ColumnAttribute"
+      },
+      "default": {},
+      "title": "Attributes",
+      "type": "object"
+     },
      "columns": {
       "items": {
        "type": "string"
@@ -3246,6 +3311,17 @@
       },
       "title": "Data",
       "type": "array"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
      },
      "dtypes": {
       "additionalProperties": {
@@ -6677,17 +6753,6 @@
       "title": "Path",
       "type": "string"
      },
-     "rename_note": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Rename Note"
-     },
      "run_id": {
       "anyOf": [
        {
@@ -9255,6 +9320,11 @@
       ],
       "title": "Callback Url"
      },
+     "cancelled_for_budget": {
+      "default": false,
+      "title": "Cancelled For Budget",
+      "type": "boolean"
+     },
      "cancelling": {
       "default": false,
       "title": "Cancelling",
@@ -9282,6 +9352,17 @@
        }
       ],
       "title": "Configfile"
+     },
+     "core_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Core Seconds"
      },
      "cost": {
       "$ref": "#/components/schemas/CostBlock"
@@ -9552,6 +9633,11 @@
      },
      "backend": {
       "$ref": "#/components/schemas/BackendPublicResponse"
+     },
+     "cancelled_for_budget": {
+      "default": false,
+      "title": "Cancelled For Budget",
+      "type": "boolean"
      },
      "cancelling": {
       "default": false,
@@ -10656,6 +10742,17 @@
       ],
       "title": "Default"
      },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
      "dtype": {
       "enum": [
        "numeric",
@@ -10671,6 +10768,17 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
      },
      "location": {
       "enum": [

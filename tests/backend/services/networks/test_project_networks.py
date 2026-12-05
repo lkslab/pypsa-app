@@ -6,6 +6,7 @@ next to them, and the listing is the only view of that.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path, PurePosixPath
@@ -53,10 +54,10 @@ from tests.support.networks import (
     clashing_network_file,
     corrupt_stamp,
     cutout_stub_nc,
-    dtype_clash_network,
     listing,
     settled,
     sited_network,
+    unconvertible_network,
 )
 from tests.support.users import add_member, add_project, add_user, authenticate_as
 from tests.support.waiting import wait_for
@@ -198,11 +199,11 @@ def test_a_failed_conversion_is_not_retried_until_the_file_changes(
 
     monkeypatch.setattr(reconcile, "convert_to_record", spy)
     source = root / "bad.nc"
-    write_nc(dtype_clash_network(), source)
+    write_nc(unconvertible_network(), source)
     client = TestClient(app)
 
     failed = settled(client, project.id, "bad.nc", "failed")
-    assert "voltage" in failed["error"]
+    assert "labels claimed by more than one category" in failed["error"]
     settled_count = len(queued)
     for _ in range(3):
         assert listing(client, project.id)["bad.nc"]["state"] == "failed"
@@ -394,7 +395,7 @@ def test_the_third_transient_failure_sticks_as_failed(
 
 def test_a_source_load_failure_is_permanent_and_waits_for_the_file(env, db) -> None:
     _app, project, root = env
-    write_nc(dtype_clash_network(), root / "bad.nc")
+    write_nc(unconvertible_network(), root / "bad.nc")
 
     reconcile.reconcile(project, quiet=True)
 
@@ -500,7 +501,6 @@ def test_a_record_opens_through_detail_components_and_map(env) -> None:
     assert body["effective_role"] == "owner"
     assert body["components_count"]["Bus"] == 5
     assert body["dimensions"]["timesteps"]["count"] == 2
-    assert body["rename_note"] is None
 
     comp = client.get(url(project, "components/Generator"), params={"path": rel})
     assert comp.status_code == 200, comp.text
@@ -511,16 +511,55 @@ def test_a_record_opens_through_detail_components_and_map(env) -> None:
     assert "AC" in geo.json()["carriers"]
 
 
-def test_detail_carries_the_conversions_rename_note(env) -> None:
+def test_a_network_with_clashing_names_settles_as_failed(env) -> None:
     app, project, root = env
     clashing_network_file(root / "clash.nc")
     client = TestClient(app)
-    settled(client, project.id, "clash.record", "ready")
 
-    res = client.get(url(project, "detail"), params={"path": "clash.record"})
+    failed = settled(client, project.id, "clash.nc", "failed")
 
-    assert res.status_code == 200, res.text
-    assert "suffixed" in res.json()["rename_note"]
+    assert "labels claimed by more than one category" in failed["error"]
+
+
+def test_a_custom_column_that_is_no_record_name_settles_as_failed(env) -> None:
+    app, project, root = env
+    n = tiny()
+    n.add("Bus", "b1")
+    n.add("Link", "l", bus0="tiny0", bus1="b1")
+    n.links["energy to power ratio"] = 1.0
+    write_nc(n, root / "col.nc")
+    client = TestClient(app)
+
+    failed = settled(client, project.id, "col.nc", "failed")
+
+    assert "energy to power ratio" in failed["error"]
+
+
+def test_an_old_layout_record_lists_stale_and_reconverts_to_a3(env) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    settled(client, project.id, "study.record", "ready")
+    record = root / "study.record"
+    stamp = read_stamp(record)
+    assert stamp is not None
+    shutil.rmtree(record)
+    record.mkdir()
+    old_stamp = {**stamp.model_dump(), "format": 1}
+    old = {"meta": {"pypsa": {"attributes": {}}, "pypsa_app": old_stamp}}
+    (record / "manifest.json").write_text(json.dumps(old))
+    assert listing(client, project.id)["study.record"]["state"] == "converting"
+
+    def reconverted() -> dict | None:
+        entry = listing(client, project.id).get("study.record")
+        return entry if entry and entry["state"] == "ready" else None
+
+    drained_until(reconverted, timeout=60, interval=0.3, message="old layout kept")
+    stamp = read_stamp(record)
+    assert stamp is not None
+    assert stamp.format == RECORD_FORMAT
+    manifest = json.loads((record / "manifest.json").read_text())
+    assert manifest["schema"]["meta"]["format"] == "pypsa-parquet"
 
 
 @pytest.mark.parametrize(

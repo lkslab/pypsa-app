@@ -4,22 +4,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import duckdb
 import pandas as pd
 import pypsa
 import pytest
+from datarecord import Workspace
 
 from recordstats.engine import compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
-from recordstats.record import connect
 from recordstats.vocabulary import StatisticsFilters
 from tests.recordstats.fixtures import group_of
 from tests.recordstats.networks import solved, write_record_dir
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import duckdb
 
     from tests.recordstats.fixtures import FixtureStore
 
@@ -198,12 +197,12 @@ def test_bus_carrier_costs_fit_a_small_memory_limit(
 ) -> None:
     # A CI runner has a few GB. The per-component pieces each join the ports,
     # and a misplanned join kept every piece's hash table on the time series.
-    def small() -> duckdb.DuckDBPyConnection:
-        con = connect()
+    def small() -> Workspace:
+        con = duckdb.connect()
         con.execute("SET memory_limit='2GB'")
-        return con
+        return Workspace(con=con)
 
-    monkeypatch.setattr("recordstats.record.connect", small)
+    monkeypatch.setattr("recordstats.record.Workspace", small)
     fixture = stats_fixtures.get("carbon_management")
     query = StatisticsQuery(
         metric=metric,

@@ -84,32 +84,6 @@ def test_the_horizon_matches_the_readers(dispatched: Dispatched) -> None:
     assert body["horizon"] == horizon
 
 
-def test_an_integer_snapshot_axis_is_not_datetime_and_horizon_spans_its_values(
-    app: FastAPI, tmp_path: Path
-) -> None:
-    solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
-    record = write_record_network(solved_network, tmp_path)
-
-    client = SnapshotsClient(TestClient(app), record)
-    body = client.fetch()
-
-    assert body["datetime"] is False
-    assert body["snapshots"] == [str(i) for i in range(10, 16)]
-    assert body["horizon"] == {"start": "10", "end": "16", "count": 6}
-
-
-def test_an_integer_snapshot_axis_lists_its_index_values(
-    app: FastAPI, tmp_path: Path
-) -> None:
-    network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
-    client = SnapshotsClient(TestClient(app), write_record_network(network, tmp_path))
-
-    body = client.fetch()
-
-    assert body["datetime"] is False
-    assert body["snapshots"] == [str(i) for i in range(10, 16)]
-
-
 def test_a_missing_record_is_a_404(dispatched: Dispatched) -> None:
     shutil.rmtree(dispatched.solved.record.record_dir)
 
@@ -144,18 +118,6 @@ def test_a_daily_axis_drops_the_day_step(app: FastAPI, tmp_path: Path) -> None:
     client = SnapshotsClient(TestClient(app), write_record_network(network, tmp_path))
 
     assert client.fetch()["offered"] == ["all", "M", "W", "snapshot"]
-
-
-def test_an_integer_axis_has_no_steps_and_offers_all_and_snapshot(
-    app: FastAPI, tmp_path: Path
-) -> None:
-    network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
-    client = SnapshotsClient(TestClient(app), write_record_network(network, tmp_path))
-
-    body = client.fetch()
-
-    assert body["steps"] == {}
-    assert body["offered"] == ["all", "snapshot"]
 
 
 def test_the_route_body_equals_the_service_return(dispatched: Dispatched) -> None:

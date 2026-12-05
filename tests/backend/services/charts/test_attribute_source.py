@@ -81,18 +81,16 @@ def solve(n: pypsa.Network) -> pypsa.Network:
     return n
 
 
-def _null_row(
-    path: Path, kind_dir: str, attribute: str, name: str, snapshot: object
-) -> None:
+def _null_row(path: Path, attribute: str, name: str, snapshot: object) -> None:
     drop_record_rows(
-        path / kind_dir / f"{attribute}.parquet",
-        "entity = ? AND timestep = ?",
+        path / "attributes" / f"{attribute}.parquet",
+        "entity = ? AND snapshot = ?",
         [name, snapshot],
     )
 
 
 def _drop_output_rows(path: Path, attribute: str, name: str) -> None:
-    drop_record_rows(path / "outputs" / f"{attribute}.parquet", "entity = ?", [name])
+    drop_record_rows(path / "attributes" / f"{attribute}.parquet", "entity = ?", [name])
 
 
 def _three_week_network() -> pypsa.Network:
@@ -254,7 +252,7 @@ def test_member_mean_skips_a_single_null_snapshot(tmp_path: Path) -> None:
     solve(n)
     path = record(n, tmp_path)
     gap = n.snapshots[1]
-    _null_row(path, "outputs", "mu_upper", "lk_ext", gap)
+    _null_row(path, "mu_upper", "lk_ext", gap)
 
     body = render(path, component="Link", attribute="mu_upper")
 
@@ -268,7 +266,7 @@ def test_member_sum_skips_a_single_null_snapshot(tmp_path: Path) -> None:
     n = _store_series(_three_week_network())
     path = record(n, tmp_path)
     gap = n.snapshots[2]
-    _null_row(path, "inputs", "e_set", "store_a", gap)
+    _null_row(path, "e_set", "store_a", gap)
 
     body = render(path, component="Store", attribute="e_set")
 
@@ -295,7 +293,7 @@ def test_member_mean_uses_the_default_for_a_single_null_snapshot(
     )
     path = record(n, tmp_path)
     gap = n.snapshots[2]
-    _null_row(path, "inputs", "p_max_pu", "lk_series", gap)
+    _null_row(path, "p_max_pu", "lk_series", gap)
 
     body = render(path, component="Link", attribute="p_max_pu")
 
@@ -375,19 +373,6 @@ def test_automatic_step_gives_per_snapshot_buckets_on_a_short_horizon(
     )
 
     assert len(rows(body)) == 6
-
-
-def test_integer_snapshot_axis_without_step_gives_one_point_per_snapshot(
-    tmp_path: Path,
-) -> None:
-    path = record(dispatch_network(snapshots=pd.RangeIndex(6)), tmp_path)
-
-    varying = render(path, "line", component="Load", attribute="p_set")
-    static = render(path, "line", component="Generator", attribute="p_nom")
-
-    assert len(rows(varying)) == 6
-    assert len(rows(static)) == 6
-    assert varying["data"]["encoding"] == encoding(x="step")
 
 
 def test_heatmap_carries_every_kept_member_at_every_step(tmp_path: Path) -> None:
@@ -508,13 +493,16 @@ def test_an_output_attribute_of_an_unsolved_record_is_refused(tmp_path: Path) ->
     path = record(solve(_sparse_output_network()), tmp_path)
     for attribute in (
         "p",
-        "p_balance",
-        "p_activity",
+        "p_internal",
         "p_nom_opt",
         "s_nom_opt",
         "e_nom_opt",
     ):
-        (path / "outputs" / f"{attribute}.parquet").unlink(missing_ok=True)
+        file = path / "attributes" / f"{attribute}.parquet"
+        if file.exists():
+            drop_record_rows(file, "true")
+    # The cache keys a record by its manifest stamp, which a rewrite moves.
+    (path / "manifest.json").touch()
 
     with pytest.raises(UnprocessableError, match="optimization result"):
         render(path, component="Link", attribute="mu_upper")

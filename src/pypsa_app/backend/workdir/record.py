@@ -14,26 +14,25 @@ import shutil
 import tempfile
 import threading
 import uuid
-import warnings
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import netCDF4
 import openpyxl
+import pandas as pd
 import pypsa
 import tables
-from datarecord import connect, write_record
+from datarecord import Workspace
+from datarecord.tools.base import UnsupportedRecordError
+from datarecord.tools.pypsa import PyPSA
 from pydantic import BaseModel, ValidationError
-from pypsa.network.io.datarecord import (
-    DatarecordExportError,
-)
 
 from pypsa_app.backend.errors import UnavailableError, UnprocessableError
 from pypsa_app.backend.utils.hdf5 import HDF5_LOCK
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -61,16 +60,15 @@ _TRANSIENT_DETAIL = "the record could not be written"
 
 def load_source_network(
     path: Path, *, display_name: str | None = None
-) -> tuple[pypsa.Network, dict[str, dict[str, str]]]:
-    """Read an uploaded source file as a network and the names pypsa rewrote on load,
-    `{type: {old: new}}`."""
+) -> pypsa.Network:
+    """Read an uploaded source file as a network."""
     try:
         with HDF5_LOCK, _dispatchable(path) as source:
             n = pypsa.Network(str(source))
     except Exception as exc:
         msg = f"{display_name or path.name} could not be read as a network"
         raise UnprocessableError(msg) from exc
-    return n, getattr(n, "deduplicated_names", {})
+    return n
 
 
 @contextmanager
@@ -87,37 +85,57 @@ def _dispatchable(path: Path) -> Iterator[Path]:
         yield link
 
 
-# The fork's own "experimental format" warning, the only one worth silencing.
-_EXPERIMENTAL = "The datarecord format is experimental"
+def _require_timestamp_snapshots(n: pypsa.Network) -> None:
+    """Refuse a network whose snapshots are not datetimes, which datarecord stores."""
+    snapshots = n.snapshots
+    if isinstance(snapshots, pd.MultiIndex):
+        snapshots = snapshots.get_level_values("timestep")
+    if isinstance(snapshots, pd.DatetimeIndex):
+        return
+    # PyPSA's default is the single placeholder snapshot "now".
+    found = (
+        "the default placeholder"
+        if list(snapshots) == ["now"]
+        else f"of type {snapshots.dtype}"
+    )
+    msg = (
+        "the record format needs timestamp snapshots; "
+        f"this network's snapshots are {found}"
+    )
+    raise UnprocessableError(msg)
 
 
-def _quiet_experimental() -> None:
-    """Inside a `catch_warnings` block, drop the fork's "experimental format" notice."""
-    warnings.filterwarnings("ignore", message=_EXPERIMENTAL, category=UserWarning)
+def write_network_record(
+    n: pypsa.Network, dest: Path, *, stamp: ConversionStamp | None = None
+) -> None:
+    """Persist `n` as a standalone record directory at `dest`, carrying `stamp`.
 
-
-def write_network_record(n: pypsa.Network, dest: Path) -> None:
-    """Persist `n` as a standalone record directory at `dest`.
-
-    An existing `dest` is a `FileExistsError`, and a network PyPSA's exporter refuses is
-    an `UnprocessableError`.
+    Raises `FileExistsError` if `dest` exists, `UnprocessableError` if refused.
     """
+    _require_timestamp_snapshots(n)
+    ws = Workspace()
     try:
-        with warnings.catch_warnings():
-            _quiet_experimental()
-            write_record(None, n.to_datarecord(), connect(), uri=str(dest))
-    except DatarecordExportError as exc:
+        record = PyPSA.to_datarecord(n, ws.con)
+        meta: dict[str, Any] | None = (
+            {_STAMP_KEY: stamp.model_dump()} if stamp else None
+        )
+        ws.write(record, uri=str(dest), meta=meta)
+    except FileExistsError:
+        raise
+    except (UnsupportedRecordError, ValueError) as exc:
         raise UnprocessableError(str(exc)) from exc
     except OSError as exc:
         raise UnavailableError(_TRANSIENT_DETAIL) from exc
     except Exception as exc:
         msg = "the network could not be converted into a record"
         raise UnprocessableError(msg) from exc
+    finally:
+        ws.close()
 
 
 # Bumped when the record a conversion writes changes shape, so older records convert
 # again.
-RECORD_FORMAT: int = 1
+RECORD_FORMAT: int = 2
 
 PYPSA_DEFAULT_NAME = "Unnamed Network"
 """The name PyPSA gives a network that was never named."""
@@ -138,7 +156,6 @@ class ConversionStamp(BaseModel):
     source_size: int | None = None
     source_mtime_ns: int | None = None
     run_id: str | None = None
-    rename_note: str | None = None
     currency: str | None = None
 
 
@@ -151,59 +168,69 @@ def _read_manifest(record_dir: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def is_record_dir(path: Path) -> bool:
-    """Whether `path` is a PyPSA datarecord directory, by its manifest alone."""
-    manifest = _read_manifest(path)
-    meta = manifest.get("meta") if manifest else None
+def _is_a3_manifest(manifest: dict[str, Any]) -> bool:
+    schema = manifest.get("schema")
+    meta = schema.get("meta") if isinstance(schema, dict) else None
+    return isinstance(meta, dict) and meta.get("format") == "pypsa-parquet"
+
+
+def _is_old_manifest(manifest: dict[str, Any]) -> bool:
+    meta = manifest.get("meta")
     return isinstance(meta, dict) and isinstance(meta.get("pypsa"), dict)
+
+
+def is_current_layout(manifest: dict[str, Any]) -> bool:
+    """Whether `manifest` has the datarecord layout the app reads, not the fork's."""
+    return _is_a3_manifest(manifest)
+
+
+def is_record_dir(path: Path) -> bool:
+    """Whether `path` is a PyPSA datarecord directory, by its manifest alone.
+
+    A fork-era manifest still counts, so the listing finds it and reconverts it.
+    """
+    manifest = _read_manifest(path)
+    return manifest is not None and (
+        _is_a3_manifest(manifest) or _is_old_manifest(manifest)
+    )
 
 
 def read_stamp(record_dir: Path) -> ConversionStamp | None:
     """The record's `ConversionStamp`, `None` for a record the app did not convert."""
     manifest = _read_manifest(record_dir)
-    meta = manifest.get("meta") if manifest else None
+    if manifest is None:
+        return None
+    meta = manifest.get("meta")
     raw = meta.get(_STAMP_KEY) if isinstance(meta, dict) else None
     if raw is None:
         return None
+    if _is_old_manifest(manifest) and not _is_a3_manifest(manifest):
+        # Stale whatever its stamp says, but its identity still lists.
+        return _degraded(raw)
     try:
         return ConversionStamp.model_validate(raw)
     except ValidationError:
-        if not isinstance(raw, dict):
-            return ConversionStamp(format=0, name="", origin="converted")
-        name = raw.get("name")
-        origin = raw.get("origin")
-        source_path = raw.get("source_path")
-        return ConversionStamp(
-            format=0,
-            source_path=source_path if isinstance(source_path, str) else None,
-            name=name if isinstance(name, str) else "",
-            origin="upload" if origin == "upload" else "converted",
-        )
+        return _degraded(raw)
+
+
+def _degraded(raw: object) -> ConversionStamp:
+    """A `format=0` stamp keeping what `raw` still says of the record's identity."""
+    if not isinstance(raw, dict):
+        return ConversionStamp(format=0, name="", origin="converted")
+    name = raw.get("name")
+    origin = raw.get("origin")
+    source_path = raw.get("source_path")
+    return ConversionStamp(
+        format=0,
+        source_path=source_path if isinstance(source_path, str) else None,
+        name=name if isinstance(name, str) else "",
+        origin="upload" if origin == "upload" else "converted",
+    )
 
 
 def record_version(record_dir: Path) -> str:
     """An opaque token that changes whenever the record is rewritten."""
     return str((record_dir / _MANIFEST).stat().st_mtime_ns)
-
-
-def rename_note(renames: Mapping[str, Mapping[str, str]]) -> str | None:
-    """The client-facing note on names pypsa suffixed on load, `None` when clean."""
-    counts = [(component, len(names)) for component, names in renames.items() if names]
-    total = sum(count for _, count in counts)
-    if not total:
-        return None
-    breakdown = ", ".join(f"{component} {count}" for component, count in counts)
-    if total == 1:
-        return f"1 clashing name was suffixed with its component type: {breakdown}."
-    return (
-        f"{total} clashing names were suffixed with their component type: {breakdown}."
-    )
-
-
-def _stamp_manifest(record_dir: Path, stamp: ConversionStamp) -> None:
-    manifest = json.loads((record_dir / _MANIFEST).read_text())
-    manifest.setdefault("meta", {})[_STAMP_KEY] = stamp.model_dump()
-    (record_dir / _MANIFEST).write_text(json.dumps(manifest))
 
 
 def convert_to_record(  # noqa: PLR0913
@@ -227,7 +254,7 @@ def convert_to_record(  # noqa: PLR0913
     `UnprocessableError`.
     """
     stat = source.stat()
-    n, renames = load_source_network(source, display_name=display_name)
+    n = load_source_network(source, display_name=display_name)
     stamp = ConversionStamp(
         format=RECORD_FORMAT,
         name=network_name(n.name) or Path(display_name).stem,
@@ -236,7 +263,6 @@ def convert_to_record(  # noqa: PLR0913
         source_size=stat.st_size,
         source_mtime_ns=stat.st_mtime_ns,
         run_id=str(run_id) if run_id else None,
-        rename_note=rename_note(renames),
         currency=currency,
     )
     token = uuid.uuid4().hex
@@ -244,8 +270,7 @@ def convert_to_record(  # noqa: PLR0913
     aside = staging_root / f"{token}.old"
     try:
         staging_root.mkdir(parents=True, exist_ok=True)
-        write_network_record(n, staged)
-        _stamp_manifest(staged, stamp)
+        write_network_record(n, staged, stamp=stamp)
         dest.parent.mkdir(parents=True, exist_ok=True)
         with _publish_lock:
             if dest.exists():
@@ -272,8 +297,7 @@ def convert_to_record(  # noqa: PLR0913
     except OSError as exc:
         raise UnavailableError(_TRANSIENT_DETAIL) from exc
     finally:
-        # datarecord's own sibling staging dir survives a failed write.
-        for leftover in (staged, aside, staging_root / f"{token}.staging"):
+        for leftover in (staged, aside):
             shutil.rmtree(leftover, ignore_errors=True)
     return stamp
 

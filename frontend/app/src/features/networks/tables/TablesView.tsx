@@ -1,6 +1,4 @@
 import { useCallback, useMemo, useState } from "react"
-import { Info } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Toolbar } from "@/workspace"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
@@ -29,7 +27,6 @@ import {
   SortButton,
 } from "@/components/list-controls"
 import { ComponentValue } from "@/components/ComponentValue"
-import type { NetworkDetail } from "@/lib/api/types"
 import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { componentCounts, getComponentSpec, groupFields } from "./components"
@@ -70,7 +67,6 @@ export default function TablesView({ projectId, path }: { projectId: string; pat
       component={component}
       available={available}
       counts={counts}
-      network={network}
       searchSeed={row}
     />
   )
@@ -82,7 +78,6 @@ function ComponentTable({
   component,
   available,
   counts,
-  network,
   searchSeed,
 }: {
   projectId: string
@@ -90,7 +85,6 @@ function ComponentTable({
   component: string
   available: string[]
   counts: Record<string, number>
-  network: NetworkDetail | undefined
   searchSeed: string
 }) {
   const { colorFor } = useCarrierColors(projectId, path)
@@ -206,6 +200,9 @@ function ComponentTable({
             ))}
           </SelectContent>
         </Select>
+        {data?.description && (
+          <span className="truncate text-xs text-muted-foreground">{data.description}</span>
+        )}
         <SearchInput
           className="w-56"
           inputClassName="h-8"
@@ -219,15 +216,6 @@ function ComponentTable({
         {isFetching && <Spinner className="h-auto" />}
       </Toolbar>
 
-      {network?.rename_note && (
-        <div className="shrink-0 px-3 py-2">
-          <Alert>
-            <Info />
-            <AlertDescription>{network.rename_note}</AlertDescription>
-          </Alert>
-        </div>
-      )}
-
       <div className="min-h-0 flex-1 overflow-auto">
         {isLoading ? (
           <TableSkeleton rows={8} columns={6} />
@@ -240,26 +228,40 @@ function ComponentTable({
                     name
                   </SortButton>
                 </TableHead>
-                {visibleColumns.map(([col]) => (
-                  <TableHead key={col}>
-                    <Tooltip>
-                      <TooltipTrigger render={<span className="inline-flex" />}>
-                        <SortButton
-                          field={col}
-                          sortBy={sortBy}
-                          sortDir={sortDir}
-                          onSort={toggleSort}
-                          className="font-mono text-xs"
-                        >
-                          {col}
-                        </SortButton>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {columnGroupOf.get(col)} · {data?.dtypes[col]}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TableHead>
-                ))}
+                {visibleColumns.map(([col]) => {
+                  const meta = data?.attributes?.[col]
+                  const unit = meta?.unit
+                  const hasDefault = meta?.default != null && meta.default !== ""
+                  return (
+                    <TableHead key={col}>
+                      <Tooltip>
+                        <TooltipTrigger render={<span className="inline-flex" />}>
+                          <SortButton
+                            field={col}
+                            sortBy={sortBy}
+                            sortDir={sortDir}
+                            onSort={toggleSort}
+                            className="font-mono text-xs"
+                          >
+                            {col}
+                          </SortButton>
+                          {unit && (
+                            <span className="ml-1 text-xs text-muted-foreground">{unit}</span>
+                          )}
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <div className="flex flex-col gap-1">
+                            {meta?.description && <div>{meta.description}</div>}
+                            <div className="whitespace-nowrap">
+                              {columnGroupOf.get(col)} · {data?.dtypes[col]}
+                            </div>
+                            {hasDefault && <div>Default: {String(meta?.default)}</div>}
+                          </div>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TableHead>
+                  )
+                })}
               </TableRow>
             </TableHeader>
             <TableBody>

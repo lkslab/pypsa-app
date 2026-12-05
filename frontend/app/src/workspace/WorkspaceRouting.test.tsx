@@ -52,6 +52,7 @@ const RUN: RunSummary = {
   cancelling: false,
   monitored: false,
   cost: { amount: 0, currency: "EUR", unpriced: [] },
+  cancelled_for_budget: false,
 }
 
 let fetchStub: FetchStub
@@ -100,6 +101,7 @@ beforeEach(() => {
   fetchStub.route("/api/v1/projects/A/networks/map/sources", EMPTY_MAP_SOURCES)
   fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
     columns: [],
+    attributes: {},
     component: "Carrier",
     data: [],
     dtypes: {},

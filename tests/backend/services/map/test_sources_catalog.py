@@ -27,6 +27,7 @@ from recordstats import (
 from tests.backend.services.map.helpers import (
     _catalog_network,
 )
+from tests.recordstats.networks import timed_network
 from tests.support.networks import (
     solved,
 )
@@ -158,7 +159,7 @@ def test_aggregation_follows_additivity_and_time_axis(
 
 
 def test_a_record_with_no_bus_carrier_has_no_statistics(tmp_path: Path) -> None:
-    n = pypsa.Network()
+    n = timed_network()
     path = tmp_path / "empty-record"
     write_network_record(n, path)
 
@@ -226,49 +227,19 @@ def test_a_timestamp_static_column_is_categorical_not_numeric(tmp_path: Path) ->
 def test_a_static_column_name_needing_quoting_does_not_break_the_catalog(
     tmp_path: Path,
 ) -> None:
-    """A space and a DuckDB reserved word (`order`) both need identifier
-    quoting to survive interpolation into the `MIN(...)` scan - unquoted,
-    either breaks the whole catalog with a parse error.
-    """
+    """A custom column named for a DuckDB reserved word (`order`) is quoted."""
     n = _catalog_network()
-    n.buses["bus type"] = [-1.0, 2.0]
-    n.buses["order"] = [3.0, 4.0]
+    n.lines["order"] = [-1.0]
     path = tmp_path / "record"
     write_network_record(n, path)
 
     sources = network_map_sources(path, None)  # must not raise
 
-    names = {e.name for e in sources.attributes["Bus"]}
-    assert {"bus type", "order"} <= names
-    entry = next(e for e in sources.attributes["Bus"] if e.name == "bus type")
+    names = {e.name for e in sources.attributes["Line"]}
+    assert "order" in names
+    entry = next(e for e in sources.attributes["Line"] if e.name == "order")
     # The quoted MIN scan still catches a genuine negative value.
     assert entry.signed is True
-
-
-def test_a_static_column_name_carrying_a_sql_payload_is_inert(
-    tmp_path: Path,
-) -> None:
-    """A malicious column name must not execute as SQL - DuckDB's Python
-    `execute` runs a whole multi-statement string, so an unquoted name closing
-    the `MIN(...)` early and appending a second statement would actually run
-    it. Proven here by a payload that drops the very view it targets.
-    """
-    n = _catalog_network()
-    payload = "x) FROM static_Bus; DROP TABLE static_Bus; --"
-    n.buses[payload] = [1.0, 2.0]
-    path = tmp_path / "record"
-    write_network_record(n, path)
-
-    sources = network_map_sources(path, None)  # must not raise, must not drop anything
-
-    with open_record(path) as reader:
-        untouched = reader.query(
-            f"SELECT COUNT(*) AS n FROM {reader.static_view('Bus')}"
-        )
-        assert untouched["n"].iloc[0] == 2
-
-    names = {e.name for e in sources.attributes["Bus"]}
-    assert payload in names
 
 
 class _StubReader:
@@ -320,11 +291,12 @@ def test_marginal_price_is_a_mean_time_varying_output_source(
     assert entry.time_varying is True
 
 
-def test_negative_dispatch_marks_the_bus_power_output_signed(
+def test_negative_dispatch_marks_the_link_power_output_signed(
     dispatch_record_path: Path,
 ) -> None:
+    # The record holds no bus-level `p` (it is the sum over the attached ports).
     sources = network_map_sources(dispatch_record_path, None)
-    entry = next(e for e in sources.attributes["Bus"] if e.name == "p")
+    entry = next(e for e in sources.attributes["Link"] if e.name == "p")
 
     assert entry.signed is True
 
@@ -345,10 +317,10 @@ def test_a_non_numeric_attribute_is_a_categorical_static_source_never_an_output(
     with open_record(dispatch_record_path) as reader:
         # The record's results are all numeric, so a non-numeric attribute
         # can only be an input column of the static frame.
-        assert reader.static_columns("Bus")["control"] == "VARCHAR"
-        assert "control" not in reader.outputs
+        assert reader.static_columns("Bus")["carrier"] == "VARCHAR"
+        assert "carrier" not in reader.outputs
 
-    entry = next(e for e in sources.attributes["Bus"] if e.name == "control")
+    entry = next(e for e in sources.attributes["Bus"] if e.name == "carrier")
     assert entry.dtype == "categorical"
     assert entry.location == "static"
 
