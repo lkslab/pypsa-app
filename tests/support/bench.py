@@ -31,7 +31,7 @@ _P95_SAMPLES = 20
 
 @dataclass(frozen=True)
 class Timing:
-    """Seconds over `n` timed calls of one case."""
+    """Seconds over `n` timed calls of one case; `peak_rss_mb` when measured."""
 
     case: str
     n: int
@@ -39,6 +39,7 @@ class Timing:
     p95: float
     min: float
     max: float
+    peak_rss_mb: float | None = None
 
 
 TIMINGS: list[Timing] = []

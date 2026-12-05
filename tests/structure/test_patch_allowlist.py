@@ -141,7 +141,7 @@ GRANDFATHERED: dict[tuple[str, str], int] = {
     ("recordstats.RecordReader", "query"): 1,
     ("recordstats.assets", "prepare"): 1,
     ("recordstats.engine", "METRICS"): 1,
-    ("recordstats.record", "connect"): 1,
+    ("recordstats.record", "Workspace"): 1,
     ("runner.envstore", "DEADLINE_GRACE"): 1,
     ("runner.envstore", "POLL_INTERVAL"): 1,
     ("runner.exechost.app", "build_surfaces"): 2,

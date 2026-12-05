@@ -6,17 +6,18 @@ import math
 from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
-import pypsa
 import pytest
 
 from recordstats.buses import LAT_RANGE, LON_RANGE, bus_locations
 from recordstats.cache import open_record
 from tests.recordstats.fixtures import group_of
-from tests.recordstats.networks import write_record_dir
+from tests.recordstats.networks import timed_network, write_record_dir
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    import pypsa
 
     from recordstats.reader import RecordReader
     from tests.recordstats.fixtures import FixtureStore
@@ -45,7 +46,7 @@ def locations_of(tmp_path: Path) -> Iterator[Any]:
 
 
 def _network(*buses: dict[str, Any]) -> pypsa.Network:
-    n = pypsa.Network()
+    n = timed_network()
     n.add("Carrier", ["AC", "H2"])
     for bus in buses:
         n.add("Bus", **bus)
@@ -132,7 +133,7 @@ def test_origin_is_placed(locations_of: Any) -> None:
 
 
 def test_record_without_buses_is_the_empty_frame(locations_of: Any) -> None:
-    frame = locations_of(pypsa.Network())
+    frame = locations_of(timed_network())
 
     assert list(frame.columns) == COLUMNS
     assert frame.empty

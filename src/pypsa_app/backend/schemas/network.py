@@ -191,7 +191,6 @@ class ProjectNetworkListResponse(BaseModel):
 class NetworkDetail(NetworkEntry):
     """A ready network's listing entry plus what its record says about itself."""
 
-    rename_note: str | None = None
     dimensions: DimensionsInfo | None = None
     components_count: dict[str, int] | None = None
     meta: dict[str, Any] | None = None

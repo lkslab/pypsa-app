@@ -6,7 +6,6 @@ import math
 import uuid
 from typing import TYPE_CHECKING, Any
 
-import pypsa
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
@@ -14,11 +13,14 @@ from pypsa_app.backend.services.charts.sectors import SECTORS
 from pypsa_app.backend.services.charts.sources import conversion_graph as graph
 from pypsa_app.backend.workdir.record import write_network_record
 from tests.backend.services.charts.helpers import render_payload
+from tests.recordstats.networks import timed_network
 from tests.recordstats.sector_networks import sector_network
 from tests.support.networks import sited_network
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    import pypsa
 
 
 def record_of(network: pypsa.Network, tmp_path: Path) -> Path:
@@ -59,7 +61,7 @@ def test_every_bus_carrier_is_a_hub(tmp_path: Path) -> None:
 
 
 def ac_only_network() -> pypsa.Network:
-    n = pypsa.Network()
+    n = timed_network()
     n.add("Carrier", ["AC", "wind", "solar", "battery"])
     n.add("Bus", "b", carrier="AC")
     n.add("Generator", "wind1", bus="b", carrier="wind", p_nom=1)
@@ -127,7 +129,7 @@ def test_conversion_link_runs_input_to_output(tmp_path: Path) -> None:
 
 
 def test_network_without_components_is_refused(tmp_path: Path) -> None:
-    n = pypsa.Network()
+    n = timed_network()
     n.add("Carrier", "AC")
     n.add("Bus", "b", carrier="AC")
     with pytest.raises(UnprocessableError, match="nothing to draw"):

@@ -1,6 +1,4 @@
 import { useCallback, useMemo, useState } from "react"
-import { Info } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Toolbar } from "@/workspace"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
@@ -29,7 +27,6 @@ import {
   SortButton,
 } from "@/components/list-controls"
 import { ComponentValue } from "@/components/ComponentValue"
-import type { NetworkDetail } from "@/lib/api/types"
 import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { componentCounts, getComponentSpec, groupFields } from "./components"
@@ -70,7 +67,6 @@ export default function TablesView({ projectId, path }: { projectId: string; pat
       component={component}
       available={available}
       counts={counts}
-      network={network}
       searchSeed={row}
     />
   )
@@ -82,7 +78,6 @@ function ComponentTable({
   component,
   available,
   counts,
-  network,
   searchSeed,
 }: {
   projectId: string
@@ -90,7 +85,6 @@ function ComponentTable({
   component: string
   available: string[]
   counts: Record<string, number>
-  network: NetworkDetail | undefined
   searchSeed: string
 }) {
   const { colorFor } = useCarrierColors(projectId, path)
@@ -221,15 +215,6 @@ function ComponentTable({
         />
         {isFetching && <Spinner className="h-auto" />}
       </Toolbar>
-
-      {network?.rename_note && (
-        <div className="shrink-0 px-3 py-2">
-          <Alert>
-            <Info />
-            <AlertDescription>{network.rename_note}</AlertDescription>
-          </Alert>
-        </div>
-      )}
 
       <div className="min-h-0 flex-1 overflow-auto">
         {isLoading ? (

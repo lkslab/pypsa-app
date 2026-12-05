@@ -382,7 +382,7 @@ _BUS_CARRIERS = {
     "ac_dc_meshed": ["AC", "DC"],
     "comparison": ["AC", "DC"],
     "storage_hvdc": ["AC"],
-    "model_energy": ["electricity-Carrier", "hydrogen-Carrier"],
+    "model_energy": ["electricity", "hydrogen"],
     "stochastic_network": ["AC"],
     "scigrid_de": ["AC"],
     "multi_period": ["AC", "gas", "H2"],

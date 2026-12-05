@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pandas as pd
-import pypsa
 import pytest
 
 from recordstats.assets import (
@@ -15,7 +14,11 @@ from recordstats.assets import (
 from recordstats.cache import open_record
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
-from tests.recordstats.networks import dispatch_network, write_record_dir
+from tests.recordstats.networks import (
+    dispatch_network,
+    timed_network,
+    write_record_dir,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -148,7 +151,7 @@ def test_transmission_branches_use_exact_carriers(reader: RecordReader) -> None:
 @pytest.fixture(scope="module")
 def odd_names(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RecordReader]:
     """Carriers named like regexes that do not compile."""
-    n = pypsa.Network()
+    n = timed_network()
     n.add("Carrier", ["a(", "*", "plain"])
     n.add("Bus", "b0", carrier="a(")
     n.add("Bus", "b1", carrier="plain")

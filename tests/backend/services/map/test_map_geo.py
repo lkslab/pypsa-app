@@ -13,8 +13,10 @@ import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import pypsa
 import pytest
+from datarecord.tools.pypsa import PyPSA
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
@@ -51,6 +53,7 @@ def _sited_network() -> pypsa.Network:
     than any AC site.
     """
     n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", ["AC", "H2", "DC", "H2 pipeline", "wind", "solar", "battery"])
     for i in range(3):
         n.add("Bus", f"a{i}", carrier="AC", x=float(i), y=float(i), location=f"a{i}")
@@ -221,6 +224,7 @@ def test_a_group_counts_and_sizes_over_the_same_buses(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", ["AC", "wind"])
     n.add("Bus", "p", carrier="AC", x=0.0, y=0.0, location="p")
     n.add("Bus", "q", carrier="AC", x=500.0, y=0.0, location="p")
@@ -237,6 +241,7 @@ def test_a_location_naming_an_out_of_range_bus_leaves_the_referrer_in_place(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", ["AC", "H2"])
     n.add("Bus", "bad", carrier="AC", x=500.0, y=0.0, location="bad")
     n.add("Bus", "h", carrier="H2", x=3.0, y=4.0, location="bad")
@@ -284,15 +289,15 @@ def test_reading_the_map_never_builds_the_network(
     """The map route reads the record through the SQL door, never a full `pypsa.Network`
     build.
 
-    Patches `pypsa.Network.from_datarecord`, since `load_network` is imported by name
-    and a module patch misses it.
+    Patches `PyPSA.build` on the tool's class, since `load_network` is imported by
+    name and a module patch misses it.
     """
 
-    def _boom(record: object) -> pypsa.Network:
-        msg = f"Network.from_datarecord should never be called, got {record}"
+    def _boom(self: object, record: object) -> pypsa.Network:
+        msg = f"PyPSA.build should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(pypsa.Network, "from_datarecord", _boom)
+    monkeypatch.setattr(type(PyPSA), "build", _boom)
 
     sited.fetch()
 
@@ -301,6 +306,7 @@ def test_a_network_without_a_location_column_maps_every_bus_to_itself(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", "AC")
     n.add("Bus", "b0", carrier="AC", x=1.0, y=2.0)
     n.add("Bus", "b1", carrier="AC", x=3.0, y=4.0)
@@ -317,6 +323,7 @@ def test_a_network_whose_buses_all_lack_coordinates_is_empty_but_not_dropped_sil
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", "AC")
     n.add("Bus", "b0", carrier="AC", x=500.0, y=500.0)
     n.add("Bus", "b1", carrier="AC", x=500.0, y=500.0)
@@ -331,6 +338,7 @@ def test_a_network_whose_buses_all_lack_coordinates_is_empty_but_not_dropped_sil
 
 def _two_bus_line_network() -> pypsa.Network:
     n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", "AC")
     n.add("Bus", "b0", carrier="AC", x=0.0, y=0.0)
     n.add("Bus", "b1", carrier="AC", x=1.0, y=1.0)

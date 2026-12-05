@@ -23,7 +23,12 @@ import pytest
 
 from recordstats.cache import open_record
 from recordstats.engine import compute_statistics
-from tests.recordstats.networks import example_network, solved, write_record_dir
+from tests.recordstats.networks import (
+    example_network,
+    exportable,
+    solved,
+    write_record_dir,
+)
 from tests.recordstats.oracle import pypsa_statistics
 from tests.recordstats.sector_networks import (
     CO2_PRICES,
@@ -398,6 +403,16 @@ def _empty_ports() -> pypsa.Network:
     return solved(_declared(n))
 
 
+def _shared_nominal_results(n: pypsa.Network) -> pypsa.Network:
+    """`n` with each `*_nom_opt` the same in every scenario, like the record."""
+    for c in n.components:
+        for column in ("p_nom_opt", "s_nom_opt", "e_nom_opt"):
+            if column in c.static:
+                by_name = c.static[column].groupby(level="name", sort=False)
+                c.static[column] = by_name.transform("first")
+    return n
+
+
 def _stochastic_nominal() -> pypsa.Network:
     """Two scenarios in which `p_nom`, `s_nom`, `e_nom` and `max_hours` differ."""
     n = _edge_network()
@@ -415,7 +430,7 @@ def _stochastic_nominal() -> pypsa.Network:
     n.c.storage_units.static.loc[("s2", "su"), "max_hours"] = 2.0
     n.c.storage_units.static.loc[("s2", "su"), "p_nom"] = 3.0
     n.c.links.static.loc[("s2", "x"), "p_nom"] = 7.0
-    return solved(_declared(n))
+    return _shared_nominal_results(solved(_declared(n)))
 
 
 def _dynamic_efficiency() -> pypsa.Network:
@@ -635,6 +650,8 @@ class FixtureStore:
         return Fixture(name, members)
 
     def _member(self, network: pypsa.Network) -> Member:
+        # Record and oracle must see the same, exportable network.
+        network = exportable(network)
         member_id = str(uuid.uuid4())
         record = self.root / member_id
         write_record_dir(network, record)

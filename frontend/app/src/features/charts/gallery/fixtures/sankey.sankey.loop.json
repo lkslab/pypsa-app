@@ -1,6 +1,6 @@
 {
  "carriers": {
-  "electricity-Carrier": {
+  "electricity": {
    "color": "grey",
    "nice_name": null
   },
@@ -8,7 +8,7 @@
    "color": "magenta",
    "nice_name": null
   },
-  "hydrogen-Carrier": {
+  "hydrogen": {
    "color": "grey",
    "nice_name": null
   },
@@ -31,37 +31,37 @@
   "links": [
    {
     "carrier": "unassigned",
-    "source": "electricity-Carrier",
+    "source": "electricity",
     "target": "unassigned",
     "value": 66266089.12
    },
    {
     "carrier": "wind",
     "source": "wind",
-    "target": "electricity-Carrier",
+    "target": "electricity",
     "value": 52490215.97
    },
    {
     "carrier": "solar",
     "source": "solar",
-    "target": "electricity-Carrier",
+    "target": "electricity",
     "value": 25827310.7
    },
    {
     "carrier": "electrolysis",
-    "source": "electricity-Carrier",
+    "source": "electricity",
     "target": "electrolysis",
     "value": 15295140.12
    },
    {
     "carrier": "electrolysis",
     "source": "electrolysis",
-    "target": "hydrogen-Carrier",
+    "target": "hydrogen",
     "value": 9508988.61
    },
    {
     "carrier": "turbine",
-    "source": "hydrogen-Carrier",
+    "source": "hydrogen",
     "target": "turbine",
     "value": 9508988.61
    }
@@ -69,8 +69,8 @@
   "nodes": [
    {
     "dimension": "bus_carrier",
-    "id": "electricity-Carrier",
-    "name": "electricity-Carrier"
+    "id": "electricity",
+    "name": "electricity"
    },
    {
     "dimension": "carrier",
@@ -79,8 +79,8 @@
    },
    {
     "dimension": "bus_carrier",
-    "id": "hydrogen-Carrier",
-    "name": "hydrogen-Carrier"
+    "id": "hydrogen",
+    "name": "hydrogen"
    },
    {
     "dimension": "carrier",
@@ -107,7 +107,7 @@
    {
     "carrier": "turbine",
     "source": "turbine",
-    "target": "electricity-Carrier",
+    "target": "electricity",
     "value": 3898685.33
    }
   ]
@@ -129,7 +129,7 @@
   "facet": null,
   "notes": [
    "3 flows under 1.0% of the total flow left out (845,000)",
-   "loop broken at turbine -> electricity-Carrier (3,900,000), drawn as a return pipe below the diagram"
+   "loop broken at turbine -> electricity (3,900,000), drawn as a return pipe below the diagram"
   ],
   "panels": 1,
   "points": 6,
@@ -146,7 +146,7 @@
  ],
  "notes": [
   "3 flows under 1.0% of the total flow left out (845,000)",
-  "loop broken at {carrier:turbine} -> {bus_carrier:electricity-Carrier} (3,900,000), drawn as a return pipe below the diagram"
+  "loop broken at {carrier:turbine} -> {bus_carrier:electricity} (3,900,000), drawn as a return pipe below the diagram"
  ],
  "ordinal": false,
  "reference": null,

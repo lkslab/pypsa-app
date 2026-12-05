@@ -21,7 +21,7 @@ from recordstats import (
     ComponentNotFoundError,
     RecordReader,
 )
-from tests.backend.services.map.helpers import _catalog_network, _dispatch_network
+from tests.backend.services.map.helpers import _catalog_network
 from tests.support.networks import (
     drop_record_rows,
     solved,
@@ -369,7 +369,7 @@ def _drop_output_rows(record_path: Path, attribute: str, name: str) -> None:
     produced by editing the record directly.
     """
     drop_record_rows(
-        record_path / "outputs" / f"{attribute}.parquet", "entity = ?", [name]
+        record_path / "attributes" / f"{attribute}.parquet", "entity = ?", [name]
     )
 
 
@@ -456,31 +456,6 @@ def test_a_member_with_an_all_nan_dual_reads_the_registry_default_not_zero(
     assert all(row[index] is None for row in result.values)
     kept_index = result.members.index("lk_ext")
     assert all(row[kept_index] is not None for row in result.values)
-
-
-# --- a non-timestamp snapshot axis ---------------------------------------
-
-
-def test_a_non_timestamp_axis_coerces_the_step_to_snapshot(tmp_path: Path) -> None:
-    network = _dispatch_network()
-    network.set_snapshots(range(2))
-    dispatch_record_path = tmp_path / "positional-record"
-    write_network_record(solved(network), dispatch_record_path)
-
-    result = network_source_values(
-        dispatch_record_path, None, "bus", "a:Bus.p", step="D", start=None, end=None
-    )
-
-    assert result.steps is not None
-    assert result.steps.start == ["0", "1"]
-    assert len(result.values) == 2
-
-    all_result = network_source_values(
-        dispatch_record_path, None, "bus", "a:Bus.p", step="all", start=None, end=None
-    )
-    assert all_result.steps is not None
-    assert all_result.steps.start == ["0"]
-    assert all_result.steps.weight == [2.0]
 
 
 # --- validation: component and source resolution, injection safety ------

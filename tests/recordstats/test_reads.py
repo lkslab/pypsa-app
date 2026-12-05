@@ -5,11 +5,9 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-import duckdb
 import pandas as pd
 import pypsa
 import pytest
@@ -30,9 +28,11 @@ from tests.recordstats.fixtures import multi_period_cost_network
 from tests.recordstats.networks import (
     dispatch_network,
     solved,
+    timed_network,
     with_weightings,
     write_record_dir,
 )
+from tests.support.networks import drop_record_rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -60,20 +60,6 @@ def reader_of(tmp_path: Path) -> Iterator[Any]:
     yield open_network
     for reader in opened:
         reader.close()
-
-
-def _drop_rows(path: Path, relative: str, where: str, params: list[object]) -> None:
-    """Delete the rows of one record parquet file matching `where`."""
-    file = path / relative
-    scratch = file.with_suffix(".tmp")
-    con = duckdb.connect()
-    con.execute(
-        f"COPY (SELECT * FROM read_parquet('{file}') WHERE NOT ({where})) "
-        f"TO '{scratch}' (FORMAT PARQUET)",
-        params,
-    )
-    con.close()
-    scratch.replace(file)
 
 
 def _network(snapshots: pd.Index | None = None) -> pypsa.Network:
@@ -192,15 +178,6 @@ def test_snapshots_are_a_datetime_index_on_a_timestamp_axis(reader_of: Any) -> N
     assert list(snapshots) == list(pd.date_range("2024-01-01", periods=6, freq="h"))
 
 
-def test_snapshots_are_positional_ints_off_a_timestamp_axis(reader_of: Any) -> None:
-    reader = reader_of(_network(pd.RangeIndex(4)))
-
-    snapshots = reader.snapshots()
-
-    assert not isinstance(snapshots, pd.DatetimeIndex)
-    assert list(snapshots) == [0, 1, 2, 3]
-
-
 def test_horizon_ends_one_median_spacing_past_the_last_snapshot(
     reader_of: Any,
 ) -> None:
@@ -212,14 +189,6 @@ def test_horizon_ends_one_median_spacing_past_the_last_snapshot(
         "start": "2024-01-01T00:00:00",
         "end": "2024-01-01T07:00:00",
         "count": 4,
-    }
-
-
-def test_horizon_of_a_positional_axis_ends_one_past_the_last(reader_of: Any) -> None:
-    assert reader_of(_network(pd.RangeIndex(3))).horizon() == {
-        "start": "0",
-        "end": "3",
-        "count": 3,
     }
 
 
@@ -270,33 +239,16 @@ def test_steps_window_filters_a_timestamp_axis(reader_of: Any) -> None:
     assert steps.start == ["2024-01-01T02:00:00", "2024-01-01T03:00:00"]
 
 
-def test_effective_step_coerces_off_a_timestamp_axis(reader_of: Any) -> None:
+def test_effective_step_keeps_the_asked_step_on_a_timestamp_axis(
+    reader_of: Any,
+) -> None:
     stamped = reader_of(_network(pd.date_range("2024-01-01", periods=3, freq="h")))
-    positional = reader_of(_network(pd.RangeIndex(3)))
 
     assert [stamped.effective_step(s) for s in (None, "all", "M")] == [
         "all",
         "all",
         "M",
     ]
-    assert [positional.effective_step(s) for s in (None, "all", "M")] == [
-        "all",
-        "all",
-        "snapshot",
-    ]
-
-
-def test_steps_off_a_timestamp_axis_coerce_to_snapshot(reader_of: Any) -> None:
-    reader = reader_of(_network(pd.RangeIndex(3)))
-
-    coerced = reader.steps("M")
-    whole = reader.steps("all")
-
-    assert coerced.step == "snapshot"
-    assert coerced.start == ["0", "1", "2"]
-    assert coerced.first == [0, 1, 2]
-    assert whole.start == ["0"]
-    assert whole.weight == [3.0]
 
 
 def test_weightings_are_exact_per_column(reader_of: Any) -> None:
@@ -536,9 +488,11 @@ def test_a_nan_default_output_with_an_uncovered_step_reads_none(
     n = sparse_output
     path = _record(n, tmp_path)
     gap = n.snapshots[1]
-    _drop_rows(path, "outputs/mu_upper.parquet", "entity = ?", ["lk1"])
-    _drop_rows(
-        path, "outputs/mu_upper.parquet", "entity = ? AND timestep = ?", ["lk0", gap]
+    drop_record_rows(path / "attributes/mu_upper.parquet", "entity = ?", ["lk1"])
+    drop_record_rows(
+        path / "attributes/mu_upper.parquet",
+        "entity = ? AND snapshot = ?",
+        ["lk0", gap],
     )
 
     with open_record(path) as reader:
@@ -559,9 +513,11 @@ def test_totals_skip_a_nan_default_and_mean_over_covered_weight_only(
     n = sparse_output
     path = _record(n, tmp_path)
     gap = n.snapshots[1]
-    _drop_rows(path, "outputs/mu_upper.parquet", "entity = ?", ["lk1"])
-    _drop_rows(
-        path, "outputs/mu_upper.parquet", "entity = ? AND timestep = ?", ["lk0", gap]
+    drop_record_rows(path / "attributes/mu_upper.parquet", "entity = ?", ["lk1"])
+    drop_record_rows(
+        path / "attributes/mu_upper.parquet",
+        "entity = ? AND snapshot = ?",
+        ["lk0", gap],
     )
     covered = n.links_t.mu_upper["lk0"].drop(index=gap)
     assert covered.abs().sum() > 0
@@ -579,11 +535,10 @@ def test_totals_sum_energy_over_covered_snapshots_only(
     n = sparse_output
     path = _record(n, tmp_path)
     gap = n.snapshots[2]
-    _drop_rows(path, "outputs/state_of_charge.parquet", "entity = ?", ["su0"])
-    _drop_rows(
-        path,
-        "outputs/state_of_charge.parquet",
-        "entity = ? AND timestep = ?",
+    drop_record_rows(path / "attributes/state_of_charge.parquet", "entity = ?", ["su0"])
+    drop_record_rows(
+        path / "attributes/state_of_charge.parquet",
+        "entity = ? AND snapshot = ?",
         ["su1", gap],
     )
 
@@ -764,12 +719,10 @@ def test_has_results_is_false_once_the_outputs_are_dropped(tmp_path: Path) -> No
     with open_record(path) as reader:
         assert reader.has_results
 
-    manifest = path / "manifest.json"
-    body = json.loads(manifest.read_text())
-    body["results"] = {}
-    manifest.write_text(json.dumps(body))
-    for file in (path / "outputs").glob("*.parquet"):
-        file.unlink()
+    for name in ("p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p_internal"):
+        drop_record_rows(path / "attributes" / f"{name}.parquet", "true")
+    # The cache keys a record by its manifest stamp, which a rewrite moves.
+    (path / "manifest.json").touch()
 
     with open_record(path) as reader:
         assert not reader.has_results
@@ -792,7 +745,7 @@ def test_transmission_branches_match_the_pypsa_reference(reader_of: Any) -> None
 
 
 def test_a_query_failure_is_a_chained_record_error(reader_of: Any) -> None:
-    reader = reader_of(pypsa.Network())
+    reader = reader_of(timed_network())
 
     with pytest.raises(RecordReadError) as exc_info:
         reader.query("SELECT * FROM does_not_exist")
@@ -803,7 +756,7 @@ def test_a_query_failure_is_a_chained_record_error(reader_of: Any) -> None:
 def test_a_non_identifier_attribute_is_rejected_before_building_a_view(
     reader_of: Any,
 ) -> None:
-    reader = reader_of(pypsa.Network())
+    reader = reader_of(timed_network())
 
     with pytest.raises(RecordReadError):
         reader.output_view("bad; DROP TABLE static_Bus; --")
@@ -821,7 +774,7 @@ def test_a_connection_scope_without_connection_rows_raises(
     tmp_path: Path,
 ) -> None:
     path = _record(_link_network(), tmp_path)
-    _drop_rows(path, "groups/connection.parquet", "true", [])
+    drop_record_rows(path / "dimensions/connection.parquet", "true")
 
     with open_record(path) as reader:
         with pytest.raises(ComponentNotFoundError):
