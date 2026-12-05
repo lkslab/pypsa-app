@@ -4,6 +4,16 @@ on:
   schedule:
   - cron: '23 3 * * *'
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        options:
+        - all
+        - slow
+        - scale
+        - bench
+        default: all
 
 permissions:
   contents: read
@@ -13,14 +23,17 @@ env:
   # These suites need no database server; skip the session containers.
   PYPSA_APP_TEST_BACKENDS: sqlite
 
+# A second trigger queues behind the running nightly, so benchmarks never overlap.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
 jobs:
-  nightly:
-    name: Slow, scale and benchmark suites
+  slow:
+    name: Slow suite
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'slow'
     runs-on: ubuntu-latest
-    # The scale network build peaks at ~46 GB, above this runner's memory.
-    # Benchmarks at full budget ~243 min, plus ~15 min record write and ~10 min scale suite;
-    # the slow suite runs ahead of the benchmarks within the same cap.
-    timeout-minutes: 330
+    timeout-minutes: 90
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -31,25 +44,60 @@ jobs:
 
     - run: make sync
 
-    # Keyed on the seed file, the lockfile and the tiling recipe.
+    - name: Slow suite
+      run: make test-slow
+
+  scale:
+    name: Scale suite
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'scale'
+    runs-on: ubuntu-latest
+    # The scale network build peaks at ~46 GB, above this runner's memory.
+    timeout-minutes: 120
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - uses: ./.github/actions/setup
+
+    - run: make sync
+
+    # Keyed on the seed file, the lockfile and the tiling recipe. Only this job saves it.
     - name: Cache scale record
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: .pytest_cache/d/statistics-scale
         key: statistics-scale-${{ hashFiles('scripts/seed-networks/eur-validation-run.nc', 'uv.lock', 'tests/support/scale_network.py') }}
 
-    # A red slow suite must not stop the scale suite.
-    - name: Slow suite
-      if: ${{ !cancelled() }}
-      run: make test-slow
-
     # pytest exits 5 when the marker selects nothing, so a collection bug fails this step.
     - name: Scale suite
-      if: ${{ !cancelled() }}
       run: make test-scale PYTEST_ARGS="tests/recordstats/test_scale.py"
 
+  bench:
+    name: Benchmarks
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'bench'
+    runs-on: ubuntu-latest
+    # Benchmarks at full budget ~243 min, plus ~15 min record write on a cold cache.
+    timeout-minutes: 270
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - uses: ./.github/actions/setup
+
+    - run: make sync
+
+    # The scale job owns this cache; bench only reads it to skip the record write.
+    - name: Restore scale record
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: .pytest_cache/d/statistics-scale
+        key: statistics-scale-${{ hashFiles('scripts/seed-networks/eur-validation-run.nc', 'uv.lock', 'tests/support/scale_network.py') }}
+
     - name: Benchmarks
-      if: ${{ !cancelled() }}
       run: make bench
 
     - name: Upload benchmark results
