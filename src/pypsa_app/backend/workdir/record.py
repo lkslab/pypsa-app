@@ -113,7 +113,7 @@ _NAME_BREAK = re.compile(r"[^A-Za-z0-9_]+")
 
 def _conform_custom_columns(n: pypsa.Network) -> None:
     """Join the words of a custom static column's name with `_` where datarecord would
-    refuse the name, as it does PyPSA-Eur's `energy to power ratio` on links.
+    refuse the name, as it does a link column called `energy to power ratio`.
 
     A name that still breaks the rule, or that another column holds, is left for
     datarecord to refuse.
