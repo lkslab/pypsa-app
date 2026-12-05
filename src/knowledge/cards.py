@@ -513,7 +513,8 @@ class Knowledge:
         """One quantity and the bound model's recipe for it, `None` without one."""
         quantity = next((q for q in self.quantities() if q.id == slug), None)
         if quantity is None:
-            msg = f"No quantity '{slug}' in general/quantities.yaml"
+            ids = ", ".join(q.id for q in self.quantities())
+            msg = f"No quantity '{slug}' in general/quantities.yaml, which has {ids}"
             raise KnowledgeError(msg)
         recipe = next((r for r in self.recipes() if r.id == slug), None)
         return quantity, recipe

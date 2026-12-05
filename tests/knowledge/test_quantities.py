@@ -72,8 +72,8 @@ def test_without_a_model_quantities_have_no_recipe_and_no_driver() -> None:
         handle.driver()
 
 
-def test_an_unknown_quantity_raises() -> None:
-    with pytest.raises(KnowledgeError, match="No quantity 'nope'"):
+def test_an_unknown_quantity_raises_naming_the_ones_there_are() -> None:
+    with pytest.raises(KnowledgeError, match=r"No quantity 'nope'.* has .*system-cost"):
         fixture_knowledge().quantity("nope")
 
 
