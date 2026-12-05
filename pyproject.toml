@@ -45,7 +45,7 @@ dependencies = [
     # no longer arrives except through plotly.
     "narwhals>=2,<3",
     # Declared directly so the range is ours to bump; pypsa also requires it.
-    "pyarrow>=21,<26",
+    "pyarrow>=21,<27",
     # Already installed transitively via pypsa, declared directly since
     # services/map/geo.py imports it to parse branch WKT geometry.
     "shapely>=2.1,<3",
