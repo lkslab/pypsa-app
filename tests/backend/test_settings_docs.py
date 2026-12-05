@@ -1,7 +1,7 @@
 """The generated .env.example boots the server mode it declares.
 
 Functions are imported straight from tools.generate_settings_docs, the same
-way tests/backend/test_regenerate_migration.py imports tools.regenerate_migration.
+way tests/backend/test_new_migration.py imports tools.new_migration.
 No subprocess, so a red assertion points at the generator, not a script exit
 code.
 """

@@ -65,6 +65,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         render_item=render_item,
+        render_as_batch=True,
     )
 
     with context.begin_transaction():
@@ -88,10 +89,16 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        if connection.dialect.name == "sqlite":
+            # A batch copy drops the parent table, which with foreign keys on
+            # cascades into child rows.
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
             render_item=render_item,
+            render_as_batch=True,
         )
 
         with context.begin_transaction():
