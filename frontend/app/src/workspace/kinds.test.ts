@@ -24,6 +24,8 @@ const run = (status: RunResponse["status"]): RunResponse => ({
   monitored: false,
   keep: [],
   cost: { amount: 0, currency: "EUR", unpriced: [] },
+  cancelled_for_budget: false,
+  core_seconds: null,
   work: { up_to_date: false, jobs_computed: 0, cache_hits: 0 },
 })
 

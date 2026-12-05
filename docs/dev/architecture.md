@@ -948,3 +948,4 @@ Import from `recordstats`, not from its submodules. Names load on first use, so 
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through shell/AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).
 - `settings`: The settings domain's public surface is its section registry. The dialog stays off this barrel, reached through shell/AppDialogs.tsx's dynamic import().
+- `usage`: The usage feature shared by the Settings section, sidebar cue and admin tab.

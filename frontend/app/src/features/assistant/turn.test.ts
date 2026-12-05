@@ -112,6 +112,23 @@ describe("turnViewOf", () => {
   })
 })
 
+describe("budget refusals", () => {
+  const budget: MessageFailure = { kind: "budget", message: "Out of credit", status: null }
+
+  it("flags the budget kind and carries the turn's cost", () => {
+    const view = toTurnView(message("error", { failure: budget, cost: 120_000 }), "s1")
+    expect(view.budgetRefusal).toBe(true)
+    expect(view.cost).toBe(120_000)
+    expect(toTurnView(message("error", { failure: provider(500) }), "s1").budgetRefusal).toBe(false)
+    expect(toTurnView(message("complete"), "s1").cost).toBeNull()
+  })
+
+  it("offers no regenerate for a budget refusal", () => {
+    const row = message("error", { failure: budget })
+    expect(messageActions(row, 1, 1, { busy: false, live: false }).regenerate).toBe(false)
+  })
+})
+
 describe("messageActions", () => {
   const idle = { busy: false, live: false }
   const versioned = { version_index: 1, version_count: 2 }

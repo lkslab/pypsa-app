@@ -19,6 +19,10 @@ export interface TurnView {
   /** The error is the provider refusing the model settings, so no Retry and a
    * pointer to the settings instead. */
   configError?: boolean
+  /** The turn was refused for the budget, so a link to the usage replaces Retry. */
+  budgetRefusal?: boolean
+  /** The turn's cost in micro-units, null when unpriced. */
+  cost?: number | null
   /** The turn's own thumbs rating, server mode only. */
   rating?: 1 | -1 | null
   /** Position among the last reply's completed versions, set only while it has two or more. */
@@ -72,7 +76,8 @@ export function messageActions(
       message.status === "error" ||
       message.status === "interrupted" ||
       message.status === "cancelled") &&
-    !isSettingsRefusal(message.failure)
+    !isSettingsRefusal(message.failure) &&
+    message.failure?.kind !== "budget"
   const setVersion = !live && index === last && message.version_count != null
   return { regenerate, setVersion }
 }
@@ -89,6 +94,8 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string): Tu
     createdAt: message.created_at,
     error: message.failure?.message,
     configError: isSettingsRefusal(message.failure),
+    budgetRefusal: message.failure?.kind === "budget",
+    cost: message.cost ?? null,
     rating: message.rating,
     versionIndex: message.version_index,
     versionCount: message.version_count,

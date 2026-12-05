@@ -19,6 +19,7 @@ const user = (status: "pending" | "active" | "disabled", role: "admin" | "member
   status,
   created_at: "2026-01-01T00:00:00Z",
   last_login: null,
+  balance: -1_500_000,
 })
 
 const setup = (
@@ -152,5 +153,17 @@ describe("UsersTab", () => {
     renderApp(<UsersTab />, { stub: http, route: "/?q=zzz" })
     expect(await screen.findByText("No users match this filter.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument()
+  })
+
+  it("adds a toned Balance column when billing is on", async () => {
+    setup("active", "member", true)
+    expect(await screen.findByRole("columnheader", { name: "Balance" })).toBeInTheDocument()
+    expect(screen.getByText("-1.50 EUR")).toHaveClass("text-destructive")
+  })
+
+  it("has no Balance column when billing is off", async () => {
+    setup("active")
+    await screen.findByText("maggie")
+    expect(screen.queryByRole("columnheader", { name: "Balance" })).not.toBeInTheDocument()
   })
 })

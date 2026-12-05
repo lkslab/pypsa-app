@@ -166,8 +166,10 @@ def admin_usage(db: Session, month: date) -> AdminUsageResponse:
         for wallet in [wallets.get(user_id)]
     ]
     rows.sort(key=lambda r: (-r.total, r.username))
+    first = first_usage_month(db, user_id=None)
     return AdminUsageResponse(
         month=_label(month),
+        first_month=None if first is None else _label(first),
         currency=current().billing_currency,
         priced=prices.any_priced(),
         total=sum(r.total for r in rows),

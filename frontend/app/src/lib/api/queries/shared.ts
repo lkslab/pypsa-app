@@ -4,6 +4,8 @@
  * report through.
  */
 import { toast } from "sonner"
+import { ApiError } from "@/lib/api/errors"
+import { openSettings } from "@/stores/dialogs"
 
 /** The one door to sonner: components outside lib/api import `toast` from the barrel. */
 export { toast }
@@ -42,5 +44,11 @@ export function buildFilterQ(search: string, facets: Record<string, string[]>): 
 }
 
 export function showApiError(error: unknown) {
+  if (error instanceof ApiError && error.status === 402) {
+    toast.error(error.message, {
+      action: { label: "View usage", onClick: () => openSettings("usage") },
+    })
+    return
+  }
   toast.error(error instanceof Error ? error.message : String(error))
 }

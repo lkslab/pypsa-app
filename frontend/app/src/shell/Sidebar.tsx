@@ -38,6 +38,7 @@ import { readJson, writeJson } from "@/lib/storage"
 import { useLogout } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { openSettings, showDialog } from "@/stores/dialogs"
+import { BalanceCue } from "./BalanceCue"
 import { useShellStore } from "./store"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import { SidebarExplorer } from "./SidebarExplorer"
@@ -253,6 +254,7 @@ export function Sidebar() {
               <span>Settings</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <BalanceCue />
           {canAdminister && <NavItem to="/admin" icon={Shield} label="Admin" />}
           <AccountMenu />
         </SidebarMenu>

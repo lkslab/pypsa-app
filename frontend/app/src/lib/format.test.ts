@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   dayGroupLabel,
   formatBytes,
+  compactTokens,
   formatClock,
   formatDuration,
   formatMb,
+  formatMoney,
   formatNumber,
   formatRelative,
   formatRelativeDetailed,
@@ -292,5 +294,43 @@ describe("formatMb", () => {
     expect(formatMb(0)).toBe("0 B")
     expect(formatMb(1)).toBe("1.0 MB")
     expect(formatMb(1024)).toBe("1.0 GB")
+  })
+})
+
+describe("formatMoney", () => {
+  it("gives two decimals with the code after the number", () => {
+    expect(formatMoney(12_345_678, "EUR")).toBe("12.35 EUR")
+    expect(formatMoney(0, "EUR")).toBe("0.00 EUR")
+  })
+
+  it("signs negatives and rounds the magnitude", () => {
+    expect(formatMoney(-3_200_000, "EUR")).toBe("-3.20 EUR")
+    expect(formatMoney(1_004_999, "USD")).toBe("1.00 USD")
+  })
+
+  it("never renders a negative zero", () => {
+    expect(formatMoney(-1, "EUR")).toBe("0.00 EUR")
+  })
+
+  it("groups thousands", () => {
+    expect(formatMoney(1_234_000_000, "EUR")).toBe("1,234.00 EUR")
+  })
+
+  it("drops the space when the currency is unknown", () => {
+    expect(formatMoney(1_000_000, "")).toBe("1.00")
+  })
+})
+
+describe("compactTokens", () => {
+  it("keeps small counts exact and floors thousands", () => {
+    expect(compactTokens(999)).toBe("999")
+    expect(compactTokens(175_983)).toBe("175k")
+    expect(compactTokens(999_999)).toBe("999k")
+  })
+
+  it("switches to M with one decimal from a million", () => {
+    expect(compactTokens(1_000_000)).toBe("1M")
+    expect(compactTokens(5_100_000)).toBe("5.1M")
+    expect(compactTokens(12_345_678)).toBe("12.3M")
   })
 })

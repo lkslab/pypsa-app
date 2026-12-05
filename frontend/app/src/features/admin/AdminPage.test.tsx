@@ -4,7 +4,7 @@
  */
 import { Route, Routes } from "react-router"
 import { screen, waitFor } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import userEvent from "@testing-library/user-event"
 import { LIST_META, ME, VERSION, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import AdminPage from "./AdminPage"
@@ -16,7 +16,10 @@ const routeModels = (http: FetchStub) => {
   http.route("/api/v1/settings/agent-models", { error: null, bootstrap_refusal: null, models: [] })
 }
 const routeUsers = (http: FetchStub) =>
-  http.route("/api/v1/admin/users", { data: [], meta: { ...LIST_META, limit: 200 } })
+  http.route("/api/v1/admin/users", {
+    data: [],
+    meta: { ...LIST_META, limit: 200 },
+  })
 
 function renderAt(
   path: string,
@@ -90,7 +93,7 @@ describe("AdminPage", () => {
     expect(screen.getByRole("tab", { name: "Feedback" })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("lists the resource bar from Users through Feedback and marks the routed one selected", async () => {
+  it("lists the resource bar from Users through Usage and marks the routed one selected", async () => {
     renderAt("/admin/models", routeModels)
     await screen.findByLabelText("Base URL")
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
@@ -102,8 +105,38 @@ describe("AdminPage", () => {
       "Sessions",
       "Models",
       "Feedback",
+      "Usage",
     ])
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("scrolls the active tab into view", async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    try {
+      renderAt("/admin/usage", (http) =>
+        http.route("/api/v1/admin/usage", {
+          currency: "EUR",
+          month: "2026-01",
+          priced: true,
+          total: 0,
+          outstanding_credit: 0,
+          daily: [],
+          users: [],
+        }),
+      )
+      await screen.findByRole("tab", { name: "Usage" })
+      await waitFor(() =>
+        expect(scroll).toHaveBeenCalledWith({
+          block: "nearest",
+          inline: "nearest",
+        }),
+      )
+      expect(scroll.mock.contexts[0]).toBe(screen.getByRole("tab", { name: "Usage" }))
+    } finally {
+      // @ts-expect-error restoring the jsdom default
+      delete Element.prototype.scrollIntoView
+    }
   })
 
   it("falls back to Users on the withdrawn /admin/networks resource", async () => {

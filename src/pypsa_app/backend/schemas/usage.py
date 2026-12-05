@@ -75,6 +75,8 @@ class AdminUserUsage(BaseModel):
 
 class AdminUsageResponse(BaseModel):
     month: str
+    # The earliest month with usage, the lower bound of the month navigator.
+    first_month: str | None = None
     currency: str
     priced: bool
     total: int

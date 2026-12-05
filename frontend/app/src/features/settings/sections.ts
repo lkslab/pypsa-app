@@ -5,6 +5,7 @@ import { SETTINGS_SECTION_IDS, type SettingsSectionId } from "@/lib/settings-sec
 import type { AuthState } from "@/stores/auth"
 import { AgentModelsPanel } from "@/features/admin"
 import { InstanceSettings } from "@/features/instance-settings"
+import { UsageSection } from "@/features/usage"
 import { AboutSection, AccountSection, GeneralSection } from "./panes"
 
 export interface SettingsSectionDef {
@@ -42,6 +43,12 @@ const DEFS: Record<SettingsSectionId, Omit<SettingsSectionDef, "id">> = {
     description: "Choose a new password for this account.",
     Component: AccountSection,
     available: ({ authEnabled, mode }) => authEnabled && mode === "authenticated",
+  },
+  usage: {
+    label: "Usage",
+    description: "What you used, by calendar month.",
+    Component: UsageSection,
+    available: ({ authEnabled, mode }) => !authEnabled || mode === "authenticated",
   },
   about: {
     label: "About",
