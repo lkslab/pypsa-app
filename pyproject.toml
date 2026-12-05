@@ -90,7 +90,7 @@ server = [
     # prefer the separate httpx2 package (pulled in transitively by the agent
     # extra) over httpx, which respx (pinned to httpx) cannot intercept.
     "authlib>=1.6,<1.8",
-    "sentry-sdk[fastapi]>=2.30,<3",
+    "sentry-sdk[fastapi]>=2.30,<4",
     # The shared content store's S3 client, confined to pypsa_app.backend.bucket.
     "boto3>=1.35,<2",
 ]
