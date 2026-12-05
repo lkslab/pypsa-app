@@ -19,7 +19,7 @@ keywords = ["pypsa", "energy", "power-systems", "visualization"]
 
 dependencies = [
     # 0.x: a minor bump can break, so the ceiling is the next minor.
-    "fastapi>=0.137.2,<0.142",
+    "fastapi>=0.137.2,<0.166",
     "starlette>=1.3.1,<2",
     "uvicorn[standard]>=0.49.0,<0.53",
     "pydantic[email]>=2.13.4,<3",
@@ -89,7 +89,7 @@ server = [
     # Capped below 1.8 since that release makes authlib.integrations.httpx_client
     # prefer the separate httpx2 package (pulled in transitively by the agent
     # extra) over httpx, which respx (pinned to httpx) cannot intercept.
-    "authlib>=1.6,<1.8",
+    "authlib>=1.6,<1.10",
     "sentry-sdk[fastapi]>=2.30,<3",
     # The shared content store's S3 client, confined to pypsa_app.backend.bucket.
     "boto3>=1.35,<2",
@@ -102,13 +102,13 @@ policy = ["policy-registry @ git+https://github.com/lkstrp/policy-registry@v0.1.
 dev = [
     "snakemake-interface-storage-plugins>=4.4,<5",
     # The one ruff pin, shared by `make check` and the pre-commit hooks.
-    "ruff==0.16.7",
+    "ruff==0.17.6",
     "mypy>=1.19,<3",
     "types-PyYAML>=6",
     "moto[s3]>=5,<6",
     "pytest>=9.1.1,<10",
     "pytest-asyncio>=1.4.0,<2",
-    "pytest-alembic>=0.12,<0.13",
+    "pytest-alembic>=0.12,<0.14",
     "pytest-cov>=7.0,<8",
     "pytest-xdist>=3.8,<4",
     # Real Postgres and redis per test session, see tests/support/backends.py.
