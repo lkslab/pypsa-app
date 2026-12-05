@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 import shutil
 import tempfile
 import threading
@@ -105,6 +106,31 @@ def _require_timestamp_snapshots(n: pypsa.Network) -> None:
     raise UnprocessableError(msg)
 
 
+# datarecord declares each custom column as a schema name.
+_SCHEMA_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+_NAME_BREAK = re.compile(r"[^A-Za-z0-9_]+")
+
+
+def _conform_custom_columns(n: pypsa.Network) -> None:
+    """Join the words of a custom static column's name with `_` where datarecord would
+    refuse the name, as it does a link column called `energy to power ratio`.
+
+    A name that still breaks the rule, or that another column holds, is left for
+    datarecord to refuse.
+    """
+    for c in n.components:
+        renames: dict[str, str] = {}
+        for column in c.static.columns:
+            if column in c.defaults.index or _SCHEMA_NAME.fullmatch(str(column)):
+                continue
+            name = _NAME_BREAK.sub("_", str(column)).strip("_")
+            taken = name in c.static.columns or name in renames.values()
+            if _SCHEMA_NAME.fullmatch(name) and not taken:
+                renames[column] = name
+        if renames:
+            c.static = c.static.rename(columns=renames)
+
+
 def write_network_record(
     n: pypsa.Network, dest: Path, *, stamp: ConversionStamp | None = None
 ) -> None:
@@ -113,6 +139,7 @@ def write_network_record(
     Raises `FileExistsError` if `dest` exists, `UnprocessableError` if refused.
     """
     _require_timestamp_snapshots(n)
+    _conform_custom_columns(n)
     ws = Workspace()
     try:
         record = PyPSA.to_datarecord(n, ws.con)
