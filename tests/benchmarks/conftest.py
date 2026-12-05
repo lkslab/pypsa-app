@@ -11,6 +11,9 @@ from tests.benchmarks.budgets import BUDGETS
 from tests.recordstats.networks import write_record_dir
 from tests.support import bench
 from tests.support.scale_network import scale_record_fixture
+from tests.support.worlds import redis_url
+
+__all__ = ["redis_url"]
 
 SMALL_SOURCE = (
     Path(__file__).resolve().parents[1] / "fixtures" / "networks" / "eur_mini.nc"

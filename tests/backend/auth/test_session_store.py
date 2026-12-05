@@ -6,7 +6,7 @@ resolve_current_user answers from the session id alone.
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 from fastapi import Depends, FastAPI, Request
@@ -24,8 +24,8 @@ from tests.support.fakes.redis import FakeRedis
 from tests.support.settings import settings_override
 
 
-def _store_over(fake: FakeRedis) -> SessionStore:
-    """A real SessionStore wired to a fake redis client (no server needed)."""
+def _store_over(fake: Any) -> SessionStore:
+    """A real SessionStore wired to the given redis client."""
     store = SessionStore.__new__(SessionStore)
     store.redis_client = fake  # type: ignore[assignment]
     return store
@@ -41,12 +41,6 @@ def _store_with(ttl: int) -> tuple[SessionStore, FakeRedis]:
         fake.sadd("session:some-session", "persistent")
     elif ttl != -2:
         fake.setex("session:some-session", ttl, "user")
-    return _store_over(fake), fake
-
-
-def _kv_store() -> tuple[SessionStore, FakeRedis]:
-    """A real SessionStore over an in-memory kv+set fake."""
-    fake = FakeRedis()
     return _store_over(fake), fake
 
 
@@ -106,10 +100,10 @@ def test_refresh_session_is_gone() -> None:
 # --- SessionStore per-user session index ------------------------------------
 
 
-def test_delete_user_sessions_revokes_all() -> None:
+def test_delete_user_sessions_revokes_all(redis_client) -> None:
     settings_override(mode="server", session_ttl=1000)
 
-    store, _ = _kv_store()
+    store = _store_over(redis_client)
     uid = uuid.uuid4()
     first = store.create_session(uid)
     second = store.create_session(uid)
@@ -121,10 +115,10 @@ def test_delete_user_sessions_revokes_all() -> None:
     assert store.get_user_id(second) is None
 
 
-def test_delete_user_sessions_respects_except() -> None:
+def test_delete_user_sessions_respects_except(redis_client) -> None:
     settings_override(mode="server", session_ttl=1000)
 
-    store, _ = _kv_store()
+    store = _store_over(redis_client)
     uid = uuid.uuid4()
     keep = store.create_session(uid)
     drop = store.create_session(uid)
@@ -136,16 +130,16 @@ def test_delete_user_sessions_respects_except() -> None:
     assert store.get_user_id(drop) is None
 
 
-def test_delete_session_prunes_the_user_index() -> None:
+def test_delete_session_prunes_the_user_index(redis_client) -> None:
     """A logged-out session leaves no stale id for delete_user_sessions to chase."""
     settings_override(mode="server", session_ttl=1000)
 
-    store, fake = _kv_store()
+    store = _store_over(redis_client)
     uid = uuid.uuid4()
     session_id = store.create_session(uid)
 
     assert store.delete_session(session_id) is True
-    assert session_id not in fake.smembers(f"user_sessions:{uid}")
+    assert session_id not in redis_client.smembers(f"user_sessions:{uid}")
     assert store.delete_user_sessions(uid) == 0
 
 

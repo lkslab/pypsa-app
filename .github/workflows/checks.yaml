@@ -124,23 +124,17 @@ jobs:
       working-directory: tools/testbench/frontend
 
   pytest:
-    name: Pytest (${{ matrix.backend }})
+    name: Pytest
     runs-on: ubuntu-latest
-    # The postgres leg runs every db test on both dialects and needs ~50 minutes.
-    # The cap leaves room for runner variance, not a hang.
+    # If the job passes 45 minutes, split the dialects into parallel matrix jobs
+    # through PYPSA_APP_TEST_BACKENDS.
     timeout-minutes: 75
 
-    strategy:
-      fail-fast: false
-      matrix:
-        # postgres only on main; PRs already hit it via Integration.
-        backend: ${{ github.event_name == 'push' && fromJSON('["sqlite","postgres"]') || fromJSON('["sqlite"]') }}
-
-
     env:
-      # TEST_POSTGRES_URL and TEST_REDIS_URL are set by "Start postgres" and "Start redis" for the postgres job only.
-      # Unset, the db_engine fixture skips its postgres parametrization, so the
-      # sqlite job also proves the suite passes with no database server.
+      # A missing docker daemon fails the job instead of skipping the legs.
+      PYPSA_APP_TEST_BACKENDS: both
+      PYPSA_APP_TEST_REQUIRE_POSTGRES: "1"
+      PYPSA_APP_TEST_REQUIRE_REDIS: "1"
       # Unset on the private repo, where tokenless uploads are refused.
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -163,31 +157,6 @@ jobs:
         uv sync --extra dev --extra server --extra policy --no-install-project
         uv pip install --no-deps dist/*.whl
 
-    # The whole suite, not `-k <backend>`: only the migration tests carry a
-    # backend in their node ids, so filtering by it dropped every other test
-    # from both jobs. The dialects are covered by the db_engine fixture instead.
-    - name: Start postgres
-      if: matrix.backend == 'postgres'
-      # Ephemeral host port so Docker picks a free one; read it back for the URL.
-      run: |
-        CID="ci-postgres-${{ github.run_id }}-${{ github.run_attempt }}"
-        echo "CI_PG_NAME=$CID" >> "$GITHUB_ENV"
-        docker run -d --name "$CID" -p 5432 \
-          -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:18-alpine
-        PORT=$(docker port "$CID" 5432/tcp | head -1 | sed 's/.*://')
-        echo "TEST_POSTGRES_URL=postgresql+psycopg2://test:test@localhost:$PORT/test" >> "$GITHUB_ENV"
-        for _ in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
-        docker logs "$CID"; exit 1
-    - name: Start redis
-      if: matrix.backend == 'postgres'
-      run: |
-        CID="ci-redis-${{ github.run_id }}-${{ github.run_attempt }}"
-        echo "CI_REDIS_NAME=$CID" >> "$GITHUB_ENV"
-        docker run -d --name "$CID" -p 6379 redis:8-alpine
-        PORT=$(docker port "$CID" 6379/tcp | head -1 | sed 's/.*://')
-        echo "TEST_REDIS_URL=redis://localhost:$PORT/15" >> "$GITHUB_ENV"
-        for _ in $(seq 1 30); do docker exec "$CID" redis-cli ping | grep -q PONG && exit 0; sleep 1; done
-        docker logs "$CID"; exit 1
     # The recipe's --dist loadgroup keeps each xdist_group on one worker.
     # -n 4 matches the runner's --cpus=4. -n auto counts every host core.
     - name: Run pytest
@@ -198,22 +167,14 @@ jobs:
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
-        flags: unit-tests,backend-${{ matrix.backend }}
+        flags: unit-tests
 
     - name: Upload test results to Codecov
       if: ${{ !cancelled() && env.CODECOV_TOKEN != '' }}
       uses: codecov/test-results-action@0fa95f0e1eeaafde2c782583b36b28ad0d8c77d3  # v1.2.1
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
-        flags: unit-tests,backend-${{ matrix.backend }}
-
-    - name: Stop postgres
-      if: always() && matrix.backend == 'postgres'
-      run: docker rm -f "$CI_PG_NAME" 2>/dev/null || true
-
-    - name: Stop redis
-      if: always() && matrix.backend == 'postgres'
-      run: docker rm -f "$CI_REDIS_NAME" 2>/dev/null || true
+        flags: unit-tests
 
   kvm:
     name: Sandbox (KVM)
@@ -274,6 +235,8 @@ jobs:
       env:
         REQUIRE_KVM_TESTS: "1"
         PYPSA_APP_TEST_NO_NESTED_EGRESS: "1"
+        # The kvm marker needs no database server.
+        PYPSA_APP_TEST_BACKENDS: sqlite
         GUEST_TEST_IMAGE: ${{ github.workspace }}/data-exec/guest-image/guest.tar
       run: make test PYTEST_ARGS="-n 0 -m kvm -v"
 
@@ -421,6 +384,8 @@ jobs:
       env:
         PYPSA_APP_TEST_REQUIRE_SANDBOX: ${{ matrix.stack == 'kvm' && '1' || '0' }}
         PYPSA_APP_TEST_REQUIRE_SLURM: ${{ matrix.stack == 'slurm' && '1' || '0' }}
+        # These tests talk to the compose stack, not to session containers.
+        PYPSA_APP_TEST_BACKENDS: sqlite
       run: make test-integration
 
     - name: Dump stack diagnostics

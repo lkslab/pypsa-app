@@ -131,6 +131,7 @@ def test_instance_settings_follows_the_admin_surface(app: FastAPI, db: Session) 
     assert TestClient(app).get("/version/").json()["instance_settings"] is None
 
 
+@pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_instance_settings_is_the_dialog_in_local_mode(
     app: FastAPI, db: Session
 ) -> None:

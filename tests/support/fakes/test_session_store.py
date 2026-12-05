@@ -1,20 +1,18 @@
 """`SessionStore` behaves the same over `FakeRedis` as over a real server.
 
-The case set runs over a `fake` leg and a `real` leg; the real leg needs
-`TEST_REDIS_URL` and skips without it.
+The case set runs over a `fake` leg and a `real` leg.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pytest
-import redis
 
 from pypsa_app.backend.auth.session import SessionStore
+from tests.support import backends
 from tests.support.fakes.redis import FakeRedis
 from tests.support.settings import settings_override
 
@@ -49,20 +47,10 @@ def leg(request: pytest.FixtureRequest) -> Iterator[Leg]:
         client = FakeRedis()
         yield Leg(_store_over(client), client)
         return
-    url = os.environ.get("TEST_REDIS_URL")
-    if not url:
-        pytest.skip("TEST_REDIS_URL is not set")
-    client = redis.Redis.from_url(url, decode_responses=True)
-    leg = Leg(_store_over(client), client)
-    try:
-        yield leg
-    finally:
-        for user_id in leg.users:
-            index = f"user_sessions:{user_id}"
-            for session_id in client.smembers(index):
-                client.delete(f"session:{session_id}")
-            client.delete(index)
-        client.close()
+    if not backends.current().redis_url:
+        pytest.skip(backends.current().skipped.get("redis", "redis backend is off"))
+    client = request.getfixturevalue("redis_client")
+    yield Leg(_store_over(client), client)
 
 
 def test_a_created_session_resolves_to_its_user(leg: Leg) -> None:

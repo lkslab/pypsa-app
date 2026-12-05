@@ -1,7 +1,6 @@
 """Contract tests for the session log, over the memory and Redis implementations."""
 
 import asyncio
-import os
 import threading
 import uuid
 from collections.abc import AsyncIterator
@@ -21,18 +20,14 @@ from pypsa_app.backend.services.agent.session_log import (
     log_order,
     publish,
 )
+from tests.support import backends
 from tests.support.waiting import async_wait_for
 
 
 def _session_log_params() -> list:
-    redis_mark = (
-        pytest.mark.xdist_group("redis")
-        if os.environ.get("TEST_REDIS_URL")
-        else pytest.mark.skip(reason="TEST_REDIS_URL not set")
-    )
     return [
         pytest.param("memory", id="memory"),
-        pytest.param("redis", id="redis", marks=redis_mark),
+        pytest.param("redis", id="redis", marks=pytest.mark.xdist_group("redis")),
     ]
 
 
@@ -40,12 +35,11 @@ def _session_log_params() -> list:
 async def session_log(request: pytest.FixtureRequest) -> AsyncIterator[SessionLog]:
     """A session log over the in-memory and Redis implementations.
 
-    The Redis leg skips without `TEST_REDIS_URL`. Tests use fresh session ids,
-    so the shared database needs no flushing.
+    Tests use fresh session ids, so the shared database needs no flushing.
     """
     log: SessionLog
     if request.param == "redis":
-        log = RedisSessionLog(os.environ["TEST_REDIS_URL"])
+        log = RedisSessionLog(request.getfixturevalue("redis_url"))
     else:
         log = MemorySessionLog()
     yield log
@@ -135,7 +129,7 @@ async def _parked(session_log: SessionLog, session: uuid.UUID) -> None:
             parked, timeout=5, interval=0.005, message="the waiter never registered"
         )
         return
-    probe = aioredis.Redis.from_url(os.environ["TEST_REDIS_URL"])
+    probe = aioredis.Redis.from_url(backends.current().redis_url)
 
     async def blocked() -> bool | None:
         info = await probe.info("clients")
@@ -250,13 +244,12 @@ async def test_memory_ids_count_from_one_per_session() -> None:
     assert await log.append(b, _raw("a")) == ["1-0"]
 
 
-@pytest.mark.skipif(
-    not os.environ.get("TEST_REDIS_URL"), reason="TEST_REDIS_URL not set"
-)
 @pytest.mark.xdist_group("redis")
-async def test_redis_key_carries_a_ttl_and_publish_ids_match_head() -> None:
-    log = RedisSessionLog(os.environ["TEST_REDIS_URL"])
-    client = aioredis.Redis.from_url(os.environ["TEST_REDIS_URL"])
+async def test_redis_key_carries_a_ttl_and_publish_ids_match_head(
+    redis_url: str,
+) -> None:
+    log = RedisSessionLog(redis_url)
+    client = aioredis.Redis.from_url(redis_url)
     session = uuid.uuid4()
     try:
         ids = await publish(

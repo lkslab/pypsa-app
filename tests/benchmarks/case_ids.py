@@ -24,7 +24,7 @@ MAP: tuple[str, ...] = tuple(
     for scale in SCALES
     for case in ("map.geo", "map.values.static", "map.values.stepped")
 )
-# `cache.redis_hit.*` is left out, it only runs with TEST_REDIS_URL.
+# `cache.redis_hit.*` is left out, it only runs with the real redis leg.
 CHART_RENDER: tuple[str, ...] = tuple(
     f"{case}.{scale}"
     for scale in SCALES
