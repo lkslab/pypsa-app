@@ -5,14 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pandas as pd
-import pypsa
 import pytest
 
 from recordstats import atmosphere_carrier, is_mass_unit
 from recordstats.cache import open_record
 from recordstats.composition import BusCarrierSummary, bus_carrier_summaries
 from tests.recordstats.fixtures import FixtureStore, group_of
-from tests.recordstats.networks import write_record_dir
+from tests.recordstats.networks import timed_network, write_record_dir
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -149,7 +148,7 @@ def test_countries_are_the_sorted_bus_countries(stats_fixtures: FixtureStore) ->
 
 
 def test_bus_units_mixed_and_missing(tmp_path: Path) -> None:
-    n = pypsa.Network()
+    n = timed_network()
     n.add("Carrier", ["AC", "gas"])
     n.add("Bus", ["a", "b"], carrier="AC", unit=["MWh", ""])
     n.add("Bus", "c", carrier="gas", unit="")

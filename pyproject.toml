@@ -33,20 +33,18 @@ dependencies = [
     # Keep in step with docker/guest/tools/pixi.toml.
     "rasterio>=1.4,<2",
     # excel + hdf5 extras: the ingest formats the app accepts besides netCDF
-    # are read by pandas, which needs openpyxl and pytables to do it. The
-    # datarecord extra brings the record reader/writer. Pinned to the PyPSA
-    # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
+    # are read by pandas, which needs openpyxl and pytables to do it.
     # Keep in step with docker/guest/tools/pixi.toml.
-    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@bb55cd84dceab9bb8c985f696202a28a28aae28b",
-    # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
-    # the PyPSA writer needs); drop once it lands upstream in datarecord.
-    "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
-    # Already installed transitively via datarecord; declared directly since
-    # recordstats.views builds its SQL views on it, which needs
-    # >=1.2.
-    "duckdb>=1.2,<2",
-    # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
-    # but does not declare pyarrow; only pypsa happens to pull it in today.
+    "pypsa[excel,hdf5]==1.4.0",
+    # Keep in step with docker/guest/tools/pixi.toml.
+    "datarecord==0.1.0a3",
+    # datarecord pins duckdb exactly, and recordstats.views builds its SQL
+    # views on it.
+    "duckdb>=2.0,<3",
+    # recordstats/reader.py and services/networks/tables.py import it; it
+    # no longer arrives except through plotly.
+    "narwhals>=2,<3",
+    # Declared directly so the range is ours to bump; pypsa also requires it.
     "pyarrow>=21,<26",
     # Already installed transitively via pypsa, declared directly since
     # services/map/geo.py imports it to parse branch WKT geometry.
@@ -150,14 +148,6 @@ where = ["src"]
 version_scheme = "no-guess-dev"
 
 [tool.uv]
-# The pinned pypsa rev's datarecord extra is a bare name, but its
-# `[tool.uv.sources]` maps it to the datarecord fork's dev-lkstrp branch;
-# override it so resolution unifies on the direct pin above (mirrors the
-# guest manifest's dependency-overrides). Drop this once the datarecord
-# changes land upstream and the pypsa fork stops sourcing a branch.
-override-dependencies = [
-    "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
-]
 # Age gate for every lock, transitives included: a freshly published
 # malicious release (as in the LiteLLM supply-chain attack) stays out until
 # it is 3 days old. For a critical security fix, add an
@@ -557,10 +547,8 @@ ignore = [
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
 "src/runner/plugin/snakemake_storage_plugin_pypsa_app/*.py" = ['TID252']
 "src/runner/plugin/pypsa_app_snapshot/*.py" = ['TID252'] # standalone, imports itself relatively
-"src/recordstats/**" = ['TID251'] # lifts the datarecord ban
-"src/pypsa_app/backend/workdir/record.py" = ['TID251'] # lifts the datarecord ban
 "src/pypsa_app/backend/workdir/git.py" = ['TID251'] # lifts the run_git ban
-"tests/**" = ['TID251'] # lifts all three bans, tests exercise the doors
+"tests/**" = ['TID251'] # lifts both bans, tests exercise the doors
 
 [tool.ruff.lint.pylint]
 max-args = 7
@@ -569,6 +557,5 @@ max-args = 7
 ban-relative-imports = "all"
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"pypsa.network.io.datarecord".msg = "Only workdir/record.py and recordstats touch the datarecord format."
 "pypsa_app.backend.process.command.run_git".msg = "Only workdir/git.py shells out to git; go through it."
 "fastapi.HTTPException".msg = "Raise a DomainError subclass (backend/errors.py); only the API layer speaks HTTP."

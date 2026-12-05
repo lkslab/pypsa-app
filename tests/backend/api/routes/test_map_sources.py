@@ -181,7 +181,7 @@ def test_a_malformed_source_is_a_422_through_http(http_client: SourcesClient) ->
 
 
 def test_a_categorical_source_is_a_422_through_http(http_client: SourcesClient) -> None:
-    res = http_client.values(target="bus", source="a:Bus.control")
+    res = http_client.values(target="bus", source="a:Bus.carrier")
 
     assert res.status_code == 422, res.text
 

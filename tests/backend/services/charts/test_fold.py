@@ -5,14 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
-import pypsa
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.encoding import fold_series
 from tests.backend.services.charts.helpers import render_payload
 from tests.recordstats.fixtures import group_of
-from tests.recordstats.networks import write_record_dir
+from tests.recordstats.networks import timed_network, write_record_dir
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -144,7 +143,7 @@ def test_other_is_styled_only_when_not_synthetic(
     tmp_path: Path, fold: int | None, styled: set[str]
 ) -> None:
     """A real `Other` carrier keeps its style unless `fold` created the label."""
-    n = pypsa.Network()
+    n = timed_network()
     n.add(
         "Carrier", ["Other", "wind", "solar"], color=["#111111", "#222222", "#333333"]
     )

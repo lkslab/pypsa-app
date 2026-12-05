@@ -37,7 +37,7 @@ def _dispatch_network() -> pypsa.Network:
     """Two AC buses, a line and a controllable link between them.
 
     `b0` carries a load its own generator cannot cover on its own, so the
-    optimizer routes power such that `Bus.p` at `b0` comes out negative -
+    optimizer routes power such that `Link.p` comes out negative -
     exercising the long-source MIN scan `signed` reads from. `lk0`'s
     `p_min_pu` is pinned to -1 (a static override, not a snapshot series): the
     manifest default for `Link.p_min_pu` is 0.0, not negative, so this is a

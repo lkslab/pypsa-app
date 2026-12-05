@@ -16,7 +16,6 @@ import duckdb
 import pandas as pd
 import pypsa
 import pypsa.examples
-from pypsa.network.names import unchecked_names
 from sqlalchemy import select, update
 
 from pypsa_app.backend.database import db_now, new_session
@@ -137,13 +136,13 @@ def drop_record_rows(
     scratch.replace(file)
 
 
-def dtype_clash_network() -> pypsa.Network:
-    """A valid network the record format refuses: `voltage` is an integer on
-    Bus and a float on Line, and one record attribute has one dtype."""
+def unconvertible_network() -> pypsa.Network:
+    """A valid network the record format refuses: a Load and a Store share a name."""
     n = pypsa.Network()
-    n.add("Carrier", "AC")
-    n.add("Bus", ["b0", "b1"], carrier="AC", voltage=380)
-    n.add("Line", "l0", bus0="b0", bus1="b1", carrier="AC", voltage=380.5)
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Bus", "b0")
+    n.add("Load", "x", bus="b0")
+    n.add("Store", "x", bus="b0")
     return n
 
 
@@ -152,18 +151,17 @@ def clashing_network_file(
 ) -> Path:
     """A netCDF at ``path`` where a member of each ``clashing`` type reuses a bus name.
 
-    netCDF export runs no clash check, so pypsa's loader suffixes those
-    members on the way back in, one rename per type.
+    netCDF export runs no clash check, so the file loads and only the record refuses
+    the same-named Load and Store.
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Bus", ["b0", "b1"])
-    with unchecked_names(n):
-        for component in clashing:
-            if component == "Link":
-                n.add("Link", "b1", bus0="b0", bus1="b1", p_nom=1)
-            else:
-                n.add(component, "b0", bus="b0")
+    for component in clashing:
+        if component == "Link":
+            n.add("Link", "b1", bus0="b0", bus1="b1", p_nom=1)
+        else:
+            n.add(component, "b0", bus="b0")
     path.parent.mkdir(parents=True, exist_ok=True)
     n.export_to_netcdf(path)
     return path
@@ -172,7 +170,8 @@ def clashing_network_file(
 def two_period_network() -> pypsa.Network:
     """A two-investment-period network, two snapshots per period."""
     n = pypsa.Network()
-    n.set_snapshots(pd.MultiIndex.from_product([[2020, 2030], [0, 1]]))
+    hours = pd.date_range("2020-01-01", periods=2, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2020, 2030], hours]))
     n.investment_periods = [2020, 2030]
     n.add("Carrier", ["AC", "wind"])
     n.add("Bus", "b", carrier="AC")
@@ -219,6 +218,8 @@ def stamp_record(
     n = network
     if n is None:
         n = pypsa.Network(name=name)
+        # datarecord refuses the default "now" snapshot, which is no timestamp.
+        n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
         n.add("Bus", "b")
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / f"{name}.nc"

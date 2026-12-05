@@ -49,7 +49,7 @@ from pypsa_app.backend.workdir.uploads import (
 from tests.support.flows import local_git_origin
 from tests.support.git import git
 from tests.support.jobs import drain_jobs, run_clone
-from tests.support.networks import dtype_clash_network, listing, settled, upload
+from tests.support.networks import listing, settled, unconvertible_network, upload
 from tests.support.settings import settings_override
 from tests.support.users import (
     add_member,
@@ -258,15 +258,15 @@ def test_a_corrupt_upload_lists_failed_and_leaves_no_record(
 def test_an_unconvertible_network_lists_failed_without_naming_a_path(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
-    dtype_clash_network().export_to_netcdf(tmp_path / "toy.nc")
+    unconvertible_network().export_to_netcdf(tmp_path / "toy.nc")
     client = TestClient(app)
     project = add_project(db, admin_user(db))
 
     path = upload(client, tmp_path / "toy.nc", str(project.id))
     entry = settled(client, project.id, path, "failed")
 
-    assert "custom attribute 'voltage'" in entry["error"]
-    assert "/" not in entry["error"]
+    assert "labels claimed by more than one category" in entry["error"]
+    assert str(tmp_path) not in entry["error"]
     assert not list_staged_uploads(project)
 
 

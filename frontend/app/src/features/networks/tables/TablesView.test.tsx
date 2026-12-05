@@ -99,22 +99,6 @@ beforeEach(() => {
 })
 
 describe("TablesView", () => {
-  it("shows the network's rename note above the table", async () => {
-    const note =
-      "3 clashing names were suffixed with their component type: Link 1, Load 1, Store 1."
-    http.route(`/api/v1/projects/p1/networks/detail`, { ...network, rename_note: note })
-    setup()
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(note)
-  })
-
-  it("shows no note for a network nothing was renamed in", async () => {
-    setup()
-    await screen.findByText("gen1")
-
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-  })
-
   it("lists each component under its served class name and count, in served order", async () => {
     http.route(`/api/v1/projects/p1/networks/detail`, {
       ...network,

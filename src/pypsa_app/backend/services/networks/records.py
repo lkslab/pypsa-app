@@ -70,7 +70,6 @@ def network_detail(db: Session, access: Access, path: str) -> NetworkDetail:
     tags = meta.get("tags") if meta else None
     return NetworkDetail(
         **entry.model_dump(),
-        rename_note=stamp.rename_note if stamp else None,
         dimensions=info["dimensions"],
         components_count=info["components_count"],
         meta=meta,

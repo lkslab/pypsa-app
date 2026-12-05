@@ -313,21 +313,6 @@ def test_a_record_with_no_bus_carrier_answers_nothing(tmp_path: Path) -> None:
     assert body.steps is None
 
 
-def test_a_non_timestamp_axis_coerces_the_step_to_one_bucket_per_snapshot(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "positional"
-    write_network_record(solved(dispatch_network(snapshots=pd.RangeIndex(6))), path)
-
-    body = network_source_values(
-        path, None, "bus", "s:energy_balance", step="M", start=None, end=None
-    )
-
-    assert body.steps is not None
-    assert body.steps.start == [str(i) for i in range(6)]
-    assert len(body.values) == 6
-
-
 # --- attributes -----------------------------------------------------------
 
 
@@ -359,7 +344,7 @@ def test_a_categorical_attribute_is_unprocessable(tmp_path: Path) -> None:
 
     with pytest.raises(UnprocessableError, match="categorical"):
         network_source_values(
-            path, None, "bus", "a:Bus.control", step=None, start=None, end=None
+            path, None, "bus", "a:Bus.carrier", step=None, start=None, end=None
         )
 
 

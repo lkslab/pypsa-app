@@ -93,13 +93,13 @@ class RecordCache:
     def _evict(entry: _Entry) -> None:
         entry.evicted = True
         if entry.users == 0:
-            entry.views.con.close()
+            entry.views.close()
 
     def _release(self, entry: _Entry) -> None:
         with self._lock:
             entry.users -= 1
             if entry.evicted and entry.users == 0:
-                entry.views.con.close()
+                entry.views.close()
 
 
 _CACHE = RecordCache()

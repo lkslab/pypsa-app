@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
-import warnings
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlretrieve
@@ -12,16 +12,62 @@ from urllib.request import urlretrieve
 import pandas as pd
 import pypsa
 import pypsa.examples
-from datarecord import connect, write_record
+from datarecord import Workspace
+from datarecord.tools.pypsa import PyPSA
 
-_EXPERIMENTAL = "The datarecord format is experimental"
+_RECORD_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
 def write_record_dir(n: pypsa.Network, dest: Path) -> None:
     """Write `n` as a record directory at `dest`, with no app stamp."""
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=_EXPERIMENTAL, category=UserWarning)
-        write_record(None, n.to_datarecord(), connect(), uri=str(dest))
+    ws = Workspace()
+    try:
+        ws.write(PyPSA.to_datarecord(n, ws.con), uri=str(dest))
+    finally:
+        ws.close()
+
+
+def timed_network() -> pypsa.Network:
+    """An empty network on a timestamp axis, which the record format requires."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    return n
+
+
+def exportable(n: pypsa.Network) -> pypsa.Network:
+    """A copy of `n` that datarecord accepts, clashing names suffixed."""
+    # pypsa refuses to copy a solved network that still holds its solver model.
+    if n.is_solved and getattr(n, "_model", None) is not None:
+        n.model.solver_model = None
+    n = n.copy()
+    owners: dict[str, list[str]] = {}
+    for c in n.components:
+        if c.name in {"Bus", "Carrier"}:
+            continue
+        for label in c.static.index:
+            owners.setdefault(str(label), []).append(c.name)
+    for c in n.components:
+        renames = {
+            label: f"{label} {c.name}"
+            for label, types in owners.items()
+            if len(types) > 1 and c.name in types
+        }
+        if renames:
+            # Nothing references these types by name, and pypsa's own
+            # `rename_component_names` fails on them.
+            c.static = c.static.rename(index=renames)
+            for attr, frame in c.dynamic.items():
+                c.dynamic[attr] = frame.rename(columns=renames)
+    for c in n.components:
+        known = set(c.defaults.index)
+        extra = [
+            col
+            for col in c.static.columns
+            if col not in known and not _RECORD_NAME.match(str(col))
+        ]
+        if extra:
+            c.static = c.static.drop(columns=extra)
+    return n
 
 
 def example_network(name: str) -> pypsa.Network:

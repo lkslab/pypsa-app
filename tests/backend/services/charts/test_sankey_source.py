@@ -135,12 +135,10 @@ def test_every_node_carries_its_dimension_and_raw_id(
 
 
 def test_focus_keeps_only_edges_touching_it(stats_fixtures: FixtureStore) -> None:
-    spec = render(
-        stats_fixtures, "model_energy", bus_carrier="hydrogen-Carrier", threshold=0
-    )
+    spec = render(stats_fixtures, "model_energy", bus_carrier="hydrogen", threshold=0)
     focused = links(spec)
     assert focused
-    assert all("hydrogen-Carrier" in (x["source"], x["target"]) for x in focused)
+    assert all("hydrogen" in (x["source"], x["target"]) for x in focused)
     full = render(stats_fixtures, "model_energy", threshold=0)
     assert len(links(full)) > len(focused)
 

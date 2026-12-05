@@ -6335,17 +6335,6 @@
       "title": "Path",
       "type": "string"
      },
-     "rename_note": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Rename Note"
-     },
      "run_id": {
       "anyOf": [
        {

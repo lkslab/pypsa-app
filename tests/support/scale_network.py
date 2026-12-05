@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from tests.recordstats.networks import write_record_dir
+from tests.recordstats.networks import exportable, write_record_dir
 
 if TYPE_CHECKING:
     import pytest
@@ -94,7 +94,7 @@ def build_scale_network() -> pypsa.Network:
         )
     for column in _WEIGHTINGS:
         network.snapshot_weightings[column] = 1.0
-    return network
+    return exportable(network)
 
 
 def scale_record(cache_dir: Path) -> Path:

@@ -4653,8 +4653,6 @@ export interface components {
             origin: "converted" | "upload" | "workflow";
             /** Path */
             path: string;
-            /** Rename Note */
-            rename_note?: string | null;
             /** Run Id */
             run_id?: string | null;
             /** Source Path */

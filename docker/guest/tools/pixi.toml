@@ -18,19 +18,15 @@ netcdf4 = "1.7.4"
 pyarrow = "25.0.0"
 matplotlib = "3.11.2"
 geopandas = "1.1.4"
-duckdb = "1.5.5"
+duckdb = "2.0.0"
 # The grid source reads GeoTIFF inputs with rasterio; keep in step with pyproject.toml.
 rasterio = "1.5.2"
 rioxarray = "0.24.0"
 
-# Pinned equal to pyproject.toml's pypsa/datarecord pins, so a tool call opens
-# an app-written record; drop once the dev-lkstrp changes land upstream in
-# PyPSA / datarecord. Keep in step with pyproject.toml.
+# Same pins as pyproject.toml, so a tool call opens an app-written record.
 [pypi-dependencies]
-pypsa = { git = "https://github.com/lkslab/PyPSA", rev = "bb55cd84dceab9bb8c985f696202a28a28aae28b", extras = ["datarecord"] }
-datarecord = { git = "https://github.com/lkslab/datarecord", rev = "adbcdd7138f50c67d74a1ac9a1eaf0d733be6619" }
-
-# The PyPSA fork's own `datarecord` extra names the dev-lkstrp branch; pin that
-# requirement to the same commit so the lock does not read it as a conflicting ref.
-[pypi-options.dependency-overrides]
-datarecord = { git = "https://github.com/lkslab/datarecord", rev = "adbcdd7138f50c67d74a1ac9a1eaf0d733be6619" }
+pypsa = { version = "==1.4.0" }
+datarecord = { version = "==0.1.0a3" }
+# datarecord needs mathspec>=0.5.0a1, a pre-release; naming it here lets the
+# resolver pick it.
+mathspec = { version = ">=0.5.0a1" }
