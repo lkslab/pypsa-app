@@ -54,7 +54,7 @@ CI runs in tiers:
 | PR | every pull request | lint, compose, frontend, pytest (sqlite and Postgres, real redis), kvm, integration (fakellm) |
 | PR with `ci:full` | a human adds the label, which re-runs the workflow | the PR tier plus integration (kvm) and integration (slurm) |
 | main | every push to main | the PR tier plus integration (kvm) and integration (slurm) |
-| nightly | schedule, or manual dispatch | on `ubuntu-latest` under a 330-minute cap: `make test-slow`, then `make test-scale` on `tests/recordstats/test_scale.py`, then `make bench`, each step running even when an earlier one failed, all pinned to `PYPSA_APP_TEST_BACKENDS=sqlite` so no containers start; uploads `benchmark-results`. The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
+| nightly | schedule, or manual dispatch | three independent jobs on `ubuntu-latest`, each under its own cap and pinned to `PYPSA_APP_TEST_BACKENDS=sqlite` so no containers start: `slow` runs `make test-slow` (90 min), `scale` runs `make test-scale` on `tests/recordstats/test_scale.py` (120 min) and keeps the scale record cache, `bench` runs `make bench` (270 min) and uploads `benchmark-results` even when red. One nightly runs at a time; a second trigger queues. A manual dispatch takes `suite` (`all`, `slow`, `scale`, `bench`; default `all`). The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
 
 ## Layout
 
