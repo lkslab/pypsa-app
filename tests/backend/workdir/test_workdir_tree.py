@@ -695,10 +695,10 @@ def test_resolve_follows_a_store_link_and_refuses_one_outside_both_roots(
 def lazy_world(store_env, monkeypatch: pytest.MonkeyPatch):
     """A project whose large row is a dangling tier link on a bucket-backed hub."""
     from pypsa_app.backend.services.projects import publish as hub
-    from tests.support.hubstore import moto_bucket
+    from tests.support.hubstore import hub_bucket
 
     db, _user, project = store_env
-    for _ in moto_bucket(monkeypatch):
+    for _ in hub_bucket(monkeypatch):
         settings_override(mode="server", store_lazy_min_bytes=100)
         put_file(project, "results/big.nc", b"b" * 500)
         hub.request_publish(db, project.id, cause="write")

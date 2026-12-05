@@ -20,7 +20,7 @@ from pypsa_app.backend.services.projects import publish as hub
 from pypsa_app.backend.services.store import snapshots
 from pypsa_app.backend.services.store.snapshots import current_files
 from pypsa_app.backend.workdir.paths import project_dir
-from tests.support.hubstore import moto_bucket
+from tests.support.hubstore import hub_bucket
 from tests.support.workdir import put_file
 from tests.worker.jobs.run.helpers import _backend, _queued_run
 
@@ -38,7 +38,7 @@ def world(
     store_env, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Session, Project, Bucket]]:
     db, _user, project = store_env
-    yield from ((db, project, bkt) for bkt in moto_bucket(monkeypatch))
+    yield from ((db, project, bkt) for bkt in hub_bucket(monkeypatch))
 
 
 def _open_jobs(db: Session, project: Project) -> list[Job]:

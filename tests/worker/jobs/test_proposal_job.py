@@ -12,7 +12,7 @@ from pypsa_app.backend.services.projects import publish as hub
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.worker.jobs import proposal as job
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
-from tests.support.hubstore import moto_bucket
+from tests.support.hubstore import hub_bucket
 from tests.support.workdir import put_file
 from tests.worker.jobs.run.helpers import _backend, _queued_run
 
@@ -30,7 +30,7 @@ def world(
     store_env, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Session, Project, Bucket]]:
     db, _user, project = store_env
-    yield from ((db, project, b) for b in moto_bucket(monkeypatch))
+    yield from ((db, project, b) for b in hub_bucket(monkeypatch))
 
 
 def _unpublished(db: Session, project: Project, state: object):

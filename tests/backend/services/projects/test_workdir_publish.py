@@ -24,7 +24,7 @@ from pypsa_app.backend.workdir.manifest import (
 )
 from pypsa_app.backend.workdir.paths import project_dir, store_dir
 from runner.mirrorfiles import MirrorEntry
-from tests.support.hubstore import moto_bucket
+from tests.support.hubstore import hub_bucket
 from tests.support.users import editor_access
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ def world(
     store_env, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Session, Project]]:
     db, _user, project = store_env
-    for _ in moto_bucket(monkeypatch):
+    for _ in hub_bucket(monkeypatch):
         yield db, project
 
 

@@ -4,7 +4,7 @@ Four suites, only the first two of which `make check` runs:
 
 | Suite | Where | Needs |
 |---|---|---|
-| Backend unit/in-process | `tests/` | nothing for the sqlite and fake-redis legs; a docker daemon adds real Postgres and redis (see [Real backends](#real-backends)) |
+| Backend unit/in-process | `tests/` | nothing for the sqlite and fake-redis legs; a docker daemon adds real Postgres, redis and Garage (S3) (see [Real backends](#real-backends)) |
 | Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
 | Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`); sandboxed on a KVM host, `unsafe-process` otherwise |
 | Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
@@ -26,12 +26,31 @@ and shared by every xdist worker.
 - **Require.** A pin that names a real leg implies require: if its backend cannot start, the
   session fails instead of skipping. `PYPSA_APP_TEST_REQUIRE_POSTGRES=1` and
   `PYPSA_APP_TEST_REQUIRE_REDIS=1` do the same without a pin, as `PYPSA_APP_TEST_REQUIRE_SLURM`
-  and `REQUIRE_KVM_TESTS` do for their suites. CI sets the pin to `both` and both switches.
+  and `REQUIRE_KVM_TESTS` do for their suites. CI sets the pin to `both` and all three switches.
 - **Overrides.** `TEST_POSTGRES_URL` and `TEST_REDIS_URL` win over everything: no container
   starts for that backend and the URL is used. Both get per-worker isolation too, so the override
   Postgres user needs `CREATEDB`, and the override redis needs a database per worker (worker `gwN`
   uses database `N+1`, so `-n 4` needs at least 5; the default is 16, raise it with
   `--databases`).
+- **S3.** The third real leg is Garage, the production object store, started from the pinned
+  `GARAGE_IMAGE` in `tests/support/backends.py`. `test_garage_image_matches_the_dev_compose_pin`
+  keeps it in step with `compose/compose.dev.yaml`. It follows the other legs: auto-detect turns it on
+  with a docker daemon, the `sqlite` pin starts no Garage, and `PYPSA_APP_TEST_S3=moto|real`
+  overrides it alone, as `PYPSA_APP_TEST_REDIS` does for redis. `PYPSA_APP_TEST_REQUIRE_S3=1`
+  (or `PYPSA_APP_TEST_S3=real`) makes a Garage that cannot start fail the session. Without Garage
+  the store bucket falls back to moto. `TEST_S3_URL` wins over everything and starts nothing. Its
+  format is `http://<key id>:<secret>@host:port/?region=<region>`. The key behind it needs
+  create-bucket rights, and the suite empties the `store-<worker>` buckets it owns, so point it
+  at a throwaway server.
+- **Per-worker buckets.** Each xdist worker uses its own bucket, `store-<worker id>`
+  (`store-main` without xdist), created on first use and emptied at the start of every test. The
+  bucket client hard-codes `objects/<digest>` keys, so a key prefix would not isolate workers.
+- **Moto fallback.** moto does not intercept the presigned PUT the publisher sends over urllib,
+  so on the moto leg the hubstore substitutes a `put_part` that writes into the bucket directly.
+  Over Garage the real PUT runs unpatched.
+- **Who uses it.** `tests/support/s3.py` (`store_bucket`) serves the postgres leg's server-mode
+  `db_engine` world and the hubstore. The sqlite leg's server-mode dummy bucket settings and the
+  bucket client and tiering unit tests stay on moto.
 - **Ryuk.** testcontainers' Ryuk reaper removes the containers even when a worker or the
   controller crashes. On a docker-out-of-docker runner it cannot mount the socket: set
   `TESTCONTAINERS_RYUK_DISABLED=true`. On Colima, set
@@ -51,10 +70,10 @@ CI runs in tiers:
 
 | Tier | When | Jobs |
 |---|---|---|
-| PR | every pull request | lint, compose, frontend, pytest (sqlite and Postgres, real redis), kvm, integration (fakellm) |
+| PR | every pull request | lint, compose, frontend, pytest (sqlite and Postgres, real redis, s3), kvm, integration (fakellm) |
 | PR with `ci:full` | a human adds the label, which re-runs the workflow | the PR tier plus integration (kvm) and integration (slurm) |
 | main | every push to main | the PR tier plus integration (kvm) and integration (slurm) |
-| nightly | schedule, or manual dispatch | on `ubuntu-latest` under a 330-minute cap: `make test-slow`, then `make test-scale` on `tests/recordstats/test_scale.py`, then `make bench`, each step running even when an earlier one failed, all pinned to `PYPSA_APP_TEST_BACKENDS=sqlite` so no containers start; uploads `benchmark-results`. The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
+| nightly | schedule, or manual dispatch | on `ubuntu-latest` under a 330-minute cap: `make test-slow`, then `make test-scale` on `tests/recordstats/test_scale.py`, then `make bench`, each step running even when an earlier one failed, all pinned to `PYPSA_APP_TEST_BACKENDS=sqlite` so no containers start (moto stands in for Garage); uploads `benchmark-results`. The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
 
 ## Layout
 

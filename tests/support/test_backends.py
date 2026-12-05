@@ -9,11 +9,12 @@ from pathlib import Path
 import pytest
 
 from tests.support import backends
-from tests.support.backends import Backends
+from tests.support.backends import Backends, S3Coordinates
 
 pytest_plugins = ["pytester"]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+S3_URL = "http://GKkey:sec%2Fret@127.0.0.1:3900/?region=garage"
 
 _CONFTEST = """
 from tests.conftest import (
@@ -31,6 +32,7 @@ def test_report():
     import os
     current = backends.current()
     line = (f"BACKENDS pg={current.postgres_url} redis={current.redis_url} "
+            f"s3={current.s3_url} "
             f"started={','.join(sorted(current.started))} "
             f"skipped={','.join(sorted(current.skipped))}")
     with open(os.environ["REPORT_FILE"], "a") as handle:
@@ -40,10 +42,13 @@ def test_report():
 _ENV_KEYS = (
     "PYPSA_APP_TEST_BACKENDS",
     "PYPSA_APP_TEST_REDIS",
+    "PYPSA_APP_TEST_S3",
     "PYPSA_APP_TEST_REQUIRE_POSTGRES",
     "PYPSA_APP_TEST_REQUIRE_REDIS",
+    "PYPSA_APP_TEST_REQUIRE_S3",
     "TEST_POSTGRES_URL",
     "TEST_REDIS_URL",
+    "TEST_S3_URL",
     "DOCKER_HOST",
 )
 
@@ -77,9 +82,9 @@ def test_sqlite_pin_starts_nothing_and_prints_the_summary(child) -> None:
     result = child(PYPSA_APP_TEST_BACKENDS="sqlite")
     result.assert_outcomes(passed=1)
     assert result.report == [
-        "BACKENDS pg=None redis=None started= skipped=postgres,redis"
+        "BACKENDS pg=None redis=None s3=None started= skipped=postgres,redis,s3"
     ]
-    result.stdout.fnmatch_lines(["real backends skipped: postgres, redis (*"])
+    result.stdout.fnmatch_lines(["real backends skipped: postgres, redis, s3 (*"])
 
 
 _PARAMS_MODULE = """
@@ -111,7 +116,7 @@ def test_no_daemon_without_pin_skips_with_the_reason(child) -> None:
     result = child(DOCKER_HOST="unix:///nonexistent")
     result.assert_outcomes(passed=1)
     result.stdout.fnmatch_lines(
-        ["real backends skipped: postgres, redis (no docker daemon*"]
+        ["real backends skipped: postgres, redis, s3 (no docker daemon*"]
     )
 
 
@@ -137,10 +142,14 @@ def test_url_overrides_start_no_container_and_reach_workers(child) -> None:
         PYPSA_APP_TEST_BACKENDS="both",
         TEST_POSTGRES_URL="postgresql://u:p@h:1/d",
         TEST_REDIS_URL="redis://h:2/0",
+        TEST_S3_URL=S3_URL,
     )
     result.assert_outcomes(passed=1)
     assert result.report == [
-        "BACKENDS pg=postgresql://u:p@h:1/d redis=redis://h:2/0 started= skipped="
+        (
+            f"BACKENDS pg=postgresql://u:p@h:1/d redis=redis://h:2/0 s3={S3_URL} "
+            "started= skipped="
+        )
     ]
 
 
@@ -150,14 +159,85 @@ def test_redis_sibling_overrides_the_pin(child) -> None:
         PYPSA_APP_TEST_BACKENDS="both",
         TEST_POSTGRES_URL="postgresql://u:p@h:1/d",
         PYPSA_APP_TEST_REDIS="fake",
+        TEST_S3_URL=S3_URL,
     )
     result.assert_outcomes(passed=1)
     assert result.report == [
-        "BACKENDS pg=postgresql://u:p@h:1/d redis=None started= skipped=redis"
+        (
+            f"BACKENDS pg=postgresql://u:p@h:1/d redis=None s3={S3_URL} "
+            "started= skipped=redis"
+        )
     ]
     result.stdout.fnmatch_lines(
         ["real backends skipped: redis (PYPSA_APP_TEST_REDIS=fake)"]
     )
+
+
+def test_s3_sibling_overrides_the_pin(child) -> None:
+    result = child(
+        DOCKER_HOST="unix:///nonexistent",
+        PYPSA_APP_TEST_BACKENDS="both",
+        TEST_POSTGRES_URL="postgresql://u:p@h:1/d",
+        TEST_REDIS_URL="redis://h:2/0",
+        PYPSA_APP_TEST_S3="moto",
+    )
+    result.assert_outcomes(passed=1)
+    assert result.report == [
+        (
+            "BACKENDS pg=postgresql://u:p@h:1/d redis=redis://h:2/0 s3=None "
+            "started= skipped=s3"
+        )
+    ]
+    result.stdout.fnmatch_lines(["real backends skipped: s3 (PYPSA_APP_TEST_S3=moto)"])
+
+
+def test_s3_url_override_starts_nothing_and_reaches_workers(child) -> None:
+    result = child("-n", "2", DOCKER_HOST="unix:///nonexistent", TEST_S3_URL=S3_URL)
+    result.assert_outcomes(passed=1)
+    (line,) = result.report
+    assert f" s3={S3_URL} " in line
+    assert line.endswith("started= skipped=postgres,redis")
+
+
+def test_s3_require_switch_fails_the_session_without_a_daemon(child) -> None:
+    result = child(DOCKER_HOST="unix:///nonexistent", PYPSA_APP_TEST_REQUIRE_S3="1")
+    assert result.ret != 0
+    result.stderr.fnmatch_lines(["*PYPSA_APP_TEST_REQUIRE_S3*no docker daemon*"])
+
+
+def test_s3_real_mode_implies_require(child) -> None:
+    result = child(DOCKER_HOST="unix:///nonexistent", PYPSA_APP_TEST_S3="real")
+    assert result.ret != 0
+    result.stderr.fnmatch_lines(["*PYPSA_APP_TEST_S3*no docker daemon*"])
+
+
+def test_s3_coordinates_parse_from_the_url() -> None:
+    coords = S3Coordinates.from_url(S3_URL)
+    assert coords == S3Coordinates(
+        endpoint="http://127.0.0.1:3900",
+        access_key_id="GKkey",
+        secret_access_key="sec/ret",
+        region="garage",
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "missing"),
+    [
+        ("http://GKkey:secret@127.0.0.1/?region=garage", "port"),
+        ("http://127.0.0.1:3900/?region=garage", "credentials"),
+        ("http://GKkey@127.0.0.1:3900/?region=garage", "credentials"),
+        ("http://GKkey:secret@127.0.0.1:3900/", "region"),
+    ],
+)
+def test_s3_coordinates_reject_a_url_missing_a_part(url: str, missing: str) -> None:
+    with pytest.raises(ValueError, match=missing):
+        S3Coordinates.from_url(url)
+
+
+def test_garage_image_matches_the_dev_compose_pin() -> None:
+    compose = (REPO_ROOT / "compose" / "compose.dev.yaml").read_text()
+    assert f"image: {backends.GARAGE_IMAGE}\n" in compose
 
 
 def test_unknown_pin_is_a_usage_error(child) -> None:
@@ -173,13 +253,15 @@ def test_real_backends_start_once_and_workers_share_them(child) -> None:
     (line,) = result.report
     assert line.startswith("BACKENDS pg=postgresql://")
     assert " redis=redis://" in line
-    assert line.endswith("started=postgres,redis skipped=")
+    assert " s3=http://" in line
+    assert line.endswith("started=postgres,redis,s3 skipped=")
 
 
 def test_workerinput_round_trips() -> None:
     original = Backends(
         postgres_url="postgresql://u:p@h:1/d",
         redis_url=None,
+        s3_url="http://k:s@h:1/?region=garage",
         skipped={"redis": "pinned to fake"},
         started=frozenset({"postgres"}),
         pin="postgres",
