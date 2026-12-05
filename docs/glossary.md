@@ -40,7 +40,8 @@ outputs from the site tier. See [the shared output cache](backends.md#the-shared
 What a site sends after a run: the run's tree as a snapshot against the version the site started
 from, plus the blobs the bucket does not hold yet. The hub merges a proposal into the project's
 current version by path ownership and answers with the version that results. A proposal that
-cannot be delivered stays pending and is retried.
+cannot be delivered stays pending and is retried. A run token proposes only while its run is live
+or its proposal is still pending (`published` false); a token of any other run is refused with 403.
 
 ## Version
 
