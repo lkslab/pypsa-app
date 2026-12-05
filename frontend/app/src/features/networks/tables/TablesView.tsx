@@ -281,7 +281,10 @@ function ComponentTable({
                       e.preventDefault()
                       activate()
                     }}
-                    className={cn("group/row cursor-pointer", selected && "bg-accent")}
+                    className={cn(
+                      "group/row cursor-pointer focus-visible:-outline-offset-2",
+                      selected && "bg-accent",
+                    )}
                   >
                     <TableCell
                       className={cn(

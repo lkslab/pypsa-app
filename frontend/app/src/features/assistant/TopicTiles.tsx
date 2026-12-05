@@ -32,7 +32,7 @@ export function TopicTiles({
             aria-pressed={isPicked}
             onClick={() => onPick(isPicked ? null : t.id)}
             className={cn(
-              "group flex flex-col items-start gap-2 rounded-sm border p-3 text-left text-sm transition-colors max-md:min-h-11",
+              "group flex flex-col items-start gap-2 rounded-sm border p-3 text-left text-sm transition-colors max-md:min-h-11 focus-visible:-outline-offset-2",
               isPicked
                 ? "border-ring bg-accent text-accent-foreground"
                 : "border-transparent hover:bg-list-item-hover",

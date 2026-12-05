@@ -180,7 +180,7 @@ export function ExecutionTimeline({
                   type="button"
                   aria-pressed={pressed}
                   className={cn(
-                    "flex h-6 w-full items-center justify-between gap-2 px-2 text-left font-mono text-xs hover:bg-muted",
+                    "flex h-6 w-full items-center justify-between gap-2 px-2 text-left font-mono text-xs hover:bg-muted focus-visible:-outline-offset-2",
                     pressed && "bg-muted font-medium",
                   )}
                   onClick={() => onPickRow(row.depth)}
@@ -289,7 +289,7 @@ export function ExecutionTimeline({
                   key={job.snakemake_job_id}
                   type="button"
                   className={cn(
-                    "absolute min-w-1.5 rounded-xs",
+                    "absolute min-w-1.5 rounded-xs focus-visible:-outline-offset-2",
                     STATUS_BAR[job.status],
                     picked && !full.has(job.snakemake_job_id) && "opacity-30",
                     isCached(job) && CACHED_BAR[job.status],

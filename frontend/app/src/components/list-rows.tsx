@@ -105,7 +105,7 @@ export function Row({
       aria-expanded={expanded}
       aria-disabled={disabled || undefined}
       className={cn(
-        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-panel",
+        "w-full flex-nowrap gap-1.5 rounded-none border-0 px-5 py-0 text-panel focus-visible:ring-2 focus-visible:ring-inset",
         !disabled && "hover:bg-list-item-hover",
         subtitle ? "py-0.5" : "h-6",
         active && "bg-accent text-accent-foreground",

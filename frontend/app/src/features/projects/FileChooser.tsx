@@ -155,7 +155,7 @@ export const FileChooser = memo(function FileChooser({
           aria-label="Files"
           tabIndex={0}
           onKeyDown={onListKeyDown}
-          className="min-h-0 flex-1 overflow-y-auto outline-none"
+          className="min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2"
         >
           <QueryBoundary
             resetKey={cwd}

@@ -29,7 +29,7 @@ export function RenameInput({
       defaultValue={initial}
       aria-label={label}
       className={cn(
-        "w-full min-w-0 flex-1 rounded-sm border border-input bg-background px-1.5 py-0.5 text-sm outline-hidden",
+        "w-full min-w-0 flex-1 rounded-sm border border-input bg-background px-1.5 py-0.5 text-sm focus-visible:-outline-offset-2",
         className,
       )}
       onKeyDown={(e) => {

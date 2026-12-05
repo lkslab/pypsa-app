@@ -97,7 +97,7 @@ function Tab({
               if (e.button === 1) close()
             }}
             className={cn(
-              "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
+              "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel focus-visible:-outline-offset-2",
               active ? "bg-editor" : "bg-chrome",
               active
                 ? focused

@@ -68,6 +68,8 @@
 
     // Typographic DESIGN.md bans, see lint/banned-classes.ts.
     "design/banned-classes": "error",
+    // DESIGN.md §8: outline-none pairs with a focus-visible ring or outline, see lint/focus-pairing.ts.
+    "design/focus-pairing": "error",
 
     // New password is allowed because it names a field value, not an action.
     "design/cta-copy": ["error", { "allow": ["New password"] }],
@@ -100,6 +102,7 @@
       "files": ["lint/**"],
       "rules": {
         "design/banned-classes": "off",
+        "design/focus-pairing": "off",
         "design/cta-copy": "off"
       }
     },
@@ -124,6 +127,7 @@
         "typescript/consistent-type-imports": "off",
         "eslint/no-restricted-imports": "off",
         "design/banned-classes": "off",
+        "design/focus-pairing": "off",
         "design/cta-copy": "off"
       }
     },
@@ -177,6 +181,14 @@
         "shadcn/require-static-classes": "off",
         "shadcn/no-restyle": "off",
         "design/banned-classes": "off"
+      }
+    },
+    {
+      // The stock primitives draw their own focus halo, recoloured by the [data-slot] rule in
+      // index.css. `**/`-anchored so the mirrored fixture path matches.
+      "files": ["**/components/ui/**"],
+      "rules": {
+        "design/focus-pairing": "off"
       }
     },
     {

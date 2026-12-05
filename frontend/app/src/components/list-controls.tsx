@@ -227,7 +227,10 @@ export function SortButton({
   children: ReactNode
 }) {
   return (
-    <button className={cn("flex items-center gap-1", className)} onClick={() => onSort(field)}>
+    <button
+      className={cn("flex items-center gap-1 focus-visible:-outline-offset-2", className)}
+      onClick={() => onSort(field)}
+    >
       {children}
       {sortBy === field &&
         (sortDir === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
@@ -354,7 +357,10 @@ export function ListTable<T>({
           {rows?.map((row) => (
             <TableRow
               key={rowKey(row)}
-              className={cn("group/row", onRowClick && "cursor-pointer")}
+              className={cn(
+                "group/row focus-visible:-outline-offset-2",
+                onRowClick && "cursor-pointer",
+              )}
               // Opening a row was mouse-only; the row menu never carried "open".
               tabIndex={onRowClick ? 0 : undefined}
               role={onRowClick ? "button" : undefined}
