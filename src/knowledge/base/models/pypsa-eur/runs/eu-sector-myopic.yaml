@@ -1,0 +1,31 @@
+id: eu-sector-myopic
+config: eu-sector-myopic
+weather_year: 2013
+workflow_ref: b52ce08886476a9a7fc67ac137e8c435b770c598
+status: solved
+solved: 2026-11-29
+files:
+- path: results/eu-sector-myopic/networks/solved_2025.nc
+  horizon: 2025
+  size: 488661164
+  sha256: 509afade5487d7773d14d681372216bd0958e7eb8c0bc2723f222d5230bf982e
+- path: results/eu-sector-myopic/networks/solved_2030.nc
+  horizon: 2030
+  size: 511713648
+  sha256: c38723448f93b14acb343c6d11af87d6f41df4646bd04b02ee6e1addc17570be
+- path: results/eu-sector-myopic/networks/solved_2035.nc
+  horizon: 2035
+  size: 512293026
+  sha256: 8ba390a576817fbdef0a8ae77f28b4ec60bdced7bdb0b7142262166a11a7b925
+- path: results/eu-sector-myopic/networks/solved_2040.nc
+  horizon: 2040
+  size: 524689328
+  sha256: aa3ecd543f4d65fdb3a22f24ae7a1fbf23ddc7f5ee1c5bb69b757f64f928f130
+- path: results/eu-sector-myopic/networks/solved_2045.nc
+  horizon: 2045
+  size: 567450283
+  sha256: 2c8753945fda30ff428df75a5867dceca4989f771b3752a3f60d6a11742b73ce
+- path: results/eu-sector-myopic/networks/solved_2050.nc
+  horizon: 2050
+  size: 564587395
+  sha256: 814a849d3c3ea250e528a5a9e0ba9fa2dc4799e713715bfc8fb38c41a3c852e9

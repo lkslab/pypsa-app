@@ -1,0 +1,8 @@
+id: alpha-variant
+title: Alpha without one link
+description: The fixture variation.
+based_on: alpha-base
+changes:
+- {key: run.name, value: alpha-variant, why: its own results folder}
+regions: 5
+estimate: {cpu_hours: 8}

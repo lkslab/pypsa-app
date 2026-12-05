@@ -1,0 +1,35 @@
+id: eu-sector-myopic-wy2019
+config: eu-sector-myopic
+weather_year: 2019
+workflow_ref: b52ce08886476a9a7fc67ac137e8c435b770c598
+status: solved
+solved: 2026-12-02
+files:
+- path: results/eu-sector-myopic-wy2019/networks/solved_2025.nc
+  horizon: 2025
+  size: 488371778
+  sha256: 6ee891c7a4838a7273cf0e79567bb87d0c3897780bea6e116583e3ef0ef30896
+- path: results/eu-sector-myopic-wy2019/networks/solved_2030.nc
+  horizon: 2030
+  size: 513931252
+  sha256: 906efc626983444b95c773b328e8494dd50ffc6ee0f36d131839db49402a1890
+- path: results/eu-sector-myopic-wy2019/networks/solved_2035.nc
+  horizon: 2035
+  size: 512174744
+  sha256: b1321acb065010f63c77c84f826815f838d2aea6ea18e37f427021b5aa22e0c5
+- path: results/eu-sector-myopic-wy2019/networks/solved_2040.nc
+  horizon: 2040
+  size: 526449214
+  sha256: d3181a94ec84b741244700d85bd2057c5335433f98615fc83c9496439683b59d
+- path: results/eu-sector-myopic-wy2019/networks/solved_2045.nc
+  horizon: 2045
+  size: 569174490
+  sha256: 275cc164d15bd0122165ba591d262e73f2d3c43bc94e7413eb4dbc3407155256
+- path: results/eu-sector-myopic-wy2019/networks/solved_2050.nc
+  horizon: 2050
+  size: 567419724
+  sha256: f40f42d85bfca42452a87ab2415dd64b1778b8e8b84b923bd0d1ca851432d5a9
+known_issues:
+- 'Each weather year is its own pathway: the fleet built in earlier horizons follows that
+  year''s weather, so a difference to the 2013 run mixes weather and investment.'
+- Regions are the 2013 run's 50, read from its busmap.

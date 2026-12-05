@@ -18,13 +18,15 @@ from knowledge.cards import (
 )
 from knowledge.gold import GoldFile
 from knowledge.manifest import Manifest
+from knowledge.quantities import QuantityFile, RecipeFile
+from knowledge.runs import ConfigEntry, RunEntry
 
 SCHEMA_DIR = Path(__file__).parent / "schemas"
 
 
 def frontmatter_schemas() -> dict[str, dict[str, Any]]:
-    """The schema per file name stem: general and model card frontmatter, `gold`
-    and `manifest`."""
+    """The schema per file name stem: general and model card frontmatter, `gold`,
+    `manifest`, the model's `config` and `run` entries, and the quantity files."""
     return {
         "general-topics": TopicFrontmatter.model_json_schema(),
         "general-carriers": CarrierFrontmatter.model_json_schema(),
@@ -34,6 +36,10 @@ def frontmatter_schemas() -> dict[str, dict[str, Any]]:
         "model-methods": MethodSection.model_json_schema(),
         "gold": GoldFile.model_json_schema(),
         "manifest": Manifest.model_json_schema(),
+        "config": ConfigEntry.model_json_schema(),
+        "run": RunEntry.model_json_schema(),
+        "general-quantities": QuantityFile.model_json_schema(),
+        "model-quantities": RecipeFile.model_json_schema(),
     }
 
 

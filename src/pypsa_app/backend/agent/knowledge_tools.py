@@ -297,6 +297,34 @@ async def get_method(ctx: RunContext[TurnDeps], method_id: str) -> dict[str, Any
 
 
 @effects.tool(toolset, touches=frozenset())
+async def get_quantity(ctx: RunContext[TurnDeps], quantity_id: str) -> dict[str, Any]:
+    """Read one quantity a topic needs and how this session's model yields it.
+
+    `quantity` is model-free: its unit, the columns of its table (after `run`,
+    `weather_year`, `horizon`) and its definition. `recipe` is how the model's
+    solved files yield it: `how`, the `code` of its function and the `caveats`
+    to pass on with the numbers; `None` with a `note` when the model has none.
+
+    Args:
+        quantity_id: The quantity's id, as a topic or a config's `provides` names it.
+    """
+    knowledge = _handle(ctx.deps)
+    with model_facing():
+        quantity, recipe = knowledge.quantity(quantity_id)
+    found: dict[str, Any] = {
+        "quantity": quantity.model_dump(mode="json"),
+        "recipe": None if recipe is None else recipe.model_dump(mode="json"),
+    }
+    if recipe is None:
+        found["note"] = (
+            f"{knowledge.model} has no recipe for this quantity."
+            if knowledge.model
+            else "No model is bound, so there is no recipe."
+        )
+    return found
+
+
+@effects.tool(toolset, touches=frozenset())
 async def get_data_quality(
     ctx: RunContext[TurnDeps], country: str, family: str | None = None
 ) -> dict[str, Any]:

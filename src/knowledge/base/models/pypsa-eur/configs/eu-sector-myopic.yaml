@@ -1,0 +1,65 @@
+id: eu-sector-myopic
+title: Europe, all sectors, myopic pathway 2025-2050
+description: The fork's defaults (34 countries, 50 regions, all sectors coupled, the default
+  CO2 budget path) solved as a myopic pathway in 5-year steps at 3-hourly resolution.
+config:
+  run:
+    name: eu-sector-myopic
+    disable_progressbar: true
+  foresight: myopic
+  planning_horizons:
+  - 2025
+  - 2030
+  - 2035
+  - 2040
+  - 2045
+  - 2050
+  clustering:
+    temporal:
+      averaging: 3h
+  atlite:
+    nprocesses: 4
+  solving:
+    solver_options:
+      gurobi-default:
+        threads: 8
+countries: 34
+regions: 50
+resolution: 3-hourly
+sectors:
+- power
+- transport
+- heating
+- biomass
+- industry
+- shipping
+- aviation
+- agriculture
+- fossil_fuels
+foresight: myopic
+horizons:
+- 2025
+- 2030
+- 2035
+- 2040
+- 2045
+- 2050
+carbon: Emissions cap on the budget path 64.8, 45, 25, 10, 5 and 0 % of 1990; the carbon price
+  is the cap's shadow price (15, 85, 487, 700, 487, 468 EUR/t for 2025 to 2050 in the 2013
+  weather year).
+provides:
+- optimal-capacity
+- system-cost
+- energy-balance
+- electricity-price
+limitations:
+- 2025 is a free investment step on top of the existing fleet, not a back-cast of today's
+  system.
+- 'The carbon price jumps to 487 and 700 EUR/t in 2035 and 2040: it is the shadow price of
+  the cap, set by exogenous oil demand and the CO2 storage limit, not a market forecast.'
+- 'Electricity prices are too smooth against 2024 day-ahead prices: there is no scarcity pricing
+  and few price spikes.'
+- Steel production routes are fixed by assumption, not chosen by the model.
+estimate:
+  cpu_hours: 243
+  wall_hours: 30

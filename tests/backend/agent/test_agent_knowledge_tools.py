@@ -32,6 +32,7 @@ KNOWLEDGE_TOOLS = {
     "list_carriers",
     "get_carrier",
     "get_method",
+    "get_quantity",
     "get_data_quality",
     "get_input_figures",
     "list_models",
@@ -420,6 +421,45 @@ async def test_data_quality_rejects_non_iso2_codes(deps: TurnDeps, code: str) ->
 async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="FR"):
         await knowledge_tools.get_data_quality(run_context(deps), "fr")
+
+
+# --- quantities -------------------------------------------------------------
+
+
+async def test_get_quantity_returns_the_quantity_and_the_models_recipe(
+    deps: TurnDeps,
+) -> None:
+    found = await knowledge_tools.get_quantity(run_context(deps), "system-cost")
+
+    assert found["quantity"]["columns"] == ["component", "cost", "value"]
+    assert found["recipe"]["how"] == "capital cost times capacity"
+    assert "def system_cost" in found["recipe"]["code"]
+    assert "note" not in found
+
+
+async def test_get_quantity_notes_a_quantity_the_model_has_no_recipe_for(
+    deps: TurnDeps,
+) -> None:
+    found = await knowledge_tools.get_quantity(run_context(deps), "wind-share")
+
+    assert found["recipe"] is None
+    assert found["note"] == "alpha has no recipe for this quantity."
+
+
+async def test_get_quantity_without_a_model_gives_the_quantity_only(
+    deps: TurnDeps,
+) -> None:
+    deps.knowledge = fixture_knowledge(None)
+
+    found = await knowledge_tools.get_quantity(run_context(deps), "system-cost")
+
+    assert found["recipe"] is None
+    assert found["note"] == "No model is bound, so there is no recipe."
+
+
+async def test_get_quantity_unknown_id_is_retryable(deps: TurnDeps) -> None:
+    with pytest.raises(ModelRetry, match="No quantity 'nope'"):
+        await knowledge_tools.get_quantity(run_context(deps), "nope")
 
 
 # --- input figures ----------------------------------------------------------
