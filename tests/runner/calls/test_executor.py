@@ -7,6 +7,7 @@ import signal
 import sys
 import time
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -72,6 +73,17 @@ async def test_captures_stdout_and_exit_code(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert result.stdout.strip() == "hi"
     assert not result.timed_out
+
+
+def test_runs_under_uvloop_with_a_read_only_env(tmp_path: Path) -> None:
+    uvloop = pytest.importorskip("uvloop")
+    env = MappingProxyType({**os.environ, "MARK": "kept"})
+    call = _call(
+        [sys.executable, "-c", "import os; print(os.environ['MARK'])"], tmp_path
+    )
+    result = uvloop.run(collect(LocalExecutor("pixi", WorkdirLocks(), env=env), call))
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "kept"
 
 
 async def test_nonzero_exit_code_reported(tmp_path: Path) -> None:
