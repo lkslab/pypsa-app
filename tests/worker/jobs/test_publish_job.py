@@ -34,7 +34,7 @@ from pypsa_app.backend.services.store.snapshots import current_files, read_snaps
 from pypsa_app.worker.jobs import publish as job
 from runner.models import JobStatusResponse
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
-from tests.support.hubstore import moto_bucket
+from tests.support.hubstore import hub_bucket
 from tests.support.users import editor_access
 from tests.support.workdir import put_file
 from tests.worker.jobs.run.helpers import _backend, _execute, _queued_run
@@ -53,7 +53,7 @@ def world(
     store_env, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Session, Project, Bucket]]:
     db, _user, project = store_env
-    yield from ((db, project, b) for b in moto_bucket(monkeypatch))
+    yield from ((db, project, b) for b in hub_bucket(monkeypatch))
 
 
 def _job(db: Session, project: Project) -> Job:

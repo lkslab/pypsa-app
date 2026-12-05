@@ -135,6 +135,7 @@ jobs:
       PYPSA_APP_TEST_BACKENDS: both
       PYPSA_APP_TEST_REQUIRE_POSTGRES: "1"
       PYPSA_APP_TEST_REQUIRE_REDIS: "1"
+      PYPSA_APP_TEST_REQUIRE_S3: "1"
       # Unset on the private repo, where tokenless uploads are refused.
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
