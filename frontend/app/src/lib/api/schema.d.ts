@@ -244,6 +244,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Usage
+         * @description Instance spend for one UTC calendar month, the current one by default.
+         */
+        get: operations["get_usage_api_v1_admin_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -865,6 +885,46 @@ export interface paths {
         put?: never;
         /** Submit */
         post: operations["submit_api_v1_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Usage
+         * @description The user's spend for one UTC calendar month, the current one by default.
+         */
+        get: operations["get_usage_api_v1_me_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Wallet
+         * @description The user's balance and top-up, or only the currency when gating is off.
+         */
+        get: operations["get_wallet_api_v1_me_wallet_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2241,6 +2301,45 @@ export interface components {
              */
             updated_at: string;
         };
+        /** AdminUsageResponse */
+        AdminUsageResponse: {
+            /** Currency */
+            currency: string;
+            /** Daily */
+            daily: components["schemas"]["DailyUsage"][];
+            /** Month */
+            month: string;
+            /** Outstanding Credit */
+            outstanding_credit: number;
+            /** Priced */
+            priced: boolean;
+            /** Total */
+            total: number;
+            /** Users */
+            users: components["schemas"]["AdminUserUsage"][];
+        };
+        /** AdminUserUsage */
+        AdminUserUsage: {
+            /** Balance */
+            balance: number;
+            /** By Meter */
+            by_meter: {
+                [key: string]: number;
+            };
+            /** Hard Limit */
+            hard_limit: boolean | null;
+            /** Monthly Credit */
+            monthly_credit: number | null;
+            /** Total */
+            total: number;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
         /** AgentBootstrapRefusal */
         AgentBootstrapRefusal: {
             /**
@@ -2335,6 +2434,8 @@ export interface components {
             cache_write_tokens?: number | null;
             /** Completed At */
             completed_at?: string | null;
+            /** Cost */
+            cost?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -2566,6 +2667,8 @@ export interface components {
             seq: string;
             /** Skills */
             skills?: "study"[];
+            /** Total Tokens */
+            total_tokens?: number | null;
             /**
              * Updated At
              * Format: date-time
@@ -3218,6 +3321,18 @@ export interface components {
             type: "clone-ref";
         };
         /**
+         * ColumnAttribute
+         * @description What the registry knows about one table column.
+         */
+        ColumnAttribute: {
+            /** Default */
+            default?: number | string | boolean | null;
+            /** Description */
+            description?: string | null;
+            /** Unit */
+            unit?: string | null;
+        };
+        /**
          * CompactionPart
          * @description Marks the turn that compacted the history. The summary stays on the row.
          */
@@ -3353,12 +3468,21 @@ export interface components {
         };
         /** ComponentDataResponse */
         ComponentDataResponse: {
+            /**
+             * Attributes
+             * @default {}
+             */
+            attributes: {
+                [key: string]: components["schemas"]["ColumnAttribute"];
+            };
             /** Columns */
             columns: string[];
             /** Component */
             component: string;
             /** Data */
             data: unknown[][];
+            /** Description */
+            description?: string | null;
             /** Dtypes */
             dtypes: {
                 [key: string]: string;
@@ -3480,6 +3604,19 @@ export interface components {
          * @description The treemap takes no query fields.
          */
         CostTreemapQuery: Record<string, never>;
+        /** DailyUsage */
+        DailyUsage: {
+            /** Amount */
+            amount: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            meter: components["schemas"]["Meter"];
+            /** Quantity */
+            quantity: number;
+        };
         /** DimensionInfo */
         DimensionInfo: {
             /** Count */
@@ -4460,6 +4597,43 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** MeUsageResponse */
+        MeUsageResponse: {
+            /** Currency */
+            currency: string;
+            /** Daily */
+            daily: components["schemas"]["DailyUsage"][];
+            /** First Month */
+            first_month: string | null;
+            /** Meters */
+            meters: components["schemas"]["MeterUsage"][];
+            /** Month */
+            month: string;
+            /** Priced */
+            priced: boolean;
+            /** Projects */
+            projects: components["schemas"]["ProjectUsage"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * MeWalletResponse
+         * @description The current user's wallet, only the currency when gating is off.
+         */
+        MeWalletResponse: {
+            /** Balance */
+            balance?: number | null;
+            /** Currency */
+            currency: string;
+            /** Gating */
+            gating: boolean;
+            /** Hard Limit */
+            hard_limit?: boolean | null;
+            /** Monthly Credit */
+            monthly_credit?: number | null;
+            /** Next Top Up */
+            next_top_up?: string | null;
+        };
         /**
          * MemberLookupResponse
          * @description Users an owner's search box can offer to add.
@@ -4514,6 +4688,23 @@ export interface components {
          * @enum {string}
          */
         MessageStatus: "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted";
+        /**
+         * Meter
+         * @enum {string}
+         */
+        Meter: "llm" | "compute" | "exec";
+        /** MeterUsage */
+        MeterUsage: {
+            /** Amount */
+            amount: number;
+            meter: components["schemas"]["Meter"];
+            /** Quantity */
+            quantity: number;
+            /** Resources */
+            resources: components["schemas"]["ResourceUsage"][];
+            /** Unit */
+            unit: string | null;
+        };
         /**
          * ModelListResponse
          * @description The registry listing and the id a new project falls back to.
@@ -5071,6 +5262,19 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /** ProjectUsage */
+        ProjectUsage: {
+            /** Amount */
+            amount: number;
+            /** Project Id */
+            project_id: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /** Runs */
+            runs: number;
+            /** Sessions */
+            sessions: number;
+        };
         /**
          * QuestionAnswer
          * @description One answer in a message body: a number as text, a field as `name=number`.
@@ -5340,6 +5544,17 @@ export interface components {
         };
         /** @enum {string} */
         Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports" | "boards" | "study";
+        /** ResourceUsage */
+        ResourceUsage: {
+            /** Amount */
+            amount: number;
+            /** Quantity */
+            quantity: number;
+            /** Resource */
+            resource: string | null;
+            /** Unit */
+            unit: string | null;
+        };
         /**
          * ReviewFinding
          * @description One problem the bundle reviewer found.
@@ -5696,6 +5911,7 @@ export interface components {
             completed_at?: string | null;
             /** Configfile */
             configfile?: string | null;
+            cost: components["schemas"]["CostBlock"];
             /**
              * Created At
              * Format: date-time
@@ -6099,6 +6315,8 @@ export interface components {
             aggregation: ("sum" | "mean") | null;
             /** Default */
             default: number | string | boolean | null;
+            /** Description */
+            description?: string | null;
             /**
              * Dtype
              * @enum {string}
@@ -6109,6 +6327,8 @@ export interface components {
              * @enum {string}
              */
             kind: "statistic" | "attribute";
+            /** Label */
+            label?: string | null;
             /**
              * Location
              * @enum {string}
@@ -6717,6 +6937,8 @@ export interface components {
         UserResponse: {
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Balance */
+            balance?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -7310,6 +7532,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_usage_api_v1_admin_usage_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUsageResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -8494,6 +8747,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_usage_api_v1_me_usage_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeUsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_wallet_api_v1_me_wallet_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeWalletResponse"];
                 };
             };
         };

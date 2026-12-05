@@ -6,7 +6,6 @@
  */
 
 import type { MapSourcesResponse, MapTarget, SourceEntry } from "@/lib/api/types"
-import { humanize } from "@/lib/format"
 
 export type SourceRef =
   | { kind: "statistic"; name: string }
@@ -27,6 +26,7 @@ export interface PickerItem {
   label: string
   unit: string | null
   timeVarying: boolean
+  description: string | null
 }
 
 export interface PickerGroup {
@@ -135,12 +135,18 @@ export function resolveFlow(
   return on && entry ? { state: "active", ref: FLOW, entry } : { state: "off" }
 }
 
+/** The display name PyPSA gives an entry, falling back to its raw name. */
+function entryLabel(entry: SourceEntry): string {
+  return entry.label ?? entry.name
+}
+
 function toPickerItem(entry: SourceEntry, ref: SourceRef): PickerItem {
   return {
     ref,
-    label: humanize(entry.name),
+    label: entryLabel(entry),
     unit: entry.unit,
     timeVarying: entry.time_varying,
+    description: entry.description ?? null,
   }
 }
 
@@ -195,9 +201,9 @@ export function pickerGroups(
   return groups
 }
 
-/** The humanized entry name for an active resolution, null otherwise. */
+/** The display name of an active resolution's entry, null otherwise. */
 export function channelLabel(res: ChannelResolution): string | null {
-  return res.state === "active" ? humanize(res.entry.name) : null
+  return res.state === "active" ? entryLabel(res.entry) : null
 }
 
 /** The entry's unit for an active resolution, empty otherwise. */

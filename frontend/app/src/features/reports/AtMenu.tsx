@@ -57,6 +57,7 @@ export function AtMenu({
                   onMouseEnter={() => onHighlight(itemIndex)}
                   onClick={() => onSelect(item)}
                   className={cn(
+                    // eslint-disable-next-line design/focus-pairing -- keyboard menu: focus stays in the editor, the active item is highlighted instead
                     "flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-hidden select-none pointer-coarse:min-h-11",
                     highlighted && "bg-muted text-foreground",
                   )}

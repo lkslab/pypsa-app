@@ -6,7 +6,7 @@ import { MapLegend } from "./legend-card"
 
 function legendOf(overrides: Partial<Legend> = {}): Legend {
   return {
-    title: "Optimal capacity",
+    title: "Supply",
     busUnit: "MW",
     branchUnit: "MW",
     branchLabel: null,
@@ -36,7 +36,7 @@ describe("MapLegend", () => {
   it("renders the title, unit and entries, and toggles a carrier by click", () => {
     const onToggle = vi.fn()
     render(<MapLegend legend={legendOf()} onToggle={onToggle} />)
-    expect(screen.getByText("Optimal capacity")).toBeInTheDocument()
+    expect(screen.getByText("Supply")).toBeInTheDocument()
     expect(screen.getByText("MW")).toBeInTheDocument()
     screen.getByText("Wind").closest("button")!.click()
     expect(onToggle).toHaveBeenCalledWith("wind")

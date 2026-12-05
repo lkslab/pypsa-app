@@ -196,3 +196,23 @@ def test_the_values_endpoint_accepts_a_catalog_ref(http_client: SourcesClient) -
     for entry in (statistic, attribute):
         res = http_client.values(target="bus", source=entry["ref"])
         assert res.status_code == 200, res.text
+
+
+def test_a_statistic_entry_has_a_label_and_no_description(
+    http_client: SourcesClient,
+) -> None:
+    entries = http_client.sources().json()["statistics"]["bus"]
+
+    labels = {entry["label"] for entry in entries}
+    assert "Optimal Capacity" in labels
+    assert all(entry["description"] is None for entry in entries)
+
+
+def test_an_attribute_entry_has_a_description_and_no_label(
+    http_client: SourcesClient,
+) -> None:
+    entries = http_client.sources().json()["attributes"]["Bus"]
+
+    v_nom = next(entry for entry in entries if entry["name"] == "v_nom")
+    assert v_nom["description"]
+    assert v_nom["label"] is None

@@ -5,10 +5,13 @@ rest exercises `pypsa_app.backend.migrations`: `verify_schema` against a live
 database and the startup refusal `create_app` wires into its lifespan.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
+from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from pytest_alembic.tests import (  # noqa: F401
@@ -18,6 +21,7 @@ from pytest_alembic.tests import (  # noqa: F401
 )
 from sqlalchemy import Engine, inspect, select, text
 
+from pypsa_app.backend import migrations
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import (
@@ -33,13 +37,125 @@ from tests.support.worker import IdleWorker
 _ALEMBIC_DIR = Path(__file__).parent.parent.parent / "src/pypsa_app/backend/alembic"
 
 
-def _current_head() -> str:
-    """The revision id this build's script directory is squashed to."""
+def _script() -> ScriptDirectory:
     cfg = Config()
     cfg.set_main_option("script_location", str(_ALEMBIC_DIR))
-    head = ScriptDirectory.from_config(cfg).get_current_head()
+    return ScriptDirectory.from_config(cfg)
+
+
+def _current_head() -> str:
+    """The revision id at the head of this build's chain."""
+    head = _script().get_current_head()
     assert head is not None
     return head
+
+
+def _stamp(engine: Engine) -> str | None:
+    with engine.connect() as conn:
+        return MigrationContext.configure(conn).get_current_revision()
+
+
+def test_the_chain_is_rooted_at_0086() -> None:
+    """Pins the root, so regenerating the chain fails CI."""
+    assert _script().get_base() == "0086"
+
+
+def test_a_database_at_the_root_upgrades_to_head(tmp_path: Path) -> None:
+    settings_override(mode="local", data_dir=str(tmp_path))
+    tmp_path.mkdir(exist_ok=True)
+    base = _script().get_base()
+    assert base is not None
+    command.upgrade(migrations._config(), base)
+
+    prepare_database()
+
+    assert _stamp(get_engine()) == _current_head()
+    verify_schema(get_engine())
+
+
+_REVISION = """\
+from alembic import op
+import sqlalchemy as sa
+
+revision = "{rev}"
+down_revision = "{down}"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+{upgrade}
+
+
+def downgrade() -> None:
+    pass
+"""
+
+_ADD_SCRATCH = """\
+    with op.batch_alter_table("users") as batch_op:
+        batch_op.add_column(sa.Column("scratch", sa.Text(), nullable=True))"""
+
+_DROP_SCRATCH = """\
+    with op.batch_alter_table("users") as batch_op:
+        batch_op.drop_column("scratch")"""
+
+
+def _synthetic_chain(tmp_path: Path, upgrade_0088: str) -> Path:
+    """Copy the alembic dir, append 0087 (add a users column) and 0088, and
+    return the copy. 0088 dropping the column keeps head on the ORM.
+    """
+    alembic_dir = tmp_path / "alembic"
+    shutil.copytree(
+        _ALEMBIC_DIR, alembic_dir, ignore=shutil.ignore_patterns("__pycache__")
+    )
+    versions = alembic_dir / "versions"
+    (versions / "0087_add_scratch.py").write_text(
+        _REVISION.format(rev="0087", down="0086", upgrade=_ADD_SCRATCH)
+    )
+    (versions / "0088_drop_scratch.py").write_text(
+        _REVISION.format(rev="0088", down="0087", upgrade=upgrade_0088)
+    )
+    return alembic_dir
+
+
+def test_a_chained_database_upgrades_to_head_keeping_its_rows(
+    db_engine: Engine, tmp_path: Path
+) -> None:
+    alembic_dir = _synthetic_chain(tmp_path, _DROP_SCRATCH)
+    command.upgrade(migrations._config(alembic_dir), "0087")
+    with new_session() as db:
+        user = User(username="kept")
+        project = Project(name="kept")
+        db.add_all([user, project])
+        db.flush()
+        db.add(
+            ProjectMember(
+                project_id=project.id, user_id=user.id, role=ProjectRole.OWNER
+            )
+        )
+        db.commit()
+
+    run_migrations(alembic_dir)
+
+    verify_schema(db_engine)
+    assert _stamp(db_engine) == "0088"
+    with new_session() as db:
+        assert db.scalar(select(User).where(User.username == "kept")) is not None
+        assert db.scalar(select(Project).where(Project.name == "kept")) is not None
+        # A batch copy of users with foreign keys on would cascade this away.
+        assert db.scalars(select(ProjectMember)).all() != []
+
+
+def test_a_failing_revision_stops_the_upgrade_at_the_previous_stamp(
+    db_engine: Engine, tmp_path: Path
+) -> None:
+    alembic_dir = _synthetic_chain(tmp_path, '    raise RuntimeError("0088 is broken")')
+    command.upgrade(migrations._config(alembic_dir), "0087")
+
+    with pytest.raises(RuntimeError, match="0088 is broken"):
+        run_migrations(alembic_dir)
+
+    assert _stamp(db_engine) == "0087"
 
 
 def test_verify_schema_passes_on_a_freshly_migrated_database(

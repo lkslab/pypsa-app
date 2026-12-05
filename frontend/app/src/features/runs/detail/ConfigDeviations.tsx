@@ -5,6 +5,7 @@
  */
 import { GitCompareArrows } from "lucide-react"
 import type { ConfigDeviation } from "@/lib/api/types"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 
 /** Config values are arbitrary YAML leaves, rendered as compact JSON. */
 function renderValue(value: unknown): string {
@@ -31,9 +32,12 @@ export function ConfigDeviations({
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {deviations.length === 0 ? (
-          <div className="p-6 text-sm text-muted-foreground">
-            No deviations from stock defaults.
-          </div>
+          <Empty className="flex-none border-0">
+            <EmptyHeader>
+              <EmptyTitle>No deviations</EmptyTitle>
+              <EmptyDescription>This run uses the stock defaults.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           deviations.map((d) => (
             <div key={d.path} className="border-b px-3 py-1.5 text-xs last:border-b-0">

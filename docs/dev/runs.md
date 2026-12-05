@@ -238,8 +238,7 @@ The dependency edges come from the logger plugin. Its `job_info` event carries `
 workdir-relative paths.
 
 An event file written under version 1 has no `input`/`output` and is reported as a schema
-mismatch, not read as a run without edges. The squashed migration was regenerated for the new
-columns, so an existing database must be recreated.
+mismatch, not read as a run without edges.
 
 Compute backends themselves (`compose/backends.yaml`, `slurm-ssh`) are covered in
 [backends.md](../backends.md).

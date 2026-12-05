@@ -207,7 +207,9 @@ https (plain http works only for a loopback host), and the bucket endpoint must 
 delivery retry: when the bucket or the hub is down at the end of a run, the run turns terminal
 with `published` `false`, the proposal file stays in the control directory, and a `proposal`
 worker job re-runs the delivery over SSH until the hub lands it. Until then the hub refuses a new
-run on the project.
+run on the project. The hub takes a proposal only from a run that is live or pending publish, and it
+accepts every pending run, so several runs of one project can each land, merged by path ownership.
+A token of a published run, or of a run with nothing to publish, is refused with 403.
 
 The sections below up to and including the bucket layout describe the bucket-less (local mode)
 path: rsync stage, collect and index.
@@ -317,7 +319,8 @@ When a bucket is configured (`STORE_BUCKET_*`), the app serves a second tier ove
 `/api/v1/store`, and the storage plugin reads and writes it. Blobs sit flat at `objects/<hash>`
 in the bucket, and a pointer maps a name to blobs. Reads need no credential. Pointer writes and
 uploads need the run's bearer token (`Authorization: Bearer <token>`), which is valid while the
-run is live and for `RUN_TOKEN_GRACE` seconds after. Without a bucket the routes do not exist.
+run is live and for `RUN_TOKEN_GRACE` seconds after. A snapshot proposal also needs the token's run
+to be live or pending publish. Without a bucket the routes do not exist.
 
 `{name}` is `<key><ext>`: no `/`, not `.` or `..`, at most 255 characters. Tree paths are
 relative POSIX paths without `..`. Hashes are lowercase hex sha256.

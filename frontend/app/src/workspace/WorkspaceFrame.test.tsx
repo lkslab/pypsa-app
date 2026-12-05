@@ -135,6 +135,7 @@ beforeEach(() => {
   })
   fetchStub.route("/api/v1/projects/A/networks/components/Carrier", {
     columns: [],
+    attributes: {},
     component: "Carrier",
     data: [],
     dtypes: {},

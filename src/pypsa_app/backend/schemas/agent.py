@@ -299,6 +299,8 @@ class AgentMessageResponse(BaseModel):
     # completed versions: this row's 1-based place among them, and their count.
     version_index: int | None = None
     version_count: int | None = None
+    # Micro-units the turn cost, null when nothing is priced or it has no usage rows.
+    cost: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -320,6 +322,8 @@ class AgentSessionView(SessionFields):
     cost: CostBlock
     # The session log's head when the view was read: the stream starts after it.
     seq: str
+    # Input plus output tokens over all the session's messages, null if none report any.
+    total_tokens: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

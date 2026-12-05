@@ -98,7 +98,7 @@ export function ChatHistoryPopover({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="flex min-w-0 items-center gap-1 rounded-sm outline-hidden focus-visible:ring-3 focus-visible:ring-ring/50">
+      <PopoverTrigger className="flex min-w-0 items-center gap-1 rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         <span data-testid="active-session-name" className="truncate text-panel font-medium">
           {title}
         </span>

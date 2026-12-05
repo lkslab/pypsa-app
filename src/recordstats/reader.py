@@ -149,6 +149,9 @@ class RecordReader:
     def attribute_specs(self, component: str) -> dict[str, SourceSpec]:
         return self.views.attribute_specs(component)
 
+    def component_description(self, component: str) -> str | None:
+        return self.views.component_description(component)
+
     def static_columns(self, component: str) -> dict[str, str]:
         return self.views.static_columns(component)
 

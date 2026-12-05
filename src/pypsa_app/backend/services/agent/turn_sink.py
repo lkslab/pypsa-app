@@ -576,7 +576,7 @@ class TurnSink:
                 frames.append(monitors_frame(db, self._session_id))
             if outcome is not None:
                 db.refresh(row)
-                frames.append(message_frame(row))
+                frames.append(message_frame(db, row))
             return frames
 
     @staticmethod

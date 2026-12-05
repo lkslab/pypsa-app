@@ -446,7 +446,7 @@ class Settings(BaseSettings):
         description=(
             "On boot, drop and recreate the schema instead of refusing when the "
             "database is stamped with an unknown revision. For disposable "
-            "greenfield stacks (dev.pypsa.org) only, never production data."
+            "stacks (dev.pypsa.org) only, never production data."
         ),
         json_schema_extra={
             "scope": "server",

@@ -86,7 +86,7 @@ defines or exemplifies it.
 - Key/value: `dl.grid.grid-cols-[auto_1fr].gap-x-6.gap-y-1.5.text-sm`, `dt.text-muted-foreground`
   (`features/settings/panes.tsx`).
 - Actions per view: one `default` Button, `outline` secondaries, `ghost` tertiaries, at most three visible
-  in a header, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
+  in a header or an alert, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
 - Progressive disclosure over density: advanced options behind `Collapsible`, details behind the
   row menu, never all at once.
 - Text alignment: left. Centered only for single-line titles in `Empty` and auth cards.
@@ -120,15 +120,18 @@ defines or exemplifies it.
   `warning`, `muted` (`ui/badge-variants.ts`).
 - Button states: default, hover, `active:translate-y-px`, loading (`Spinner` or `Loader2 animate-spin`
   inside, button disabled), disabled, `aria-disabled` (dimmed but still hoverable, for a tooltip
-  explaining why), focus ring in `primary` (`ui/button.tsx`). Dialog footer buttons `min-w-24`.
+  explaining why), focus ring in `primary`, offset 2px on the `default` variant (`ui/button-variants.ts`). Dialog footer buttons `min-w-24`.
 - Reveal-on-hover lives on a row-owned wrapper around the button (`opacity-0 group-hover:opacity-100`),
   never on the button (`workspace/TabStrip.tsx`).
 - Tooltips on every icon-only button. A button bound in `src/lib/keys.ts` shows its shortcut with `Kbd`
   in the tooltip (`shell/CommandPalette.tsx`).
 - Loading: `PageSkeleton`, `TableSkeleton`, `DetailSkeleton` match the shape they replace
   (`components/skeletons.tsx`). `Spinner` renders after a 150 ms delay (`ui/spinner.tsx` `delay` prop).
-- Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one-sentence `EmptyDescription` + one CTA in
-  `EmptyContent`; `border-0 py-0` inside a table (`ProjectsListPage.tsx`, `components/NotFound.tsx`).
+- Empty: `Empty` + `EmptyHeader` + `EmptyTitle` + one `EmptyDescription` sentence of at most
+  40 characters (one line at 375px at `text-sm`) + at most one CTA in `EmptyContent`, present only when an
+  action from here ends the empty state; `border-0 py-0` inside a table (`ProjectsListPage.tsx`,
+  `components/NotFound.tsx`); inside a tab or board, `border-0` and top-aligned in the section's flow
+  (`flex-none`, never centred in the tab height), see `features/runs/detail/OutputsTab.tsx`.
 - Error: read hooks throw and `QueryBoundary.tsx` catches, so a failed read never renders as an empty
   state. The ladder: a 404 renders `NotFound` (or the caller's `notFound`) and reports through
   `onNotFound`; any other API error renders its message with a retry that refetches the failed
@@ -209,6 +212,8 @@ defines or exemplifies it.
 - PyPSA identifiers (component class names, attribute names, statistic keys) are shown as PyPSA
   and the record serve them: neither renamed by hand nor sentence-cased. `humanize()` and the
   label maps stay the path for the app's own enums.
+  PyPSA display names and descriptions (statistic names, attribute and component descriptions)
+  come from the API, never from app-side label maps.
 - Plain language at primary surfaces. One clause, no tool names (Snakemake, runner, env vars) in
   page subtitles or empty states.
 - Numbers carry units (kV, MW, EUR) and `tabular-nums`. Dates through `components/date-time.tsx`.
@@ -227,7 +232,7 @@ defines or exemplifies it.
 - Every icon-only button has `aria-label` (`ProjectsListPage.tsx` row menu).
 - Every clickable row is keyboard-activatable (`list-controls.tsx`, `list-rows.tsx`).
 - Status is never color alone: distinct glyph + label, `aria-label` on dots (`components/run-status.tsx`).
-- Focus ring is `primary` at 3:1 against its surface (`--ring`, `src/index.css`).
+- Focus indicator is `--ring` at full strength, 3:1 or better against every surface token in both schemes (the ring contrast test), never `/50`. The default is the global `:focus-visible` outline in the base stylesheet (2px solid, 2px outside); the stock `ui/` primitives keep their 3px halo and take the same colour from the unlayered `[data-slot]` rule there, `aria-invalid` excepted. `outline-none` or `outline-hidden` only where a ring width (`focus-visible:ring-2`) or an outline style (`focus-visible:outline-solid`; in Tailwind v4 `outline-2` alone stays suppressed) on the same element replaces it (lint rule `focus-pairing`, `lint/focus-pairing.ts`); a justified exception carries a disable comment with its reason. A row, tab or tile inside a clipped container insets the indicator (`-outline-offset-2` or `ring-inset`). A control whose fill equals `--ring` (the `default` button) offsets its ring by 2px in `--background` so it does not merge with the fill.
 - Every text/background pair is a token pair that passes AA in both schemes (`src/index.css` header
   comment).
 - Below `md`, secondary columns hide (`hidden md:table-cell`) and side panels close.

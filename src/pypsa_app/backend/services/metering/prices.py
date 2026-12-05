@@ -33,3 +33,13 @@ def exec_unit_price() -> Decimal:
 def backend_unit_price(name: str) -> Decimal:
     """Micro-units per core-second on a compute backend, zero when unpriced."""
     return _per_core_second(current().billing_backend_core_hour_rates.get(name, 0))
+
+
+def any_priced() -> bool:
+    """Whether any price is set, so a zero total reads as free or as unpriced."""
+    settings = current()
+    return (
+        bool(settings.billing_llm_prices)
+        or settings.billing_exec_cpu_hour_rate > 0
+        or any(rate > 0 for rate in settings.billing_backend_core_hour_rates.values())
+    )

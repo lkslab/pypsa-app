@@ -21,6 +21,8 @@ from pypsa_app.backend.models import (
     AgentSession,
     BoardEntry,
     EntryOrigin,
+    LedgerEntry,
+    LedgerKind,
     MessageStatus,
     Meter,
     MonitorKind,
@@ -32,6 +34,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.agent.session_view import message_frame
 from pypsa_app.backend.services.agent.turn_input import build_turn_input
 from pypsa_app.backend.services.agent.versions import BLANK_TOPIC_PROMPT, last_reply
 from pypsa_app.backend.services.metering import record_usage
@@ -377,6 +380,69 @@ def _seed_reply(
     db.add(message)
     db.commit()
     return message
+
+
+def _message_spend(db: Session, message: AgentMessage, amount: int) -> None:
+    db.add(
+        LedgerEntry(
+            user_id=_caller(db).id,
+            kind=LedgerKind.USAGE,
+            meter=Meter.LLM,
+            amount=-amount,
+            quantity=1,
+            source_kind="message",
+            source_id=str(message.id),
+        )
+    )
+    db.commit()
+
+
+def test_message_and_session_carry_cost_and_tokens(agent_client, db: Session) -> None:
+    settings_override(billing_exec_cpu_hour_rate=0.5)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    first = _seed_reply(db, session_id, "assistant", "a", seconds=1)
+    second = _seed_reply(db, session_id, "assistant", "b", seconds=2, active=False)
+    _seed_reply(db, session_id, "assistant", "c", seconds=3)
+    first.input_tokens, first.output_tokens = 10, 5
+    second.input_tokens, second.output_tokens = 20, 1
+    db.commit()
+    _message_spend(db, first, 300)
+    _message_spend(db, second, 200)
+
+    body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+
+    by_text = {m["parts"]["parts"][0]["text"]: m for m in body["messages"]}
+    assert (by_text["a"]["cost"], by_text["c"]["cost"]) == (300, None)
+    assert body["total_tokens"] == 36
+    assert body["cost"]["amount"] == 500
+
+
+def test_message_cost_is_null_unpriced_but_tokens_remain(
+    agent_client, db: Session
+) -> None:
+    settings_override()
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    reply = _seed_reply(db, session_id, "assistant", "a")
+    reply.input_tokens, reply.output_tokens = 4, 6
+    db.commit()
+    _message_spend(db, reply, 300)
+
+    body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+
+    assert body["messages"][0]["cost"] is None
+    assert body["total_tokens"] == 10
+
+
+def test_message_frame_carries_the_turn_cost(agent_client, db: Session) -> None:
+    settings_override(billing_exec_cpu_hour_rate=0.5)
+    project = _add_project(db, _caller(db))
+    session_id = _create_session(agent_client, str(project.id))
+    reply = _seed_reply(db, session_id, "assistant", "a")
+    _message_spend(db, reply, 300)
+
+    assert message_frame(db, reply).message.cost == 300
 
 
 def _listed(agent_client, session_id: str) -> dict[str, dict]:

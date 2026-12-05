@@ -258,7 +258,7 @@ async def test_health_reports_the_transport(make_rig: Callable[..., Rig]) -> Non
 async def test_ensure_env_without_a_lockfile(
     make_rig: Callable[..., Rig], workdir: Path, kind: str
 ) -> None:
-    """No env store returns None, the slurm transport is its own store and refuses."""
+    """No env store returns None, the slurm env store refuses."""
     rig = make_rig()
     (workdir / "pixi.lock").unlink()
 

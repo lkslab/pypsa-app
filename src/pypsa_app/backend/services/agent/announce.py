@@ -33,7 +33,7 @@ def _read_message(message_id: uuid.UUID) -> tuple[uuid.UUID, MessageFrame] | Non
         row = db.get(AgentMessage, message_id)
         if row is None:
             return None
-        return row.session_id, message_frame(row)
+        return row.session_id, message_frame(db, row)
 
 
 def _read_session(session_id: uuid.UUID) -> SessionFrame | None:
@@ -61,8 +61,8 @@ def _read_turn_opened(
             else None
         )
         if prompt is not None:
-            frames.append(message_frame(prompt))
-        frames.append(message_frame(reply))
+            frames.append(message_frame(db, prompt))
+        frames.append(message_frame(db, reply))
         return reply.session_id, frames
 
 

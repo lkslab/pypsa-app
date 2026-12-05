@@ -3,10 +3,10 @@
 Lives outside the ruff-ignored alembic package so its logic is linted and
 covered. Every entry point prepares the database through `prepare_database`:
 the app lifespan, the CLI's pre-boot registration and the `manage` commands.
-The guard has no off switch: a database that does not match this build
-refuses to boot, in line with the greenfield policy of one squashed revision and
-no data migrations. A drop revision may follow the squash until the next
-regenerate collapses the chain.
+Alembic keeps a revision chain rooted at 0086: any database stamped on the
+chain upgrades to head at boot. The guard has no off switch: a stamp the chain
+does not know, or a schema that does not match this build after the upgrade,
+refuses to boot.
 """
 
 import logging
@@ -40,22 +40,24 @@ class SchemaDriftError(RuntimeError):
     """
 
 
-def _config() -> Config:
+def _config(script_location: Path = _ALEMBIC_DIR) -> Config:
     cfg = Config()
-    cfg.set_main_option("script_location", str(_ALEMBIC_DIR))
+    cfg.set_main_option("script_location", str(script_location))
     return cfg
 
 
-def run_migrations() -> None:
+def run_migrations(script_location: Path = _ALEMBIC_DIR) -> None:
     """Upgrade the database to head, refusing an unknown stamped revision.
 
     Before upgrading, read the stamped revision. If ``alembic_version`` holds a
     revision this build's script directory does not know, raise
     ``SchemaDriftError`` naming it rather than letting alembic fail with a raw
-    ``CommandError``. This is what makes a bumped revision id fail loudly on an
-    old database. A fresh database (no stamp) proceeds to upgrade.
+    ``CommandError``: a database stamped before the chain root, or on a branch
+    this build never had, fails loudly. A fresh database (no stamp) or one
+    stamped anywhere on the chain proceeds to upgrade. ``script_location``
+    swaps in another alembic directory, for tests that extend the chain.
     """
-    cfg = _config()
+    cfg = _config(script_location)
     script = ScriptDirectory.from_config(cfg)
     with get_engine().connect() as conn:
         stamped = MigrationContext.configure(conn).get_current_revision()
@@ -71,8 +73,9 @@ def run_migrations() -> None:
                 head = script.get_current_head()
                 msg = (
                     f"Database is stamped with revision {stamped}, which this "
-                    f"build does not know (head is {head}). The greenfield "
-                    "policy has no data migrations: recreate the database."
+                    f"build does not know (head is {head}). It predates this "
+                    "build's migration chain or comes from a branch it never "
+                    "had: recreate the database."
                 )
                 raise SchemaDriftError(msg) from None
     command.upgrade(cfg, "head")
@@ -119,8 +122,8 @@ def verify_schema(engine: Engine) -> None:
 
     Uses the same ``compare_metadata`` autogenerate runs. An empty diff returns;
     anything else raises ``SchemaDriftError`` listing each difference and telling
-    the operator to recreate the database, since the greenfield policy has no
-    data migrations to reconcile the two.
+    the operator to recreate the database: after an upgrade to head, a
+    difference means no revision of the chain reconciles the two.
     """
     with engine.connect() as conn:
         context = MigrationContext.configure(conn)
@@ -146,7 +149,7 @@ def verify_schema(engine: Engine) -> None:
         f"Live database schema does not match this build: "
         f"{len(entries)} difference(s).\n"
         f"{detail}\n"
-        f"The greenfield policy has no data migrations: {recreate}."
+        f"No migration reconciles the two: {recreate}."
     )
     raise SchemaDriftError(msg)
 

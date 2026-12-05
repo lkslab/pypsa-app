@@ -20,6 +20,7 @@ const generatorTable = {
   component: "Generator",
   limit: 50,
   offset: 0,
+  attributes: {},
   columns: ["bus", "carrier", "p_nom"],
   index: ["gen1", "gen2"],
   data: [
@@ -43,6 +44,7 @@ const emptyTable = {
   component: "Carrier",
   limit: 50,
   offset: 0,
+  attributes: {},
   columns: [],
   index: [],
   data: [],
@@ -212,5 +214,52 @@ describe("TablesView", () => {
     expect(screen.queryByRole("columnheader", { name: "carrier" })).not.toBeInTheDocument()
     expect(screen.queryByText("gas")).not.toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "bus" })).toBeInTheDocument()
+  })
+
+  describe("attribute metadata", () => {
+    const withMeta = () =>
+      http.route(`/api/v1/projects/p1/networks/components/Generator`, {
+        ...generatorTable,
+        description: "Power generator.",
+        attributes: {
+          p_nom: { unit: "MW", description: "Nominal power", default: 0 },
+          bus: { unit: null, description: null, default: "" },
+        },
+      })
+
+    it("shows a column's unit after its name", async () => {
+      withMeta()
+      setup()
+      expect(await screen.findByText("MW")).toBeInTheDocument()
+    })
+
+    it("shows description, group and dtype, and default in the header tooltip", async () => {
+      withMeta()
+      setup()
+      await userEvent.hover(await screen.findByRole("button", { name: /p_nom/ }))
+      expect(await screen.findByText("Nominal power")).toBeInTheDocument()
+      expect(screen.getByText(/· float64/)).toBeInTheDocument()
+      expect(screen.getByText("Default: 0")).toBeInTheDocument()
+    })
+
+    it("keeps the single-line tooltip for a column without metadata", async () => {
+      withMeta()
+      setup()
+      await userEvent.hover(await screen.findByRole("button", { name: /^bus/ }))
+      expect(await screen.findByText(/· object/)).toBeInTheDocument()
+      expect(screen.queryByText(/Default:/)).not.toBeInTheDocument()
+    })
+
+    it("captions the component with its description", async () => {
+      withMeta()
+      setup()
+      expect(await screen.findByText("Power generator.")).toBeInTheDocument()
+    })
+
+    it("shows no caption without a description", async () => {
+      setup()
+      await screen.findByText("gen1")
+      expect(screen.queryByText("Power generator.")).not.toBeInTheDocument()
+    })
   })
 })

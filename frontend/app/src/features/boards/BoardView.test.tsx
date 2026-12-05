@@ -239,9 +239,7 @@ describe("BoardView on a compare board", () => {
       }),
     )
     renderApp(<BoardView projectId="p1" kind="compare" scopeId="r1" />, { stub: http })
-    expect(
-      await screen.findByText("This run needs two solved scenarios or horizons to compare."),
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Needs two solved scenarios or horizons.")).toBeInTheDocument()
     expect(
       screen.getByText("The run has fewer than two solved scenarios or horizons."),
     ).toBeInTheDocument()
@@ -272,9 +270,7 @@ describe("BoardView on a compare board without the few-members reason", () => {
     expect(
       await screen.findByText("The run has more than twelve solved networks."),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText("This run needs two solved scenarios or horizons to compare."),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Needs two solved scenarios or horizons.")).not.toBeInTheDocument()
   })
 })
 
@@ -299,12 +295,22 @@ describe("BoardView on a run", () => {
     http.route(RUN_BOARD_PATH, runBoard())
     useTabStore.setState((s) => ({ frame: { ...s.frame, chat: false } }))
     mountRun()
-    expect(await screen.findByText(/draws what this run starts from/i)).toBeInTheDocument()
+    expect(await screen.findByText(/ask the assistant for an input figure/i)).toBeInTheDocument()
     expect(screen.getByText(/as this run's config names them/i)).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: /map/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/not solved/i)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: /show chat/i }))
     expect(useTabStore.getState().frame.chat).toBe(true)
+  })
+
+  it("hides the show chat button while the chat is open", async () => {
+    setup()
+    http.route(RUN_BOARD_PATH, runBoard())
+    useTabStore.setState((s) => ({ frame: { ...s.frame, chat: true } }))
+    mountRun()
+    expect(await screen.findByText(/ask the assistant for an input figure/i)).toBeInTheDocument()
+    expect(screen.getByText(/as this run's config names them/i)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
 
   it("renders the helper line above the figures", async () => {

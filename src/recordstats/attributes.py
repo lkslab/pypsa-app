@@ -97,6 +97,7 @@ class ResolvedAttribute:
     time_varying: bool
     connection: bool
     aggregation: Literal["sum", "mean"] | None
+    description: str | None = None
 
 
 Buckets = tuple[Window, "StepAxis", dict[object, str]]
@@ -145,6 +146,7 @@ def numeric_registry_outputs(component: str) -> dict[str, SourceSpec]:
             "dtype": "DOUBLE",
             "default": row["default"],
             "unit": unit if isinstance(unit, str) and unit else None,
+            "description": None,
             "time_varying": bool(row["varying"]),
             "connection": False,
         }
@@ -193,6 +195,7 @@ def resolve(reader: RecordReader, component: str, attribute: str) -> ResolvedAtt
                     aggregation=_aggregation(spec["unit"])
                     if kind == "numeric"
                     else None,
+                    description=spec["description"],
                 )
 
         static_columns = reader.static_columns(component)

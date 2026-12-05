@@ -1,5 +1,6 @@
 """The usage ledger, append-only rows, idempotent samples, balance and usage queries."""
 
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -19,6 +20,7 @@ from pypsa_app.backend.services.metering import (
     record_sample,
     record_usage,
     run_cost,
+    run_costs,
     session_cost,
     usage,
 )
@@ -221,6 +223,18 @@ def test_run_cost_lists_a_zero_rate_backend_not_a_zero_exec_host(db: Session) ->
         db, user, "r1", meter=Meter.EXEC, resource="exec-host", unit_price=Decimal(0)
     )
     assert run_cost(db, "r1").unpriced == ["slurm"]
+
+
+def test_run_costs_matches_run_cost_for_each_run(db: Session) -> None:
+    user = add_user(db)
+    a, b, bare = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    _run_row(db, user, str(a), resource="slurm", unit_price=Decimal(0))
+    _run_row(db, user, str(a), meter=Meter.EXEC, resource="exec-host")
+    _run_row(db, user, str(b))
+    costs = run_costs(db, [a, b, bare])
+    assert costs == {i: run_cost(db, i) for i in (a, b, bare)}
+    assert costs[bare].amount == 0
+    assert costs[a].unpriced == ["slurm"]
 
 
 def test_cost_without_rows_is_zero(db: Session) -> None:

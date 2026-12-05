@@ -409,3 +409,18 @@ def test_static_columns_do_not_depend_on_the_hash_seed(
         for seed in ("1", "2", "3")
     }
     assert len(outputs) == 1
+
+
+def test_descriptions_pass_through_the_reader(tmp_path: Path) -> None:
+    registry = pypsa.components.types.get("Generator")
+    with open_record(_record(_sited(), tmp_path)) as reader:
+        spec = reader.attribute_specs("Generator")["p_nom"]
+        component = reader.component_description("Generator")
+        missing = reader.component_description("NoSuchType")
+        bus = reader.resolve_attribute("Bus", "v_nom")
+
+    assert spec["description"] == registry.defaults.loc["p_nom", "description"]
+    assert component
+    assert component == registry.description
+    assert missing is None
+    assert bus.description

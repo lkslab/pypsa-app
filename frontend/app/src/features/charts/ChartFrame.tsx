@@ -68,7 +68,7 @@ function Field({
         {prefix && <span className="shrink-0">{prefix}</span>}
         <input
           aria-label={field}
-          className="w-full min-w-0 border-none bg-transparent outline-none placeholder:text-muted-foreground/60"
+          className="w-full min-w-0 border-none bg-transparent placeholder:text-muted-foreground/60"
           value={rawValue ?? ""}
           placeholder={resolvedValue || PLACEHOLDERS[field]}
           onChange={(e) => onChange(e.target.value)}

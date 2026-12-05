@@ -23,8 +23,18 @@ class DimensionsInfo(BaseModel):
     scenarios: DimensionInfo
 
 
+class ColumnAttribute(BaseModel):
+    """What the registry knows about one table column."""
+
+    unit: str | None = None
+    description: str | None = None
+    default: float | str | bool | None = None
+
+
 class ComponentDataResponse(BaseModel):
     component: str
+    description: str | None = None
+    attributes: dict[str, ColumnAttribute] = {}
     columns: list[str]
     dtypes: dict[str, str]
     index: list[str]
@@ -117,6 +127,8 @@ class SourceEntry(BaseModel):
     """One selectable map source, catalog metadata only, no values."""
 
     name: str
+    label: str | None = None
+    description: str | None = None
     ref: str
     kind: Literal["statistic", "attribute"]
     location: Literal["statistic", "static", "input", "output"]

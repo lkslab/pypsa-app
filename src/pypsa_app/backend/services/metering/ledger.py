@@ -1,6 +1,7 @@
 """Writing and reading the usage ledger."""
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -233,11 +234,54 @@ def session_cost(db: Session, session_id: uuid.UUID) -> Cost:
     )
 
 
-def run_cost(db: Session, run_id: uuid.UUID | str) -> Cost:
-    """Compute and exec spend charged to the run."""
-    return _cost(
-        db,
+def _run_costs(db: Session, run_ids: list[str]) -> dict[str, Cost]:
+    rows = (
+        LedgerEntry.kind == LedgerKind.USAGE,
         LedgerEntry.meter.in_((Meter.COMPUTE, Meter.EXEC)),
         LedgerEntry.source_kind == "run",
-        LedgerEntry.source_id == str(run_id),
+        LedgerEntry.source_id.in_(run_ids),
     )
+    totals = dict(
+        db.execute(
+            select(LedgerEntry.source_id, func.sum(LedgerEntry.amount))
+            .where(*rows)
+            .group_by(LedgerEntry.source_id)
+        )
+        .tuples()
+        .all()
+    )
+    unpriced: dict[str, list[str]] = {}
+    for source_id, resource in db.execute(
+        select(LedgerEntry.source_id, LedgerEntry.resource)
+        .where(
+            *rows,
+            LedgerEntry.meter == Meter.COMPUTE,
+            LedgerEntry.unit_price == 0,
+            LedgerEntry.quantity > 0,
+            LedgerEntry.resource.is_not(None),
+        )
+        .distinct()
+        .order_by(LedgerEntry.resource)
+    ).tuples():
+        if source_id is not None and resource is not None:
+            unpriced.setdefault(source_id, []).append(resource)
+    currency = current().billing_currency
+    return {
+        i: Cost(
+            amount=-int(totals.get(i) or 0),
+            currency=currency,
+            unpriced=unpriced.get(i, []),
+        )
+        for i in run_ids
+    }
+
+
+def run_cost(db: Session, run_id: uuid.UUID | str) -> Cost:
+    """Compute and exec spend charged to the run."""
+    return _run_costs(db, [str(run_id)])[str(run_id)]
+
+
+def run_costs(db: Session, run_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Cost]:
+    """`run_cost` for each run, in two queries whatever the count."""
+    costs = _run_costs(db, [str(i) for i in run_ids]) if run_ids else {}
+    return {i: costs[str(i)] for i in run_ids}

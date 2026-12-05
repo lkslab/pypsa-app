@@ -44,12 +44,14 @@ class SourceSpec(TypedDict):
     always casts `value` to DOUBLE. `time_varying` is whether the manifest declares
     dims for it, `connection` whether it is scoped to a component's connection (a
     port) rather than the component itself, e.g. a `Link`'s `efficiency`. Non-finite
-    defaults (`inf` capacity bounds) pass through as-is.
+    defaults (`inf` capacity bounds) pass through as-is. `description` is the
+    attribute's own description, `None` when the record carries none.
     """
 
     dtype: str
     default: Any
     unit: str | None
+    description: str | None
     time_varying: bool
     connection: bool
 
@@ -364,6 +366,8 @@ class RecordViews:
                 "dtype": "DOUBLE" if varying else _duckdb_type(spec.dtype),
                 "default": self._default(spec, component),
                 "unit": spec.unit,
+                "description": spec.description
+                or self._registry_description(component, col.pypsa),
                 "time_varying": varying,
                 "connection": connection,
             }
@@ -378,11 +382,26 @@ class RecordViews:
                             "dtype": _duckdb_type(prop.dtype),
                             "default": None,
                             "unit": prop.unit,
+                            "description": prop.description or None,
                             "time_varying": False,
                             "connection": False,
                         },
                     )
         return specs
+
+    def component_description(self, component: str) -> str | None:
+        """pypsa's description of the `component` type, `None` when absent."""
+        if not _is_registry_type(component):
+            return None
+        return pypsa.components.types.get(component).description or None
+
+    def _registry_description(self, component: str, column: str) -> str | None:
+        """pypsa's description of `component`'s `column`, `None` when absent."""
+        defaults = self._defaults[component]
+        if column not in defaults.index or "description" not in defaults.columns:
+            return None
+        text = defaults.loc[column, "description"]
+        return text if isinstance(text, str) and text else None
 
     def static_columns(self, component: str) -> dict[str, str]:
         """`component`'s static frame, column name to DuckDB type.

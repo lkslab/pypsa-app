@@ -13,11 +13,13 @@ from pypsa_app.backend.api.routes.admin import (
     projects,
     runs,
     sessions,
+    usage,
     users,
 )
 
 router = APIRouter()
 router.include_router(users.router)
+router.include_router(usage.router)
 router.include_router(projects.router)
 router.include_router(runs.router)
 router.include_router(sessions.router)

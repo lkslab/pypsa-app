@@ -159,3 +159,9 @@ def test_wallet_routes_are_403_for_a_member(
     )
 
     assert res.status_code == 403
+
+
+def test_admin_usage_is_403_for_a_member(app: FastAPI) -> None:
+    as_plain_user(app)
+
+    assert TestClient(app).get("/admin/usage").status_code == 403

@@ -131,6 +131,119 @@
     "title": "AdminProjectResponse",
     "type": "object"
    },
+   "AdminUsageResponse": {
+    "properties": {
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "daily": {
+      "items": {
+       "$ref": "#/components/schemas/DailyUsage"
+      },
+      "title": "Daily",
+      "type": "array"
+     },
+     "month": {
+      "title": "Month",
+      "type": "string"
+     },
+     "outstanding_credit": {
+      "title": "Outstanding Credit",
+      "type": "integer"
+     },
+     "priced": {
+      "title": "Priced",
+      "type": "boolean"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     },
+     "users": {
+      "items": {
+       "$ref": "#/components/schemas/AdminUserUsage"
+      },
+      "title": "Users",
+      "type": "array"
+     }
+    },
+    "required": [
+     "month",
+     "currency",
+     "priced",
+     "total",
+     "outstanding_credit",
+     "daily",
+     "users"
+    ],
+    "title": "AdminUsageResponse",
+    "type": "object"
+   },
+   "AdminUserUsage": {
+    "properties": {
+     "balance": {
+      "title": "Balance",
+      "type": "integer"
+     },
+     "by_meter": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "propertyNames": {
+       "$ref": "#/components/schemas/Meter"
+      },
+      "title": "By Meter",
+      "type": "object"
+     },
+     "hard_limit": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hard Limit"
+     },
+     "monthly_credit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Monthly Credit"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     },
+     "username": {
+      "title": "Username",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id",
+     "username",
+     "balance",
+     "monthly_credit",
+     "hard_limit",
+     "by_meter",
+     "total"
+    ],
+    "title": "AdminUserUsage",
+    "type": "object"
+   },
    "AgentBootstrapRefusal": {
     "properties": {
      "checked_at": {
@@ -470,6 +583,17 @@
        }
       ],
       "title": "Completed At"
+     },
+     "cost": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost"
      },
      "created_at": {
       "format": "date-time",
@@ -1122,6 +1246,17 @@
       },
       "title": "Skills",
       "type": "array"
+     },
+     "total_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Tokens"
      },
      "updated_at": {
       "format": "date-time",
@@ -2757,6 +2892,52 @@
     "title": "CloneRefPart",
     "type": "object"
    },
+   "ColumnAttribute": {
+    "description": "What the registry knows about one table column.",
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "title": "ColumnAttribute",
+    "type": "object"
+   },
    "CompactionPart": {
     "description": "Marks the turn that compacted the history. The summary stays on the row.",
     "properties": {
@@ -3093,6 +3274,14 @@
    },
    "ComponentDataResponse": {
     "properties": {
+     "attributes": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/ColumnAttribute"
+      },
+      "default": {},
+      "title": "Attributes",
+      "type": "object"
+     },
      "columns": {
       "items": {
        "type": "string"
@@ -3111,6 +3300,17 @@
       },
       "title": "Data",
       "type": "array"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
      },
      "dtypes": {
       "additionalProperties": {
@@ -3379,6 +3579,34 @@
     "description": "The treemap takes no query fields.",
     "properties": {},
     "title": "CostTreemapQuery",
+    "type": "object"
+   },
+   "DailyUsage": {
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "day": {
+      "format": "date",
+      "title": "Day",
+      "type": "string"
+     },
+     "meter": {
+      "$ref": "#/components/schemas/Meter"
+     },
+     "quantity": {
+      "title": "Quantity",
+      "type": "number"
+     }
+    },
+    "required": [
+     "day",
+     "meter",
+     "quantity",
+     "amount"
+    ],
+    "title": "DailyUsage",
     "type": "object"
    },
    "DimensionInfo": {
@@ -5883,6 +6111,134 @@
     "title": "MapUnitGroup",
     "type": "object"
    },
+   "MeUsageResponse": {
+    "properties": {
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "daily": {
+      "items": {
+       "$ref": "#/components/schemas/DailyUsage"
+      },
+      "title": "Daily",
+      "type": "array"
+     },
+     "first_month": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First Month"
+     },
+     "meters": {
+      "items": {
+       "$ref": "#/components/schemas/MeterUsage"
+      },
+      "title": "Meters",
+      "type": "array"
+     },
+     "month": {
+      "title": "Month",
+      "type": "string"
+     },
+     "priced": {
+      "title": "Priced",
+      "type": "boolean"
+     },
+     "projects": {
+      "items": {
+       "$ref": "#/components/schemas/ProjectUsage"
+      },
+      "title": "Projects",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "month",
+     "currency",
+     "priced",
+     "total",
+     "meters",
+     "projects",
+     "daily",
+     "first_month"
+    ],
+    "title": "MeUsageResponse",
+    "type": "object"
+   },
+   "MeWalletResponse": {
+    "description": "The current user's wallet, only the currency when gating is off.",
+    "properties": {
+     "balance": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Balance"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "gating": {
+      "title": "Gating",
+      "type": "boolean"
+     },
+     "hard_limit": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hard Limit"
+     },
+     "monthly_credit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Monthly Credit"
+     },
+     "next_top_up": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Top Up"
+     }
+    },
+    "required": [
+     "currency",
+     "gating"
+    ],
+    "title": "MeWalletResponse",
+    "type": "object"
+   },
    "MemberLookupResponse": {
     "description": "Users an owner's search box can offer to add.",
     "properties": {
@@ -5998,6 +6354,57 @@
     ],
     "title": "MessageStatus",
     "type": "string"
+   },
+   "Meter": {
+    "enum": [
+     "llm",
+     "compute",
+     "exec"
+    ],
+    "title": "Meter",
+    "type": "string"
+   },
+   "MeterUsage": {
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "meter": {
+      "$ref": "#/components/schemas/Meter"
+     },
+     "quantity": {
+      "title": "Quantity",
+      "type": "number"
+     },
+     "resources": {
+      "items": {
+       "$ref": "#/components/schemas/ResourceUsage"
+      },
+      "title": "Resources",
+      "type": "array"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "meter",
+     "unit",
+     "quantity",
+     "amount",
+     "resources"
+    ],
+    "title": "MeterUsage",
+    "type": "object"
    },
    "ModelListResponse": {
     "description": "The registry listing and the id a new project falls back to.",
@@ -7357,6 +7764,54 @@
     "title": "ProjectUpdate",
     "type": "object"
    },
+   "ProjectUsage": {
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Id"
+     },
+     "project_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Project Name"
+     },
+     "runs": {
+      "title": "Runs",
+      "type": "integer"
+     },
+     "sessions": {
+      "title": "Sessions",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id",
+     "project_name",
+     "amount",
+     "runs",
+     "sessions"
+    ],
+    "title": "ProjectUsage",
+    "type": "object"
+   },
    "QuestionAnswer": {
     "description": "One answer in a message body: a number as text, a field as `name=number`.",
     "properties": {
@@ -7996,6 +8451,48 @@
      "study"
     ],
     "type": "string"
+   },
+   "ResourceUsage": {
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "quantity": {
+      "title": "Quantity",
+      "type": "number"
+     },
+     "resource": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "resource",
+     "unit",
+     "quantity",
+     "amount"
+    ],
+    "title": "ResourceUsage",
+    "type": "object"
    },
    "ReviewFinding": {
     "additionalProperties": false,
@@ -9070,10 +9567,10 @@
      "status",
      "project_id",
      "effective_role",
+     "cost",
      "backend",
      "created_at",
      "workflow",
-     "cost",
      "work"
     ],
     "title": "RunResponse",
@@ -9137,6 +9634,9 @@
        }
       ],
       "title": "Configfile"
+     },
+     "cost": {
+      "$ref": "#/components/schemas/CostBlock"
      },
      "created_at": {
       "format": "date-time",
@@ -9291,6 +9791,7 @@
      "status",
      "project_id",
      "effective_role",
+     "cost",
      "backend",
      "created_at",
      "workflow"
@@ -10209,6 +10710,17 @@
       ],
       "title": "Default"
      },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
      "dtype": {
       "enum": [
        "numeric",
@@ -10224,6 +10736,17 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
      },
      "location": {
       "enum": [
@@ -11793,6 +12316,17 @@
       ],
       "title": "Avatar Url"
      },
+     "balance": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Balance"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -13205,6 +13739,57 @@
      }
     },
     "summary": "Delete Session Admin",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/usage": {
+   "get": {
+    "description": "Instance spend for one UTC calendar month, the current one by default.",
+    "operationId": "get_usage_api_v1_admin_usage_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "month",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Month"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminUsageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Usage",
     "tags": [
      "admin"
     ]
@@ -14964,6 +15549,79 @@
     "summary": "Submit",
     "tags": [
      "feedback"
+    ]
+   }
+  },
+  "/api/v1/me/usage": {
+   "get": {
+    "description": "The user's spend for one UTC calendar month, the current one by default.",
+    "operationId": "get_usage_api_v1_me_usage_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "month",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Month"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MeUsageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Usage",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/wallet": {
+   "get": {
+    "description": "The user's balance and top-up, or only the currency when gating is off.",
+    "operationId": "get_wallet_api_v1_me_wallet_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MeWalletResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Wallet",
+    "tags": [
+     "me"
     ]
    }
   },

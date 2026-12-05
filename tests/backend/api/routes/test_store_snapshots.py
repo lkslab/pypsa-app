@@ -4,6 +4,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 
 import boto3
 import pytest
@@ -22,6 +23,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     StoreSnapshot,
 )
+from pypsa_app.backend.models.base import utcnow
 from pypsa_app.backend.schemas.store import SnapshotPublish
 from pypsa_app.backend.services.runs.tokens import mint_run_token
 from pypsa_app.backend.services.store import access
@@ -70,20 +72,34 @@ def project(db: Session) -> Project:
     return p
 
 
-def _token(db: Session, project: Project) -> dict[str, str]:
+def _token(
+    db: Session,
+    project: Project,
+    *,
+    status: RunStatus = RunStatus.RUNNING,
+    published: bool | None = None,
+    created_at: datetime | None = None,
+    completed_at: datetime | None = None,
+) -> tuple[dict[str, str], uuid.UUID]:
     run = Run(
-        id=uuid.uuid4(), project_id=project.id, workflow="wf", status=RunStatus.RUNNING
+        id=uuid.uuid4(),
+        project_id=project.id,
+        workflow="wf",
+        status=status,
+        published=published,
+        created_at=created_at or utcnow(),
+        completed_at=completed_at,
     )
     db.add(run)
     db.commit()
     token = mint_run_token(db, run.id)
     db.commit()
-    return {"Authorization": f"Bearer {token}"}
+    return {"Authorization": f"Bearer {token}"}, run.id
 
 
 @pytest.fixture
 def auth(db: Session, project: Project) -> dict[str, str]:
-    return _token(db, project)
+    return _token(db, project)[0]
 
 
 def _put_blob(data: bytes) -> tuple[str, int]:
@@ -210,7 +226,7 @@ def test_a_run_token_for_another_project_is_403(
     db.commit()
 
     res = client.post(
-        _url(project), json=_body(1, [_entry("a", b"a")]), headers=_token(db, other)
+        _url(project), json=_body(1, [_entry("a", b"a")]), headers=_token(db, other)[0]
     )
 
     assert res.status_code == 403
@@ -325,11 +341,7 @@ def test_an_unreachable_bucket_during_blob_checks_is_503(
 
 
 def _run_auth(db: Session, project: Project) -> tuple[dict[str, str], uuid.UUID]:
-    headers = _token(db, project)
-    run = db.scalars(select(Run).order_by(Run.created_at.desc())).first()
-    run.published = False
-    db.commit()
-    return headers, run.id
+    return _token(db, project, published=False)
 
 
 def _proposal(
@@ -524,3 +536,137 @@ def test_a_proposal_does_not_flag_a_run_of_another_project(
 
     db.expire_all()
     assert db.get(Run, foreign.id).published is False
+
+
+REFUSED = "the run token's run is neither live nor pending publish"
+
+
+def test_a_running_run_proposes(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _token(
+        db, project, status=RunStatus.RUNNING, published=None, created_at=utcnow()
+    )
+
+    res = client.post(
+        _url(project), json=_proposal(0, run_id, [_entry("a", b"a")]), headers=auth
+    )
+
+    assert res.status_code == 200
+    assert res.json()["written"] is True
+
+
+def test_a_terminal_run_pending_publish_proposes(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    now = utcnow()
+    auth, run_id = _token(
+        db,
+        project,
+        status=RunStatus.COMPLETED,
+        published=False,
+        created_at=now - timedelta(minutes=5),
+        completed_at=now - timedelta(seconds=60),
+    )
+
+    res = client.post(
+        _url(project), json=_proposal(0, run_id, [_entry("a", b"a")]), headers=auth
+    )
+
+    assert res.status_code == 200
+    assert res.json()["written"] is True
+
+
+def test_an_older_pending_run_lands_after_a_newer_one(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    t0 = utcnow() - timedelta(minutes=10)
+    done = utcnow() - timedelta(seconds=60)
+    old_auth, old_id = _token(
+        db,
+        project,
+        status=RunStatus.COMPLETED,
+        published=False,
+        created_at=t0,
+        completed_at=done,
+    )
+    new_auth, new_id = _token(
+        db,
+        project,
+        status=RunStatus.COMPLETED,
+        published=False,
+        created_at=t0 + timedelta(minutes=1),
+        completed_at=done,
+    )
+    first = client.post(
+        _url(project), json=_proposal(0, new_id, [_entry("n", b"n")]), headers=new_auth
+    )
+    assert first.json()["version"] == 1
+
+    res = client.post(
+        _url(project), json=_proposal(0, old_id, [_entry("o", b"o")]), headers=old_auth
+    )
+
+    assert res.status_code == 200
+    assert res.json() == {"version": 2, "written": True, "merged": True}
+
+
+def test_a_published_run_inside_its_grace_is_403(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    now = utcnow()
+    auth, run_id = _token(
+        db,
+        project,
+        status=RunStatus.COMPLETED,
+        published=True,
+        created_at=now - timedelta(minutes=5),
+        completed_at=now - timedelta(seconds=60),
+    )
+
+    res = client.post(
+        _url(project), json=_proposal(0, run_id, [_entry("a", b"a")]), headers=auth
+    )
+
+    assert res.status_code == 403
+    assert REFUSED in res.json()["detail"]
+
+
+def test_a_run_with_nothing_to_publish_inside_its_grace_is_403(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    now = utcnow()
+    auth, run_id = _token(
+        db,
+        project,
+        status=RunStatus.FAILED,
+        published=None,
+        created_at=now - timedelta(minutes=5),
+        completed_at=now - timedelta(seconds=60),
+    )
+
+    res = client.post(
+        _url(project), json=_proposal(0, run_id, [_entry("a", b"a")]), headers=auth
+    )
+
+    assert res.status_code == 403
+
+
+def test_a_replay_from_a_published_run_answers_not_written(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    auth, run_id = _token(
+        db, project, status=RunStatus.RUNNING, published=False, created_at=utcnow()
+    )
+    body = _proposal(0, run_id, [_entry("a", b"a")])
+    assert client.post(_url(project), json=body, headers=auth).json()["written"]
+    run = db.get(Run, run_id)
+    db.refresh(run)
+    run.status = RunStatus.COMPLETED
+    run.completed_at = utcnow()
+    db.commit()
+
+    res = client.post(_url(project), json=body, headers=auth)
+
+    assert res.status_code == 200
+    assert res.json() == {"version": 1, "written": False, "merged": False}

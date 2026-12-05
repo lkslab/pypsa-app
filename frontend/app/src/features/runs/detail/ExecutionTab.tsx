@@ -3,6 +3,7 @@ import { DetailSkeleton } from "@/components/skeletons"
 import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/types"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import type { ExecutionState } from "../scratch"
 import { ExecutionToolbar } from "./ExecutionToolbar"
 import { ExecutionTimeline } from "./ExecutionTimeline"
@@ -146,9 +147,14 @@ export function ExecutionTab({
               onConsole={() => onChange({ console: consoleOpen ? "closed" : "open" })}
             />
             {jobs.length === 0 ? (
-              <p className="px-3 py-6 text-sm text-muted-foreground">
-                No job records for this run.
-              </p>
+              <Empty className="flex-none border-0">
+                <EmptyHeader>
+                  <EmptyTitle>No jobs</EmptyTitle>
+                  <EmptyDescription>
+                    {terminal ? "This run recorded no jobs." : "Jobs appear here as they start."}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             ) : (
               <ExecutionTimeline
                 rows={shownRows}
