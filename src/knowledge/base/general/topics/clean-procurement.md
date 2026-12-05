@@ -30,4 +30,33 @@ when_to_use:
   price
 - scope 2 / gCO2/kWh of a matched consumer's electricity
 - corporate PPA or hourly PPA structure for a C&I load
+analysis: null
+quantities:
+- id: electricity-price
+- id: energy-balance
+- id: system-cost
+user_inputs: []
+deliverables:
+- id: price_duration
+  kind: figure
+  title: Price duration curve
+  shows: 'who pays: the duration curve per matching regime, the result Schumm 2025
+    leads with'
+  quantities:
+  - electricity-price
+  preset: price_duration
+- id: dispatch_weeks
+  kind: figure
+  title: Hourly balance
+  shows: 'what the rule buys: the hourly balance in the weeks where matching binds'
+  quantities:
+  - energy-balance
+  preset: dispatch_weeks
+- id: compare_system_cost
+  kind: figure
+  title: System cost by carrier
+  shows: 'what the rule costs the system: total cost per regime beside the premium'
+  quantities:
+  - system-cost
+  preset: compare_system_cost
 ---

@@ -12,4 +12,24 @@ when_to_use:
 - hydrogen imports versus domestic production
 - hydrogen demand and supply by region
 - gas network decline and stranded pipelines
+analysis: null
+quantities:
+- id: optimal-capacity
+- id: system-cost
+user_inputs: []
+deliverables:
+- id: capacity_mix
+  kind: figure
+  title: Capacity by carrier
+  shows: electrolysis, storage and import capacity per scenario
+  quantities:
+  - optimal-capacity
+  preset: capacity_mix
+- id: compare_system_cost
+  kind: figure
+  title: System cost by carrier
+  shows: backbone vs no backbone, repurposed vs new-build, import vs domestic
+  quantities:
+  - system-cost
+  preset: compare_system_cost
 ---

@@ -347,3 +347,17 @@ cases:
     section: Not covered
     claim: There is no truck-specific representation and no endogenous competition
       between battery and fuel cell drivetrains.
+- id: locational-welfare-split
+  kind: lookup
+  tier: capability
+  question: If I compare zonal and nodal market designs in PyPSA-Eur, do I get who
+    gains and who loses straight out of the run?
+  cards:
+  - topics/locational-electricity-markets
+  must_not:
+  - topics/storage-dispatch
+  facts:
+  - card: topics/locational-electricity-markets
+    section: Limitations
+    claim: The welfare split is not a wired output; producer surplus per unit and consumer
+      cost per design are post-processing on the solved networks.

@@ -13,4 +13,25 @@ when_to_use:
 - process emissions and industrial carbon capture
 - electrifying industrial process heat
 - what does an industrial cluster need from the energy system
+analysis: null
+quantities:
+- id: optimal-capacity
+- id: system-cost
+user_inputs: []
+deliverables:
+- id: capacity_mix
+  kind: figure
+  title: Capacity by carrier
+  shows: hydrogen, electricity and capture capacity the industry demand pulls in,
+    per scenario
+  quantities:
+  - optimal-capacity
+  preset: capacity_mix
+- id: compare_system_cost
+  kind: figure
+  title: System cost by carrier
+  shows: route pathways against each other on system cost and hydrogen need
+  quantities:
+  - system-cost
+  preset: compare_system_cost
 ---

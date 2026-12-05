@@ -19,4 +19,24 @@ when_to_use:
 - flow-based vs NTC cross-zonal capacity comparison
 - locational price spreads and congestion rent
 - investment-signal distortion from zonal averaging
+analysis: null
+quantities:
+- id: electricity-price
+user_inputs: []
+deliverables:
+- id: marginal_prices
+  kind: figure
+  title: Mean price by bus carrier
+  shows: 'the level: load-weighted mean price per bus carrier, one bar per network'
+  quantities:
+  - electricity-price
+  preset: marginal_prices
+- id: price_duration
+  kind: figure
+  title: Price duration curve
+  shows: 'the statistics: each bus carrier''s price sorted descending over the share
+    of snapshots'
+  quantities:
+  - electricity-price
+  preset: price_duration
 ---

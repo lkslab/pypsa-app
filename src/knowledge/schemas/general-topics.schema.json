@@ -1,4 +1,369 @@
 {
+  "$defs": {
+    "ChartSpec": {
+      "additionalProperties": false,
+      "description": "How a deliverable's table is drawn: the table chart's form and query.",
+      "properties": {
+        "form": {
+          "default": "bar",
+          "enum": [
+            "bar",
+            "stacked_bar",
+            "line",
+            "area",
+            "heatmap"
+          ],
+          "title": "Form",
+          "type": "string"
+        },
+        "query": {
+          "additionalProperties": true,
+          "title": "Query",
+          "type": "object"
+        },
+        "facet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Facet"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "ChartSpec",
+      "type": "object"
+    },
+    "Deliverable": {
+      "additionalProperties": false,
+      "description": "A figure or table a topic's answer consists of.\n\nA figure is drawn from networks by a chart `preset`, or from a CSV `file`\nunder `analysis/` by its `chart`. A table is the `columns` of a `file`.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "figure",
+            "table"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "shows": {
+          "title": "Shows",
+          "type": "string"
+        },
+        "quantities": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Quantities",
+          "type": "array"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preset"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File"
+        },
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "columns": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Columns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "shows"
+      ],
+      "title": "Deliverable",
+      "type": "object"
+    },
+    "InputField": {
+      "additionalProperties": false,
+      "description": "One named number of a number input that asks for several.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "name",
+        "label"
+      ],
+      "title": "InputField",
+      "type": "object"
+    },
+    "InputOption": {
+      "additionalProperties": false,
+      "description": "One answer to a choice input.",
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "default": {
+          "type": "boolean",
+          "default": false,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "InputOption",
+      "type": "object"
+    },
+    "InputPreset": {
+      "additionalProperties": false,
+      "description": "One offered value of a number input.",
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "InputPreset",
+      "type": "object"
+    },
+    "QuantityRef": {
+      "additionalProperties": false,
+      "description": "A quantity that answers a topic, and the dimensions to use in full.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "default": "",
+          "title": "Role",
+          "type": "string"
+        },
+        "across": {
+          "default": [],
+          "items": {
+            "enum": [
+              "horizon",
+              "weather_year",
+              "region",
+              "run"
+            ],
+            "type": "string"
+          },
+          "title": "Across",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "QuantityRef",
+      "type": "object"
+    },
+    "UserInput": {
+      "additionalProperties": false,
+      "description": "Something only the user knows, shaped like the question card that asks it.\n\nA choice has `options`; a number has one `default`, with `presets` when\nseveral values are worth offering, or named `fields`; a text has `readings`.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "choice",
+            "number",
+            "text"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "options": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/InputOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "multiple": {
+          "default": false,
+          "title": "Multiple",
+          "type": "boolean"
+        },
+        "presets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/InputPreset"
+          },
+          "title": "Presets",
+          "type": "array"
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/InputField"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "readings": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Readings",
+          "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "question"
+      ],
+      "title": "UserInput",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "description": "The YAML header of a general topic card.",
   "properties": {
@@ -19,6 +384,42 @@
         "type": "string"
       },
       "title": "When To Use",
+      "type": "array"
+    },
+    "analysis": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Analysis"
+    },
+    "quantities": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/QuantityRef"
+      },
+      "title": "Quantities",
+      "type": "array"
+    },
+    "user_inputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/UserInput"
+      },
+      "title": "User Inputs",
+      "type": "array"
+    },
+    "deliverables": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Deliverable"
+      },
+      "title": "Deliverables",
       "type": "array"
     }
   },
