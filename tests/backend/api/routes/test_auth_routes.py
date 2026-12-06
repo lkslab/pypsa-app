@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from limits.aio.storage import MemoryStorage
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
@@ -215,22 +215,17 @@ def test_setup_stays_open_with_only_pending_federated_members(
     assert res.status_code == 201
 
 
-def test_concurrent_setups_create_one_admin(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_concurrent_setups_create_one_admin(db: Session) -> None:
     """Two setups racing past the eligibility check leave a single admin."""
     barrier = threading.Barrier(2)
-    real_hash = auth_service.hash_password
 
-    def _gated_hash(password: str) -> str:
-        # Without the setup lock both threads reach here before either commits.
+    def _gate(*_: object) -> None:
+        # Without the setup lock both threads reach the flush before either commits.
         try:
             barrier.wait(timeout=2)
         except threading.BrokenBarrierError:
             pass
-        return real_hash(password)
 
-    monkeypatch.setattr(auth_service, "hash_password", _gated_hash)
     outcomes: list[object] = []
 
     def _setup(name: str) -> None:
@@ -238,6 +233,7 @@ def test_concurrent_setups_create_one_admin(
             username=name, email=f"{name}@example.com", password=GOOD_PASSWORD
         )
         with new_session() as s:
+            event.listen(s, "before_flush", _gate)
             try:
                 auth_service.setup(s, body)
                 outcomes.append("created")
