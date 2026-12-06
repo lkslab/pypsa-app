@@ -825,7 +825,7 @@ Only this process holds `/dev/kvm`.
 
 - `__main__.py`: Serve the exec-host app with uvicorn.
 - `app.py`: The exec-host FastAPI app, `JobSurface` on `/jobs` and `ExecRuntime` on `/calls`.
-- `auth.py`: Bearer-secret auth for every exec-host route but `/health`.
+- `auth.py`: Bearer-secret auth and the runtime guard for every exec-host route but `/health`.
 - `client.py`: HTTP client for the exec host: a `JobSurface`, an `Executor` and an `EnvSurface`.
 - `settings.py`: The exec host's own environment configuration.
 - `wire.py`: The exec host's wire models and its one exception-to-status table.

@@ -251,6 +251,48 @@ def test_from_settings_picks_the_client_when_the_exec_host_url_is_set() -> None:
     assert isinstance(backend._shell, ExecHostClient)
 
 
+def test_from_settings_hands_the_client_the_configured_runtime() -> None:
+    settings_override(
+        mode="server",
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        exec_runtime="microvm",
+        exec_host_url="http://exec-host:8000",
+        exec_host_secret="s" * 16,
+    )
+
+    backend = ComputeAdapter.from_settings()
+
+    assert isinstance(backend._shell, ExecHostClient)
+    assert backend._shell._expected_runtime == "microvm"
+
+
+async def test_a_host_reporting_a_weaker_runtime_gets_no_work() -> None:
+    seen: list[str] = []
+    health = {"status": "ok", "transport": True, "runtime": "unsafe-process"}
+
+    def _host(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if request.url.path == "/health":
+            return httpx.Response(200, json=health)
+        return httpx.Response(200, json={})
+
+    client = ExecHostClient(
+        "http://exec-host:8000",
+        "s" * 16,
+        transport=httpx.MockTransport(_host),
+        expected_runtime="microvm",
+    )
+    backend = ComputeAdapter(client)
+
+    try:
+        with pytest.raises(UnavailableError, match="unsafe-process"):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+    finally:
+        await backend.stop()
+    assert set(seen) == {"GET /health"}
+
+
 async def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> (
     None
 ):
