@@ -174,6 +174,7 @@ Each line is the first paragraph of a `tests/structure` module's docstring.
 - `tests/structure/test_binding_seam.py`: The binding seam: file-bound or network-bound is the schema's own field and the registry's `binds`, never an isinstance over variants.
 - `tests/structure/test_calls_boundary.py`: The per-call executor seam, checked over the source tree and the agent's text tree.
 - `tests/structure/test_check_compose.py`: The compose shape check over rendered-compose JSON fixtures.
+- `tests/structure/test_checks_workflow.py`: Checks gates the merge queue through a fixed set of check names.
 - `tests/structure/test_conftests.py`: The root conftest stays import-light, so suites without the app never load it.
 - `tests/structure/test_docs_drift.py`: Prose docs name only what exists; operator docs name no source path.
 - `tests/structure/test_fetch_pins.py`: `scripts/fetch_pins.py` against local bare repos standing in for the remotes.
