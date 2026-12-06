@@ -70,9 +70,9 @@ CI runs in tiers:
 
 | Tier | When | Jobs |
 |---|---|---|
-| PR | every pull request | lint, compose, frontend, pytest (sqlite and Postgres, real redis, s3), kvm, integration (fakellm) |
-| PR with `ci:full` | a human adds the label, which re-runs the workflow | the PR tier plus integration (kvm) and integration (slurm) |
-| main | every push to main | the PR tier plus integration (kvm) and integration (slurm) |
+| PR | every pull request and the merge queue; each job blocks the merge | `lint`, `compose`, `frontend`, `testbench`, `pytest-shard` (four shards, 30 min each), `pytest` (the fan-in that the ruleset requires), `kvm`, `integration` (fakellm) |
+| PR with `ci:full` | a human adds the label, which re-runs the workflow | the PR tier, where `integration` adds its kvm and slurm legs |
+| main | every push to main | `integration` (kvm and slurm) alone, then `push-images`, which moves the main and short-SHA image tags. A v* tag runs the Release workflow, which adds semver tags, latest, SBOM and provenance |
 | nightly | schedule, or manual dispatch | three independent jobs on `ubuntu-latest`, each under its own cap and pinned to `PYPSA_APP_TEST_BACKENDS=sqlite` so no containers start (moto stands in for Garage): `slow` runs `make test-slow` (90 min), `scale` runs `make test-scale` on `tests/recordstats/test_scale.py` (120 min) and keeps the scale record cache, `bench` runs `make bench` (270 min) and uploads `benchmark-results` even when red. One nightly runs at a time; a second trigger queues. A manual dispatch takes `suite` (`all`, `slow`, `scale`, `bench`; default `all`). The scale network build peaks near 46 GB, above the runner's memory, as the workflow comment says |
 
 ## Layout
@@ -100,9 +100,11 @@ Every test runs in one of four named worlds.
 
 ## Budget
 
-The default `uv run pytest` run (no `-m`) is the dev loop and the PR gate, and it finishes in
-about 5 minutes wall on the CI pytest job (`-n auto --dist loadgroup`). A correctness test too
-heavy for that budget carries `slow`. In the statistics parity suite the gate runs the `default`
+The default `uv run pytest` run (no `-m`) is the dev loop and the PR gate. The PR tier
+targets about 15 minutes wall across four shards (`-n auto --dist loadgroup` in each), and
+`PYPSA_APP_TEST_SHARD=i/n` reproduces shard `i` of `n` locally. A test over about 30 s on its
+own carries `slow`, as does any correctness test too
+heavy for that budget. In the statistics parity suite the gate runs the `default`
 case of every metric on every fixture and every case of the focused fixtures; every case that
 varies an option, and every divergence check that computes a varied query outside the focused
 fixtures, is `slow`.
