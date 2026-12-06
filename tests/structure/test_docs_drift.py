@@ -482,3 +482,22 @@ def test_allowlisted_token_passes(tmp_path: Path) -> None:
     root = _scaffold(tmp_path, {"README.md": "Pull `ghcr.io/org/image`.\n"})
     allowlist = {"README.md": {"ghcr.io/org/image": "image name"}}
     assert doc_findings(root, allowlist=allowlist) == []
+
+
+def test_testing_docs_tier_table_names_every_checks_job() -> None:
+    """The non-nightly rows of the tier table name exactly the Checks jobs."""
+    lines = (REPO_ROOT / "docs/dev/testing.md").read_text().splitlines()
+    start = lines.index("| Tier | When | Jobs |")
+    table = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        table.append([cell.strip() for cell in line.strip().strip("|").split("|")])
+    named = {
+        token
+        for tier, _when, jobs in table
+        if tier != "nightly"
+        for token in re.findall(r"`([^`]+)`", jobs)
+    }
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/checks.yaml").read_text())
+    assert named == set(workflow["jobs"])
