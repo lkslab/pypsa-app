@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services.charts import aggregate
+from pypsa_app.backend.services.charts import aggregate, limits
 from pypsa_app.backend.services.charts.registry import SOURCES
 from pypsa_app.backend.services.charts.sources import sankey as sankey_source
 from pypsa_app.backend.services.charts.sources.sankey import (
@@ -477,3 +477,33 @@ def test_bus_units_are_applied_before_summing_carrier_flows(
         ("wind", "AC"): value,
         ("AC", "wind"): 1.0,
     }
+
+
+@pytest.mark.parametrize("other_carrier", ["AC", "DC"])
+def test_row_limit_counts_carrier_pairs_instead_of_buses(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch, other_carrier: str
+) -> None:
+    monkeypatch.setattr(limits, "MAX_ROWS", 1)
+    monkeypatch.setattr(
+        sankey_source,
+        "_bus_metadata",
+        lambda _: {"a": ("AC", "MWh"), "b": (other_carrier, "GWh")},
+    )
+    frame = pd.DataFrame(
+        {"carrier": ["wind", "wind"], "bus": ["a", "b"], "value": [2.0, 1.0]}
+    )
+    monkeypatch.setattr(
+        aggregate,
+        "compute_statistics",
+        lambda query, _: StatisticsFrame(
+            frame if query.filters.components == ["Generator"] else frame.iloc[:0],
+            None,
+            ("carrier", "bus"),
+        ),
+    )
+    if other_carrier == "DC":
+        with pytest.raises(UnprocessableError, match="2 rows, above the 1 limit"):
+            render(stats_fixtures, "ac_dc_meshed", threshold=0)
+    else:
+        spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
+        assert [link["value"] for link in links(spec)] == [1002.0]

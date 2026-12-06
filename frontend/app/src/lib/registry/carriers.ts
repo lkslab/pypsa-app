@@ -52,7 +52,7 @@ export function cssColor(color: unknown): string | null {
   if (typeof color !== "string") return null
   const value = color.trim()
   if (value === "" || value === "nan" || value === "None") return null
-  const spelled = MATPLOTLIB_SHORTHANDS[value] ?? value
+  const spelled = Object.hasOwn(MATPLOTLIB_SHORTHANDS, value) ? MATPLOTLIB_SHORTHANDS[value] : value
   if (
     typeof CSS !== "undefined" &&
     typeof CSS.supports === "function" &&

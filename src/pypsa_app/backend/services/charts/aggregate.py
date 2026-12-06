@@ -42,11 +42,13 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
     time_sum: bool = False,
     components: Sequence[str] | None = None,
     allow_empty: bool = False,
+    limit_rows: bool = True,
 ) -> tuple[pd.DataFrame, str | None]:
     """`[keys[0], keys[1], value]` and the unit of `metric`, summed over time and
     components.
 
     Several periods or scenarios are refused, and an empty result unless `allow_empty`.
+    Callers doing further aggregation can defer the chart cap with `limit_rows=False`.
     """
     (network_id,) = network_ids  # parse_definition already refuses several
     (record,) = records
@@ -62,7 +64,8 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
     )
     result = compute_statistics(query, [record])
     data = result.frame
-    require_within_row_limit(len(data))
+    if limit_rows:
+        require_within_row_limit(len(data))
     if data.empty and allow_empty:
         return data[[*keys, "value"]], result.unit
     if data.empty:

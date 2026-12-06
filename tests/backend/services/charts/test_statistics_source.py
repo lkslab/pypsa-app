@@ -457,6 +457,35 @@ def test_duration_curve_refuses_a_series_without_values(
     assert raised.value.detail == "series 'gas' has no values to sort"
 
 
+def test_price_duration_keeps_zero_and_skips_undefined_scenarios(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "step": pd.to_datetime(["2030-01-01", "2030-01-02"] * 2),
+            "scenario": ["available", "available", "empty", "empty"],
+            "value": [0.0, 20.0, float("nan"), float("nan")],
+        }
+    )
+    monkeypatch.setattr(
+        statistics_source,
+        "compute_statistics",
+        lambda _q, _r: StatisticsFrame(frame, "currency / MWh", ("step", "scenario")),
+    )
+    spec = render_form(
+        stats_fixtures,
+        "ac_dc_meshed",
+        "duration_curve",
+        {
+            "metric": "prices",
+            "weighting": "load",
+            "step": "snapshot",
+            "drop_zero": False,
+        },
+    )
+    assert column(spec, "value") == [0.0, 20.0]
+
+
 def test_heatmap_cell_count_is_steps_times_members(
     stats_fixtures: FixtureStore,
 ) -> None:

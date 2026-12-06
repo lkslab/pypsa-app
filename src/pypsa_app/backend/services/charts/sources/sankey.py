@@ -23,6 +23,7 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.services.charts.aggregate import UNASSIGNED, pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
+from pypsa_app.backend.services.charts.limits import require_within_row_limit
 from pypsa_app.backend.services.charts.lint import sankey_lint
 from pypsa_app.backend.services.charts.notes import carrier_ref
 from pypsa_app.backend.services.charts.quantity import format_quantity
@@ -228,6 +229,7 @@ def _balance_rows(
             time_sum=True,
             components=components,
             allow_empty=True,
+            limit_rows=False,
         )
         totals: dict[tuple[str, str], float] = defaultdict(float)
         for carrier, bus, value in frame.itertuples(index=False, name=None):
@@ -241,6 +243,7 @@ def _balance_rows(
             if value:
                 units.add(unit)
             totals[carrier, bus_carrier] += float(value) * factor
+        require_within_row_limit(len(rows) + len(totals))
         rows.extend((kind, *key, value) for key, value in totals.items())
     common_unit = next(iter(units)) if len(units) == 1 else None
     return rows, common_unit, mass, bus_carriers
