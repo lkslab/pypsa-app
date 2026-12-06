@@ -25,22 +25,23 @@ deliverables:
 - id: marginal_prices
   kind: figure
   title: Mean price by bus carrier
-  shows: 'the level: snapshot-weighted mean price per bus carrier vs baseline'
+  shows: 'the level: load-weighted mean price per bus carrier, one bar per network'
   quantities:
   - electricity-price
   preset: marginal_prices
 - id: price_duration
   kind: figure
   title: Price duration curve
-  shows: 'the statistics: duration curve with zero-price share, p95 and ceiling-hours
-    in its headline numbers'
+  shows: 'the statistics: each bus carrier''s price sorted descending over the share
+    of snapshots'
   quantities:
   - electricity-price
   preset: price_duration
 - id: price_heatmap
   kind: figure
   title: Daily price heatmap
-  shows: 'the temporal shape: hour-of-day x month chronology the duration curve destroys'
+  shows: 'the temporal shape: daily price per bus carrier, the chronology the duration
+    curve destroys'
   quantities:
   - electricity-price
   preset: price_heatmap

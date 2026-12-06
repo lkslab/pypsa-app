@@ -23,8 +23,7 @@ deliverables:
 - id: dispatch_weeks
   kind: figure
   title: Hourly balance
-  shows: a week of charging, V2G discharge and the EV battery state against the power
-    balance
+  shows: a week of charging and V2G discharge against the power balance
   quantities:
   - energy-balance
   preset: dispatch_weeks

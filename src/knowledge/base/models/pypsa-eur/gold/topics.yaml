@@ -361,3 +361,42 @@ cases:
     section: Limitations
     claim: The welfare split is not a wired output; producer surplus per unit and consumer
       cost per design are post-processing on the solved networks.
+- id: asset-benefit-surplus-split
+  kind: capability
+  tier: capability
+  question: For a cost-benefit analysis of a new interconnector in PyPSA-Eur, does
+    the run give me the welfare benefit already split into producer surplus, consumer
+    surplus and congestion rent?
+  cards:
+  - topics/asset-cost-benefit
+  facts:
+  - card: topics/asset-cost-benefit
+    section: Limitations
+    claim: Splitting the welfare benefit into producer and consumer surplus per side
+      and congestion rent is manual, from the nodal prices and link duals of the solved
+      pair.
+- id: annual-matching-storage-credit
+  kind: trade-off
+  tier: capability
+  question: We want to claim clean power under an annual matching rule and count our
+    battery's discharge towards it. Is there a catch in how PyPSA-Eur treats that?
+  cards:
+  - topics/clean-procurement
+  facts:
+  - card: topics/clean-procurement
+    section: Limitations
+    claim: An annual rule that credits storage discharge can be met by a battery charged
+      on fossil power, so storage crediting stays off for the annual rule.
+- id: expansion-duals-not-forecasts
+  kind: capability
+  tier: capability
+  question: Can I use the marginal prices of a PyPSA-Eur capacity-expansion run as
+    a forecast of day-ahead market prices?
+  cards:
+  - topics/marginal-price-prediction
+  facts:
+  - card: topics/marginal-price-prediction
+    section: Limitations
+    claim: Expansion-run duals are a competitive benchmark of a cost-minimising planner,
+      not market forecasts; there is no bidding, no demand elasticity and no market
+      design.

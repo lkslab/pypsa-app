@@ -30,7 +30,7 @@ deliverables:
 - id: compare_system_cost
   kind: figure
   title: System cost by carrier
-  shows: reference vs stressed scenarios on system cost and unserved energy
+  shows: reference vs stressed scenarios on system cost by carrier
   quantities:
   - system-cost
   preset: compare_system_cost

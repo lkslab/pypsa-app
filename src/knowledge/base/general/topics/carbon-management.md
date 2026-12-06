@@ -29,7 +29,7 @@ deliverables:
 - id: compare_system_cost
   kind: figure
   title: System cost by carrier
-  shows: storage potentials and caps against each other, the cost of a tonne removed
+  shows: 'what each storage-cap scenario costs: system cost by carrier'
   quantities:
   - system-cost
   preset: compare_system_cost

@@ -30,7 +30,7 @@ deliverables:
 - id: compare_system_cost
   kind: figure
   title: System cost by carrier
-  shows: route pathways against each other on system cost and hydrogen need
+  shows: route pathways against each other on system cost by carrier
   quantities:
   - system-cost
   preset: compare_system_cost
