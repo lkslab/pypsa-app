@@ -11,7 +11,7 @@ from pypsa_app.backend.models import Project
 from pypsa_app.backend.services.projects import publish as hub
 from pypsa_app.backend.workdir.paths import project_dir
 from pypsa_app.cli import main
-from tests.support.hubstore import moto_bucket
+from tests.support.hubstore import hub_bucket
 from tests.support.settings import settings_override
 from tests.support.workdir import materialize, put_file
 
@@ -21,7 +21,7 @@ def world(store_env, monkeypatch: pytest.MonkeyPatch):
     settings_override(mode="server")
     db, _user, project = store_env
     put_file(project, "results/out.csv", b"a,b\n1,2\n")
-    for _ in moto_bucket(monkeypatch):
+    for _ in hub_bucket(monkeypatch):
         yield db, project
 
 

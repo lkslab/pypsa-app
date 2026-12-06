@@ -15,7 +15,7 @@ from pypsa_app.backend.services.projects import publish as hub
 from pypsa_app.backend.workdir.manifest import link_hash
 from pypsa_app.backend.workdir.paths import project_dir
 from tests.support.git import git
-from tests.support.hubstore import moto_bucket
+from tests.support.hubstore import hub_bucket
 from tests.support.settings import settings_override
 from tests.support.workdir import put_file
 
@@ -30,7 +30,7 @@ def world(
     store_env, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Session, Project]]:
     db, _user, project = store_env
-    for _ in moto_bucket(monkeypatch):
+    for _ in hub_bucket(monkeypatch):
         yield db, project
 
 

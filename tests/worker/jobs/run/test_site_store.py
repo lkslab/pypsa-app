@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import boto3
 import pytest
 import sqlalchemy as sa
 
@@ -14,8 +13,9 @@ from pypsa_app.backend.services.store.snapshots import current_files
 from pypsa_app.backend.settings import settings
 from pypsa_app.worker.jobs import run as run_job
 from runner.models import JobStatusResponse
+from tests.support import s3
 from tests.support.fakes.compute import FakeComputeBackend, install_fake_backend
-from tests.support.hubstore import NAME, moto_bucket
+from tests.support.hubstore import hub_bucket
 from tests.support.settings import settings_override
 from tests.support.workdir import put_file
 from tests.worker.jobs.run.helpers import _backend, _execute, _queued_run
@@ -35,7 +35,7 @@ def local_world(
     store_env, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Session, Project, Bucket]]:
     db, _user, project = store_env
-    yield from ((db, project, b) for b in moto_bucket(monkeypatch))
+    yield from ((db, project, b) for b in hub_bucket(monkeypatch))
 
 
 @pytest.fixture
@@ -138,9 +138,9 @@ def test_pending_hub_requests_are_published_before_launch(world) -> None:
 
 
 async def test_a_failed_pre_launch_publish_fails_the_run(world) -> None:
-    db, project, _bkt = world
+    db, project, bkt = world
     fake, run = _cluster(db, project)
-    boto3.client("s3", region_name="us-east-1").delete_bucket(Bucket=NAME)
+    s3.drop_bucket(bkt)
 
     run_job.entry(run.id)
 
