@@ -356,6 +356,22 @@ describe("compileLine", () => {
     expect(soc.itemStyle?.color).toBe(chartTheme(false).ink)
   })
 
+  it("shows zero state of charge while hiding zero primary area values", () => {
+    const payload = timeTable(["Discharge", "State of charge"], {
+      layout: "stacked",
+      series_specs: { "State of charge": { axis: "secondary", unit: "MWh" } },
+    })
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    const tip = one(option.tooltip, "tooltip").formatter as (points: unknown) => string
+    const name = "2015-01-01T00:00:00"
+    const html = tip([
+      { name, seriesName: "Discharge", value: [name, 0] },
+      { name, seriesName: "State of charge", value: [name, 0] },
+    ])
+    expect(html).toContain("State of charge <b>0</b> MWh")
+    expect(html).not.toContain("Discharge")
+  })
+
   it("draws the upper stacked grid's x spine muted, the lower's in ink", () => {
     const payload = timeTable(["power", "soc"], {
       layout: "stacked",

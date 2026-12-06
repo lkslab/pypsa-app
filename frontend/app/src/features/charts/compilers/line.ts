@@ -372,7 +372,7 @@ export function compileLine(
         "cross",
         undefined,
         undefined,
-        area ? nonZero : undefined,
+        area ? (point) => isSecondary(enc, point.seriesName ?? "") || nonZero(point) : undefined,
       ),
       ...(zoomed && {
         dataZoom: timeZoom(theme, stacked ? [0, 1] : [0], legend.height),

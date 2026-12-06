@@ -36,9 +36,9 @@ const MATPLOTLIB_SHORTHANDS: Record<string, string> = {
   b: "blue",
   g: "green",
   r: "red",
-  c: "cyan",
-  m: "magenta",
-  y: "yellow",
+  c: "#00bfbf",
+  m: "#bf00bf",
+  y: "#bfbf00",
   k: "black",
   w: "white",
 }

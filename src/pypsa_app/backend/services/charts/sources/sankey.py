@@ -7,6 +7,8 @@ its own node.
 
 from __future__ import annotations
 
+import re
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -19,7 +21,7 @@ from pypsa_app.backend.schemas.charts import (
     SankeyLink,
     SankeyNode,
 )
-from pypsa_app.backend.services.charts.aggregate import pair_frame
+from pypsa_app.backend.services.charts.aggregate import UNASSIGNED, pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.lint import sankey_lint
 from pypsa_app.backend.services.charts.notes import carrier_ref
@@ -39,8 +41,10 @@ _PASSIVE = ("Line", "Transformer")
 _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 # Relative floor under which a value is float noise, not a flow.
 _NOISE = 1e-9
-# The unit of the energy carriers when the buses name none or several.
-_ENERGY_UNIT = "MWh"
+# Unspecified units keep the conventional PyPSA energy basis. Electrical and
+# thermal MWh are on the same scale; explicit prefixes must be converted.
+_MWH_SCALE = {"": 1e-6, "k": 1e-3, "M": 1.0, "G": 1e3, "T": 1e6, "P": 1e9}
+_ENERGY = re.compile(r"([kMGTP]?)Wh(?:_(?:el|th))?")
 
 Row = tuple[str, str, float]
 NodeKey = tuple[str, str]
@@ -173,19 +177,73 @@ def sankey_data(
     return SankeyData(nodes=nodes, links=wire(kept), returns=wire(returns)), notes
 
 
-def _mass_bus_carriers(record: Path) -> dict[str, str]:
-    """The bus carriers whose buses are in tonnes, with their unit."""
+def _bus_metadata(record: Path) -> dict[str, tuple[str, str]]:
+    """Bus name to carrier and unit, preserving the unit of each individual bus."""
     with open_record(record) as reader:
-        if "unit" not in reader.static_columns("Bus"):
+        if "Bus" not in reader.components:
             return {}
-        rows = reader.static("Bus", ["carrier", "unit"]).drop_duplicates(
-            ["carrier", "unit"]
+        columns = [c for c in ("carrier", "unit") if c in reader.static_columns("Bus")]
+        buses = reader.static("Bus", columns).reindex(
+            columns=["name", "carrier", "unit"]
         )
     return {
-        str(carrier): str(unit).strip()
-        for carrier, unit in zip(rows["carrier"], rows["unit"], strict=True)
-        if isinstance(unit, str) and is_mass_unit(unit)
+        str(bus): (
+            carrier if isinstance(carrier, str) and carrier else UNASSIGNED,
+            unit.strip() if isinstance(unit, str) else "",
+        )
+        for bus, carrier, unit in buses.itertuples(index=False, name=None)
     }
+
+
+def _energy_basis(unit: str) -> tuple[float, str]:
+    """A multiplier and the resulting unit; unknown units keep their own basis."""
+    if not unit:
+        return 1.0, "MWh"
+    match = _ENERGY.fullmatch(unit)
+    return (_MWH_SCALE[match[1]], "MWh") if match else (1.0, unit)
+
+
+def _balance_rows(
+    definition: SankeyChart, bound: Bound
+) -> tuple[list[tuple[str, str, str, float]], str | None, dict[str, str], set[str]]:
+    records = list(bound.locals.values())
+    buses = _bus_metadata(records[0])
+    mass = {carrier: unit for carrier, unit in buses.values() if is_mass_unit(unit)}
+    focus = definition.query.bus_carrier
+    units: set[str] = set()
+    bus_carriers: set[str] = set()
+    rows: list[tuple[str, str, str, float]] = []
+    for kind, components in (
+        ("storage", _STORAGE),
+        ("link", _LINK),
+        ("passive", _PASSIVE),
+        *(("rest", (c,)) for c in _REST),
+    ):
+        frame, _ = pair_frame(
+            "energy_balance",
+            ("carrier", "bus"),
+            records,
+            list(bound.locals),
+            window=definition.query.window,
+            time_sum=True,
+            components=components,
+            allow_empty=True,
+        )
+        totals: dict[tuple[str, str], float] = defaultdict(float)
+        for carrier, bus, value in frame.itertuples(index=False, name=None):
+            bus_carrier, bus_unit = buses[bus]
+            if is_mass_unit(bus_unit):
+                continue
+            bus_carriers.add(bus_carrier)
+            if focus is not None and bus_carrier != focus:
+                continue
+            factor, unit = _energy_basis(bus_unit)
+            if value:
+                units.add(unit)
+            totals[carrier, bus_carrier] += float(value) * factor
+        rows.extend((kind, *key, value) for key, value in totals.items())
+    common_unit = next(iter(units)) if len(units) == 1 else None
+    return rows, common_unit, mass, bus_carriers
 
 
 def _edges(
@@ -230,51 +288,14 @@ class SankeySource:
 
     def render(self, definition: SankeyChart, bound: Bound) -> ChartPayload:
         """Compute the balance, build the edges and return them as the sankey."""
-        network_ids = list(bound.locals)
-        records = list(bound.locals.values())
         params = definition.query
-        mass = _mass_bus_carriers(records[0])
-        rows: list[tuple[str, str, str, float]] = []
-        unit: str | None = None
-        for kind, components in (
-            ("storage", _STORAGE),
-            ("link", _LINK),
-            ("passive", _PASSIVE),
-            *(("rest", (c,)) for c in _REST),
-        ):
-            frame, part_unit = pair_frame(
-                "energy_balance",
-                ("carrier", "bus_carrier"),
-                records,
-                network_ids,
-                window=params.window,
-                time_sum=True,
-                components=components,
-                allow_empty=True,
-            )
-            unit = unit or part_unit
-            rows.extend(
-                (kind, str(c), str(b), float(v))
-                for c, b, v in zip(
-                    frame["carrier"], frame["bus_carrier"], frame["value"], strict=True
-                )
-                if str(b) not in mass
-            )
+        rows, unit, mass, bus_carriers = _balance_rows(definition, bound)
         if not rows:
-            msg = "the network has no energy flow to draw"
+            if params.bus_carrier is not None:
+                msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
+            else:
+                msg = "the network has no energy flow to draw"
             raise UnprocessableError(msg)
-        # The engine names a unit only when every bus agrees on one; buses left
-        # without a unit, or split between MWh_el and MWh_th, are still energy.
-        unit = unit or _ENERGY_UNIT
-        bus_carriers = {b for _, _, b, _ in rows}
-        if params.bus_carrier is not None:
-            # focus before the noise floor, so the floor, the notes and the
-            # left-out total all describe the focused chart
-            focus = params.bus_carrier
-            rows = [r for r in rows if r[2] == focus]
-            if not rows:
-                msg = f"bus_carrier: no flow touches {focus!r}"
-                raise UnprocessableError(msg)
         edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
         notes: list[str] = []
         if mass:
@@ -318,7 +339,9 @@ class SankeySource:
             data=data,
             unit=unit,
             notes=[*notes, *loop_notes],
-            carriers=carrier_styles(records, {value for _, value in keys.values()}),
+            carriers=carrier_styles(
+                list(bound.locals.values()), {value for _, value in keys.values()}
+            ),
         )
 
     def title(self, definition: SankeyChart) -> str:
