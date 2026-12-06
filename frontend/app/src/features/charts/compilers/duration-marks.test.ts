@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { compileChart } from "./index"
 import { markGeometry } from "./duration-marks"
 import type { ReferenceLine } from "./types"
 import { renderFixtureSvg } from "../gallery/ssr"
 import { compileOptions, fixture, seriesOf } from "./test-fixtures"
+
+// Renders with the real library through the SVG/SSR renderer, which needs no canvas.
+vi.unmock("echarts")
 
 interface Line {
   yAxis: number

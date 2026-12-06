@@ -1,9 +1,12 @@
 import * as echarts from "echarts"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { chartTheme } from "@/lib/registry/chart-tokens"
 import { chartPalette } from "../palette"
 import { fixture } from "./test-fixtures"
 import { pipePoints, returnLanes, SANKEY_RETURNS_ID, sankeyReturnsHook } from "./sankey-returns"
+
+// Renders with the real library through the SVG/SSR renderer, which needs no canvas.
+vi.unmock("echarts")
 
 const box = { x: 40, y: 20, width: 600, height: 200 }
 const boxes = new Map([
