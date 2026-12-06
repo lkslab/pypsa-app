@@ -521,7 +521,7 @@ def test_a_network_with_clashing_names_settles_as_failed(env) -> None:
     assert "labels claimed by more than one category" in failed["error"]
 
 
-def test_a_custom_column_that_is_no_record_name_settles_as_failed(env) -> None:
+def test_a_custom_column_with_spaces_in_its_name_settles_as_ready(env) -> None:
     app, project, root = env
     n = tiny()
     n.add("Bus", "b1")
@@ -530,9 +530,23 @@ def test_a_custom_column_that_is_no_record_name_settles_as_failed(env) -> None:
     write_nc(n, root / "col.nc")
     client = TestClient(app)
 
+    settled(client, project.id, "col.record", "ready")
+
+
+def test_a_custom_column_that_is_no_record_name_settles_as_failed(env) -> None:
+    app, project, root = env
+    n = tiny()
+    n.add("Bus", "b1")
+    n.add("Link", "l", bus0="tiny0", bus1="b1")
+    # `a_b` is taken, so `a b` cannot be renamed to a record name.
+    n.links["a b"] = 1.0
+    n.links["a_b"] = 2.0
+    write_nc(n, root / "col.nc")
+    client = TestClient(app)
+
     failed = settled(client, project.id, "col.nc", "failed")
 
-    assert "energy to power ratio" in failed["error"]
+    assert "a b" in failed["error"]
 
 
 def test_an_old_layout_record_lists_stale_and_reconverts_to_a3(env) -> None:
