@@ -142,9 +142,9 @@
       }
     },
     {
-      // The scene converter reads the charts style modules directly: the charts barrel pulls in the
-      // compilers, which the scene must not depend on (src/test/structure/layers.test.ts).
-      "files": ["src/features/map/scene.ts"],
+      // The layer types read the charts style modules directly: the charts barrel pulls in the
+      // compilers, which the layers must not depend on (src/test/structure/layers.test.ts).
+      "files": ["src/features/map/layers/**"],
       "rules": {
         "eslint/no-restricted-imports": "off"
       }

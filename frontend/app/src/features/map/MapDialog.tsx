@@ -5,37 +5,60 @@ import { useIsDark } from "@/lib/theme"
 import type { MapPayload } from "@/features/charts"
 import { LayerPanel } from "./LayerPanel"
 import { MapStage } from "./MapStage"
+import { instanceOfDefinition } from "./layers/chart-query"
+import type { LayerInstance, LayerState } from "./layers/contract"
+import { LAYER_TYPES } from "./layers/registry"
+import { resolveLayers } from "./layers/resolve"
 import type { LayerRow } from "./model"
-import { mapLayer } from "./scene"
 
 const noop = () => {}
+const NO_SELECTION: ReadonlySet<string> = new Set()
 
 function MapBody({ payload, title }: { payload: MapPayload; title: string }) {
   const isDark = useIsDark()
-  const layer = useMemo(() => mapLayer(payload, isDark), [payload, isDark])
-  const [opacity, setOpacity] = useState(layer.defaultOpacity)
+  const [opacity, setOpacity] = useState<number | undefined>(undefined)
   const [panel, setPanel] = useState(true)
-  const file = "files" in payload.definition ? (payload.definition.files[0] ?? "") : ""
+  const instances = useMemo<LayerInstance[]>(
+    () => [{ ...instanceOfDefinition("dialog", payload.definition), visible: true, opacity }],
+    [payload, opacity],
+  )
+  const states = useMemo(
+    (): Record<string, LayerState<unknown>> => ({ dialog: { kind: "ready", data: payload } }),
+    [payload],
+  )
+  const { layers, groups, bounds } = useMemo(
+    () =>
+      resolveLayers(LAYER_TYPES, instances, states, {
+        isDark,
+        time: null,
+        selection: NO_SELECTION,
+        interaction: "pan",
+      }),
+    [instances, states, isDark],
+  )
   const rows = useMemo<LayerRow[]>(
-    () => [
-      {
-        entryId: "dialog",
+    () =>
+      layers.map((l) => ({
+        entryId: l.instance.id,
         title,
-        file,
+        file: l.instance.source.path,
         origin: payload.credit ?? "",
         hidden: false,
-        opacity,
-        legend: layer.legend,
+        opacity: l.opacity,
+        legend: l.built?.legend ?? null,
         stateText: null,
-        layer,
-      },
-    ],
-    [title, file, payload.credit, opacity, layer],
+        layer: l.built,
+        instance: l.instance,
+      })),
+    [layers, title, payload.credit],
   )
 
   return (
     <MapStage
       rows={rows}
+      layers={layers}
+      groups={groups}
+      bounds={bounds}
       viewport={null}
       onViewport={noop}
       panel={panel}

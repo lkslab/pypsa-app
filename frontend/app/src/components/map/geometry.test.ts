@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { boundsOf, lassoHits } from "./geometry"
+import { boundsOf, lassoHits, unionBounds } from "./geometry"
 import type { LngLat } from "./scene"
 
 const square = [
@@ -62,5 +62,20 @@ describe("boundsOf", () => {
 
   it("is null with no positions", () => {
     expect(boundsOf([])).toBeNull()
+  })
+})
+
+describe("unionBounds", () => {
+  it("spans every box", () => {
+    expect(
+      unionBounds([
+        { west: 0, south: 0, east: 5, north: 5 },
+        { west: -3, south: 2, east: 4, north: 9 },
+      ]),
+    ).toEqual({ west: -3, south: 0, east: 5, north: 9 })
+  })
+
+  it("is null with no boxes", () => {
+    expect(unionBounds([])).toBeNull()
   })
 })

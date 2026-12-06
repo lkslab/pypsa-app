@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { MapPayload } from "@/features/charts"
 import type { Board, BoardFigure, ChartRenderResponse } from "@/lib/api/types"
-import { buildRows, buildScene, hoverBlocks, type LayerRender } from "./model"
+import type { LayerState } from "./layers/contract"
+import { capacityMapType, geometryType, gridType, LAYER_TYPES } from "./layers/registry"
+import { resolveLayers, routeHover } from "./layers/resolve"
+import { boardInstances, buildRows } from "./model"
 
 const modules = import.meta.glob<ChartRenderResponse>("@/features/charts/gallery/fixtures/*.json", {
   eager: true,
@@ -40,23 +43,92 @@ const board = (figures: BoardFigure[]): Board => ({
   version: "v1",
 })
 
-const ready = (name: string): LayerRender => ({
+const ready = (name: string): LayerState<unknown> => ({
   kind: "ready",
-  payload: fixture(name) as unknown as MapPayload,
+  data: fixture(name) as unknown as MapPayload,
 })
 
 const figures = NAMES.map((n, i) =>
   figure(n, (["added", "asked", "adjusted"] as const)[i % 3], i === 0 ? "a wind map" : null),
 )
-const renders = Object.fromEntries(NAMES.map((n) => [`e-${n}`, ready(n)]))
-const rows = (off: string[] = [], alpha: Record<string, number> = {}, r = renders) =>
-  buildRows(board(figures), r, off, alpha, false)
+const states = Object.fromEntries(NAMES.map((n) => [`e-${n}`, ready(n)]))
+const ctx = {
+  isDark: false,
+  time: null,
+  selection: new Set<string>(),
+  interaction: "pan",
+} as const
+
+function resolve(
+  off: string[] = [],
+  alpha: Record<string, number> = {},
+  s: Record<string, LayerState<unknown>> = states,
+  fs = figures,
+) {
+  const b = board(fs)
+  const resolved = resolveLayers(LAYER_TYPES, boardInstances(b, off, alpha), s, ctx)
+  return { ...resolved, rows: buildRows(b, resolved.layers) }
+}
+const rows = (...args: Parameters<typeof resolve>) => resolve(...args).rows
+
+describe("boardInstances", () => {
+  it("lists instances bottom-first with visibility and opacity from the URL fields", () => {
+    const out = boardInstances(board(figures), ["e-geometry.points"], {
+      "e-grid.cells": 0.3,
+    })
+    expect(out.map((i) => i.id)).toEqual(NAMES.map((n) => `e-${n}`))
+    expect(out[0]).toMatchObject({
+      type: "grid",
+      source: { kind: "file", path: "cells.nc" },
+      visible: true,
+      opacity: 0.3,
+    })
+    expect(out.find((i) => i.id === "e-geometry.points")).toMatchObject({
+      visible: false,
+      opacity: undefined,
+    })
+  })
+})
+
+describe("boardInstances caching", () => {
+  it("keeps unchanged layers' scenes and skips type.build across opacity changes", () => {
+    const b = board(figures)
+    const spies = [gridType, geometryType, capacityMapType].map((t) => vi.spyOn(t, "build"))
+    try {
+      const first = resolveLayers(
+        LAYER_TYPES,
+        boardInstances(b, [], { "e-grid.cells": 0.3 }),
+        states,
+        ctx,
+      )
+      const built = spies.reduce((n, s) => n + s.mock.calls.length, 0)
+      expect(built).toBe(NAMES.length)
+      const second = resolveLayers(
+        LAYER_TYPES,
+        boardInstances(b, [], { "e-grid.cells": 0.5 }),
+        states,
+        ctx,
+      )
+      expect(spies.reduce((n, s) => n + s.mock.calls.length, 0)).toBe(built)
+      expect(second.groups[0]!.scene).not.toBe(first.groups[0]!.scene)
+      for (let i = 1; i < NAMES.length; i++)
+        expect(second.groups[i]!.scene).toBe(first.groups[i]!.scene)
+    } finally {
+      for (const s of spies) s.mockRestore()
+    }
+  })
+})
 
 describe("buildRows", () => {
+  it("throws when a board entry has no resolved layer", () => {
+    const b = board(figures)
+    expect(() => buildRows(b, [])).toThrow(/has no resolved layer/)
+  })
+
   it("lists rows top-first with title, file, origin, legend and default opacity", () => {
     const out = rows()
     expect(out.map((r) => r.entryId)).toEqual([...NAMES].reverse().map((n) => `e-${n}`))
-    const last = out[out.length - 1]
+    const last = out[out.length - 1]!
     expect(last).toMatchObject({
       title: "Title grid.cells",
       file: "cells.nc",
@@ -80,18 +152,23 @@ describe("buildRows", () => {
     expect(out.find((r) => r.entryId === "e-grid.cells")?.opacity).toBe(0.3)
   })
 
-  it("marks a hidden id and keeps it out of the scene", () => {
-    const out = rows(["e-geometry.choropleth"])
-    expect(out.find((r) => r.entryId === "e-geometry.choropleth")?.hidden).toBe(true)
-    const { scene } = buildScene(out)
-    expect(scene.shapes.some((s) => s.id.startsWith("e-geometry.choropleth|"))).toBe(false)
+  it("marks a hidden id, keeps its legend and leaves it out of the groups", () => {
+    const { rows: out, groups } = resolve(["e-geometry.choropleth"])
+    const row = out.find((r) => r.entryId === "e-geometry.choropleth")
+    expect(row?.hidden).toBe(true)
+    expect(row?.legend).not.toBeNull()
+    expect(row?.opacity).toBe(0.75)
+    expect(groups.map((g) => g.id)).not.toContain("e-geometry.choropleth")
   })
 
   it("gives a state render state text and no scene", () => {
-    const out = rows(
+    const { rows: out, groups } = resolve(
       [],
       {},
-      { ...renders, "e-grid.cells": { kind: "state", text: "x is missing" } },
+      {
+        ...states,
+        "e-grid.cells": { kind: "state", text: "x is missing" },
+      },
     )
     const row = out.find((r) => r.entryId === "e-grid.cells")
     expect(row).toMatchObject({
@@ -99,77 +176,63 @@ describe("buildRows", () => {
       legend: null,
       layer: null,
     })
-    expect(buildScene(out).scene.rasters.map((r) => r.id.split("|")[0])).toEqual([
-      "e-grid.cells.classes",
-    ])
+    expect(groups.map((g) => g.id)).not.toContain("e-grid.cells")
   })
 
   it("gives a pending render no legend and no state text", () => {
-    const out = rows([], {}, { ...renders, "e-grid.cells": { kind: "pending" } })
+    const out = rows([], {}, { ...states, "e-grid.cells": { kind: "pending" } })
     const row = out.find((r) => r.entryId === "e-grid.cells")
     expect(row).toMatchObject({ stateText: null, legend: null, layer: null })
   })
-})
 
-describe("buildScene", () => {
-  it("orders rasters and shapes bottom-to-top with prefixed ids and the union of bounds", () => {
-    const out = rows()
-    const { scene, bounds } = buildScene(out)
-    expect(scene.rasters.map((r) => r.id.split("|")[0])).toEqual([
-      "e-grid.cells",
-      "e-grid.cells.classes",
-    ])
-    expect(scene.rasters[0].alpha).toBe(0.8)
-    expect(scene.shapes.length).toBeGreaterThan(0)
-    const owners = [...new Set(scene.shapes.map((s) => s.id.split("|")[0]))]
-    expect(owners[0]).toBe("e-geometry.choropleth")
-    expect(owners).not.toContain("e-grid.cells")
-    const all = out.map((r) => r.layer!.bounds)
-    expect(bounds).toEqual({
-      west: Math.min(...all.map((b) => b.west)),
-      south: Math.min(...all.map((b) => b.south)),
-      east: Math.max(...all.map((b) => b.east)),
-      north: Math.max(...all.map((b) => b.north)),
-    })
-  })
-
-  it("has no bounds when nothing is visible", () => {
-    expect(buildScene(rows(NAMES.map((n) => `e-${n}`))).bounds).toBeNull()
+  it("keeps the panel order equal to the reversed group order after a reorder", () => {
+    const reordered = [figures[2]!, figures[0]!, figures[4]!, figures[1]!, figures[3]!]
+    const { rows: out, groups } = resolve([], {}, states, reordered)
+    expect(out.map((r) => r.entryId)).toEqual(groups.map((g) => g.id).reverse())
+    expect(groups[0]!.id).toBe(reordered[0]!.entry_id)
   })
 })
 
-describe("hoverBlocks", () => {
-  it("gives one block per hit layer in panel order and none for a miss", () => {
-    const out = rows()
+describe("bounds", () => {
+  it("has none when nothing is visible", () => {
+    expect(resolve(NAMES.map((n) => `e-${n}`)).bounds).toBeNull()
+  })
+})
+
+describe("routed hover", () => {
+  it("gives two blocks where two layers overlap, and none for a miss or an unknown layer", () => {
+    const { layers } = resolve()
     const cell = {
       kind: "cell",
-      id: "e-grid.cells|grid",
+      id: "grid",
+      layer: "e-grid.cells",
       column: 1,
       row: 1,
     } as const
-    const region = { kind: "shape", id: "e-geometry.choropleth|0" } as const
-    const blocks = hoverBlocks(out, [cell, region])
-    expect(blocks.map((b) => b.entryId)).toEqual(["e-geometry.choropleth", "e-grid.cells"])
-    expect(blocks[1]).toMatchObject({
-      title: "Title grid.cells",
-      file: "cells.nc",
-    })
-    expect(blocks[1].hover.kind).toBe("cell")
-    expect(blocks[0].hover.kind).toBe("feature")
-    expect(hoverBlocks(out, [{ kind: "shape", id: "e-geometry.choropleth|99999" }])).toEqual([])
-    expect(hoverBlocks(out, [{ kind: "shape", id: "nope|0" }])).toEqual([])
+    const region = {
+      kind: "shape",
+      id: "0",
+      layer: "e-geometry.choropleth",
+    } as const
+    const hits = routeHover(layers, [region, cell])
+    expect(hits.map((h) => h.id)).toEqual(["e-geometry.choropleth", "e-grid.cells"])
+    expect(hits[0]!.hover.kind).toBe("feature")
+    expect(hits[1]!.hover.kind).toBe("cell")
+    expect(routeHover(layers, [{ ...region, id: "99999" }])).toEqual([])
+    expect(routeHover(layers, [{ ...region, layer: "nope" }])).toEqual([])
   })
 })
 
 describe("capacity map layer", () => {
   const name = "capacity_map.capacity_map"
-  const out = buildRows(
-    board([figure(name, "added", null)]),
+  const b = board([figure(name, "added", null)])
+  const resolved = resolveLayers(
+    LAYER_TYPES,
+    boardInstances(b, [], {}),
     { [`e-${name}`]: ready(name) },
-    [],
-    {},
-    false,
+    ctx,
   )
+  const out = buildRows(b, resolved.layers)
 
   it("takes its file from the first network", () => {
     const def = fixture(name).definition
@@ -177,9 +240,8 @@ describe("capacity map layer", () => {
     expect(out[0]!.file).toBe("networks" in def ? def.networks[0] : undefined)
   })
 
-  it("prefixes point ids in buildScene", () => {
-    const { scene } = buildScene(out)
-    expect(scene.points.length).toBeGreaterThan(0)
-    expect(scene.points.every((p) => p.id.startsWith(`e-${name}|`))).toBe(true)
+  it("draws points in its own group", () => {
+    expect(resolved.groups.map((g) => g.id)).toEqual([`e-${name}`])
+    expect(resolved.groups[0]!.scene.points.length).toBeGreaterThan(0)
   })
 })

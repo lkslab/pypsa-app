@@ -3,7 +3,7 @@ import { Activity } from "react"
 import { act, fireEvent, render } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { MapCanvas, type MapCanvasHandle } from "./MapCanvas"
-import type { Scene, ScenePoint, Viewport } from "./scene"
+import type { Scene, ScenePoint, SceneGroup, Viewport } from "./scene"
 
 const fake = vi.hoisted(() => {
   const handlers = new Map<string, Set<() => void>>()
@@ -118,6 +118,21 @@ vi.mock("@deck.gl/mapbox", () => {
 
 vi.mock("./webgl", () => ({ webgl2Available: () => fake.webgl2 }))
 
+// jsdom has no ImageData; the raster layers only wrap the pixels in one.
+vi.stubGlobal(
+  "ImageData",
+  class {
+    data: Uint8ClampedArray
+    width: number
+    height: number
+    constructor(data: Uint8ClampedArray, width: number, height: number) {
+      this.data = data
+      this.width = width
+      this.height = height
+    }
+  },
+)
+
 const EMPTY: Scene = {
   points: [],
   lines: [],
@@ -142,32 +157,51 @@ const URLS = {
 }
 
 type Props = Parameters<typeof MapCanvas>[0]
+type Overrides = Partial<Omit<Props, "scene" | "groups">> & {
+  scene?: Scene
+  groups?: SceneGroup[]
+}
 
-function canvas(overrides: Partial<Props> = {}) {
+/** `scene` and `groups` are exclusive, so whichever the caller sets last replaces the other. */
+const merge = (base: Partial<Props>, next: Overrides): Props => {
+  const merged = { ...base, ...next } as Record<string, unknown>
+  if (next.groups) delete merged.scene
+  else if (next.scene) delete merged.groups
+  return merged as unknown as Props
+}
+
+const group = (id: string, pick: SceneGroup["pick"], scene: Partial<Scene> = {}): SceneGroup => ({
+  id,
+  pick,
+  scene: { ...EMPTY, ...scene },
+})
+
+const deckIds = (): string[] => (fake.overlayProps.layers as { id: string }[]).map((l) => l.id)
+
+function canvas(overrides: Overrides = {}) {
   const handlers = {
     onPick: vi.fn(),
     onHover: vi.fn(),
     onLasso: vi.fn(),
     onViewport: vi.fn(),
   }
-  const props: Props = {
+  const props: Partial<Props> = {
     scene: EMPTY,
     viewport: null,
     fitBounds: FIT,
     styleUrls: URLS,
-    mode: "pan",
+    mode: "pan" as const,
     ...handlers,
-    ...overrides,
   }
-  let current = props
+  let current = merge(props, overrides)
   const tree = (mode: "visible" | "hidden") => (
     <Activity mode={mode}>
       <MapCanvas {...current} />
     </Activity>
   )
   const view = render(tree("visible"))
-  const rerender = (next: Partial<Props>) => {
-    current = { ...current, ...next }
+  const rerender = (next: Overrides) => {
+    current = merge(current, next)
     view.rerender(tree("visible"))
   }
   /** Hide and show the pane, so the host builds a new map at maplibre's default camera. */
@@ -294,7 +328,32 @@ describe("MapCanvas picks", () => {
   })
 
   it("resolves a raster hover to a cell and a shapes hover to a shape", () => {
-    const { onHover } = canvas()
+    const { onHover } = canvas({
+      scene: {
+        ...EMPTY,
+        rasters: [
+          {
+            id: "r1",
+            bounds: FIT,
+            width: 4,
+            height: 4,
+            pixels: new Uint8ClampedArray(64),
+            alpha: 1,
+          },
+        ],
+        shapes: [
+          {
+            id: "7",
+            geometry: { type: "Polygon", coordinates: [] },
+            fill: null,
+            stroke: null,
+            widthPx: 1,
+            radiusPx: 1,
+            alpha: 1,
+          },
+        ],
+      },
+    })
     const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
     act(() =>
       onHoverProp({
@@ -370,7 +429,10 @@ describe("MapCanvas interleaving", () => {
     }[]
     expect(layers.length).toBeGreaterThan(0)
     for (const l of layers)
-      expect(l.props.parameters).toMatchObject({ depthCompare: "always", depthWriteEnabled: false })
+      expect(l.props.parameters).toMatchObject({
+        depthCompare: "always",
+        depthWriteEnabled: false,
+      })
   })
 
   it("leaves layers untouched when not interleaved", () => {
@@ -384,26 +446,146 @@ describe("MapCanvas interleaving", () => {
   })
 })
 
-describe("MapCanvas multiPick", () => {
-  const RASTER = {
-    layer: { id: "raster:r1" },
-    bitmap: { pixel: [2, 3] },
-    object: null,
-  }
-  const SHAPE = {
-    layer: { id: "shapes" },
-    object: { properties: { id: "7" } },
-  }
+describe("MapCanvas groups", () => {
+  const SQUARE = { type: "Polygon", coordinates: [] }
+  const shape = (id: string) => ({
+    id,
+    geometry: SQUARE,
+    fill: [1, 2, 3] as [number, number, number],
+    stroke: null,
+    widthPx: 1,
+    radiusPx: 1,
+    alpha: 1,
+  })
+  const raster = (id: string) => ({
+    id,
+    bounds: FIT,
+    width: 1,
+    height: 1,
+    pixels: new Uint8ClampedArray(4),
+    alpha: 1,
+  })
+  const hover = (info: unknown) =>
+    act(() => (fake.overlayProps.onHover as (info: unknown) => void)(info))
 
-  it("reports every pick under the cursor, topmost first", () => {
-    const { onHover } = canvas({ multiPick: true })
-    fake.multiPickResult = [RASTER, SHAPE, { layer: null }]
-    const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
-    act(() => onHoverProp({ ...SHAPE, x: 5, y: 6 }))
+  it("keeps the bare deck ids for the scene form", () => {
+    canvas({ scene: { ...EMPTY, rasters: [raster("r")], points: [POINT] } })
+    expect(deckIds()).toEqual(["raster:r", "shapes", "edges", "dots", "flows", "pies", "selected"])
+  })
+
+  it("separates groups whose primitives share an id", () => {
+    canvas({
+      groups: [
+        group("a", "top", { shapes: [shape("x")] }),
+        group("b", "top", { shapes: [shape("x")] }),
+      ],
+    })
+    const ids = deckIds()
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).toContain("a/shapes")
+    expect(ids).toContain("b/shapes")
+  })
+
+  it("draws a group listed later after one listed earlier, each group's kinds in order", () => {
+    canvas({
+      groups: [
+        group("shapes", "top", { shapes: [shape("s")] }),
+        group("img", "top", { rasters: [raster("r")] }),
+      ],
+    })
+    expect(deckIds()).toEqual([
+      "shapes/shapes",
+      "shapes/edges",
+      "shapes/dots",
+      "shapes/flows",
+      "shapes/pies",
+      "shapes/selected",
+      "img/raster:r",
+      "img/shapes",
+      "img/edges",
+      "img/dots",
+      "img/flows",
+      "img/pies",
+      "img/selected",
+    ])
+  })
+
+  it("returns a raster pick's bare id plus its group", () => {
+    const { onPick } = canvas({
+      groups: [group("img", "top", { rasters: [raster("r")] })],
+    })
+    act(() =>
+      (fake.overlayProps.onClick as (i: unknown, e: unknown) => void)(
+        {
+          layer: { id: "img/raster:r" },
+          bitmap: { pixel: [2, 3] },
+          object: null,
+          x: 1,
+          y: 2,
+        },
+        { srcEvent: { shiftKey: false } },
+      ),
+    )
+    expect(onPick).toHaveBeenCalledWith(
+      { kind: "cell", id: "r", column: 2, row: 3, layer: "img" },
+      { shift: false },
+    )
+  })
+
+  it("returns a shape pick's bare id plus its group", () => {
+    const { onPick } = canvas({
+      groups: [group("g", "top", { shapes: [shape("7")] })],
+    })
+    click({ properties: { id: "7" } }, "g/shapes")
+    expect(onPick).toHaveBeenCalledWith({ kind: "shape", id: "7", layer: "g" }, { shift: false })
+  })
+
+  it("does not resolve a layer id it did not build", () => {
+    const { onPick } = canvas({ groups: [group("g", "top")] })
+    click({ id: "p" }, "g/pies/extra")
+    expect(onPick).toHaveBeenCalledWith(null, { shift: false })
+  })
+
+  it("hovers a single pick when no group stacks", () => {
+    const { onHover } = canvas({
+      groups: [group("g", "top", { shapes: [shape("7")] })],
+    })
+    hover({
+      object: { properties: { id: "7" } },
+      layer: { id: "g/shapes" },
+      x: 1,
+      y: 2,
+    })
+    expect(fake.multiPickCalls).toEqual([])
+    const pick = { kind: "shape", id: "7", layer: "g" }
+    expect(onHover).toHaveBeenLastCalledWith({
+      pick,
+      picks: [pick],
+      x: 1,
+      y: 2,
+    })
+  })
+
+  it("stacks stack groups under the topmost pick, topmost first, and drops top groups below it", () => {
+    const { onHover } = canvas({
+      groups: [
+        group("under", "top", { shapes: [shape("u")] }),
+        group("mid", "stack", { shapes: [shape("m")] }),
+        group("low", "stack", { shapes: [shape("l")] }),
+        group("over", "top", { shapes: [shape("o")] }),
+      ],
+    })
+    const at = (g: string, id: string) => ({
+      layer: { id: `${g}/shapes` },
+      object: { properties: { id } },
+    })
+    fake.multiPickResult = [at("over", "o"), at("mid", "m"), at("under", "u"), at("low", "l")]
+    hover({ ...at("over", "o"), x: 5, y: 6 })
     expect(fake.multiPickCalls).toEqual([{ x: 5, y: 6, radius: 2 }])
     const picks = [
-      { kind: "cell", id: "r1", column: 2, row: 3 },
-      { kind: "shape", id: "7" },
+      { kind: "shape", id: "o", layer: "over" },
+      { kind: "shape", id: "m", layer: "mid" },
+      { kind: "shape", id: "l", layer: "low" },
     ]
     expect(onHover).toHaveBeenLastCalledWith({
       pick: picks[0],
@@ -412,22 +594,45 @@ describe("MapCanvas multiPick", () => {
       y: 6,
     })
     fake.multiPickResult = []
-    act(() => onHoverProp({ ...SHAPE, x: 5, y: 6 }))
+    hover({ ...at("over", "o"), x: 5, y: 6 })
     expect(onHover).toHaveBeenLastCalledWith(null)
   })
 
-  it("keeps single pick when off and still fills picks", () => {
-    const { onHover } = canvas()
-    const onHoverProp = fake.overlayProps.onHover as (info: unknown) => void
-    act(() => onHoverProp({ ...SHAPE, x: 1, y: 2 }))
-    expect(fake.multiPickCalls).toEqual([])
-    const pick = { kind: "shape", id: "7" }
-    expect(onHover).toHaveBeenLastCalledWith({
-      pick,
-      picks: [pick],
-      x: 1,
-      y: 2,
+  it("makes a none group's layers unpickable", () => {
+    canvas({
+      groups: [group("g", "none", { shapes: [shape("s")], points: [POINT] })],
     })
+    const layers = fake.overlayProps.layers as {
+      props: { pickable: boolean }
+    }[]
+    expect(layers.length).toBeGreaterThan(0)
+    for (const l of layers) expect(l.props.pickable).toBe(false)
+  })
+
+  it("throws on a duplicate group id and on one containing a slash", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(() => canvas({ groups: [group("a", "top"), group("a", "top")] })).toThrow(/duplicate/i)
+    expect(() => canvas({ groups: [group("a/b", "top")] })).toThrow(/\//)
+    quiet.mockRestore()
+  })
+
+  it("rejects an empty group id in the groups form", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(() => canvas({ groups: [group("", "top")] })).toThrow(/empty/i)
+    quiet.mockRestore()
+  })
+
+  it("rebuilds only the glyph layers on a zoom change and the base layers per changed group", () => {
+    const a = group("a", "top", { shapes: [shape("s")] })
+    const b = group("b", "top", { shapes: [shape("t")] })
+    const { rerender } = canvas({ groups: [a, b] })
+    const first = fake.overlayProps.layers as { id: string }[]
+    const byId = (layers: { id: string }[], id: string) => layers.find((l) => l.id === id)
+    const b2 = { ...b, scene: { ...b.scene, shapes: [shape("t")] } }
+    rerender({ groups: [a, b2] })
+    const second = fake.overlayProps.layers as { id: string }[]
+    expect(byId(second, "a/shapes")).toBe(byId(first, "a/shapes"))
+    expect(byId(second, "b/shapes")).not.toBe(byId(first, "b/shapes"))
   })
 })
 
@@ -493,7 +698,9 @@ describe("MapCanvas readiness", () => {
   it("is false again after the style reloads", () => {
     const { container, rerender } = canvas()
     act(() => fake.emit("idle"))
-    rerender({ styleUrls: { ...URLS, light: "https://tiles.test/other.json" } })
+    rerender({
+      styleUrls: { ...URLS, light: "https://tiles.test/other.json" },
+    })
     expect(idleOf(container)).toBe("false")
     act(() => fake.emit("idle"))
     expect(idleOf(container)).toBe("true")

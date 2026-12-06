@@ -47,7 +47,8 @@ adds the `echarts` patch on top; the app draws `compileChart`, the gallery check
 
 ECharts draws the inline figure and the map engine (`components/map`, deck.gl over maplibre) draws the map.
 Every geo kind has both: `grid`, `geometry` and `geo` each have a compiler (`compilers/grid.ts`,
-`geometry.ts`, `capacity-map.ts`) and a scene in `features/map/scene.ts` (`inputLayer`). Both read their value
+`geometry.ts`, `capacity-map.ts`) and a layer type under `features/map/layers/` (`LAYER_TYPES` in
+`registry.ts`). Both read their value
 scale, radii and colours from `features/charts/geo-style.ts`, which imports no renderer, so the figure and
 the map style a payload the same way.
 
@@ -97,7 +98,7 @@ and the fixtures in step. `make chart-gallery` rewrites the fixtures and renders
   `compileTable` or `compileForm`, a gallery case and the `DECLARED` entry in `gallery.test.ts`.
 - A new source: also the variant in the union and `CHART_VARIANTS`, a `SOURCE` module listed in `_BUILTIN`, and
   a data kind in `ChartData` when no existing shape fits.
-- A new geo kind: also its `inputLayer` branch in `features/map/scene.ts`.
+- A new geo kind: also its layer type under `features/map/layers/`, listed in `LAYER_TYPES` (`registry.ts`).
 
 ## Map-engine proof
 

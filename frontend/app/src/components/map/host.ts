@@ -43,8 +43,6 @@ export interface MapHost {
   view: MapView | null
   /** The first symbol layer of the loaded style when interleaved, else null. */
   beforeId: string | null
-  /** Whether hover reports every pick under the cursor, read once at creation. */
-  multiPick: boolean
   /** Every deck pick within 2px of the point, topmost first; empty without an overlay. */
   pickAll(x: number, y: number): PickingInfo[]
   /** False from a style or layer change until maplibre's next `idle`. */
@@ -68,7 +66,6 @@ export function useMapHost(args: {
   fitBounds: Bounds | null
   firstFit: boolean // off while the caller restores a viewport of its own
   interleaved?: boolean // read once at creation
-  multiPick?: boolean // read once at creation
 }): MapHost {
   const { style, mode, fitBounds, firstFit } = args
   const containerRef = useRef<HTMLDivElement>(null)
@@ -91,7 +88,6 @@ export function useMapHost(args: {
   const styleRef = useRef(style)
   styleRef.current = style
   const interleavedRef = useRef(args.interleaved ?? false)
-  const multiPickRef = useRef(args.multiPick ?? false)
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -300,7 +296,6 @@ export function useMapHost(args: {
     zoom,
     view,
     beforeId,
-    multiPick: multiPickRef.current,
     pickAll,
     idle,
     awaitIdle,

@@ -3,6 +3,8 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import {
   MapCanvas,
   type MapCanvasHandle,
+  type Bounds,
+  type SceneGroup,
   type SceneHover,
   type MapCanvasProps,
   type Viewport,
@@ -10,7 +12,9 @@ import {
 import { useVersion } from "@/lib/api/queries"
 import { LayersHover } from "./LayersHover"
 import { LayersPalette } from "./LayersPalette"
-import { buildScene, hoverBlocks, type LayerRow } from "./model"
+import type { ResolvedLayer } from "./layers/resolve"
+import { routeHover } from "./layers/resolve"
+import type { HoverBlock, LayerRow } from "./model"
 
 /** Tailwind `@3xl` container breakpoint, below which the panel collapses to an overlay. */
 const NARROW_PX = 768
@@ -35,6 +39,9 @@ function useNarrow(ref: { current: HTMLElement | null }) {
 /** Fills its nearest positioned ancestor. */
 export function MapStage({
   rows,
+  layers,
+  groups,
+  bounds,
   viewport,
   onViewport,
   onPick = noop,
@@ -44,6 +51,11 @@ export function MapStage({
   empty,
 }: {
   rows: LayerRow[]
+  /** The resolved layers behind `rows`, for routing hover. */
+  layers: ResolvedLayer[]
+  groups: SceneGroup[]
+  /** The union of the visible layers' bounds, what Fit and the first view cover. */
+  bounds: Bounds | null
   viewport: Viewport | null
   onViewport(viewport: Viewport): void
   onPick?: MapCanvasProps["onPick"]
@@ -63,7 +75,6 @@ export function MapStage({
   const [sheet, setSheet] = useState(false)
   const shown = narrow ? sheet : panel
   const setShown = narrow ? setSheet : onPanel
-  const { scene, bounds } = useMemo(() => buildScene(rows), [rows])
   const styleUrls = useMemo(
     () => ({
       light: version?.map_style_url || null,
@@ -71,17 +82,22 @@ export function MapStage({
     }),
     [version?.map_style_url, version?.map_style_url_dark],
   )
-  const blocks = hover ? hoverBlocks(rows, hover.picks) : []
+  const blocks: HoverBlock[] = hover
+    ? routeHover(layers, hover.picks).flatMap(({ id, hover: h }) => {
+        const row = rows.find((r) => r.entryId === id)
+        if (!row) throw new Error(`hover routed to unknown layer ${id}`)
+        return [{ entryId: id, title: row.title, file: row.file, hover: h }]
+      })
+    : []
 
   return (
     <div ref={frame} className="isolate absolute inset-0 overflow-hidden">
       <MapCanvas
         interleaved
-        multiPick
         mode="pan"
         viewport={viewport}
         fitBounds={bounds}
-        scene={scene}
+        groups={groups}
         styleUrls={styleUrls}
         onPick={onPick}
         onLasso={noop}

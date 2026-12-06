@@ -86,16 +86,16 @@ describe("MapDialog row", () => {
   it("hands the engine the one layer with the stage's interleaved multi-pick scene", () => {
     open(payloadOf("grid.cells"))
     expect(canvas.props!.interleaved).toBe(true)
-    expect(canvas.props!.multiPick).toBe(true)
+    expect(canvas.props!.groups![0]!.pick).toBe("stack")
     expect(canvas.props!.viewport).toBeNull()
-    expect(canvas.props!.scene.rasters).toHaveLength(1)
+    expect(canvas.props!.groups![0]!.scene.rasters).toHaveLength(1)
   })
 })
 
 describe("MapDialog hover and palette", () => {
   it("shows the layer's block at the cursor over a grid", () => {
     open(payloadOf("grid.cells"))
-    hover([{ kind: "cell", id: "dialog|grid", column: 0, row: 0 }])
+    hover([{ kind: "cell", id: "grid", layer: "dialog", column: 0, row: 0 }])
     const card = screen.getByTestId("map-hover")
     expect(card).toHaveTextContent("Capacity map")
     expect(card).toHaveTextContent("6.50°E, 52.50°N")
@@ -105,7 +105,7 @@ describe("MapDialog hover and palette", () => {
 
   it("shows a feature hover over points", () => {
     open(payloadOf("geometry.points"))
-    hover([{ kind: "shape", id: "dialog|0" }])
+    hover([{ kind: "shape", id: "0", layer: "dialog" }])
     const card = screen.getByTestId("map-hover")
     expect(card).toHaveTextContent("Alder")
     expect(card).toHaveTextContent("MW")
@@ -124,10 +124,12 @@ describe("MapDialog hover and palette", () => {
   it("feeds the slider's opacity back into the scene", async () => {
     open(payloadOf("grid.cells"))
     const slider = screen.getByRole("slider")
-    const before = JSON.stringify(canvas.props!.scene.rasters.map((r) => r.alpha))
+    const before = JSON.stringify(canvas.props!.groups![0]!.scene.rasters.map((r) => r.alpha))
     slider.focus()
     await userEvent.keyboard("{ArrowLeft}")
-    expect(JSON.stringify(canvas.props!.scene.rasters.map((r) => r.alpha))).not.toBe(before)
+    expect(JSON.stringify(canvas.props!.groups![0]!.scene.rasters.map((r) => r.alpha))).not.toBe(
+      before,
+    )
   })
 })
 

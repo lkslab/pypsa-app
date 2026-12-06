@@ -16,8 +16,17 @@ import { cn } from "@/lib/utils"
 import { useIsDark } from "@/lib/theme"
 import { useBasemapStyle, type StyleUrls } from "./basemap"
 import { useMapHost } from "./host"
-import { RASTER_LAYER_PREFIX, SHAPES_LAYER_ID, buildBaseLayers, buildGlyphLayers } from "./layers"
-import type { Bounds, LngLat, Scene, SceneHover, ScenePick, Viewport } from "./scene"
+import { buildBaseLayers, buildGlyphLayers, type BuiltLayers, type LayerTarget } from "./layers"
+import type {
+  Bounds,
+  LngLat,
+  PickMode,
+  Scene,
+  SceneGroup,
+  SceneHover,
+  ScenePick,
+  Viewport,
+} from "./scene"
 
 type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
 type HoverHandler = NonNullable<MapboxOverlayProps["onHover"]>
@@ -28,8 +37,7 @@ export interface MapCanvasHandle {
   flyTo(center: LngLat, zoom?: number): void
 }
 
-export interface MapCanvasProps {
-  scene: Scene
+interface SharedProps {
   /** The caller's camera; null means none yet, so the first fit frames `fitBounds`. */
   viewport: Viewport | null
   fitBounds: Bounds | null
@@ -43,41 +51,72 @@ export interface MapCanvasProps {
   onViewport(viewport: Viewport, bounds: Bounds): void
   /** Draw the layers inside the basemap, under its labels. Read once when the map is created. */
   interleaved?: boolean
-  /** Reports every pick under the cursor on hover, read once at creation. */
-  multiPick?: boolean
   handleRef?: Ref<MapCanvasHandle>
   className?: string
   children?: ReactNode
 }
 
-const LINE_LAYERS = new Set(["edges", "flows"])
-const POINT_LAYERS = new Set(["dots", "pies"])
+/**
+ * `groups` is the bottom-to-top layer list, `scene` the single-group form with id `""` and bare deck ids.
+ */
+export type MapCanvasProps = SharedProps &
+  ({ groups: SceneGroup[]; scene?: never } | { scene: Scene; groups?: never })
 
 /** The scene id a deck pick carries, typed by the layer it came from. */
-function pickOf(info: PickingInfo): ScenePick | null {
+function pickOf(info: PickingInfo, index: ReadonlyMap<string, LayerTarget>): ScenePick | null {
   // deck already reports the outermost layer here.
-  const layer = info.layer?.id
-  if (!layer) return null
-  if (layer.startsWith(RASTER_LAYER_PREFIX)) {
-    const pixel = (info as { bitmap?: { pixel?: number[] } | null }).bitmap?.pixel
-    if (!pixel) return null
-    return {
-      kind: "cell",
-      id: layer.slice(RASTER_LAYER_PREFIX.length),
-      column: pixel[0],
-      row: pixel[1],
+  const target = info.layer ? index.get(info.layer.id) : undefined
+  if (!target) return null
+  const layer = target.group === "" ? {} : { layer: target.group }
+  switch (target.kind) {
+    case "raster": {
+      const pixel = (info as { bitmap?: { pixel?: number[] } | null }).bitmap?.pixel
+      if (!pixel || target.rasterId === undefined) return null
+      return {
+        kind: "cell",
+        id: target.rasterId,
+        column: pixel[0],
+        row: pixel[1],
+        ...layer,
+      }
     }
+    case "shapes": {
+      const shapeId = (info.object as { properties?: { id?: unknown } } | null | undefined)
+        ?.properties?.id
+      return typeof shapeId === "string" ? { kind: "shape", id: shapeId, ...layer } : null
+    }
+    case "edges":
+    case "flows":
+    case "dots":
+    case "pies": {
+      const id = (info.object as { id?: unknown } | null | undefined)?.id
+      if (typeof id !== "string") return null
+      return {
+        kind: target.kind === "edges" || target.kind === "flows" ? "line" : "point",
+        id,
+        ...layer,
+      }
+    }
+    default:
+      return null
   }
-  if (layer === SHAPES_LAYER_ID) {
-    const shapeId = (info.object as { properties?: { id?: unknown } } | null | undefined)
-      ?.properties?.id
-    return typeof shapeId === "string" ? { kind: "shape", id: shapeId } : null
+}
+
+/** The topmost pick, then each later pick from a `"stack"` group. */
+function stackPicks(picks: ScenePick[], modes: ReadonlyMap<string, PickMode>): ScenePick[] {
+  const [top, ...rest] = picks
+  if (!top) return []
+  return [top, ...rest.filter((p) => modes.get(p.layer ?? "") === "stack")]
+}
+
+function checkGroups(groups: readonly SceneGroup[], allowEmpty: boolean): void {
+  const seen = new Set<string>()
+  for (const g of groups) {
+    if (g.id === "" && !allowEmpty) throw new Error("Map group id must not be empty")
+    if (g.id.includes("/")) throw new Error(`Map group id "${g.id}" must not contain "/"`)
+    if (seen.has(g.id)) throw new Error(`Duplicate map group id "${g.id}"`)
+    seen.add(g.id)
   }
-  const id = (info.object as { id?: unknown } | null | undefined)?.id
-  if (typeof id !== "string") return null
-  if (LINE_LAYERS.has(layer)) return { kind: "line", id }
-  if (POINT_LAYERS.has(layer)) return { kind: "point", id }
-  return null
 }
 
 const sameViewport = (a: Viewport, b: Viewport | null): boolean =>
@@ -93,6 +132,7 @@ function useLatest<T>(value: T): { readonly current: T } {
 export function MapCanvas(props: MapCanvasProps) {
   const {
     scene,
+    groups: groupsProp,
     viewport,
     fitBounds,
     styleUrls,
@@ -102,7 +142,6 @@ export function MapCanvas(props: MapCanvasProps) {
     onLasso,
     onViewport,
     interleaved,
-    multiPick,
     handleRef,
     className,
     children,
@@ -115,7 +154,6 @@ export function MapCanvas(props: MapCanvasProps) {
     fitBounds,
     firstFit: viewport === null,
     interleaved,
-    multiPick,
   })
   const latest = useLatest({ onLasso, onViewport })
 
@@ -124,50 +162,86 @@ export function MapCanvas(props: MapCanvasProps) {
     host.flyTo,
   ])
 
-  // Glyphs are drawn in degrees from pixel sizes, so they also follow zoom and the theme foreground.
-  // host.generation is read only as a rebuild key, so a new map instance gets fresh layers.
+  const groups = useMemo<SceneGroup[]>(() => {
+    const list = groupsProp ?? [{ id: "", scene: scene!, pick: "top" as const }]
+    checkGroups(list, groupsProp === undefined)
+    return list
+  }, [groupsProp, scene])
+  const modes = useMemo(() => new Map(groups.map((g) => [g.id, g.pick])), [groups])
+  const stacking = groups.some((g) => g.pick === "stack")
+
+  // Cached per group by scene identity and host.generation, so a new map instance rebuilds.
   const generation = host.generation
-  const baseLayers = useMemo(() => {
+  const baseCache = useRef<{
+    generation: number
+    byGroup: Map<string, { scene: Scene; pickable: boolean; built: BuiltLayers }>
+  }>({ generation, byGroup: new Map() })
+  const bases = useMemo(() => {
+    if (baseCache.current.generation !== generation)
+      baseCache.current = { generation, byGroup: new Map() }
+    const byGroup = new Map<string, { scene: Scene; pickable: boolean; built: BuiltLayers }>()
+    const built = groups.map((g) => {
+      const pickable = g.pick !== "none"
+      let entry = baseCache.current.byGroup.get(g.id)
+      if (!entry || entry.scene !== g.scene || entry.pickable !== pickable)
+        entry = {
+          scene: g.scene,
+          pickable,
+          built: buildBaseLayers(g.scene, g.id, pickable),
+        }
+      byGroup.set(g.id, entry)
+      return entry.built
+    })
+    baseCache.current.byGroup = byGroup
+    return built
+  }, [groups, generation])
+  // Glyph sizes are pixels converted to degrees, so they depend on zoom and theme.
+  const glyphs = useMemo(() => {
     void generation
-    return buildBaseLayers(scene)
-  }, [scene, generation])
-  const glyphLayers = useMemo(() => {
-    void generation
-    return buildGlyphLayers(scene, host.zoom, isDark ? "dark" : "light")
-  }, [scene, host.zoom, isDark, generation])
+    return groups.map((g) =>
+      buildGlyphLayers(g.scene, host.zoom, isDark ? "dark" : "light", g.id, g.pick !== "none"),
+    )
+  }, [groups, host.zoom, isDark, generation])
+  const index = useMemo(() => {
+    const merged = new Map<string, LayerTarget>()
+    for (const { index: i } of [...bases, ...glyphs]) for (const [k, v] of i) merged.set(k, v)
+    return merged
+  }, [bases, glyphs])
   const beforeId = host.beforeId
   const layers = useMemo(() => {
-    const all = [...baseLayers, ...glyphLayers]
+    const all = groups.flatMap((_, i) => [...bases[i]!.layers, ...glyphs[i]!.layers])
     if (!interleaved) return all
     // Interleaved layers share maplibre's depth buffer, which would cut flat 2D layers through with the basemap's
     // roads and labels; draw them in list order instead. `beforeId` is read by deck's maplibre integration but missing from deck's layer prop types.
-    const flat = { parameters: { depthCompare: "always", depthWriteEnabled: false } }
+    const flat = {
+      parameters: { depthCompare: "always", depthWriteEnabled: false },
+    }
     return all.map((l) =>
       l.clone({ ...flat, ...(beforeId ? { beforeId } : {}) } as Parameters<typeof l.clone>[0]),
     )
-  }, [baseLayers, glyphLayers, interleaved, beforeId])
+  }, [groups, bases, glyphs, interleaved, beforeId])
 
   const onClick = useCallback<ClickHandler>(
     (info, event) => {
       const shift = (event.srcEvent as MouseEvent | undefined)?.shiftKey ?? false
-      onPick(pickOf(info), { shift })
+      onPick(pickOf(info, index), { shift })
     },
-    [onPick],
+    [onPick, index],
   )
-  const { multiPick: multiPickOn, pickAll, awaitIdle } = host
+  const { pickAll, awaitIdle } = host
   const onDeckHover = useCallback<HoverHandler>(
     (info) => {
-      if (multiPickOn) {
-        const picks = pickAll(info.x, info.y)
-          .map(pickOf)
-          .filter((p): p is ScenePick => p !== null)
-        onHover(picks.length ? { pick: picks[0], picks, x: info.x, y: info.y } : null)
-        return
-      }
-      const pick = pickOf(info)
-      onHover(pick ? { pick, picks: [pick], x: info.x, y: info.y } : null)
+      const picks = stacking
+        ? stackPicks(
+            pickAll(info.x, info.y)
+              .map((i) => pickOf(i, index))
+              .filter((p): p is ScenePick => p !== null),
+            modes,
+          )
+        : [pickOf(info, index)].filter((p): p is ScenePick => p !== null)
+      onHover(picks.length ? { pick: picks[0]!, picks, x: info.x, y: info.y } : null)
     },
-    [onHover, multiPickOn, pickAll],
+    [onHover, stacking, pickAll, index, modes],
   )
 
   useEffect(() => {
