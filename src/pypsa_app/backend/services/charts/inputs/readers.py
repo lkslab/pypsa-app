@@ -71,14 +71,21 @@ def open_dataset(path: Path) -> Iterator[xr.Dataset]:
 
 @contextmanager
 def open_raster(path: Path) -> Iterator[rasterio.DatasetReader]:
-    """The GeoTIFF at `path`, open for the block."""
-    try:
-        src = rasterio.open(path)
-    except rasterio.errors.RasterioIOError as exc:
-        msg = f"{path.name} could not be read as a GeoTIFF file: {exc}"
-        raise UnprocessableError(msg) from exc
-    with src:
-        yield src
+    """The GeoTIFF at `path`, open for the block.
+
+    The driver is pinned to GTiff so a file cannot pull in other files, as a VRT
+    saved under a .tif name would. Sibling files (.ovr, .msk, .aux.xml) are
+    hidden from GDAL for the whole block, as a sidecar overview opens with any
+    driver and is read on every decimated read.
+    """
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+        try:
+            src = rasterio.open(path, driver="GTiff")
+        except rasterio.errors.RasterioIOError as exc:
+            msg = f"{path.name} could not be read as a GeoTIFF file: {exc}"
+            raise UnprocessableError(msg) from exc
+        with src:
+            yield src
 
 
 # ETRS89-LAEA's origin, which a code-less copy of it still carries.
@@ -183,7 +190,11 @@ def read_vector(
     lat: str | None = None,
     wkt: str | None = None,
 ) -> gpd.GeoDataFrame:
-    """Features of a GeoJSON or CSV file in EPSG:4326."""
+    """Features of a GeoJSON or CSV file in EPSG:4326.
+
+    The GeoJSON driver is pinned so a file cannot pull in other files, as an OGR
+    VRT saved under a .geojson name would.
+    """
     if path.suffix.lower() == ".csv":
         frame = read_frame(path)
         try:
@@ -195,7 +206,7 @@ def read_vector(
             raise UnprocessableError(msg) from exc
         return gpd.GeoDataFrame(frame, geometry=geometry, crs="EPSG:4326")
     try:
-        features = gpd.read_file(path)
+        features = gpd.read_file(f"GeoJSON:{path}")
     except Exception as exc:
         msg = f"{path.name} could not be read as a vector file: {exc}"
         raise UnprocessableError(msg) from exc
