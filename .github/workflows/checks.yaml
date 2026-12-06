@@ -442,6 +442,19 @@ jobs:
       with:
         fetch-depth: 0   # Needed for setuptools_scm
 
+    # A push run waits for integration, so an older run can finish after a newer one.
+    # Only the current tip moves `main`; every run still pushes its short-SHA tag.
+    - name: Check this commit is still the tip of main
+      id: tip
+      run: |
+        tip=$(git ls-remote origin refs/heads/main | cut -f1)
+        if [ "$tip" = "$GITHUB_SHA" ]; then
+          echo "latest=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "latest=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::A newer commit was pushed to main, so the main tag stays where it is."
+        fi
+
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
@@ -470,7 +483,7 @@ jobs:
       with:
         images: ghcr.io/${{ steps.owner.outputs.owner }}/pypsa-app
         tags: |
-          type=raw,value=main
+          type=raw,value=main,enable=${{ steps.tip.outputs.latest == 'true' }}
           type=sha,prefix=
 
     - name: Extract metadata for the guest image
@@ -479,7 +492,7 @@ jobs:
       with:
         images: ghcr.io/${{ steps.owner.outputs.owner }}/pypsa-app-vm
         tags: |
-          type=raw,value=main
+          type=raw,value=main,enable=${{ steps.tip.outputs.latest == 'true' }}
           type=sha,prefix=
 
     - name: Extract metadata for the testbench image
@@ -488,7 +501,7 @@ jobs:
       with:
         images: ghcr.io/${{ steps.owner.outputs.owner }}/pypsa-app-testbench
         tags: |
-          type=raw,value=main
+          type=raw,value=main,enable=${{ steps.tip.outputs.latest == 'true' }}
           type=sha,prefix=
 
     - name: Build and push Docker image
@@ -504,7 +517,8 @@ jobs:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP=${{ steps.scm.outputs.version }}
         cache-from: type=gha,scope=backend
         cache-to: type=gha,mode=max,scope=backend
-        provenance: false
+        provenance: mode=max
+        sbom: true
 
     - name: Build and push guest image
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -517,7 +531,8 @@ jobs:
         labels: ${{ steps.meta-guest.outputs.labels }}
         cache-from: type=gha,scope=guest
         cache-to: type=gha,mode=max,scope=guest
-        provenance: false
+        provenance: mode=max
+        sbom: true
 
     # tools/testbench is its own build context (the root .dockerignore excludes tools/).
     - name: Build and push testbench image
@@ -529,4 +544,5 @@ jobs:
         labels: ${{ steps.meta-testbench.outputs.labels }}
         cache-from: type=gha,scope=testbench
         cache-to: type=gha,mode=max,scope=testbench
-        provenance: false
+        provenance: mode=max
+        sbom: true
