@@ -15461,7 +15461,7 @@
   },
   "/api/v1/auth/setup": {
    "post": {
-    "description": "Create the first admin while no login-capable user exists. 409 afterwards.\n\nThe password-less system row from local mode does not count, so a reused\ndatabase still reaches setup.",
+    "description": "Create the first admin while no login-capable user exists. 409 afterwards.\n\nThe password-less system row from local mode does not count, so a reused\ndatabase still reaches setup. A federated admin does count.",
     "operationId": "setup_api_v1_auth_setup_post",
     "requestBody": {
      "content": {

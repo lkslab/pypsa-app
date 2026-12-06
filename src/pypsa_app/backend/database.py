@@ -165,6 +165,7 @@ class SweepLock(enum.IntEnum):
     REAPER = 0x7079_7073_0000_0001
     RECONCILE = 0x7079_7073_0000_0002
     MONITORS = 0x7079_7073_0000_0003
+    SETUP = 0x7079_7073_0000_0004
 
 
 def try_advisory_xact_lock(db: Session, key: SweepLock) -> bool:
@@ -176,3 +177,10 @@ def try_advisory_xact_lock(db: Session, key: SweepLock) -> bool:
             text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": int(key)}
         ).scalar_one()
     )
+
+
+def advisory_xact_lock(db: Session, key: SweepLock) -> None:
+    """Wait for a transaction advisory lock. A no-op on SQLite."""
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(key)})

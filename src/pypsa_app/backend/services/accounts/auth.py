@@ -9,13 +9,14 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
+from pypsa_app.backend.database import SweepLock, advisory_xact_lock, begin_write
 from pypsa_app.backend.errors import (
     ConflictError,
     ErrorCode,
     ForbiddenError,
     UnauthenticatedError,
 )
-from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.settings import settings
 
@@ -55,14 +56,22 @@ _INVALID_CREDENTIALS = "Invalid credentials"
 
 
 def login_capable_user_exists(db: Session) -> bool:
-    """Whether any user can actually sign in.
+    """Whether a user with a password, or an admin linked to an OIDC identity, exists.
 
-    The implicit system user seeded by local mode carries no password hash and
-    must not count, or a database that once ran local mode would suppress the
-    first-run setup page forever.
+    The implicit system user seeded by local mode has neither and must not count,
+    or a database that once ran local mode would suppress the first-run setup page
+    forever. Federated members do not count either, since a first admin is still
+    needed to approve them.
     """
+    federated_admin = (User.role == UserRole.ADMIN) & User.id.in_(
+        select(FederatedIdentity.user_id)
+    )
     return (
-        db.scalar(select(User.id).where(User.password_hash.is_not(None)).limit(1))
+        db.scalar(
+            select(User.id)
+            .where(or_(User.password_hash.is_not(None), federated_admin))
+            .limit(1)
+        )
         is not None
     )
 
@@ -71,11 +80,13 @@ def setup(db: Session, body: SetupRequest) -> User:
     """Create the first admin while no login-capable user exists. 409 afterwards.
 
     The password-less system row from local mode does not count, so a reused
-    database still reaches setup.
+    database still reaches setup. A federated admin does count. ``db`` must have
+    no transaction begun, setup takes the write lock up front.
     """
-    # Recheck inside the request's transaction. The unique constraints below are
-    # the backstop against a concurrent same-username setup; two racing setups
-    # with different usernames are left to the login rate limit.
+    # Serialize setups: a racing request waits here, then sees the first admin.
+    # The unique constraints below stay as the backstop.
+    begin_write(db)
+    advisory_xact_lock(db, SweepLock.SETUP)
     if login_capable_user_exists(db):
         msg = "Setup has already been completed"
         raise ConflictError(msg)
