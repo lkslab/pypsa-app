@@ -115,8 +115,8 @@ def _conform_custom_columns(n: pypsa.Network) -> None:
     """Join the words of a custom static column's name with `_` where datarecord would
     refuse the name, as it does a link column called `energy to power ratio`.
 
-    A name that still breaks the rule, or that another column holds, is left for
-    datarecord to refuse.
+    A name that still breaks the rule, or that another column or a component
+    attribute holds, is left for datarecord to refuse.
     """
     for c in n.components:
         renames: dict[str, str] = {}
@@ -124,7 +124,12 @@ def _conform_custom_columns(n: pypsa.Network) -> None:
             if column in c.defaults.index or _SCHEMA_NAME.fullmatch(str(column)):
                 continue
             name = _NAME_BREAK.sub("_", str(column)).strip("_")
-            taken = name in c.static.columns or name in renames.values()
+            # An attribute that is only a series has no static column.
+            taken = (
+                name in c.static.columns
+                or name in c.defaults.index
+                or name in renames.values()
+            )
             if _SCHEMA_NAME.fullmatch(name) and not taken:
                 renames[column] = name
         if renames:

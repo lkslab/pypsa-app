@@ -185,3 +185,15 @@ def test_write_leaves_a_custom_column_whose_joined_name_is_taken(
     n.links["a_b"] = 2.0
     with pytest.raises(UnprocessableError, match="is not a name"):
         write_network_record(n, tmp_path / "out.record")
+
+
+def test_write_leaves_a_custom_column_whose_joined_name_is_an_attribute(
+    tmp_path: Path,
+) -> None:
+    # A bus has `p` as a series only, so no static column shows the name is held.
+    n = _network("net")
+    n.buses["p "] = 7.0
+    assert "p" not in n.buses.columns
+    with pytest.raises(UnprocessableError, match="is not a name"):
+        write_network_record(n, tmp_path / "out.record")
+    assert "p " in n.buses.columns
