@@ -164,7 +164,8 @@ def test_a_missing_part_falls_back_like_a_corrupted_one(
 ) -> None:
     parts = [b"aaaa", b"bbbb", b"cc"]
     digest = put_chunked(bucket, parts)
-    bucket.delete(hashlib.sha256(parts[1]).hexdigest())
+    chunk = hashlib.sha256(parts[1]).hexdigest()
+    bucket._client.delete_object(Bucket=NAME, Key=f"objects/{chunk}")
     got = tiered.begin(digest)
     assert isinstance(got, Fill)
     got.close()

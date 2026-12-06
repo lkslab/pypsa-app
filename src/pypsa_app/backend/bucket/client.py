@@ -210,9 +210,6 @@ class Bucket:
         checksum = base64.b64encode(bytes.fromhex(digest)).decode()
         return self._presign("put_object", digest, ChecksumSHA256=checksum)
 
-    def delete(self, digest: str) -> None:
-        self._client.delete_object(Bucket=self.name, Key=_key(digest))
-
     def download(self, digest: str, dest: Path) -> None:
         """Write the blob to `dest`, reassembling a chunked one."""
         if self.head(digest) is not None:
