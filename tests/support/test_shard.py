@@ -26,8 +26,14 @@ _MODULES = {
         + "".join(f"def test_other_{i}(): pass\n" for i in range(4))
         + "@pytest.mark.parametrize('a', 'xyz')\ndef test_letters(a): pass\n"
     ),
+    "test_gamma": "import pytest\n"
+    + "".join(
+        f"@pytest.mark.xdist_group('shared')\ndef test_grouped_{i}(): pass\n"
+        for i in range(6)
+    ),
 }
-_TOTAL = 8 + 6 + 4 + 3
+_GROUPED = 6
+_TOTAL = 8 + 6 + 4 + 3 + _GROUPED
 
 
 @pytest.fixture
@@ -61,6 +67,17 @@ def test_shards_partition_the_suite(suite, n: int) -> None:
         assert result.ret == 0
         seen += _ids(result)
     assert sorted(seen) == sorted(everything)
+
+
+def test_an_xdist_group_lands_in_one_shard(suite) -> None:
+    holders = [
+        i
+        for i in range(1, 5)
+        if any("test_grouped_" in x for x in _ids(suite(f"{i}/4")))
+    ]
+    assert len(holders) == 1
+    grouped = [x for x in _ids(suite(f"{holders[0]}/4")) if "test_grouped_" in x]
+    assert len(grouped) == _GROUPED
 
 
 def test_unset_variable_selects_everything(suite) -> None:

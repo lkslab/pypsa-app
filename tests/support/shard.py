@@ -1,6 +1,8 @@
 """Run one slice of the suite: `PYPSA_APP_TEST_SHARD=i/n` keeps a stable 1/n.
 
 A CRC of the node id assigns items, so a slice does not shift when other tests change.
+Items of one `xdist_group` hash by the group name instead, so the group stays in one
+slice: its members may share state across tests.
 """
 
 import os
@@ -29,6 +31,14 @@ def parse_shard(spec: str | None) -> tuple[int, int] | None:
     return i, n
 
 
+def _shard_key(item: pytest.Item) -> str:
+    group = item.get_closest_marker("xdist_group")
+    if group is None:
+        return item.nodeid
+    name = group.args[0] if group.args else group.kwargs.get("name", "default")
+    return f"xdist_group:{name}"
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
@@ -40,7 +50,7 @@ def pytest_collection_modifyitems(
     kept: list[pytest.Item] = []
     dropped: list[pytest.Item] = []
     for item in items:
-        bucket = zlib.crc32(item.nodeid.encode()) % n
+        bucket = zlib.crc32(_shard_key(item).encode()) % n
         (kept if bucket == i - 1 else dropped).append(item)
     if dropped:
         config.hook.pytest_deselected(items=dropped)
