@@ -11,12 +11,15 @@ import httpx
 import pytest
 
 from runner import control
+from runner.backend import ShellBackend
 from runner.calls.call import Call, ExecResult
 from runner.calls.runtime import ProcessRuntime
+from runner.config import RunnerConfig
 from runner.errors import (
     EnvInstallError,
     JobNotFoundError,
     RunnerBusyError,
+    RuntimeUnavailableError,
     TransportError,
     VmBusyError,
     WorkdirBusyError,
@@ -282,6 +285,85 @@ async def test_start_records_the_hosts_image_digest() -> None:
         await client.stop()
 
 
+_TRUE_CALL = Call(argv=["true"], cwd=Path("/work"), timeout=5, output_cap=1024)
+
+
+def _unsafe_host(seen: list[str]) -> httpx.MockTransport:
+    """A host whose `/health` reports unsafe-process, recording every request."""
+    body = {"status": "ok", "transport": True, "runtime": "unsafe-process"}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if request.url.path == "/health":
+            return httpx.Response(200, json=body)
+        return httpx.Response(200, json={})
+
+    return httpx.MockTransport(handle)
+
+
+async def test_start_refuses_a_host_reporting_another_runtime() -> None:
+    seen: list[str] = []
+    client = ExecHostClient(
+        "http://x", SECRET, transport=_unsafe_host(seen), expected_runtime="microvm"
+    )
+    try:
+        with pytest.raises(RuntimeUnavailableError, match="unsafe-process"):
+            await client.start()
+    finally:
+        await client.stop()
+
+
+async def test_unstarted_client_sends_no_work_to_a_mismatched_host() -> None:
+    seen: list[str] = []
+    client = ExecHostClient(
+        "http://x", SECRET, transport=_unsafe_host(seen), expected_runtime="microvm"
+    )
+    try:
+        with pytest.raises(RuntimeUnavailableError):
+            await client.ensure_env("/work/project")
+        with pytest.raises(RuntimeUnavailableError):
+            await client.create("job-1", JobCreate(workdir_path="/work/project"))
+        with pytest.raises(RuntimeUnavailableError):
+            async for _ in client.stream(_TRUE_CALL):
+                pass
+    finally:
+        await client.stop()
+    assert set(seen) == {"GET /health"}
+
+
+async def test_a_host_that_drops_out_is_checked_again_on_return() -> None:
+    seen: list[str] = []
+    state = {"runtime": "microvm", "up": True}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if not state["up"]:
+            raise httpx.ConnectError("refused", request=request)
+        if request.url.path == "/health":
+            body = {"status": "ok", "transport": True, "runtime": state["runtime"]}
+            return httpx.Response(200, json=body)
+        return httpx.Response(200, json={"workdir": "/work/project"})
+
+    client = ExecHostClient(
+        "http://x",
+        SECRET,
+        transport=httpx.MockTransport(handle),
+        expected_runtime="microvm",
+    )
+    try:
+        await client.start()
+        state["up"] = False
+        with pytest.raises(TransportError):
+            await client.status("job-1", "/work/project")
+        state.update(up=True, runtime="unsafe-process")
+        seen.clear()
+        with pytest.raises(RuntimeUnavailableError):
+            await client.ensure_env("/work/project")
+    finally:
+        await client.stop()
+    assert seen == ["GET /health"]
+
+
 def _ndjson_client(body: bytes) -> ExecHostClient:
     return ExecHostClient(
         "http://x",
@@ -401,3 +483,40 @@ async def test_usage_round_trips_through_the_route(tmp_path: Path) -> None:
 
     assert samples == transport.usage_samples
     assert transport.usage_calls == [("job-1", workdir(tmp_path), True)]
+
+
+async def test_a_host_swapped_while_idle_refuses_the_next_job(tmp_path: Path) -> None:
+    """A host redeployed under another runtime between requests refuses the
+    work itself, though the client saw no outage."""
+    microvm = create_app(
+        settings(tmp_path).model_copy(update={"runtime": "microvm"}),
+        shell=ShellBackend(
+            FakeTransport(live_on_spawn=True), RunnerConfig(local_runtime="microvm")
+        ),
+        runtime=ProcessRuntime(),
+    )
+    unsafe = create_app(settings(tmp_path), shell=backend(), runtime=ProcessRuntime())
+    current = {"app": microvm}
+
+    class Swappable(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            asgi = httpx.ASGITransport(app=current["app"])
+            return await asgi.handle_async_request(request)
+
+    client = ExecHostClient(
+        "http://x", SECRET, transport=Swappable(), expected_runtime="microvm"
+    )
+    try:
+        async with (
+            microvm.router.lifespan_context(microvm),
+            unsafe.router.lifespan_context(unsafe),
+        ):
+            await client.start()
+            current["app"] = unsafe
+            with pytest.raises(RuntimeUnavailableError, match="unsafe-process"):
+                await client.create("job-1", JobCreate(workdir_path=workdir(tmp_path)))
+            with pytest.raises(RuntimeUnavailableError):
+                async for _ in client.stream(_TRUE_CALL):
+                    pass
+    finally:
+        await client.stop()

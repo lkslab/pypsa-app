@@ -10,8 +10,9 @@ from pydantic import ValidationError
 from runner.calls.call import Call, ExecResult
 from runner.control import Stream
 from runner.envstore import EnvRef
-from runner.errors import TransportError
+from runner.errors import RuntimeUnavailableError, TransportError
 from runner.exechost.wire import (
+    RUNTIME_HEADER,
     STREAM_NO_RESULT,
     EnsureEnvRequest,
     ErrorBody,
@@ -67,7 +68,13 @@ def _parse_line(raw: str) -> str | ExecResult | Exception:
 
 
 class ExecHostClient:
-    """Talks to `exec-host`, surfacing every failure as a runner exception."""
+    """Talks to `exec-host`, surfacing every failure as a runner exception.
+
+    With `expected_runtime` set, no job, call or env install reaches a host until
+    its `/health` reports that runtime, and every request names that runtime in
+    `X-Exec-Runtime`, which the host refuses when it runs another one. A host
+    swapped while the client sat idle is so caught on its next request.
+    """
 
     # The exec host resolves pixi on its own PATH.
     pixi = "pixi"
@@ -78,12 +85,16 @@ class ExecHostClient:
         secret: str,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
+        expected_runtime: str | None = None,
     ) -> None:
         self.image_digest: str | None = None
+        self._expected_runtime = expected_runtime
+        self._verified = False
+        headers = {"Authorization": f"Bearer {secret}"}
+        if expected_runtime is not None:
+            headers[RUNTIME_HEADER] = expected_runtime
         self._http = httpx.AsyncClient(
-            base_url=base_url,
-            headers={"Authorization": f"Bearer {secret}"},
-            transport=transport,
+            base_url=base_url, headers=headers, transport=transport
         )
 
     async def _request(
@@ -100,15 +111,38 @@ class ExecHostClient:
                 method, url, json=json, params=params, timeout=limits
             )
         except (httpx.TransportError, httpx.TimeoutException) as exc:
+            self._verified = False
             msg = f"exec host unreachable: {exc!r}"
             raise TransportError(msg) from exc
         if response.status_code >= _HTTP_ERROR:
-            raise _error_for(response)
+            raise self._refusal(response)
         return response
 
+    def _refusal(self, response: httpx.Response) -> Exception:
+        """The exception for a non-2xx `response`, dropping the runtime check
+        when the host refused the runtime."""
+        exc = _error_for(response)
+        if isinstance(exc, RuntimeUnavailableError):
+            self._verified = False
+        return exc
+
     async def start(self) -> None:
+        """Probe `/health`, refusing a host whose runtime is not the expected one."""
         health = await self.health()
+        if self._expected_runtime is not None:
+            if health.runtime != self._expected_runtime:
+                self._verified = False
+                msg = (
+                    f"exec host reports runtime {health.runtime}, "
+                    f"expected {self._expected_runtime}"
+                )
+                raise RuntimeUnavailableError(msg)
+            self._verified = True
         self.image_digest = health.image_digest
+
+    async def _require_verified(self) -> None:
+        if self._expected_runtime is not None and not self._verified:
+            await self.start()
 
     async def stop(self) -> None:
         await self._http.aclose()
@@ -116,6 +150,7 @@ class ExecHostClient:
     async def create(
         self, job_id: str, spec: JobCreate
     ) -> tuple[JobStatusResponse, bool]:
+        await self._require_verified()
         response = await self._request(
             "PUT", f"/jobs/{job_id}", json=spec.model_dump(mode="json")
         )
@@ -168,6 +203,7 @@ class ExecHostClient:
         return HealthResponse.model_validate(response.json())
 
     async def stream(self, call: Call) -> AsyncGenerator[str | ExecResult]:
+        await self._require_verified()
         body = call.model_dump(mode="json")
         try:
             async with self._http.stream(
@@ -175,7 +211,7 @@ class ExecHostClient:
             ) as response:
                 if response.status_code >= _HTTP_ERROR:
                     await response.aread()
-                    raise _error_for(response)
+                    raise self._refusal(response)
                 async for raw in response.aiter_lines():
                     if not raw:
                         continue
@@ -186,11 +222,13 @@ class ExecHostClient:
                     if isinstance(outcome, ExecResult):
                         return
         except (httpx.TransportError, httpx.TimeoutException) as exc:
+            self._verified = False
             msg = f"exec host unreachable: {exc!r}"
             raise TransportError(msg) from exc
         raise TransportError(STREAM_NO_RESULT)
 
     async def ensure_env(self, workdir: str) -> EnvRef:
+        await self._require_verified()
         body = EnsureEnvRequest(workdir=workdir).model_dump(mode="json")
         response = await self._request(
             "POST", "/envs/ensure", json=body, limits=_CALL_TIMEOUT
