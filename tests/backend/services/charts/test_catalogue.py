@@ -201,7 +201,8 @@ def test_no_emissions() -> None:
 def test_no_load_and_no_electricity() -> None:
     entries = by_slug(catalogue(make(bus_carriers=[bus("AC", load=0.0)]), "n"))
     assert entries["commodity-prices"].skipped == "NO_LOAD"
-    assert entries["price-duration"].skipped == "NO_LOAD"
+    # A sector model loads electricity on `low voltage`: the curve still draws.
+    assert entries["price-duration"].definition is not None
     entries = by_slug(catalogue(make(bus_carriers=[]), "n"))
     for slug in ("balance-week", "price-duration", "capacity-map"):
         assert entries[slug].skipped == "NO_ELECTRICITY"
