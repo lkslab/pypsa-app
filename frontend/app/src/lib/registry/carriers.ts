@@ -27,9 +27,39 @@ export function hashColor(name: string): string {
   return `hsl(${hue}, 55%, 50%)`
 }
 
-/** A record colour the chart can use: pandas writes a missing one as `nan` or `None`. */
-function validColor(color: unknown): color is string {
-  return typeof color === "string" && color.trim() !== "" && color !== "nan" && color !== "None"
+/**
+ * matplotlib's one-letter colour shorthands, which pypsa-eur's carrier table carries as they are
+ * (`k` on "HVC to air"). The browser cannot parse them, and zrender's gradient interpolation (every
+ * sankey link) throws on the unparsed stop, aborting the paint of everything after it.
+ */
+const MATPLOTLIB_SHORTHANDS: Record<string, string> = {
+  b: "blue",
+  g: "green",
+  r: "red",
+  c: "cyan",
+  m: "magenta",
+  y: "yellow",
+  k: "black",
+  w: "white",
+}
+
+/**
+ * The CSS spelling of a record colour, or null when it holds nothing usable: empty, pandas' `nan`
+ * or `None`, or a value the browser cannot parse (checked where the runtime has `CSS.supports`, so a
+ * matplotlib name like `tab:blue` falls back instead of drawing a broken fill).
+ */
+export function cssColor(color: unknown): string | null {
+  if (typeof color !== "string") return null
+  const value = color.trim()
+  if (value === "" || value === "nan" || value === "None") return null
+  const spelled = MATPLOTLIB_SHORTHANDS[value] ?? value
+  if (
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    !CSS.supports("color", spelled)
+  )
+    return null
+  return spelled
 }
 
 const CARRIER_SUFFIX = "-Carrier"
@@ -102,8 +132,8 @@ export function carrierColor(
 ): string {
   const resolve = () => {
     for (const candidate of candidates(id)) {
-      const record = records[candidate]?.color
-      if (validColor(record)) return record
+      const record = cssColor(records[candidate]?.color)
+      if (record) return record
       const token = tokenFor(candidate)?.color
       if (token) return token
     }
@@ -154,7 +184,7 @@ export function buildCarrierMap(
       const color = colorIdx >= 0 ? row?.[colorIdx] : undefined
       const nice = niceIdx >= 0 ? row?.[niceIdx] : undefined
       map[name] = {
-        color: validColor(color) ? color : map[name]?.color,
+        color: cssColor(color) ?? map[name]?.color,
         nice_name: typeof nice === "string" && nice !== "" ? nice : map[name]?.nice_name,
       }
     })

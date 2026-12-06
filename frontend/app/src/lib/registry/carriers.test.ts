@@ -48,6 +48,12 @@ describe("carrierColor", () => {
     }
   })
 
+  it("spells matplotlib's one-letter shorthands as CSS names", () => {
+    // pypsa-eur colours "HVC to air" `k`: unparsed, it breaks every sankey gradient after it.
+    expect(carrierColor("solar", { solar: { color: "k" } }, false)).toBe("black")
+    expect(carrierColor("solar", { solar: { color: " r " } }, false)).toBe("red")
+  })
+
   it("lets the token beat the hash", () => {
     expect(carrierColor("solar", {}, false)).toBe(CARRIER_TOKENS.solar.color)
     expect(carrierColor("mystery", {}, false)).toBe(hashColor("mystery"))
