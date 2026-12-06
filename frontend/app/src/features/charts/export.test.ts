@@ -72,4 +72,28 @@ describe("downloadCsv", () => {
     expect(downloads).toEqual(["my-chart.csv"])
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:chart")
   })
+
+  it("prefixes formula-leading text with an apostrophe and leaves numbers alone", async () => {
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+
+    downloadCsv(
+      {
+        columns: ['=HYPERLINK("x")', "+1+1", "label"],
+        rows: [
+          ["@SUM(A1)", -3, "-cmd"],
+          ["\tx", '=A1,"x"', "plain"],
+        ],
+      },
+      "t",
+    )
+
+    const blob = createObjectURL.mock.calls[0][0]
+    expect(await blob.text()).toBe(
+      '"\'=HYPERLINK(""x"")",\'+1+1,label\r\n' +
+        "'@SUM(A1),-3,'-cmd\r\n" +
+        '\'\tx,"\'=A1,""x""",plain\r\n',
+    )
+  })
 })
