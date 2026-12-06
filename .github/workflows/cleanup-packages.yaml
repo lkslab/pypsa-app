@@ -1,6 +1,6 @@
 name: Cleanup packages
 
-# Prunes the per-SHA images release-docker.yaml pushes, which share the Actions storage quota.
+# Prunes the per-SHA images Checks' image push makes on every main commit, which share the Actions storage quota.
 
 on:
   schedule:

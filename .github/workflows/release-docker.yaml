@@ -1,26 +1,16 @@
 name: Release
 
-# Builds and pushes the app, guest and testbench images on every main commit and `v*` tag.
+# Builds the images for a `v*` tag or manual dispatch on the cache scopes of Checks' `push-images`, which owns the `main` tag.
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
     tags: ['v*']
 
 permissions: {}
 
 env:
   REGISTRY: ghcr.io
-  # The Actions token has no write access to the upstream pypsa org.
-  FULL_IMAGE_NAME: ghcr.io/lkslab/pypsa-app
-  # The one microVM guest image (Dockerfile's `guest` stage): runner's
-  # microvm transport, the agent's dry-run job class, and the agent's
-  # per-tool-call VM all boot it, published alongside the app image on
-  # the same tag rules.
-  VM_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-vm
-  # The trace console and evals harness (tools/testbench), same tag rules.
-  TESTBENCH_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-testbench
 
 jobs:
   push-image:
@@ -46,33 +36,34 @@ jobs:
         username: ${{ github.repository_owner }}
         password: ${{ secrets.GITHUB_TOKEN }}
 
+    # GHCR refuses uppercase owners.
+    - name: Lowercase the registry owner
+      id: owner
+      run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
     - name: Extract metadata for Docker
       id: meta
       uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
       with:
-        images: ${{ env.FULL_IMAGE_NAME }}
+        images: ghcr.io/${{ steps.owner.outputs.owner }}/pypsa-app
         tags: |
-          type=ref,event=branch
           type=ref,event=tag
           type=semver,pattern={{version}}
           type=semver,pattern={{major}}.{{minor}}
           type=sha,prefix=
           type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-          type=raw,value=${{ github.event.repository.default_branch }},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
     - name: Extract metadata for the guest image
       id: meta-guest
       uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
       with:
-        images: ${{ env.VM_IMAGE_NAME }}
+        images: ghcr.io/${{ steps.owner.outputs.owner }}/pypsa-app-vm
         tags: |
-          type=ref,event=branch
           type=ref,event=tag
           type=semver,pattern={{version}}
           type=semver,pattern={{major}}.{{minor}}
           type=sha,prefix=
           type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-          type=raw,value=${{ github.event.repository.default_branch }},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
     - name: Compute version
       id: scm
@@ -92,6 +83,8 @@ jobs:
         labels: ${{ steps.meta.outputs.labels }}
         build-args: |
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP=${{ steps.scm.outputs.version }}
+        cache-from: type=gha,scope=backend
+        cache-to: type=gha,mode=max,scope=backend
         provenance: mode=max
         sbom: true
 
@@ -106,6 +99,8 @@ jobs:
         push: true
         tags: ${{ steps.meta-guest.outputs.tags }}
         labels: ${{ steps.meta-guest.outputs.labels }}
+        cache-from: type=gha,scope=guest
+        cache-to: type=gha,mode=max,scope=guest
         provenance: mode=max
         sbom: true
 
@@ -131,19 +126,22 @@ jobs:
         username: ${{ github.repository_owner }}
         password: ${{ secrets.GITHUB_TOKEN }}
 
+    # GHCR refuses uppercase owners.
+    - name: Lowercase the registry owner
+      id: owner
+      run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
     - name: Extract metadata for the testbench image
       id: meta
       uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
       with:
-        images: ${{ env.TESTBENCH_IMAGE_NAME }}
+        images: ghcr.io/${{ steps.owner.outputs.owner }}/pypsa-app-testbench
         tags: |
-          type=ref,event=branch
           type=ref,event=tag
           type=semver,pattern={{version}}
           type=semver,pattern={{major}}.{{minor}}
           type=sha,prefix=
           type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-          type=raw,value=${{ github.event.repository.default_branch }},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
     - name: Build and push testbench image
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -152,5 +150,7 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha,scope=testbench
+        cache-to: type=gha,mode=max,scope=testbench
         provenance: mode=max
         sbom: true
