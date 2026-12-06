@@ -838,7 +838,7 @@ export interface paths {
          * @description Create the first admin while no login-capable user exists. 409 afterwards.
          *
          *     The password-less system row from local mode does not count, so a reused
-         *     database still reaches setup.
+         *     database still reaches setup. A federated admin does count.
          */
         post: operations["setup_api_v1_auth_setup_post"];
         delete?: never;
