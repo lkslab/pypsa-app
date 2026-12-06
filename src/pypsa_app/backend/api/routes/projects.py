@@ -119,8 +119,8 @@ def get_project_contents(
     auth: Annotated[Authorized[Project], Depends(require_project)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectContentsResponse:
-    """Everything the project holds, as the delete dialog and outline need it."""
-    return project_contents_response(db, auth.model)
+    """Everything the project holds, with only the caller's own chats."""
+    return project_contents_response(db, auth.model, auth.user)
 
 
 @router.patch("/{project_id}")

@@ -81,7 +81,12 @@ const routes = (sessions: ReturnType<typeof session>[]) => {
   })
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
-  http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
+  http.route(`/api/v1/projects/${ALPHA}/contents`, {
+    reports: [],
+    runs: [],
+    sessions: [],
+    other_session_count: 0,
+  })
   http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
   http.route(SESSIONS_PATH, sessions)
   // Every session the panel may open answers its view, since an unrouted view has no `seq`.

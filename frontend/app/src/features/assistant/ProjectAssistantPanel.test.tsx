@@ -135,10 +135,20 @@ const routes = ({
   })
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
-  http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
+  http.route(`/api/v1/projects/${ALPHA}/contents`, {
+    reports: [],
+    runs: [],
+    sessions: [],
+    other_session_count: 0,
+  })
   http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
   http.route(`/api/v1/projects/${BETA}`, project(BETA, "Beta"))
-  http.route(`/api/v1/projects/${BETA}/contents`, { reports: [], runs: [], sessions: [] })
+  http.route(`/api/v1/projects/${BETA}/contents`, {
+    reports: [],
+    runs: [],
+    sessions: [],
+    other_session_count: 0,
+  })
   http.route(`/api/v1/projects/${BETA}/networks`, { data: [] })
   http.route("/api/v1/runs/run-1", { ...RUN, id: "run-1", status: "RUNNING" })
   http.route(S9_MESSAGES, { message_id: "m9" })

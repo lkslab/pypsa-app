@@ -7264,6 +7264,10 @@
    "ProjectContentsResponse": {
     "description": "Everything a project holds, the blast radius a delete would take.",
     "properties": {
+     "other_session_count": {
+      "title": "Other Session Count",
+      "type": "integer"
+     },
      "reports": {
       "items": {
        "$ref": "#/components/schemas/ProjectReportRef"
@@ -7289,7 +7293,8 @@
     "required": [
      "runs",
      "reports",
-     "sessions"
+     "sessions",
+     "other_session_count"
     ],
     "title": "ProjectContentsResponse",
     "type": "object"
@@ -16543,7 +16548,7 @@
   },
   "/api/v1/projects/{project_id}/contents": {
    "get": {
-    "description": "Everything the project holds, as the delete dialog and outline need it.",
+    "description": "Everything the project holds, with only the caller's own chats.",
     "operationId": "get_project_contents_api_v1_projects__project_id__contents_get",
     "parameters": [
      {

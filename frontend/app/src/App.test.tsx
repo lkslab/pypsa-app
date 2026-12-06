@@ -298,6 +298,7 @@ const POPULATED_CONTENTS = {
     },
   ],
   sessions: [],
+  other_session_count: 0,
 }
 
 describe("AppRoutes bare project route", () => {
