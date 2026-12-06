@@ -81,13 +81,13 @@ describe("compileLine", () => {
     expect(series.areaStyle).toBeUndefined()
   })
 
-  it("stacks areas samesign with a filled area in the series colour", () => {
+  it("stacks areas in plain sign stacks with a filled area in the series colour", () => {
     const payload = fixture("statistics.area")
     const { option } = compileChart(payload, compileOptions(payload, true))
     const [series] = seriesOf(option)
     if (series.type !== "line") throw new Error("expected a line series")
-    expect(series.stack).toBe("total")
-    expect(series.stackStrategy).toBe("samesign")
+    expect(["supply", "withdrawal"]).toContain(series.stack)
+    expect(series.stackStrategy).toBe("all")
     const theme = chartTheme(true)
     expect(series.areaStyle?.color).toBe(series.itemStyle?.color)
     expect(series.areaStyle?.opacity).toBe(0.88)
@@ -183,7 +183,7 @@ describe("compileLine", () => {
       if (entry.type !== "line") throw new Error("expected a line series")
       return entry
     })
-    expect(a.stack).toBe("total")
+    expect(a.stack).toBe("supply")
     expect(a.areaStyle).toBeDefined()
     expect(soc.stack).toBeUndefined()
     expect(soc.areaStyle).toBeUndefined()
@@ -232,7 +232,76 @@ describe("compileLine", () => {
       definition: fixture("dispatch.generator").definition,
     }
     const [series] = seriesOf(compile(dispatch).option)
-    expect(series.type === "line" && series.stack).toBe("total")
+    expect(series.type === "line" && series.stack).toBe("supply")
+  })
+
+  it("aligns every area on the stamps of the panel, 0 where a series has none", () => {
+    // The engine drops zero rows: `b` lacks the second stamp, and a stack by position would
+    // shift every band above it from there on.
+    const base = timeTable(["a", "b"], {})
+    const stamp = (i: number) => new Date(Date.UTC(2015, 0, 1, i)).toISOString().slice(0, 19)
+    const payload: TablePayload = {
+      ...base,
+      data: {
+        ...base.data,
+        rows: [
+          [stamp(0), "a", 1],
+          [stamp(1), "a", 2],
+          [stamp(2), "a", 3],
+          [stamp(0), "b", 5],
+          [stamp(2), "b", 7],
+        ],
+      },
+    }
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    const [, b] = seriesOf(option)
+    expect(b.data).toEqual([
+      [stamp(0), 5],
+      [stamp(1), 0],
+      [stamp(2), 7],
+    ])
+  })
+
+  it("splits an area that changes sign into a supply and a withdrawal half of one name", () => {
+    const base = timeTable(["battery"], {})
+    const stamp = (i: number) => new Date(Date.UTC(2015, 0, 1, i)).toISOString().slice(0, 19)
+    const payload: TablePayload = {
+      ...base,
+      data: {
+        ...base.data,
+        rows: [
+          [stamp(0), "battery", 4],
+          [stamp(1), "battery", -3],
+        ],
+      },
+    }
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    const halves = seriesOf(option)
+    expect(halves.map((h) => [h.name, h.type === "line" && h.stack, h.data])).toEqual([
+      [
+        "battery",
+        "supply",
+        [
+          [stamp(0), 4],
+          [stamp(1), 0],
+        ],
+      ],
+      [
+        "battery",
+        "withdrawal",
+        [
+          [stamp(0), 0],
+          [stamp(1), -3],
+        ],
+      ],
+    ])
+  })
+
+  it("samples long lines but never a stacked area", () => {
+    const payload = timeTable(["a", "b"], {}, 501)
+    const { option } = compileLine(payload, compileOptions(payload, false), { area: true })
+    for (const series of seriesOf(option))
+      expect(series.type === "line" && series.sampling).toBe(undefined)
   })
 
   it.each([false, true])(

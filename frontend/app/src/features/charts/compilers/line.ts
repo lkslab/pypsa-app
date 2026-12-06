@@ -23,7 +23,9 @@ import { axisScale } from "../format"
 import { houseLegendFor } from "./legend"
 import {
   align,
+  columnIndex,
   finiteValues,
+  label,
   maxMagnitude,
   pairs,
   seriesDimension,
@@ -37,7 +39,7 @@ import {
 } from "./series"
 import { applyTheme, FONT, INK, textStyle } from "./theme"
 import { applyReferenceLines, isValueLine, seriesColor } from "./reference-lines"
-import { tableTooltip } from "./tooltip"
+import { nonZero, tableTooltip } from "./tooltip"
 
 import type { Compiled, CompileOptions, Panel, ReferenceLine, TablePayload } from "./types"
 
@@ -67,6 +69,54 @@ export interface LinePanelSpec {
   plotWidth?: number
 }
 
+/** The stack an area half joins: supply above zero, withdrawal below. */
+export const STACKS = { supply: "supply", withdrawal: "withdrawal" } as const
+/** A value this small against the panel's largest is float noise, drawn as 0. */
+const NOISE = 1e-9
+
+type Point = [string, number] | number
+
+const valueOf = (point: Point): number => (typeof point === "number" ? point : point[1])
+
+/** Every x any series of `frame` has, in time order. */
+function timeStamps(frame: Frame, enc: Encoding): string[] {
+  if (!enc.x) return []
+  const x = columnIndex(frame, enc.x)
+  const seen = [...new Set(frame.rows.map((row) => label(row[x])))]
+  return seen.sort((a, b) => Date.parse(a) - Date.parse(b))
+}
+
+/**
+ * `part` as area points on `stamps` (time) or `categories`, 0 where it has no value: ECharts stacks
+ * by position, and the engine drops a carrier's zero rows, so a series that lacks a point would shift
+ * every band above it and draw its white seam across them.
+ */
+function areaPoints(
+  part: Frame,
+  enc: Encoding,
+  stamps: string[],
+  categories: string[],
+  scale: number,
+): Point[] {
+  const quiet = (value: number | null) =>
+    value === null || Math.abs(value) < NOISE * scale ? 0 : value
+  if (!enc.time) return align(part, enc, categories).map(quiet)
+  const byX = new Map(pairs(part, enc))
+  return stamps.map((stamp): Point => [stamp, quiet(byX.get(stamp) ?? null)])
+}
+
+/** `points` as is when they keep one sign, else their positive and their negative part, each 0 where the other has the value. */
+function signHalves(points: Point[]): Point[][] {
+  const values = points.map(valueOf)
+  if (!values.some((v) => v > 0) || !values.some((v) => v < 0)) return [points]
+  const keep = (point: Point, negative: boolean): Point => {
+    const v = valueOf(point)
+    const kept = v < 0 === negative ? v : 0
+    return typeof point === "number" ? kept : [point[0], kept]
+  }
+  return [points.map((p) => keep(p, false)), points.map((p) => keep(p, true))]
+}
+
 /** One line (or stacked area) panel: a time x draws `[iso, value]` pairs on a time axis, else values aligned on a category axis. */
 export function linePanel(
   frame: Frame,
@@ -78,8 +128,10 @@ export function linePanel(
   const groups = seriesGroups(frame, enc)
   const seriesDim = seriesDimension(enc)
   const categories = enc.time ? [] : (spec.categories ?? xLabels(frame, enc))
+  const stamps = spec.area && enc.time ? timeStamps(frame, enc) : []
+  const scale = maxMagnitude(frame)
   const seen = new Map<string, number>()
-  const series = groups.map(({ name, frame: part }): LineSeriesOption => {
+  const series = groups.flatMap(({ name, frame: part }): LineSeriesOption[] => {
     let color = seriesColor(palette, enc, name, seriesDim)
     const carrier = enc.series_specs?.[name]?.carrier
     if (spec.area && carrier) {
@@ -88,23 +140,25 @@ export function linePanel(
       seen.set(carrier, repeats + 1)
       if (repeats > 0) color = mix(color, "#000000", REPEAT_SHADE * repeats)
     }
-    const item: LineSeriesOption = {
+    const item = (data: LineSeriesOption["data"]): LineSeriesOption => ({
       type: "line",
       name,
       showSymbol: false,
       emphasis: { focus: "series" },
       itemStyle: { color },
       lineStyle: { color },
-      data: enc.time ? pairs(part, enc) : align(part, enc, categories),
-    }
-    if (spec.area) {
-      // Samesign: withdrawal stacks below zero instead of cancelling supply.
-      item.stack = "total"
-      item.stackStrategy = "samesign"
-      item.areaStyle = { color, opacity: INK.stackOpacity }
-      item.lineStyle = { color: palette.theme.surface, width: INK.seam }
-    }
-    return item
+      data,
+    })
+    if (!spec.area) return [item(enc.time ? pairs(part, enc) : align(part, enc, categories))]
+    // Two plain stacks, supply above zero and withdrawal below: a series that changes sign is drawn
+    // as two series of one name, so a zero point never lands on whichever band sits below (samesign).
+    return signHalves(areaPoints(part, enc, stamps, categories, scale)).map((half) => ({
+      ...item(half),
+      stack: half.some((p) => valueOf(p) < 0) ? STACKS.withdrawal : STACKS.supply,
+      stackStrategy: "all",
+      areaStyle: { color, opacity: INK.stackOpacity },
+      lineStyle: { color: palette.theme.surface, width: INK.seam },
+    }))
   })
   const base = enc.time
     ? timeAxis(palette.theme)
@@ -244,7 +298,8 @@ export function compileLine(
   const all = [...upper, ...lowerSeries]
   const longest = Math.max(0, ...seriesGroups(data, enc).map((group) => group.frame.rows.length))
   const zoomed = Boolean(enc.time) && longest > ZOOM_ABOVE
-  if (zoomed) for (const entry of all) entry.sampling = "lttb"
+  // Not on stacked areas: LTTB keeps different points per series, so the bands would part.
+  if (zoomed) for (const entry of all) if (!entry.stack) entry.sampling = "lttb"
 
   const legend = houseLegendFor(
     {
@@ -310,7 +365,15 @@ export function compileLine(
     {
       ...layout,
       ...(legend.legend && { legend: legend.legend }),
-      tooltip: tableTooltip(enc, palette, hasUnits ? unitOf : unit, "cross"),
+      tooltip: tableTooltip(
+        enc,
+        palette,
+        hasUnits ? unitOf : unit,
+        "cross",
+        undefined,
+        undefined,
+        area ? nonZero : undefined,
+      ),
       ...(zoomed && {
         dataZoom: timeZoom(theme, stacked ? [0, 1] : [0], legend.height),
       }),

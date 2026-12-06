@@ -178,6 +178,12 @@ function timeLabel(p: TooltipParams): string {
   return typeof iso === "string" ? iso.replace("T", " ") : p.name
 }
 
+/** Keeps a point with a value other than 0: a stacked area's zero fill and the empty half of a split series get no row. */
+export const nonZero = (p: TooltipParams): boolean => {
+  const value = numberAt(p, 1)
+  return value !== null && value !== 0
+}
+
 /** The axis tooltip of a table chart: the category's or time's label as the header, series by display name, the table's unit. */
 export function tableTooltip(
   enc: Encoding,
@@ -186,6 +192,7 @@ export function tableTooltip(
   pointer: AxisTooltipSpec["pointer"],
   header?: AxisTooltipSpec["header"],
   reference?: ReferenceTooltip,
+  keep?: AxisTooltipSpec["keep"],
 ): TooltipComponentOption {
   const x = xDimension(enc)
   const series = seriesDimension(enc)
@@ -197,6 +204,7 @@ export function tableTooltip(
     series: (p) => (enc.series ? palette.nameFor(p.seriesName ?? "", series) : ""),
     unit,
     valueIndex: 1,
+    keep,
     extra: reference
       ? (p) => {
           const member = memberFirst ? p.name : (p.seriesName ?? "")
