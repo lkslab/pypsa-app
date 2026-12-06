@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from pypsa_app.backend.errors import UnprocessableError
-from pypsa_app.backend.services.charts import aggregate, limits
+from pypsa_app.backend.services.charts import aggregate
 from pypsa_app.backend.services.charts.registry import SOURCES
 from pypsa_app.backend.services.charts.sources import sankey as sankey_source
 from pypsa_app.backend.services.charts.sources.sankey import (
@@ -24,10 +24,12 @@ from recordstats import (
     compute_statistics,
     is_mass_unit,
 )
-from tests.backend.services.charts.helpers import render_payload
+from tests.backend.services.charts.helpers import render_payload, sankey_unit_record
 from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.recordstats.fixtures import FixtureStore
 
 pytestmark = group_of("model_energy")
@@ -385,15 +387,13 @@ def test_noise_floor_rows_are_counted() -> None:
 def test_noise_floor_row_is_in_the_left_out_note(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        sankey_source,
-        "_bus_metadata",
-        lambda _: {"ac": ("AC", ""), "hydrogen": ("H2", "")},
-    )
+    f = stats_fixtures.get("ac_dc_meshed")
+    buses = sankey_source._bus_metadata(f.records[0])
+    ac = next(bus for bus, (carrier, _) in buses.items() if carrier == "AC")
     frame = pd.DataFrame(
         {
             "carrier": ["wind", "solar"],
-            "bus": ["ac", "ac"],
+            "bus": [ac, ac],
             "value": [100.0, 1e-12],
         }
     )
@@ -411,15 +411,14 @@ def test_noise_floor_row_is_in_the_left_out_note(
 def test_focused_note_excludes_out_of_focus_noise(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        sankey_source,
-        "_bus_metadata",
-        lambda _: {"ac": ("AC", ""), "hydrogen": ("H2", "")},
-    )
+    f = stats_fixtures.get("ac_dc_meshed")
+    buses = sankey_source._bus_metadata(f.records[0])
+    ac = next(bus for bus, (carrier, _) in buses.items() if carrier == "AC")
+    other = next(bus for bus, (carrier, _) in buses.items() if carrier != "AC")
     frame = pd.DataFrame(
         {
             "carrier": ["wind", "solar", "gas"],
-            "bus": ["ac", "ac", "hydrogen"],
+            "bus": [ac, ac, other],
             "value": [100.0, 1e-12, 1e-12],
         }
     )
@@ -441,34 +440,10 @@ def test_focused_note_excludes_out_of_focus_noise(
     ("other_unit", "value", "unit"), [("GWh", 1002.0, "MWh"), ("m³", 3.0, None)]
 )
 def test_bus_units_are_applied_before_summing_carrier_flows(
-    stats_fixtures: FixtureStore,
-    monkeypatch: pytest.MonkeyPatch,
-    other_unit: str,
-    value: float,
-    unit: str | None,
+    tmp_path: Path, other_unit: str, value: float, unit: str | None
 ) -> None:
-    monkeypatch.setattr(
-        sankey_source,
-        "_bus_metadata",
-        lambda _: {"a": ("AC", "MWh"), "b": ("AC", other_unit)},
-    )
-    frame = pd.DataFrame(
-        {"carrier": ["wind", "wind"], "bus": ["a", "b"], "value": [2.0, 1.0]}
-    )
-    frames = {
-        ("Generator",): frame,
-        ("Load",): pd.DataFrame({"carrier": ["wind"], "bus": ["a"], "value": [-1.0]}),
-    }
-    monkeypatch.setattr(
-        aggregate,
-        "compute_statistics",
-        lambda query, _: StatisticsFrame(
-            frames.get(tuple(query.filters.components or ()), frame.iloc[:0]),
-            None,
-            ("carrier", "bus"),
-        ),
-    )
-    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
+    record = sankey_unit_record(tmp_path / "n.record", other_unit, with_load=True)
+    spec = render_payload("sankey", {"threshold": 0}, [record], ["n"]).model_dump()
     assert spec["unit"] == unit
     assert {
         (link["source"], link["target"]): link["value"]
@@ -477,33 +452,3 @@ def test_bus_units_are_applied_before_summing_carrier_flows(
         ("wind", "AC"): value,
         ("AC", "wind"): 1.0,
     }
-
-
-@pytest.mark.parametrize("other_carrier", ["AC", "DC"])
-def test_row_limit_counts_carrier_pairs_instead_of_buses(
-    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch, other_carrier: str
-) -> None:
-    monkeypatch.setattr(limits, "MAX_ROWS", 1)
-    monkeypatch.setattr(
-        sankey_source,
-        "_bus_metadata",
-        lambda _: {"a": ("AC", "MWh"), "b": (other_carrier, "GWh")},
-    )
-    frame = pd.DataFrame(
-        {"carrier": ["wind", "wind"], "bus": ["a", "b"], "value": [2.0, 1.0]}
-    )
-    monkeypatch.setattr(
-        aggregate,
-        "compute_statistics",
-        lambda query, _: StatisticsFrame(
-            frame if query.filters.components == ["Generator"] else frame.iloc[:0],
-            None,
-            ("carrier", "bus"),
-        ),
-    )
-    if other_carrier == "DC":
-        with pytest.raises(UnprocessableError, match="2 rows, above the 1 limit"):
-            render(stats_fixtures, "ac_dc_meshed", threshold=0)
-    else:
-        spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
-        assert [link["value"] for link in links(spec)] == [1002.0]

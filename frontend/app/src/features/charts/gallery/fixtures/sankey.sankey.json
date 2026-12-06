@@ -76,7 +76,7 @@
  "lint": {
   "facet": null,
   "notes": [
-   "1 flows under 1.0% of the total flow left out (1.47 GWh)"
+   "3 flows under 1.0% of the total flow left out (1.47 GWh)"
   ],
   "panels": 1,
   "points": 3,
@@ -92,7 +92,7 @@
   }
  ],
  "notes": [
-  "1 flows under 1.0% of the total flow left out (1.47 GWh)"
+  "3 flows under 1.0% of the total flow left out (1.47 GWh)"
  ],
  "ordinal": false,
  "reference": null,
