@@ -339,7 +339,10 @@ it("keeps the height constraint chain from the dialog down to the file list", as
 describe("DeleteProjectDialog on a registered project", () => {
   let onDeleteOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>
 
-  const renderDelete = async (path: string | null) => {
+  const renderDelete = async (
+    path: string | null,
+    contents: Partial<components["schemas"]["ProjectContentsResponse"]> = {},
+  ) => {
     routeAuth(http, {
       version: {
         ...VERSION,
@@ -353,6 +356,8 @@ describe("DeleteProjectDialog on a registered project", () => {
       runs: [],
       reports: [],
       sessions: [],
+      other_session_count: 0,
+      ...contents,
     })
     http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
     onDeleteOpenChange = vi.fn<(open: boolean) => void>()
@@ -429,6 +434,13 @@ describe("DeleteProjectDialog on a registered project", () => {
     )
     expect(useTabStore.getState().projects[PROJECT_ID]).toBeDefined()
     expect(onDeleteOpenChange).not.toHaveBeenCalled()
+  })
+
+  // Other members' chats are private, yet the delete takes them, so they count without names.
+  it("counts other members' chats among those the delete takes", async () => {
+    const dialog = await renderDelete(null, { other_session_count: 2 })
+    expect(await dialog.findByText("2 chats")).toBeInTheDocument()
+    expect(dialog.getByText("2 by other members")).toBeInTheDocument()
   })
 
   it("still threatens a provisioned project, which the app does own", async () => {

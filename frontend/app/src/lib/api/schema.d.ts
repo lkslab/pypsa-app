@@ -1199,7 +1199,7 @@ export interface paths {
         };
         /**
          * Get Project Contents
-         * @description Everything the project holds, as the delete dialog and outline need it.
+         * @description Everything the project holds, with only the caller's own chats.
          */
         get: operations["get_project_contents_api_v1_projects__project_id__contents_get"];
         put?: never;
@@ -5019,6 +5019,8 @@ export interface components {
          * @description Everything a project holds, the blast radius a delete would take.
          */
         ProjectContentsResponse: {
+            /** Other Session Count */
+            other_session_count: number;
             /** Reports */
             reports: components["schemas"]["ProjectReportRef"][];
             /** Runs */
