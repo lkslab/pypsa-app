@@ -134,6 +134,17 @@ def test_every_node_carries_its_dimension_and_raw_id(
     )
 
 
+@pytest.mark.parametrize("fixture", FIXTURES)
+def test_flows_always_carry_an_energy_unit(
+    stats_fixtures: FixtureStore, fixture: str
+) -> None:
+    # Buses without a unit, or split between MWh_el and MWh_th, read as MWh, so
+    # the client can scale the labels to TWh instead of printing bare numbers.
+    unit = render(stats_fixtures, fixture)["unit"]
+    assert unit is not None
+    assert unit.startswith("MWh")
+
+
 def test_focus_keeps_only_edges_touching_it(stats_fixtures: FixtureStore) -> None:
     spec = render(stats_fixtures, "model_energy", bus_carrier="hydrogen", threshold=0)
     focused = links(spec)

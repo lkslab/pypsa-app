@@ -78,9 +78,9 @@ describe("compileSankey", () => {
         value: 0,
         $vars: [],
       })
-    expect(label("wind")).toBe(`${carrierName("wind", payload.carriers ?? {})} {amount|0}`)
+    expect(label("wind")).toBe(`${carrierName("wind", payload.carriers ?? {})} {amount|0 MWh}`)
     expect(label("battery net charge")).toBe(
-      `${carrierName("battery", payload.carriers ?? {})} net charge {amount|0}`,
+      `${carrierName("battery", payload.carriers ?? {})} net charge {amount|0 MWh}`,
     )
   })
 

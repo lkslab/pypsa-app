@@ -76,13 +76,13 @@
  "lint": {
   "facet": null,
   "notes": [
-   "1 flows under 1.0% of the total flow left out (1,470)"
+   "1 flows under 1.0% of the total flow left out (1.47 GWh)"
   ],
   "panels": 1,
   "points": 3,
   "series": null,
   "series_count": 4,
-  "unit": null,
+  "unit": "MWh",
   "x": null
  },
  "networks": [
@@ -92,10 +92,10 @@
   }
  ],
  "notes": [
-  "1 flows under 1.0% of the total flow left out (1,470)"
+  "1 flows under 1.0% of the total flow left out (1.47 GWh)"
  ],
  "ordinal": false,
  "reference": null,
  "title": "Sankey",
- "unit": null
+ "unit": "MWh"
 }

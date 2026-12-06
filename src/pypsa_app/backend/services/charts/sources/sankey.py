@@ -39,6 +39,8 @@ _PASSIVE = ("Line", "Transformer")
 _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 # Relative floor under which a value is float noise, not a flow.
 _NOISE = 1e-9
+# The unit of the energy carriers when the buses name none or several.
+_ENERGY_UNIT = "MWh"
 
 Row = tuple[str, str, float]
 NodeKey = tuple[str, str]
@@ -261,6 +263,9 @@ class SankeySource:
         if not rows:
             msg = "the network has no energy flow to draw"
             raise UnprocessableError(msg)
+        # The engine names a unit only when every bus agrees on one; buses left
+        # without a unit, or split between MWh_el and MWh_th, are still energy.
+        unit = unit or _ENERGY_UNIT
         bus_carriers = {b for _, _, b, _ in rows}
         if params.bus_carrier is not None:
             # focus before the noise floor, so the floor, the notes and the

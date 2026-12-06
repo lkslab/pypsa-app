@@ -128,14 +128,14 @@
  "lint": {
   "facet": null,
   "notes": [
-   "3 flows under 1.0% of the total flow left out (845,000)",
-   "loop broken at turbine -> electricity (3,900,000), drawn as a return pipe below the diagram"
+   "3 flows under 1.0% of the total flow left out (845 GWh)",
+   "loop broken at turbine -> electricity (3.9 TWh), drawn as a return pipe below the diagram"
   ],
   "panels": 1,
   "points": 6,
   "series": null,
   "series_count": 7,
-  "unit": null,
+  "unit": "MWh",
   "x": null
  },
  "networks": [
@@ -145,11 +145,11 @@
   }
  ],
  "notes": [
-  "3 flows under 1.0% of the total flow left out (845,000)",
-  "loop broken at {carrier:turbine} -> {bus_carrier:electricity} (3,900,000), drawn as a return pipe below the diagram"
+  "3 flows under 1.0% of the total flow left out (845 GWh)",
+  "loop broken at {carrier:turbine} -> {bus_carrier:electricity} (3.9 TWh), drawn as a return pipe below the diagram"
  ],
  "ordinal": false,
  "reference": null,
  "title": "Sankey",
- "unit": null
+ "unit": "MWh"
 }
