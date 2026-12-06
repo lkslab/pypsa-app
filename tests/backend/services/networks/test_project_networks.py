@@ -526,7 +526,9 @@ def test_a_custom_column_with_spaces_in_its_name_settles_as_ready(env) -> None:
     n = tiny()
     n.add("Bus", "b1")
     n.add("Link", "l", bus0="tiny0", bus1="b1")
-    n.links["energy to power ratio"] = 1.0
+    # Joining the words would collide with `a_b`, so the name stays refused.
+    n.links["a b"] = 1.0
+    n.links["a_b"] = 2.0
     write_nc(n, root / "col.nc")
     client = TestClient(app)
 
