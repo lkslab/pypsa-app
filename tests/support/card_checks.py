@@ -26,8 +26,9 @@ def citation_errors(handle: Knowledge) -> list[str]:
 
 
 def reference_errors(handle: Knowledge) -> list[str]:
-    """Every id a config, run or recipe names resolves in the tree.
+    """Every id a topic, config, run or recipe names resolves in the tree.
 
+    A topic's `quantities` are in the vocabulary and its `analysis` is a method.
     A config's `provides` ids are in the vocabulary and have the model's recipe;
     `based_on` names a config; a run's `config` names a config. Reading the
     recipes checks that each is for a vocabulary id.
@@ -39,6 +40,16 @@ def reference_errors(handle: Knowledge) -> list[str]:
         recipes = {r.id for r in handle.recipes()}
     except KnowledgeError as exc:
         return [f"quantities/{model}: {exc}"]
+    methods = {method.id for method in handle.methods()}
+    for topic in handle.topics():
+        where = f"topics/{topic.id}"
+        errors.extend(
+            f"{where}: quantity {ref.id} is not a quantity"
+            for ref in topic.quantities
+            if ref.id not in vocabulary
+        )
+        if topic.analysis is not None and topic.analysis not in methods:
+            errors.append(f"{where}: analysis {topic.analysis} is not a method")
     configs = {config.id: config for config in handle.configs()}
     for config in configs.values():
         where = f"configs/{config.id}/{model}"

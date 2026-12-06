@@ -4,7 +4,9 @@ The one module that knows the knowledge tree's layout and turns a slug into a
 typed card, through a `Knowledge` handle bound to a root, a model and its pin.
 A root holds the general cards every model shares and one directory per model:
 
-    general/topics/<slug>.md                    TopicFrontmatter, concept
+    general/topics/<slug>.md                    TopicFrontmatter (with the
+                                                quantities, user inputs and
+                                                deliverables of its answer), concept
     general/carriers/<book>/<slug>.md           CarrierFrontmatter, concept
     general/methods/<slug>.md                   MethodFrontmatter, concept
     general/gold/<card kind>.yaml               GoldCase, optional
@@ -34,10 +36,10 @@ relative path. Cards are re-read on every call, with no cache.
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, get_args, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, get_args, overload
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from knowledge.errors import KnowledgeError
 
@@ -49,6 +51,7 @@ if TYPE_CHECKING:
 CarrierBook = Literal["generation_conversion", "demand"]
 CARRIER_BOOKS: tuple[CarrierBook, ...] = get_args(CarrierBook)
 Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
+Across = Literal["horizon", "weather_year", "region", "run"]
 
 TOPIC_SECTIONS = ("Approach", "Trade-offs", "Limitations")
 CARRIER_SECTIONS = ("Approach", "Mechanism", "Not covered")
@@ -106,6 +109,119 @@ class Question(_Card):
     options: list[QuestionOption] = []
 
 
+class QuantityRef(_Card):
+    """A quantity that answers a topic, and the dimensions to use in full."""
+
+    id: str
+    role: str = ""
+    across: list[Across] = []
+
+
+class InputOption(_Card):
+    """One answer to a choice input."""
+
+    value: str
+    label: str
+    detail: str | None = None
+    default: bool = False
+
+
+class InputPreset(_Card):
+    """One offered value of a number input."""
+
+    value: float
+    tag: str | None = None
+
+
+class InputField(_Card):
+    """One named number of a number input that asks for several."""
+
+    name: str
+    label: str
+    default: float | None = None
+
+
+class UserInput(_Card):
+    """Something only the user knows, shaped like the question card that asks it.
+
+    A choice has `options`; a number has one `default`, with `presets` when
+    several values are worth offering, or named `fields`; a text has `readings`.
+    """
+
+    kind: Literal["choice", "number", "text"]
+    key: str
+    question: str
+    hint: str | None = None
+    options: list[InputOption] = []
+    multiple: bool = False
+    presets: list[InputPreset] = []
+    fields: list[InputField] = []
+    default: float | None = None
+    unit: str | None = None
+    readings: list[str] = []
+    source: str = ""
+
+    @model_validator(mode="after")
+    def _fields_fit_the_kind(self) -> Self:
+        number = bool(self.presets or self.fields or self.unit) or (
+            self.default is not None
+        )
+        misplaced = {
+            "choice": number or bool(self.readings),
+            "number": bool(self.options or self.multiple or self.readings),
+            "text": number or bool(self.options or self.multiple),
+        }[self.kind]
+        if misplaced:
+            msg = f"user input '{self.key}' has fields of another kind than {self.kind}"
+            raise ValueError(msg)
+        if self.kind == "choice" and not self.options:
+            msg = f"user input '{self.key}' is a choice without options"
+            raise ValueError(msg)
+        return self
+
+
+class ChartSpec(_Card):
+    """How a deliverable's table is drawn: the table chart's form and query."""
+
+    form: Literal["bar", "stacked_bar", "line", "area", "heatmap"] = "bar"
+    query: dict[str, Any]
+    facet: str | None = None
+
+
+class Deliverable(_Card):
+    """A figure or table a topic's answer consists of.
+
+    A figure is drawn from networks by a chart `preset`, or from a CSV `file`
+    under `analysis/` by its `chart`. A table is the `columns` of a `file`.
+    """
+
+    id: str
+    kind: Literal["figure", "table"]
+    title: str
+    shows: str
+    quantities: list[str] = []
+    preset: str | None = None
+    file: str | None = None
+    chart: ChartSpec | None = None
+    columns: list[str] = []
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        if self.kind == "figure":
+            from_file = self.file is not None and self.chart is not None
+            partial = (self.file is None) != (self.chart is None)
+            if partial or from_file == (self.preset is not None) or self.columns:
+                msg = (
+                    f"figure '{self.id}' needs exactly one of `preset` or "
+                    "`file` with `chart`, and no `columns`"
+                )
+                raise ValueError(msg)
+        elif self.file is None or not self.columns or self.preset or self.chart:
+            msg = f"table '{self.id}' needs `file` and `columns`, and nothing else"
+            raise ValueError(msg)
+        return self
+
+
 class TopicFrontmatter(_Card):
     """The YAML header of a general topic card."""
 
@@ -113,6 +229,32 @@ class TopicFrontmatter(_Card):
     title: str
     question: str
     when_to_use: list[str]
+    analysis: str | None = None
+    quantities: list[QuantityRef] = []
+    user_inputs: list[UserInput] = []
+    deliverables: list[Deliverable] = []
+
+    @model_validator(mode="after")
+    def _ids_are_unique_and_known(self) -> Self:
+        for what, ids in (
+            ("quantity", [q.id for q in self.quantities]),
+            ("user input", [u.key for u in self.user_inputs]),
+            ("deliverable", [d.id for d in self.deliverables]),
+        ):
+            twice = sorted({i for i in ids if ids.count(i) > 1})
+            if twice:
+                msg = f"{what} listed twice: {', '.join(twice)}"
+                raise ValueError(msg)
+        listed = {q.id for q in self.quantities}
+        for deliverable in self.deliverables:
+            unlisted = [q for q in deliverable.quantities if q not in listed]
+            if unlisted:
+                msg = (
+                    f"deliverable '{deliverable.id}' names quantities the topic "
+                    f"does not list: {', '.join(unlisted)}"
+                )
+                raise ValueError(msg)
+        return self
 
 
 class TopicSection(_Card):
@@ -217,6 +359,8 @@ class Topic(TopicFrontmatter):
     prose: dict[str, str]
     covered: bool
     text: str
+    general_text: str
+    model_text: str | None
 
 
 class Carrier(CarrierFrontmatter):
@@ -232,6 +376,8 @@ class Carrier(CarrierFrontmatter):
     prose: dict[str, str]
     covered: bool
     text: str
+    general_text: str
+    model_text: str | None
 
 
 class Method(MethodFrontmatter):
@@ -246,6 +392,8 @@ class Method(MethodFrontmatter):
     prose: dict[str, str]
     covered: bool
     text: str
+    general_text: str
+    model_text: str | None
 
 
 class InputFile(_Card):
@@ -644,6 +792,8 @@ class Knowledge:
         twin = self._model_dir(cls.kind, str(rel))
         section: _Card | None = None
         prose: dict[str, str] = {}
+        general_text = text
+        model_text: str | None = None
         if twin is not None and twin.is_file():
             model_label = f"models/{self.model}/{cls.kind}/{rel.as_posix()}"
             model_text = _text(twin, model_label)
@@ -659,6 +809,8 @@ class Knowledge:
                 "prose": prose,
                 "covered": section is not None,
                 "text": text,
+                "general_text": general_text,
+                "model_text": model_text,
             },
             label,
         )
@@ -818,10 +970,16 @@ def _parse[C: BaseModel](cls: type[C], doc: dict[str, Any], label: str) -> C:
 
 
 def _locs(exc: ValidationError) -> str:
-    """The distinct field paths a validation error names."""
-    return ", ".join(
-        dict.fromkeys(".".join(str(part) for part in e["loc"]) for e in exc.errors())
-    )
+    """The distinct field paths a validation error names, with a rule's own text."""
+
+    def where(error: Any) -> str:
+        loc = ".".join(str(part) for part in error["loc"])
+        if error["type"] != "value_error":
+            return loc
+        rule = str(error["msg"]).removeprefix("Value error, ")
+        return f"{loc}: {rule}" if loc else rule
+
+    return ", ".join(dict.fromkeys(where(e) for e in exc.errors()))
 
 
 def _first(base: Path, *paths: Path) -> Path | None:

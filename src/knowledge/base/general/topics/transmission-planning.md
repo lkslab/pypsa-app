@@ -10,4 +10,16 @@ when_to_use:
 - cost of not building the grid
 - corridor selection under uncertainty
 - co-optimize generation and transmission
+analysis: null
+quantities:
+- id: system-cost
+user_inputs: []
+deliverables:
+- id: compare_system_cost
+  kind: figure
+  title: System cost by carrier
+  shows: 'the cost of not building: total cost across cap values or with/without'
+  quantities:
+  - system-cost
+  preset: compare_system_cost
 ---

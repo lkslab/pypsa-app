@@ -98,6 +98,116 @@ def test_a_covered_topic_is_composed_from_both_files():
     assert tuple(topic.prose) == knowledge.TOPIC_SECTIONS
     assert topic.prose["Trade-offs"].startswith("- coarser clustering")
     assert topic.text == f"{general}\n{model}"
+    assert topic.general_text == general
+    assert topic.model_text == model
+
+
+def test_an_uncovered_topic_has_no_model_text():
+    topic, _ = fixture_knowledge().topic("beta", strict=False)
+
+    assert topic.model_text is None
+    assert topic.text == topic.general_text
+
+
+ANSWER = """analysis: flat
+quantities:
+- id: system-cost
+  role: what it costs
+  across: [horizon, weather_year]
+user_inputs:
+- kind: number
+  key: site_heat
+  question: How much heat does the site need?
+  default: 40
+  unit: MW
+  source: typical mill
+- kind: choice
+  key: support
+  question: Which support applies?
+  options:
+  - {value: none, label: None}
+  - {value: grant, label: Grant, default: true}
+deliverables:
+- id: verdict
+  kind: table
+  title: Verdict
+  shows: whether it pays
+  quantities: [system-cost]
+  file: analysis/results/verdict.csv
+  columns: [metric, value]
+- id: cash
+  kind: figure
+  title: Cash flow
+  shows: the running total
+  file: analysis/results/cash_flow.csv
+  chart:
+    form: line
+    query: {x: year, value: total}
+- id: capacity_mix
+  kind: figure
+  title: Capacity
+  shows: what was built
+  preset: capacity_mix
+when_to_use:"""
+
+
+def test_a_topic_carries_the_quantities_inputs_and_deliverables_of_its_answer(
+    tree: Path,
+):
+    edit(tree, "general/topics/alpha.md", "when_to_use:", ANSWER)
+
+    topic, _ = alpha(tree).topic("alpha")
+
+    assert topic.analysis == "flat"
+    assert topic.quantities[0].across == ["horizon", "weather_year"]
+    assert [u.key for u in topic.user_inputs] == ["site_heat", "support"]
+    assert topic.user_inputs[0].default == 40
+    assert topic.user_inputs[1].options[1].default
+    assert [d.kind for d in topic.deliverables] == ["table", "figure", "figure"]
+    assert topic.deliverables[1].chart is not None
+    assert topic.deliverables[1].chart.query == {"x": "year", "value": "total"}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("  preset: capacity_mix", "  columns: [a]", "exactly one of `preset`"),
+        (
+            "  preset: capacity_mix",
+            "  preset: capacity_mix\n  file: analysis/x.csv",
+            "exactly one of `preset`",
+        ),
+        ("  columns: [metric, value]\n", "", "needs `file` and `columns`"),
+        ("- id: cash\n", "- id: verdict\n", "deliverable listed twice: verdict"),
+        ("  key: support", "  key: site_heat", "user input listed twice: site_heat"),
+        (
+            "  quantities: [system-cost]\n  file:",
+            "  quantities: [wind-share]\n  file:",
+            "'verdict' names quantities the topic does not list: wind-share",
+        ),
+        (
+            "  default: 40\n",
+            "  default: 40\n  options: []\n  multiple: true\n",
+            "of another kind than number",
+        ),
+        (
+            (
+                "  options:\n  - {value: none, label: None}\n"
+                "  - {value: grant, label: Grant, default: true}\n"
+            ),
+            "",
+            "a choice without options",
+        ),
+    ],
+)
+def test_a_topic_answer_that_breaks_a_rule_names_the_rule(
+    tree: Path, old: str, new: str, message: str
+):
+    edit(tree, "general/topics/alpha.md", "when_to_use:", ANSWER)
+    edit(tree, "general/topics/alpha.md", old, new)
+
+    with pytest.raises(KnowledgeError, match=message):
+        alpha(tree).topic("alpha")
 
 
 def test_an_uncovered_topic_is_flagged_and_its_door_refuses_a_carry_over():

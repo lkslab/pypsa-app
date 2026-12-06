@@ -13,4 +13,33 @@ when_to_use:
 - charging load by region and the capacity it needs
 - transport electrification pathway
 - fleet electrification and the grid
+analysis: null
+quantities:
+- id: energy-balance
+- id: optimal-capacity
+- id: system-cost
+user_inputs: []
+deliverables:
+- id: dispatch_weeks
+  kind: figure
+  title: Hourly balance
+  shows: a week of charging and V2G discharge against the power balance
+  quantities:
+  - energy-balance
+  preset: dispatch_weeks
+- id: capacity_mix
+  kind: figure
+  title: Capacity by carrier
+  shows: what the system built to serve the charging load, per scenario
+  quantities:
+  - optimal-capacity
+  preset: capacity_mix
+- id: compare_system_cost
+  kind: figure
+  title: System cost by carrier
+  shows: uptake paths, smart vs dumb charging, V2G on vs off, electric vs hydrogen
+    trucks
+  quantities:
+  - system-cost
+  preset: compare_system_cost
 ---

@@ -19,4 +19,24 @@ when_to_use:
 - what does hydrogen-routed green steel (or another new production pathway) do to
   the system vs without it
 - effect of a demand change or a new large load vs without it
+analysis: null
+quantities:
+- id: system-cost
+- id: optimal-capacity
+user_inputs: []
+deliverables:
+- id: compare_system_cost
+  kind: figure
+  title: System cost by carrier
+  shows: 'what each scenario costs: system cost by carrier, one bar per network'
+  quantities:
+  - system-cost
+  preset: compare_system_cost
+- id: capacity_mix
+  kind: figure
+  title: Capacity by carrier
+  shows: 'what the system built: capacity by carrier, one bar per network'
+  quantities:
+  - optimal-capacity
+  preset: capacity_mix
 ---

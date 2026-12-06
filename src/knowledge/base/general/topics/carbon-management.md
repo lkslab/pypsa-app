@@ -13,4 +13,24 @@ when_to_use:
 - limited sequestration capacity, what then
 - cost of a tonne removed / negative emissions target
 - residual emissions and how to offset them
+analysis: null
+quantities:
+- id: optimal-capacity
+- id: system-cost
+user_inputs: []
+deliverables:
+- id: capacity_mix
+  kind: figure
+  title: Capacity by carrier
+  shows: capture and removal capacity by kind (point-source CC, DAC, BECCS) per scenario
+  quantities:
+  - optimal-capacity
+  preset: capacity_mix
+- id: compare_system_cost
+  kind: figure
+  title: System cost by carrier
+  shows: 'what each storage-cap scenario costs: system cost by carrier'
+  quantities:
+  - system-cost
+  preset: compare_system_cost
 ---
