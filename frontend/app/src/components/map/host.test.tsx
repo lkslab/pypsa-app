@@ -168,11 +168,9 @@ function Probe({
   mode = "pan",
   firstFit = true,
   interleaved,
-  multiPick,
   style = "https://tiles.test/style.json",
 }: {
   interleaved?: boolean
-  multiPick?: boolean
   style?: string
   mode?: "pan" | "lasso"
   firstFit?: boolean
@@ -181,7 +179,6 @@ function Probe({
     style,
     mode,
     interleaved,
-    multiPick,
     fitBounds: null,
     firstFit,
   })
@@ -548,19 +545,15 @@ describe("useMapHost interleaving", () => {
     expect(hostLog.at(-1)!.beforeId).toBeNull()
   })
 
-  it("pickAll queries the overlay around the point and reads multiPick once", () => {
-    const view = render(<Probe multiPick />)
-    expect(hostLog.at(-1)!.multiPick).toBe(true)
-    view.rerender(<Probe multiPick={false} />)
-    expect(hostLog.at(-1)!.multiPick).toBe(true)
+  it("pickAll queries the overlay around the point", () => {
+    render(<Probe />)
     expect(hostLog.at(-1)!.pickAll(4, 5)).toEqual([{ index: 1 }])
     expect(fake.multiPickCalls).toEqual([{ x: 4, y: 5, radius: 2 }])
   })
 
-  it("pickAll is empty without an overlay and multiPick defaults off", () => {
+  it("pickAll is empty without an overlay", () => {
     fake.webgl2 = false
     render(<Probe />)
-    expect(hostLog.at(-1)!.multiPick).toBe(false)
     expect(hostLog.at(-1)!.pickAll(1, 2)).toEqual([])
   })
 

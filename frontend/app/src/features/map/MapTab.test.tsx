@@ -1,8 +1,9 @@
 /** The Map tab composed over a recording stand-in for the engine. */
-import { screen, waitFor, within } from "@testing-library/react"
+import { isDeepStrictEqual } from "node:util"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { MapCanvasProps } from "@/components/map"
+import type { MapCanvasProps, ScenePick } from "@/components/map"
 import type { Board, BoardFigure, ChartRenderResponse } from "@/lib/api/types"
 import { PROJECT, RUN, LIST_META, renderApp, stubFetch, type FetchStub } from "@/test/query-harness"
 import { TabProvider, useTabStore, type TabEntry } from "@/workspace"
@@ -101,7 +102,7 @@ function setup(
   })
   const render = (req: { body: unknown }) => {
     const def = (req.body as { definition: BoardFigure["definition"] }).definition
-    const hit = figures.find((f) => JSON.stringify(f.definition) === JSON.stringify(def))
+    const hit = figures.find((f) => isDeepStrictEqual(f.definition, def))
     return fixture(hit?.entry_id.slice(2) ?? "")
   }
   if (opts.filling) {
@@ -139,9 +140,22 @@ describe("MapTab", () => {
     expect(rows[0]).toHaveTextContent("Plants")
     expect(rows[1]).toHaveTextContent("Wind")
     expect(rows[1]).toHaveTextContent("cells.nc")
-    await waitFor(() => expect(canvas.props!.scene.rasters).toHaveLength(1))
+    await waitFor(() => expect(canvas.props!.groups![0]!.scene.rasters).toHaveLength(1))
     expect(canvas.props!.interleaved).toBe(true)
-    expect(canvas.props!.multiPick).toBe(true)
+    expect(canvas.props!.groups![0]!.pick).toBe("stack")
+  })
+
+  it("shows one hover block per layer where two overlap", async () => {
+    setup([figure("grid.cells", "Wind"), figure("geometry.points", "Plants")])
+    await waitFor(() => expect(canvas.props!.groups).toHaveLength(2))
+    const picks = [
+      { kind: "shape", id: "0", layer: "e-geometry.points" },
+      { kind: "cell", id: "grid", layer: "e-grid.cells", column: 0, row: 0 },
+    ] as ScenePick[]
+    act(() => canvas.props!.onHover({ pick: picks[0]!, picks, x: 40, y: 30 }))
+    const card = screen.getByTestId("map-hover")
+    expect(card).toHaveTextContent("Plants")
+    expect(card).toHaveTextContent("Wind")
   })
 
   it("writes off when the eye is pressed", async () => {
@@ -168,7 +182,7 @@ describe("MapTab", () => {
     setup([figure("geometry.points", "Plants")], { filling: true })
     const row = (await screen.findAllByRole("listitem"))[0]
     await waitFor(() => expect(within(row).getByText(/Fetching pts\.csv/)).toBeInTheDocument())
-    expect(canvas.props!.scene.shapes).toHaveLength(0)
+    expect(canvas.props!.groups).toHaveLength(0)
   })
 
   it("shows an error state, not the empty state, when the board fails to load", async () => {

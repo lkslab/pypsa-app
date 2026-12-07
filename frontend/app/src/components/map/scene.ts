@@ -78,12 +78,24 @@ export interface Scene {
   hidden: ReadonlySet<string>
 }
 
-/** A raster pick's `column` and `row` are bitmap pixel coordinates, row 0 the north row. */
+/**
+ * Raster picks give bitmap `column` and `row`, row 0 north. `layer` is the source group id.
+ */
 export type ScenePick =
-  | { kind: "point"; id: string }
-  | { kind: "line"; id: string }
-  | { kind: "cell"; id: string; column: number; row: number }
-  | { kind: "shape"; id: string }
+  | { kind: "point"; id: string; layer?: string }
+  | { kind: "line"; id: string; layer?: string }
+  | { kind: "cell"; id: string; column: number; row: number; layer?: string }
+  | { kind: "shape"; id: string; layer?: string }
+
+/** How a group answers the pointer: joins hover stacks, only when topmost, or not at all. */
+export type PickMode = "stack" | "top" | "none"
+
+/** One layer's scene. `id` must be unique and free of `/`, it prefixes deck ids. */
+export interface SceneGroup {
+  id: string
+  scene: Scene
+  pick: PickMode
+}
 
 /** A hover over `pick`, with the pointer's surface pixel offset. `picks` is every pick under it, topmost first (just `[pick]` in single-pick mode). */
 export interface SceneHover {

@@ -1,6 +1,6 @@
 /** A layer's legend: name, unit, a ramp, bands or categories, and the hint, without a card around it. */
 import type { CSSProperties } from "react"
-import type { LayerLegend, LegendItem } from "./scene"
+import type { LayerLegend, LegendItem } from "./layers/presentation"
 
 function Swatches({ items }: { items: LegendItem[] }) {
   return (

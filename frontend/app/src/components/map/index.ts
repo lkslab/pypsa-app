@@ -10,7 +10,7 @@ export {
   type ColorScale,
 } from "./colormaps"
 export { ColormapBar } from "./ColormapBar"
-export { boundsOf, lassoHits } from "./geometry"
+export { boundsOf, lassoHits, unionBounds } from "./geometry"
 export {
   MAX_ARROW_PX,
   MAX_RADIUS_PX,
@@ -29,8 +29,10 @@ export type {
   Bounds,
   GeoJsonGeometry,
   LngLat,
+  PickMode,
   Rgb,
   Scene,
+  SceneGroup,
   SceneHover,
   SceneLine,
   ScenePick,

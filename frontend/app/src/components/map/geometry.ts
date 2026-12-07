@@ -41,3 +41,17 @@ export function boundsOf(positions: readonly LngLat[]): Bounds | null {
   }
   return { west, south, east, north }
 }
+
+/** The box spanning every box, null when there are none. */
+export function unionBounds(bounds: readonly Bounds[]): Bounds | null {
+  const first = bounds[0]
+  if (!first) return null
+  const union = { ...first }
+  for (const b of bounds) {
+    union.west = Math.min(union.west, b.west)
+    union.south = Math.min(union.south, b.south)
+    union.east = Math.max(union.east, b.east)
+    union.north = Math.max(union.north, b.north)
+  }
+  return union
+}

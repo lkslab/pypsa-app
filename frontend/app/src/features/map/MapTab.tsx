@@ -1,13 +1,9 @@
 /** The project's Map tab: the board's layers stacked over the shared basemap. */
 import { useEffect, useMemo, useState } from "react"
-import { useQueries } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
-import { fileStateText, type MapPayload } from "@/features/charts"
 import {
-  chartRenderQuery,
-  fileState,
   useBoard,
   useProject,
   useProjectRuns,
@@ -21,9 +17,13 @@ import { useDescriptor, useTabField } from "@/workspace"
 import { EmptyMap } from "./EmptyMap"
 import { LayerPanel } from "./LayerPanel"
 import { MapStage } from "./MapStage"
-import { buildRows, type LayerRender } from "./model"
+import { POLL_MS } from "./layers/chart-query"
+import { resolveLayers } from "./layers/resolve"
+import { LAYER_TYPES } from "./layers/registry"
+import { useLayerStates } from "./layers/use-layer-states"
+import { boardInstances, buildRows } from "./model"
 
-const POLL_MS = 5000
+const NO_SELECTION: ReadonlySet<string> = new Set()
 
 export default function MapTab() {
   const { projectId } = useDescriptor("map")
@@ -52,42 +52,25 @@ export default function MapTab() {
   const remove = useRemoveBoardEntry(projectId, "map", projectId)
   const reorder = useReorderBoard(projectId, "map", projectId)
 
-  const figures = useMemo(() => board?.figures ?? [], [board])
-  const renders = useQueries({
-    queries: figures.map((f) => ({
-      ...chartRenderQuery(projectId, f.definition, board?.version),
-      throwOnError: false,
-      refetchInterval: (q: { state: { error: unknown } }) => {
-        const state = fileState(q.state.error)?.state
-        return state === "filling" || state === "live" ? POLL_MS : false
-      },
-    })),
-    combine: (results) =>
-      results.map((r): LayerRender => {
-        if (r.data) return { kind: "ready", payload: r.data as unknown as MapPayload }
-        if (r.error) {
-          const state = fileState(r.error)
-          return {
-            kind: "state",
-            text: state ? fileStateText(state) : r.error.message,
-            code: state?.state,
-          }
-        }
-        return { kind: "pending" }
+  const instances = useMemo(
+    () => (board ? boardInstances(board, off, alpha) : []),
+    [board, off, alpha],
+  )
+  const states = useLayerStates(LAYER_TYPES, instances, { projectId, version: board?.version })
+  const { layers, groups, bounds } = useMemo(
+    () =>
+      resolveLayers(LAYER_TYPES, instances, states, {
+        isDark,
+        time: null,
+        selection: NO_SELECTION,
+        interaction: "pan",
       }),
-  })
-
-  const byEntry = useMemo(
-    () => Object.fromEntries(figures.map((f, i) => [f.entry_id, renders[i]!])),
-    [figures, renders],
+    [instances, states, isDark],
   )
-  const rows = useMemo(
-    () => (board ? buildRows(board, byEntry, off, alpha, isDark) : []),
-    [board, byEntry, off, alpha, isDark],
-  )
+  const rows = useMemo(() => (board ? buildRows(board, layers) : []), [board, layers])
 
-  const busy = renders.some(
-    (r) => r.kind === "state" && (r.code === "filling" || r.code === "live"),
+  const busy = Object.values(states).some(
+    (s) => s.kind === "state" && (s.code === "filling" || s.code === "live"),
   )
   useEffect(() => setPoll(busy), [busy])
 
@@ -109,6 +92,9 @@ export default function MapTab() {
   return (
     <MapStage
       rows={rows}
+      layers={layers}
+      groups={groups}
+      bounds={bounds}
       viewport={cam}
       onViewport={setCam}
       panel={panel}

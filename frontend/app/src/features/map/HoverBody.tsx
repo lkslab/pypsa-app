@@ -1,6 +1,6 @@
 /** A pick's text: a cell's place and value, or a feature's name, category and value. */
 import type { CSSProperties } from "react"
-import type { HoverValue, LayerHover, LegendItem } from "./scene"
+import type { HoverValue, LayerHover, LegendItem } from "./layers/presentation"
 
 function Quantity({ value }: { value: HoverValue }) {
   return (

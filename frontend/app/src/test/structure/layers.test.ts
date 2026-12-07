@@ -154,6 +154,7 @@ const ALLOWED_THROW_OPT_OUT = [
   "components/references/cards.tsx", // source-run and network cards inside a reference
   "features/networks/BoardWatch.tsx", // attention watcher, renders nothing
   "features/runs/BoardWatch.tsx", // attention watcher, renders nothing
+  "features/map/layers/use-layer-states.ts", // a layer that fails to load shows its state, not a page error
 ]
 
 const THROW_OPT_OUT = /\bthrowOnError:\s*false\b/
@@ -281,7 +282,7 @@ export function compilerReaches(rel: string, text: string): string[] {
 }
 
 describe("compilerReaches", () => {
-  const reach = (text: string) => compilerReaches("features/map/scene.ts", text)
+  const reach = (text: string) => compilerReaches("features/map/model.ts", text)
 
   it("catches static, type-only and dynamic imports of the compilers", () => {
     expect(reach('import { a } from "@/features/charts/compilers/maps"\n')).toHaveLength(1)
@@ -367,9 +368,14 @@ describe("frontend layers", () => {
     expect(bad).toEqual([])
   })
 
-  it("keeps features/map/scene.ts free of the compilers and the charts barrel, even as types and dynamic imports", () => {
-    const rel = "features/map/scene.ts"
-    expect(compilerReaches(rel, readFileSync(join(SRC, rel), "utf8"))).toEqual([])
+  it("keeps features/map/layers free of the compilers and the charts barrel, even as types and dynamic imports", () => {
+    const dir = join(SRC, "features/map/layers")
+    const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    expect(files.length).toBeGreaterThan(0)
+    for (const f of files) {
+      const rel = `features/map/layers/${f}`
+      expect(compilerReaches(rel, readFileSync(join(SRC, rel), "utf8"))).toEqual([])
+    }
   })
 
   it("imports kind.ts only from workspace/kinds.ts, and @/workspace as a type from kind.ts", () => {

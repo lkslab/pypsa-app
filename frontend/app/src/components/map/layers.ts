@@ -138,6 +138,39 @@ const visibleLines = (scene: Scene): SceneLine[] =>
 export const RASTER_LAYER_PREFIX = "raster:"
 export const SHAPES_LAYER_ID = "shapes"
 
+export type LayerKind = "raster" | "shapes" | "edges" | "dots" | "flows" | "pies" | "selected"
+
+/** What a deck layer id stands for, so picks resolve through the index, not the id. */
+export interface LayerTarget {
+  group: string
+  kind: LayerKind
+  rasterId?: string
+}
+
+export interface BuiltLayers {
+  layers: Layer[]
+  /** Deck layer id to its target. */
+  index: Map<string, LayerTarget>
+}
+
+/** A deck id inside a group; the empty prefix (the single-scene form) keeps the bare id. */
+const deckId = (prefix: string, id: string): string => (prefix === "" ? id : `${prefix}/${id}`)
+
+/** Builds one layer through `make`, recording its id in `index`. */
+function register<L extends Layer>(
+  index: Map<string, LayerTarget>,
+  prefix: string,
+  target: Omit<LayerTarget, "group">,
+  make: (id: string) => L,
+): L {
+  const id = deckId(
+    prefix,
+    target.kind === "raster" ? `${RASTER_LAYER_PREFIX}${target.rasterId}` : target.kind,
+  )
+  index.set(id, { group: prefix, ...target })
+  return make(id)
+}
+
 const CLEAR: Rgba = [0, 0, 0, 0]
 
 // An opacity change copies a raster or shape but shares its buffers and geometry, so the
@@ -149,7 +182,7 @@ interface ShapeFeature {
   properties: { id: string }
 }
 const features = new WeakMap<object, ShapeFeature>()
-let lastCollection: { features: unknown[]; collection: unknown } | null = null
+const collections = new Map<string, { features: unknown[]; collection: unknown }>()
 
 function imageOf(r: SceneRaster): ImageBitmap {
   let image = images.get(r.pixels)
@@ -164,19 +197,19 @@ function imageOf(r: SceneRaster): ImageBitmap {
   return image
 }
 
-function rasterLayer(r: SceneRaster): BitmapLayer {
+function rasterLayer(r: SceneRaster, id: string, pickable: boolean): BitmapLayer {
   return new BitmapLayer({
-    id: `${RASTER_LAYER_PREFIX}${r.id}`,
+    id,
     bounds: [r.bounds.west, r.bounds.south, r.bounds.east, r.bounds.north],
     image: imageOf(r),
     _imageCoordinateSystem: COORDINATE_SYSTEM.LNGLAT,
     textureParameters: { minFilter: "nearest", magFilter: "nearest" },
     opacity: r.alpha,
-    pickable: true,
+    pickable,
   })
 }
 
-function shapesLayer(shapes: SceneShape[]): GeoJsonLayer {
+function shapesLayer(shapes: SceneShape[], id: string, pickable: boolean): GeoJsonLayer {
   const byId = new Map(shapes.map((s) => [s.id, s]))
   const colorOf = (id: string | undefined, key: "fill" | "stroke"): Rgba => {
     const c = id === undefined ? undefined : byId.get(id)?.[key]
@@ -185,24 +218,34 @@ function shapesLayer(shapes: SceneShape[]): GeoJsonLayer {
   const list = shapes.map((s) => {
     let feature = features.get(s.geometry)
     if (feature?.properties.id !== s.id) {
-      feature = { type: "Feature", geometry: s.geometry, properties: { id: s.id } }
+      feature = {
+        type: "Feature",
+        geometry: s.geometry,
+        properties: { id: s.id },
+      }
       features.set(s.geometry, feature)
     }
     return feature
   })
+  let cached = collections.get(id)
   if (
-    !lastCollection ||
-    lastCollection.features.length !== list.length ||
-    lastCollection.features.some((f, i) => f !== list[i])
-  )
-    lastCollection = { features: list, collection: { type: "FeatureCollection", features: list } }
+    !cached ||
+    cached.features.length !== list.length ||
+    cached.features.some((f, i) => f !== list[i])
+  ) {
+    cached = {
+      features: list,
+      collection: { type: "FeatureCollection", features: list },
+    }
+    collections.set(id, cached)
+  }
   const sized = (id: string | undefined, key: "widthPx" | "radiusPx") =>
     (id === undefined ? undefined : byId.get(id))?.[key] ?? 0
   // Colours are baked opaque and the shared alpha rides on the layer, so a slider step changes no data.
   const colours = shapes.map((s) => `${s.fill}|${s.stroke}|${s.widthPx}|${s.radiusPx}`).join(";")
   return new GeoJsonLayer({
-    id: SHAPES_LAYER_ID,
-    data: lastCollection.collection as never,
+    id,
+    data: cached.collection as never,
     filled: true,
     stroked: true,
     pointType: "circle",
@@ -219,27 +262,34 @@ function shapesLayer(shapes: SceneShape[]): GeoJsonLayer {
       getPointRadius: colours,
       getLineWidth: colours,
     },
-    pickable: true,
+    pickable,
   })
 }
 
-/** The zoom-independent layers: rasters, shapes, visible lines, and a dot for every point without wedges. */
-export function buildBaseLayers(scene: Scene): Layer[] {
+/** The zoom-independent layers of one group. */
+export function buildBaseLayers(scene: Scene, prefix: string, pickable = true): BuiltLayers {
+  const index = new Map<string, LayerTarget>()
   const edgeRows: EdgeRow[] = visibleLines(scene).map((l) => ({
     id: l.id,
     path: l.path,
     color: withAlpha(l.color, l.ring ? 1 : l.alpha),
     width: l.ring ? l.widthPx + 2 : l.widthPx,
   }))
-  const edges = new PathLayer<EdgeRow>({
-    id: "edges",
-    data: edgeRows,
-    getPath: (d) => d.path as [number, number][],
-    getColor: (d) => d.color,
-    getWidth: (d) => d.width,
-    widthUnits: "pixels",
-    pickable: true,
-  })
+  const edges = register(
+    index,
+    prefix,
+    { kind: "edges" },
+    (id) =>
+      new PathLayer<EdgeRow>({
+        id,
+        data: edgeRows,
+        getPath: (d) => d.path as [number, number][],
+        getColor: (d) => d.color,
+        getWidth: (d) => d.width,
+        widthUnits: "pixels",
+        pickable,
+      }),
+  )
 
   const dotRows: DotRow[] = scene.points
     .filter((p) => p.wedges.length === 0 && !p.lower)
@@ -249,22 +299,43 @@ export function buildBaseLayers(scene: Scene): Layer[] {
       radius: p.radiusPx,
       color: withAlpha(p.fill, p.alpha),
     }))
-  const dots = new ScatterplotLayer<DotRow>({
-    id: "dots",
-    data: dotRows,
-    getPosition: (d) => d.position as [number, number],
-    getRadius: (d) => d.radius,
-    radiusUnits: "pixels",
-    filled: true,
-    getFillColor: (d) => d.color,
-    pickable: true,
-  })
+  const dots = register(
+    index,
+    prefix,
+    { kind: "dots" },
+    (id) =>
+      new ScatterplotLayer<DotRow>({
+        id,
+        data: dotRows,
+        getPosition: (d) => d.position as [number, number],
+        getRadius: (d) => d.radius,
+        radiusUnits: "pixels",
+        filled: true,
+        getFillColor: (d) => d.color,
+        pickable,
+      }),
+  )
 
-  return [...scene.rasters.map(rasterLayer), shapesLayer(scene.shapes), edges, dots]
+  const rasters = scene.rasters.map((r) =>
+    register(index, prefix, { kind: "raster", rasterId: r.id }, (id) =>
+      rasterLayer(r, id, pickable),
+    ),
+  )
+  const shapes = register(index, prefix, { kind: "shapes" }, (id) =>
+    shapesLayer(scene.shapes, id, pickable),
+  )
+  return { layers: [...rasters, shapes, edges, dots], index }
 }
 
-/** The zoom-dependent layers: flow arrows, pie wedges, and the selection rings in the theme foreground. */
-export function buildGlyphLayers(scene: Scene, zoom: number, theme: "light" | "dark"): Layer[] {
+/** The zoom-dependent layers of one group. */
+export function buildGlyphLayers(
+  scene: Scene,
+  zoom: number,
+  theme: "light" | "dark",
+  prefix: string,
+  pickable = true,
+): BuiltLayers {
+  const index = new Map<string, LayerTarget>()
   const foreground = withAlpha(themeForeground(theme), 1)
   const lines = visibleLines(scene)
 
@@ -280,13 +351,19 @@ export function buildGlyphLayers(scene: Scene, zoom: number, theme: "light" | "d
     if (polygon.length === 0) continue
     flowRows.push({ id: l.id, polygon, color: withAlpha(l.color, l.alpha) })
   }
-  const flows = new SolidPolygonLayer<PolygonRow>({
-    id: "flows",
-    data: flowRows,
-    getPolygon: (d) => d.polygon as [number, number][],
-    getFillColor: (d) => d.color,
-    pickable: true,
-  })
+  const flows = register(
+    index,
+    prefix,
+    { kind: "flows" },
+    (id) =>
+      new SolidPolygonLayer<PolygonRow>({
+        id,
+        data: flowRows,
+        getPolygon: (d) => d.polygon as [number, number][],
+        getFillColor: (d) => d.color,
+        pickable,
+      }),
+  )
 
   const pieRows: PolygonRow[] = []
   for (const p of scene.points) {
@@ -307,30 +384,42 @@ export function buildGlyphLayers(scene: Scene, zoom: number, theme: "light" | "d
       push(p.radiusPx, wedgeAngles(p.wedges))
     }
   }
-  const pies = new SolidPolygonLayer<PolygonRow>({
-    id: "pies",
-    data: pieRows,
-    getPolygon: (d) => d.polygon as [number, number][],
-    getFillColor: (d) => d.color,
-    pickable: true,
-  })
+  const pies = register(
+    index,
+    prefix,
+    { kind: "pies" },
+    (id) =>
+      new SolidPolygonLayer<PolygonRow>({
+        id,
+        data: pieRows,
+        getPolygon: (d) => d.polygon as [number, number][],
+        getFillColor: (d) => d.color,
+        pickable,
+      }),
+  )
 
   const ringRows: RingRow[] = scene.points
     .filter((p) => p.ring)
     .map((p) => ({ id: p.id, position: p.position, radius: p.radiusPx + 2 }))
-  const selected = new ScatterplotLayer<RingRow>({
-    id: "selected",
-    data: ringRows,
-    getPosition: (d) => d.position as [number, number],
-    getRadius: (d) => d.radius,
-    radiusUnits: "pixels",
-    stroked: true,
-    filled: false,
-    getLineColor: foreground,
-    getLineWidth: 2,
-    lineWidthUnits: "pixels",
-    pickable: false,
-  })
+  const selected = register(
+    index,
+    prefix,
+    { kind: "selected" },
+    (id) =>
+      new ScatterplotLayer<RingRow>({
+        id,
+        data: ringRows,
+        getPosition: (d) => d.position as [number, number],
+        getRadius: (d) => d.radius,
+        radiusUnits: "pixels",
+        stroked: true,
+        filled: false,
+        getLineColor: foreground,
+        getLineWidth: 2,
+        lineWidthUnits: "pixels",
+        pickable: false,
+      }),
+  )
 
-  return [flows, pies, selected]
+  return { layers: [flows, pies, selected], index }
 }

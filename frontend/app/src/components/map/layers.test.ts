@@ -19,6 +19,11 @@ beforeAll(() => {
   }
 })
 
+const base = (s: Scene, prefix = "", pickable = true): Layer[] =>
+  buildBaseLayers(s, prefix, pickable).layers
+const glyphs = (s: Scene, zoom: number, theme: "light" | "dark", prefix = "", pickable = true) =>
+  buildGlyphLayers(s, zoom, theme, prefix, pickable).layers
+
 /** A layer's rows and accessors, untyped, since the fixtures reach past what `Layer`'s own type keeps. */
 const rows = <T>(layer: Layer): T[] => layer.props.data as T[]
 const props = (layer: Layer): Record<string, unknown> =>
@@ -79,15 +84,17 @@ interface PolygonRow {
 
 describe("buildBaseLayers", () => {
   it("returns the shapes, edges and dots layers, in that order", () => {
-    expect(buildBaseLayers(scene({})).map((l) => l.id)).toEqual(["shapes", "edges", "dots"])
+    expect(base(scene({})).map((l) => l.id)).toEqual(["shapes", "edges", "dots"])
   })
 
   it("draws a line along its path at its width, colour and alpha, keyed by the scene id", () => {
-    const edges = byId(
-      buildBaseLayers(scene({ lines: [line({ color: WIND, alpha: 0.35 })] })),
-      "edges",
-    )
-    const [row] = rows<{ id: string; path: LngLat[]; color: number[]; width: number }>(edges!)
+    const edges = byId(base(scene({ lines: [line({ color: WIND, alpha: 0.35 })] })), "edges")
+    const [row] = rows<{
+      id: string
+      path: LngLat[]
+      color: number[]
+      width: number
+    }>(edges!)
     expect(row).toEqual({
       id: "L_AB",
       path: [
@@ -106,7 +113,7 @@ describe("buildBaseLayers", () => {
       line({ id: "L_AB", layer: "Line:" }),
       line({ id: "T_BC", layer: "Transformer:" }),
     ]
-    const edges = byId(buildBaseLayers(scene({ lines, hidden })), "edges")
+    const edges = byId(base(scene({ lines, hidden })), "edges")
     expect(rows<{ id: string }>(edges!).map((r) => r.id)).toEqual(["T_BC"])
     expect(hidden).toEqual(new Set(["Line:"]))
   })
@@ -116,7 +123,7 @@ describe("buildBaseLayers", () => {
       line({ id: "S", widthPx: 4, color: WIND, alpha: 0.35, ring: true }),
       line({ id: "N", widthPx: 4, color: WIND, alpha: 0.35 }),
     ]
-    const edges = byId(buildBaseLayers(scene({ lines })), "edges")
+    const edges = byId(base(scene({ lines })), "edges")
     expect(
       rows<{ id: string; color: number[]; width: number }>(edges!).map(({ id, color, width }) => ({
         id,
@@ -130,10 +137,18 @@ describe("buildBaseLayers", () => {
   })
 
   it("draws a point without wedges as a dot of its radius in its fill", () => {
-    const dot = point({ id: "Z", position: [3, 4], radiusPx: 2, fill: WIND, alpha: 0.35 })
+    const dot = point({
+      id: "Z",
+      position: [3, 4],
+      radiusPx: 2,
+      fill: WIND,
+      alpha: 0.35,
+    })
     const dots = byId(
-      buildBaseLayers(
-        scene({ points: [dot, point({ id: "P", wedges: [{ value: 1, color: SOLAR }] })] }),
+      base(
+        scene({
+          points: [dot, point({ id: "P", wedges: [{ value: 1, color: SOLAR }] })],
+        }),
       ),
       "dots",
     )
@@ -146,11 +161,7 @@ describe("buildBaseLayers", () => {
 
 describe("buildGlyphLayers", () => {
   it("returns the flows, pies and selected layers, in that order", () => {
-    expect(buildGlyphLayers(scene({}), 4, "light").map((l) => l.id)).toEqual([
-      "flows",
-      "pies",
-      "selected",
-    ])
+    expect(glyphs(scene({}), 4, "light").map((l) => l.id)).toEqual(["flows", "pies", "selected"])
   })
 
   it("emits one pie polygon per wedge, sharing the boundary angle, in the wedge's colour and the point's alpha", () => {
@@ -161,7 +172,7 @@ describe("buildGlyphLayers", () => {
       ],
       alpha: 0.35,
     })
-    const pies = byId(buildGlyphLayers(scene({ points: [pie] }), 4, "light"), "pies")
+    const pies = byId(glyphs(scene({ points: [pie] }), 4, "light"), "pies")
     const wedges = rows<PolygonRow>(pies)
     expect(wedges).toHaveLength(2)
     expect(wedges.map((w) => w.id)).toEqual(["A", "A"])
@@ -178,7 +189,7 @@ describe("buildGlyphLayers", () => {
   })
 
   it("draws a dot point as no pie", () => {
-    const pies = byId(buildGlyphLayers(scene({ points: [point({})] }), 4, "light"), "pies")
+    const pies = byId(glyphs(scene({ points: [point({})] }), 4, "light"), "pies")
     expect(rows<unknown>(pies)).toHaveLength(0)
   })
 
@@ -189,7 +200,7 @@ describe("buildGlyphLayers", () => {
       wedges: [{ value: 10, color: WIND }],
       lower: { radiusPx: 6, wedges: [{ value: 4, color: SOLAR }] },
     })
-    const pies = byId(buildGlyphLayers(scene({ points: [split] }), 4, "light"), "pies")
+    const pies = byId(glyphs(scene({ points: [split] }), 4, "light"), "pies")
     const wedges = rows<PolygonRow>(pies)
     expect(wedges.map((w) => w.color.slice(0, 3))).toEqual([WIND, SOLAR])
     const [upper, lower] = wedges
@@ -217,10 +228,7 @@ describe("buildGlyphLayers", () => {
       arrow: { headPx: 12, direction: -1 },
     })
     const plain = line({ id: "P" })
-    const flows = byId(
-      buildGlyphLayers(scene({ lines: [forward, backward, plain] }), 4, "light"),
-      "flows",
-    )
+    const flows = byId(glyphs(scene({ lines: [forward, backward, plain] }), 4, "light"), "flows")
     const triangles = rows<PolygonRow>(flows)
     expect(triangles.map((t) => t.id)).toEqual(["F", "B"])
     expect(triangles[0]!.polygon[0]![0]).toBeGreaterThan(5)
@@ -233,10 +241,7 @@ describe("buildGlyphLayers", () => {
       line({ id: "F", layer: "Line:", arrow: { headPx: 12, direction: 1 } }),
       line({ id: "G", layer: "Link:", arrow: { headPx: 12, direction: 1 } }),
     ]
-    const flows = byId(
-      buildGlyphLayers(scene({ lines, hidden: new Set(["Line:"]) }), 4, "light"),
-      "flows",
-    )
+    const flows = byId(glyphs(scene({ lines, hidden: new Set(["Line:"]) }), 4, "light"), "flows")
     expect(rows<{ id: string }>(flows).map((r) => r.id)).toEqual(["G"])
   })
 
@@ -252,17 +257,17 @@ describe("buildGlyphLayers", () => {
         arrow: { headPx: 12, direction: 1 },
       }),
     ]
-    const flows = byId(buildGlyphLayers(scene({ lines }), 4, "light"), "flows")
+    const flows = byId(glyphs(scene({ lines }), 4, "light"), "flows")
     expect(rows<unknown>(flows)).toHaveLength(0)
   })
 
   it("rings a ring: true point at radiusPx + 2 in the theme foreground", () => {
     const points = [point({ id: "A", radiusPx: 10, ring: true }), point({ id: "B", radiusPx: 4 })]
-    const light = byId(buildGlyphLayers(scene({ points }), 4, "light"), "selected")
+    const light = byId(glyphs(scene({ points }), 4, "light"), "selected")
     expect(rows<unknown>(light)).toEqual([{ id: "A", position: [0, 0], radius: 12 }])
     expect(props(light).getLineColor).toEqual([10, 10, 10, 255])
     expect(props(light).pickable).toBe(false)
-    const dark = byId(buildGlyphLayers(scene({ points }), 4, "dark"), "selected")
+    const dark = byId(glyphs(scene({ points }), 4, "dark"), "selected")
     expect(props(dark).getLineColor).toEqual([245, 245, 245, 255])
   })
 })
@@ -288,19 +293,24 @@ describe("raster and shape layers", () => {
   })
 
   it("draws a raster as a nearest-sampled bitmap with its bounds and opacity", () => {
-    const layers = buildBaseLayers(scene({ rasters: [raster] }))
+    const layers = base(scene({ rasters: [raster] }))
     const bitmap = byId(layers, "raster:r1")
     const p = props(bitmap)
     expect(p.bounds).toEqual([-10, 35, 5, 50])
     expect(p.opacity).toBe(0.8)
     expect(p.pickable).toBe(true)
-    expect(p.textureParameters).toEqual({ minFilter: "nearest", magFilter: "nearest" })
+    expect(p.textureParameters).toEqual({
+      minFilter: "nearest",
+      magFilter: "nearest",
+    })
     expect(p.image).toBeInstanceOf(ImageData)
   })
 
   it("draws shapes as one layer whose features carry the ids", () => {
-    const layers = buildBaseLayers(
-      scene({ shapes: [shape("a"), shape("b", { fill: null, stroke: [1, 1, 1] })] }),
+    const layers = base(
+      scene({
+        shapes: [shape("a"), shape("b", { fill: null, stroke: [1, 1, 1] })],
+      }),
     )
     const data = props(byId(layers, "shapes")).data as {
       features: { properties: { id: string } }[]
@@ -314,8 +324,8 @@ describe("raster and shape layers", () => {
       rasters: [{ ...raster, alpha: 0.2 }],
       shapes: a.shapes.map((s) => ({ ...s, alpha: 0.2 })),
     })
-    const first = buildBaseLayers(a)
-    const second = buildBaseLayers(b)
+    const first = base(a)
+    const second = base(b)
     expect(props(byId(first, "shapes")).opacity).toBe(0.5)
     expect(props(byId(second, "shapes")).opacity).toBe(0.2)
     expect(props(byId(second, "shapes")).data).toBe(props(byId(first, "shapes")).data)
@@ -324,11 +334,76 @@ describe("raster and shape layers", () => {
   })
 
   it("orders rasters, shapes, edges, dots", () => {
-    const layers = buildBaseLayers(scene({ rasters: [raster], shapes: [shape("a")] }))
+    const layers = base(scene({ rasters: [raster], shapes: [shape("a")] }))
     expect(layers.map((l) => l.id)).toEqual(["raster:r1", "shapes", "edges", "dots"])
   })
 
   it("builds edges and dots and no raster for an empty scene", () => {
-    expect(buildBaseLayers(scene({})).map((l) => l.id)).toEqual(["shapes", "edges", "dots"])
+    expect(base(scene({})).map((l) => l.id)).toEqual(["shapes", "edges", "dots"])
+  })
+})
+
+describe("group prefixes and the pick index", () => {
+  const pt = point({ id: "A" })
+  const sh: SceneShape = {
+    id: "A",
+    geometry: { type: "Point", coordinates: [0, 0] },
+    fill: GREY,
+    stroke: null,
+    widthPx: 1,
+    radiusPx: 3,
+    alpha: 1,
+  }
+  const rs: SceneRaster = {
+    id: "A",
+    bounds: { west: 0, south: 0, east: 1, north: 1 },
+    width: 1,
+    height: 1,
+    pixels: new Uint8ClampedArray(4),
+    alpha: 1,
+  }
+  const full = scene({
+    points: [pt],
+    lines: [line({ id: "A" })],
+    shapes: [sh],
+    rasters: [rs],
+  })
+
+  it("namespaces every deck id with the group id", () => {
+    expect(base(full, "g").map((l) => l.id)).toEqual([
+      "g/raster:A",
+      "g/shapes",
+      "g/edges",
+      "g/dots",
+    ])
+    expect(glyphs(full, 4, "light", "g").map((l) => l.id)).toEqual([
+      "g/flows",
+      "g/pies",
+      "g/selected",
+    ])
+  })
+
+  it("keeps the bare ids for the empty prefix", () => {
+    expect(base(full).map((l) => l.id)).toEqual(["raster:A", "shapes", "edges", "dots"])
+  })
+
+  it("indexes each deck id to its group, kind and raster id", () => {
+    const built = buildBaseLayers(full, "g", true)
+    expect(built.index.get("g/raster:A")).toEqual({
+      group: "g",
+      kind: "raster",
+      rasterId: "A",
+    })
+    expect(built.index.get("g/shapes")).toEqual({ group: "g", kind: "shapes" })
+    expect(built.index.get("g/edges")).toEqual({ group: "g", kind: "edges" })
+    const glyph = buildGlyphLayers(full, 4, "light", "g", true)
+    expect(glyph.index.get("g/pies")).toEqual({ group: "g", kind: "pies" })
+    expect(glyph.index.get("g/flows")).toEqual({ group: "g", kind: "flows" })
+  })
+
+  it("makes every layer unpickable when told so", () => {
+    for (const l of [...base(full, "g", false), ...glyphs(full, 4, "light", "g", false)])
+      expect(props(l).pickable).toBe(false)
+    for (const l of base(full, "g", true)) expect(props(l).pickable).toBe(true)
   })
 })

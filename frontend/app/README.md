@@ -88,6 +88,14 @@ geometry, `map/snapshots` for the snapshot axis, `map/sources` for the catalog o
 attributes the record can show, and `map/values` for one source's values per bus or branch, per step
 when it varies in time.
 
+`features/map/layers` is the layer-type registry under the project Map tab and the Open on map dialog.
+`contract.ts` declares a `LayerType`: a zod `params` schema whose `parse({})` gives the defaults, `load` (the
+query options), `build` (data, params and time to a scene, bounds, legend and hover), and optionally `pickMode`,
+`timeAxis`, `Controls` and `Inspector`. A `LayerInstance` is `{id, type, source, params, visible, opacity}`.
+`registry.ts` is the only file that lists the types; `resolveLayers` turns an ordered instance list and its
+`useLayerStates` into one engine group per layer, merged bounds and `routeHover`. To add a type, write its
+`LayerType` in a new file here and add it to the `createRegistry` list in `registry.ts`.
+
 The report is a Tiptap document: `features/reports/doc/` holds the editor extensions
 (`chart-node.ts`, `row-node.ts`, `callout.ts`, `code-block.ts`, `entity-ref-node.ts`,
 `opaque-block.ts`, `highlight.ts`, `extensions.ts`, `editor.ts`) and the markdown round trip.

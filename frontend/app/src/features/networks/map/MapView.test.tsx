@@ -2,7 +2,7 @@
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { MapCanvasProps } from "@/components/map"
+import type { MapCanvasProps, Scene } from "@/components/map"
 import type { ComponentDataResponse, MapGeoResponse } from "@/lib/api/types"
 import {
   EMPTY_MAP_GEO,
@@ -16,7 +16,7 @@ import MapView from "./MapView"
 
 // `real` mounts the actual engine surface instead of the recording stand-in.
 const canvas = vi.hoisted(() => ({
-  props: null as MapCanvasProps | null,
+  props: null as (MapCanvasProps & { scene: Scene }) | null,
   real: false,
   webgl2: true,
 }))
@@ -25,7 +25,7 @@ vi.mock("@/components/map", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/components/map")>()
   return {
     ...original,
-    MapCanvas: (props: MapCanvasProps) => {
+    MapCanvas: (props: MapCanvasProps & { scene: Scene }) => {
       canvas.props = props
       if (canvas.real) return <original.MapCanvas {...props} />
       return <div data-testid="map-canvas">{props.children}</div>
