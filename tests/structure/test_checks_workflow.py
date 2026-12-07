@@ -96,6 +96,40 @@ def test_push_images_follow_integration(workflow: dict[Any, Any]) -> None:
     assert job["permissions"] == {"contents": "read", "packages": "write"}
 
 
+def _steps_using(job: dict[Any, Any], action: str) -> list[dict[Any, Any]]:
+    return [s for s in job["steps"] if str(s.get("uses", "")).startswith(action + "@")]
+
+
+def test_push_images_publish_attestations(workflow: dict[Any, Any]) -> None:
+    builds = _steps_using(workflow["jobs"]["push-images"], "docker/build-push-action")
+    assert len(builds) == 3
+    for step in builds:
+        assert step["with"]["provenance"] == "mode=max", step["name"]
+        assert step["with"]["sbom"] is True, step["name"]
+
+
+def test_only_the_tip_of_main_moves_the_main_tag(workflow: dict[Any, Any]) -> None:
+    # An older push run can finish integration after a newer one and must not move
+    # `main` back.
+    steps = workflow["jobs"]["push-images"]["steps"]
+    ids = [s.get("id") for s in steps]
+    metas = _steps_using(workflow["jobs"]["push-images"], "docker/metadata-action")
+    assert "tip" in ids
+    assert ids.index("tip") < min(steps.index(m) for m in metas)
+    tip = steps[ids.index("tip")]
+    assert "git ls-remote origin refs/heads/main" in tip["run"]
+    assert "GITHUB_SHA" in tip["run"]
+    assert len(metas) == 3
+    for step in metas:
+        tags = step["with"]["tags"]
+        assert (
+            "type=raw,value=main,enable=${{ steps.tip.outputs.latest == 'true' }}"
+            in tags
+        )
+        assert "type=sha,prefix=" in tags
+        assert "type=raw,value=main\n" not in tags
+
+
 def test_a_push_to_main_is_never_cancelled(workflow: dict[Any, Any]) -> None:
     # A later merge must not cancel or replace an earlier push run before it
     # publishes that commit's image, so each push gets a group of its own.

@@ -104,3 +104,32 @@ def test_parse_shard() -> None:
     assert parse_shard("1/1") == (1, 1)
     assert parse_shard(None) is None
     assert parse_shard("") is None
+
+
+def test_a_multi_marker_xdist_group_lands_in_one_shard(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # xdist merges all xdist_group markers of an item into one: sorted, `_`-joined.
+    monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
+    pytester.makeconftest(_CONFTEST)
+    pytester.makepyfile(
+        test_multi=(
+            "import pytest\n"
+            "@pytest.mark.xdist_group('a')\n"
+            "class TestOne:\n"
+            "    @pytest.mark.xdist_group('b')\n"
+            "    def test_one(self): pass\n"
+            "@pytest.mark.xdist_group('b')\n"
+            "class TestTwo:\n"
+            "    @pytest.mark.xdist_group('a')\n"
+            "    def test_two(self): pass\n"
+        )
+    )
+    holders = []
+    for i in range(1, 5):
+        monkeypatch.setenv("PYPSA_APP_TEST_SHARD", f"{i}/4")
+        result = pytester.runpytest_subprocess(
+            "-p", "no:cacheprovider", "--collect-only", "-q"
+        )
+        holders.append(len([x for x in result.outlines if "::" in x]))
+    assert sorted(holders) == [0, 0, 0, 2]
