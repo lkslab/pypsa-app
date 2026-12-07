@@ -6,7 +6,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from knowledge import Registry
 from pypsa_app.backend.errors import UnprocessableError
@@ -53,8 +53,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def project_contents_response(db: Session, project: Project) -> ProjectContentsResponse:
-    """Everything attached to a project, with report network links, newest first."""
+def project_contents_response(
+    db: Session, project: Project, user: User
+) -> ProjectContentsResponse:
+    """Everything attached to a project, with report network links, newest first.
+
+    Sessions are ``user``'s own: assistant chats are private to their creator.
+    Other users' chats are only counted, since a delete takes them too.
+    """
     runs = db.scalars(
         select(Run).where(Run.project_id == project.id).order_by(Run.created_at.desc())
     ).all()
@@ -64,8 +70,15 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
         .order_by(Report.created_at.desc())
     ).all()
     sessions = db.scalars(
-        select(AgentSession).where(AgentSession.project_id == project.id)
+        select(AgentSession).where(
+            AgentSession.project_id == project.id, AgentSession.user_id == user.id
+        )
     ).all()
+    other_session_count = db.scalar(
+        select(func.count())
+        .select_from(AgentSession)
+        .where(AgentSession.project_id == project.id, AgentSession.user_id != user.id)
+    )
     linked = report_network_paths(list(reports))
     return ProjectContentsResponse(
         runs=[ProjectRunRef.model_validate(r) for r in runs],
@@ -81,6 +94,7 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
             for r in reports
         ],
         sessions=[AgentSessionSummary.model_validate(s) for s in sessions],
+        other_session_count=other_session_count or 0,
     )
 
 

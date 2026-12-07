@@ -25,7 +25,11 @@ from runner.errors import (
     PathOutsideRootError,
     TransportError,
 )
-from runner.exechost.auth import UnauthorizedError, bearer_dependency
+from runner.exechost.auth import (
+    UnauthorizedError,
+    bearer_dependency,
+    runtime_dependency,
+)
 from runner.exechost.settings import ExecHostSettings, VmSettings
 from runner.exechost.wire import (
     ERROR_STATUS,
@@ -305,7 +309,12 @@ def _call_routes(secured: APIRouter) -> None:
 
 
 def _secured_router(settings: ExecHostSettings) -> APIRouter:
-    secured = APIRouter(dependencies=[Depends(bearer_dependency(settings.secret))])
+    secured = APIRouter(
+        dependencies=[
+            Depends(bearer_dependency(settings.secret)),
+            Depends(runtime_dependency(settings.runtime)),
+        ]
+    )
     _job_routes(secured)
     _call_routes(secured)
     _env_routes(secured)

@@ -27,7 +27,6 @@ from pypsa_app.backend.models import (
     LedgerEntry,
     MonitorKind,
     MonitorState,
-    Project,
     Run,
     RunStatus,
     User,
@@ -44,6 +43,7 @@ from pypsa_app.worker import tick
 from tests.support.agent import capture_opened_turns
 from tests.support.jobs import drain_jobs
 from tests.support.settings import settings_override
+from tests.support.users import add_project
 from tests.support.worker import IdleWorker
 
 if TYPE_CHECKING:
@@ -317,9 +317,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
     enqueues the delivery, which a drain then carries into the session.
     """
     user = add_user(db)
-    project = Project(name="p")
-    db.add(project)
-    db.flush()
+    project = add_project(db, user, name="p")
 
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)

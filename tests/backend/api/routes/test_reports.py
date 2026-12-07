@@ -644,7 +644,7 @@ def test_the_list_and_project_contents_carry_the_slug(
     create(client, project, name="Scenario notes")
 
     listed = client.get("/reports/").json()
-    contents = project_contents_response(db, project)
+    contents = project_contents_response(db, project, caller(db))
 
     assert [r["slug"] for r in listed] == ["scenario-notes"]
     assert [r.slug for r in contents.reports] == ["scenario-notes"]

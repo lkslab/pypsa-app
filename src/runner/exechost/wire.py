@@ -12,6 +12,7 @@ from runner.errors import (
     NoLockfileError,
     PathOutsideRootError,
     RunnerBusyError,
+    RuntimeUnavailableError,
     TransportError,
     VmBusyError,
     VmHostError,
@@ -22,6 +23,8 @@ from runner.errors import (
 )
 
 STREAM_NO_RESULT = "call stream ended without a result"
+# The runtime a client expects; the host refuses a request naming another one.
+RUNTIME_HEADER = "X-Exec-Runtime"
 
 
 class EnsureEnvRequest(BaseModel):
@@ -37,6 +40,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     JobNotFoundError: 404,
     WorkdirBusyError: 409,
     RunnerBusyError: 503,
+    RuntimeUnavailableError: 503,
     VmBusyError: 503,
     TransportError: 503,
     VmImageError: 503,

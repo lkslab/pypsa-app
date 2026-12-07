@@ -102,6 +102,15 @@ def auth(db: Session, project: Project) -> dict[str, str]:
     return _token(db, project)[0]
 
 
+@pytest.fixture
+def editor(app: FastAPI, db: Session, project: Project) -> dict[str, str]:
+    """An editor session: a request without a bearer header resolves to it."""
+    user = add_user(db)
+    add_member(db, project, user, ProjectRole.EDITOR)
+    authenticate_as(app, user)
+    return {}
+
+
 def _put_blob(data: bytes) -> tuple[str, int]:
     digest = hashlib.sha256(data).hexdigest()
     boto3.client("s3", region_name="us-east-1").put_object(
@@ -139,11 +148,11 @@ def test_first_publish_creates_version_one_rows_and_index(
     bkt: Bucket,
     db: Session,
     project: Project,
-    auth: dict[str, str],
+    editor: dict[str, str],
 ) -> None:
     files = [_entry("a.txt", b"a"), _entry("d/b.txt", b"bb")]
 
-    res = client.post(_url(project), json=_body(1, files), headers=auth)
+    res = client.post(_url(project), json=_body(1, files), headers=editor)
 
     assert res.status_code == 200
     assert res.json() == {"version": 1, "written": True, "merged": False}
@@ -156,17 +165,19 @@ def test_first_publish_creates_version_one_rows_and_index(
     doc = json.loads(raw)
     assert doc["version"] == 1
     assert [f["path"] for f in doc["files"]] == ["a.txt", "d/b.txt"]
-    current = client.get(_url(project, "/current"), headers=auth).json()
+    current = client.get(_url(project, "/current"), headers=editor).json()
     assert current["version"] == 1
     assert sorted(f["path"] for f in current["files"]) == ["a.txt", "d/b.txt"]
 
 
 def test_second_writer_of_the_same_version_gets_409(
-    client: TestClient, project: Project, auth: dict[str, str]
+    client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
-    first = client.post(_url(project), json=_body(1, [_entry("a", b"a")]), headers=auth)
+    first = client.post(
+        _url(project), json=_body(1, [_entry("a", b"a")]), headers=editor
+    )
     second = client.post(
-        _url(project), json=_body(1, [_entry("b", b"b")]), headers=auth
+        _url(project), json=_body(1, [_entry("b", b"b")]), headers=editor
     )
 
     assert first.status_code == 200
@@ -175,33 +186,35 @@ def test_second_writer_of_the_same_version_gets_409(
 
 
 def test_a_version_ahead_of_current_is_409(
-    client: TestClient, project: Project, auth: dict[str, str]
+    client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
-    res = client.post(_url(project), json=_body(3, [_entry("a", b"a")]), headers=auth)
+    res = client.post(_url(project), json=_body(3, [_entry("a", b"a")]), headers=editor)
 
     assert res.status_code == 409
 
 
 def test_identical_republish_is_not_written(
-    client: TestClient, project: Project, auth: dict[str, str]
+    client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
     body = _body(1, [_entry("a", b"a")])
-    client.post(_url(project), json=body, headers=auth)
+    client.post(_url(project), json=body, headers=editor)
 
-    same_version = client.post(_url(project), json=body, headers=auth)
-    next_version = client.post(_url(project), json={**body, "version": 2}, headers=auth)
+    same_version = client.post(_url(project), json=body, headers=editor)
+    next_version = client.post(
+        _url(project), json={**body, "version": 2}, headers=editor
+    )
 
     assert same_version.json() == {"version": 1, "written": False, "merged": False}
     assert next_version.json() == {"version": 1, "written": False, "merged": False}
-    assert client.get(_url(project, "/2"), headers=auth).status_code == 404
+    assert client.get(_url(project, "/2"), headers=editor).status_code == 404
 
 
 def test_a_missing_blob_is_422_naming_the_path(
-    client: TestClient, project: Project, auth: dict[str, str]
+    client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
     ghost = {"path": "gone.txt", "hash": "b" * 64, "size": 3, "mtime_ns": 1, "mode": 1}
 
-    res = client.post(_url(project), json=_body(1, [ghost]), headers=auth)
+    res = client.post(_url(project), json=_body(1, [ghost]), headers=editor)
 
     assert res.status_code == 422
     assert "gone.txt" in res.text
@@ -211,9 +224,11 @@ def test_a_missing_blob_is_422_naming_the_path(
     "path", ["/abs", "../up", "a/../b", ".git/config", ".pixi/x", ".snakemake/conda/e"]
 )
 def test_bad_or_excluded_paths_are_422(
-    client: TestClient, project: Project, auth: dict[str, str], path: str
+    client: TestClient, project: Project, editor: dict[str, str], path: str
 ) -> None:
-    res = client.post(_url(project), json=_body(1, [_entry(path, b"a")]), headers=auth)
+    res = client.post(
+        _url(project), json=_body(1, [_entry(path, b"a")]), headers=editor
+    )
 
     assert res.status_code == 422
 
@@ -232,14 +247,40 @@ def test_a_run_token_for_another_project_is_403(
     assert res.status_code == 403
 
 
+@pytest.mark.parametrize("state", ["running", "grace"])
+def test_a_run_token_cannot_direct_publish(
+    client: TestClient, db: Session, project: Project, state: str
+) -> None:
+    now = utcnow()
+    if state == "grace":
+        auth, _ = _token(
+            db,
+            project,
+            status=RunStatus.COMPLETED,
+            published=True,
+            created_at=now - timedelta(minutes=5),
+            completed_at=now - timedelta(seconds=60),
+        )
+    else:
+        auth, _ = _token(db, project)
+
+    res = client.post(
+        _url(project), json=_body(1, [_entry("a", b"a")], cause="upload"), headers=auth
+    )
+
+    assert res.status_code == 403
+    db.expire_all()
+    assert db.get(Project, project.id).snapshot_version is None
+
+
 def test_a_viewer_reads_but_cannot_publish(
     client: TestClient,
     app: FastAPI,
     db: Session,
     project: Project,
-    auth: dict[str, str],
+    editor: dict[str, str],
 ) -> None:
-    client.post(_url(project), json=_body(1, [_entry("a", b"a")]), headers=auth)
+    client.post(_url(project), json=_body(1, [_entry("a", b"a")]), headers=editor)
     viewer = add_user(db)
     add_member(db, project, viewer, ProjectRole.VIEWER)
     authenticate_as(app, viewer)
@@ -282,10 +323,10 @@ def test_an_editor_session_uploads_with_a_body_project(
 
 
 def test_a_snapshot_blob_is_downloadable_through_objects(
-    client: TestClient, project: Project, auth: dict[str, str]
+    client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
     entry = _entry("a", b"payload")
-    client.post(_url(project), json=_body(1, [entry]), headers=auth)
+    client.post(_url(project), json=_body(1, [entry]), headers=editor)
 
     res = client.get(f"/store/objects/{entry['hash']}")
 
@@ -293,12 +334,12 @@ def test_a_snapshot_blob_is_downloadable_through_objects(
 
 
 def test_a_snapshot_bundle_is_downloadable_through_objects(
-    client: TestClient, project: Project, auth: dict[str, str]
+    client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
     entry = _entry("a", b"payload")
     bundle, _size = _put_blob(b"git bundle bytes")
     posted = client.post(
-        _url(project), json=_body(1, [entry], bundle_hash=bundle), headers=auth
+        _url(project), json=_body(1, [entry], bundle_hash=bundle), headers=editor
     )
     assert posted.status_code == 200
 
@@ -308,13 +349,13 @@ def test_a_snapshot_bundle_is_downloadable_through_objects(
 
 
 def test_a_missing_bundle_is_422_naming_the_bundle(
-    client: TestClient, project: Project, auth: dict[str, str]
+    client: TestClient, project: Project, editor: dict[str, str]
 ) -> None:
     entry = _entry("a", b"payload")
     ghost = "c" * 64
 
     res = client.post(
-        _url(project), json=_body(1, [entry], bundle_hash=ghost), headers=auth
+        _url(project), json=_body(1, [entry], bundle_hash=ghost), headers=editor
     )
 
     assert res.status_code == 422
@@ -324,7 +365,7 @@ def test_a_missing_bundle_is_422_naming_the_bundle(
 def test_an_unreachable_bucket_during_blob_checks_is_503(
     client: TestClient,
     project: Project,
-    auth: dict[str, str],
+    editor: dict[str, str],
     bkt: Bucket,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -335,7 +376,7 @@ def test_an_unreachable_bucket_during_blob_checks_is_503(
 
     monkeypatch.setattr(bkt, "head_blob", down)
 
-    res = client.post(_url(project), json=_body(1, [entry]), headers=auth)
+    res = client.post(_url(project), json=_body(1, [entry]), headers=editor)
 
     assert res.status_code == 503
 
@@ -385,13 +426,13 @@ def test_a_proposal_on_current_commits_the_rows_as_sent(
 
 
 def test_a_changed_path_wins_and_an_untouched_path_takes_current(
-    client: TestClient, db: Session, project: Project
+    client: TestClient, db: Session, project: Project, editor: dict[str, str]
 ) -> None:
     auth, run_id = _run_auth(db, project)
     a, b = _entry("a", b"a"), _entry("b", b"b")
-    _seed(client, project, auth, [a, b])
+    _seed(client, project, editor, [a, b])
     hub_b = _entry("b", b"hub-b")
-    client.post(_url(project), json=_body(2, [a, hub_b]), headers=auth)
+    client.post(_url(project), json=_body(2, [a, hub_b]), headers=editor)
     new_a = _entry("a", b"run-a")
 
     res = client.post(
@@ -407,11 +448,13 @@ def test_a_changed_path_wins_and_an_untouched_path_takes_current(
     )
 
 
-def test_an_added_path_wins(client: TestClient, db: Session, project: Project) -> None:
+def test_an_added_path_wins(
+    client: TestClient, db: Session, project: Project, editor: dict[str, str]
+) -> None:
     auth, run_id = _run_auth(db, project)
     a = _entry("a", b"a")
-    _seed(client, project, auth, [a])
-    client.post(_url(project), json=_body(2, [a, _entry("h", b"h")]), headers=auth)
+    _seed(client, project, editor, [a])
+    client.post(_url(project), json=_body(2, [a, _entry("h", b"h")]), headers=editor)
     new = _entry("n", b"n")
 
     client.post(_url(project), json=_proposal(1, run_id, [a, new]), headers=auth)
@@ -420,13 +463,13 @@ def test_an_added_path_wins(client: TestClient, db: Session, project: Project) -
 
 
 def test_a_deletion_holds_when_the_hub_left_the_path_and_yields_otherwise(
-    client: TestClient, db: Session, project: Project
+    client: TestClient, db: Session, project: Project, editor: dict[str, str]
 ) -> None:
     auth, run_id = _run_auth(db, project)
     a, b = _entry("a", b"a"), _entry("b", b"b")
-    _seed(client, project, auth, [a, b])
+    _seed(client, project, editor, [a, b])
     hub_b = _entry("b", b"hub-b")
-    client.post(_url(project), json=_body(2, [a, hub_b]), headers=auth)
+    client.post(_url(project), json=_body(2, [a, hub_b]), headers=editor)
 
     client.post(_url(project), json=_proposal(1, run_id, []), headers=auth)
 
@@ -434,13 +477,13 @@ def test_a_deletion_holds_when_the_hub_left_the_path_and_yields_otherwise(
 
 
 def test_a_deletion_of_an_untouched_path_is_dropped(
-    client: TestClient, db: Session, project: Project
+    client: TestClient, db: Session, project: Project, editor: dict[str, str]
 ) -> None:
     auth, run_id = _run_auth(db, project)
     a, b = _entry("a", b"a"), _entry("b", b"b")
-    _seed(client, project, auth, [a, b])
+    _seed(client, project, editor, [a, b])
     hub_c = _entry("c", b"c")
-    client.post(_url(project), json=_body(2, [a, b, hub_c]), headers=auth)
+    client.post(_url(project), json=_body(2, [a, b, hub_c]), headers=editor)
 
     client.post(_url(project), json=_proposal(1, run_id, [a]), headers=auth)
 
@@ -471,11 +514,11 @@ def test_a_replay_answers_not_written(
 
 
 def test_a_noop_proposal_flips_published_without_a_version(
-    client: TestClient, db: Session, project: Project
+    client: TestClient, db: Session, project: Project, editor: dict[str, str]
 ) -> None:
     auth, run_id = _run_auth(db, project)
     a = _entry("a", b"a")
-    _seed(client, project, auth, [a])
+    _seed(client, project, editor, [a])
     seeded = db.scalar(select(StoreSnapshot))
     body = _proposal(1, run_id, [a], refs_digest=seeded.refs_digest)
 

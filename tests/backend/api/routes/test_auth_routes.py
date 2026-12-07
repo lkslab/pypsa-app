@@ -5,6 +5,7 @@ response actually authenticates the next request, using the in-memory
 fake_session_store standing in for Redis.
 """
 
+import threading
 from collections.abc import Callable
 from uuid import UUID
 
@@ -12,6 +13,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from limits.aio.storage import MemoryStorage
+from sqlalchemy import event, func, select
+from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
@@ -21,10 +24,13 @@ from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
+from pypsa_app.backend.schemas.auth import SetupRequest
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.accounts import auth as auth_service
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
 from tests.support.settings import settings_override
 from tests.support.worker import IdleWorker
@@ -153,6 +159,101 @@ def test_setup_ignores_the_passwordless_system_user(
 
     assert res.status_code == 201
     assert res.json()["role"] == "admin"
+
+
+def _link_identity(user_id: UUID, subject: str) -> None:
+    with new_session() as s:
+        s.add(
+            FederatedIdentity(
+                user_id=user_id, issuer="https://idp.example.com", subject=subject
+            )
+        )
+        s.commit()
+
+
+def test_setup_conflicts_once_a_federated_admin_exists(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """An admin who signs in through the identity provider closes setup."""
+    app = build_app()
+    _link_identity(_seed_user("oidc-admin", password=None, role=UserRole.ADMIN), "a")
+
+    with TestClient(app) as client:
+        version = client.get("/version/")
+        assert version.json()["auth"]["setup_required"] is False
+
+        res = client.post(
+            "/auth/setup",
+            json={
+                "username": "intruder",
+                "email": "intruder@example.com",
+                "password": GOOD_PASSWORD,
+            },
+        )
+
+    assert res.status_code == 409
+
+
+def test_setup_stays_open_with_only_pending_federated_members(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    """Pending OIDC members need a first admin to approve them."""
+    app = build_app()
+    _link_identity(
+        _seed_user("oidc-member", password=None, status=UserStatus.PENDING), "m"
+    )
+
+    res = TestClient(app).post(
+        "/auth/setup",
+        json={
+            "username": "root",
+            "email": "root@example.com",
+            "password": GOOD_PASSWORD,
+        },
+    )
+
+    assert res.status_code == 201
+
+
+def test_concurrent_setups_create_one_admin(db: Session) -> None:
+    """Two setups racing past the eligibility check leave a single admin."""
+    barrier = threading.Barrier(2)
+
+    def _gate(*_: object) -> None:
+        # Without the setup lock both threads reach the flush before either commits.
+        try:
+            barrier.wait(timeout=2)
+        except threading.BrokenBarrierError:
+            pass
+
+    outcomes: list[object] = []
+
+    def _setup(name: str) -> None:
+        body = SetupRequest(
+            username=name, email=f"{name}@example.com", password=GOOD_PASSWORD
+        )
+        with new_session() as s:
+            event.listen(s, "before_flush", _gate)
+            try:
+                auth_service.setup(s, body)
+                outcomes.append("created")
+            except ConflictError as e:
+                outcomes.append(e)
+
+    threads = [threading.Thread(target=_setup, args=(n,)) for n in ("one", "two")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+
+    admins = db.scalar(
+        select(func.count())
+        .select_from(User)
+        .where(User.role == UserRole.ADMIN, User.password_hash.is_not(None))
+    )
+    assert admins == 1
+    assert outcomes.count("created") == 1
+    assert sum(isinstance(o, ConflictError) for o in outcomes) == 1
 
 
 def test_setup_cookie_authenticates_me(build_app: Callable[..., FastAPI]) -> None:

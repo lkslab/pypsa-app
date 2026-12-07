@@ -27,6 +27,8 @@ from pypsa_app.backend.models import (
     AgentSession,
     Job,
     MonitorState,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunJob,
     RunJobCauseClass,
@@ -60,7 +62,7 @@ from tests.support.agent_monitors import add_run, add_session, arm_run, fail_job
 from tests.support.jobs import drain_jobs
 from tests.support.settings import settings_override
 from tests.support.study import local_git_repo, registered_project, study_for, study_run
-from tests.support.users import add_project, add_user
+from tests.support.users import add_member, add_project, add_user
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -372,6 +374,48 @@ async def test_a_streaming_session_defers_the_delivery_to_a_later_tick(
     ]
     db.refresh(monitor)
     assert monitor.delivered_message_id is not None
+
+
+@pytest.mark.parametrize("demoted_to", [None, ProjectRole.VIEWER])
+async def test_a_delivery_after_the_owner_lost_edit_access_drops_the_monitors(
+    app: FastAPI, db: Session, demoted_to: ProjectRole | None
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    editor = add_user(db)
+    member = add_member(db, project, editor, ProjectRole.EDITOR)
+    session = add_session(db, editor, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    arm_run(db, session, run)
+
+    if demoted_to is None:
+        db.delete(member)
+    else:
+        db.execute(
+            update(ProjectMember)
+            .where(
+                ProjectMember.project_id == project.id,
+                ProjectMember.user_id == editor.id,
+            )
+            .values(role=demoted_to)
+        )
+    db.commit()
+    storage.append_console(run.id, "secret-after-removal marker\n")
+    run.status = RunStatus.FAILED
+    run.exit_code = 1
+    db.commit()
+
+    await evaluate_monitors(MemorySessionLog())
+    assert drain_jobs(kinds=("delivery",)) == 1
+
+    assert _session_rows(db, session) == []
+    remaining = db.scalar(
+        select(func.count())
+        .select_from(AgentMonitor)
+        .where(AgentMonitor.session_id == session.id)
+    )
+    assert remaining == 0
+    assert jobs_module.open_job(db, "delivery", session.id) is None
 
 
 def test_a_gone_session_only_closes_the_job(app: FastAPI, db: Session) -> None:

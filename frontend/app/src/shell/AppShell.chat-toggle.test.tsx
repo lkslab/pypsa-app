@@ -100,7 +100,12 @@ const routes = ({ agent = "ready", sessions = [] }: SetupOptions = {}) => {
   })
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
-  http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
+  http.route(`/api/v1/projects/${ALPHA}/contents`, {
+    reports: [],
+    runs: [],
+    sessions: [],
+    other_session_count: 0,
+  })
   http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
   http.route(`/api/v1/projects/${ALPHA}/boards/map`, emptyMapBoard(ALPHA))
   // The network tab the tests open mounts the real network pane.

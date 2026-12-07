@@ -39,6 +39,7 @@ from runner.errors import (
     LocalRunsDisabledError,
     NoLockfileError,
     RunnerBusyError,
+    RuntimeUnavailableError,
     TransportError,
     VmBusyError,
     VmHostError,
@@ -130,7 +131,7 @@ def _map_errors() -> Iterator[None]:
         yield
     except RunnerJobNotFoundError as exc:
         raise NotFoundError(str(exc)) from exc
-    except (LaunchError, LocalRunsDisabledError) as exc:
+    except (LaunchError, LocalRunsDisabledError, RuntimeUnavailableError) as exc:
         raise UnavailableError(str(exc)) from exc
     except VmHostError as exc:
         logger.warning("Run VM host preflight failed", exc_info=True)
@@ -173,7 +174,13 @@ class ComputeAdapter:
         if settings.exec_host_url:
             secret = settings.exec_host_secret
             assert secret is not None  # noqa: S101 the settings validator pairs it with the URL
-            return cls(ExecHostClient(settings.exec_host_url, secret))
+            return cls(
+                ExecHostClient(
+                    settings.exec_host_url,
+                    secret,
+                    expected_runtime=settings.resolved_exec_runtime,
+                )
+            )
         return cls(
             build_backend(
                 runner_config_from_settings(settings), local=build_local_exec(settings)

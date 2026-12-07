@@ -9,12 +9,20 @@ const filename = (title: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
 
+// A spreadsheet runs a text cell starting with one of these as a formula (OWASP CSV injection).
+const FORMULA_LEAD = /^[=+\-@\t\r]/
+
 const csvField = (value: string | number | null) => {
-  const text = value === null ? "" : String(value)
+  let text = value === null ? "" : String(value)
+  if (typeof value === "string" && FORMULA_LEAD.test(value)) text = `'${text}`
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 
-/** RFC 4180: comma-separated, CRLF line ends, fields with a comma, quote or newline quoted. */
+/**
+ * RFC 4180: comma-separated, CRLF line ends, fields with a comma, quote or newline quoted.
+ * Text starting with =, +, -, @, tab or CR gets a leading apostrophe so spreadsheets show it
+ * as text, not a formula; numbers, negative ones included, pass through unchanged.
+ */
 function toCsv(data: { columns: string[]; rows: (string | number | null)[][] }): string {
   return (
     [data.columns, ...data.rows].map((row) => row.map(csvField).join(",")).join("\r\n") + "\r\n"

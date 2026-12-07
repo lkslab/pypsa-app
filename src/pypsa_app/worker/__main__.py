@@ -44,7 +44,11 @@ async def _exec_surface() -> tuple[ExecHostClient | None, CallSurface | None]:
     if settings.exec_host_url is None or settings.exec_host_secret is None:
         msg = "EXEC_RUNTIME is active but EXEC_HOST_URL or EXEC_HOST_SECRET is unset"
         raise RuntimeError(msg)
-    client = ExecHostClient(settings.exec_host_url, settings.exec_host_secret)
+    client = ExecHostClient(
+        settings.exec_host_url,
+        settings.exec_host_secret,
+        expected_runtime=settings.resolved_exec_runtime,
+    )
     try:
         await client.start()
     except TransportError:

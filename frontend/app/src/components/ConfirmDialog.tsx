@@ -137,20 +137,39 @@ export function ConfirmDialog({
 const LIST_NAMES = 3
 
 /** What a cascading delete takes with it, one counted row per kind with the first few names. */
-export function ConsequenceList({ groups }: { groups: { label: string; items: string[] }[] }) {
+/** A group's `unnamed` items are counted but never named, such as other members' private chats. */
+export interface ConsequenceGroup {
+  label: string
+  items: string[]
+  unnamed?: { count: number; label: string }
+}
+
+export function ConsequenceList({ groups }: { groups: ConsequenceGroup[] }) {
   return (
     <ul className="grid grid-cols-fields divide-y rounded-lg border px-3">
       {groups.map((g) => {
         const rest = g.items.length - LIST_NAMES
-        const names = g.items.slice(0, LIST_NAMES).join(", ") + (rest > 0 ? `, +${rest} more` : "")
+        const unnamed = g.unnamed?.count ? `${g.unnamed.count} ${g.unnamed.label}` : null
+        const shown = g.items.slice(0, LIST_NAMES).join(", ") + (rest > 0 ? `, +${rest} more` : "")
+        const total = g.items.length + (g.unnamed?.count ?? 0)
         return (
           <li key={g.label} className="col-span-2 grid grid-cols-subgrid gap-3 py-2 text-sm">
             <span className="font-medium">
-              {g.items.length} {g.label}
-              {g.items.length === 1 ? "" : "s"}
+              {total} {g.label}
+              {total === 1 ? "" : "s"}
             </span>
-            <span className="min-w-0 truncate text-muted-foreground" title={g.items.join(", ")}>
-              {names}
+            {/* Only the names truncate, so a narrow dialog still shows the unnamed count. */}
+            <span
+              className="flex min-w-0 gap-1 text-muted-foreground"
+              title={[...g.items, unnamed].filter(Boolean).join(", ")}
+            >
+              {shown && (
+                <span className="min-w-0 truncate">
+                  {shown}
+                  {unnamed && ","}
+                </span>
+              )}
+              {unnamed && <span className="shrink-0">{unnamed}</span>}
             </span>
           </li>
         )

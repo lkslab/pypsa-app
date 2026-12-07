@@ -18,7 +18,7 @@ import logging
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -27,13 +27,20 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ConflictError
+from pypsa_app.backend.errors import ConflictError, DomainError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
     MonitorKind,
     MonitorState,
+    ProjectRole,
+    User,
+)
+from pypsa_app.backend.services.access.policy import require
+from pypsa_app.backend.services.access.resolve import (
+    load_project_for_access,
+    resolve_access,
 )
 from pypsa_app.backend.services.agent.monitors import pending_wakes
 from pypsa_app.backend.services.agent.outcomes import (
@@ -157,8 +164,10 @@ def deliver(session_id: uuid.UUID) -> list[uuid.UUID]:
     The event notes only the wakes this call stamped; a wake another writer stamped
     after the read is left out. A gone session, nothing pending, an open row already
     in the session, or no wake won only closes the job and returns ``[]``: the
-    queued turn's fold carries the notes. Any other failure propagates (leaving the
-    session rolls back), so the lapsed lease retries.
+    queued turn's fold carries the notes. An owner no longer at least an editor of
+    the project has the session's monitors dropped and gets nothing. Any other
+    failure propagates (leaving the session rolls back), so the lapsed lease
+    retries.
     Returns the event row's id and the queued reply's id once delivered.
     """
     with new_session() as db:
@@ -171,6 +180,24 @@ def deliver(session_id: uuid.UUID) -> list[uuid.UUID]:
         session = db.get(AgentSession, session_id)
         wakes = pending_wakes(db, session_id)
         if session is None or not (wakes.settled or wakes.early):
+            return close()
+        # The owner may have lost edit access since arming: their watches go with it,
+        # so no run output reaches a conversation they can still read.
+        try:
+            require(
+                resolve_access(
+                    db.get(User, session.user_id),
+                    load_project_for_access(db, session.project_id),
+                    not_found="Project not found",
+                    action="monitor_delivery",
+                    write=True,
+                ),
+                ProjectRole.EDITOR,
+            )
+        except DomainError:
+            db.execute(
+                delete(AgentMonitor).where(AgentMonitor.session_id == session.id)
+            )
             return close()
 
         # An "event" turn, a system-styled chat row the model still reads as user.

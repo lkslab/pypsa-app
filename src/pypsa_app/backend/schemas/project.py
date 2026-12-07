@@ -94,6 +94,8 @@ class ProjectContentsResponse(BaseModel):
     runs: list[ProjectRunRef]
     reports: list[ProjectReportRef]
     sessions: list[AgentSessionSummary]
+    # Other members' chats are private yet go with the project, so only counted.
+    other_session_count: int
 
 
 class WorkdirEntryResponse(BaseModel):
