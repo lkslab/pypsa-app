@@ -87,9 +87,6 @@ def complete_upload(db: Session, req: UploadComplete) -> UploadPresent:
         return _complete_chunked(db, req.hash, req.size, req.parts)
     bucket = access.require_bucket()
     if bucket.head_blob(req.hash) != req.size:
-        if is_published(db, req.hash):
-            raise UnprocessableError(_PUBLISHED)
-        bucket.delete(req.hash)
         msg = "the uploaded object does not have the declared size"
         raise UnprocessableError(msg)
     return UploadPresent()

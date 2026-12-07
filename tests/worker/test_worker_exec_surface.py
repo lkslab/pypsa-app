@@ -97,6 +97,25 @@ async def test_an_unreachable_exec_host_warns_and_still_hands_the_surface_out(
     await client.stop()
 
 
+async def test_the_surface_client_expects_the_configured_runtime(
+    started: list[ExecHostClient],
+) -> None:
+    settings_override(
+        mode="server",
+        database_url="sqlite:///worker.db",
+        exec_runtime="microvm",
+        exec_host_url=URL,
+        exec_host_secret=SECRET,
+    )
+
+    client, _surface = await worker_main._exec_surface()
+
+    assert client is not None
+    assert started == [client]
+    assert client._expected_runtime == "microvm"
+    await client.stop()
+
+
 # Installed in local mode only to keep the sqlite leg, the test then switches to server.
 @pytest.mark.parametrize("settings_overrides", [{"mode": "local"}])
 def test_main_refuses_to_start_on_server_mode_with_sqlite(db: Session) -> None:

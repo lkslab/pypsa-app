@@ -7,13 +7,16 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 import pypsa
+import pytest
 
 from pypsa_app.backend.services.charts.catalogue import catalogue
 from pypsa_app.backend.services.charts.profile import (
     network_catalogue,
     record_profile,
 )
+from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.workdir.record import write_network_record
+from tests.backend.services.charts.helpers import bound_over
 from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
@@ -82,3 +85,32 @@ def test_stochastic_flag(stats_fixtures: FixtureStore) -> None:
     meshed = stats_fixtures.get("ac_dc_meshed").members[0]
     assert record_profile(stochastic.record).stochastic is True
     assert record_profile(meshed.record).stochastic is False
+
+
+@pytest.mark.parametrize("sector_load", [False, True])
+def test_price_duration_checks_actual_ac_withdrawals(
+    tmp_path: Path, *, sector_load: bool
+) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Generator", "supply", bus="grid", p_nom=10, marginal_cost=[0.0, 20.0])
+    if sector_load:
+        n.add("Bus", "local", carrier="low voltage")
+        n.add("Link", "distribution", bus0="grid", bus1="local", p_nom=10)
+        n.add("Load", "demand", bus="local", p_set=1)
+    assert n.optimize(solver_name="highs", log_to_console=False) == ("ok", "optimal")
+    record = tmp_path / "n.record"
+    write_network_record(n, record)
+
+    result = network_catalogue(record, "n")
+    entry = next(e for e in result.entries if e.slug == "price-duration")
+    if not sector_load:
+        assert entry.definition is None
+        assert entry.skipped == "NO_LOAD"
+        return
+    assert entry.definition is not None
+    payload = render_definition(entry.definition, bound_over("records", {"n": record}))
+    data = payload.model_dump()["data"]
+    value = data["columns"].index("value")
+    assert sorted(row[value] for row in data["rows"]) == [0.0, 20.0]

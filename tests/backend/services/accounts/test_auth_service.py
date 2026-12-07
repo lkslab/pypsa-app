@@ -95,6 +95,8 @@ def test_second_setup_conflicts(db: Session) -> None:
         db,
         SetupRequest(username="root", email="root@example.com", password=GOOD_PASSWORD),
     )
+    # setup takes the write lock up front, so it needs no transaction begun.
+    db.commit()
 
     with pytest.raises(ConflictError) as exc_info:
         auth_service.setup(
@@ -110,6 +112,7 @@ def test_second_setup_conflicts(db: Session) -> None:
 def test_setup_succeeds_when_only_the_system_user_exists(db: Session) -> None:
     """The password-less system row the `db` world seeds must not count."""
     assert auth_service.login_capable_user_exists(db) is False
+    db.rollback()
 
     user = auth_service.setup(
         db,

@@ -25,6 +25,8 @@ from tests.integration.helpers import (
     create_session,
     ensure_workflow,
     poll_run,
+    rule_cached_count,
+    run_jobs,
     run_turn,
     service_shell,
     submit_run,
@@ -361,19 +363,23 @@ def test_a_second_project_hits_the_shared_step_in_the_cluster_tier(
 ) -> None:
     """The cached rules store and hit through the storage plugin on the cluster.
 
-    The first project's run stores or hits, the second's always hits. Either
-    way each project's mirror holds its cached outputs as links to blobs under
-    `<remote_root>/.cache/objects` with pointers in `index/`, and no
-    `output-cache/` entry is written.
+    The slurm-ssh twin of the local backend's cache-hit test. The first
+    project's run stores or hits, the second's always hits. Either way each
+    project's mirror holds its cached outputs as links to blobs under
+    `<remote_root>/.cache/objects` with pointers in `index/`, no
+    `output-cache/` entry is written, and the hub reads them back as files.
     """
     ensure_workflow(api, project)
     first = submit_run(api, project, slurm_backend_id, "config/config.yaml")
     assert poll_run(api, first["id"], until=TERMINAL, timeout=RUN_TIMEOUT) == (
         "COMPLETED"
     )
-    first_jobs = api.get(f"/api/v1/runs/{first['id']}/jobs")
-    assert first_jobs.status_code == 200, first_jobs.text
-    assert cache_outcome(first_jobs.json(), "build_shared") in {"STORED", "HIT"}
+    first_jobs = run_jobs(api, first["id"])
+    first_outcome = cache_outcome(first_jobs, "build_shared")
+    assert first_outcome in {"STORED", "HIT"}, first_jobs
+    assert rule_cached_count(first_jobs, "build_shared") == (
+        1 if first_outcome == "HIT" else 0
+    ), first_jobs
 
     created = api.post("/api/v1/projects/", json={"name": f"{project['name']}-second"})
     assert created.status_code == 201, created.text
@@ -383,10 +389,14 @@ def test_a_second_project_hits_the_shared_step_in_the_cluster_tier(
         second = submit_run(api, second_project, slurm_backend_id, "config/config.yaml")
         status = poll_run(api, second["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
         assert status == "COMPLETED", status
-        second_jobs = api.get(f"/api/v1/runs/{second['id']}/jobs")
-        assert second_jobs.status_code == 200, second_jobs.text
+        second_jobs = run_jobs(api, second["id"])
         for rule in ("build_shared", "build_shared_run"):
-            assert cache_outcome(second_jobs.json(), rule) == "HIT", second_jobs.text
+            assert cache_outcome(second_jobs, rule) == "HIT", second_jobs
+        assert rule_cached_count(second_jobs, "build_shared") == 1, second_jobs
+        for job in second_jobs["jobs"]:
+            assert job["reason"], job
+            if job["rule"] == "per_sample":
+                assert job["cache"] is None, job
 
         assert_stored_in_tier(
             "slurm",
@@ -398,5 +408,18 @@ def test_a_second_project_hits_the_shared_step_in_the_cluster_tier(
             ],
             [f"{_TIER_ROOT}/output-cache"],
         )
+
+        # The mirror's links into the tier arrive on the hub as readable files.
+        for output, text in zip(
+            _CACHED_OUTPUTS,
+            ["fixture workflow: shared step", "fixture workflow: shared run step"],
+            strict=True,
+        ):
+            content = api.get(
+                f"/api/v1/projects/{second_project['id']}/workdir/{output}",
+                params={"format": "text"},
+            )
+            assert content.status_code == 200, content.text
+            assert text in content.text, content.text
     finally:
         api.delete(f"/api/v1/projects/{second_project['id']}")

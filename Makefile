@@ -97,6 +97,7 @@ local: sync
 	cd frontend/app && npx vite --open
 
 PYTEST_ARGS ?=
+VITEST_ARGS ?=
 
 sync:
 	uv sync --locked --extra dev --extra server --extra policy
@@ -119,9 +120,10 @@ test-slow:
 test-scale:
 	uv run --no-sync pytest -m scale -v --durations=0 $(PYTEST_ARGS)
 
+# VITEST_ARGS reaches vitest, e.g. `VITEST_ARGS="--maxWorkers=2"` caps the fork pool.
 test-frontend:
 	cd frontend/app && { [ -d node_modules ] || npm ci; }
-	cd frontend/app && npm run test:coverage
+	cd frontend/app && npm run test:coverage -- $(VITEST_ARGS)
 	cd frontend/app && npx vite build
 
 # Fastest-to-fail first. Needs Docker for check-compose.

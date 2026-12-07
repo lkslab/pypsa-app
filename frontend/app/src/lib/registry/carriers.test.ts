@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { ChartRenderResponse, ComponentDataResponse, NetworkDetail } from "@/lib/api/types"
 import {
   CARRIER_ALIASES,
   buildCarrierMap,
   carrierColor,
   carrierName,
+  cssColor,
   displayName,
   hashColor,
 } from "./carriers"
@@ -45,6 +46,23 @@ describe("carrierColor", () => {
   it("skips a record colour that is not a colour", () => {
     for (const color of ["nan", "None", "", "  ", null, undefined]) {
       expect(carrierColor("solar", { solar: { color } }, false)).toBe(CARRIER_TOKENS.solar.color)
+    }
+  })
+
+  it("spells matplotlib's one-letter shorthands as CSS names", () => {
+    // pypsa-eur colours "HVC to air" `k`: unparsed, it breaks every sankey gradient after it.
+    expect(carrierColor("solar", { solar: { color: "k" } }, false)).toBe("black")
+    expect(carrierColor("solar", { solar: { color: " r " } }, false)).toBe("red")
+  })
+
+  it("never substitutes inherited properties for record colors without CSS.supports", () => {
+    vi.stubGlobal("CSS", undefined)
+    try {
+      expect(cssColor("constructor")).toBe("constructor")
+      expect(cssColor("__proto__")).toBe("__proto__")
+      expect(cssColor("c")).toBe("#00bfbf")
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 

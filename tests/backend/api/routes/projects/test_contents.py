@@ -16,7 +16,9 @@ from pypsa_app.backend.schemas.directive import chart_directive
 from tests.backend.api.routes.projects.helpers import add_report, add_run, add_session
 from tests.support.users import (
     add_project,
+    add_user,
     admin_user,
+    authenticate_as,
 )
 
 
@@ -59,6 +61,39 @@ def test_contents_lists_runs_reports_and_sessions(app: FastAPI, db: Session) -> 
         (str(session.id), "in-sess", str(project.id))
     ]
     assert "monitors" not in body["sessions"][0]
+
+
+def test_contents_hides_other_users_sessions(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    viewer = add_user(db)
+    project = add_project(db, owner, instance_visible=True)
+    add_session(db, owner, project, name="private-chat")
+    mine = add_session(db, viewer, project, name="my-chat")
+    authenticate_as(app, viewer)
+
+    res = TestClient(app).get(f"/projects/{project.id}/contents")
+
+    assert res.status_code == 200
+    assert [(x["id"], x["name"]) for x in res.json()["sessions"]] == [
+        (str(mine.id), "my-chat")
+    ]
+
+
+def test_contents_counts_other_users_sessions_without_naming_them(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    member = add_user(db)
+    project = add_project(db, owner, instance_visible=True)
+    add_session(db, owner, project, name="mine")
+    add_session(db, member, project, name="theirs-1")
+    add_session(db, member, project, name="theirs-2")
+    authenticate_as(app, owner)
+
+    body = TestClient(app).get(f"/projects/{project.id}/contents").json()
+
+    assert [x["name"] for x in body["sessions"]] == ["mine"]
+    assert body["other_session_count"] == 2
 
 
 def test_contents_lists_runs_and_reports_newest_first(

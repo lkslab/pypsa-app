@@ -129,7 +129,7 @@ describe("sankeyReturnsHook", () => {
       width: 600,
       height: 300,
     })
-    chart.setOption({
+    const option = {
       animation: false,
       series: [
         {
@@ -146,9 +146,10 @@ describe("sankeyReturnsHook", () => {
           links: [{ source: "a", target: "b", value: 10 }],
         },
       ],
-    })
+    }
+    chart.setOption(option)
     const hook = sankeyReturnsHook(returns, palette, theme, (v) => `${v} MW`)
-    return { chart, hook }
+    return { chart, hook, option }
   }
 
   it("leaves the margins alone when the lanes already fit", () => {
@@ -165,12 +166,28 @@ describe("sankeyReturnsHook", () => {
     const svg = chart.renderToSVGString()
     expect(svg).toContain("4 MW")
     const graphic = (chart.getOption() as { graphic?: { elements?: { id?: string }[] }[] }).graphic
-    expect(graphic?.[0]?.elements?.some((e) => e.id === SANKEY_RETURNS_ID)).toBe(true)
+    expect(graphic?.[0]?.elements?.some((e) => String(e.id).startsWith(SANKEY_RETURNS_ID))).toBe(
+      true,
+    )
     const series = { option: marginsOf(chart) }
     expect(series.option.bottom).toBeGreaterThan(20)
     dispose()
-    const after = (chart.getOption() as { graphic?: { elements?: { id?: string }[] }[] }).graphic
-    expect(after?.[0]?.elements?.some((e) => e.id === SANKEY_RETURNS_ID) ?? false).toBe(false)
+    expect(chart.renderToSVGString()).not.toContain("4 MW")
+    chart.dispose()
+  })
+
+  it("redraws after a resize and after a fresh option without throwing", () => {
+    const { chart, hook, option } = chartWith([
+      { source: "b", target: "a", value: 4, carrier: "AC" },
+    ])
+    let dispose = hook(chart)
+    // the order EChart runs on a resize, then on a new option: old hook out, new hook in
+    dispose()
+    dispose = hook(chart)
+    chart.setOption(option, true)
+    expect(() => dispose()).not.toThrow()
+    expect(() => hook(chart)).not.toThrow()
+    expect(chart.renderToSVGString()).toContain("4 MW")
     chart.dispose()
   })
 })

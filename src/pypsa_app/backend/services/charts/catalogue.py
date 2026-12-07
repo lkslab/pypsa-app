@@ -243,8 +243,6 @@ def _price_duration(
         return "UNSOLVED"
     if profile.electricity is None:
         return "NO_ELECTRICITY"
-    if profile.electricity not in loaded_carriers(profile):
-        return "NO_LOAD"
     if _too_many_periods(profile):
         return "TOO_MANY_PERIODS"
     return _statistics(
@@ -257,6 +255,7 @@ def _price_duration(
         weighting="load",
         filters=StatisticsFilters(bus_carrier=profile.electricity),
         step="snapshot",
+        drop_zero=False,
     )
 
 

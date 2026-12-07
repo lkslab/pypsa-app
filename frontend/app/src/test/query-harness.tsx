@@ -289,6 +289,7 @@ export const EMPTY_CONTENTS: components["schemas"]["ProjectContentsResponse"] = 
   reports: [],
   runs: [],
   sessions: [],
+  other_session_count: 0,
 }
 
 /** A project's map board with no layers, the read behind the explorer's Map row. */

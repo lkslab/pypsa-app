@@ -16,6 +16,7 @@ from pypsa_app.backend.api.deps import (
     require_store_upload,
 )
 from pypsa_app.backend.bucket.client import ChunkList
+from pypsa_app.backend.errors import ForbiddenError
 from pypsa_app.backend.schemas.store import (
     Digest,
     PointerResponse,
@@ -113,6 +114,9 @@ def post_upload_complete(
     return store.complete_upload(db, body)
 
 
+PROPOSALS_ONLY_MSG = "a run token publishes only by proposal"
+
+
 @router.post("/projects/{project_id}/snapshots")
 def post_snapshot(
     project_id: UUID,
@@ -129,6 +133,8 @@ def post_snapshot(
             body,
             caller_run_id=caller.run_id,
         )
+    if caller.run_id is not None:
+        raise ForbiddenError(PROPOSALS_ONLY_MSG)
     return store.publish_snapshot(db, access.require_bucket(), project_id, body)
 
 

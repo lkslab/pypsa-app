@@ -5,14 +5,22 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from pypsa_app.backend.schemas.catalogue import (
     BusCarrierProfile,
     NetworkCatalogue,
     RecordProfile,
 )
+from pypsa_app.backend.schemas.charts import StatisticsChart
 from pypsa_app.backend.services.charts.catalogue import catalogue
 from pypsa_app.backend.workdir.record import record_version
-from recordstats import atmosphere_carrier, open_record
+from recordstats import (
+    StatisticsParams,
+    StatisticsQuery,
+    atmosphere_carrier,
+    open_record,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -81,7 +89,34 @@ def record_profile(record: Path) -> RecordProfile:
     return _cached(record.resolve(), record_version(record))
 
 
+@lru_cache(maxsize=_CACHE_SIZE)
+def _has_prices(record: Path, version: str, params_json: str) -> bool:  # noqa: ARG001
+    params = StatisticsParams.model_validate_json(params_json)
+    query = StatisticsQuery(
+        networks=["record"], **params.model_dump(exclude_unset=True)
+    )
+    with open_record(record) as reader:
+        values = reader.statistics(query).frame["value"]
+    return bool(np.isfinite(values).any())
+
+
 def network_catalogue(record: Path, network: str) -> NetworkCatalogue:
     """The profile of `record` and every catalogue entry over it, for `network`."""
     profile = record_profile(record)
-    return NetworkCatalogue(profile=profile, entries=catalogue(profile, network))
+    entries = catalogue(profile, network)
+    for entry in entries:
+        definition = entry.definition
+        # The weights include branch withdrawals from AC into low voltage,
+        # which are absent from the profile's direct Load totals.
+        if (
+            entry.slug == "price-duration"
+            and isinstance(definition, StatisticsChart)
+            and not _has_prices(
+                record.resolve(),
+                record_version(record),
+                definition.query.model_dump_json(exclude_unset=True),
+            )
+        ):
+            entry.definition = None
+            entry.skipped = "NO_LOAD"
+    return NetworkCatalogue(profile=profile, entries=entries)

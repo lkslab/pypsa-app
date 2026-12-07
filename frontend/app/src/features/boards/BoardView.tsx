@@ -1,4 +1,7 @@
-/** A scope's board: its figures in order, the hidden line, and the pending, error and empty states. */
+/**
+ * A scope's board: its figures in order, the hidden line, and the pending, error and empty states.
+ * It owns its scroll, as every section of a tab pane does.
+ */
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
@@ -146,76 +149,80 @@ export function BoardView({
         : null
     const showChatButton = kind === "run" && !chatShowing
     return (
-      <div className="flex flex-col gap-4 px-3 py-4">
-        {helper}
-        <Empty className="border-0">
-          <EmptyHeader>
-            <EmptyTitle>No figures yet</EmptyTitle>
-            <EmptyDescription>
-              {reasons.length === 0
-                ? "Nothing to show."
-                : fewMembers
-                  ? COMPARE_FEW
-                  : reasons.length === 1
-                    ? reasons[0]
-                    : kind === "compare"
-                      ? "Nothing could be drawn for this comparison:"
-                      : "Nothing could be drawn for this network:"}
-            </EmptyDescription>
-          </EmptyHeader>
-          {(reasons.length > 1 || mapHref || showChatButton) && (
-            <EmptyContent>
-              {reasons.length > 1 && (
-                <ul className="list-disc pl-5 text-left text-sm text-muted-foreground">
-                  {reasons.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              )}
-              {mapHref && (
-                <Button
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  render={<Link to={mapHref} />}
-                >
-                  Open map
-                </Button>
-              )}
-              {showChatButton && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="max-md:min-h-11"
-                  onClick={() => showChat()}
-                >
-                  Show chat
-                </Button>
-              )}
-            </EmptyContent>
-          )}
-        </Empty>
-        {hidden}
+      <div className="h-full overflow-y-auto">
+        <div className="flex flex-col gap-4 px-3 py-4">
+          {helper}
+          <Empty className="border-0">
+            <EmptyHeader>
+              <EmptyTitle>No figures yet</EmptyTitle>
+              <EmptyDescription>
+                {reasons.length === 0
+                  ? "Nothing to show."
+                  : fewMembers
+                    ? COMPARE_FEW
+                    : reasons.length === 1
+                      ? reasons[0]
+                      : kind === "compare"
+                        ? "Nothing could be drawn for this comparison:"
+                        : "Nothing could be drawn for this network:"}
+              </EmptyDescription>
+            </EmptyHeader>
+            {(reasons.length > 1 || mapHref || showChatButton) && (
+              <EmptyContent>
+                {reasons.length > 1 && (
+                  <ul className="list-disc pl-5 text-left text-sm text-muted-foreground">
+                    {reasons.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                )}
+                {mapHref && (
+                  <Button
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    render={<Link to={mapHref} />}
+                  >
+                    Open map
+                  </Button>
+                )}
+                {showChatButton && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    onClick={() => showChat()}
+                  >
+                    Show chat
+                  </Button>
+                )}
+              </EmptyContent>
+            )}
+          </Empty>
+          {hidden}
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-6 px-3 py-4">
-      {helper}
-      {board.figures.map((figure) => (
-        <BoardFigure
-          key={figure.entry_id}
-          projectId={projectId}
-          version={board.version}
-          figure={figure}
-          ringed={ringed === figure.entry_id}
-          adjust={editable ? renderAdjust?.(figure, board) : undefined}
-          extra={renderExtra && ((payload) => renderExtra(figure, payload))}
-          mapActions={renderMapActions && ((payload) => renderMapActions(figure, payload))}
-          onRemove={editable ? () => remove.mutate(figure.entry_id) : undefined}
-        />
-      ))}
-      {hidden}
+    <div className="h-full overflow-y-auto">
+      <div className="flex flex-col gap-6 px-3 py-4">
+        {helper}
+        {board.figures.map((figure) => (
+          <BoardFigure
+            key={figure.entry_id}
+            projectId={projectId}
+            version={board.version}
+            figure={figure}
+            ringed={ringed === figure.entry_id}
+            adjust={editable ? renderAdjust?.(figure, board) : undefined}
+            extra={renderExtra && ((payload) => renderExtra(figure, payload))}
+            mapActions={renderMapActions && ((payload) => renderMapActions(figure, payload))}
+            onRemove={editable ? () => remove.mutate(figure.entry_id) : undefined}
+          />
+        ))}
+        {hidden}
+      </div>
     </div>
   )
 }

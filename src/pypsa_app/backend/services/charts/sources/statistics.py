@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Final
 
+import numpy as np
+
 from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import (
     ChartLint,
@@ -55,6 +57,7 @@ def compute_encoded(
     require_time: bool = False,
     facet: str | None = None,
     fold: int | None = None,
+    defined_prices_only: bool = False,
 ) -> tuple[StatisticsFrame, pd.DataFrame, Encoding, list[str]]:
     """Run the statistics query `params` names and encode its frame.
 
@@ -67,7 +70,10 @@ def compute_encoded(
         networks=list(network_ids), **params.model_dump(exclude_unset=True)
     )
     result = compute_statistics(query, records)
-    snapped = zero_noise(result.frame)
+    data = result.frame
+    if defined_prices_only:
+        data = data[np.isfinite(data[VALUE])]
+    snapped = zero_noise(data)
     if query.drop_zero:
         snapped = snapped[snapped[VALUE] != 0].reset_index(drop=True)
     result = dataclasses.replace(result, frame=snapped)
@@ -128,6 +134,7 @@ class StatisticsSource:
             require_time=needs_time,
             facet=facet,
             fold=fold,
+            defined_prices_only=form == "duration_curve" and params.metric == "prices",
         )
         if form == "duration_curve":
             _require_sortable_series(frame, enc)

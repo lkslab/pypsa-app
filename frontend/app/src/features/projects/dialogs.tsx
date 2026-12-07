@@ -5,7 +5,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { ConfirmDialog, ConsequenceList } from "@/components/ConfirmDialog"
+import { ConfirmDialog, ConsequenceList, type ConsequenceGroup } from "@/components/ConfirmDialog"
 import { DialogBody } from "@/components/DialogBody"
 import { FileChooser, type ChooserPick } from "./FileChooser"
 import {
@@ -289,12 +289,17 @@ export function DeleteProjectDialog({ request, onOpenChange }: DialogProps<"dele
   const { data: networks } = useProjectNetworks(projectId)
   const remove = useDeleteProject()
 
-  const groups = [
+  const groups: ConsequenceGroup[] = [
     { label: "network", items: (networks?.data ?? []).map((n) => n.name) },
     { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
     { label: "report", items: (contents?.reports ?? []).map((r) => r.name) },
-    { label: "chat", items: (contents?.sessions ?? []).map((s) => s.name) },
-  ].filter((g) => g.items.length > 0)
+    {
+      label: "chat",
+      items: (contents?.sessions ?? []).map((s) => s.name),
+      // Other members' chats are private, but the delete takes them too.
+      unnamed: { count: contents?.other_session_count ?? 0, label: "by other members" },
+    },
+  ].filter((g) => g.items.length > 0 || !!g.unnamed?.count)
 
   // A registered project's directory is the user's, so deleting it only unregisters rather than destroys.
   const registered = !!project?.path

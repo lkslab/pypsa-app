@@ -67,6 +67,7 @@ const contents = {
       updated_at: "2026-01-01T00:00:00Z",
     },
   ],
+  other_session_count: 0,
 }
 
 const model = (id: string, display_name: string): components["schemas"]["ModelSummary"] => ({

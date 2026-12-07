@@ -95,6 +95,20 @@ describe("BoardView", () => {
     expect(screen.getByText("Adjusted in chat")).toBeInTheDocument()
   })
 
+  it("scrolls inside its pane, with figures and without", async () => {
+    setup()
+    http.route(BOARD_PATH, board({ figures: [figure({ entry_id: "a", title: "First" })] }))
+    const { unmount } = mount()
+    const heading = await screen.findByRole("heading", { name: "First" })
+    expect(heading.closest(".h-full.overflow-y-auto")).not.toBeNull()
+    unmount()
+
+    http.route(BOARD_PATH, board())
+    mount()
+    const empty = await screen.findByText("No figures yet")
+    expect(empty.closest(".h-full.overflow-y-auto")).not.toBeNull()
+  })
+
   it("lists the unsolved reason first in the empty state and links to the map", async () => {
     setup()
     const entry = { role: "r", title: "t", definition: null }

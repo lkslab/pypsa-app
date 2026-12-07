@@ -534,7 +534,7 @@ def test_a_custom_column_with_spaces_in_its_name_settles_as_ready(env) -> None:
     settled(client, project.id, "col.record", "ready")
 
 
-def test_a_custom_column_that_is_no_record_name_settles_as_failed(env) -> None:
+def test_a_custom_column_whose_joined_name_is_taken_settles_as_failed(env) -> None:
     app, project, root = env
     n = tiny()
     n.add("Bus", "b1")
