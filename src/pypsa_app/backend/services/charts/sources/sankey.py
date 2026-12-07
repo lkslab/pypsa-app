@@ -42,10 +42,11 @@ _PASSIVE = ("Line", "Transformer")
 _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 # Relative floor under which a value is float noise, not a flow.
 _NOISE = 1e-9
-# Unspecified units keep the conventional PyPSA energy basis. Electrical and
-# thermal MWh are on the same scale; explicit prefixes must be converted.
+# Unspecified units keep the conventional PyPSA energy basis. Electrical, thermal
+# and fuel (heating value) MWh are on the same scale; explicit prefixes must be
+# converted.
 _MWH_SCALE = {"": 1e-6, "k": 1e-3, "M": 1.0, "G": 1e3, "T": 1e6, "P": 1e9}
-_ENERGY = re.compile(r"([kMGTP]?)Wh(?:_(?:el|th))?")
+_ENERGY = re.compile(r"([kMGTP]?)Wh(?:_(?:el|th|LHV|HHV))?")
 
 Row = tuple[str, str, float]
 NodeKey = tuple[str, str]
@@ -197,8 +198,12 @@ def _bus_metadata(record: Path) -> dict[str, tuple[str, str]]:
 
 
 def _energy_basis(unit: str) -> tuple[float, str]:
-    """A multiplier and the resulting unit; unknown units keep their own basis."""
-    if not unit:
+    """A multiplier and the resulting unit; unknown units keep their own basis.
+
+    A unit with a space in it is a label, not a unit (PyPSA-Eur writes `land
+    transport` on its land transport oil buses), and reads as unspecified.
+    """
+    if not unit or any(c.isspace() for c in unit):
         return 1.0, "MWh"
     match = _ENERGY.fullmatch(unit)
     return (_MWH_SCALE[match[1]], "MWh") if match else (1.0, unit)

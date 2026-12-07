@@ -437,7 +437,14 @@ def test_focused_note_excludes_out_of_focus_noise(
 
 
 @pytest.mark.parametrize(
-    ("other_unit", "value", "unit"), [("GWh", 1002.0, "MWh"), ("m³", 3.0, None)]
+    ("other_unit", "value", "unit"),
+    [
+        ("GWh", 1002.0, "MWh"),
+        # PyPSA-Eur's fuel buses and its land transport oil buses.
+        ("MWh_LHV", 3.0, "MWh"),
+        ("land transport", 3.0, "MWh"),
+        ("m³", 3.0, None),
+    ],
 )
 def test_bus_units_are_applied_before_summing_carrier_flows(
     tmp_path: Path, other_unit: str, value: float, unit: str | None
