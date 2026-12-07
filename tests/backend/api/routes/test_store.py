@@ -553,9 +553,31 @@ def test_chunked_blob_with_a_missing_part_is_404(
     digest, hashes = _put_parts(client, auth, data)
     _complete(client, auth, digest, len(data), hashes)
     _publish(client, auth, digest, len(data))
-    bkt.delete(hashes[1])
+    bkt._client.delete_object(Bucket=NAME, Key=f"objects/{hashes[1]}")
 
     assert client.get(f"/store/objects/{digest}").status_code == 404
+
+
+@pytest.mark.usefixtures("small_parts")
+def test_completion_from_another_project_keeps_a_published_chunk(
+    client: TestClient, auth: dict[str, str], bkt: Bucket, db: Session
+) -> None:
+    data = bytes(range(25))
+    digest, hashes = _put_parts(client, auth, data)
+    _complete(client, auth, digest, len(data), hashes)
+    _publish(client, auth, digest, len(data))
+    other = mint_run_token(db, _run(db).id)
+    db.commit()
+
+    r = client.post(
+        "/store/uploads/complete",
+        json={"hash": hashes[1], "size": 999},
+        headers={"Authorization": f"Bearer {other}"},
+    )
+
+    assert r.status_code == 422
+    assert bkt.head(hashes[1]) == PART
+    assert client.get(f"/store/objects/{digest}").status_code != 404
 
 
 @pytest.mark.usefixtures("small_parts")
@@ -599,7 +621,7 @@ def test_single_put_with_the_checksum_lands_and_completes(
     assert bkt.head(digest) == len(data)
 
 
-def test_size_mismatched_completion_is_422_and_deletes(
+def test_size_mismatched_completion_is_422_and_keeps_the_object(
     client: TestClient, bkt: Bucket, auth: dict[str, str]
 ) -> None:
     digest, size = _put_blob(bkt, b"short")
@@ -611,7 +633,7 @@ def test_size_mismatched_completion_is_422_and_deletes(
     )
 
     assert r.status_code == 422
-    assert bkt.head(digest) is None
+    assert bkt.head(digest) == size
 
 
 def test_single_completion_succeeds_on_matching_size(

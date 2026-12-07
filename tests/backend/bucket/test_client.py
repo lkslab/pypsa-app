@@ -76,13 +76,11 @@ def test_put_then_head_gives_size(bucket: Bucket) -> None:
     assert bucket.head(DIGEST) == 5
 
 
-def test_download_and_delete(bucket: Bucket, tmp_path: Path) -> None:
+def test_download(bucket: Bucket, tmp_path: Path) -> None:
     bucket._client.put_object(Bucket=NAME, Key=f"objects/{DIGEST}", Body=b"hello")
     dest = tmp_path / "out"
     bucket.download(DIGEST, dest)
     assert dest.read_bytes() == b"hello"
-    bucket.delete(DIGEST)
-    assert bucket.head(DIGEST) is None
 
 
 def test_presigned_urls_carry_the_object_key(bucket: Bucket) -> None:
