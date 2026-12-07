@@ -112,9 +112,27 @@ vi.mock("@deck.gl/mapbox", () => {
   return { MapboxOverlay: FakeMapboxOverlay }
 })
 
-// Silences jsdom's "Not implemented" log on canvas getContext.
+// Silences jsdom's "Not implemented" log on canvas getContext. The null
+// context means real echarts cannot draw under jsdom and throws on dispose,
+// so echarts is faked below; remove one stub and revisit the other.
 HTMLCanvasElement.prototype.getContext = (() =>
   null) as typeof HTMLCanvasElement.prototype.getContext
+
+// Charts load echarts lazily, so a page test that ends before or after the
+// import resolves would otherwise race a real chart against cleanup. A
+// file-level `vi.mock("echarts")` overrides this fake; `vi.unmock("echarts")`
+// brings back the real library.
+vi.mock("echarts", () => ({
+  init: (dom: HTMLElement) => ({
+    setOption() {},
+    resize() {},
+    dispose() {},
+    on() {},
+    off() {},
+    dispatchAction() {},
+    getDom: () => dom,
+  }),
+}))
 
 // Toasts are recorded, not rendered; assert on them with `toasts()` from the harness.
 vi.mock("sonner", async () => {
