@@ -200,8 +200,8 @@ def _bus_metadata(record: Path) -> dict[str, tuple[str, str]]:
 def _energy_basis(unit: str) -> tuple[float, str]:
     """A multiplier and the resulting unit; unknown units keep their own basis.
 
-    A unit with a space in it is a label, not a unit (PyPSA-Eur writes `land
-    transport` on its land transport oil buses), and reads as unspecified.
+    Treat labels containing spaces, such as `land transport`, as unspecified
+    units and use the default MWh basis.
     """
     if not unit or any(c.isspace() for c in unit):
         return 1.0, "MWh"
