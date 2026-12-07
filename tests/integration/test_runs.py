@@ -21,6 +21,7 @@ from tests.integration.helpers import (
     ensure_workflow,
     poll_run,
     rule_cached_count,
+    run_jobs,
     submit_run,
 )
 from tests.support.waiting import wait_for
@@ -280,9 +281,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     first_status = poll_run(api, first_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert first_status == "COMPLETED"
 
-    first_jobs = api.get(f"/api/v1/runs/{first_run['id']}/jobs")
-    assert first_jobs.status_code == 200, first_jobs.text
-    first_jobs_body = first_jobs.json()
+    first_jobs_body = run_jobs(api, first_run["id"])
     first_outcome = cache_outcome(first_jobs_body, "build_shared")
     assert first_outcome in {"STORED", "HIT"}, first_jobs_body
     for job in first_jobs_body["jobs"]:
@@ -305,9 +304,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         status = poll_run(api, second_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
         assert status == "COMPLETED"
 
-        second_jobs = api.get(f"/api/v1/runs/{second_run['id']}/jobs")
-        assert second_jobs.status_code == 200, second_jobs.text
-        second_jobs_body = second_jobs.json()
+        second_jobs_body = run_jobs(api, second_run["id"])
         for rule in ("build_shared", "build_shared_run"):
             assert cache_outcome(second_jobs_body, rule) == "HIT", second_jobs_body
         for job in second_jobs_body["jobs"]:

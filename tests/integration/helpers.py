@@ -183,6 +183,13 @@ def submit_run_once_published(
     )
 
 
+def run_jobs(api: httpx.Client, run_id: str) -> dict[str, Any]:
+    """The run's jobs body, `GET /api/v1/runs/{run_id}/jobs`."""
+    response = api.get(f"/api/v1/runs/{run_id}/jobs")
+    assert response.status_code == 200, response.text
+    return dict(response.json())
+
+
 def cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
     """The one `cache` outcome every job of `rule` in a run's jobs body shares."""
     matching = [j for j in jobs_body["jobs"] if j["rule"] == rule]
