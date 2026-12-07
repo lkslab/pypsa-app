@@ -18,11 +18,18 @@ from pypsa_app.backend.services.charts.sources.sankey import (
     break_cycles,
     find_cycle,
 )
-from recordstats import StatisticsFrame, StatisticsQuery, compute_statistics
-from tests.backend.services.charts.helpers import render_payload
+from recordstats import (
+    StatisticsFrame,
+    StatisticsQuery,
+    compute_statistics,
+    is_mass_unit,
+)
+from tests.backend.services.charts.helpers import render_payload, sankey_unit_record
 from tests.recordstats.fixtures import group_of
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.recordstats.fixtures import FixtureStore
 
 pytestmark = group_of("model_energy")
@@ -132,6 +139,17 @@ def test_every_node_carries_its_dimension_and_raw_id(
     assert links(spec) == sorted(
         links(spec), key=lambda x: (-x["value"], x["source"], x["target"])
     )
+
+
+@pytest.mark.parametrize("fixture", FIXTURES)
+def test_flows_always_carry_an_energy_unit(
+    stats_fixtures: FixtureStore, fixture: str
+) -> None:
+    # Buses without a unit, or split between MWh_el and MWh_th, read as MWh, so
+    # the client can scale the labels to TWh instead of printing bare numbers.
+    unit = render(stats_fixtures, fixture)["unit"]
+    assert unit is not None
+    assert unit.startswith("MWh")
 
 
 def test_focus_keeps_only_edges_touching_it(stats_fixtures: FixtureStore) -> None:
@@ -279,7 +297,11 @@ def test_large_network_excludes_mass_and_keeps_self_named_flows(
 ) -> None:
     fixture = "carbon_management"
     f = stats_fixtures.get(fixture)
-    mass = sankey_source._mass_bus_carriers(f.records[0])
+    mass = {
+        carrier
+        for carrier, unit in sankey_source._bus_metadata(f.records[0]).values()
+        if is_mass_unit(unit)
+    }
     assert mass
     spec = render(stats_fixtures, fixture, threshold=0)
     names = set(nodes(spec))
@@ -305,7 +327,10 @@ def test_energy_networks_have_no_mass_bus_carriers(
     stats_fixtures: FixtureStore,
 ) -> None:
     f = stats_fixtures.get("model_energy")
-    assert sankey_source._mass_bus_carriers(f.records[0]) == {}
+    assert not any(
+        is_mass_unit(unit)
+        for _, unit in sankey_source._bus_metadata(f.records[0]).values()
+    )
 
 
 def test_empty_and_missing_names_are_one_label(
@@ -362,17 +387,20 @@ def test_noise_floor_rows_are_counted() -> None:
 def test_noise_floor_row_is_in_the_left_out_note(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    buses = sankey_source._bus_metadata(f.records[0])
+    ac = next(bus for bus, (carrier, _) in buses.items() if carrier == "AC")
     frame = pd.DataFrame(
         {
             "carrier": ["wind", "solar"],
-            "bus_carrier": ["AC", "AC"],
+            "bus": [ac, ac],
             "value": [100.0, 1e-12],
         }
     )
     monkeypatch.setattr(
         aggregate,
         "compute_statistics",
-        lambda _q, _r: StatisticsFrame(frame, "MWh", ("carrier", "bus_carrier")),
+        lambda _q, _r: StatisticsFrame(frame, "MWh", ("carrier", "bus")),
     )
     spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
     assert any("flows under" in n and "left out" in n for n in spec["notes"]), spec[
@@ -383,10 +411,14 @@ def test_noise_floor_row_is_in_the_left_out_note(
 def test_focused_note_excludes_out_of_focus_noise(
     stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    buses = sankey_source._bus_metadata(f.records[0])
+    ac = next(bus for bus, (carrier, _) in buses.items() if carrier == "AC")
+    other = next(bus for bus, (carrier, _) in buses.items() if carrier != "AC")
     frame = pd.DataFrame(
         {
             "carrier": ["wind", "solar", "gas"],
-            "bus_carrier": ["AC", "AC", "H2"],
+            "bus": [ac, ac, other],
             "value": [100.0, 1e-12, 1e-12],
         }
     )
@@ -395,10 +427,35 @@ def test_focused_note_excludes_out_of_focus_noise(
     def fake(_q: object, _r: object) -> StatisticsFrame:
         calls.append(1)
         empty = frame.iloc[:0] if len(calls) > 1 else frame
-        return StatisticsFrame(empty, "MWh", ("carrier", "bus_carrier"))
+        return StatisticsFrame(empty, "MWh", ("carrier", "bus"))
 
     monkeypatch.setattr(aggregate, "compute_statistics", fake)
     spec = render(stats_fixtures, "ac_dc_meshed", threshold=0, bus_carrier="AC")
     notes = [n for n in spec["notes"] if "flows under" in n]
     assert len(notes) == 1
     assert notes[0].startswith("1 flows under"), notes
+
+
+@pytest.mark.parametrize(
+    ("other_unit", "value", "unit"),
+    [
+        ("GWh", 1002.0, "MWh"),
+        # PyPSA-Eur's fuel buses and its land transport oil buses.
+        ("MWh_LHV", 3.0, "MWh"),
+        ("land transport", 3.0, "MWh"),
+        ("m³", 3.0, None),
+    ],
+)
+def test_bus_units_are_applied_before_summing_carrier_flows(
+    tmp_path: Path, other_unit: str, value: float, unit: str | None
+) -> None:
+    record = sankey_unit_record(tmp_path / "n.record", other_unit, with_load=True)
+    spec = render_payload("sankey", {"threshold": 0}, [record], ["n"]).model_dump()
+    assert spec["unit"] == unit
+    assert {
+        (link["source"], link["target"]): link["value"]
+        for link in [*links(spec), *spec["data"]["returns"]]
+    } == {
+        ("wind", "AC"): value,
+        ("AC", "wind"): 1.0,
+    }

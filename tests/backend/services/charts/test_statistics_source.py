@@ -22,11 +22,15 @@ from pypsa_app.backend.services.charts.encoding import (
 )
 from pypsa_app.backend.services.charts.registry import SOURCES
 from pypsa_app.backend.services.charts.sources import statistics as statistics_source
+from pypsa_app.backend.workdir.record import write_network_record
 from recordstats import StatisticsFrame
 from tests.backend.services.charts.helpers import render_payload, synthetic
 from tests.recordstats.fixtures import group_of
+from tests.recordstats.networks import timed_network
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.recordstats.fixtures import FixtureStore
 
 
@@ -455,6 +459,46 @@ def test_duration_curve_refuses_a_series_without_values(
     with pytest.raises(UnprocessableError) as raised:
         render_form(stats_fixtures, "ac_dc_meshed", "duration_curve", BALANCE)
     assert raised.value.detail == "series 'gas' has no values to sort"
+
+
+def test_price_duration_keeps_zero_and_skips_undefined_scenarios(
+    tmp_path: Path,
+) -> None:
+    n = timed_network()
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Generator", "supply", bus="grid", carrier="wind", p_nom=10)
+    n.add("Load", "demand", bus="grid")
+    n.set_scenarios({"available": 0.5, "empty": 0.5})
+    n.generators_t.p = pd.DataFrame(
+        {("available", "supply"): [1.0, 1.0], ("empty", "supply"): [0.0, 0.0]},
+        index=n.snapshots,
+    )
+    n.loads_t.p = pd.DataFrame(
+        {("available", "demand"): [1.0, 1.0], ("empty", "demand"): [0.0, 0.0]},
+        index=n.snapshots,
+    )
+    n.buses_t.marginal_price = pd.DataFrame(
+        {("available", "grid"): [0.0, 20.0], ("empty", "grid"): [0.0, 20.0]},
+        index=n.snapshots,
+    )
+    for frame in (n.generators_t.p, n.loads_t.p, n.buses_t.marginal_price):
+        frame.columns = frame.columns.set_names(["scenario", "name"])
+    record = tmp_path / "n.record"
+    write_network_record(n, record)
+    spec = render_payload(
+        "statistics",
+        {
+            "metric": "prices",
+            "weighting": "load",
+            "step": "snapshot",
+            "drop_zero": False,
+        },
+        [record],
+        ["n"],
+        "duration_curve",
+    ).model_dump()
+    assert column(spec, "value") == [0.0, 20.0]
+    assert "scenario: available" in spec["notes"]
 
 
 def test_heatmap_cell_count_is_steps_times_members(

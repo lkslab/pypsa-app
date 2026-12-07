@@ -25,7 +25,7 @@ import {
   type Frame,
 } from "./series"
 import { applyTheme, titleStyle } from "./theme"
-import { tableTooltip } from "./tooltip"
+import { nonZero, tableTooltip } from "./tooltip"
 import type {
   CartesianSeries,
   Compiled,
@@ -296,7 +296,15 @@ export function compileFacets(
       xAxis: xAxes,
       yAxis: yAxes,
       ...(legend.legend && { legend: legend.legend }),
-      tooltip: tableTooltip(enc, palette, unit, layout ? "shadow" : "cross"),
+      tooltip: tableTooltip(
+        enc,
+        palette,
+        unit,
+        layout ? "shadow" : "cross",
+        undefined,
+        undefined,
+        form === "area" ? nonZero : undefined,
+      ),
       series,
     },
     palette.theme,

@@ -2,10 +2,11 @@
  * Draws a pipe under the sankey for each cut loop edge the server lists as `returns`.
  * Compiler-owned so the SSR gallery draws the same pipes.
  */
-import type { ECElementEvent, ECharts } from "echarts"
+import type { ECElementEvent, ECharts, GraphicComponentOption } from "echarts"
 import { mix } from "@/lib/registry/colour"
 import type { ChartTheme } from "@/lib/registry/chart-tokens"
 import type { ChartPalette } from "../palette"
+import { graphicGroup } from "./graphic-group"
 import { CHART_FONT, FONT } from "./theme"
 import type { AfterRender } from "./types"
 
@@ -184,6 +185,7 @@ export function sankeyReturnsHook(
   formatValue: (value: number) => string,
 ): AfterRender {
   return (chart) => {
+    const group = graphicGroup(chart, SANKEY_RETURNS_ID)
     let hovered: { kind: "node"; name: string } | { kind: "link" } | null = null
     let drawn: { lane: Lane; ids: Map<string, number> }[] = []
 
@@ -215,87 +217,80 @@ export function sankeyReturnsHook(
         result = returnLanes(returns, placed(series), series.layoutInfo)
       }
       drawn = []
-      const children = result.lanes.flatMap((lane, i) => {
-        const id = `${SANKEY_RETURNS_ID}-${i}`
-        const opacity = fade(lane) ? BLUR : 1
-        const ids = new Map<string, number>()
-        const el = (suffix: string, base: number, spec: Record<string, unknown>) => {
-          ids.set(`${id}-${suffix}`, base)
-          return { id: `${id}-${suffix}`, silent: true, ...spec }
-        }
-        const core = mix(palette.colorFor(lane.carrier, "carrier"), theme.surface, TINT)
-        const half = Math.max(5, Math.min(lane.width / 2, 7))
-        const ax = (lane.sx + lane.tx) / 2
-        const stroke = (
-          suffix: string,
-          color: string,
-          lineWidth: number,
-          base: number,
-          faded: boolean,
-        ) => [
-          el(suffix, base, {
-            type: "polyline",
-            shape: { points: pipePoints(lane) },
-            z: 1,
-            style: {
-              fill: "none",
-              stroke: color,
-              lineWidth,
-              lineCap: "butt",
-              lineJoin: "round",
-              opacity: faded ? BLUR : base,
-            },
-          }),
-        ]
-        drawn.push({ lane, ids })
-        return [
-          ...stroke("casing", theme.ink, lane.width + 2 * CASING, CASING_OPACITY, fade(lane)),
-          ...stroke("core", core, lane.width, 1, fade(lane)),
-          el("arrow", 1, {
-            type: "polygon",
-            z: 2,
-            shape: {
-              points: [
-                [ax + half, lane.y - half],
-                [ax + half, lane.y + half],
-                [ax - half, lane.y],
-              ],
-            },
-            style: {
-              fill: core,
-              stroke: theme.ink,
-              lineWidth: CASING,
-              opacity,
-            },
-          }),
-          el("label", 1, {
-            type: "text",
-            z: 2,
-            x: ax + half + 6,
-            y: lane.y,
-            style: {
-              text: formatValue(lane.value),
-              fill: theme.ink,
-              stroke: theme.surface,
-              lineWidth: CAPTION_HALO,
-              fontFamily: CHART_FONT,
-              fontSize: FONT.text,
-              verticalAlign: "middle",
-              opacity,
-            },
-          }),
-        ]
-      })
-      chart.setOption({
-        graphic: [
-          {
-            type: "group",
-            id: SANKEY_RETURNS_ID,
-            $action: "replace",
-            children,
-          },
-        ],
-      })
+      const lanes = result.lanes
+      group.draw((groupId) =>
+        lanes.flatMap((lane, i): GraphicComponentOption[] => {
+          const id = `${groupId}-${i}`
+          const opacity = fade(lane) ? BLUR : 1
+          const ids = new Map<string, number>()
+          const el = (suffix: string, base: number, spec: Record<string, unknown>) => {
+            ids.set(`${id}-${suffix}`, base)
+            return { id: `${id}-${suffix}`, silent: true, ...spec }
+          }
+          const core = mix(palette.colorFor(lane.carrier, "carrier"), theme.surface, TINT)
+          const half = Math.max(5, Math.min(lane.width / 2, 7))
+          const ax = (lane.sx + lane.tx) / 2
+          const stroke = (
+            suffix: string,
+            color: string,
+            lineWidth: number,
+            base: number,
+            faded: boolean,
+          ) => [
+            el(suffix, base, {
+              type: "polyline",
+              shape: { points: pipePoints(lane) },
+              z: 1,
+              style: {
+                fill: "none",
+                stroke: color,
+                lineWidth,
+                lineCap: "butt",
+                lineJoin: "round",
+                opacity: faded ? BLUR : base,
+              },
+            }),
+          ]
+          drawn.push({ lane, ids })
+          return [
+            ...stroke("casing", theme.ink, lane.width + 2 * CASING, CASING_OPACITY, fade(lane)),
+            ...stroke("core", core, lane.width, 1, fade(lane)),
+            el("arrow", 1, {
+              type: "polygon",
+              z: 2,
+              shape: {
+                points: [
+                  [ax + half, lane.y - half],
+                  [ax + half, lane.y + half],
+                  [ax - half, lane.y],
+                ],
+              },
+              style: {
+                fill: core,
+                stroke: theme.ink,
+                lineWidth: CASING,
+                opacity,
+              },
+            }),
+            el("label", 1, {
+              type: "text",
+              z: 2,
+              x: ax + half + 6,
+              y: lane.y,
+              style: {
+                text: formatValue(lane.value),
+                fill: theme.ink,
+                stroke: theme.surface,
+                lineWidth: CAPTION_HALO,
+                fontFamily: CHART_FONT,
+                fontSize: FONT.text,
+                verticalAlign: "middle",
+                opacity,
+              },
+            }),
+          ]
+        }),
+      )
     }
 
     const applyFade = () => {
@@ -330,10 +325,7 @@ export function sankeyReturnsHook(
     return () => {
       chart.off("mouseover", over as (event: unknown) => void)
       chart.off("mouseout", out)
-      if (!chart.isDisposed())
-        chart.setOption({
-          graphic: [{ id: SANKEY_RETURNS_ID, $action: "remove" }],
-        })
+      group.remove()
     }
   }
 }

@@ -2,8 +2,9 @@
  * Draws the server's sector ellipses under the conversion graph's nodes and, on a dense graph,
  * shows component labels from `LABEL_ZOOM`. Compiler-owned so the SSR gallery draws the same.
  */
-import type { ECharts } from "echarts"
+import type { ECharts, GraphicComponentOption } from "echarts"
 import type { ChartTheme, SectorName } from "@/lib/registry/chart-tokens"
+import { graphicGroup } from "./graphic-group"
 import { CHART_FONT, FONT } from "./theme"
 import type { AfterRender } from "./types"
 
@@ -97,53 +98,53 @@ export function graphSectorsHook({
   const components = new Set(componentNames)
 
   return (chart) => {
+    const group = graphicGroup(chart, GRAPH_SECTORS_ID)
     const draw = () => {
       if (sectors.length === 0) return
       const toPixel = (point: [number, number]) =>
         chart.convertToPixel({ seriesId: GRAPH_SERIES_ID }, point) as number[]
-      const children = sectors.flatMap((sector, i) => {
-        const placed = ellipsePixels(sector, toPixel)
-        const hue = theme.sectors[sector.name]
-        const { x, y } = labelAnchor(placed)
-        return [
-          {
-            type: "ellipse",
-            id: `${GRAPH_SECTORS_ID}-${i}`,
-            silent: true,
-            z: -1,
-            shape: placed,
-            style: {
-              fill: hue,
-              fillOpacity: FILL_OPACITY,
-              stroke: hue,
-              strokeOpacity: STROKE_OPACITY,
-              lineWidth: 1,
+      group.draw((groupId) =>
+        sectors.flatMap((sector, i): GraphicComponentOption[] => {
+          const placed = ellipsePixels(sector, toPixel)
+          const hue = theme.sectors[sector.name]
+          const { x, y } = labelAnchor(placed)
+          return [
+            {
+              type: "ellipse",
+              id: `${groupId}-${i}`,
+              silent: true,
+              z: -1,
+              shape: placed,
+              style: {
+                fill: hue,
+                fillOpacity: FILL_OPACITY,
+                stroke: hue,
+                strokeOpacity: STROKE_OPACITY,
+                lineWidth: 1,
+              },
             },
-          },
-          {
-            type: "text",
-            id: `${GRAPH_SECTORS_ID}-${i}-label`,
-            silent: true,
-            z: -1,
-            x,
-            y,
-            style: {
-              text: sector.name,
-              fill: theme.ink,
-              stroke: theme.surface,
-              lineWidth: LABEL_HALO,
-              fontFamily: CHART_FONT,
-              fontSize: FONT.text,
-              fontWeight: FONT.emphasis,
-              align: "right",
-              verticalAlign: "bottom",
+            {
+              type: "text",
+              id: `${groupId}-${i}-label`,
+              silent: true,
+              z: -1,
+              x,
+              y,
+              style: {
+                text: sector.name,
+                fill: theme.ink,
+                stroke: theme.surface,
+                lineWidth: LABEL_HALO,
+                fontFamily: CHART_FONT,
+                fontSize: FONT.text,
+                fontWeight: FONT.emphasis,
+                align: "right",
+                verticalAlign: "bottom",
+              },
             },
-          },
-        ]
-      })
-      chart.setOption({
-        graphic: [{ type: "group", id: GRAPH_SECTORS_ID, $action: "replace", children }],
-      })
+          ]
+        }),
+      )
     }
 
     let shown = false
@@ -177,11 +178,7 @@ export function graphSectorsHook({
     chart.on("graphRoam", onRoam)
     return () => {
       chart.off("graphRoam", onRoam)
-      if (sectors.length > 0 && !chart.isDisposed()) {
-        chart.setOption({
-          graphic: [{ id: GRAPH_SECTORS_ID, $action: "remove" }],
-        })
-      }
+      group.remove()
     }
   }
 }

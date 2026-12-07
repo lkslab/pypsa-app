@@ -175,7 +175,7 @@ describe("the overlay fixtures", () => {
       Array.isArray(value)
         ? value.some(walk)
         : typeof value === "object" && value !== null
-          ? (value as { id?: unknown }).id === id || Object.values(value).some(walk)
+          ? String((value as { id?: unknown }).id).startsWith(id) || Object.values(value).some(walk)
           : false
     return walk(graphic)
   }
